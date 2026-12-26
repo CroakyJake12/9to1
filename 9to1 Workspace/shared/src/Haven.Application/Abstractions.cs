@@ -284,6 +284,11 @@ public sealed record ChatDelta(string? Content = null, string? Thinking = null);
 /// </summary>
 public sealed record GenerationOptions(double Temperature = 0.7, int ContextLimit = 32768, int ActionLimit = 24)
 {
+    /// <summary>Outcome selected for this request. An effort hint is never
+    /// a tool grant, a provider override or permission for background effects.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ModelOutcome? RequestedOutcome { get; init; }
+
     /// <summary>Canonical selected AgentDefinition identity, captured for this send's
     /// Specialist adapter selection. Null selects the model default; this grants no authority.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

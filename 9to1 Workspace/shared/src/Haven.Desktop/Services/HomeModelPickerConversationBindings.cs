@@ -8,7 +8,8 @@ namespace Haven.Desktop.Services;
 /// <summary>Native input adapter for the Home-owned projection. Only its presentation search
 /// is writable; model routes and participant changes still use the existing typed dispatcher.</summary>
 internal sealed class HomeModelPickerConversationBindings(HomeModelPickerCuiSurface surface, Func<bool> isCurrent,
-    Action<HomeModelPickerReasoningLevelSelection>? selectReasoning = null, HomeModelActivity? activity = null)
+    Action<HomeModelPickerReasoningLevelSelection>? selectReasoning = null, HomeModelActivity? activity = null,
+    HomeOutcomePicker? outcome = null)
     : ICuiWritableBindingContext, ICuiRepeatItemBindingContext, INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged
@@ -17,16 +18,19 @@ internal sealed class HomeModelPickerConversationBindings(HomeModelPickerCuiSurf
         {
             surface.PropertyChanged += value;
             if (activity is not null) activity.PropertyChanged += value;
+            if (outcome is not null) outcome.PropertyChanged += value;
         }
         remove
         {
             surface.PropertyChanged -= value;
             if (activity is not null) activity.PropertyChanged -= value;
+            if (outcome is not null) outcome.PropertyChanged -= value;
         }
     }
 
     public bool TryGetValue(string path, out object? value)
     {
+        if (outcome is not null && outcome.TryGetValue(path, out value)) return true;
         if (activity is not null && activity.TryGetValue(path, out value)) return true;
         return surface.TryGetValue(path, out value);
     }
@@ -34,6 +38,8 @@ internal sealed class HomeModelPickerConversationBindings(HomeModelPickerCuiSurf
     public bool TrySetValue(string path, object? value)
     {
         if (!isCurrent()) return false;
+        if (path == "OutcomeStep" && outcome is not null && value is double step)
+            return outcome.Set(step);
         if (path == "CompactReasoningOrdinal" && selectReasoning is not null && value is double ordinal &&
             surface.TryGetReasoningSelection(ordinal, out var selection))
         {

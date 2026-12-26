@@ -634,7 +634,11 @@ public sealed partial class ChatSessionService(
     {
         if (!Enum.IsDefined(taskExecutionIntent)) throw new ArgumentOutOfRangeException(nameof(taskExecutionIntent));
         var canonicalIntent = taskExecutionIntent == TaskRunExecutionIntent.CanonicalAgenticTask;
-        var goalExecution = canonicalIntent && GoalExecutionSemantics.IsGoalPrompt(prompt);
+        var requestedOutcome = generationOptions?.RequestedOutcome;
+        if (requestedOutcome is { } requested && !Enum.IsDefined(requested))
+            throw new ArgumentOutOfRangeException(nameof(generationOptions));
+        var autonomous = canonicalIntent && requestedOutcome == ModelOutcome.AutonomousWork;
+        var goalExecution = canonicalIntent && (autonomous || GoalExecutionSemantics.IsGoalPrompt(prompt));
         if (originalCustody is not null) originalCustody.PreventCanonicalCompletion = goalExecution;
         if (executionContext is not null && !canonicalIntent)
             throw new InvalidOperationException("A canonical continuation requires explicit agentic-task intent.");
@@ -1311,6 +1315,8 @@ public sealed partial class ChatSessionService(
             projectContext, effectiveProjectInstructions, registeredContext, computerPass is not null, personalityDirective,
             providerDefaultsDirective);
         if (selectedContext.Summary.Length != 0) system += "\n\n" + selectedContext.Summary;
+        if (requestedOutcome is { } chosen)
+            system += "\n\n" + OutcomeInstruction(chosen, canonicalIntent);
         var contributingHistoryIds = contextMessages.Select(message => message.Id).ToHashSet();
         // Keep real stored flags in the canonical inventory; the false flags above affect only
         // prompt-window inclusion and never rewrite persisted source observations.
@@ -1425,6 +1431,9 @@ public sealed partial class ChatSessionService(
         execution.Update(ChatExecutionStage.Thinking, "Thinking");
         yield return ChatStreamEvent.AssistantStarted(assistantId, turnModel.Name, agentName);
 
+        // A route edit while tools run must not rebind this invocation's
+        // effort. Provider dispatch still checks the exact model identity.
+        var reasoning = await ResolveSelectedReasoningAsync(turnModel, conversation, requestedOutcome, cancellationToken).ConfigureAwait(false);
         if (canUseTools)
         {
             var turns = requestMessages.Select(message => new OllamaToolTurn(message.Role, message.Content, Images: message.Images)).ToList();
@@ -1885,7 +1894,6 @@ public sealed partial class ChatSessionService(
                     : ordinaryOriginal.Read(() => safety.EnsureMayActAsync(conversation.Id, "chat.model-tool-turn", cancellationToken), cancellationToken)).ConfigureAwait(false);
                     var actualInventory = canonicalIntent ? await CaptureInventoryAsync(cancellationToken).ConfigureAwait(false) : null;
                     originalResponse = canonicalIntent ? ReserveOriginalChatResponse(originalCustody!, parentActionId) : null;
-                    var reasoning = await ResolveSelectedReasoningAsync(turnModel, conversation, cancellationToken).ConfigureAwait(false);
                     var originalRequest = new OllamaToolRequest(
                         turnModel.Name, turns, toolDefinitions, effort, NativeClock.WithFreshSnapshot(system), generationOptions)
                     {
@@ -2094,7 +2102,6 @@ public sealed partial class ChatSessionService(
                         : ordinaryOriginal.Read(() => safety.EnsureMayActAsync(conversation.Id, "chat.model-stream", cancellationToken), cancellationToken)).ConfigureAwait(false);
                 var actualInventory = canonicalIntent ? await CaptureInventoryAsync(cancellationToken).ConfigureAwait(false) : null;
                 var originalResponse = canonicalIntent ? ReserveOriginalChatResponse(originalCustody!, parentActionId) : null;
-                var reasoning = await ResolveSelectedReasoningAsync(turnModel, conversation, cancellationToken).ConfigureAwait(false);
                 var originalRequest = new OllamaChatRequest(turnModel.Name, requestMessages, effort, NativeClock.WithFreshSnapshot(system), Options: generationOptions)
                 {
                     ExecutionContext = await ProviderContextAsync(originalResponse?.ActionId ?? parentActionId).ConfigureAwait(false),
@@ -2833,14 +2840,14 @@ public sealed partial class ChatSessionService(
     /// Returns (ReasoningId, ReasoningTargetProviderId, ReasoningTargetModelName) or null for ordinary
     /// generation.</summary>
     private async Task<(string ReasonId, string ProviderId, string ModelName)?> ResolveSelectedReasoningAsync(
-        ModelDescriptor target, Conversation conversation, CancellationToken token)
+        ModelDescriptor target, Conversation conversation, ModelOutcome? requestedOutcome, CancellationToken token)
     {
         if (_reasoningSelection is null) return null;
         var identity = target.ProviderIdentity;
         var binding = await _reasoningSelection.ResolveAsync(new ChatReasoningSelectionQuery(
             conversation.Id.ToString(), identity?.ModelId ?? target.Name,
             RequestedProviderId: identity?.ProviderId, IsLocal: identity?.IsLocal == true,
-            SurfaceScopeHint(conversation)), token).ConfigureAwait(false);
+            SurfaceScopeHint(conversation)) { RequestedOutcome = requestedOutcome }, token).ConfigureAwait(false);
         if (binding is null) return null;
         // Use catalogue identity when available. A compatibility key may
         // already include a provider prefix. Never split native model names.

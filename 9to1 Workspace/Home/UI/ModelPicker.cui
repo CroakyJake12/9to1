@@ -4,6 +4,8 @@
     <Action name="PauseModelWork" command="PauseModelWork" parameter="{Binding work.Ticket}" />
     <Action name="ResumeModelWork" command="ResumeModelWork" parameter="{Binding work.Ticket}" />
     <Action name="StopModelWork" command="StopModelWork" parameter="{Binding work.Ticket}" />
+    <Action name="SaveDefaultOutcome" command="SaveDefaultOutcome" />
+    <Action name="UseDefaultOutcome" command="UseDefaultOutcome" />
     <Action name="Refresh" command="Refresh" parameter="{Binding RefreshSelection}" />
     <Action name="RefreshCatalogue" command="RefreshCatalogue" />
     <Action name="GetMoreModels" command="GetMoreModels" />
@@ -89,6 +91,33 @@
                   <Image Column="2" Source="{Binding CompactModelChevron}" Width="16" Height="16" VerticalAlignment="Center" />
                 </Container>
               </Button>
+              <If condition="{Binding ShowOutcome, fallback=false}">
+                <Container id="model-outcome" Type="Vertical Stack" Margin="7 9 7 2" CellGap="3">
+                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                    <Text Text="{Binding OutcomeName}" FontSize="14" FontWeight="700" VerticalAlignment="Center" />
+                    <Text Column="1" Text="{Binding OutcomeMark}" FontSize="14" FontWeight="750" Foreground="{Resource CuiAccentTextForegroundBrush}" VerticalAlignment="Center" />
+                  </Container>
+                  <Input id="model-outcome-slider" Type="Slider" Minimum="0" Maximum="6"
+                         TickFrequency="1" IsSnapToTickEnabled="true" SmallChange="1" LargeChange="1"
+                         Value="{Binding OutcomeStep, Mode=TwoWay}" Height="32" MinHeight="32" HorizontalAlignment="Stretch"
+                         AccessibleName="Reasoning and work mode" AccessibleDescription="{Binding OutcomeDescription}" Tooltip="{Binding OutcomeDescription}" />
+                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
+                    <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
+                      <Text Text="{Binding OutcomeScope}" FontSize="12" FontWeight="650" TextWrapping="Wrap" />
+                      <Text Text="{Binding OutcomeEffort}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    </Container>
+                    <Container Type="Horizontal Stack" Column="1" CellGap="4" VerticalAlignment="Center">
+                      <Button id="model-outcome-reset" Action="UseDefaultOutcome" AccessibleName="Use default effort" Tooltip="{Binding OutcomeResetHint}"
+                              Width="30" Height="30" MinHeight="30" Padding="7" BorderWidth="0" Background="Transparent" IsVisible="{Binding ShowOutcomeReset}">
+                        <Image Source="icon:refresh" Width="15" Height="15" />
+                      </Button>
+                      <Button id="model-outcome-default" Action="SaveDefaultOutcome" Content="{Binding OutcomeSaveLabel}" FontSize="12" FontWeight="650"
+                              Padding="10 5" MinHeight="30" CornerRadius="15" BorderWidth="0" IsEnabled="{Binding CanSaveOutcome}"
+                              Tooltip="Set the default for new tabs and conversations" />
+                    </Container>
+                  </Container>
+                </Container>
+              </If>
               <If condition="{Binding CompactModelOpen}">
                 <Container id="compact-model-discovery" Type="Vertical Stack" CellGap="6" Margin="0 5 0 0">
                   <Text IsVisible="{Binding HasCompactRouteMessage, fallback=false}" Text="{Binding CompactRouteMessage}"

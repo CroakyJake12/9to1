@@ -85,6 +85,13 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private GenerativeUiResponseMode? _chatGenerativeUiResponseModeOverride;
     private string? _registeredContextOverride;
     private EffortLevel? _effortOverride;
+    private Func<Guid, ModelOutcome?>? _readOutcome;
+
+    internal void BindOutcomes(HomeModelOutcomes outcomes, AuthenticatedResourceActor actor, Guid tabId)
+    {
+        outcomes.Bind(actor, tabId, ConversationId);
+        _readOutcome = conversation => outcomes.Read(actor, tabId, conversation);
+    }
     private ModelDescriptor? _selectedModel;
     private bool _hasCommittedHomeRoute;
     private string? _committedHomeModelName;
@@ -1658,16 +1665,24 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private Task SubmitCurrentInstructionAsync() => AdmitOriginalSendAsync();
 
     private async Task SubmitCurrentInstructionOriginalBodyAsync(Conversation originalConversation, long originalGeneration, string originalInstruction,
-        OriginalResponseRegeneration? regeneration = null)
+        OriginalResponseRegeneration? regeneration = null, ModelOutcome? outcome = null)
     {
         var instruction = originalInstruction;
-        // Spaces primary prompt entry: classify the submitted instruction before admission.
-        // A Chat conversation may be admitted as a canonical durable Task when the intent is
-        // explicitly marked (@goal or /goal) or is clearly actionable. Persisted ordinary
-        // conversations are never mutated; a new durable Task conversation is created and
-        // the original Chat draft/context remain intact. Just Chat always stays ordinary Chat.
-        if (regeneration is null && _conversation.Mode == HavenMode.Chat &&
-            SpacesChatIntentRouting.ShouldRouteToCanonicalTask(instruction, EffectiveChatActionMode, false))
+        // Snapshot the choice at admission. A new task has its own durable
+        // identity. A temporary chat or a Just Chat restriction must never
+        // become a persisted tool-using task through this shortcut.
+        var wantsTask = outcome?.StartsTask() == true || GoalExecutionSemantics.IsGoalPrompt(instruction);
+        if (regeneration is null && originalConversation.Mode == HavenMode.Chat && wantsTask &&
+            (originalConversation.IsTemporary || EffectiveChatActionMode == ChatActionMode.JustChat || _dual is { IsActive: true }))
+        {
+            SetProjectionStatus(originalConversation.IsTemporary
+                ? "Use a saved chat for tasks, or choose a response on the model slider."
+                : "Choose a response on the model slider, or leave comparison and Just Chat to start a task.");
+            return;
+        }
+        if (regeneration is null && originalConversation.Mode == HavenMode.Chat &&
+            !originalConversation.IsTemporary && (wantsTask || (outcome is null &&
+            SpacesChatIntentRouting.ShouldRouteToCanonicalTask(instruction, EffectiveChatActionMode, false))))
         {
             var routedNow = DateTimeOffset.UtcNow;
             var routedTaskConversation = new Conversation(
@@ -1898,7 +1913,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 var actualPrompts = _activeInstructions.Select(item => new ActivePrompt(item.Name, item.IconKey, item.Persists, item.Instructions)).ToArray();
                 var actualRegisteredContext = BuildRegisteredContext();
                 var actualGenerationOptions = WithAppReferences(
-                    _preferences.GenerationOptions with { SpecialistId = _activeAgent?.Id });
+                    _preferences.GenerationOptions with { SpecialistId = _activeAgent?.Id, RequestedOutcome = outcome });
                 var actualFilePermission = _preferences.FilePermission;
                 var actualCommandPermission = _preferences.CommandPermission;
                 var actualBrowserPermission = _preferences.BrowserPermission;
@@ -1943,7 +1958,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                                originalSendToken,
                                prompts: _activeInstructions.Select(item => new ActivePrompt(item.Name, item.IconKey, item.Persists, item.Instructions)).ToArray(),
                                registeredContext: regeneration is null ? BuildRegisteredContext() : BuildRegisteredContext(regeneration.AttachmentContext),
-                               generationOptions: WithAppReferences(CaptureCompactionGenerationOptions(originalConversation)),
+                               generationOptions: WithAppReferences(CaptureCompactionGenerationOptions(originalConversation) with { RequestedOutcome = outcome }),
                                filePermission: _preferences.FilePermission,
                                commandPermission: _preferences.CommandPermission,
                                browserPermission: _preferences.BrowserPermission,

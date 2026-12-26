@@ -1,4 +1,5 @@
 using Haven.Application;
+using Haven.Core;
 
 namespace HavenOS.Home.Core;
 
@@ -56,8 +57,12 @@ public sealed class HomeChatReasoningSelectionReader : IChatReasoningSelectionRe
         if (query.IsLocal && !snapshot.IsLocal)
             return null;
 
-        // No explicit selection -> ordinary generation (truthful absent, never a default).
-        var selectedId = snapshot.SelectedReasoningId;
+        // A session request is transient. Resolve it against the exact
+        // advertised provider levels without rewriting the shared route.
+        var selectedId = query.RequestedOutcome is { } outcome
+            ? outcome.AdvertisedOrdinal(snapshot.AdvertisedReasoningIds.Count) is { } level
+                ? snapshot.AdvertisedReasoningIds[level] : null
+            : snapshot.SelectedReasoningId;
         if (string.IsNullOrWhiteSpace(selectedId)) return null;
 
         // Exact Ordinal membership against the model's actual advertised levels. A non-advertised or

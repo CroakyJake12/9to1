@@ -205,6 +205,7 @@ public sealed partial class App
             // The SAME Home-owned selection source is the typed read owner for actual ChatSessionService
             // request production (the producer seam). It validates current actor/revision, provider/model
             // identity, route/revision and genuine scope before returning the exact advertised reasoning ID.
+            collection.AddSingleton<HomeModelOutcomes>();
             collection.AddSingleton<IChatReasoningSelectionReader>(provider =>
                 new HomeChatReasoningSelectionReader(provider.GetRequiredService<HomeModelSelectionSource>()));
             collection.AddSingleton<IAssistantOriginalModelSelectionOwner>(provider =>

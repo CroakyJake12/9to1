@@ -52,6 +52,7 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
     internal interface IOriginalChatModelTarget
     {
         IBrowseAppContentSession OriginalSession { get; }
+        Guid ConversationId { get; }
         HavenTopBarModelInfo? ReadPresentation(AuthenticatedResourceActor actor, HavenModelProjectionSnapshot? homeSnapshot = null);
         void Apply(HavenModelProjectionSnapshot? snapshot, AuthenticatedResourceActor actor);
         HavenOS.Home.Core.IHomeModelPickerConversationSource CreateConversationPickerSource(AuthenticatedResourceActor actor);
@@ -243,6 +244,7 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
             : IOriginalChatModelTarget
         {
             public IBrowseAppContentSession OriginalSession => owner;
+            public Guid ConversationId => target.ConversationId;
 
             public HavenTopBarModelInfo? ReadPresentation(AuthenticatedResourceActor actor,
                 HavenModelProjectionSnapshot? homeSnapshot = null)

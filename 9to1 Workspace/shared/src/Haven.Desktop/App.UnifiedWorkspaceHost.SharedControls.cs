@@ -1319,6 +1319,13 @@ public sealed partial class App
         /// refused — never a fixture catalogue or permanently disabled stand-in.</summary>
         private sealed record ModelPickerPanelOutcome(HavenSharedOpenResult OpenResult, HomeDiscoverModelUseResult? Selection = null);
 
+        private HomeModelOutcomePreferences OutcomePreferences(AuthenticatedResourceActor actor) =>
+            new(_services.GetRequiredService<IVersionedSettingsStore>(), actor.ProfileId, async token =>
+            {
+                if (_actor != actor || !await ObserveAppearanceAuthorityAsync(token))
+                    throw new UnauthorizedAccessException("Reopen the model picker in the current profile.");
+            });
+
         private async Task<HavenSharedOpenResult> OpenModelPickerPanelAsync(CancellationToken token) =>
             (await OpenModelPickerPanelCoreAsync(token, null)).OpenResult;
 
@@ -1441,10 +1448,26 @@ public sealed partial class App
                     var activity = new HomeModelActivity(() => ActivityCurrent()
                         ? NativeAppContentRegistry.ObserveModelWork(originalChrome!, actor) : [], ActivityCurrent);
                     activity.Refresh();
-                    var pickerDispatcher = new HomeModelPickerDispatcher(controller, this, generation, actor, activity);
+                    HomeOutcomePicker? outcome = null;
+                    if (originalTab is { } outcomeTab && modelToUse is null && originalChrome is not null)
+                    {
+                        var outcomes = _services.GetRequiredService<HomeModelOutcomes>();
+                        var store = OutcomePreferences(actor);
+                        if (!outcomes.CanSave)
+                            await outcomes.RestoreAsync(actor, store, cancellationToken);
+                        bool CurrentTarget() => ActivityCurrent() && outcomes.Current(actor) &&
+                            originalChrome.State.SelectedTabId == outcomeTab &&
+                            ReferenceEquals(originalChrome.ObserveOriginalAppContent(outcomeTab), originalSession) &&
+                            (originalSession is null || NativeAppContentRegistry.CaptureOriginalChatModelTarget(
+                                originalSession, outcomeTab, actor.ProfileId)?.ConversationId == originalChat?.ConversationId);
+                        if (!CurrentTarget()) return new(HavenSharedOpenResult.Denied);
+                        outcome = new HomeOutcomePicker(outcomes, store, controller.Surface, actor, outcomeTab,
+                            originalChat?.ConversationId, CurrentTarget, EnsureLayoutStoreAsync);
+                    }
+                    var pickerDispatcher = new HomeModelPickerDispatcher(controller, this, generation, actor, activity, outcome);
                     loader.SetBindingContext(new HomeModelPickerConversationBindings(controller.Surface,
                         () => IsPanelCurrent(generation, actor.ProfileId),
-                        choice => { Track(pickerDispatcher.DispatchAsync("SelectReasoningLevel", choice, ModelProjectionToken).AsTask()); }, activity));
+                        choice => { Track(pickerDispatcher.DispatchAsync("SelectReasoningLevel", choice, ModelProjectionToken).AsTask()); }, activity, outcome));
                     loader.SetActionDispatcher(pickerDispatcher);
                     var loaded = loader.TryLoad(controller.Surface.Document);
                     if (loaded.Root is null || loaded.Diagnostics.Any(diagnostic => diagnostic.Severity == CuiDiagnosticSeverity.Error))
@@ -1722,7 +1745,7 @@ public sealed partial class App
         /// retired panel refuses and never reaches the service. Missing/malformed parameters refuse
         /// structurally rather than silently succeeding.</summary>
         private sealed class HomeModelPickerDispatcher(HomeModelPickerCuiController controller, UnifiedWorkspaceHost host,
-            long generation, AuthenticatedResourceActor actor, HomeModelActivity activity)
+            long generation, AuthenticatedResourceActor actor, HomeModelActivity activity, HomeOutcomePicker? outcome)
             : ICuiActionDispatcher
         {
             private readonly HomeModelPickerCuiController _controller = controller;
@@ -1768,6 +1791,12 @@ public sealed partial class App
                     _host.PublishSharedRefusal(ActorAdmissionCode(admission), admission == ActorAdmissionStatus.Cancelled
                         ? "The model-picker admission was cancelled."
                         : "This model-picker panel is no longer current for the authenticated profile.");
+                    return;
+                }
+                if (command == "UseDefaultOutcome") { outcome?.Reset(); return; }
+                if (command == "SaveDefaultOutcome")
+                {
+                    if (outcome is not null) await _host.Track(outcome.SaveAsync(cancellationToken));
                     return;
                 }
                 if (command is "OpenModelWork" or "PauseModelWork" or "ResumeModelWork" or "StopModelWork")

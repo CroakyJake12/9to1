@@ -36,7 +36,10 @@ public sealed record ChatReasoningSelectionQuery(
     string TargetModelName,
     string? RequestedProviderId,
     bool IsLocal,
-    string SurfaceScope);
+    string SurfaceScope)
+{
+    public global::Haven.Core.ModelOutcome? RequestedOutcome { get; init; }
+}
 
 /// <summary>
 /// The resolved, verified selection binding. It couples the exact advertised reasoning ID to the

@@ -524,6 +524,9 @@ public sealed partial class App
             var sidebar = new HavenLayoutPreferences<HomeSidebarLayout>(
                 _services.GetRequiredService<IVersionedSettingsStore>(), _actor.ProfileId, "sidebar",
                 ObserveAppearanceAuthorityAsync, EnsureLayoutStoreAsync, HomeSidebarLayout.Default, value => value.IsValid());
+            var outcomes = _services.GetRequiredService<HomeModelOutcomes>();
+            await outcomes.RestoreAsync(_actor, OutcomePreferences(_actor), currentToken);
+            DemandCurrent();
             await toolbar.RestoreAsync(currentToken);
             DemandCurrent();
             await sidebar.RestoreAsync(currentToken);

@@ -713,6 +713,8 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         _publishedResearchRoute = null;
         _publishedShoppingRoute = null;
         _routeEpoch++;
+        if (_historyOriginalActor is { } actor && _services.GetService<HomeModelOutcomes>() is { } outcomes)
+            chat.BindOutcomes(outcomes, actor, _request.TabId);
         _chatPage = chat;
         _publishedChatRoute = new(chat, ConversationAddress(chat));
         _address = _publishedChatRoute.Address;

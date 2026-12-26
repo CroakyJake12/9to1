@@ -262,9 +262,10 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
             var conversation = _conversation;
             var generation = _originalPresentationGeneration;
             var instruction = _composerInput.Text.Trim();
+            var outcome = _readOutcome?.Invoke(conversation.Id);
             var returned = _originalWork.RunAsync(
                 original => regenerationTarget is null
-                    ? SubmitCurrentInstructionOriginalBodyAsync(conversation, generation, instruction)
+                    ? SubmitCurrentInstructionOriginalBodyAsync(conversation, generation, instruction, outcome: outcome)
                     : RegenerateResponseOriginalBodyAsync(conversation, generation, regenerationTarget, regenerationMode),
                 actual => _originalSend = actual);
             // This observation owns its actual task as well. The earlier send must unwind
