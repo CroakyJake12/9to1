@@ -1232,7 +1232,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             _services.GetRequiredService<IConversationRepository>(),
             _services.GetRequiredService<CapabilityRegistryService>(),
             _services.GetRequiredService<ICatalogRepository>(),
-            _services.GetRequiredService<IModeRegistry>());
+            _services.GetRequiredService<IModeRegistry>(), _interfaceTheme);
         WireChatRecovery(factory);
         return factory;
     }

@@ -23,7 +23,7 @@ using HavenOS.Apps.Spaces.Chat;
 namespace Haven.Desktop.Views.Pages.Chat;
 
 /// <summary>One authored composer chip (capability/Agent/Skill/resource or persisted attachment).</summary>
-public sealed record ChatComposerChip(string Id, string Label, bool Invokable);
+public sealed record ChatComposerChip(string Id, string Label, bool Invokable, string? IconKey = null);
 
 /// <summary>Borrowed actual host of the existing Voice workflow. Opening presentation never
 /// starts capture; its owning Start command retains device consent and call lifetime.</summary>
@@ -766,6 +766,17 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 "Id" => chip.Id,
                 "Label" => chip.Label,
                 "Invokable" => chip.Invokable,
+                "Static" => !chip.Invokable,
+                "RemoveName" => "Remove " + chip.Label,
+                "Icon" => "icon:" + (chip.Id.Split(':', 2)[0] switch
+                {
+                    "instruction" => "skills", "agent" => "agents", "capability" => "plugin",
+                    "app" => chip.IconKey is "boards" or "present" or "files" or "study" or "chat" or "data" or "mail"
+                        or "pen" or "studio" or "table" or "document" or "build" or "gamepad" or "settings"
+                        ? chip.IconKey : "apps",
+                    "tab" => "window",
+                    _ => chip.IconKey is "mic" or "image" or "play" ? chip.IconKey : "file"
+                }),
                 _ => null
             };
             return value is not null;
@@ -967,7 +978,7 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
         var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
         // Shared typed packaged-SVG image infrastructure for authored icon assets (e.g. the enlarged
         // rounded plus). This is the one registered image-source resolver for the shared composer.
-        registry.RegisterImageSourceResolver(ResolveComposerImage);
+        NineToOne.Web.BrowserCanonicalIcons.Register(registry, ResolveComposerImage);
         registry.BindAuthoredControl("options-popup-slot", _ => _optionsSlot);
         _bindings.OptionsVisibilityChanged += ShowOptions;
         DetachedFromVisualTree += (_, _) =>

@@ -83,7 +83,8 @@ internal sealed partial class ChatHavenScene : IDisposable
     {
     }
 
-    public ChatHavenScene(IHavenNativeControlRegistrar nativeResolver)
+    public ChatHavenScene(IHavenNativeControlRegistrar nativeResolver,
+        CakeOS.Cui.Themes.CuiThemePreferenceContext? interfaceTheme = null)
     {
         ArgumentNullException.ThrowIfNull(nativeResolver);
         _nativeResolver = nativeResolver;
@@ -97,7 +98,7 @@ internal sealed partial class ChatHavenScene : IDisposable
         // all composer structure, styling, layout and state are CUI.
         ComposerHost = Root.DescendantsAndSelf().OfType<global::Haven.UI.Components.NativeHost>().Single(element => element.Name == "ComposerHost");
         _composerSource = new HavenComposerSource(this);
-        ComposerView = new ChatComposerCuiView(_composerSource);
+        ComposerView = new ChatComposerCuiView(_composerSource, themePreference: interfaceTheme);
         _composerInit = ComposerView.InitializeAsync();
         _nativeResolver.Register(ComposerHost, ComposerView);
         Messages = (DynamicUIRuntime)Root.DescendantsAndSelf().Single(element => element.Name == "Messages");
@@ -116,7 +117,7 @@ internal sealed partial class ChatHavenScene : IDisposable
         _recoveryBindings.ManageLocalModelsRequested += (_, _) => ManageLocalModelsRequested?.Invoke(this, EventArgs.Empty);
         _recoveryBindings.RetryResponseRequested += (_, _) => RetryResponseRequested?.Invoke(this, EventArgs.Empty);
         _recoveryBindings.ChangeModelRequested += (_, _) => ChangeModelRequested?.Invoke(this, EventArgs.Empty);
-        RecoveryView = new ChatRecoveryCuiView(_recoveryBindings);
+        RecoveryView = new ChatRecoveryCuiView(_recoveryBindings, ChatRecoveryReadiness.Instance, interfaceTheme);
         _nativeResolver.Register(RecoveryHost, RecoveryView);
         TaskActions = (Container)Root.DescendantsAndSelf().Single(element => element.Name == "TaskActions");
         NewTask = (HavenButton)Root.DescendantsAndSelf().Single(element => element.Name == "NewTask");

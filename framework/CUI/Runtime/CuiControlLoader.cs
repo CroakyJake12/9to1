@@ -1860,11 +1860,50 @@ public sealed partial class CuiControlLoader : IDisposable
 
     private void ReconcileRepeat(CuiRepeatState state)
     {
-        var previousContext = _bindingContext; var previousIdentity = _currentRepeatIdentity; var previousLayer = _currentLayer;
-        _bindingContext = state.Context; _currentRepeatIdentity = state.IdentityPrefix; _currentLayer = state.Layer;
-        _themeStack.Push(ResolveTheme(state.ThemeName).Theme.BaseTheme); _themeNames.Push(state.ThemeName);
-        try { ReconcileRepeatCore(state); }
-        finally { _themeStack.Pop(); _themeNames.Pop(); _bindingContext = previousContext; _currentRepeatIdentity = previousIdentity; _currentLayer = previousLayer; }
+        // Removing a focused row publishes focus and binding changes synchronously.
+        // The same Repeat cannot start another replacement while the previous pass
+        // still owns its scopes and item map. Coalesce notifications per instance,
+        // not across independent lists or nested Repeat components.
+        if (state.Reconciling)
+        {
+            state.RefreshRequested = true;
+            return;
+        }
+        var previousContext = _bindingContext;
+        var previousIdentity = _currentRepeatIdentity;
+        var previousLayer = _currentLayer;
+        var theme = ResolveTheme(state.ThemeName).Theme.BaseTheme;
+        state.Reconciling = true;
+        _bindingContext = state.Context;
+        _currentRepeatIdentity = state.IdentityPrefix;
+        _currentLayer = state.Layer;
+        _themeStack.Push(theme);
+        _themeNames.Push(state.ThemeName);
+        try
+        {
+            state.RefreshRequested = false;
+            ReconcileRepeatCore(state);
+            if (state.RefreshRequested && _repeats.Contains(state))
+            {
+                // Re-read the live source after the original native owners settle.
+                state.RefreshRequested = false;
+                ReconcileRepeatCore(state);
+            }
+        }
+        finally
+        {
+            _themeStack.Pop();
+            _themeNames.Pop();
+            _bindingContext = previousContext;
+            _currentRepeatIdentity = previousIdentity;
+            _currentLayer = previousLayer;
+            state.Reconciling = false;
+        }
+        // A second re-entrant update may itself have published a newer collection.
+        // Yield before processing it. RequestRepeatRefresh verifies membership, and
+        // an intervening synchronous refresh has already consumed the notification.
+        if (state.RefreshRequested && _repeats.Contains(state))
+            Dispatcher.UIThread.Post(() => { if (state.RefreshRequested) RequestRepeatRefresh(state); }, DispatcherPriority.Background);
     }
 
     private void ReconcileRepeatCore(CuiRepeatState state)
@@ -1905,7 +1944,7 @@ public sealed partial class CuiControlLoader : IDisposable
         }
 
         ReplaceRepeatItems(state, nextItems);
-        state.SetSource(source, () => RequestRepeatRefresh(state));
+        if (_repeats.Contains(state)) state.SetSource(source, () => RequestRepeatRefresh(state));
     }
 
     /// <summary>
@@ -4877,6 +4916,8 @@ public sealed partial class CuiControlLoader : IDisposable
         public Control? HostControl { get; }
         public CuiComponent Component { get; }
         public int Layer { get; }
+        public bool Reconciling { get; set; }
+        public bool RefreshRequested { get; set; }
         public Dictionary<string, RepeatItemInstance> Items { get; } = new(StringComparer.Ordinal);
 
         public void SetSource(object source, Action changed)

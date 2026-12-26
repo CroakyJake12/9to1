@@ -29,7 +29,12 @@ public sealed partial class NewChatPage
         chips.AddRange(_taskAttachments.Capabilities.Select(item =>
             new ChatAttachmentChip($"capability:{item.Id:D}", item.Name, "plugin")));
         chips.AddRange(_taskAttachments.Apps.Select(item =>
-            new ChatAttachmentChip($"app:{item.Id:D}", item.Name, string.IsNullOrWhiteSpace(item.IconKey) ? "all-modes" : item.IconKey)));
+            new ChatAttachmentChip($"app:{item.Id:D}", item.Name, item.Key.ToLowerInvariant() switch
+            {
+                "boards" => "boards", "write" => "document", "present" => "present", "data" => "table",
+                "files" => "files", "canvas" => "pen", "studio" => "studio", "spaces" => "chat",
+                "build" or "dev" => "build", "games" => "gamepad", "settings" => "settings", _ => item.IconKey
+            })));
         return chips;
     }
 
@@ -87,6 +92,8 @@ public sealed partial class NewChatPage
         }
 
         if (!changed) return;
+        if (!id.StartsWith("attachment:", StringComparison.Ordinal) && !id.StartsWith("file:", StringComparison.Ordinal))
+            RememberDraftCatalogue();
         RefreshAttachmentStatus();
         RefreshResponseControls();
         _scene.SetStatus("Attachment removed from this chat.");
@@ -120,6 +127,7 @@ public sealed partial class NewChatPage
             // when the user has not typed since this read began: a late restore must never
             // overwrite newer typing.
             RestoreOriginalDraftText(draft.Content);
+            RestoreDraftCatalogue(draft);
             if (string.IsNullOrWhiteSpace(draft.AttachmentIdsJson)) return;
 
             Guid[] ids;
@@ -208,7 +216,8 @@ public sealed partial class NewChatPage
 
     private Conversation OriginalDraftInputOwner => _originalDraftInputOwner ?? _conversation;
 
-    private sealed record OriginalDraftMutation(Conversation Target, string Content, Guid[] AttachmentIds, Guid? BranchId)
+    private sealed record OriginalDraftMutation(Conversation Target, string Content, Guid[] AttachmentIds, Guid? BranchId,
+        string? CatalogueReferences = null)
     {
         // This is the destination of THIS mutation's actual canonical write, never a live
         // alias for whichever branch becomes current later. Access is under _originalDraftGate.
@@ -218,7 +227,8 @@ public sealed partial class NewChatPage
 
         public bool HasSameInputAs(OriginalDraftMutation other) =>
             Target.Id == other.Target.Id && string.Equals(Content, other.Content, StringComparison.Ordinal) &&
-            AttachmentIds.SequenceEqual(other.AttachmentIds);
+            AttachmentIds.SequenceEqual(other.AttachmentIds) &&
+            string.Equals(CatalogueReferences, other.CatalogueReferences, StringComparison.Ordinal);
 
         /// <summary>The exact accepted identity of one snapshot: owning conversation, text,
         /// captured attachment ids and captured branch. A later edit, a different attachment set,
@@ -261,10 +271,12 @@ public sealed partial class NewChatPage
     /// branch key this page had resolved for that conversation at capture time.</summary>
     private OriginalDraftMutation CaptureOriginalDraftMutation(Conversation target, string content, IEnumerable<Guid> attachmentIds)
     {
-        bool known;
-        Guid branchId;
-        lock (_originalDraftGate) known = _originalDraftBranches.TryGetValue(target.Id, out branchId);
-        return new(target, content ?? string.Empty, attachmentIds.OrderBy(id => id).ToArray(), known ? branchId : null);
+        lock (_originalDraftGate)
+        {
+            var known = _originalDraftBranches.TryGetValue(target.Id, out var branchId);
+            return new(target, content ?? string.Empty, attachmentIds.OrderBy(id => id).ToArray(),
+                known ? branchId : null, _draftCatalogueOwner == target.Id ? _draftCatalogue : null);
+        }
     }
 
     private void RememberOriginalDraftBranch(Guid conversationId, Guid branchId)
@@ -330,7 +342,6 @@ public sealed partial class NewChatPage
             await RequireChatOriginal().AwaitAsync(acknowledgement).ConfigureAwait(false);
         // The pre-seal final-draft owner already waits for this send. It captures the settled
         // outcome; admitting or awaiting a new mutation here would join that owner back to self.
-        if (_originalWork.IsRetiring) return;
         lock (_originalDraftGate)
         {
             // A newer snapshot for the SAME conversation is newer user data: never retire it.
@@ -339,6 +350,9 @@ public sealed partial class NewChatPage
             // The composer may still own this conversation's text; newer typing there wins.
             if (OriginalDraftInputOwner.Id == accepted.Target.Id && Volatile.Read(ref _originalComposerRevision) != accepted.Revision)
                 return;
+            if (_draftCatalogueOwner == accepted.Target.Id && _draftCatalogue == accepted.Consumed.CatalogueReferences)
+                ResetDraftCatalogue();
+            if (_originalWork.IsRetiring) return;
         }
         _ = EnqueueOriginalDraftMutationAsync(new OriginalDraftMutation(accepted.Target, string.Empty, [], accepted.Consumed.ResolvedBranchId));
     }
@@ -471,7 +485,7 @@ public sealed partial class NewChatPage
             // composing. Only explicit ordinary departure with unsent input persists its
             // draft. The same ordered chain owns eventual branch/draft acknowledgement.
             if (!mutation.PublishRegularOnDeparture ||
-                (mutation.AttachmentIds.Length == 0 && string.IsNullOrWhiteSpace(mutation.Content))) return;
+                (mutation.AttachmentIds.Length == 0 && mutation.CatalogueReferences is null && string.IsNullOrWhiteSpace(mutation.Content))) return;
             if (!_unpublishedFreshChat.TryUpdate(target.Id, FreshChatOwnership.PublishingRegularDraft, FreshChatOwnership.Eligible))
                 return; // The user changed the lifecycle before this storage command could own it.
             try
@@ -490,7 +504,7 @@ public sealed partial class NewChatPage
         if (branchId is null)
         {
             var branch = await _conversationProduction.GetCurrentBranchAsync(target.Id, CancellationToken.None).ConfigureAwait(false);
-            if (branch is null && (mutation.AttachmentIds.Length != 0 || !string.IsNullOrWhiteSpace(mutation.Content)))
+            if (branch is null && (mutation.AttachmentIds.Length != 0 || mutation.CatalogueReferences is not null || !string.IsNullOrWhiteSpace(mutation.Content)))
                 branch = await _conversationProduction.EnsureRootBranchAsync(target.Id, CancellationToken.None).ConfigureAwait(false);
             branchId = branch?.Id;
         }
@@ -502,7 +516,7 @@ public sealed partial class NewChatPage
             // before resolution. A newer queued mutation is a distinct object and stays intact.
             mutation.BindResolvedBranch(branchId.Value);
         }
-        if (mutation.AttachmentIds.Length == 0 && string.IsNullOrWhiteSpace(mutation.Content))
+        if (mutation.AttachmentIds.Length == 0 && mutation.CatalogueReferences is null && string.IsNullOrWhiteSpace(mutation.Content))
         {
             await _conversationProduction.DeleteDraftAsync(target.Id, branchId.Value, CancellationToken.None).ConfigureAwait(false);
             return;
@@ -513,7 +527,7 @@ public sealed partial class NewChatPage
                 branchId.Value,
                 mutation.Content ?? string.Empty,
                 JsonSerializer.Serialize(mutation.AttachmentIds),
-                DateTimeOffset.UtcNow),
+                DateTimeOffset.UtcNow) { CatalogueReferencesJson = mutation.CatalogueReferences },
             CancellationToken.None).ConfigureAwait(false);
     }
 

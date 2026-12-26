@@ -144,7 +144,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         IMessageAttachmentService? messageAttachments = null,
         IConversationProductionRepository? conversationProduction = null,
         bool enableFreshChatTemporaryLifecycle = false,
-        HomeModelSelectionSource? homeModels = null)
+        HomeModelSelectionSource? homeModels = null,
+        CakeOS.Cui.Themes.CuiThemePreferenceContext? interfaceTheme = null)
     {
         _bus = bus;
         _conversations = conversations;
@@ -174,7 +175,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _conversation = CreateConversation(HavenMode.Chat);
         TrackUnpublishedFreshChat(_conversation);
 
-        _scene = new ChatHavenScene(_genUiNativeResolver);
+        _scene = new ChatHavenScene(_genUiNativeResolver, interfaceTheme);
         AutomationProperties.SetAutomationId(this, "HavenNativeChatPage");
         AutomationProperties.SetName(this, "9to1-native Chat page");
         Scene = new HavenSceneControl(new HavenAvaloniaImageResolver(), _genUiNativeResolver) { Root = _scene.Root };
@@ -712,7 +713,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         DemandOriginalChatCurrent();
         _availableCapabilities = capabilities ?? [];
         _availableApps = apps ?? [];
-        _scene.SetCatalogue(agents ?? [], capabilities ?? [], instructions ?? [], apps ?? []);
+        _availableAgents = agents ?? [];
+        _availableInstructions = instructions ?? [];
+        _scene.SetCatalogue(_availableAgents, _availableCapabilities, _availableInstructions, _availableApps);
+        _catalogueReady = true;
+        ResolveDraftCatalogue();
     }
 
     public void SetAssistantCatalogue(IReadOnlyList<AssistantDefinitionSnapshot>? assistants, string? unavailableMessage = null)
@@ -781,6 +786,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _persistedAttachments.Clear();
         _attachmentSourcePaths.Clear();
         _taskAttachments.Clear();
+        ResetDraftCatalogue();
         _pendingInstruction = null;
         _pendingInstructionPreservesDraft = false;
         RefreshResponseControls();
@@ -805,6 +811,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         {
             case AgentDefinition agent:
                 _activeAgent = agent;
+                RefreshAttachmentStatus();
                 SetProjectionStatus($"{agent.Name} selected.");
                 break;
             case CapabilityDefinition capability:
@@ -812,6 +819,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 break;
             case PromptDefinition instruction:
                 if (_activeInstructions.All(item => item.Id != instruction.Id)) _activeInstructions.Add(instruction);
+                RefreshAttachmentStatus();
                 SetProjectionStatus($"{instruction.Name} instruction added.");
                 break;
             case ChatActionMode actionMode:
@@ -828,6 +836,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 RefreshAttachmentStatus();
                 break;
         }
+        if (selection.Item is AgentDefinition or PromptDefinition or ModeDefinition)
+            RememberDraftCatalogue();
         RefreshResponseControls();
     }
 
@@ -839,6 +849,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         if (_taskAttachments.IsCapabilityAttached(capability.Id))
         {
             _taskAttachments.RemoveCapability(capability.Id);
+            RememberDraftCatalogue();
             SetProjectionStatus($"{capability.Name} removed from this chat context.");
             RefreshAttachmentStatus();
             return;
@@ -850,22 +861,78 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     {
         DemandOriginalChatCurrent();
         _taskAttachments.AttachSnapshot(snapshot);
+        RememberDraftCatalogue();
         RefreshAttachmentStatus();
         _ = AddFilesAsync(snapshot.Files);
     }
 
-    public Task AddFileAsync() => RunChatOriginalAsync(() => AddFileOriginalBodyAsync());
+    private bool _choosingFiles;
+
+    public Task AddFileAsync() => RunChatOriginalAsync(AddFileOriginalBodyAsync);
 
     private async Task AddFileOriginalBodyAsync()
     {
-        var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
-        if (storage is null) return;
-        var files = await AwaitChatOriginalAsync(storage.OpenFilePickerAsync(new FilePickerOpenOptions
+        if (_choosingFiles) return;
+        if (_conversation.IsTemporary && _messageAttachments is not null)
         {
-            Title = "Add files to this chat",
-            AllowMultiple = true
-        }));
-        await AwaitChatOriginalAsync(AddFilesAsync(files.Select(file => file.TryGetLocalPath()).OfType<string>()));
+            _scene.SetStatus("Turn off Temporary chat to keep files in this conversation.");
+            return;
+        }
+        var window = TopLevel.GetTopLevel(this);
+        var storage = window?.StorageProvider;
+        if (storage?.CanOpen != true)
+        {
+            _scene.SetStatus("The file picker isn’t available in this window.");
+            return;
+        }
+        _choosingFiles = true;
+        var mention = _activeMention;
+        var draft = _composerInput.Text;
+        try
+        {
+            IReadOnlyList<IStorageFile> files;
+            try
+            {
+                files = await AwaitChatOriginalAsync(storage.OpenFilePickerAsync(new FilePickerOpenOptions
+                {
+                    Title = "Add files to this chat",
+                    AllowMultiple = true
+                }));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                RetainHandledOriginalChatCause(error);
+                DemandOriginalChatPublication();
+                _scene.SetStatus("Couldn’t open the picker. Check your file access and try again.");
+                return;
+            }
+            try
+            {
+                DemandOriginalChatPublication();
+                if (files.Count == 0) return;
+                if (!ReferenceEquals(window, TopLevel.GetTopLevel(this)))
+                {
+                    _scene.SetStatus("This chat moved. Choose the files again from its current window.");
+                    return;
+                }
+                var paths = files.Select(file => file.TryGetLocalPath()).OfType<string>().ToArray();
+                if (paths.Length == 0)
+                {
+                    _scene.SetStatus("Choose a file that’s available on this device.");
+                    return;
+                }
+                var previousCount = _pendingAttachmentIds.Count + _taskAttachments.Files.Count();
+                await AwaitChatOriginalAsync(AddFilesAsync(paths));
+                DemandOriginalChatPublication();
+                if (mention is not null && _activeMention == mention && _composerInput.Text == draft &&
+                    _pendingAttachmentIds.Count + _taskAttachments.Files.Count() > previousCount)
+                    ConsumeActiveMention();
+                if (paths.Length != files.Count)
+                    _scene.SetStatus("Some selections weren’t available locally. Review the attached files before sending.");
+            }
+            finally { foreach (var file in files) file.Dispose(); }
+        }
+        finally { _choosingFiles = false; }
     }
 
     public Task AddFilesAsync(IEnumerable<string> paths) => RunChatOriginalAsync(() => AddFilesOriginalBodyAsync(paths));
@@ -875,8 +942,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         ArgumentNullException.ThrowIfNull(paths);
         var selected = paths
             .Where(path => !string.IsNullOrWhiteSpace(path))
-            .Select(path => Path.GetFullPath(path.Trim()))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(path => Path.GetFullPath(path))
+            .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
             .ToArray();
         if (selected.Length == 0) return;
 
@@ -944,7 +1011,14 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         }
 
         await AwaitChatOriginalAsync(RefreshPersistedAttachmentPromptContextAsync());
-        if (added > 0) await AwaitChatOriginalAsync(SavePendingAttachmentDraftAsync());
+        if (added > 0)
+        {
+            // A successful attachment import already persisted this regular
+            // conversation. Publish its real route only once its draft is durable.
+            var wasUnpublished = _unpublishedFreshChat.TryRemove(_conversation.Id, out _);
+            await AwaitChatOriginalAsync(SavePendingAttachmentDraftAsync());
+            if (wasUnpublished) ConversationStateChanged?.Invoke(this, EventArgs.Empty);
+        }
         RefreshAttachmentStatus();
         if (added > 0)
         {
@@ -1369,6 +1443,13 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _scene.AddActionSelected += (_, action) =>
         {
             if (_originalWork.IsRetiring) return;
+            // The page owns the picker for every host. Other commands still
+            // travel to the host's own menu dispatch.
+            if (action == AddMenu.AddMenuAction.File)
+            {
+                _ = AddFileAsync();
+                return;
+            }
             if (_activeMention is not null) ConsumeActiveMention();
             AddActionSelected?.Invoke(this, action);
         };
@@ -1442,6 +1523,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         // draft write never inherits a presentation publication demand; restore/clear
         // publications are recorded as observed text rather than saved.
         var text = _composerInput.Text ?? string.Empty;
+        var caret = _composerInput.CaretIndex;
         OriginalDraftMutation? observedMutation = null;
         lock (_originalDraftGate)
         {
@@ -1451,6 +1533,15 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             }
             else if (!string.Equals(text, _originalComposerText, StringComparison.Ordinal))
             {
+                // TextChanging is synchronous, just before the native caret move.
+                // When the old prefix and suffix both match an insertion at the
+                // old caret, the new token includes every inserted character.
+                var prior = _originalComposerText ?? string.Empty;
+                var inserted = text.Length - prior.Length;
+                if (inserted > 0 && caret >= 0 && caret <= prior.Length &&
+                    prior.AsSpan(0, caret).SequenceEqual(text.AsSpan(0, caret)) &&
+                    prior.AsSpan(caret).SequenceEqual(text.AsSpan(caret + inserted)))
+                    caret += inserted;
                 _originalComposerText = text;
                 if (!_originalWork.IsRetiring)
                 {
@@ -1464,14 +1555,14 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         }
         // Metadata is serialized above; no actual draft/source callback runs beneath it.
         if (observedMutation is not null) _ = EnqueueOriginalDraftMutationAsync(observedMutation);
-        RunOriginalChatNotification(() => OnComposerEditCompletedOriginalBody(sender, e));
+        RunOriginalChatNotification(() => OnComposerEditCompletedOriginalBody(caret));
     }
 
-    private void OnComposerEditCompletedOriginalBody(object? sender, EventArgs e)
+    private void OnComposerEditCompletedOriginalBody(int caret)
     {
         if (_originalWork.IsRetiring) return;
         if (_scene.HandleAttachQueryInput()) { _activeMention = null; return; }
-        if (ChatMentionQueryParser.TryParse(_composerInput.Text, _composerInput.CaretIndex, out var mention))
+        if (ChatMentionQueryParser.TryParse(_composerInput.Text, caret, out var mention))
         {
             _activeMention = mention;
             _scene.ShowMentionSearch(mention.Query);
@@ -1489,7 +1580,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _activeMention = null;
         var text = _composerInput.Text;
         if (mention.Start < 0 || mention.Length <= 0 || mention.Start + mention.Length > text.Length) return;
-        if (text[mention.Start] != '@') return;
+        if (text[mention.Start] != '@' ||
+            !text.AsSpan(mention.Start + 1, mention.Length - 1).SequenceEqual(mention.Query.AsSpan())) return;
         _composerInput.Text = text.Remove(mention.Start, mention.Length);
         _composerInput.SetSelection(mention.Start, mention.Start);
     }
@@ -2975,6 +3067,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _persistedAttachments.Clear();
         _attachmentSourcePaths.Clear();
         _taskAttachments.Clear();
+        ResetDraftCatalogue();
         _messages.Clear();
         _redoMessages.Clear();
         ClearResponseFailureOriginalUi();
@@ -3021,6 +3114,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     {
         var owner = _availableApps.FirstOrDefault(app => app.Key.Equals(capability.OwnerAppKey, StringComparison.OrdinalIgnoreCase));
         _taskAttachments.AttachCapability(capability, owner);
+        RememberDraftCatalogue();
         SetProjectionStatus($"{capability.Name} attached as chat relevance; permissions are unchanged.");
         RefreshAttachmentStatus();
     }

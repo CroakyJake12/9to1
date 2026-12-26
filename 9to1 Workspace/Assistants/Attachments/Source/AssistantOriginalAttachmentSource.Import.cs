@@ -117,7 +117,8 @@ public sealed partial class AssistantOriginalAttachmentSource
                         ids = [.. ids, attachment.Id];
                     }
                     var candidate = new ConversationDraft(original.OriginalConversation.Id, branchId,
-                        snapshot.Draft?.Content ?? string.Empty, JsonSerializer.Serialize(ids), now);
+                        snapshot.Draft?.Content ?? string.Empty, JsonSerializer.Serialize(ids), now)
+                    { CatalogueReferencesJson = snapshot.Draft?.CatalogueReferencesJson };
                     await source.ReadCleanup(() => sql.CloseAndDrainAsync()).ConfigureAwait(false); sql = null;
                     var intent = new WriteIntent(this, original, snapshot, attachment, candidate, selected, processed, content,
                         detachedId is null ? CanonicalAttachmentDraftMutation.Import : CanonicalAttachmentDraftMutation.Detach, Guid.NewGuid());

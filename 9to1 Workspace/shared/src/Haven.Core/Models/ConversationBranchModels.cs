@@ -158,7 +158,13 @@ public sealed record ConversationDraft(
     Guid? BranchId,
     string Content,
     string AttachmentIdsJson,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt)
+{
+    // Catalogue IDs only. These are never commands, credentials or grants.
+    // Omit the empty value so historical attachment receipts round-trip unchanged.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? CatalogueReferencesJson { get; init; }
+}
 
 /// <summary>
 /// Represents message bookmark and keeps its related state and behavior together.

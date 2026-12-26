@@ -35,7 +35,7 @@ internal sealed partial class ChatHavenScene
     {
         ArgumentNullException.ThrowIfNull(chips);
         _composerSource.Chips = chips
-            .Select(chip => new ChatComposerChip(chip.Id, chip.Label, chip.Invokable))
+            .Select(chip => new ChatComposerChip(chip.Id, chip.Label, chip.Invokable, chip.IconKey))
             .ToArray();
         ComposerView.RefreshSurface();
     }

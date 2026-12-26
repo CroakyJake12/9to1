@@ -30,6 +30,16 @@ internal static class ConversationProductionSchema
             command.CommandText = Sql;
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
+            // This table is installed independently of numbered app migrations.
+            // Upgrade existing profiles under the same serialized transaction as
+            // the table creator, without changing the legacy attachment ID array.
+            command.CommandText = "SELECT 1 FROM pragma_table_info('conversation_drafts') WHERE name='catalogue_references_json';";
+            if (await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is null)
+            {
+                command.CommandText = "ALTER TABLE conversation_drafts ADD COLUMN catalogue_references_json TEXT NULL;";
+                await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             await using var migration = connection.CreateCommand();
             migration.Transaction = transaction;
             migration.CommandText = "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(9, $appliedAt);";
@@ -159,6 +169,7 @@ internal static class ConversationProductionSchema
             branch_id TEXT NULL REFERENCES conversation_branches(id) ON DELETE CASCADE,
             content TEXT NOT NULL,
             attachment_ids_json TEXT NOT NULL DEFAULT '[]',
+            catalogue_references_json TEXT NULL,
             updated_at TEXT NOT NULL
         );
         CREATE UNIQUE INDEX IF NOT EXISTS ix_conversation_drafts_scope

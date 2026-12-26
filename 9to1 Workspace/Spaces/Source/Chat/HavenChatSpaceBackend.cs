@@ -228,7 +228,8 @@ public sealed class HavenChatSpaceBackend : IChatSpaceBackend
                 branchId,
                 content,
                 JsonSerializer.Serialize(attachmentIds),
-                DateTimeOffset.UtcNow),
+                DateTimeOffset.UtcNow)
+            { CatalogueReferencesJson = actual.Draft?.BranchId == branchId ? actual.Draft?.CatalogueReferencesJson : null },
             cancellationToken).ConfigureAwait(false);
     }
 

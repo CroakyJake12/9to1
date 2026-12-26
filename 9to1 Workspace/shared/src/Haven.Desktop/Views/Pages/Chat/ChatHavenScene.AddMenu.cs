@@ -160,7 +160,7 @@ internal sealed partial class ChatHavenScene
         var compact = viewportWidth <= 600;
         var availableWidth = Math.Max(1, viewportWidth - 24);
         var composerWidth = ComposerView.Bounds.Width > 0 ? ComposerView.Bounds.Width : availableWidth;
-        var width = Math.Min(820, Math.Min(composerWidth, availableWidth));
+        var width = Math.Min(596, Math.Min(composerWidth, availableWidth));
         if (ComposerView.TranslatePoint(default, owner) is not { } composerPoint
             || _addMenuPopupTarget.TranslatePoint(default, owner) is not { } targetPoint) return;
 

@@ -162,7 +162,11 @@ public sealed partial class ConversationRepository
         if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             actual = new ConversationDraft(id, reader.NullableGuid("branch_id"), reader.String("content"),
-                reader.String("attachment_ids_json"), reader.DateTimeOffset("updated_at"));
+                reader.String("attachment_ids_json"), reader.DateTimeOffset("updated_at"))
+            {
+                CatalogueReferencesJson = reader.IsDBNull(reader.GetOrdinal("catalogue_references_json"))
+                    ? null : reader.String("catalogue_references_json")
+            };
             if (actual.BranchId is { } actualBranch && actualBranch != branchId ||
                 await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 throw new InvalidOperationException("The local chat already has a separate draft.");

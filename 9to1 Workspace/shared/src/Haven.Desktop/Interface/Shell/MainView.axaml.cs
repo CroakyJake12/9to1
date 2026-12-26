@@ -1057,7 +1057,6 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
             page.ConfigureTaskWorkspaceNavigation(OpenOriginalTaskWorkspaceAsync);
         page.ModelChanged += OnNewChatModelChanged;
         page.ConversationStateChanged += OnNewChatConversationStateChanged;
-        page.AddActionSelected += OnNewChatAddActionSelected;
         page.AddCatalogItemSelected += OnNewChatCatalogItemSelected;
 #if !ANDROID
         page.AssistantCatalogueRequested += OnNewChatAssistantCatalogueRequested;
@@ -2237,12 +2236,6 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
 
     private static CapabilityPlatform CurrentCapabilityPlatform =>
         OperatingSystem.IsAndroid() ? CapabilityPlatform.Android : CapabilityPlatform.Windows;
-
-    private async void OnNewChatAddActionSelected(object? sender, AddMenu.AddMenuAction action)
-    {
-        if (action == AddMenu.AddMenuAction.File && sender is NewChatPage page)
-            await page.AddFileAsync();
-    }
 
     private async void OnNewChatCatalogItemSelected(object? sender, AddMenuSelection selection)
     {

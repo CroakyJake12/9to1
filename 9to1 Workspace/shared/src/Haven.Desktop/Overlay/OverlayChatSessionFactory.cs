@@ -13,7 +13,8 @@ internal sealed class OverlayChatSessionFactory(
     IConversationRepository conversations,
     CapabilityRegistryService capabilities,
     ICatalogRepository catalog,
-    IModeRegistry modes)
+    IModeRegistry modes,
+    CakeOS.Cui.Themes.CuiThemePreferenceContext? theme = null)
 {
     /// <summary>Optional typed host seam applied to every page the factory creates. Hosts use
     /// it to wire page events (for example the local-model recovery request) to host-owned
@@ -65,9 +66,9 @@ internal sealed class OverlayChatSessionFactory(
         // transport. Inject it explicitly so NewChatPage's IOllamaClient slot binds to the
         // routed source instead of resolving the raw Ollama registration in the container.
         var routed = services.GetRequiredService<IProviderModelClient>();
-        var page = enableFreshChatTemporaryLifecycle
+        var page = theme is null
             ? ActivatorUtilities.CreateInstance<NewChatPage>(services, routed, enableFreshChatTemporaryLifecycle)
-            : ActivatorUtilities.CreateInstance<NewChatPage>(services, routed);
+            : ActivatorUtilities.CreateInstance<NewChatPage>(services, routed, enableFreshChatTemporaryLifecycle, theme);
         try
         {
             if (WireHost is not null) WireHost(page);

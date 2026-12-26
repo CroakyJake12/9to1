@@ -488,7 +488,10 @@ public sealed partial class ConversationProductionRepository(
                 reader.GetString(reader.GetOrdinal("content")),
                 reader.GetString(reader.GetOrdinal("attachment_ids_json")),
                 DateTimeOffset.Parse(reader.GetString(reader.GetOrdinal("updated_at")), System.Globalization.CultureInfo.InvariantCulture))
-            : null;
+            {
+                CatalogueReferencesJson = reader.IsDBNull(reader.GetOrdinal("catalogue_references_json"))
+                    ? null : reader.GetString(reader.GetOrdinal("catalogue_references_json"))
+            } : null;
     }
 
     /// <summary>
@@ -544,11 +547,12 @@ public sealed partial class ConversationProductionRepository(
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "INSERT INTO conversation_drafts(conversation_id,branch_id,content,attachment_ids_json,updated_at) VALUES($conversationId,$branchId,$content,$attachments,$updatedAt);";
+        command.CommandText = "INSERT INTO conversation_drafts(conversation_id,branch_id,content,attachment_ids_json,catalogue_references_json,updated_at) VALUES($conversationId,$branchId,$content,$attachments,$references,$updatedAt);";
         command.Parameters.AddWithValue("$conversationId", draft.ConversationId.ToString());
         command.Parameters.AddWithValue("$branchId", (object?)draft.BranchId?.ToString() ?? DBNull.Value);
         command.Parameters.AddWithValue("$content", draft.Content);
         command.Parameters.AddWithValue("$attachments", draft.AttachmentIdsJson);
+        command.Parameters.AddWithValue("$references", (object?)draft.CatalogueReferencesJson ?? DBNull.Value);
         command.Parameters.AddWithValue("$updatedAt", draft.UpdatedAt.ToString("O"));
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }

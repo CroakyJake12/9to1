@@ -223,10 +223,13 @@ public sealed class ChatRecoveryCuiView : ContentControl, IDisposable, IAsyncDis
     /// <summary>Readiness injection seam used by tests to hold/observe the real host show
     /// pipeline; defaults to production readiness. The SAME production host/loader/document are
     /// exercised, never an alternate renderer.</summary>
-    internal ChatRecoveryCuiView(ChatRecoveryBindings bindings, ICuiSceneReadiness readiness)
+    private readonly CakeOS.Cui.Themes.CuiThemePreferenceContext? _themePreference;
+    internal ChatRecoveryCuiView(ChatRecoveryBindings bindings, ICuiSceneReadiness readiness,
+        CakeOS.Cui.Themes.CuiThemePreferenceContext? themePreference = null)
     {
         _bindings = bindings ?? throw new ArgumentNullException(nameof(bindings));
         _readiness = readiness ?? ChatRecoveryReadiness.Instance;
+        _themePreference = themePreference;
         _host = new CuiSceneHost();
         AutomationProperties.SetAutomationId(this, "ChatRecoveryCuiView");
         AutomationProperties.SetName(this, "Local model recovery");
@@ -249,6 +252,7 @@ public sealed class ChatRecoveryCuiView : ContentControl, IDisposable, IAsyncDis
                     "spaces.chat.recovery", "Chat Recovery", "Chat",
                     ChatRecoveryCuiDocument.Load(), _bindings, _bindings, _readiness)
                 {
+                    ThemePreference = _themePreference,
                     IsPublicationCurrent = () => !_closing
                 };
                 var rawShow = _host.ShowAsync(scene, cancellationToken);
