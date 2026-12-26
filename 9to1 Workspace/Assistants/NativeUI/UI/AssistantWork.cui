@@ -14,7 +14,7 @@
   <Page id="assistant-work-page" AccessibleName="Assistant conversation and work" Background="{Resource CuiWorkspaceBrush}">
     <Container id="assistant-work-layout" Type="Grid" ColumnSizes="1fr 0">
       <Container id="assistant-work-main" Column="0" Type="Grid" RowSizes="Auto 1fr Auto" Layer="0">
-        <Container id="assistant-identity-bar" Row="0" Type="Grid" ColumnSizes="Auto 1fr Auto" MinHeight="66" Padding="16,12" CellGap="12" Background="{Resource CuiChromeMaterial}">
+        <Container id="assistant-identity-bar" Row="0" Type="Grid" ColumnSizes="Auto 1fr Auto" MinHeight="54" Padding="16,8" CellGap="12" Background="{Resource CuiChromeMaterial}">
           <Container Type="Wrap" CellGap="6" VerticalAlignment="Center" AccessibleName="Assistant actions">
             <Button id="assistant-navigation-toggle" action="OpenAssistantNavigation" Active="{Binding ShowAssistantNavigationToggle}" Interactive="{Binding CanOpenAssistantNavigation}" AccessibleName="Show assistants" Padding="10,7" Chromeless="True">Assistant</Button>
           </Container>
@@ -24,11 +24,14 @@
           </Container>
           <Button id="assistant-workspace-toggle" Column="2" MinHeight="40" CornerRadius="14" action="ToggleAssistantWorkspace" Interactive="{Binding CanToggleAssistantWorkspace}" Text="{Binding AssistantWorkspaceToggleLabel}" Padding="10,8" VerticalAlignment="Center" />
         </Container>
-        <Container id="assistant-conversation-content" Row="1" Type="Grid" RowSizes="Auto 1fr" MaxWidth="832" HorizontalAlignment="Stretch" Padding="16,10,16,12" CellGap="8">
-          <Button id="new-conversation" action="assistants.conversation.new" Interactive="{Binding CanNewConversation}" HorizontalAlignment="Right" Padding="10,7" Chromeless="True" Row="0">New conversation</Button>
+        <Container id="assistant-conversation-content" Row="1" Type="Grid" RowSizes="Auto 1fr" MaxWidth="810" HorizontalAlignment="Stretch" Padding="16,8,16,8" CellGap="8">
+          <Container Type="Wrap" Row="0" HorizontalAlignment="Right" CellGap="6">
+            <Button id="new-conversation" action="assistants.conversation.new" Interactive="{Binding CanNewConversation}" Padding="12,7" Background="Transparent" BorderWidth="0">New conversation</Button>
+            <Button id="assistant-new-task" action="assistants.task.new" Interactive="{Binding CanNewConversation}" Padding="12,7" CornerRadius="16">New task</Button>
+          </Container>
           <Object id="assistant-conversation" Type="AssistantConversation" AccessibleName="Assistant conversation" Row="1" />
         </Container>
-        <Container Row="2" Type="Vertical Stack" Padding="16,0,16,10" CellGap="4">
+        <Container Row="2" Type="Vertical Stack" Padding="16,0,16,4" CellGap="4" Active="{Binding HasWorkspaceStatus}">
           <Text Text="{Binding Status}" FontSize="12" TextWrapping="Wrap" AccessibleName="Assistant work status" Foreground="{Resource CuiTextSoftBrush}" />
           <Text Text="{Binding Error}" FontSize="13" TextWrapping="Wrap" AccessibleName="Assistant work error" Active="{Binding HasError}" />
         </Container>
@@ -41,8 +44,13 @@
             <Button id="assistant-workspace-close" action="CloseAssistantWorkspace">Close workspace</Button>
             <Button id="assistant-workspace-to-navigation" action="OpenAssistantNavigation" Active="{Binding ShowAssistantNavigationToggle}" Interactive="{Binding CanOpenAssistantNavigation}">Show assistants</Button>
           </Container>
+          <Container Type="Wrap" CellGap="6">
+            <Button id="assistant-save-draft" action="assistants.draft.save" Interactive="{Binding CanSaveDraft}" Padding="10,7">Save draft</Button>
+            <Button id="conversation-refresh-models" action="assistants.model.refresh" Interactive="{Binding CanRefreshConversationModels}" Padding="10,7">Refresh models</Button>
+          </Container>
+          <Text Text="{Binding ModelAvailabilityHelp}" Active="{Binding ShowModelAvailabilityHelp}" FontSize="13" TextWrapping="Wrap" />
           <Container id="assistant-workspace-models" Type="Vertical Stack" AccessibleName="Available conversation models" CellGap="8" Padding="12" CornerRadius="17" Background="{Resource CuiPanelBrush}" Active="{Binding HasModels}">
-            <Text Text="Available models" FontSize="14" FontWeight="SemiBold" />
+            <Text Text="Conversation model" FontSize="14" FontWeight="SemiBold" />
             <Container Type="Wrap" VerticalScrolling="True" HorizontalScrolling="False" MaxHeight="160" CellGap="6" Active="{Binding HasModels}">
               <Repeat Source="{Binding Models}" As="model" Key="{Binding model.Id}">
                 <Button action="ChooseModel" Text="{Binding model.Label}" Interactive="{Binding CanChooseModel}" Padding="10,7" CornerRadius="12" FontSize="12" FontWeight="SemiBold" />

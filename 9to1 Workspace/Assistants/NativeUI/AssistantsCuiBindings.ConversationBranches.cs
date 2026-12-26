@@ -42,7 +42,7 @@ public sealed partial class AssistantsCuiBindings
             _branchRows = (data?.Branches ?? []).Where(branch => branch.ConversationId == data!.Conversation.Id)
                 .Select(branch => new ConversationBranchRow(branch)).ToArray();
         }
-        Set("ConversationBranches", _branchRows); Set("HasConversationBranches", _branchRows.Length != 0);
+        Set("ConversationBranches", _branchRows); Set("HasConversationBranches", _branchRows.Length > 1);
         Set("CanContinueConversationBranch", CanChangeConversationBranch);
         Set("ConversationBranchHelp", _branchBusy ? "Opening this branch…"
             : _streaming || HasUnsettledBranchTask(data?.CanonicalTask) || HasUnsettledBranchTask(_snapshot.Work?.CanonicalTask)

@@ -164,6 +164,8 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
             { actualSurface.BindOriginalGeneratedUiHost(generated); return true; });
             if (_attachmentPicker is { } picker) Acquire(original, () =>
             { actualSurface.BindOriginalAttachmentPicker(picker); return true; });
+            var composer = Acquire(original, () => AttachConversationComposer(actualSurface));
+            await original.AwaitAsync(Acquire(original, () => composer.InitializeAsync(token)));
             await original.AwaitAsync(Acquire(original, () => actualSurface.InitializeAsync(token)));
             await RequireReadyAsync(original, token);
             DemandPublication(actualSurface); original.DemandPublication();
@@ -191,6 +193,8 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
                 await start.Task;
                 DemandAlive();
                 var surface = _surface ?? throw new InvalidOperationException("The actual Assistant surface is unavailable.");
+                if (_composer is { } composer)
+                    await original.AwaitAsync(Acquire(original, composer.CaptureOriginalActionSettlement));
                 if (!await original.AwaitAsync(Acquire(original, () => surface.PrepareToCloseAsync(caller)))) return false;
                 await RequireReadyAsync(original, caller);
                 DemandPublication(surface); original.DemandPublication();
@@ -352,9 +356,17 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
                 CloudflareOriginalExecutionGuard.InvokeOriginal(this, () =>
                 {
                     _spaceChromeBridge?.Dispose(); _spaceChromeBridge = null;
+                    if (_composer is not null && _surface is not null)
+                        _surface.Bindings.ComposerChanged -= RefreshComposer;
                     return true;
                 });
             }).GetTask()));
+            if (_composer is { } composer)
+            {
+                var close = await sources.AwaitAsync(sources.Invoke(() =>
+                    Dispatcher.UIThread.InvokeAsync<Task>(composer.CloseAsync).GetTask()));
+                await sources.AwaitAsync(close);
+            }
             if (_attachmentPicker is { } picker)
                 await sources.AwaitAsync(sources.Invoke(picker.CloseAndDrainOriginalAsync));
             if (_surface is { } surface)

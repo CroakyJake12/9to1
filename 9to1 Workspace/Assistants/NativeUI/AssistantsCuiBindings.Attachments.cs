@@ -23,9 +23,9 @@ public sealed partial class AssistantsCuiBindings
         Set("HasDraftAttachments", _attachmentRows.Count != 0);
         Set("CanPickAttachment", CanChangeAttachments && _hasAttachmentPicker && valid);
         Set("CanDetachAttachment", CanChangeAttachments && valid);
-        Set("AttachmentStatus", !valid ? "This saved attachment list needs attention before it can be changed." :
-            _attachmentStatus ?? (_hasAttachmentPicker ? "Choose a text, DOCX, PPTX or XLSX file already saved in Files. Review access in Home before it is attached. Attached documents currently require a local model." :
-            "File selection is not available in this window."));
+        var status = !valid ? "This saved attachment list needs attention before it can be changed." : _attachmentStatus;
+        Set("AttachmentStatus", status ?? "");
+        Set("HasAttachmentStatus", !string.IsNullOrWhiteSpace(status));
     }
     internal AttachmentRow? CurrentAttachmentRow(object? item) => item is AttachmentRow row && Current &&
         _attachmentRows.Any(actual => ReferenceEquals(actual, row)) &&

@@ -22,6 +22,8 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     private string _prompt = "";
     private Guid? _promptConversation;
     private string _route = "home";
+    private bool _showDeviceDetails;
+    private bool _extraIdentityFields;
     private bool _unavailable;
     private bool _streaming;
     private AssistantOriginalConversationObservation? _originalChatStopObservation;
@@ -77,6 +79,9 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
 
     public event PropertyChangedEventHandler? PropertyChanged;
     public event Action? PromptChanged;
+    public event Action? ComposerChanged;
+    public IReadOnlyList<AttachmentRow> ComposerAttachments => Current ? _attachmentRows : [];
+    public bool IsResponding => Current && _streaming;
     public AssistantConfigurationDraft? Draft => Current ? _draft : null;
     public string Prompt => Current ? _prompt : "";
     public AssistantModelChoice? SelectedModel => Current ? _selectedModel : null;
@@ -156,7 +161,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         return row.Original;
     }
     public void EditConfiguration(AssistantDefinitionSnapshot? definition)
-    { _draft = new(definition); _route = "configuration"; Refresh(); }
+    { _draft = new(definition); _extraIdentityFields = definition is not null; _route = "configuration"; Refresh(); }
     public void ConfigurationSaved(AssistantConfigurationDraft.Submission submitted, AssistantDefinitionSnapshot saved)
     { (_draft ?? throw new InvalidOperationException("The form is unavailable.")).Acknowledge(submitted, saved); Refresh(); }
     public void DiscardConfiguration() { _draft?.DiscardChanges(); Refresh(); }
@@ -183,6 +188,14 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     private static bool SameModelIdentity(AssistantModelChoice left, AssistantModelChoice right) =>
         left.ProviderId.Equals(right.ProviderId, StringComparison.OrdinalIgnoreCase) &&
         left.Model.Name.Equals(right.Model.Name, StringComparison.OrdinalIgnoreCase);
+
+    internal static string DisplayModel(AssistantModelChoice choice)
+    {
+        if (!string.IsNullOrWhiteSpace(choice.Model.DisplayName)) return choice.Model.DisplayName;
+        var name = choice.Model.Name;
+        if (name.StartsWith("dulche-local:local-", StringComparison.Ordinal)) return "On this device";
+        return name.StartsWith(choice.ProviderId + ":", StringComparison.Ordinal) ? name[(choice.ProviderId.Length + 1)..] : name;
+    }
 
     private static AssistantModelChoice? ChooseConfiguredModel(AssistantsWorkspaceSnapshot snapshot)
     {
@@ -323,7 +336,9 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         "assistants.project.older" => !_hasPendingProjectSubmission && _projectChooserVisible && _hasMoreProjects &&
             _publishedProjectSearchRevision == _projectSearchRevision && !_projectBusy && !Busy,
         "assistants.project.cancel" => _projectChooserVisible && !_projectBusy && !Busy,
-        "assistants.create.start" => !Busy,
+        "assistants.details" => _route == "home",
+        "assistants.configuration.more" => _route == "configuration" && !Busy,
+        "assistants.create.start" => !Busy && !_streaming,
         "assistants.avatar.choose" => CanChooseAvatar,
         "assistants.avatar.select" => HasCurrentAvatarRows,
         "assistants.avatar.cancel" => _avatarChooserVisible && CanChooseAvatar,
@@ -367,6 +382,16 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         if (!IsCurrentOriginalRepeatAction(command, parameter)) return ValueTask.CompletedTask;
         if (IsActionAvailable(command) != true)
             return ValueTask.FromException(new InvalidOperationException("This Assistant action is unavailable."));
+        if (command is "assistants.details" or "assistants.configuration.more")
+        {
+            _publish(() =>
+            {
+                if (command == "assistants.details") _showDeviceDetails = !_showDeviceDetails;
+                else _extraIdentityFields = !_extraIdentityFields;
+                Refresh();
+            });
+            return ValueTask.CompletedTask;
+        }
         if (command == "assistants.v10.refresh")
             return RefreshV10ContractAsync(cancellationToken);
         if (command == "assistants.spaces.browse" && !ReferenceEquals(parameter, _spaceNavigationTarget))
@@ -675,12 +700,13 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         Set("HasActiveWork", active);
         Set("SelectedWork", work is null ? Array.Empty<WorkRow>() : new[] { new WorkRow(work.TaskId, work.PromptSummary, work.State.ToString(), false) });
         Set("HasSelectedWork", work is not null);
-        Set("Status", _snapshot.IsSaving ? "Saving…" : _snapshot.IsLoading ? "Loading…" : selected is null ? "Choose an Assistant or create one." : "");
+        Set("Status", _snapshot.IsSaving ? "Saving…" : _snapshot.IsLoading ? "Loading…" : "");
+        Set("HasWorkspaceStatus", _snapshot.IsSaving || _snapshot.IsLoading || _snapshot.Error is not null);
         Set("Error", _snapshot.Error ?? ""); Set("HasError", _snapshot.Error is not null);
         Set("DependencyStatus", string.Join(" · ", _snapshot.HostCapabilities.Where(capability => capability.State != AssistantSupportState.Available).Select(capability => capability.Reason)));
         Set("HasDependencyStatus", _snapshot.HostCapabilities.Any(capability => capability.State != AssistantSupportState.Available));
         RefreshHomeReadiness();
-        Set("CanCreate", usable && !Busy); Set("CanRefresh", usable && !Busy);
+        Set("CanCreate", usable && !Busy && !_streaming); Set("CanRefresh", usable && !Busy);
         Set("SelectedAssistantName", selected?.Configuration.Name ?? "Assistant");
         Set("SelectedAssistantDescription", selected?.Configuration.Description ?? "");
         Set("SelectedAssistantActivity", work?.State.ToString() ?? "No current task selected.");
@@ -708,8 +734,18 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         Set("CanPause", usable && _snapshot.Work?.Controls?.CanPause == true && !Busy);
         Set("CanResume", usable && CanResume && !Busy); Set("CanStop", usable && _snapshot.Work?.Controls?.CanStop == true && !Busy);
         Set("CanDelete", false);
-        Set("ConfigurationTitle", _draft?.Identity is null ? "Create Assistant" : "Configure Assistant");
-        Set("ConfigurationIdentityLabel", _draft?.Identity is null ? "Your Assistant keeps its identity across conversations." : $"Saved revision {_draft.ExpectedRevision}");
+        var creating = _draft?.Identity is null;
+        Set("ShowDeviceDetails", _showDeviceDetails);
+        Set("DeviceDetailsAction", _showDeviceDetails ? "Hide device details" : "Device details");
+        Set("ShowIdentityFields", _extraIdentityFields);
+        Set("IdentityAction", _extraIdentityFields ? "Hide details" : "Icon, purpose and role");
+        Set("ShowSavedSettings", !creating);
+        Set("CreatingAssistant", creating);
+        Set("ConfigurationTitle", creating ? "New assistant" : "Assistant settings");
+        Set("ConfigurationIdentityLabel", creating
+            ? "Start with a name. You can change the instructions and manage access later."
+            : "Choose how this assistant works and what it can use.");
+        Set("ShowDiscardDraft", _draft?.IsDirty == true);
         Set("DraftName", configuration?.Name ?? ""); Set("DraftDescription", configuration?.Description ?? "");
         Set("DraftPurpose", configuration?.Purpose ?? ""); Set("DraftInstructions", configuration?.Instructions ?? "");
         Set("DraftRole", configuration?.Role ?? "");
@@ -717,8 +753,10 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         Set("DraftAllowFallback", configuration?.Model.AllowFallback == true);
         RefreshMemoryConfiguration(configuration, usable);
         Set("ConfiguredModelLabel", string.IsNullOrWhiteSpace(configuration?.Model.ModelId)
-            ? "No preferred model. Choose from the current saved configuration catalogue."
-            : $"Preferred model: {configuration.Model.ModelId} · {configuration.Model.ProviderId ?? "current provider"}");
+            ? "Use the model selected in the toolbar."
+            : _snapshot.Models.FirstOrDefault(model => model.Model.Name == configuration.Model.ModelId &&
+                model.ProviderId == configuration.Model.ProviderId) is { } preferred
+                ? "Preferred model · " + DisplayModel(preferred) : "Your preferred model is unavailable.");
         RefreshConfigurationModels(usable);
         Set("EffortChoices", Enum.GetValues<EffortLevel>().Select(effort => new EffortRow(effort.ToString(), effort,
             configuration?.Model.Effort == effort ? $"{effort} · selected" : effort.ToString(), usable && _draft is not null && !Busy)).ToArray());
@@ -757,13 +795,13 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         Set("ConversationTitle", _snapshot.Conversation?.Conversation.Title ?? "Start a conversation");
         Set("ConversationAvailability", _snapshot.ConversationBinding is null ? "Create or open a conversation for this Assistant." : "");
         Set("Models", _snapshot.Models.Select(model => new ModelRow($"{model.ProviderId}/{model.Model.Name}",
-            $"{model.Model.Name} · {model.ProviderId}", model)).ToArray());
+            DisplayModel(model), model)).ToArray());
         Set("HasModels", _snapshot.Models.Count != 0); Set("CanChooseModel", usable && !Busy && !_streaming);
         Set("SelectedModelLabel", _selectedModel is null
             ? !string.IsNullOrWhiteSpace(selected?.Configuration.Model.ModelId)
                 ? $"Configured model unavailable: {selected.Configuration.Model.ModelId}. Choose an available model explicitly."
                 : "No authorized model is currently available."
-            : $"Model: {_selectedModel.Model.Name} · {_selectedModel.ProviderId}");
+            : DisplayModel(_selectedModel));
         Set("Prompt", _prompt); Set("CanEditPrompt", usable && _snapshot.ConversationBinding is not null && !_branchBusy);
         Set("OriginalChatStopInput", _originalChatStopObservation);
         Set("CanStopReply", usable && CanStopOriginalReply);
@@ -777,6 +815,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         RefreshConversationBranches();
         RefreshConversationSearch();
         Set("AttachmentSummary", string.Join(" · ", _attachmentRows.Select(attachment => attachment.Name)));
+        if (Current) ComposerChanged?.Invoke();
     }
 
     public sealed class ConfiguredProjectPreferenceRow

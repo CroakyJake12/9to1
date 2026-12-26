@@ -65,6 +65,6 @@ public sealed partial class AssistantsCuiBindings
         internal AssistantOriginalConfigurationModelCatalogue Catalogue { get; }
         internal AssistantModelChoice Original { get; }
         public int Id { get; }
-        public string Label => Original.Model.Name + " · " + Original.ProviderId;
+        public string Label => DisplayModel(Original);
     }
 }

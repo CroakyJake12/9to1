@@ -86,51 +86,18 @@ internal sealed class ChatSpaceComposerSource : IChatComposerSource
 
     public ValueTask FormatSelection(string command)
     {
-        var input = LiveInput;
-        if (input is not null && input.SelectionLength > 0)
-        {
-            var start = input.SelectionStart;
-            var text = input.Text;
-            var selected = text.Substring(start, input.SelectionLength);
-            var wrapped = Wrap(selected, command);
-            if (string.Equals(wrapped, selected, StringComparison.Ordinal)) return ValueTask.CompletedTask;
-            input.Text = text.Remove(start, input.SelectionLength).Insert(start, wrapped);
-            input.SetSelection(start, start + wrapped.Length);
-            return ValueTask.CompletedTask;
-        }
-        // A collapsed caret or unavailable input is not authority to rewrite the whole draft.
-        // Match the ordinary Chat source: formatting only edits an explicit live selection.
+        LiveInput?.Format(command);
         return ValueTask.CompletedTask;
     }
 
     public ValueTask InsertEmoji(string emoji)
     {
-        var input = LiveInput;
-        if (input is not null)
-        {
-            var text = input.Text ?? string.Empty;
-            var start = Math.Clamp(input.SelectionStart, 0, text.Length);
-            var length = Math.Clamp(input.SelectionLength, 0, text.Length - start);
-            input.Text = text.Remove(start, length).Insert(start, emoji);
-            input.SetSelection(start + emoji.Length, start + emoji.Length);
-            input.Focus();
-            return ValueTask.CompletedTask;
-        }
-        return InsertEmojiIntoDraft(emoji);
+        if (LiveInput is not { } input) return InsertEmojiIntoDraft(emoji);
+        input.InsertEmoji(emoji);
+        return ValueTask.CompletedTask;
     }
 
     public ValueTask CancelEdit() => _dispatch("chat.cancel-edit", null, CancellationToken.None);
-
-    private static string Wrap(string text, string command) => command switch
-    {
-        "Bold" => $"**{text}**",
-        "Italic" => $"_{text}_",
-        "Code" => $"`{text}`",
-        "Link" => $"[{text}](url)",
-        "Quote" => $"> {text}",
-        "Bullet" => $"- {text}",
-        _ => text
-    };
 
     private ValueTask InsertEmojiIntoDraft(string emoji)
     {

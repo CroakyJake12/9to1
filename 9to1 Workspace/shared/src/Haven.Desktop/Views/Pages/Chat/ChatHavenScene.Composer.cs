@@ -113,41 +113,8 @@ internal sealed partial class ChatHavenScene
     /// <summary>Formatting edits the current selection in the real CUI input using the actual
     /// selection endpoints, preserving forward/backward selection and the caret. An empty
     /// selection leaves the entire draft and caret unchanged.</summary>
-    public void FormatComposerSelection(string command)
-    {
-        if (Input.SelectionLength <= 0) return;
-        var start = Input.SelectionStart;
-        var text = Input.Text;
-        var selected = text.Substring(start, Input.SelectionLength);
-        var wrapped = command switch
-        {
-            "Bold" => $"**{selected}**",
-            "Italic" => $"_{selected}_",
-            "Code" => $"`{selected}`",
-            "Link" => $"[{selected}](url)",
-            "Quote" => $"> {selected}",
-            "Bullet" => $"- {selected}",
-            "Strikethrough" => $"~~{selected}~~",
-            _ => selected
-        };
-        if (string.Equals(wrapped, selected, StringComparison.Ordinal)) return;
-        Input.Text = text.Remove(start, Input.SelectionLength).Insert(start, wrapped);
-        Input.SetSelection(start, start + wrapped.Length);
-    }
-
-    /// <summary>Inserts a chosen emoji at the real caret, replacing any active selection and
-    /// keeping focus in the composer input.</summary>
-    public void InsertComposerEmoji(string emoji)
-    {
-        if (string.IsNullOrEmpty(emoji)) return;
-        var text = Input.Text ?? string.Empty;
-        var start = Math.Clamp(Input.SelectionStart, 0, text.Length);
-        var length = Math.Clamp(Input.SelectionLength, 0, text.Length - start);
-        var next = text.Remove(start, length).Insert(start, emoji);
-        Input.Text = next;
-        Input.SetSelection(start + emoji.Length, start + emoji.Length);
-        Input.Focus();
-    }
+    public void FormatComposerSelection(string command) => Input.Format(command);
+    public void InsertComposerEmoji(string emoji) => Input.InsertEmoji(emoji);
 
     /// <summary>Emoji is inserted through the typed port (see <see cref="InsertComposerEmoji"/>);
     /// this legacy entry point remains only to keep the retired HUI surface out of presentation.</summary>

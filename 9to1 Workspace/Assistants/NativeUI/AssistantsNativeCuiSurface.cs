@@ -102,7 +102,9 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
             _registry = CreateChromeRegistry();
             var home = OwnScene(new CuiSceneHost(CreateAvatarRegistry())); DemandCurrent();
             var configuration = OwnScene(new CuiSceneHost(CreateAvatarRegistry())); DemandCurrent();
-            var conversation = OwnScene(new CuiSceneHost(CreateConversationRegistry()));
+            var conversationRegistry = CreateConversationRegistry();
+            _conversationRegistry = conversationRegistry;
+            var conversation = OwnScene(new CuiSceneHost(conversationRegistry));
             _richConversationScene = conversation; DemandCurrent();
             var workRegistry = CreateChromeRegistry();
             workRegistry.RegisterObjectRenderer("AssistantConversation", _ => conversation);
@@ -145,6 +147,20 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
     public bool IsPresentationCurrent(AssistantConversationBinding actual, long generation) => !IsRetiring &&
         generation == PresentationGeneration && ReferenceEquals(_binding, actual) &&
         ReferenceEquals(_controller.Snapshot.ConversationBinding, actual);
+
+    private readonly CuiControlRegistry _conversationRegistry;
+
+    // Desktop owns the same composer used by Chat and Tasks. Keep the dependency
+    // pointing into this assembly and hand the editor only its authored mount.
+    public void BindConversationComposer(Control composer)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        ArgumentNullException.ThrowIfNull(composer);
+        DemandCurrent();
+        if (OriginalInitialization is not null)
+            throw new InvalidOperationException("Attach the composer before opening the conversation.");
+        _conversationRegistry.BindAuthoredControl("assistant-composer-mount", _ => composer);
+    }
 
     public Task InitializeAsync(CancellationToken token = default)
     {
@@ -515,7 +531,11 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
                     await ReadConfigurationModelsAsync(token);
                 }
                 break;
-            case "assistants.configuration.back": PublishSynchronous(Bindings.ShowWork); break;
+            case "assistants.configuration.back":
+                if (Bindings.Draft?.Identity is null || _controller.Snapshot.SelectedAssistant is null)
+                    PublishSynchronous(Bindings.ShowHome);
+                else PublishSynchronous(Bindings.ShowWork);
+                break;
             case "assistants.configuration.discard": PublishSynchronous(Bindings.DiscardConfiguration); break;
             case "assistants.configuration.models.read": await ReadConfigurationModelsAsync(token); break;
             case "assistants.configuration.model.choose": await ChooseConfigurationModelAsync(parameter, token); break;
@@ -639,7 +659,20 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
         // The definition is already ACKNOWLEDGED and adopted by its form above. Provision
         // Main after that boundary, so a failure cannot turn Retry into a second Assistant.
         if (submitted.Identity is null && _controller.OriginalCanonicalBridge is IAssistantMainConversationOwner)
+        {
             await SourceAsync(() => _controller.OpenAssistantAsync(definition.Identity, token));
+            if (_controller.Snapshot.ConversationBinding?.Definition.Identity == definition.Identity &&
+                ReferenceEquals(draft, Bindings.OriginalDraft) && !draft.IsDirty)
+            {
+                PublishSynchronous(() =>
+                {
+                    Bindings.ShowWork();
+                    Bindings.DismissAssistantNavigationAfterOpen();
+                });
+                await RefreshOriginalConversationModelsAsync(token);
+                return;
+            }
+        }
         if (_controller.Snapshot.ConversationBinding is not null)
             await SourceAsync(() => _controller.ListAvailableModelsAsync(token));
         await ReadConfigurationModelsAsync(token);

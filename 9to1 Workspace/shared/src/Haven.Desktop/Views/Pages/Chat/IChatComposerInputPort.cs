@@ -22,3 +22,43 @@ public interface IChatComposerInputPort
     void ClearSelection();
     void Focus();
 }
+
+/// <summary>Operate on the mounted editor's live selection. No parallel draft buffer.</summary>
+internal static class ChatComposerEditing
+{
+    internal static void Format(this IChatComposerInputPort input, string command)
+    {
+        if (input.SelectionLength <= 0) return;
+        var start = input.SelectionStart;
+        var text = input.Text;
+        var selected = text.Substring(start, input.SelectionLength);
+        var wrapped = command switch
+        {
+            "Bold" => $"**{selected}**",
+            "Italic" => $"_{selected}_",
+            "Code" => $"`{selected}`",
+            "Link" => $"[{selected}](url)",
+            "Quote" => $"> {selected}",
+            "Bullet" => $"- {selected}",
+            "Strikethrough" => $"~~{selected}~~",
+            _ => selected
+        };
+        if (string.Equals(wrapped, selected, StringComparison.Ordinal)) return;
+        input.Text = text.Remove(start, input.SelectionLength).Insert(start, wrapped);
+        input.SetSelection(start, start + wrapped.Length);
+    }
+
+    /// <summary>Inserts a chosen emoji at the real caret, replacing any active selection and
+    /// keeping focus in the composer input.</summary>
+    internal static void InsertEmoji(this IChatComposerInputPort input, string emoji)
+    {
+        if (string.IsNullOrEmpty(emoji)) return;
+        var text = input.Text ?? string.Empty;
+        var start = Math.Clamp(input.SelectionStart, 0, text.Length);
+        var length = Math.Clamp(input.SelectionLength, 0, text.Length - start);
+        var next = text.Remove(start, length).Insert(start, emoji);
+        input.Text = next;
+        input.SetSelection(start + emoji.Length, start + emoji.Length);
+        input.Focus();
+    }
+}

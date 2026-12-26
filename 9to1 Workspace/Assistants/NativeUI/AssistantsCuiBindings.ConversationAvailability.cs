@@ -19,11 +19,12 @@ public sealed partial class AssistantsCuiBindings
             : _snapshot.Models.Count == 0
                 ? "No model available. Use Model preferences, then refresh. You can save a draft."
                 : "Choose a model in Workspace. Your saved preference is unchanged.");
-        Set("ComposerAvailability", !hasConversation ? "Open a conversation to write a message."
-            : _snapshot.SelectedAssistant?.Configuration.Enabled != true ? "This Assistant is disabled. Enable it in Configure before sending."
-            : _selectedModel is null ? "Send is unavailable until you choose an authorized model."
-            : _streaming ? "Your Assistant is responding."
-            : Busy ? "Wait for the current operation to finish."
-            : string.IsNullOrWhiteSpace(_prompt) ? "Write a message to begin." : "");
+        var status = !hasConversation ? ""
+            : _snapshot.SelectedAssistant?.Configuration.Enabled != true ? "Enable this assistant in its settings to send messages."
+            : _streaming ? "Responding…"
+            : _selectedModel is null && !Busy ? "Choose an available model in the toolbar. Your draft will be saved."
+            : "";
+        Set("ComposerAvailability", status);
+        Set("HasComposerAvailability", status.Length > 0);
     }
 }
