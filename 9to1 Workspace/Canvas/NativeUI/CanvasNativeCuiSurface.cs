@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
 using HavenOS.Files;
 
@@ -42,6 +43,11 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
     internal void RefreshActions()
     {
         if (_available && !_disposed) _bindings?.RefreshAvailability();
+    }
+
+    internal void FocusDrawing()
+    {
+        if (_available && !_disposed && !_draftLocked) _viewport?.Focus();
     }
 
     internal bool UseShortcut(string key)
@@ -88,16 +94,32 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
 
     // Keep the Canvas model independent of the desktop runtime. Only local
     // tool values have a write-back path, never document or authority fields.
-    private sealed class ToolBindings(CanvasCuiWorkspace workspace) : ICuiWritableBindingContext, INotifyPropertyChanged
+    private sealed class ToolBindings(CanvasCuiWorkspace workspace, CanvasNativeViewport.DrawingAids aids)
+        : ICuiWritableBindingContext, INotifyPropertyChanged, ICuiActionDispatcher, ICuiActionAvailability
     {
-        public bool TryGetValue(string path, out object? value) => workspace.TryGetValue(path, out value);
-        public bool TrySetValue(string path, object? value) => workspace.SetToolValue(path, value);
+        public bool TryGetValue(string path, out object? value) => path.StartsWith("Aid", StringComparison.Ordinal)
+            ? aids.TryGet(path, out value) : workspace.TryGetValue(path, out value);
+        public bool TrySetValue(string path, object? value) => path.StartsWith("Aid", StringComparison.Ordinal)
+            ? aids.TrySet(path, value) : workspace.SetToolValue(path, value);
+        public bool? IsActionAvailable(string command) => command.StartsWith(DrawingPrefix, StringComparison.Ordinal)
+            ? aids.CanInvoke(command[DrawingPrefix.Length..]) : workspace.IsActionAvailable(command);
+        public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
+        {
+            if (!command.StartsWith(DrawingPrefix, StringComparison.Ordinal))
+                return workspace.DispatchAsync(command, parameter, cancellationToken);
+            if (parameter is not null) throw new ArgumentException("Use the current tool settings.");
+            return aids.InvokeAsync(command[DrawingPrefix.Length..], cancellationToken);
+        }
+        private const string DrawingPrefix = "9to1.Canvas.Aid.";
         public event PropertyChangedEventHandler? PropertyChanged
         {
-            add => workspace.PropertyChanged += value;
-            remove => workspace.PropertyChanged -= value;
+            add { workspace.PropertyChanged += value; aids.OptionsChanged += value; }
+            remove { workspace.PropertyChanged -= value; aids.OptionsChanged -= value; }
         }
     }
+
+    internal bool UseInstrumentKey(Avalonia.Input.Key key) =>
+        !_disposed && !_draftLocked && _available && _viewport?.Aids.UseKey(key) == true;
 
     public Task? OriginalCloseTask => _originalWork.OriginalCloseTask;
 
@@ -137,6 +159,8 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
                     ? new(true, _selection.CapabilityReason)
                     : tool == CanvasPrimaryTool.Pan && _available
                     ? new(true, "Pan this view with the pointer; wheel zooms around its position. The document is unchanged.")
+                    : tool == CanvasPrimaryTool.Tools && _available && !_draftLocked
+                        ? new(true, "Measure distances, line up a stroke or sample the drawing.")
                     : tool == CanvasPrimaryTool.Insert && StageInkForSave && _available && ink is not null &&
                       ink.IsAvailable() && _ink?.HasSubmittedStroke != true && _eraser?.HasSubmittedOperation != true &&
                       _selection?.HasSubmittedOperation != true
@@ -149,7 +173,7 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
                         : CanvasToolCapability.Unavailable(tool switch
                             {
                                 CanvasPrimaryTool.Insert => "Open this drawing in an editable Canvas tab to insert a shape.",
-                                CanvasPrimaryTool.Tools => "Measuring, straightedge and fill tools aren’t available here yet.",
+                                CanvasPrimaryTool.Tools => "Finish the current change to use drawing tools.",
                                 CanvasPrimaryTool.Eraser => _eraser?.Status ?? _ink?.Status ?? "The native eraser operation is unavailable.",
                                 _ => _eraser?.Status ?? _ink?.Status ?? "This native tool has no current owning input operation.",
                             }),
@@ -164,14 +188,18 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
             _selection = new CanvasNativeSelectionInput(_viewport, _document, _tools, eraser,
                 () => _available && !_disposed && !HasDraft && _ink?.HasSubmittedStroke != true && _eraser?.HasSubmittedOperation != true);
             _selection.Changed += InkChanged;
+            _viewport.Aids.Attach(_tools, () => _available && !_disposed && !_draftLocked &&
+                _ink?.HasSubmittedStroke != true && _eraser?.HasSubmittedOperation != true &&
+                _selection?.HasSubmittedOperation != true);
             _bindings = new CanvasCuiWorkspace(DispatchView, CommandAvailable, _tools, _eraser, _selection)
                 { RequestAsk = RequestAsk };
             _viewport.ViewChanged += ViewChanged;
             _bindings.RefreshViewZoom(_viewport.ViewZoom);
             _bindings.Refresh(_document.Snapshot, ink is null ? "Read only" : "Saved in Files",
                 _document.CompatibilityReport);
+            var actions = new ToolBindings(_bindings, _viewport.Aids);
             var availability = await _originalWork.ObserveOriginalAsync(_scene.ShowAsync(new("canvas", "Canvas", "Canvas", Views.LoadStateful(CanvasCuiWorkspace.WorkspaceSource),
-                new ToolBindings(_bindings), _bindings, readiness)
+                actions, actions, readiness)
             { ThemePreference = theme, IsPublicationCurrent = () => !_disposed && !_lifetime.IsCancellationRequested }, token));
             token.ThrowIfCancellationRequested();
             if (availability.State != CuiSceneAvailabilityState.Ready)

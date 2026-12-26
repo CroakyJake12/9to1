@@ -7,6 +7,16 @@ namespace HavenOS.Apps.Canvas;
 /// Saved selection outlines use the native geometry and its retained affine transform.</summary>
 public static class CanvasShapeOutline
 {
+    public static string Label(string toolId) => toolId switch
+    {
+        "shape.rectangle" => "Rectangle",
+        "shape.ellipse" => "Ellipse",
+        "shape.line" => "Line",
+        "shape.arrow" => "Arrow",
+        "highlighter" => "Marker",
+        _ => "Stroke"
+    };
+
     public static bool Supports(CanvasRnoteInkKind kind) => kind is CanvasRnoteInkKind.Rectangle
         or CanvasRnoteInkKind.Ellipse or CanvasRnoteInkKind.Line or CanvasRnoteInkKind.Arrow;
 

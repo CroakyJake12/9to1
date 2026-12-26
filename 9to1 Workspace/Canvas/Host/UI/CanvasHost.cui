@@ -116,7 +116,6 @@
               </Container>
             </Button>
           </Container>
-          <Text Column="1" Active="{Binding ShowDraftCount}" MaxWidth="146" Text="{Binding DraftLabel}" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
         </Container>
         <Container Type="Vertical Stack" Row="1" margin="24" Active="{Binding HasNoRetainedCanvas}">
           <Text text="This Canvas is no longer available. Return to your canvases to reopen its current version." text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />

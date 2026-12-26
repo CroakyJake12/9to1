@@ -7,7 +7,8 @@ namespace HavenOS.Apps.Canvas;
 public sealed record CanvasStrokeSelectionEntry(Guid StrokeId, int Position, int Count, string Colour,
     double Width, string LayerName, bool IsLocked, bool CanDelete, bool CanTranslate)
 {
-    public string Summary => $"Stroke {Position} of {Count}, {Colour}, width {Width}, {LayerName}{(IsLocked ? ", locked" : "")}";
+    public string Kind { get; init; } = "Stroke";
+    public string Summary => $"{Kind} {Position} of {Count}, {Colour}, width {Width}, {LayerName}{(IsLocked ? ", locked" : "")}";
 }
 public sealed record CanvasStrokeSelectionSnapshot(Guid ArtifactId, Guid RevisionId,
     IReadOnlyList<CanvasStrokeSelectionEntry> Strokes);

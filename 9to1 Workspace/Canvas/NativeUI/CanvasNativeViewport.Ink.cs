@@ -128,20 +128,33 @@ public partial class CanvasNativeViewport
             return true;
         }
 
+        // The displayed sample includes local unsaved ink, but never cursors,
+        // selection handles, the temporary ruler, or application controls.
+        internal Color CompositeAt(Point point, Color backdrop)
+        {
+            foreach (var entry in _entries)
+            {
+                var path = entry.Path;
+                if (path.Pen.Brush is not ISolidColorBrush brush ||
+                    !(path.Dot ? DistanceBetween(point, path.Start) <= path.Pen.Thickness / 2
+                        : path.Geometry.StrokeContains(path.Pen, point))) continue;
+                var a = brush.Color.A / 255.0 * brush.Opacity;
+                var b = (1 - a) * backdrop.A / 255.0;
+                var result = a + b;
+                if (result <= 0) continue;
+                byte Mix(byte top, byte bottom) => (byte)Math.Round((top * a + bottom * b) / result);
+                backdrop = Color.FromArgb((byte)Math.Round(result * 255), Mix(brush.Color.R, backdrop.R),
+                    Mix(brush.Color.G, backdrop.G), Mix(brush.Color.B, backdrop.B));
+            }
+            return backdrop;
+        }
+
         public override void Render(DrawingContext context)
         {
             base.Render(context);
-            if (!_view.HasCurrentFrame() || _view._frame is not { } frame || _view._bitmap is not { } bitmap
-                || Bounds.Width <= 0 || Bounds.Height <= 0) return;
-            var fit = Math.Min(Bounds.Width / bitmap.PixelSize.Width, Bounds.Height / bitmap.PixelSize.Height);
-            var w = fit * bitmap.PixelSize.Width;
-            var h = fit * bitmap.PixelSize.Height;
-            var sx = w / frame.Width * _view._zoom;
-            var sy = h / frame.Height * _view._zoom;
-            var left = (Bounds.Width - w) * .5 * _view._zoom + _view._pan.X;
-            var top = (Bounds.Height - h) * .5 * _view._zoom + _view._pan.Y;
-            using var clip = context.PushClip(new Rect(left, top, w * _view._zoom, h * _view._zoom));
-            using var transform = context.PushTransform(new Matrix(sx, 0, 0, sy, left - frame.X * sx, top - frame.Y * sy));
+            if (!_view.TryProjection(out var projection, out var frame)) return;
+            using var clip = context.PushClip(frame);
+            using var transform = context.PushTransform(projection);
             BuildPreview();
             foreach (var entry in _entries) Paint(entry.Path);
             if (_drawing is { } current) Paint(current);

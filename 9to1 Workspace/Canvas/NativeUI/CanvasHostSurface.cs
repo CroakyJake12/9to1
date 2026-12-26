@@ -123,8 +123,10 @@ public sealed partial class CanvasHostSurface : ContentControl
             if (!save.IsCompletedSuccessfully) _ = ObserveStatusOriginalAsync(save.AsTask());
             return;
         }
+        if (args.KeyModifiers == KeyModifiers.None && (args.Key == Key.Escape || args.Key == Key.Enter && args.Source is TextBox) &&
+            editor.UseInstrumentKey(args.Key)) { args.Handled = true; return; }
         if (args.Source is TextBox || args.Source is Control child && child.FindAncestorOfType<TextBox>() is not null) return;
-        if (args.KeyModifiers == KeyModifiers.None && args.Key is Key.P or Key.H or Key.V or Key.E or Key.I)
+        if (args.KeyModifiers == KeyModifiers.None && args.Key is Key.P or Key.H or Key.V or Key.E or Key.I or Key.T)
             args.Handled = editor.UseShortcut(args.Key.ToString());
         if (command && args.Key is Key.Z or Key.Y)
             args.Handled = editor.TryDraftHistory(args.Key == Key.Z);
@@ -458,11 +460,9 @@ public sealed partial class CanvasHostSurface : ContentControl
         _model.Set("CanSaveInk", standalone && idle && noPending && dirty && !drawing && WriteAvailable());
         _model.Set("ShowInkSave", standalone && retained && WriteAvailable());
         _model.Set("InkChanges", dirty || drawing);
-        _model.Set("ShowDraftCount", _hostWidth >= 680 && dirty && noHomePending);
-        _model.Set("DraftLabel", dirty ? $"{editor!.PendingStrokes} unsaved stroke{(editor.PendingStrokes == 1 ? "" : "s")}" : "");
         _model.Set("InkSaved", !dirty && !drawing && noPending && !_requestUncertain);
         _model.Set("InkStatus", !noHomePending || _requestUncertain ? "Review pending"
-            : drawing ? "Drawing…" : dirty ? $"Save {editor!.PendingStrokes} new stroke{(editor.PendingStrokes == 1 ? "" : "s")} (Ctrl+S)"
+            : drawing ? "Drawing…" : dirty ? $"Save {editor!.PendingStrokes} change{(editor.PendingStrokes == 1 ? "" : "s")} (Ctrl+S)"
             : "Saved in Files");
         _model.Set("CanResume", idle && noPending && retained);
         _model.Set("OpenedName", _opened?.Artifact.DisplayName ?? "Canvas");
@@ -648,7 +648,7 @@ public sealed partial class CanvasHostSurface : ContentControl
         await RequireOriginalOwnerAsync(original, opened.StoreId, token);
         if (!EditorViewActive() || !ReferenceEquals(editor, _view) || !WriteAvailable())
             throw new UnauthorizedAccessException("The active Canvas document changed.");
-        var label = batch.Count == 1 ? "one new stroke" : $"{batch.Count} new strokes";
+        var label = batch.Description;
         SetStatus(await RequestAsync(CanvasStrokeWriteIntent.ActionId, batch.Scopes, batch.Arguments,
             $"Add {label} to “{opened.Artifact.DisplayName}”.", async (cap, cancel) =>
             {
@@ -983,7 +983,22 @@ public sealed partial class CanvasHostSurface : ContentControl
             else throw new InvalidOperationException("This Canvas action is unavailable.");
         }
         catch (Exception error) { SetStatus(error.Message); throw; }
-        finally { _busy = false; RefreshBindings(); }
+        finally
+        {
+            _busy = false;
+            RefreshBindings();
+            if (action == "canvas.host.finish" && _view is CanvasNativeCuiSurface editor)
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_closed || _busy || _preparing || _pendingRequest is not null || _requestUncertain ||
+                        _pendingAudit is not null || _pendingBeginAudit is not null || _pendingOwnership is not null ||
+                        !ReferenceEquals(editor, _view) || !EditorViewActive() ||
+                        TopLevel.GetTopLevel(this) is not Window { IsActive: true } window) return;
+                    if (window.FocusManager?.GetFocusedElement() is Control focus &&
+                        !ReferenceEquals(focus, this) && !this.IsVisualAncestorOf(focus)) return;
+                    editor.FocusDrawing();
+                }, DispatcherPriority.Input);
+        }
         if (completedEmbeddedChoice is not null)
         {
             CompleteEmbeddedChoice(completedEmbeddedChoice);

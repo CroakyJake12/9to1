@@ -222,7 +222,8 @@ public sealed class CanvasRnoteDocument : IDisposable
                 { "#FF000000" => "black", "#FFFF0000" => "red", "#FF0000FF" => "blue", var other => other };
                 return new CanvasStrokeSelectionEntry(id, index + 1, page.StrokeOrder.Count, colour,
                     stroke.ResolvedBrushProperties.BaseWidth, layer.Name, layer.IsLocked,
-                    mutable && !layer.IsLocked, mutable && !layer.IsLocked && stroke.PathGeometry is null);
+                    mutable && !layer.IsLocked, mutable && !layer.IsLocked && stroke.PathGeometry is null)
+                    { Kind = CanvasShapeOutline.Label(stroke.ToolDefinitionId) };
             }).ToArray()));
         }
     }

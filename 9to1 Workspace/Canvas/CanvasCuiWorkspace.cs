@@ -172,7 +172,7 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
             "EraserOptionsVisible" => _tools?.Selected==CanvasPrimaryTool.Eraser,
             "CanEditInk" => IsActionAvailable("9to1.Canvas.Ink.Solid") == true,
             "SelectedToolName" => _tools?.Selected.ToString() ?? "Select",
-            "ToolOptionsVisible" => _tools?.Selected is CanvasPrimaryTool.Pen or CanvasPrimaryTool.Insert or CanvasPrimaryTool.Select or CanvasPrimaryTool.Eraser,
+            "ToolOptionsVisible" => _tools?.Selected is CanvasPrimaryTool.Pen or CanvasPrimaryTool.Insert or CanvasPrimaryTool.Select or CanvasPrimaryTool.Eraser or CanvasPrimaryTool.Tools,
             "ToolOptionsSummary" => OptionsSummary(),
             "ToolCapabilityStatus" => _unavailableToolStatus ?? (_tools is null ? "Native tool input is unavailable" : _tools.Capability(_tools.Selected).Reason),
             "AiSurfaceVisible" => _tools?.Ai?.Snapshot.Visibility == CanvasAiSurfaceVisibility.Expanded,
@@ -452,7 +452,7 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
         // s8.B.d.vii.1/vii.6: name the catalogue and the actual capability
         // reason; never present an empty panel as if it were the tool.
         CanvasPrimaryTool.Insert => $"Drag to draw a {_tools.ShapeKind.ToString().ToLowerInvariant()}.",
-        CanvasPrimaryTool.Tools => $"Measure distance, Straightedge, Colour picker, Fill closed shape. {_tools.Capability(CanvasPrimaryTool.Tools).Reason}",
+        CanvasPrimaryTool.Tools => _tools.Capability(CanvasPrimaryTool.Tools).Reason,
         CanvasPrimaryTool.Pan => _tools.Capability(CanvasPrimaryTool.Pan).Reason,
         _ => _tools is null ? "" : _tools.Capability(_tools.Selected).Reason,
     };

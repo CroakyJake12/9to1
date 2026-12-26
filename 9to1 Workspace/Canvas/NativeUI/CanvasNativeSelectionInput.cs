@@ -27,15 +27,15 @@ public sealed class CanvasNativeSelectionInput : ICanvasSelectionInput, IDisposa
     private double _deltaX, _deltaY;
     private bool _retiring, _disposed, _submitted, _releasing;
     public event EventHandler? Changed;
-    public string Status { get; private set; } = "Select a stroke. Drag or use the arrows to preview a move, then review it in Home.";
-    public string FeedbackStatus { get; private set; } = "Select a stroke to show its retained donor path.";
+    public string Status { get; private set; } = "Select an item. Drag it or use the arrows to preview a move.";
+    public string FeedbackStatus { get; private set; } = "Select an item to see its outline.";
     public bool HasSubmittedOperation => _submitted;
     public bool HasTarget => _target is { } id && _entries.ContainsKey(id);
     internal Guid? SelectedId => HasTarget ? _target : null;
     public string ShortLabel => _target is { } id && _entries.TryGetValue(id, out var entry)
-        ? $"Stroke {entry.Position} of {entry.Count}" : "Select a stroke";
-    public string TargetSummary => _target is { } id && _entries.TryGetValue(id, out var entry) ? entry.Summary : "No stroke selected";
-    public string MoveSummary => HasMovePreview ? $"Move preview: X {_deltaX:0.##}, Y {_deltaY:0.##}. The document is unchanged until Home commits." : "No move preview";
+        ? $"{entry.Kind} {entry.Position} of {entry.Count}" : "Select an item";
+    public string TargetSummary => _target is { } id && _entries.TryGetValue(id, out var entry) ? entry.Summary : "No item selected";
+    public string MoveSummary => HasMovePreview ? $"Move by {_deltaX:+0.##;-0.##;0} px horizontally and {_deltaY:+0.##;-0.##;0} px vertically" : "No move preview";
     public bool IsAvailable => !_retiring && !_disposed && !_submitted && _unavailable is null && _snapshot is not null &&
         _isAvailable() && _document.Identity == (_snapshot.ArtifactId, _snapshot.RevisionId);
     public string CapabilityReason => _unavailable ?? (_submitted ? "Check the submitted edit in Home; reopen its committed revision." : Status);
@@ -100,15 +100,15 @@ public sealed class CanvasNativeSelectionInput : ICanvasSelectionInput, IDisposa
         // Capture target, revision and offsets before any asynchronous Home review. A later
         // focus/selection can neither retarget nor duplicate an uncertain original request.
         if (!CanEdit) throw new UnauthorizedAccessException("The original selection edit owner is no longer current.");
-        _submitted = true; CancelGesture(); Status = "Review this exact selected-stroke edit in Home."; Notify();
+        _submitted = true; CancelGesture(); Status = "Review the change to the selected item."; Notify();
         return _originalWork.RunOriginalAsync(async token =>
         {
             try
             {
                 await _originalWork.ObserveOriginalAsync(_context!.RequestTarget(intent, token));
-                Status = "The selected-stroke edit was submitted. Home determines the committed revision.";
+                Status = "Waiting for the change to be saved.";
             }
-            catch { Status = "Check Home for this selected-stroke request before retrying; its outcome is retained."; throw; }
+            catch { Status = "Check the save status in Home before retrying."; throw; }
             finally { Notify(); }
         }, cancellationToken);
     }
@@ -121,7 +121,7 @@ public sealed class CanvasNativeSelectionInput : ICanvasSelectionInput, IDisposa
         try
         {
             var id = _document.PreviewSelectionTarget(documentPoint.X, documentPoint.Y, _snapshot!.RevisionId);
-            if (id is null) { ClearSelection("No stroke at this position. The document is unchanged."); args.Handled = true; return; }
+            if (id is null) { ClearSelection("Choose an item on the drawing."); args.Handled = true; return; }
             SetTarget(id.Value);
             if (CanMove)
             {
@@ -162,11 +162,11 @@ public sealed class CanvasNativeSelectionInput : ICanvasSelectionInput, IDisposa
         try
         {
             _feedbackPath = _document.CaptureSelectionPath(id, _snapshot!.RevisionId);
-            FeedbackStatus = "The selected donor path is outlined. A solid shifted contour previews an uncommitted move.";
+            FeedbackStatus = "The outline shows where the item will move.";
         }
         catch (Exception error) when (error is NotSupportedException or InvalidDataException or InvalidOperationException or JsonException)
-        { FeedbackStatus = "Selection contour unavailable: " + error.Message; }
-        Status = _entries[id].IsLocked ? "This selected stroke is locked; editing is unavailable." : TargetSummary;
+        { FeedbackStatus = "The selection outline is unavailable."; }
+        Status = _entries[id].IsLocked ? "The selected item is locked." : TargetSummary;
         Notify();
     }
     private void SetMove(double x, double y)
@@ -176,7 +176,7 @@ public sealed class CanvasNativeSelectionInput : ICanvasSelectionInput, IDisposa
         _deltaX = x; _deltaY = y; Status = MoveSummary; Notify();
     }
     private void ClearSelection(string reason)
-    { _target = null; _feedbackPath = null; _deltaX = _deltaY = 0; Status = reason; FeedbackStatus = "No stroke selected."; Notify(); }
+    { _target = null; _feedbackPath = null; _deltaX = _deltaY = 0; Status = reason; FeedbackStatus = "No item selected."; Notify(); }
     private void CancelGesture() { var pointer = _pointer; _pointer = null; _releasing = true; try { pointer?.Capture(null); } finally { _releasing = false; } }
     private void CancelMove(string reason) { CancelGesture(); _deltaX = _deltaY = 0; Status = reason; Notify(); }
     private void RequireCapture() { if (!CanCapture) throw new NotSupportedException(CapabilityReason); }
@@ -186,7 +186,7 @@ public sealed class CanvasNativeSelectionInput : ICanvasSelectionInput, IDisposa
             _snapshot is not null && _document.Identity == (_snapshot.ArtifactId, _snapshot.RevisionId);
         var shown = _viewport.SetSelectionFeedback(_feedbackPath, _deltaX, _deltaY, visible);
         if (visible && _feedbackPath is not null)
-            FeedbackStatus = shown ? "The selected donor path is outlined. A solid shifted contour previews an uncommitted move." :
+            FeedbackStatus = shown ? "The outline shows where the item will move." :
                 "The selection contour is unavailable in this view; the retained selected target is unchanged.";
     }
     private void Notify() { RefreshFeedback(); Changed?.Invoke(this, EventArgs.Empty); }

@@ -78,6 +78,10 @@ public sealed class CanvasStrokeBatch
     public IReadOnlyList<ResourceScope> Scopes => Strokes[0].Scopes;
     public JsonElement Arguments => _arguments.Clone();
     public int Count => Strokes.Length;
+    public string Description => Count == 1
+        ? "one " + CanvasShapeOutline.Label(Strokes[0].Style.ToolId).ToLowerInvariant()
+        : Strokes.All(stroke => stroke.Style.IsShape) ? $"{Count} shapes"
+        : Strokes.Any(stroke => stroke.Style.IsShape) ? $"{Count} drawing items" : $"{Count} strokes";
 
     public static CanvasStrokeBatch Capture(IEnumerable<CanvasStrokeWriteIntent> edits)
     {

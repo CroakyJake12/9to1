@@ -59,7 +59,9 @@ public sealed class CanvasNativeInkInput : IDisposable
         if (!point.Properties.IsLeftButtonPressed || point.Properties.IsEraser || _viewport.ToDocumentPoint(point.Position) is not { } position) return;
         _captured = _document.Identity;
         _style = Inserting ? _tools.InkStyle with { Kind = _tools.ShapeKind } : _tools.InkStyle;
-        _pointer = args.Pointer; _samples.Clear();
+        _pointer = args.Pointer;
+        _samples.Clear();
+        _viewport.Aids.BeginPen(position);
         if (!Add(position.X, position.Y, point.Properties, args.Pointer.Type)) return;
         args.Pointer.Capture(_viewport);
         args.PreventGestureRecognition();
@@ -169,7 +171,7 @@ public sealed class CanvasNativeInkInput : IDisposable
         finally { _submitting = false; NotifyReleased(); }
     }
     private void ClearCapturedInput()
-    { _viewport.InkDraft.ClearPreview(); _samples.Clear(); _captured = null; _style = null; }
+    { _viewport.Aids.EndPen(); _viewport.InkDraft.ClearPreview(); _samples.Clear(); _captured = null; _style = null; }
     private void RetainReleaseFailure(Exception error)
     { if (!_releaseErrors.Any(existing => ReferenceEquals(existing, error))) _releaseErrors.Add(error); }
     private void NotifyReleased()
@@ -184,7 +186,8 @@ public sealed class CanvasNativeInkInput : IDisposable
         if (_samples.Count >= RnoteCanvasEngine.MaximumStrokeSamples)
         { CancelCapture("This stroke exceeds the supported sample count; no partial stroke was submitted."); return false; }
         var pen = type == PointerType.Pen;
-        var sample = new RnotePointerSample(x, y, pen ? properties.Pressure : 0.5,
+        var constrained = _viewport.Aids.Constrain(new(x, y));
+        var sample = new RnotePointerSample(constrained.X, constrained.Y, pen ? properties.Pressure : 0.5,
             pen ? properties.XTilt : 0, pen ? properties.YTilt : 0);
         if (!sample.IsValid) { CancelCapture("The device returned invalid pen data; no change was submitted."); return false; }
         if (Inserting && _samples.Count == 2) _samples[1] = sample;

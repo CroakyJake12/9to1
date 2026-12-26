@@ -32,7 +32,7 @@ public sealed class CanvasToolState : IDisposable
         [new("eraser.mode", "Eraser mode", CanvasToolOptionKind.Choice, ["natural", "quick"])], "canvas.erase.history"),
         Define(CanvasPrimaryTool.Insert, "insert", "Insert", "plus", "I", "crosshair",
         [new("insert.kind", "Insert", CanvasToolOptionKind.Choice, ["Text", "Shapes", "Media", "Table", "Other"])], "canvas.shared.insert"),
-        Define(CanvasPrimaryTool.Tools, "tools", "Tools", "tools", null, "default",
+        Define(CanvasPrimaryTool.Tools, "tools", "Tools", "tools", "T", "crosshair",
         [new("tools.kind", "Specialised tools", CanvasToolOptionKind.Choice, ["Measure distance", "Straightedge", "Colour picker", "Fill closed shape"])], "canvas.donor.tools"),
         Define(CanvasPrimaryTool.AI, "ai", "AI", "sparkles", null, "default", [], "canvas.ai.shared"),
     ];

@@ -18,6 +18,9 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
     private readonly CanvasRnoteDocument _document;
     private readonly ICuiSceneReadiness _readiness;
     private readonly Image _image = new() { Stretch = Stretch.Uniform };
+    // The fitted Image is arranged inside a letterbox. Transform the full
+    // viewport so the image and every drawing layer share the same origin.
+    private readonly Grid _camera = new() { RenderTransformOrigin = RelativePoint.TopLeft };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly SelectionFeedbackControl _selectionFeedback;
     private readonly IDisposable _selectionBrushBinding;
@@ -26,6 +29,8 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private WriteableBitmap? _bitmap;
     private RnoteRenderFrame? _frame;
+    private CanvasRasterFrame? _raster;
+    internal DrawingAids Aids { get; }
     private (Guid ArtifactId, Guid RevisionId)? _frameIdentity;
     private bool _disposed;
     private double _zoom = 1;
@@ -59,9 +64,10 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
         };
         KeyUp += (_, args) => { if (args.Key == Key.Space) _temporaryPan = false; };
         LostFocus += (_, _) => _temporaryPan = false;
-        _image.RenderTransformOrigin = RelativePoint.TopLeft;
+        _camera.Children.Add(_image);
         InkDraft = new CanvasInkDraft(this);
-        Content = new Grid { Children = { _image, InkDraft, _status, _selectionFeedback } };
+        Aids = new DrawingAids(this);
+        Content = new Grid { Children = { _camera, InkDraft, Aids, _status, _selectionFeedback } };
         PointerWheelChanged += Wheel;
         PointerPressed += BeginPan;
         PointerMoved += ContinuePan;
@@ -120,12 +126,14 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
                 var old = _bitmap;
                 _bitmap = bitmap;
                 _frame = output.Frame;
+                _raster = raster;
                 _frameIdentity = snapshot;
                 _image.Source = bitmap;
                 _status.IsVisible = false;
                 old?.Dispose();
                 _selectionFeedback.Reproject();
                 InkDraft?.InvalidateVisual();
+                Aids.InvalidateVisual();
                 return true;
             }
             catch { bitmap.Dispose(); throw; }
@@ -143,17 +151,8 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
         if (!HasCurrentFrame() || Bounds.Width <= 0 || Bounds.Height <= 0) return null;
         if (!double.IsFinite(viewportPosition.X) || !double.IsFinite(viewportPosition.Y) ||
             viewportPosition.X < 0 || viewportPosition.Y < 0 || viewportPosition.X > Bounds.Width || viewportPosition.Y > Bounds.Height) return null;
-        viewportPosition = new Point((viewportPosition.X - _pan.X) / _zoom, (viewportPosition.Y - _pan.Y) / _zoom);
-        var bitmap = _bitmap!;
-        var frame = _frame!;
-        var imageScale = Math.Min(Bounds.Width / bitmap.PixelSize.Width, Bounds.Height / bitmap.PixelSize.Height);
-        var width = bitmap.PixelSize.Width * imageScale;
-        var height = bitmap.PixelSize.Height * imageScale;
-        var left = (Bounds.Width - width) / 2;
-        var top = (Bounds.Height - height) / 2;
-        if (viewportPosition.X < left || viewportPosition.X > left + width || viewportPosition.Y < top || viewportPosition.Y > top + height) return null;
-        return new(frame.X + (viewportPosition.X - left) / width * frame.Width,
-            frame.Y + (viewportPosition.Y - top) / height * frame.Height);
+        return TryProjection(out var projection, out var clip) && clip.Contains(viewportPosition) &&
+            projection.TryInvert(out var inverse) ? viewportPosition.Transform(inverse) : null;
     }
 
     /// <summary>Changes only this native view, never the donor document or durable Files revision.</summary>
@@ -217,6 +216,7 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
         {
             _selectionFeedback.Reproject();
             InkDraft?.InvalidateVisual();
+            Aids.InvalidateVisual();
             ViewChanged?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -228,9 +228,10 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
         Math.Abs(pan.X) <= 1_000_000 && Math.Abs(pan.Y) <= 1_000_000;
     private void ApplyView()
     {
-        _image.RenderTransform = new MatrixTransform(new Matrix(_zoom, 0, 0, _zoom, _pan.X, _pan.Y));
+        _camera.RenderTransform = new MatrixTransform(new Matrix(_zoom, 0, 0, _zoom, _pan.X, _pan.Y));
         _selectionFeedback.Reproject();
         InkDraft?.InvalidateVisual();
+        Aids.InvalidateVisual();
         ViewChanged?.Invoke(this, EventArgs.Empty);
     }
     private void Wheel(object? sender, PointerWheelEventArgs args)
@@ -268,6 +269,8 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
         _bitmap?.Dispose();
         _bitmap = null;
         _frame = null;
+        _raster = null;
+        Aids.Clear();
         _frameIdentity = null;
         _status.Text = message;
         _status.IsVisible = true;
@@ -282,6 +285,7 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
             var errors = new List<Exception>();
             try { _lifetime.Cancel(); } catch (Exception error) { errors.Add(error); }
             try { Clear("Canvas viewport closed."); } catch (Exception error) { errors.Add(error); }
+            try { Aids.Dispose(); } catch (Exception error) { errors.Add(error); }
             try { _selectionBrushBinding.Dispose(); } catch (Exception error) { errors.Add(error); }
             try { _lifetime.Dispose(); } catch (Exception error) { errors.Add(error); }
             if (errors.Count != 0) throw new AggregateException("Canvas viewport native cleanup failed.", errors);
@@ -349,22 +353,17 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
         }
         private Point Map(double x, double y)
         {
-            var frame = owner._frame!; var bitmap = owner._bitmap!;
-            var fitted = Math.Min(owner.Bounds.Width / bitmap.PixelSize.Width, owner.Bounds.Height / bitmap.PixelSize.Height);
-            var width = bitmap.PixelSize.Width * fitted; var height = bitmap.PixelSize.Height * fitted;
-            var left = (owner.Bounds.Width - width) / 2; var top = (owner.Bounds.Height - height) / 2;
-            var result = new Point(((x - frame.X) / frame.Width * width + left) * owner._zoom + owner._pan.X,
-                ((y - frame.Y) / frame.Height * height + top) * owner._zoom + owner._pan.Y);
+            if (!owner.TryProjection(out var projection, out _))
+                throw new InvalidDataException("The drawing no longer has a visible frame.");
+            var result = new Point(x, y).Transform(projection);
             if (!double.IsFinite(result.X) || !double.IsFinite(result.Y)) throw new InvalidDataException("Selection projection is not finite.");
             return result;
         }
         private void UpdateDelta()
         {
             if (!Current()) { _pixelDelta = default; return; }
-            var frame = owner._frame!; var bitmap = owner._bitmap!;
-            var fitted = Math.Min(owner.Bounds.Width / bitmap.PixelSize.Width, owner.Bounds.Height / bitmap.PixelSize.Height);
-            _pixelDelta = new(_documentDelta.X / frame.Width * bitmap.PixelSize.Width * fitted * owner._zoom,
-                _documentDelta.Y / frame.Height * bitmap.PixelSize.Height * fitted * owner._zoom);
+            if (!owner.TryProjection(out var projection, out _)) { _projected = null; return; }
+            _pixelDelta = new(_documentDelta.X * projection.M11, _documentDelta.Y * projection.M22);
             if (!double.IsFinite(_pixelDelta.X) || !double.IsFinite(_pixelDelta.Y)) _projected = null;
         }
         internal bool TryGetBounds(out Rect original, out Rect preview)
