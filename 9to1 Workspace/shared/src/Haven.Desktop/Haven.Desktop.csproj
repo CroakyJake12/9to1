@@ -238,12 +238,28 @@
     <!-- The supported source producer builds outside the historical tracked target.
          Never replace a registered package library in place. -->
     <CanvasLinuxX64Library>$(MSBuildThisFileDirectory)../../../Canvas/obj/rnote-linux-x64/x86_64-unknown-linux-gnu/release/libcakeos_canvas_rnote_poc.so</CanvasLinuxX64Library>
-    <CanvasLinuxX64Library Condition="!Exists('$(CanvasLinuxX64Library)')">$(MSBuildThisFileDirectory)../../../Canvas/rnote-poc/target/release/libcakeos_canvas_rnote_poc.so</CanvasLinuxX64Library>
+    <CanvasLinuxX64SourceTool>$(MSBuildThisFileDirectory)../../../../eng/development/build_canvas_linux_x64.py</CanvasLinuxX64SourceTool>
   </PropertyGroup>
   <ItemGroup Condition="'$(CanvasLinuxX64Library)' != '' and Exists('$(CanvasLinuxX64Library)')">
     <Content Include="$(CanvasLinuxX64Library)">
       <Link>libcakeos_canvas_rnote_poc.so</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+      <CopyToPublishDirectory>Always</CopyToPublishDirectory>
     </Content>
   </ItemGroup>
+  <!-- A managed-only build can still be used to work on other applications.
+       An x64 Linux package must include the bridge built from the current sources. -->
+  <Target Name="AdmitCanvasLinuxX64" BeforeTargets="PrepareForPublish" Condition="'$(CanvasLinuxX64Library)' != ''">
+    <Error Condition="!Exists('$(CanvasLinuxX64Library)')" Text="Build the native Linux x64 Canvas bridge before publishing. See Canvas/rnote-poc/PROVENANCE.md." />
+    <Exec Command="python3 -B &quot;$(CanvasLinuxX64SourceTool)&quot; --verify" />
+  </Target>
+  <Target Name="MatchPublishedCanvasLinuxX64" AfterTargets="Publish" Condition="'$(CanvasLinuxX64Library)' != ''">
+    <GetFileHash Files="$(CanvasLinuxX64Library)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_CanvasBuiltHash" />
+    </GetFileHash>
+    <GetFileHash Files="$(PublishDir)libcakeos_canvas_rnote_poc.so" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_CanvasPublishedHash" />
+    </GetFileHash>
+    <Error Condition="'$(_CanvasBuiltHash)' == '' Or '$(_CanvasBuiltHash)' != '$(_CanvasPublishedHash)'" Text="The published Canvas bridge differs from the admitted source build." />
+  </Target>
 </Project>

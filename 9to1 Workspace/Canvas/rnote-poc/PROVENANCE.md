@@ -1,5 +1,29 @@
 # Provenance: CakeOS Canvas Rnote PoC
 
+## Linux x64 desktop · 26 December 2026
+
+Prepare the native library from the repository root before making a desktop
+package. The development build needs Rust 1.92 or later, Cargo with the
+locked dependencies available offline, patch, binutils, Python 3.11 or later
+and the native development libraries for Rnote, including libxml2, Cairo,
+Pango, librsvg and GLib. The finished app carries the bridge. End users
+do not run Cargo or install Rnote.
+
+    flock --close -w 300 "$HOME/.local/state/9to1-sdk.lock" python3 -B eng/development/guarded_lowmem_build.py --floor-mib 1100 --timeout 3600 --log /tmp/9to1-canvas-linux-build.log -- python3 -B eng/development/build_canvas_linux_x64.py
+
+The [desktop producer](../../../eng/development/build_canvas_linux_x64.py)
+reuses the reviewed Rust source patcher and ABI contract. It builds into
+`Canvas/obj/rnote-linux-x64`, outside the historical `rnote-poc/target`.
+A local receipt records all source and patch hashes, the toolchain, the
+required symbols and the resulting library. Linux x64 publication checks
+the receipt and compares the actual packaged file. The ARM producer and
+its corresponding-source archive requirements remain independent.
+
+Patch 0003 changes the smooth Rnote pen renderer to retain a segment that
+closes a path. The native desktop pilot confirmed reopening a previously
+saved closed drawing. The Insert tools use the existing ABI 3 shaper
+and publish the native geometry. See the [controlled source record](../Source/DONOR-PROVENANCE.md).
+
 ## Current controlled Canvas backend
 
 This is an existing Rnote-derived engine bridge, not a separate drawing engine.

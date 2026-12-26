@@ -1309,10 +1309,10 @@
         ],
         "patch_root": "9to1 Workspace/Canvas/rnote-poc/patches",
         "verdict": "FORK",
-        "note": "The first two patches affect crates/rnote-engine. Patch 0003 corrects the renderer in crates/rnote-compose, which also has a separate serialization change. So here the ENGINE is the modified artifact and must be forked - the inverse of the Gecko case. rnote-poc/Cargo.toml still fetches upstream flxzt/rnote at rev 8cac558f and the ARM producer applies the patches at vendor time, which the census reports as modifications absent from the pin. FORK BRANCH CREATED: 9to1/canvas-engine-20261030 @ 44ff1089 (two commits on the consumed v0.14.2 pin, hash-verified, excluding local patch 0003). Consumption still points at upstream, so the switch of Cargo.toml + Cargo.lock + the ARM vendor-patch stage is pending owner approval; until then the build reconstructs our modification instead of fetching the fork.",
+        "note": "The first two patches affect crates/rnote-engine. Patch 0003 corrects the renderer in crates/rnote-compose, which also has a separate serialization change. So here the ENGINE is the modified artifact and must be forked - the inverse of the Gecko case. rnote-poc/Cargo.toml still fetches upstream flxzt/rnote at rev 8cac558f and the ARM producer applies the patches at vendor time, which the census reports as modifications absent from the pin. FORK BRANCH CREATED: 9to1/canvas-engine-20261030 @ 44ff1089 (recorded remote tip). The local controlled branch advanced to 4ba6d3aab5bdced2e97031221e0cbd4ec245d53e with closed-path patch 0003, and its engine and compose source files match the Linux x64 vendor tree. Consumption still points at upstream, so the switch of Cargo.toml + Cargo.lock + the ARM vendor-patch stage is pending owner approval; until then the build reconstructs our modification instead of fetching the fork.",
         "fork_branch": "9to1/canvas-engine-20261030",
         "fork_tip": "44ff108978184c6fd7e7e5fce686059ff865efa9",
-        "fork_verified_by": "patch after-hashes reproduced exactly: crates/rnote-engine/src/engine/mod.rs c9297ad60653 then 46c0e665915f, matching source-patches.json",
+        "fork_verified_by": "Patch after-hashes for engine/mod.rs are c9297ad60653 then 46c0e665915f. The local 4ba6d3aa derivative adds 0003 to rnote-compose. Checked engine and compose files match the locked vendor tree byte for byte. Only the earlier remote tip is recorded above.",
         "consumed_refs": [
           {
             "file": "9to1 Workspace/Canvas/rnote-poc/Cargo.lock",

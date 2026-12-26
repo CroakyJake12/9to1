@@ -1,6 +1,22 @@
 # Canvas Rnote source
 
-Upstream https://github.com/flxzt/rnote (`main`) and controlled fork https://github.com/CroakyJake12/rnote are both pinned to `1a728d6a85db3528f9c79dc0990700e91b22696f` (selected 2026-09-24 UTC). Actual unmodified source is in `Source/Rnote/`; GPL-3.0-or-later is retained in `Source/Rnote/LICENSE`. No patch applies. The existing Cargo proof still pins older Rnote `8cac558fa73ee63d958cec05124ea2fdbd7d608d` (v0.14.2); its compatibility with this new source is **unverified**, not silently updated. See `eng/donor-sources.json`.
+## Local Linux desktop build · 26 December 2026
+
+The source pin for the build is [Rnote v0.14.2](https://github.com/flxzt/rnote/tree/8cac558fa73ee63d958cec05124ea2fdbd7d608d).
+The controlled local branch `9to1/canvas-engine-20261030` now also includes
+`4ba6d3aab5bdced2e97031221e0cbd4ec245d53e`. Its third change keeps a line
+that returns to the start of a path. A repeated sample at the current point
+still produces no extra line. Three affected files were compared to the
+patched vendor tree used for the Linux build.
+
+The earlier controlled remote tip remains `44ff108978184c6fd7e7e5fce686059ff865efa9`.
+No remote update or dependency switch was made. Cargo reconstructs the changes
+from the pinned revision and the three checksummed source patches. The
+historical 0.15 revision in the saved document schema remains a compatibility
+identifier. It does not identify the Cargo build. Keep existing document IDs
+readable until a separate versioned migration is approved.
+
+[Build instructions and compatibility](../rnote-poc/PROVENANCE.md)
 
 ## Pinned as a submodule 30 October 2026 (measured, not inferred)
 
