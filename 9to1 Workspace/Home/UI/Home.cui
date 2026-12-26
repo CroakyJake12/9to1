@@ -157,20 +157,40 @@
                       </Container>
                     </If>
                     <If Condition="{Binding IsBoardFolderSelection}">
-                      <Container Type="Vertical Stack" CellGap="8">
-                        <Text Text="Choose Boards folder" FontSize="22" FontWeight="Bold" />
-                        <Text Text="Select the configured Boards folder and enter a file name, then choose Create." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                        <Container Type="Vertical Stack" CellGap="4">
-                          <Text Text="New Board file name (.9to1board)" FontWeight="SemiBold" />
-                          <Input id="library-board-create-name" Type="Text" Value="New board" AccessibleName="New Board file name" Width="320" />
+                      <Container id="board-destination" Type="Vertical Stack" CellGap="28">
+                        <Container id="board-destination-header" Type="Vertical Stack" CellGap="9">
+                          <Text id="board-destination-heading" Text="New board" FontSize="24" FontWeight="Bold" />
+                          <Text id="board-destination-subtitle" Text="Give your board a name and check where it will be saved." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                         </Container>
-                        <Container Type="Wrap" CellGap="8">
-                          <Button id="library-confirm-board-folder" Action="ConfirmBoardFolder" Content="Create" AccessibleName="Create Board in selected folder" IsEnabled="{Binding CanConfirmBoardFolder, fallback=false}" />
-                          <Button id="library-cancel-board-folder" Action="CancelBoardFolder" Content="Cancel" AccessibleName="Cancel Board creation" IsEnabled="{Binding CanCancelBoardFolder, fallback=false}" />
+                        <Container id="board-destination-name" Type="Vertical Stack" CellGap="10">
+                          <Text id="board-name-label" Text="Board name" FontWeight="SemiBold" />
+                          <Input id="library-board-create-name" Type="Text" Value="New board" AccessibleName="Board name" HorizontalAlignment="Stretch" PlaceholderText="Board name" Height="40" />
+                        </Container>
+                        <Container id="board-destination-folders" Type="Vertical Stack" CellGap="10">
+                          <Text id="board-folder-label" Text="Save in" FontWeight="SemiBold" />
+                          <Repeat id="board-folder-options" Panel="Vertical Stack" Source="{Binding LibraryRows}" As="artifact" Key="{Binding artifact.Key}">
+                            <Button id="board-folder-choice" Action="OpenHomeLibraryArtifact" AccessibleName="{Binding artifact.DisplayName}" Interactive="{Binding CanOpenHomeLibraryArtifact, fallback=false}"
+                              Background="{Resource CuiPanelBrush}" Chromeless="True" Padding="16 12" CornerRadius="14" BorderWidth="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                              <Container id="board-folder-content" Type="Grid" ColumnSizes="26 1fr Auto" CellGap="12">
+                                <Image id="board-folder-icon" Source="{Binding artifact.IconSource, fallback=icon:folder}" Width="23" Height="23" VerticalAlignment="Center" />
+                                <Container id="board-folder-labels" Column="1" Type="Vertical Stack" CellGap="4" VerticalAlignment="Center">
+                                  <Text id="board-folder-title" Text="{Binding artifact.DisplayName}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                  <Text id="board-folder-location" Text="{Binding artifact.Location}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                                </Container>
+                                <Image id="board-folder-tick" Column="2" Source="icon:check-circle" IsVisible="{Binding artifact.Selected}" Width="20" Height="20" VerticalAlignment="Center" />
+                              </Container>
+                            </Button>
+                          </Repeat>
                           <If Condition="{Binding CanOpenBoardFilesSetup, fallback=false}">
-                            <Button id="library-setup-board-files" Action="OpenBoardFilesSetup" Content="Set up Files" AccessibleName="Open Files workspace setup, then return to this Board choice" />
+                            <Button id="library-setup-board-files" Action="OpenBoardFilesSetup" Content="Set up Files" AccessibleName="Open Files to finish setup" HorizontalAlignment="Left" />
                           </If>
-                          <Button id="library-refresh-board-folders" Action="RefreshLibrary" Content="Refresh folders" IsEnabled="{Binding CanSearchLibrary, fallback=false}" />
+                        </Container>
+                        <Container id="board-folder-buttons" Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                          <Button id="library-refresh-board-folders" Action="RefreshLibrary" Content="Refresh" AccessibleName="Refresh folders" Chromeless="True" Background="{Resource CuiTransparentBrush}" HorizontalAlignment="Left" IsEnabled="{Binding CanSearchLibrary, fallback=false}" />
+                          <Container id="board-folder-submit" Column="1" Type="Horizontal Stack" CellGap="10">
+                            <Button id="library-cancel-board-folder" Action="CancelBoardFolder" Content="Cancel" IsEnabled="{Binding CanCancelBoardFolder, fallback=false}" Padding="18 8" />
+                            <Button id="library-confirm-board-folder" Action="ConfirmBoardFolder" Content="Create" AccessibleName="Create board in the selected folder" IsEnabled="{Binding CanConfirmBoardFolder, fallback=false}" Padding="20 8" AccentRole="Primary" />
+                          </Container>
                         </Container>
                       </Container>
                     </If>
