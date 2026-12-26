@@ -40,6 +40,9 @@ public static class GenUiChatDirectiveParser
     private const int MaximumExpressionLength = 256;
     private const int MaximumQuestionLength = 500;
     private const int MaximumOptionLength = 160;
+    // Models should offer two or three concise alternatives. Keep a
+    // bounded extra set usable if a provider returns a longer shortlist.
+    private const int MaximumClarificationChoices = 8;
     private const int MaximumFormFields = 12;
 
     public static string ModelInstruction
@@ -58,7 +61,7 @@ public static class GenUiChatDirectiveParser
 
                 Stream for immediate feedback: when the response will contain Generative UI, begin the first `haven-ui` fence immediately (or after one short orienting sentence), put `version` and `template` before the larger inputs/components payload, and do not narrate a long plan before the declaration. Haven mounts a template-shaped loading skeleton from those first streamed fields, then progressively reveals the trusted controls as the declaration completes.
 
-                Templates: `calculator` (expression), `structured-form` (title, schema with id/label/type), `checklist` (items array), `data-grid` (columns, rows), `dashboard` (panels), `card-deck` (cards/items with front and back content), `graph` (expressions), `task-list` (tasks), `workflow` (steps), `assessment` (questions). Use `choice-prompt` for quick 2-3 option questions.
+                Templates: `calculator` (expression), `structured-form` (title, schema with id/label/type), `checklist` (items array), `data-grid` (columns, rows), `dashboard` (panels), `card-deck` (cards/items with front and back content), `graph` (expressions), `task-list` (tasks), `workflow` (steps), `assessment` (questions). For a quick clarification, use only the short haven-question format described below. Each option is the literal answer the user can edit before sending.
 
                 Selection rules are strict: use `calculator` only when the user asks for arithmetic or calculation. Never use a calculator as a generic Generative UI demo or as the answer to "can you generate UI?" For flashcards, use `card-deck` and provide multiple real cards/items with front and back content. For a unique request such as a crafting table, use `custom` and build the purpose-specific interface with nested HavenUI components. If the user asks whether GenUI is available without requesting a UI, answer briefly and do not emit a calculator block.
 
@@ -251,6 +254,8 @@ public static class GenUiChatDirectiveParser
                 }
             }
 
+            if (template.Key == "choice-prompt")
+                return ParseChoice(visible, parsedInputs, accentKey);
             var inputError = ValidateInputs(template.Key, parsedInputs);
             if (inputError is not null) return Invalid(visible, inputError);
             return new GenUiChatDirectiveParseResult(
@@ -313,30 +318,7 @@ public static class GenUiChatDirectiveParser
             if (properties.Any(property => !allowed.Contains(property.Name))
                 || properties.Select(property => property.Name).Distinct(StringComparer.Ordinal).Count() != properties.Length)
                 return Invalid(visible, "The clarification UI request contains an unsupported field.");
-            if (!root.TryGetProperty("question", out var questionElement) || questionElement.ValueKind != JsonValueKind.String)
-                return Invalid(visible, "The clarification UI request requires question text.");
-            var question = questionElement.GetString()?.Trim() ?? string.Empty;
-            if (question.Length == 0 || question.Length > MaximumQuestionLength)
-                return Invalid(visible, "The clarification question is empty or too long.");
-            if (!root.TryGetProperty("options", out var optionsElement) || optionsElement.ValueKind != JsonValueKind.Array)
-                return Invalid(visible, "The clarification UI request requires options.");
-            var options = optionsElement.EnumerateArray().ToArray();
-            if (options.Length is < 2 or > 3 || options.Any(option => option.ValueKind != JsonValueKind.String))
-                return Invalid(visible, "The clarification UI request requires two or three text options.");
-            var optionTexts = options.Select(option => option.GetString()?.Trim() ?? string.Empty).ToArray();
-            if (optionTexts.Any(option => option.Length == 0 || option.Length > MaximumOptionLength))
-                return Invalid(visible, "A clarification option is empty or too long.");
-
-            var inputs = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
-            {
-                ["question"] = JsonSerializer.SerializeToElement(question),
-                ["options"] = JsonSerializer.SerializeToElement(optionTexts)
-            };
-            return new GenUiChatDirectiveParseResult(
-                visible,
-                [new GenUiTemplateRequest("choice-prompt", inputs)],
-                null,
-                true);
+            return ParseChoice(visible, properties.ToDictionary(item => item.Name, item => item.Value, StringComparer.Ordinal), null);
         }
         catch (JsonException)
         {
@@ -353,7 +335,6 @@ public static class GenUiChatDirectiveParser
         {
             "calculator" => ValidateCalculatorInputs(inputs),
             "structured-form" => ValidateStructuredFormInputs(inputs),
-            "choice-prompt" => ValidateChoicePromptInputs(inputs),
             "checklist" => ValidateChecklistInputs(inputs),
             "data-grid" => ValidateDataGridInputs(inputs),
             "dashboard" => ValidateDashboardInputs(inputs),
@@ -376,18 +357,56 @@ public static class GenUiChatDirectiveParser
             : null;
     }
 
-    private static string? ValidateChoicePromptInputs(IReadOnlyDictionary<string, JsonElement> inputs)
+    // Both supported transports use exactly the same trusted local template.
+    // A provider can supply visible text, never an action or an alternate
+    // hidden reply. Keep a readable question when its options are unusable.
+    private static GenUiChatDirectiveParseResult ParseChoice(string visible,
+        IReadOnlyDictionary<string, JsonElement> inputs, string? accent)
     {
-        if (!inputs.TryGetValue("question", out var question) || question.ValueKind != JsonValueKind.String
-            || string.IsNullOrWhiteSpace(question.GetString()) || question.GetString()!.Length > MaximumQuestionLength)
-            return "The choice prompt requires bounded question text.";
-        if (!inputs.TryGetValue("options", out var options) || options.ValueKind != JsonValueKind.Array)
-            return "The choice prompt requires options.";
-        var values = options.EnumerateArray().ToArray();
-        if (values.Length is < 2 or > 3 || values.Any(value => value.ValueKind != JsonValueKind.String
-            || string.IsNullOrWhiteSpace(value.GetString()) || value.GetString()!.Length > MaximumOptionLength))
-            return "The choice prompt requires two or three bounded text options.";
-        return null;
+        if (inputs.Keys.Any(key => key is not ("question" or "options")))
+            return Invalid(visible, "The choice prompt has an unsupported field.");
+        if (!inputs.TryGetValue("question", out var prompt) || prompt.ValueKind != JsonValueKind.String ||
+            prompt.GetString()?.Trim() is not { Length: > 0 and <= MaximumQuestionLength } question ||
+            question.Any(char.IsControl) || question.Contains(QuestionOpening, StringComparison.OrdinalIgnoreCase) ||
+            question.Contains(OpeningFence, StringComparison.OrdinalIgnoreCase))
+            return Invalid(visible, "The choice prompt needs a short question.");
+
+        GenUiChatDirectiveParseResult PlainQuestion() => new(
+            visible.Contains(question, StringComparison.OrdinalIgnoreCase) ? visible :
+                string.IsNullOrWhiteSpace(visible) ? question : visible + "\n\n" + question, [], null, true);
+        if (!inputs.TryGetValue("options", out var options) || options.ValueKind != JsonValueKind.Array ||
+            options.GetArrayLength() is < 2 or > MaximumClarificationChoices) return PlainQuestion();
+
+        var labels = new List<string>();
+        foreach (var item in options.EnumerateArray())
+        {
+            var label = item;
+            if (item.ValueKind == JsonValueKind.Object)
+            {
+                var fields = item.EnumerateObject().ToArray();
+                if (fields.Any(field => field.Name is not ("label" or "text" or "title" or "value" or "id" or "description") ||
+                        field.Value.ValueKind is not (JsonValueKind.String or JsonValueKind.Number)) ||
+                    fields.Select(field => field.Name).Distinct(StringComparer.Ordinal).Count() != fields.Length)
+                    return PlainQuestion();
+                if (!item.TryGetProperty("label", out label) && !item.TryGetProperty("text", out label) &&
+                    !item.TryGetProperty("title", out label)) return PlainQuestion();
+            }
+            if (label.ValueKind != JsonValueKind.String ||
+                label.GetString()?.Trim() is not { Length: > 0 and <= MaximumOptionLength } answer ||
+                answer.Any(char.IsControl) || answer.Contains(QuestionOpening, StringComparison.OrdinalIgnoreCase) ||
+                answer.Contains(OpeningFence, StringComparison.OrdinalIgnoreCase)) return PlainQuestion();
+            if (!labels.Contains(answer, StringComparer.OrdinalIgnoreCase)) labels.Add(answer);
+        }
+        if (labels.Count < 2) return PlainQuestion();
+
+        if (visible.EndsWith(question, StringComparison.OrdinalIgnoreCase))
+            visible = visible[..^question.Length].TrimEnd();
+        var values = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+        {
+            ["question"] = JsonSerializer.SerializeToElement(question),
+            ["options"] = JsonSerializer.SerializeToElement(labels)
+        };
+        return new(visible, [new GenUiTemplateRequest("choice-prompt", values, accent)], null, true);
     }
 
     private static string? ValidateStructuredFormInputs(IReadOnlyDictionary<string, JsonElement> inputs)

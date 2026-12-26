@@ -2915,7 +2915,7 @@ public sealed partial class ChatSessionService(
         }
         if (!string.IsNullOrWhiteSpace(providerDefaultsDirective))
             builder.Append('\n').Append(providerDefaultsDirective.Trim());
-        builder.Append("\nWhen a short multiple-choice clarification is genuinely required, end with exactly one tag in this form: <haven-question>{\"question\":\"...\",\"options\":[\"First\",\"Second\"]}</haven-question>. Provide two or three mutually exclusive options and do not invent an Other option.");
+        builder.Append("\nWhen a short multiple-choice clarification is genuinely required, end with exactly one tag in this form: <haven-question>{\"question\":\"...\",\"options\":[\"First\",\"Second\"]}</haven-question>. Use two or three plain strings, each a short editable reply. Omit Other, option numbers, IDs, descriptions and markup. Ask the question once, inside the tag. For an open-ended question, ask it directly in prose.");
         builder.Append("\nNever claim a tool or browser action happened unless a tool result confirms it.");
         return builder.ToString();
     }

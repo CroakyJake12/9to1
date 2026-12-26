@@ -2441,8 +2441,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private ChatSceneMessage BuildSceneMessage(ChatMessage message, GenUiChatDirectiveParseResult directive)
     {
         var display = directive.DisplayContent;
-        if (message.Role == MessageRole.Assistant && string.IsNullOrWhiteSpace(display) && directive.HasDirective && directive.Requests.Count == 0)
-            display = "Generating interactive content…";
+        if (message.Role == MessageRole.Assistant && string.IsNullOrWhiteSpace(display) && directive.HasDirective &&
+            directive.Requests.Count == 0 && _streamingMessages.Contains(message.Id))
+            display = "Preparing interactive content…";
         var thinking = string.Empty;
         if (_thinkingContent.TryGetValue(message.Id, out var content) && !string.IsNullOrWhiteSpace(content))
         {
@@ -2493,10 +2494,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     {
         DemandOriginalChatCurrent();
         var generated = new List<HavenElement>();
-        if (_streamingMessages.Contains(message.Id) && directive.Requests.Count == 0 && (directive.HasDirective || ShouldExpectGeneratedSurface(message)))
+        var streaming = _streamingMessages.Contains(message.Id);
+        if (streaming && directive.Requests.Count == 0 && !directive.HasDirective && ShouldExpectGeneratedSurface(message))
         {
             var preview = new Text { Content = "Preparing interactive content…" };
-            preview.SetValue(HavenProperties.Foreground, "TextSoft");
+            preview.SetValue(HavenProperties.Foreground, "TextSecondary");
             generated.Add(preview);
         }
         var needsRecovery = false;
@@ -2506,35 +2508,27 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             {
                 var surface = GetOrCreateGeneratedSurface(message, surfaceIndex, directive.Requests[surfaceIndex]);
                 generated.Add(surface.Root);
-                if (surface.Document is { } document)
-                {
-                    foreach (var issue in GenUiDocumentQualityValidator.Validate(document))
-                    {
-                        var warning = new Text { Content = "GenUI self-check: " + issue.Message };
-                        warning.SetValue(HavenProperties.Foreground, "Danger");
-                        generated.Add(warning);
-                    }
-                }
+                if (!streaming && surface.Document is { } document && GenUiDocumentQualityValidator.Validate(document).Count > 0)
+                    needsRecovery = true;
             }
             catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
             {
                 RetainHandledOriginalChatCause(exception);
                 needsRecovery = true;
-                var warning = new Text { Content = $"Could not render {directive.Requests[surfaceIndex].TemplateKey}: {exception.Message}" };
-                warning.SetValue(HavenProperties.Foreground, "Danger");
-                generated.Add(warning);
             }
         }
         RemoveGeneratedSurfacesAfter(message.Id, directive.Requests.Count);
-        if (!string.IsNullOrWhiteSpace(directive.Error))
+        if (!streaming && (needsRecovery || !string.IsNullOrWhiteSpace(directive.Error)))
         {
-            needsRecovery = true;
-            var warning = new Text { Content = "Interactive content could not be rendered: " + directive.Error };
-            warning.SetValue(HavenProperties.Foreground, "Danger");
+            // A partial stream is normal. Once it settles, leave successful
+            // sibling surfaces and ordinary text usable without exposing
+            // parsing details, component IDs or transport fragments in Chat.
+            var warning = new Text { Content = generated.Count == 0 ?
+                "The interactive part couldn’t open. You can still reply below." :
+                "Some controls couldn’t open. You can still use the rest of this reply." };
+            warning.SetValue(HavenProperties.Foreground, "TextSecondary");
+            warning.SetValue(HavenProperties.FontSize, 13d);
             generated.Add(warning);
-        }
-        if (needsRecovery && !_streamingMessages.Contains(message.Id))
-        {
             generated.Add(ChatGeneratedContentRecovery.CreateRetryButton(
                 () => _ = RegenerateResponseAsync(message, ResponseRegenerationMode.Here)));
         }
@@ -2599,7 +2593,45 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _generatedSurfaces[slot] = surface;
         _generatedInstanceIds[slot] = document!.Origin.InstanceId;
         _generatedSignatures[slot] = signature;
+        if (request.TemplateKey == "choice-prompt")
+        {
+            var origin = document.Origin;
+            var labels = request.Inputs["options"].EnumerateArray().Select(option => option.GetString()!).ToArray();
+            surface.OnActionCompleted((_, result) =>
+            {
+                if (_disposed || _originalWork.IsRetiring || _safetyLocked ||
+                    result.Status != GenUiActionStatus.Completed || result.ActionId != ChoicePromptTemplateRuntime.SelectAction ||
+                    result.Origin != origin || origin.ThreadId != _conversation.Id ||
+                    _originalPresentationGeneration != originalTarget.Generation ||
+                    !_generatedSurfaces.TryGetValue(slot, out var current) || !ReferenceEquals(current, surface) ||
+                    !_generatedInstanceIds.TryGetValue(slot, out var instance) || instance != origin.InstanceId ||
+                    !_messages.Any(item => item.Id == message.Id && item.Role == MessageRole.Assistant)) return;
+                var index = -1;
+                for (var i = 0; i < labels.Length; i++)
+                    if (result.ComponentId == $"choice-prompt.option.{i}") { index = i; break; }
+                if (index < 0 || result.StructuredResult.ValueKind != JsonValueKind.Object ||
+                    !result.StructuredResult.TryGetProperty("selection", out var selected) ||
+                    selected.ValueKind != JsonValueKind.String || selected.GetString() != labels[index]) return;
+                RunOriginalChatTargetNotification(() => OfferChoiceDraft(origin.InstanceId, labels[index]));
+            });
+        }
         return surface;
+    }
+
+    private (Guid Instance, string Before, string After)? _lastChoiceInsertion;
+
+    private void OfferChoiceDraft(Guid instance, string answer)
+    {
+        // A choice is a user edit. Preserve any text, formatting and
+        // attachments already in the composer. Replacing a previous choice
+        // is allowed only until another edit or conversation intervenes.
+        var before = _composerInput.Text;
+        if (_lastChoiceInsertion is { } last && last.Instance == instance && last.After == before)
+            before = last.Before;
+        var join = before.Length == 0 || char.IsWhiteSpace(before[^1]) ? "" : " ";
+        var after = before + join + answer;
+        SetDraft(after);
+        _lastChoiceInsertion = (instance, before, after);
     }
 
     private GenUiDocument CreateGeneratedDocument(GenUiTemplateRequest request, string appKey) =>
@@ -3082,6 +3114,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _pendingInstruction = null;
         _pendingInstructionPreservesDraft = false;
         ClearGeneratedSurfaces();
+        _lastChoiceInsertion = null;
         RestoreModelAvailabilityStatus();
         RefreshAttachmentStatus();
         RefreshResponseControls();

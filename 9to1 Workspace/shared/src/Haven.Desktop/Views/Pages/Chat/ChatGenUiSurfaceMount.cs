@@ -40,6 +40,15 @@ internal sealed class ChatGenUiSurfaceMount : IDisposable, IAsyncDisposable
     public HavenElement Root { get; private set; }
     public GenUiDocument? Document => _sceneSurface?.Document ?? _nativeSurface?.Document;
     public bool UsesNativeHost => _nativeSurface is not null;
+
+    // The original renderer fires this only after its registered action
+    // returned through the router and the instance accepted publication.
+    internal void OnActionCompleted(EventHandler<GenUiActionResult> completed)
+    {
+        ThrowIfDisposed();
+        if (_nativeSurface is { } native) native.ActionCompleted += completed;
+        else if (_sceneSurface is { } scene) scene.ActionCompleted += completed;
+    }
     public Task? OriginalClose => _originalWork.OriginalClose;
 
     public static ChatGenUiSurfaceMount Create(GenUiRenderingDecision rendering, GenerativeUiEventRouter router,

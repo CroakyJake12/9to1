@@ -151,7 +151,7 @@ public sealed class StructuredFormTemplateRuntime
 
 public sealed class ChoicePromptTemplateRuntime
 {
-    private const string SelectAction = "choice-prompt.select";
+    public const string SelectAction = "choice-prompt.select";
 
     public ChoicePromptTemplateRuntime(GenUiLocalActionRegistry localActions) =>
         localActions.RegisterOrReplace(SelectAction, SelectAsync);
@@ -165,15 +165,16 @@ public sealed class ChoicePromptTemplateRuntime
         var options = inputs["options"].EnumerateArray().Select(item => item.GetString()).OfType<string>().ToArray();
         var buttons = options.Select((option, index) => new GenUiComponent(
             $"choice-prompt.option.{index}", "HavenButton",
-            Props(("label", option), ("value", option), ("kind", index == 0 ? "primary" : "secondary")),
+            Props(("label", option), ("value", option), ("kind", "secondary"), ("automationName", option)),
             [Action(SelectAction)], [])).ToArray();
         return new GenUiDocument(
             Guid.NewGuid(), GenerativeUiContractValidator.CurrentContractVersion, origin, "Choose an option", appKey,
             new GenUiComponent("choice-prompt.workspace", "HavenStack", Props(("spacing", 12)), [],
             [
                 new GenUiComponent("choice-prompt.question", "HavenText", Props(("text", question), ("emphasis", true)), [], []),
-                new GenUiComponent("choice-prompt.actions", "HavenToolbar", Props(("spacing", 10)), [], buttons),
-                new GenUiComponent("choice-prompt.status", "HavenStatus", Props(("text", "Choose one option.")), [], [])
+                new GenUiComponent("choice-prompt.actions", "HavenStack", Props(("spacing", 6)), [], buttons),
+                new GenUiComponent("choice-prompt.status", "HavenText",
+                    Props(("text", "Choose a reply to edit, or write your own."), ("fontSize", 12)), [], [])
             ]),
             new Dictionary<string, JsonElement>(StringComparer.Ordinal)
             {
@@ -187,10 +188,10 @@ public sealed class ChoicePromptTemplateRuntime
         var selection = semanticEvent.Value is { ValueKind: JsonValueKind.String } value ? value.GetString() ?? string.Empty : string.Empty;
         var now = DateTimeOffset.UtcNow;
         return Task.FromResult(GenerativeUiEventRouter.Result(
-            semanticEvent, GenUiActionStatus.Completed, $"Selected: {selection}", JsonSerializer.SerializeToElement(new { selection }),
+            semanticEvent, GenUiActionStatus.Completed, string.Empty, JsonSerializer.SerializeToElement(new { selection }),
             [
                 Patch(semanticEvent, "state", "selection", selection, now),
-                Patch(semanticEvent, "choice-prompt.status", "text", $"Selected: {selection}", now)
+                Patch(semanticEvent, "choice-prompt.status", "text", "You can edit your reply before sending.", now)
             ]));
     }
 

@@ -16,7 +16,7 @@ public static class TemplateRegistryCatalog
             ["form", "survey", "poll", "input"], "haven.template.form", GenUiTemplateScale.Pattern,
             ["chat", "plan", "tasks"], ["title", "schema", "initialValues"], ["values", "validationErrors"], [GenUiEventType.FormSubmitted, GenUiEventType.ValidationRequested],
             ["HavenForm", "HavenTextInput", "HavenSelect", "HavenToggle", "HavenButton"], deterministic: true, maturity: GenUiTemplateMaturity.Preview),
-        Foundation("choice-prompt", "Choice Prompt", "Two or three bounded choices used for structured clarification without leaking internal markup.", "Input",
+        Foundation("choice-prompt", "Choice Prompt", "A short question with up to eight editable answer choices.", "Input",
             ["choice", "clarification", "question"], "haven.template.choice-prompt", GenUiTemplateScale.Pattern,
             ["chat"], ["question", "options"], ["selection"], [GenUiEventType.OptionSelected],
             ["HavenCard", "HavenText", "HavenButton", "HavenStatus"], deterministic: true, maturity: GenUiTemplateMaturity.Preview),
