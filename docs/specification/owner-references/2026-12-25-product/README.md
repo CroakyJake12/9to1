@@ -1,6 +1,6 @@
 # 9to1 V10.1 product decisions
 
-These are scoped owner amendments for local development, agreed on 25 December 2026. They take precedence over the earlier wording for the items below. They do not promote unrelated review-candidate clauses or establish implementation or release acceptance. Keep unresolved decisions and test results in the development record.
+These are scoped owner amendments for local development, agreed on 25 and 26 December 2026. They take precedence over the earlier wording for the items below. They do not promote unrelated review-candidate clauses or establish implementation or release acceptance. Keep unresolved decisions and test results in the development record.
 
 ## Design authority and shared controls
 
@@ -12,7 +12,13 @@ The owner withdrew the supplied Atlas on 25 December because it is corrupted. Di
 
 ## Finding information and asking a question
 
-**V10-REQ-02261 to 02264 · Haven address row.** Offer Explore, Web, Files and Ask in that order. The user can change mode without sending, navigating, attaching content or losing what they typed. Ctrl+L focuses the editable address. Alt+1 through Alt+4 select the corresponding mode. Escape dismisses an offered suggestion before cancelling an edit.
+**V10-REQ-02261 to 02264 · Haven address row.** Offer Explore, Web, Files and Ask in that order. Changing mode keeps what the user typed and never sends or navigates. On entering Ask, show the removable default app context described below. Ctrl+L focuses the editable address. Alt+1 through Alt+4 select the corresponding mode. Escape dismisses an offered suggestion before cancelling an edit.
+
+New Tab always shows the search-type switcher. Other tabs return to it on focus to edit, including Ctrl+L. At rest, show the actual protocol and site information for web pages or the app icon and readable document or conversation title for app locations. End the bar with a heart for adding or removing a favourite. Restore the exact saved location through its original app, subject to the current profile and permissions. Never display internal route identifiers in place of a title. Hovering any part of the bar highlights the entire bar. Keep the Ask label in the switcher without a second Ask button beside it. Give each tab one hover surface including the close target, with a separate hit target for closing.
+
+Place Home after Reload by default. From a web page, Home goes to New Tab in the same tab and keeps its privacy mode. From an application it opens New Tab without closing the app. Use comparable optical sizes for Back, Forward, Reload, Home, the bell and other navigation controls. Keep a small unread dot on the bell and provide the unread count through its accessible label. Use dedicated icons for Apps, Settings, Library and other named destinations. Identify internal utilities such as History, Downloads and Bookmarks with the monochrome 9to1 mark and explain “Haven Utility” on activation.
+
+**Layout · s10.B.g.i.6.** Settings → Appearance → Layout and the toolbar shortcut open one editor. Let users move controls directly between a visual preview of the toolbar, overflow and available actions, including saved manual automations. Previewing never activates the command. Preserve keyboard and non-drag alternatives, undo, reset, cancel and explicit save. Keep recovery and essential account and navigation actions reachable. A click on a pinned automation requests exactly that action with its normal permission and review checks. Saving a button placement grants no permissions, changes no schedule and never activates a draft.
 
 Recognise an explicit http:// or https:// prefix while the user edits the address and switch to Web immediately. Wait for submission to navigate. For a likely web destination such as example.com in Files, show a quiet, actionable Tab hint. Leave ambiguous text in the chosen mode and preserve normal focus traversal when there is no hint. Make these decisions locally and deterministically, without sending typed text to search, DNS or a model.
 
@@ -27,7 +33,7 @@ Enter in Ask sends the typed question to a new Spaces conversation. In an applic
 All applications consume the shared 9UI implementation, including the existing CUI runtime. Themes control shape, type hierarchy, spacing, motion, surfaces, elevation and interaction feedback. Honour accessibility preferences, explicit font choices, reduced motion and high contrast across themes.
 
 - Expressive follows the official Material 3 Expressive components and motion system, with subtle environmental lighting on readable surfaces.
-- Professional follows Unsloth Studio with a more visible accent and substantially less environmental influence than Expressive. Aim for restrained movement and clean surfaces.
+- Professional follows Unsloth Studio. Use flat, bold accent colours, with consistent primary, secondary, tertiary and negative actions. Vary their lightness with the appearance. Brighten the fill smoothly on hover and give clicks brief tactile feedback without moving nearby content. Filled controls have no decorative outline. A text-only button reveals an accent outline radially on hover. Preserve keyboard, validation and high-contrast cues. Carry the active accent through tabs, selections, switches and primary actions. Subtly darken inactive tabs and the search-type control over the chrome. Keep the neutral background planes visibly distinct and close in tone, both responsive to contrast. Use much less environmental influence than Expressive.
 - Glow keeps its accent-derived continuous gradient, raised filtered panels, fluid control transitions and animated hover rims. The user can customise or disable background animation. Turning it off retains the same static field.
 - Retro follows OpenCode and T3 Code with defined regions, precise alignment, restrained motion and sharper corners. Retire the old-display styling direction. Avoid CRT effects, scanlines and pixel fonts.
 
@@ -37,7 +43,13 @@ Resolve one background field for each window. Use cached accent and wallpaper co
 
 ## Shared workflow behaviour
 
+**Interface density and icons.** Use spacing and alignment to group controls, reserving additional visible surfaces for actual separation. Keep headings stronger than menu labels. Make the upper rows compact, give Recent chats a denser desktop list and preserve accessibility scaling. Use a consistent rounded vector icon family at legible sizes in place of character-based controls. Agent uses a pointer cursor. Keep the hosted chat title, Temporary switch and tools aligned in one row while space permits. The shared picker owns model status.
+
+**V10-REQ-00458 and s4.B.a.i.3 to s4.B.a.i.6 · composer.** Preserve the single-row resting form and expand smoothly when the user focuses the input. Keep Attach on the left, the approval control before the action carousel and the existing rotating action stack beside Send. Reveal formatting and emoji controls in the expanded form. Use controls comparable in size to the address row, with a small even inset below them. Keep the composer and its menus on their own layer so the transcript stays put. Hover and typing use a faint accent tint without a decorative outline. Preserve high-contrast and reduced-motion preferences.
+
 Group related profile actions and disclose advanced tools progressively. The profile Resource monitor expands in place and uses measured runtime data (V10-REQ-02668). Keep Task activity separate. Balance the shared composer at narrow and wide widths and reduce attachment-menu bounce. Show progress only for observed work and preserve cancellation and recovery. Measure delays at the source.
+
+**Closing the app.** Use the current theme and display preferences in recovery. Handle a missing destination at the point of navigation. Only unresolved close work should interrupt shutdown. Keep an ordinary save refusal distinct from a final shutdown failure. Offer only actions that are still available. Preserve the real failure and never claim an unclean exit succeeded.
 
 Direct human actions such as editing and drawing do not require AI approvals. Keep the canonical permission check at execution. Identify genuine user intent through a trusted action path. Keep AI actions bound to their authorised principal, scope and lifetime across delegation, retries and app transitions.
 
@@ -45,4 +57,4 @@ Use permission-checked resource references, shared events, registered actions, d
 
 ## Source record
 
-The starting document is the 18 December V10.1 Platform Specification, SHA-256 `c4d75635d84f2d5fc3ad54ff5eb27a9f6d91aa393ee569255086702fa87d6a9d`. The December 20 ordering and Files donor exception remain in effect. The December 25 decisions come from the three owner briefs and the replies on picker visibility, window lighting, Fonts, Ask and browser engine selection. Review and acceptance evidence belongs separately in the workstream register.
+The starting document is the 18 December V10.1 Platform Specification, SHA-256 `c4d75635d84f2d5fc3ad54ff5eb27a9f6d91aa393ee569255086702fa87d6a9d`. The December 20 ordering and Files donor exception remain in effect. The December 25 decisions come from the three owner briefs and the replies on picker visibility, window lighting, Fonts, Ask and browser engine selection. The 26 December follow-ups cover the Professional reference, icon and button samples, composer states and positioning, interface density, address focus and favourites. The later request to remove the redundant Ask button supersedes the earlier placement, retaining its label in the mode selector. Review and acceptance evidence belongs separately in the workstream register.
