@@ -43,6 +43,14 @@ These are observations of particular workflows. Independent worker observations 
 | Agent and Assistants · `3f6fa5fd8` | Standalone Linux, private profile. Chose the Agent scope, opened Assistants, created Robin, saved a draft and switched Spaces. Reopened after normal exit, found the draft, selected the resident Hf model, sent a new message, read the expected answer and closed normally. See `a2-all.png`, `a2b-return.png` and `a2b-reply.png`. | The older form and composer still need work. This check does not cover managed installs or other account types. |
 | Effort · `371bbb435` | Defined the seven choices and the guarded default preference. | The controls, session mapping and execution behaviour still need wiring and interaction checks. |
 
+## Integrated desktop follow-up
+
+- **3f6fa5fd8 and 19e54db9d**. Opened verified bundled Assistants on Linux, created a local assistant, saved and restored its draft. Sent a real local message through the shared composer, checked formatted text, read the answer and closed normally.
+- **4d9ca3315 and 6a9a80eb7**. Installed the local qualification Browse package with explicit owner approval via PackageKit. Verified 303 entries. The normal desktop path loaded two HTTPS origins, then Back and Forward displayed matching pages and titles. No global settings changed. The original tarball cannot supply its own privileged profile. Normal distribution integration, eligible redistributable runtime and Firefox remain open.
+- **f69f8013b and e93fdf73a**. Avatar and local image survived restarts. Opened the shared tools, sent an assistant task and opened it in Agent. A temporary earlier avatar scene with duplicate generated IDs refused close. After the owner's specific approval it exited through Force quit. Subsequent named controls and normal closes worked.
+- **46627a130 and 73f85cf84**. View profile, primary selection, per-chat draft after restart, Trash, Restore, bottom composer and a new local reply checked using disposable conversations. Verified the primary accent, negative action, spacing and round Aa ink. The formatting popup dismissed on outside click but could return after a later layout. Outputs currently project assistant message attachments. Verify other artefact kinds. The Android project checkout still needs hosted compilation and device acceptance.
+- **Delivery**. Verified native build 73f85cf84 with packageLiveFinal on private display 322 and normal exit. A new review window opened in a distinct empty profile. Keep all owner windows and their state private. See the local review log for exact guard receipts and evidence keys.
+
 ## Shared component register
 
 | Maintainer and source | Interface, consumers and shared choices | Remaining overlap and verification |

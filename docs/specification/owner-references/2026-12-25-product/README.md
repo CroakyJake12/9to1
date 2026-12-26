@@ -107,6 +107,16 @@ Use one shared set of controls across the shell and applications, including Mesh
 
 Verify existing applications through actual work before widening the feature set. The next priorities in order are Voice and Vision, then Train, Connect and Planner, then the Create suite. Android phone and tablet integration with the authenticated desktop mesh runs in parallel.
 
+## Assistant profile and conversations
+
+The icon rail is the Space switcher by default. Only show a dropdown beside the Space heading when the user has turned the icon rail off. Assistant and Chat history rows need visible separation. Keep the three-dot menu inside the assistant row on hover, focus and touch. Its single destination is View profile.
+
+Use the base Chat conversation presentation and composer. User messages align right and replies left. Assistant-specific controls use the real conversation owner. Display the avatar, name and description on the profile, then Chats, Activity and Outputs. Group work by date with source status and open the originating conversation. Only show artefacts actually produced by the assistant. Put the shared composer below the scrolling list so it can start new work. Do not repeat New chat and New task buttons on that page.
+
+Use an individual, modestly rounded surface per chat. Protect the original Main thread. Let the user choose another active ordinary chat as primary. Moving a secondary chat to Trash is reversible through Restore. Use the accent for Make primary and for the Primary marker, the negative action colour for Move to Trash. Icon choices are Avatar, Image and Flat Icon. The Aa highlight is a small circle centred in the existing input control. Floating controls should dismiss when clicking elsewhere without stealing subsequent input.
+
+Ubuntu setup should install Browse for all accounts. Explain any administrator authentication at setup. Never disable the browser sandbox or change global kernel policy. Keep platform installation separate from user data and test the ordinary desktop launch.
+
 ## Source record
 
 The starting document is the 18 December V10.1 Platform Specification, SHA-256 `c4d75635d84f2d5fc3ad54ff5eb27a9f6d91aa393ee569255086702fa87d6a9d`. The December 20 ordering and Files donor exception remain in effect. The December 25 decisions come from the three owner briefs and the replies on picker visibility, window lighting, Fonts, Ask and browser engine selection. The 26 December follow-ups cover the Professional reference, icon and button samples, composer states and positioning, interface density, address focus and favourites. The later request to remove the redundant Ask button supersedes the earlier placement, retaining its label in the mode selector. Later decisions on 26 December cover assigned utility icons, updates to the shared menus, a central model controller, task continuity, the next ordinary message, editable clarification answers and browser availability for every user. Later directions cover per-session effort with a configurable default, the local action boundary, Agent, bundled Spaces, the shared Assistant composer, cross-app menus, performance, Android and the application sequence. Review and acceptance evidence belongs separately in the workstream register.

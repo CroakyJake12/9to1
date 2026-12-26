@@ -43,8 +43,22 @@ jobs:
       HAVEN_ANDROID_KEY_PASSWORD: ${{ secrets.HAVEN_ANDROID_KEY_PASSWORD }}
 
     steps:
-      - name: Check out CakeAI
+      - name: Check out 9to1
         uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Prepare the two pinned CUI build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          for dependency in XamlX Avalonia.DBus; do
+            path="framework/CUI/vendor/Avalonia/external/$dependency"
+            expected=$(git rev-parse "HEAD:$path")
+            test "$(git ls-tree HEAD -- "$path" | cut -d' ' -f1)" = 160000
+            git submodule update --init --depth 1 -- "$path"
+            test "$(git -C "$path" rev-parse HEAD)" = "$expected"
+          done
 
       - name: Install .NET from global.json
         uses: actions/setup-dotnet@v6
