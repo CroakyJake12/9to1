@@ -23,7 +23,7 @@ internal sealed partial class HomeSettingsDestinationPage
     private bool _toolbarSaving, _toolbarConflict;
     private string _toolbarMessage = "";
     private bool ToolbarDirty => _toolbarOriginal is { } saved && !saved.Value.SameAs(_toolbarDraft);
-    private bool CanArrange => IsAlive && _active && _category == "layout" && !_toolbarSaving &&
+    private bool CanArrange => !_editingSidebar && IsAlive && _active && _category == "layout" && !_toolbarSaving &&
         !_toolbarConflict && _toolbarOriginal is not null;
     private static IEnumerable<BrowseToolbarEntry> ToolbarCatalogue => BrowseToolbarLayout.Catalogue;
 
@@ -63,7 +63,7 @@ internal sealed partial class HomeSettingsDestinationPage
         AddHandler(PointerMovedEvent, DragToolbar, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerReleasedEvent, ReleaseToolbar, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(KeyDownEvent, ToolbarKey, RoutingStrategies.Tunnel);
-        DetachedFromVisualTree += (_, _) => EndToolbarDrag();
+        DetachedFromVisualTree += (_, _) => EndLayoutDrag();
         RefreshToolbarEditor();
     }
 
@@ -80,7 +80,7 @@ internal sealed partial class HomeSettingsDestinationPage
 
     private bool ToolbarAvailable(string command)
     {
-        if (_category != "layout" || _toolbarSaving) return false;
+        if (_editingSidebar || _category != "layout" || _toolbarSaving) return false;
         if (command == "Toolbar.Reload") return ToolbarPreferences is not null && (_toolbarOriginal is null || _toolbarConflict);
         if (command == "Toolbar.Cancel") return ToolbarDirty || _toolbarConflict;
         if (!CanArrange) return false;
@@ -217,7 +217,8 @@ internal sealed partial class HomeSettingsDestinationPage
                 ["OpenName"] = $"Select {entry.Label}"
             };
         }
-        _bindings.Set("ToolbarPresent", ToolbarPreferences is not null);
+        _bindings.Set("SideSwitchable", !_sideSaving && !_toolbarSaving);
+        _bindings.Set("ToolbarPresent", !_editingSidebar && ToolbarPreferences is not null);
         _bindings.Set("ToolbarBar", _toolbarDraft.Bar.Select(key => Row(key, ToolbarArea.Bar)).ToArray());
         _bindings.Set("ToolbarExtra", _toolbarDraft.Overflow.Select(key => Row(key, ToolbarArea.Overflow)).ToArray());
         _bindings.Set("ToolbarUnused", ToolbarKeys(ToolbarArea.Available).Select(key => Row(key, ToolbarArea.Available)).ToArray());

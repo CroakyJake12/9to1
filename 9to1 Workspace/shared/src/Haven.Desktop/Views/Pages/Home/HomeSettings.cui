@@ -1,5 +1,8 @@
 <Cui id="home.settings" version="1">
   <Actions>
+    <Action name="SideEditItem" command="Sidebar.Select" parameter="{Binding item.Key}" />
+    <Action name="SideAddChoice" command="Sidebar.Choose" parameter="{Binding item.Key}" />
+    <Action name="SideChangeIcon" command="Sidebar.Icon" parameter="{Binding symbol.Key}" />
     <Action name="ChooseToolbarItem" command="Toolbar.Select" parameter="{Binding tool.Key}" />
     <Action name="SelectSettingsDirectoryItem" command="SettingsDirectory" parameter="{Binding entry.Key}" />
     <Action name="OpenSettingsDirectoryLink" command="SettingsDirectoryLink" parameter="{Binding link.Target}" />
@@ -855,17 +858,134 @@
           <Container id="home-settings-appearance-host" Type="Overlay" IsVisible="{Binding SettingsShowsAppearance}" />
           <Container id="home-settings-layout-page" Type="Vertical Stack" IsVisible="{Binding SettingsLayoutSelected}"
                      VerticalScrolling="True" HorizontalScrolling="False" MaxWidth="1040" Padding="{Binding SettingsLayoutPadding}" CellGap="30">
-            <Container id="home-settings-layout-heading" Type="Vertical Stack" CellGap="6" Margin="0 0 0 8">
-              <Text id="home-settings-layout-title" Text="Layout" FontSize="24" FontRole="PageTitle" />
+            <Container id="home-settings-layout-heading" Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+              <Text id="home-settings-layout-title" Text="Layout" FontSize="24" FontRole="PageTitle" VerticalAlignment="Center" />
+              <Container ID="settings-layout-switcher" Column="1" Type="Horizontal Stack" Class="cui-segmented" CellGap="2" Padding="4" Background="{Resource CuiInputSurfaceBrush}" CornerRadius="21" IsVisible="{Binding SideSwitcher, fallback=false}">
+                <Button ID="settings-edit-toolbar" Action="Sidebar.Toolbar" Content="Toolbar" Selected="{Binding SideOther}" SelectionRole="Navigation" Interactive="{Binding SideSwitchable}" MinHeight="33" Padding="14 6" FontSize="13" FontWeight="650" Background="Transparent" CornerRadius="17" BorderWidth="0" />
+                <Button ID="settings-edit-sidebar" Action="Sidebar.Sidebar" Content="Home sidebar" Selected="{Binding SideVisible}" SelectionRole="Navigation" Interactive="{Binding SideSwitchable}" MinHeight="33" Padding="14 6" FontSize="13" FontWeight="650" Background="Transparent" CornerRadius="17" BorderWidth="0" />
+              </Container>
+            </Container>
+            <Container ID="side-editor" Type="Vertical Stack" CellGap="12" AccessibleName="Customise Home sidebar" IsVisible="{Binding SideVisible, fallback=false}">
+              <Container ID="side-editor-top" Type="Grid" ColumnSizes="1fr Auto Auto Auto Auto" CellGap="6">
+                <Text ID="side-home-heading" Text="Home sidebar" FontSize="17" FontRole="SectionTitle" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <Button ID="side-undo" Column="1" Action="Sidebar.Undo" AccessibleName="Undo sidebar change" ToolTip="Undo · Ctrl+Z" Interactive="{Binding SideCanUndo}" Width="34" Height="34" Padding="6" Chromeless="True" Background="Transparent" BorderWidth="0">
+                  <Image ID="side-undo-icon" Source="icon:undo" Width="17" Height="17" />
+                </Button>
+                <Button ID="side-redo" Column="2" Action="Sidebar.Redo" AccessibleName="Redo sidebar change" ToolTip="Redo · Ctrl+Y" Interactive="{Binding SideCanRedo}" Width="34" Height="34" Padding="6" Chromeless="True" Background="Transparent" BorderWidth="0">
+                  <Image ID="side-redo-icon" Source="icon:redo" Width="17" Height="17" />
+                </Button>
+                <Button ID="side-reset" Column="3" Action="Sidebar.Reset" Content="Restore defaults" Interactive="{Binding SideCanReset}" HorizontalAlignment="Right" Background="Transparent" Chromeless="True" Padding="10 6" />
+                <Button ID="side-save" Column="4" Action="Sidebar.Save" Content="Save" AccessibleName="Save sidebar" Interactive="{Binding SideCanSave}" AccentRole="Primary" MinWidth="78" Padding="18 7" />
+              </Container>
+              <Container ID="side-status-line" Type="Grid" ColumnSizes="1fr Auto Auto" MinHeight="34" CellGap="8">
+                <Text ID="side-status" Text="{Binding SideStatus}" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+                <Button ID="side-cancel" Column="1" Action="Sidebar.Cancel" Content="Cancel" IsVisible="{Binding SideCanCancel}" Interactive="{Binding SideCanCancel}" Padding="12 5" MinHeight="32" />
+                <Button ID="side-reload" Column="2" Action="Sidebar.Reload" Content="Reload saved sidebar" IsVisible="{Binding SideCanReload}" Interactive="{Binding SideCanReload}" Padding="12 5" MinHeight="32" />
+              </Container>
+              <Container ID="side-content" Type="Grid" ColumnSizes="{Binding SideColumns, fallback=246 1fr}" RowSizes="{Binding SideRows, fallback=Auto}" CellGap="28">
+                <Container ID="side-preview" Type="Grid" RowSizes="Auto 1fr Auto" VerticalAlignment="Top" Height="{Binding SidePreviewHeight, fallback=515}"
+                           CornerRadius="18" CellGap="10" Padding="12 10 12 14" Background="{Resource CuiChromeMaterial}" AccessibleName="Sidebar preview">
+                  <Container ID="side-preview-head" Type="Horizontal Stack" CellGap="12" Margin="10 6" IsHitTestVisible="False">
+                    <Image ID="side-home-mark" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/9to1-logo.png" Width="25" Height="25" VerticalAlignment="Center" />
+                    <Text ID="side-home-name" Text="Home" FontRole="SectionTitle" FontSize="18" VerticalAlignment="Center" />
+                  </Container>
+                  <Container ID="side-rows" Row="1" Type="Vertical Stack" CellGap="3" VerticalScrolling="True" HorizontalScrolling="False" Padding="0 0 4 6">
+                    <Repeat ID="side-preview-items" As="item" Source="{Binding SidePreview}" Key="{Binding item.Key}">
+                      <Container ID="side-preview-entry" Type="Vertical Stack" CellGap="6">
+                        <Container ID="side-rule" Type="Overlay" Height="1" Margin="10 9 10 5" Background="{Resource CuiLineBrush}" IsVisible="{Binding item.Divider}" />
+                        <Button ID="side-preview-button" Action="SideEditItem" AccessibleName="{Binding item.Hint}" Tooltip="{Binding item.Hint}" Interactive="{Binding SideCanEdit}"
+                                Selected="{Binding item.Selected}" SelectionRole="Navigation" Background="Transparent" CornerRadius="10" BorderWidth="0" MinHeight="42" Padding="11 8" HorizontalContentAlignment="Stretch">
+                          <Container ID="side-preview-face" Type="Grid" ColumnSizes="19 1fr 15" CellGap="12" VerticalAlignment="Center" IsHitTestVisible="False">
+                            <Image ID="side-preview-icon" Source="{Binding item.Icon}" Height="19" Width="19" VerticalAlignment="Center" />
+                            <Text ID="side-preview-label" Column="1" Text="{Binding item.Label}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="14" FontWeight="600" />
+                            <Image ID="side-preview-grip" Column="2" Source="icon:grip" Height="15" Width="15" VerticalAlignment="Center" Opacity="0.65" />
+                          </Container>
+                        </Button>
+                      </Container>
+                    </Repeat>
+                  </Container>
+                  <Container ID="side-preview-footer" Row="2" Type="Vertical Stack" Padding="10 9 10 4" CellGap="14" BorderColor="{Resource CuiLineBrush}" BorderWidth="0 1 0 0" IsHitTestVisible="False">
+                    <Container ID="side-footer-settings" Type="Horizontal Stack" CellGap="13">
+                      <Image ID="side-footer-cog" Source="icon:settings" Width="19" Height="19" />
+                      <Text ID="side-footer-settings-label" Text="Settings" FontSize="14" FontWeight="600" />
+                    </Container>
+                    <Container ID="side-footer-account" Type="Horizontal Stack" CellGap="13">
+                      <Image ID="side-footer-user" Source="icon:account-user" Width="19" Height="19" />
+                      <Text ID="side-footer-account-label" Text="Account" FontSize="14" FontWeight="600" />
+                    </Container>
+                  </Container>
+                </Container>
+                <Container ID="side-tools" Column="{Binding SideToolsColumn, fallback=1}" Row="{Binding SideToolsRow, fallback=0}" Type="Vertical Stack" CellGap="16" Padding="0 8 0 0" VerticalAlignment="Top">
+                  <Container ID="side-intro" Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                    <Text ID="side-tools-title" Text="{Binding SideTitle}" FontSize="16" FontWeight="700" VerticalAlignment="Center" />
+                    <Button ID="side-more" Column="1" Action="Sidebar.Destinations" IsVisible="{Binding SideDetails}" Interactive="{Binding SideCanEdit}" CornerRadius="18" Padding="13 7">
+                      <Container ID="side-more-face" Type="Horizontal Stack" CellGap="7" VerticalAlignment="Center">
+                        <Image ID="side-more-icon" Source="icon:plus" Width="15" Height="15" />
+                        <Text ID="side-more-label" Text="Add shortcut" FontSize="13" FontWeight="650" />
+                      </Container>
+                    </Button>
+                  </Container>
+                  <Container ID="side-group" Type="Wrap" CellGap="4" IsVisible="{Binding SideGroup}">
+                    <Button ID="side-destinations" Action="Sidebar.Destinations" Content="Destinations" Selected="{Binding SideDestinations}" Interactive="{Binding SideCanEdit}" SelectionRole="Navigation" MinHeight="34" Padding="11 5" Background="Transparent" BorderWidth="0" CornerRadius="17" />
+                    <Button ID="side-apps" Action="Sidebar.Apps" Content="Apps" Selected="{Binding SideApps}" Interactive="{Binding SideCanEdit}" SelectionRole="Navigation" MinHeight="34" Padding="11 5" Background="Transparent" BorderWidth="0" CornerRadius="17" />
+                    <Button ID="side-locations" Action="Sidebar.Locations" Content="Open tabs" Selected="{Binding SideLocations}" Interactive="{Binding SideCanEdit}" SelectionRole="Navigation" MinHeight="34" Padding="11 5" Background="Transparent" BorderWidth="0" CornerRadius="17" />
+                    <Button ID="side-link" Action="Sidebar.Link" Content="Web link" Selected="{Binding SideLink}" Interactive="{Binding SideCanEdit}" SelectionRole="Navigation" MinHeight="34" Padding="11 5" Background="Transparent" BorderWidth="0" CornerRadius="17" />
+                  </Container>
+                  <Input ID="side-filter" Type="Text" IsVisible="{Binding SideApps}" IsEnabled="{Binding SideCanEdit}" AccessibleName="Find an app" PlaceholderText="Search available apps" MinHeight="38" />
+                  <Container ID="side-picker" Type="Vertical Stack" CellGap="8" IsVisible="{Binding SidePicker}">
+                    <Text ID="side-empty" Text="{Binding SideEmptyMessage}" TextWrapping="Wrap" IsVisible="{Binding SideEmpty}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Container ID="side-new-list" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" MaxHeight="351" Padding="0 0 10 0" CellGap="4">
+                      <Repeat ID="side-choice-items" As="item" Source="{Binding SideChoices}" Key="{Binding item.Key}">
+                        <Button ID="side-choice" Action="SideAddChoice" AccessibleName="{Binding item.Hint}" Tooltip="{Binding item.Hint}" Interactive="{Binding SideCanChoose}"
+                                Chromeless="True" Background="Transparent" BorderWidth="0" CornerRadius="12" MinHeight="44" Padding="10 8" HorizontalContentAlignment="Stretch">
+                          <Container ID="side-choice-face" Type="Grid" ColumnSizes="19 1fr Auto" CellGap="13" IsHitTestVisible="False">
+                            <Image ID="side-choice-icon" Source="{Binding item.Icon}" Height="19" Width="19" VerticalAlignment="Center" />
+                            <Text ID="side-choice-label" Column="1" Text="{Binding item.Label}" FontWeight="600" FontSize="14" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            <Image ID="side-choice-add" Column="2" Source="icon:plus" Width="17" Height="17" VerticalAlignment="Center" />
+                          </Container>
+                        </Button>
+                      </Repeat>
+                    </Container>
+                  </Container>
+                  <Container ID="side-fields" Type="Vertical Stack" IsVisible="{Binding SideFields}" CellGap="8">
+                    <Text ID="side-url-caption" Text="Website" FontWeight="650" FontSize="13" IsVisible="{Binding SideHasUrl}" />
+                    <Input ID="side-url" Type="Text" AccessibleName="Website address" PlaceholderText="https://example.org" IsEnabled="{Binding SideCanEdit}" IsVisible="{Binding SideHasUrl}" MinHeight="38" />
+                    <Text ID="side-name-caption" Text="Name" FontWeight="650" FontSize="13" />
+                    <Input ID="side-name" Type="Text" AccessibleName="Sidebar shortcut name" PlaceholderText="Shortcut name" IsEnabled="{Binding SideCanEdit}" MinHeight="38" />
+                    <Button ID="side-link-add" Action="Sidebar.AddLink" Content="Add to preview" HorizontalAlignment="Left" MinHeight="36" Padding="15 7" Margin="0 6 0 0" AccentRole="Primary" Interactive="{Binding SideCanAddLink}" IsVisible="{Binding SideLink}" />
+                  </Container>
+                  <Container ID="side-properties" Type="Vertical Stack" CellGap="14" IsVisible="{Binding SideDetails}">
+                    <Text ID="side-icon-caption" Text="Icon" FontWeight="650" FontSize="13" />
+                    <Container ID="side-symbols" Type="Wrap" CellGap="4" AccessibleName="Choose an icon">
+                      <Repeat ID="side-icon-choices" Source="{Binding SideIcons}" As="symbol" Key="{Binding symbol.Key}">
+                        <Button ID="side-symbol" Action="SideChangeIcon" Tooltip="{Binding symbol.Label}" AccessibleName="{Binding symbol.Label}" Selected="{Binding symbol.Selected}" Interactive="{Binding SideCanEdit}"
+                                Width="36" MinWidth="36" Height="36" MinHeight="36" Padding="7" BorderWidth="0" Background="Transparent" CornerRadius="18">
+                          <Image ID="side-symbol-mark" Source="{Binding symbol.Source}" Width="19" Height="19" />
+                        </Button>
+                      </Repeat>
+                    </Container>
+                    <Container ID="side-arrange" Type="Wrap" CellGap="6">
+                      <Button ID="side-up" Action="Sidebar.Up" Tooltip="Move up · Ctrl+Up" AccessibleName="Move shortcut up" Interactive="{Binding SideCanUp}" Width="36" Height="36" Padding="6" CornerRadius="18">
+                        <Image ID="side-up-mark" Source="icon:arrow-up" Width="17" Height="17" />
+                      </Button>
+                      <Button ID="side-down" Action="Sidebar.Down" Tooltip="Move down · Ctrl+Down" AccessibleName="Move shortcut down" Interactive="{Binding SideCanDown}" Width="36" Height="36" Padding="6" CornerRadius="18">
+                        <Image ID="side-down-mark" Source="icon:arrow-down" Width="17" Height="17" />
+                      </Button>
+                      <Button ID="side-divider" Action="Sidebar.Divider" Content="Divider above" Selected="{Binding SideSelectedDivider}" Interactive="{Binding SideCanDivider}" IsVisible="{Binding SideCanDivider}" MinHeight="36" Padding="13 6" />
+                      <Button ID="side-remove" Action="Sidebar.Remove" Content="Remove" Tooltip="Remove only this shortcut" IsVisible="{Binding SideCanRemove}" Interactive="{Binding SideCanRemove}" MinHeight="36" Padding="13 6" />
+                    </Container>
+                  </Container>
+                </Container>
+              </Container>
             </Container>
             <Container ID="settings-toolbar-editor" Type="Vertical Stack" CellGap="16" IsVisible="{Binding ToolbarPresent}" AccessibleName="Customise toolbar">
               <Container ID="settings-toolbar-top" Type="Grid" ColumnSizes="1fr Auto Auto Auto Auto" CellGap="6">
                 <Text ID="settings-toolbar-title" Text="Navigation toolbar" FontSize="17" FontRole="SectionTitle" TextWrapping="Wrap" VerticalAlignment="Center" />
                 <Button ID="settings-toolbar-undo" Column="1" Action="Toolbar.Undo" AccessibleName="Undo toolbar change" ToolTip="Undo · Ctrl+Z" Interactive="{Binding ToolbarCanUndo}" Width="34" Height="34" Padding="6" Chromeless="True" Background="Transparent" BorderWidth="0">
-                  <Image Source="icon:undo" Width="17" Height="17" />
+                  <Image ID="settings-toolbar-undo-icon" Source="icon:undo" Width="17" Height="17" />
                 </Button>
                 <Button ID="settings-toolbar-redo" Column="2" Action="Toolbar.Redo" AccessibleName="Redo toolbar change" ToolTip="Redo · Ctrl+Y" Interactive="{Binding ToolbarCanRedo}" Width="34" Height="34" Padding="6" Chromeless="True" Background="Transparent" BorderWidth="0">
-                  <Image Source="icon:redo" Width="17" Height="17" />
+                  <Image ID="settings-toolbar-redo-icon" Source="icon:redo" Width="17" Height="17" />
                 </Button>
                 <Button ID="settings-toolbar-reset" Column="3" Action="Toolbar.Reset" Content="Restore defaults" Interactive="{Binding ToolbarCanReset}" HorizontalAlignment="Right" Background="{Resource CuiTransparentBrush}" Chromeless="True" Padding="10 6" />
                 <Button ID="settings-toolbar-save" Column="4" Action="Toolbar.Save" Content="Save" AccessibleName="Save toolbar" Interactive="{Binding ToolbarCanSave}" AccentRole="Primary" MinWidth="78" Padding="18 7" />
@@ -930,7 +1050,7 @@
                 </Repeat>
               </Container>
             </Container>
-            <Container id="home-settings-layout-workspace" Type="Vertical Stack" CellGap="0" Padding="0 4">
+            <Container id="home-settings-layout-workspace" Type="Vertical Stack" IsVisible="{Binding SideOther, fallback=true}" CellGap="0" Padding="0 4">
               <Text id="home-settings-layout-workspace-title" Text="Workspace" FontSize="17" FontRole="SectionTitle" Margin="0 0 0 8" />
               <Container id="home-settings-layout-dashboard-row" Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
                          MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
@@ -944,13 +1064,13 @@
                         HorizontalAlignment="Right" VerticalAlignment="Center" Chromeless="True" Padding="12 8" />
               </Container>
             </Container>
-            <Container id="home-settings-layout-related" Type="Vertical Stack" CellGap="0" Padding="0 4">
+            <Container id="home-settings-layout-related" Type="Vertical Stack" IsVisible="{Binding SideOther, fallback=true}" CellGap="0" Padding="0 4">
               <Text id="home-settings-layout-related-title" Text="Related layouts" FontSize="17" FontRole="SectionTitle" Margin="0 0 0 8" />
               <Container id="home-settings-layout-newtab-row" Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
                          MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
                 <Container id="home-settings-layout-newtab-details" Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
                   <Text id="home-settings-layout-newtab-title" Text="New Tab" FontSize="14" FontWeight="700" />
-                  <Text id="home-settings-layout-newtab-description" FontSize="13" Text="Choose your shortcuts, sidebar and background."
+                  <Text id="home-settings-layout-newtab-description" FontSize="13" Text="Choose your clock, shortcuts and background."
                         TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
                 <Button id="home-settings-layout-newtab" Action="SettingsLayoutOpenNewTab" AccessibleName="Customise New Tab"
@@ -982,7 +1102,7 @@
               <Text id="home-settings-layout-navigation-status" Text="{Binding SettingsBrowseStatus}" IsVisible="{Binding SettingsHasBrowseStatus}" Margin="0 8"
                     TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
-            <Container id="home-settings-layout-recovery" Type="Vertical Stack" CellGap="0" Padding="0 4">
+            <Container id="home-settings-layout-recovery" Type="Vertical Stack" IsVisible="{Binding SideOther, fallback=true}" CellGap="0" Padding="0 4">
               <Text id="home-settings-layout-recovery-title" Text="Recover saved appearance" FontSize="17" FontRole="SectionTitle" Margin="0 0 0 8" />
               <Container id="home-settings-layout-recovery-row" Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
                          MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">

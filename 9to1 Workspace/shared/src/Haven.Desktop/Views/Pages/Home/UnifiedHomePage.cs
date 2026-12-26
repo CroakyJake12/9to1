@@ -92,7 +92,8 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         CuiThemePreferenceContext? interfaceTheme = null, IPinRepository? appPins = null,
         HomeAppHubPreferences? appHubs = null, Func<CancellationToken, Task>? admitAppChange = null,
         Func<HomeExploreDestinationPage>? createExplore = null, Func<HomeSpecialistsDestinationPage>? createSpecialists = null,
-        HomeSavedModelPreferences? savedModels = null, bool filesAvailable = false)
+        HomeSavedModelPreferences? savedModels = null, bool filesAvailable = false,
+        HavenLayoutPreferences<HomeSidebarLayout>? sidebarPreferences = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         _request = request; _modes = modes; _createDashboard = createDashboard;
@@ -129,7 +130,10 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         _assistantsAvailable = assistantsAvailable;
         _shortcutAppAvailable = shortcutAppAvailable;
         _railBindings = new(() => _section, _createSettings is not null, _filesAvailable, _assistantsAvailable,
-            _createExplore is not null, _createSpecialists is not null);
+            _createExplore is not null, _createSpecialists is not null, _createLibrary is not null,
+            _createEvents is not null, sidebarPreferences is not null);
+        _sidebarPreferences = sidebarPreferences;
+        if (sidebarPreferences?.Current is { } sidebar) _railBindings.Apply(sidebar.Value);
         using var stream = typeof(UnifiedHomePage).Assembly.GetManifestResourceStream("Haven.Desktop.Home.Unified.cui")
             ?? throw new InvalidDataException("The shared Home document is missing.");
         using var reader = new StreamReader(stream);
@@ -171,6 +175,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         AddHandler(KeyDownEvent, OnHomeNavigationKey, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         _status.PropertyChanged += OnHomeStatusChanged;
         RefreshInterfaceViewport(Bounds.Width);
+        if (_sidebarPreferences is not null) _sidebarPreferences.Committed += SidebarChanged;
     }
 
     private CuiControlLoader CreateHomeInterfaceLoader(IHomeBrandObservationCoordinator? branding = null)
@@ -237,6 +242,8 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
             ? (_section is "apps" or "hubs" or "hubs-customise") && appAction :
         command == "home.events"
         ? _createEvents is not null : command is "home.settings" or "home.account" ? _createSettings is not null :
+        command == "home.edit-sidebar" ? _sidebarPreferences is not null && _createSettings is not null :
+        command == "home.open-sidebar-link" ? _sidebarPreferences is not null :
         command == "home.files" ? _filesAvailable :
         command == "home.library" ? _createLibrary is not null :
         command is "home.navigate" or "home.briefing" or "home.open-navigation" or "home.dismiss-navigation" or "home.explore" ? true :
@@ -253,13 +260,13 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (IsNewTabCustomising && command is "home.navigate" or "home.settings" or "home.account" or "home.submit" or "home.guide")
+        if (IsNewTabCustomising && command is "home.edit-sidebar" or "home.open-sidebar-link" or "home.navigate" or "home.settings" or "home.account" or "home.submit" or "home.guide")
             return ValueTask.CompletedTask;
         if (command == "home.navigate")
         {
-            if (parameter is not ("explore" or "briefing" or "dashboard" or "apps" or "models" or "assistants" or "mesh"))
-                return ValueTask.CompletedTask;
-            command = "home." + parameter;
+            if (parameter is not string key || _railBindings.Find(key) is not { } item) return ValueTask.CompletedTask;
+            if (item.BuiltIn) command = "home." + item.Key;
+            else { command = "home.open-sidebar-link"; parameter = item; }
         }
         if (IsActionAvailable(command) != true) throw new InvalidOperationException("This Home action is unavailable.");
         if (command is "home.open-navigation" or "home.dismiss-navigation")
@@ -279,6 +286,13 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
                     await DispatchNewTabShortcutAsync(command, parameter, original, linked.Token); break;
                 case var _ when command.StartsWith(widgetActionPrefix, StringComparison.Ordinal):
                     await DispatchNewTabWidgetAsync(command, parameter, original, linked.Token); break;
+                case "home.edit-sidebar":
+                    Queue(AppContentAddress.Parse("browse://home/settings/settings-sidebar"), original, newTab: true);
+                    break;
+                case "home.open-sidebar-link":
+                    if (parameter is HomeSidebarItem item)
+                        await OpenSidebarLinkAsync(item, original, linked.Token);
+                    break;
                 case "home.refresh-briefing":
                     var generation = _selection;
                     original.BindPublicationGuard(() => IsAlive && generation == _selection && _section == "briefing");
@@ -648,7 +662,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
             return;
         var buttons = this.GetVisualDescendants().OfType<Button>()
             .Where(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled &&
-                button.Name is "home-navigate" or "home-account" or "home-settings")
+                button.Name is "home-sidebar-edit" or "home-navigate" or "home-account" or "home-settings")
             .ToArray();
         if (buttons.Length == 0) return;
         var current = Array.IndexOf(buttons, active);
@@ -1086,14 +1100,15 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
     private async Task StopAsync()
     {
         Dispatcher.UIThread.VerifyAccess(); _stopping = true; ++_selection;
+        if (_sidebarPreferences is not null) _sidebarPreferences.Committed -= SidebarChanged;
+        RemoveHandler(KeyDownEvent, OnHomeNavigationKey);
+        _status.PropertyChanged -= OnHomeStatusChanged;
         if (_newTabClock is not null)
         {
             _newTabClock.Stop();
             _newTabClock.Tick -= OnNewTabClockTick;
             if (_newTabShortcuts is not null) _newTabShortcuts.SizeChanged -= OnNewTabShortcutsSizeChanged;
             RemoveHandler(KeyDownEvent, OnNewTabShortcutKey);
-            RemoveHandler(KeyDownEvent, OnHomeNavigationKey);
-            _status.PropertyChanged -= OnHomeStatusChanged;
             DetachExplorePreview();
         }
         List<Exception> failures = [];

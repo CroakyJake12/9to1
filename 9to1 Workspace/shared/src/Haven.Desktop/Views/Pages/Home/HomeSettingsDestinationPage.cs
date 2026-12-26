@@ -105,6 +105,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         RegisterInterfaceScale();
         RegisterAccessibilitySwitches();
         RegisterToolbarEditor();
+        RegisterSidebarEditor();
         _loader.BindAuthoredControl("home-settings-directory-item", _ =>
         {
             var button = new Button();
@@ -153,8 +154,9 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     internal Func<CancellationToken, Task>? OpenPermissionReviewAsync { get; set; }
     private bool CreatorOpen => _bindings.Get("HomeThemeCreatorOpen") is true;
     internal AppContentAddress Location => AppContentAddress.Parse("browse://home/settings/" +
-        (_category == "theme" && _themePage == ThemePage.Palette
-            ? "appearance-palette" : HomeSettingsCatalog.CanonicalRoute(HomeSettingsCatalog.Get(_category))));
+        (_category == "layout" && _editingSidebar ? "settings-sidebar" :
+            _category == "theme" && _themePage == ThemePage.Palette
+                ? "appearance-palette" : HomeSettingsCatalog.CanonicalRoute(HomeSettingsCatalog.Get(_category))));
     internal string CategoryTitle => _category switch
     {
         "theme" when _themePage == ThemePage.Palette => "Accent palette",
@@ -193,6 +195,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             ?? throw new InvalidOperationException("The requested Settings destination was not admitted.");
         _initialThemePage = route == "appearance-palette" ? ThemePage.Palette : ThemePage.Current;
         _openInitialCreator = route == "custom-theme";
+        _editingSidebar = route == "settings-sidebar" && SidebarPreferences is not null;
     }
 
     internal void SetNativeApps(IEnumerable<ModeDefinition> modes)
@@ -242,12 +245,12 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             SelectCategory(_initialCategory, _initialThemePage, scroll: false);
         }
         _active = true;
-        if (_category == "layout") RefreshToolbarEditor();
+        if (_category == "layout") RefreshLayoutEditors();
         UpdateAdditionalOwners();
         return _work.RunAsync(original => RefreshAsync(original, token), actual => _initialization ??= actual);
     }
     internal void Deactivate()
-    { Dispatcher.UIThread.VerifyAccess(); _active = false; ++_generation; EndToolbarDrag(); _source.EndDisplayPreview(this); DeactivateAdditionalOwners(); RefreshInterfaceScale(); UpdatePageCommand(); }
+    { Dispatcher.UIThread.VerifyAccess(); _active = false; ++_generation; EndLayoutDrag(); _source.EndDisplayPreview(this); DeactivateAdditionalOwners(); RefreshInterfaceScale(); UpdatePageCommand(); }
 
     private Task RunAuthorizedAsync(Func<CancellationToken, Task> body, CancellationToken token) => _work.RunAsync(async original =>
     {
@@ -344,6 +347,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         "SettingsOptionsAccent" or "SettingsOptionsAccessibility" => _category == "theme-options",
         "SettingsPaletteBack" => _category == "theme" && _themePage == ThemePage.Palette,
         "SettingsOptionsCreateTheme" => _category == "theme-options" && !IsBusy && !_unavailable,
+        _ when command.StartsWith("Sidebar.", StringComparison.Ordinal) => SidebarAvailable(command),
         _ when command.StartsWith("Toolbar.", StringComparison.Ordinal) => ToolbarAvailable(command),
         "SettingsLayoutOpenNewTab" => _category == "layout" && LinkIsAvailable(LayoutNewTabLink),
         "SettingsLayoutAccessibility" => _category == "layout",
@@ -371,6 +375,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         Dispatcher.UIThread.VerifyAccess();
         if (_work.IsRetiring) return ValueTask.CompletedTask; // Already queued presentation acquires no new business work.
         if (IsActionAvailable(command) != true) throw new InvalidOperationException("This Home Settings action is unavailable.");
+        if (command.StartsWith("Sidebar.", StringComparison.Ordinal)) return DispatchSidebar(command, parameter, cancellationToken);
         if (command.StartsWith("Toolbar.", StringComparison.Ordinal)) return DispatchToolbar(command, parameter, cancellationToken);
         if (IsSpacesStoreCommand(command)) return new(RunSpacesStoreActionAsync(command, cancellationToken));
         if (IsV10GuardianCommand(command)) return new(RunV10GuardianActionAsync(command, parameter, cancellationToken));
@@ -669,6 +674,11 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsInterfaceScaleWidth", Math.Clamp(width - 44, 64, 300));
         _bindings.Set("SettingsAccessibilityPadding", shallow ? "12 6 12 8" : narrow ? "14 12 14 16" : "28 28 36 48");
         _bindings.Set("SettingsOptionsPadding", shallow ? "12 8 12 10" : narrow ? "14 20 14 24" : "28 28 36 48");
+        _bindings.Set("SideColumns", width < 620 ? "1fr" : "246 1fr");
+        _bindings.Set("SideRows", width < 620 ? "Auto Auto" : "Auto");
+        _bindings.Set("SideToolsColumn", width < 620 ? 0 : 1);
+        _bindings.Set("SideToolsRow", width < 620 ? 1 : 0);
+        _bindings.Set("SidePreviewHeight", width < 620 ? 290d : Math.Clamp(logicalHeight - 310, 320d, 580d));
         _bindings.Set("SettingsLayoutPadding", shallow ? "12 8 12 10" : narrow ? "14 16 14 24" : "28 28 36 48");
         _bindings.Set("SettingsOptionsRows", narrow ? "Auto Auto" : "Auto");
         _bindings.Set("SettingsOptionsColumns", narrow ? "1fr" : "1fr Auto");
@@ -759,8 +769,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsShowsAppearance", _category == "theme");
         _bindings.Set("SettingsAccessibilitySelected", _category == "accessibility");
         _bindings.Set("SettingsLayoutSelected", _category == "layout");
-        if (_category == "layout") RefreshToolbarEditor();
-        else EndToolbarDrag();
+        if (_category == "layout") RefreshLayoutEditors();
+        else EndLayoutDrag();
         _bindings.Set("SettingsLayoutCustomiseAvailable", LinkIsAvailable(LayoutNewTabLink));
         _bindings.Set("SettingsAppearanceSelected", _category == "appearance");
         _bindings.Set("SettingsThemeOptionsSelected", _category == "theme-options");
@@ -1218,7 +1228,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     private async Task StopAsync()
     {
         Dispatcher.UIThread.VerifyAccess(); _active = false; ++_generation;
-        EndToolbarDrag();
+        EndLayoutDrag();
         DeactivateAdditionalOwners();
         RetireInterfaceScale();
         RetireLiveDisplay();

@@ -13,7 +13,7 @@ internal sealed partial class HomeSettingsDestinationPage
 {
     private sealed record ToolbarGesture(IPointer Pointer, Button Handle, string Key, Point Start);
     private ToolbarGesture? _toolbarGesture;
-    private Control? _toolbarMarker;
+    private Control? _layoutMarker;
     private bool _toolbarDragging;
     private CuiContainerControl? _layoutDragPlane;
     private readonly TranslateTransform _layoutDragTransform = new();
@@ -71,7 +71,7 @@ internal sealed partial class HomeSettingsDestinationPage
             new Rect(p, element.Bounds.Size).Contains(pointer);
         var zone = this.GetVisualDescendants().OfType<Control>().FirstOrDefault(item =>
             item.Name is "settings-bar-strip" or "settings-overflow-strip" or "settings-available-strip" && Over(item));
-        if (zone is null) { if (paint) ClearToolbarMarker(); return null; }
+        if (zone is null) { if (paint) ClearLayoutMarker(); return null; }
         var destination = zone.Name switch
         {
             "settings-bar-strip" => ToolbarArea.Bar,
@@ -79,7 +79,7 @@ internal sealed partial class HomeSettingsDestinationPage
             _ => ToolbarArea.Available
         };
         if (gesture.Key == BrowseToolbarLayout.Address && destination != ToolbarArea.Bar)
-        { if (paint) ClearToolbarMarker(); return null; }
+        { if (paint) ClearLayoutMarker(); return null; }
         int? slot = null;
         var target = zone;
         var edge = new Thickness(2);
@@ -98,14 +98,17 @@ internal sealed partial class HomeSettingsDestinationPage
             target = button;
             edge = new Thickness(before ? 3 : 0, 0, before ? 0 : 3, 0);
         }
-        if (paint && target.TryFindResource("CuiAccentBrush", out var value) && value is IBrush accent)
-        {
-            if (!ReferenceEquals(_toolbarMarker, target)) ClearToolbarMarker();
-            _toolbarMarker = target;
-            CuiPropertyPresentation.Set(target, "BorderColor", accent, CuiPropertyLevel.Overlay, "Toolbar drop");
-            CuiPropertyPresentation.Set(target, "BorderWidth", edge, CuiPropertyLevel.Overlay, "Toolbar drop");
-        }
+        if (paint) MarkLayoutTarget(target, edge);
         return (destination, slot);
+    }
+
+    private void MarkLayoutTarget(Control target, Thickness edge)
+    {
+        if (!target.TryFindResource("CuiAccentBrush", out var value) || value is not IBrush accent) return;
+        if (!ReferenceEquals(_layoutMarker, target)) ClearLayoutMarker();
+        _layoutMarker = target;
+        CuiPropertyPresentation.Set(target, "BorderColor", accent, CuiPropertyLevel.Overlay, "Layout drop");
+        CuiPropertyPresentation.Set(target, "BorderWidth", edge, CuiPropertyLevel.Overlay, "Layout drop");
     }
 
     private void DragToolbar(object? sender, PointerEventArgs args)
@@ -179,12 +182,12 @@ internal sealed partial class HomeSettingsDestinationPage
         args.Handled = true;
     }
 
-    private void ClearToolbarMarker()
+    private void ClearLayoutMarker()
     {
-        if (_toolbarMarker is not { } marker) return;
-        _toolbarMarker = null;
-        CuiPropertyPresentation.Remove(marker, "BorderColor", CuiPropertyLevel.Overlay, "Toolbar drop");
-        CuiPropertyPresentation.Remove(marker, "BorderWidth", CuiPropertyLevel.Overlay, "Toolbar drop");
+        if (_layoutMarker is not { } marker) return;
+        _layoutMarker = null;
+        CuiPropertyPresentation.Remove(marker, "BorderColor", CuiPropertyLevel.Overlay, "Layout drop");
+        CuiPropertyPresentation.Remove(marker, "BorderWidth", CuiPropertyLevel.Overlay, "Layout drop");
     }
 
     private void LoseToolbarPointer(object? sender, PointerCaptureLostEventArgs args)
@@ -195,7 +198,7 @@ internal sealed partial class HomeSettingsDestinationPage
 
     private void EndToolbarDrag()
     {
-        ClearToolbarMarker();
+        ClearLayoutMarker();
         if (_toolbarGesture is not { } gesture) return;
         _toolbarGesture = null;
         if (_toolbarDragging) HideLayoutDrag(gesture.Handle);

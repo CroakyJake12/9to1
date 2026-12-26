@@ -512,7 +512,12 @@ public sealed partial class App
             var toolbar = new HavenLayoutPreferences<BrowseToolbarLayout>(
                 _services.GetRequiredService<IVersionedSettingsStore>(), _actor.ProfileId, "toolbar",
                 ObserveAppearanceAuthorityAsync, EnsureLayoutStoreAsync, BrowseToolbarLayout.Default, value => value.IsValid());
+            var sidebar = new HavenLayoutPreferences<HomeSidebarLayout>(
+                _services.GetRequiredService<IVersionedSettingsStore>(), _actor.ProfileId, "sidebar",
+                ObserveAppearanceAuthorityAsync, EnsureLayoutStoreAsync, HomeSidebarLayout.Default, value => value.IsValid());
             await toolbar.RestoreAsync(currentToken);
+            DemandCurrent();
+            await sidebar.RestoreAsync(currentToken);
             DemandCurrent();
             var home = new UnifiedHomeContentFactory(modes, CreateDashboard,
                 () => new Haven.Desktop.Views.Pages.Home.HomeDiscoverPage(new HomeDiscoverCatalog(catalogue.Providers.Select(provider =>
@@ -563,6 +568,8 @@ public sealed partial class App
                     () => ActivatorUtilities.CreateInstance<Haven.Desktop.Views.Pages.Settings.SettingsHavenPage>(_services))
                 {
                     ToolbarPreferences = toolbar,
+                    SidebarPreferences = sidebar,
+                    SidebarLocations = () => SidebarLocations(request),
                     AppPaths = _services.GetRequiredService<IAppPaths>(),
                     V10Sandbox = _services.GetRequiredService<V10SandboxSettingsService>(),
                     NativeAppAvailable = apps.HasImplementation,
@@ -625,6 +632,7 @@ public sealed partial class App
                 specialists: request => new HomeSpecialistsDestinationPage(_services.GetRequiredService<ICatalogRepository>(),
                     token => AdmitHomeAsync(request, token), actualTheme.Context))
             {
+                SidebarPreferences = sidebar,
                 Suggestions = ExploreSuggestions,
                 Briefing = request => new HomeBriefingSource(_services.GetService<HavenNotificationService>(),
                     _services.GetService<IPlannerRepository>(), token => AdmitHomeAsync(request, token)),
@@ -1083,6 +1091,30 @@ public sealed partial class App
             return page;
         }
 
+        private IReadOnlyList<ExploreSuggestion> SidebarLocations(BrowseAppContentRequest request)
+        {
+            if (!IsCurrent || _chrome is not { } chrome || request.Privacy != BrowserTabPrivacy.Standard ||
+                request.ProfileId != _actor?.ProfileId || chrome.State.SelectedTabId != request.TabId ||
+                chrome.State.SelectedTab.ProfileId != request.ProfileId) return [];
+            return OpenAppLocations(chrome, request.ProfileId, HomeSidebarLayout.Limit);
+        }
+
+        private IReadOnlyList<ExploreSuggestion> OpenAppLocations(BrowseChrome chrome, string profileId, int count)
+        {
+            var items = new List<ExploreSuggestion>();
+            foreach (var tab in chrome.State.Tabs.Reverse())
+            {
+                if (tab.Privacy != BrowserTabPrivacy.Standard || tab.ProfileId != profileId ||
+                    !tab.CanSaveLocation || tab.Address.Namespace != AppContentNamespace.NativeApp ||
+                    tab.Address.ResourceSegments.Count == 0 || items.Any(item => item.Address == tab.Address) ||
+                    chrome.ObserveOriginalAppContent(tab.Id) is not { IsPublicationCurrent: true } active ||
+                    active.Address != tab.Address) continue;
+                items.Add(new(tab.Title, TabIconSource(tab.Address) ?? "icon:file", tab.Address));
+                if (items.Count == count) break;
+            }
+            return items;
+        }
+
         private IReadOnlyList<ExploreSuggestion> ExploreSuggestions(BrowseAppContentRequest request, bool web)
         {
             if (!IsCurrent || _chrome is not { } chrome || request.Privacy != BrowserTabPrivacy.Standard ||
@@ -1108,19 +1140,7 @@ public sealed partial class App
                     if (items.Count == 3) break;
                 }
             }
-            else
-            {
-                foreach (var tab in snapshot.Tabs.Reverse())
-                {
-                    if (tab.Privacy != BrowserTabPrivacy.Standard || tab.ProfileId != request.ProfileId ||
-                        !tab.CanSaveLocation || tab.Address.Namespace != AppContentNamespace.NativeApp ||
-                        tab.Address.ResourceSegments.Count == 0 || items.Any(item => item.Address == tab.Address) ||
-                        chrome.ObserveOriginalAppContent(tab.Id) is not { IsPublicationCurrent: true } active ||
-                        active.Address != tab.Address) continue;
-                    items.Add(new(tab.Title, TabIconSource(tab.Address) ?? "icon:file", tab.Address));
-                    if (items.Count == 3) break;
-                }
-            }
+            else return OpenAppLocations(chrome, request.ProfileId, 3);
             return items;
         }
 

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
+using Haven.Desktop.Services;
 
 namespace Haven.Desktop.Views.Pages.Home;
 
@@ -11,13 +12,28 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
     private readonly CuiViewModel _values = new();
     private bool _narrow;
     private bool _drawer, _editing;
-    private readonly bool _assistantsAvailable;
+    private readonly bool _assistantsAvailable, _filesAvailable, _eventsAvailable, _libraryAvailable, _specialistsAvailable;
+    private HomeSidebarLayout _layout = HomeSidebarLayout.Default;
+
+    internal HomeSidebarItem? Find(string key) => _layout.Items.FirstOrDefault(item => item.Key == key);
+
+    internal void Apply(HomeSidebarLayout layout)
+    {
+        _layout = layout;
+        Refresh();
+    }
 
     public HomeRailCuiBindings(Func<string> section, bool settingsAvailable, bool filesAvailable, bool assistantsAvailable,
-        bool exploreAvailable = false, bool specialistsAvailable = false)
+        bool exploreAvailable = false, bool specialistsAvailable = false, bool libraryAvailable = false,
+        bool eventsAvailable = false, bool canEdit = false)
     {
         _section = section ?? throw new ArgumentNullException(nameof(section));
         _assistantsAvailable = assistantsAvailable;
+        _filesAvailable = filesAvailable;
+        _eventsAvailable = eventsAvailable;
+        _libraryAvailable = libraryAvailable;
+        _specialistsAvailable = specialistsAvailable;
+        _values.Set("rail.canEdit", canEdit && settingsAvailable);
         _values.Set("rail.settingsAvailable", settingsAvailable);
         _values.Set("rail.filesAvailable", filesAvailable);
         _values.Set("rail.assistantsAvailable", assistantsAvailable);
@@ -69,23 +85,26 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
             "newtab" or "explore" => "explore",
             var section => section
         };
-        var links = new (string Key, string Label, string Icon, bool Enabled, bool Separator)[]
+        _values.Set("rail.items", _layout.Items.Select((entry, index) =>
         {
-            ("explore", "Explore", "compass", true, false),
-            ("briefing", "Briefing", "mail", true, false),
-            ("dashboard", "Dashboard", "layout-dashboard", true, false),
-            ("apps", "Apps", "apps", true, true),
-            ("models", "Models", "cpu", true, false),
-            ("assistants", "Assistants", "assistant-bot", _assistantsAvailable, false),
-            ("mesh", "Your Devices", "devices-network", true, false)
-        };
-        _values.Set("rail.items", links.Select(entry => new Dictionary<string, object?>
-        {
-            ["Key"] = entry.Key, ["Label"] = entry.Label, ["Icon"] = "icon:" + entry.Icon,
-            ["Selected"] = selected == entry.Key, ["Available"] = entry.Enabled,
-            ["Weight"] = selected == entry.Key ? 700 : 600, ["Separator"] = entry.Separator,
-            ["AutomationId"] = "home-" + entry.Key,
-            ["Hint"] = entry.Enabled ? entry.Label : entry.Label + " is unavailable in this profile."
+            var enabled = entry.Key switch
+            {
+                "assistants" => _assistantsAvailable,
+                "specialists" => _specialistsAvailable,
+                "files" => _filesAvailable,
+                "events" => _eventsAvailable,
+                "library" => _libraryAvailable,
+                _ => true
+            };
+            return new Dictionary<string, object?>
+            {
+                ["Key"] = entry.Key, ["Label"] = entry.Label, ["Icon"] = "icon:" + entry.Icon,
+                ["Selected"] = selected == entry.Key, ["Available"] = enabled,
+                ["Weight"] = selected == entry.Key ? 700 : 600, ["Separator"] = index > 0 && entry.Divider,
+                ["AutomationId"] = "home-" + entry.Key,
+                ["Hint"] = !enabled ? entry.Label + " is unavailable in this profile." :
+                    entry.Target is not null && entry.AppId is null ? entry.Target : entry.Label
+            };
         }).ToArray());
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
     }

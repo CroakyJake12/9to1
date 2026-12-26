@@ -18,7 +18,7 @@
         <Container id="home-sidebar" Type="Grid" RowSizes="Auto 1fr Auto" ColumnSpan="{Binding rail.span, fallback=1}"
                    HorizontalAlignment="Left" Width="{Binding rail.sidebarWidth, fallback=246}" IsVisible="{Binding rail.homeVisible, fallback=true}"
                    Role="navigation" AccessibleName="Home navigation" Padding="12 8 12 14" CellGap="14" Background="{Resource CuiChromeMaterial}" Layer="5">
-          <Container id="home-identity" Type="Grid" ColumnSizes="1fr Auto" VerticalAlignment="Center" MinHeight="48">
+          <Container id="home-identity" Type="Grid" ColumnSizes="1fr Auto Auto" VerticalAlignment="Center" MinHeight="48">
             <Button id="home-brand" Action="home.explore" AccessibleName="Explore" HorizontalAlignment="Left" HorizontalContentAlignment="Left"
                     MinHeight="42" Padding="10 6" Background="Transparent" BorderWidth="0" CornerRadius="10">
               <Container id="home-brand-content" Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center" IsHitTestVisible="False">
@@ -26,7 +26,11 @@
                 <Text id="home-brand-name" Text="Home" FontSize="19" FontRole="SectionTitle" VerticalAlignment="Center" />
               </Container>
             </Button>
-            <Button id="home-drawer-close" Column="1" Action="home.dismiss-navigation" AccessibleName="Close navigation" Tooltip="Close navigation"
+            <Button id="home-sidebar-edit" Column="1" Action="home.edit-sidebar" AccessibleName="Customise Home sidebar" Tooltip="Customise sidebar"
+                    IsVisible="{Binding rail.canEdit}" Width="34" Height="34" Padding="7" CornerRadius="17" Chromeless="True" BorderWidth="0" Background="Transparent" VerticalAlignment="Center">
+              <Image id="home-sidebar-edit-icon" Source="icon:edit" Width="17" Height="17" />
+            </Button>
+            <Button id="home-drawer-close" Column="2" Action="home.dismiss-navigation" AccessibleName="Close navigation" Tooltip="Close navigation"
                     IsVisible="{Binding rail.drawer}" Width="34" Height="34" Padding="8" BorderWidth="0" Background="Transparent" VerticalAlignment="Center">
               <Image id="home-drawer-close-mark" Source="icon:close" Width="17" Height="17" />
             </Button>
