@@ -29,84 +29,53 @@ internal sealed class DataHavenScene : IDisposable
 
     public DataHavenScene()
     {
-        Root = new Page { Name = "Data.Root", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "Auto Auto Auto 1fr Auto" };
+        Root = new Page { Name = "Data.Root", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "Auto 1fr Auto" };
         Root.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px"));
         Root.SetValue(HavenProperties.Gap, HavenLength.Px(0));
         Root.SetValue(HavenProperties.Background, "Surface");
         Root.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
 
-        Header = new Container { Name = "Data.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto Auto Auto", Rows = "Auto" };
-        Header.SetValue(HavenProperties.Row, 0);
-        Header.SetValue(HavenProperties.Gap, HavenLength.Px(8));
-        Header.SetValue(HavenProperties.Padding, HavenThickness.Parse("5px 22px"));
+        Header = new Container { Name = "Data.Header" };
+        MenuBar = new Container { Name = "Data.Workbook.MenuBar", Layout = HavenLayout.Grid,
+            Columns = "Auto 1fr Auto Auto", Rows = "Auto" };
+        MenuBar.Accessibility.AccessibleName = "Workbook";
+        WorkbookToolbar = new Container { Name = "Data.Workbook.Toolbar", Layout = HavenLayout.Horizontal };
+        WorkbookActions = new Container { Name = "Data.Workbook.Actions", Layout = HavenLayout.Horizontal };
+        DocumentOmnibar.Compose(Header, MenuBar, WorkbookToolbar, WorkbookActions);
+
+        FileButton = NewButton("Data.Menu.File", "File");
         WorkbookTitleInput = NewInput("Data.Workbook.Title", "Workbook title", "Untitled workbook");
-        WorkbookTitleInput.SetValue(HavenProperties.Column, 0);
-        WorkbookTitleInput.SetValue(HavenProperties.FontSize, 15d);
-        WorkbookTitleInput.SetValue(HavenProperties.FontWeight, 650);
-        WorkbookTitleInput.SetValue(HavenProperties.Height, HavenLength.Px(30));
-        WorkbookTitleInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(30));
-        WorkbookTitleInput.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px"));
-        WorkbookTitleInput.SetValue(HavenProperties.Background, "Transparent");
-        WorkbookTitleInput.SetValue(HavenProperties.BorderWidth, HavenLength.Px(0));
-        Header.Add(WorkbookTitleInput);
-        SavingStateText = new HavenText { Name = "Data.Workbook.SavingState", Level = TextLevel.Caption };
-        SavingStateText.SetValue(HavenProperties.Column, 1);
-        SavingStateText.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
-        SavingStateText.SetValue(HavenProperties.Foreground, "TextSecondary");
-        Header.Add(SavingStateText);
-        PositionText = new HavenText { Name = "Data.Position", Level = TextLevel.Caption };
-        PositionText.SetValue(HavenProperties.Column, 2);
-        PositionText.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
-        PositionText.SetValue(HavenProperties.Foreground, "TextSecondary");
-        PositionText.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
-        Header.Add(PositionText);
-        ShareButton = NewActionButton("Data.Workbook.Share", "Share", ButtonVariant.Primary);
-        ShareButton.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(8)));
-        ShareButton.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 14px"));
-        ShareButton.SetValue(HavenProperties.MinHeight, HavenLength.Px(30));
-        ShareButton.SetValue(HavenProperties.FontSize, 12.5d);
-        ShareButton.SetValue(HavenProperties.FontWeight, 650);
-        ShareButton.SetValue(HavenProperties.Column, 3);
-        ShareButton.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
-        Header.Add(ShareButton);
-        Root.Add(Header);
+        WorkbookTitleInput.SetValue(HavenProperties.Width, HavenLength.Auto);
+        DocumentOmnibar.ConfigureTitle(WorkbookTitleInput);
+        MenuBar.Add(FileButton);
+        MenuBar.Add(WorkbookTitleInput);
+        PositionText = Caption("");
+        PositionText.Name = "Data.Position";
+        SavingStateText = Caption("");
+        SavingStateText.Name = "Data.Workbook.SavingState";
 
-        // s5.B.d.i.1: the text menu row sits between the header and the toolbar.
-        // Menu buttons are populated by DataPage (they dispatch real workbook
-        // operations through PopupMenu); the strip itself lives here so its
-        // row/visibility participates in the same landing-state handling.
-        MenuBar = new Container { Name = "Data.Workbook.MenuBar", Layout = HavenLayout.Wrap };
-        MenuBar.SetValue(HavenProperties.Row, 1);
-        MenuBar.SetValue(HavenProperties.Gap, HavenLength.Px(2));
-        MenuBar.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 22px 2px 22px"));
-        MenuBar.SetValue(HavenProperties.MinHeight, HavenLength.Px(30));
-        MenuBar.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
-        MenuBar.Accessibility.AccessibleName = "Workbook menus";
-        Root.Add(MenuBar);
-
-        WorkbookToolbar = NewToolbar("Data.Workbook.Toolbar", 2);
-        WorkbookToolbar.SetValue(HavenProperties.Padding, HavenThickness.Parse("4px 22px"));
-        WorkbookToolbar.SetValue(HavenProperties.MinHeight, HavenLength.Px(38));
-        WorkbookToolbar.SetValue(HavenProperties.Background, "SurfaceRaised");
-        WorkbookToolbar.SetValue(HavenProperties.BorderColor, "Border");
-        WorkbookToolbar.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
         PreviousWorkbookButton = NewButton("Data.Workbook.Previous", "Previous workbook");
         NextWorkbookButton = NewButton("Data.Workbook.Next", "Next workbook");
         NewWorkbookButton = NewButton("Data.Workbook.New", "New workbook");
+        ImportButton = NewButton("Data.Workbook.Import", "Import workbook");
         SaveButton = NewButton("Data.Workbook.Save", "Save");
-        ImportButton = NewButton("Data.Workbook.Import", "Import .xlsx");
-        ExportButton = NewButton("Data.Workbook.Export", "Export .xlsx");
-        foreach (var menuOnly in new[] { PreviousWorkbookButton, NextWorkbookButton, NewWorkbookButton, SaveButton, ImportButton, ExportButton })
-            menuOnly.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
-        WorkbookToolbar.Add(PreviousWorkbookButton); WorkbookToolbar.Add(NextWorkbookButton); WorkbookToolbar.Add(NewWorkbookButton);
-        WorkbookToolbar.Add(SaveButton); WorkbookToolbar.Add(ImportButton); WorkbookToolbar.Add(ExportButton);
-        Root.Add(WorkbookToolbar);
+        ExportButton = NewButton("Data.Workbook.Export", "Export");
+        ShareButton = NewButton("Data.Workbook.Share", "Copy reference");
+        var (indicator, dot) = DocumentOmnibar.CreateSaveIndicator("Data.Save");
+        _saveDot = dot;
+        DocumentOmnibar.ConfigureCommand(SaveButton, "save", "Save workbook");
+        indicator.Add(SaveButton);
+        indicator.Add(dot);
+        WorkbookActions.Add(indicator);
+        WorkbookActions.Add(ShareButton);
+        WorkbookActions.Add(ExportButton);
+        Root.Add(Header);
 
         // Editor column + right chart-panel column (s5.B.d.iii.1: the Insert
         // chart panel sits at the right while the workbook stays visible).
         // The Auto column collapses when the chart card is hidden.
         Workspace = new Container { Name = "Data.Workspace", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "1fr" };
-        Workspace.SetValue(HavenProperties.Row, 3);
+        Workspace.SetValue(HavenProperties.Row, 1);
         Workspace.SetValue(HavenProperties.Gap, HavenLength.Px(0));
         Workspace.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
         ChartHost = new Container { Name = "Data.Chart.Host", Layout = HavenLayout.Vertical };
@@ -116,7 +85,7 @@ internal sealed class DataHavenScene : IDisposable
         Workspace.Add(ChartHost);
 
         Explorer = NewCard("Data.Explorer");
-        // Atlas places the spreadsheet across the editor; keep the existing schema explorer below the sheet.
+        // Sheet and schema details live in the optional inspector.
         Explorer.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
         Explorer.SetValue(HavenProperties.MinHeight, HavenLength.Px(120));
 
@@ -132,14 +101,15 @@ internal sealed class DataHavenScene : IDisposable
         Root.Add(Workspace);
 
         StatusText = new HavenText("Opening local workbooks…") { Name = "Data.Status", Level = TextLevel.Caption };
-        StatusText.SetValue(HavenProperties.Row, 4);
-        StatusText.SetValue(HavenProperties.Padding, HavenThickness.Parse("6px 20px"));
+        StatusText.SetValue(HavenProperties.Row, 2);
+        StatusText.SetValue(HavenProperties.Padding, HavenThickness.Parse("5px 16px"));
+        StatusText.SetValue(HavenProperties.FontSize, 12d);
         StatusText.SetValue(HavenProperties.Background, "SurfaceRaised");
         StatusText.SetValue(HavenProperties.Foreground, "TextSecondary");
         Root.Add(StatusText);
 
         Landing = NewCard("Data.Landing");
-        Landing.SetValue(HavenProperties.Row, 3);
+        Landing.SetValue(HavenProperties.Row, 1);
         Landing.SetValue(HavenProperties.Padding, HavenThickness.Parse("30px"));
         Landing.SetValue(HavenProperties.Gap, HavenLength.Px(14));
         var landingTitle = new HavenText("Start with Data") { Name = "Data.Landing.Title", Level = TextLevel.H1 };
@@ -157,7 +127,6 @@ internal sealed class DataHavenScene : IDisposable
         Root.Add(Landing);
 
         WorkbookTitleInput.Invalidated += OnWorkbookTitleInvalidated;
-        SheetNameInput.Invalidated += OnSheetNameInvalidated;
         CellValueInput.Invalidated += OnCellValueInvalidated;
         CellFormulaInput.Invalidated += OnCellFormulaInvalidated;
         QueryNameInput.Invalidated += OnQueryNameInvalidated;
@@ -202,9 +171,12 @@ internal sealed class DataHavenScene : IDisposable
     public event EventHandler? AddShapeRequested; public event EventHandler? PreviousDrawingRequested; public event EventHandler? NextDrawingRequested; public event EventHandler? RotateDrawingRequested; public event EventHandler? DeleteDrawingRequested;
     public event Action<int>? SheetSelected; public event Action<int>? QuerySelected; public event Action<int, int>? CellSelected; public event Action<int, int>? GridWindowRequested;
     public event Action? SpreadsheetUndoRequested; public event Action? SpreadsheetRedoRequested;
-    public event Action<string>? WorkbookTitleChanged; public event Action<string>? SheetNameChanged; public event Action<string>? CellValueChanged; public event Action<string>? CellFormulaChanged;
+    public event Action<string>? WorkbookTitleChanged; public event Action<string>? SheetNameChanged; public event Action<string>? CellValueChanged;
     public event Action<string>? QueryNameChanged; public event Action<string>? SqlChanged; public event Action<string>? VisualSourceChanged; public event Action<string>? VisualColumnsChanged; public event Action<string>? VisualFilterChanged; public event Action<string>? VisualGroupChanged; public event Action<string>? VisualOrderChanged; public event Action<string>? VisualLimitChanged;
 
+    internal HavenButton FileButton { get; }
+    internal Container WorkbookActions { get; }
+    private readonly Container _saveDot;
     public Page Root { get; } public Container Header { get; } public Container MenuBar { get; } public Container WorkbookToolbar { get; } public Container Workspace { get; } public Container ChartHost { get; } public Container Explorer { get; } public Container DrawingsCard { get; private set; } = null!; public Container QueryPanel { get; private set; } = null!; public Container Editor { get; }
     public HavenButton ShareButton { get; }
     public Container Landing { get; } public HavenButton LandingNewWorkbookButton { get; } public HavenButton LandingImportButton { get; }
@@ -229,7 +201,7 @@ internal sealed class DataHavenScene : IDisposable
         {
             _workbookTitle = workbook.Title; _sheetName = sheet.Name; _cellValue = cell?.Value ?? string.Empty; _cellFormula = cell?.Formula ?? string.Empty; _selectedCellHasFormula = !string.IsNullOrWhiteSpace(_cellFormula);
             _queryName = query.Name; _querySql = query.Sql; _visualSource = query.Visual.Source; _visualColumns = query.Visual.Columns; _visualFilter = query.Visual.Filter; _visualGroup = query.Visual.GroupBy; _visualOrder = query.Visual.OrderBy; _visualLimit = query.Visual.Limit?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
-            WorkbookTitleInput.Text = _workbookTitle; SheetNameInput.Text = _sheetName; CellValueInput.Text = _cellValue; CellFormulaInput.Text = _cellFormula; CellValueInput.SetValue(HavenProperties.Enabled, !_selectedCellHasFormula); QueryNameInput.Text = _queryName; SqlInput.Text = _querySql;
+            WorkbookTitleInput.Text = _workbookTitle; SheetNameInput.Text = _sheetName; CellValueInput.Text = _cellValue; CellFormulaInput.Text = CurrentExpression; CellValueInput.SetValue(HavenProperties.Enabled, !_selectedCellHasFormula); QueryNameInput.Text = _queryName; SqlInput.Text = _querySql;
             VisualSourceInput.Text = _visualSource; VisualColumnsInput.Text = _visualColumns; VisualFilterInput.Text = _visualFilter; VisualGroupInput.Text = _visualGroup; VisualOrderInput.Text = _visualOrder; VisualLimitInput.Text = _visualLimit;
             PositionText.Content = $"Workbook {workbookIndex + 1} of {Math.Max(workbookCount, 1)} · {workbook.Sheets.Count} sheet{(workbook.Sheets.Count == 1 ? string.Empty : "s")} · {workbook.Queries.Count} quer{(workbook.Queries.Count == 1 ? "y" : "ies")} · v{workbook.Version}";
             SelectedCellText.Content = ColumnName(selectedColumn) + (selectedRow + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -239,13 +211,28 @@ internal sealed class DataHavenScene : IDisposable
         finally { _suppressChanges = false; }
     }
 
+    internal void ShowMissingWorkbook(IReadOnlyList<DataWorkbookSummary> workbooks, Action<Guid> open)
+    {
+        SetLandingState(true);
+        Landing.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
+        var title = Landing.Children.OfType<HavenText>().First();
+        title.Content = "Workbook unavailable";
+        var subtitle = Landing.Children.OfType<HavenText>().Skip(1).First();
+        subtitle.Content = "This workbook is no longer in your local library. Choose another or import a file.";
+        foreach (var item in workbooks)
+        {
+            var button = NewActionButton($"Data.Landing.Open.{item.Id:N}", item.Title, ButtonVariant.Navigation);
+            button.IconKey = "workbook";
+            button.Invoked += (_, _) => open(item.Id);
+            Landing.Add(button);
+        }
+    }
+
     public void SetLandingState(bool showLanding)
     {
         Landing.SetValue(HavenProperties.Visibility, showLanding ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         var editorVisibility = showLanding ? HavenVisibility.Collapsed : HavenVisibility.Visible;
         Header.SetValue(HavenProperties.Visibility, editorVisibility);
-        MenuBar.SetValue(HavenProperties.Visibility, editorVisibility);
-        WorkbookToolbar.SetValue(HavenProperties.Visibility, editorVisibility);
         Workspace.SetValue(HavenProperties.Visibility, editorVisibility);
         StatusText.SetValue(HavenProperties.Visibility, editorVisibility);
     }
@@ -259,7 +246,7 @@ internal sealed class DataHavenScene : IDisposable
             _cellFormula = cell?.Formula ?? string.Empty;
             _selectedCellHasFormula = !string.IsNullOrWhiteSpace(_cellFormula);
             CellValueInput.Text = _cellValue;
-            CellFormulaInput.Text = _cellFormula;
+            CellFormulaInput.Text = CurrentExpression;
             CellValueInput.SetValue(HavenProperties.Enabled, !_selectedCellHasFormula);
             SelectedCellText.Content = ColumnName(column) + (row + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
             SelectedCellText.Accessibility.AccessibleName = $"Selected cell {SelectedCellText.Content}";
@@ -300,12 +287,32 @@ internal sealed class DataHavenScene : IDisposable
                 : $"Formula issue · {selectedCell.Value}: {error}";
         }
         else
-            FormulaStatusText.Content = $"Calculated locally · result {selectedCell.Value}";
+        {
+            FormulaStatusText.Content = $"Result {selectedCell.Value}";
+            FormulaStatusText.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+        }
     }
 
     public void SetStatus(string text) => StatusText.Content = text ?? string.Empty;
-    // s5.B.d.i.1: the header carries the workbook name (title input) and its saving state.
-    public void SetSavingState(string text) { var value = text ?? string.Empty; SavingStateText.Content = value; SavingStateText.Accessibility.AccessibleName = value; }
+    public void SetSavingState(string text)
+    {
+        SavingStateText.Content = text;
+        SavingStateText.Accessibility.AccessibleName = text;
+        ApplySaveIndicator(_showingGridDraft || HasCellFormulaDraft ? "Editing cell" : text);
+    }
+
+    private void ApplySaveIndicator(string text)
+    {
+        var colour = text switch
+        {
+            _ when text.StartsWith("Saved", StringComparison.Ordinal) => "CuiSuccessBrush",
+            _ when text.StartsWith("Saving", StringComparison.Ordinal) => "CuiAccentTextForegroundBrush",
+            _ when text.StartsWith("Save failed", StringComparison.Ordinal) => "Danger",
+            _ => "Warning"
+        };
+        DocumentOmnibar.SetSaveState(SaveButton, _saveDot, "Save workbook", text, colour);
+    }
+
     public void SetQuerySafety(string sql)
     {
         var safety = DataSqlSafety.Analyze(sql);
@@ -327,6 +334,11 @@ internal sealed class DataHavenScene : IDisposable
     public void SetBusy(bool busy)
     {
         var enabled = !busy;
+        Header.SetValue(HavenProperties.Enabled, enabled);
+        if (GridHost.Children.OfType<DataSpreadsheetSurface>().FirstOrDefault() is { } grid)
+            grid.SetValue(HavenProperties.Enabled, enabled);
+        LandingNewWorkbookButton.SetValue(HavenProperties.Enabled, enabled);
+        LandingImportButton.SetValue(HavenProperties.Enabled, enabled);
         foreach (var button in new[] { PreviousWorkbookButton, NextWorkbookButton, NewWorkbookButton, SaveButton, ImportButton, ExportButton, ShareButton, AddSheetButton, DeleteSheetButton, PreviousRowsButton, NextRowsButton, PreviousColumnsButton, NextColumnsButton, AddShapeButton, PreviousDrawingButton, NextDrawingButton, RotateDrawingButton, DeleteDrawingButton, AddQueryButton, DeleteQueryButton, BuildSqlButton }) button.SetValue(HavenProperties.Enabled, enabled);
         foreach (var input in new[] { WorkbookTitleInput, SheetNameInput, CellFormulaInput, QueryNameInput, SqlInput, VisualSourceInput, VisualColumnsInput, VisualFilterInput, VisualGroupInput, VisualOrderInput, VisualLimitInput }) input.SetValue(HavenProperties.Enabled, enabled); CellValueInput.SetValue(HavenProperties.Enabled, enabled && !_selectedCellHasFormula);
         if (busy) RunQueryButton.SetValue(HavenProperties.Enabled, false); else SetQuerySafety(SqlInput.Text);
@@ -334,10 +346,21 @@ internal sealed class DataHavenScene : IDisposable
 
     private void BuildEditor()
     {
-        var sheetHeader = new Container { Name = "Data.Sheet.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto Auto", Rows = "Auto" }; sheetHeader.SetValue(HavenProperties.Gap, HavenLength.Px(8)); sheetHeader.SetValue(HavenProperties.Padding, HavenThickness.Parse("6px 22px")); sheetHeader.SetValue(HavenProperties.MinHeight, HavenLength.Px(36)); sheetHeader.SetValue(HavenProperties.Width, HavenLength.Percent(100)); sheetHeader.SetValue(HavenProperties.Background, "SurfaceRaised"); sheetHeader.SetValue(HavenProperties.BorderColor, "Border"); sheetHeader.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1)); sheetHeader.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
-        SheetNameInput = NewInput("Data.Sheet.Name", "Sheet name", "Sheet 1"); SheetNameInput.SetValue(HavenProperties.MinWidth, HavenLength.Px(140)); SheetNameInput.SetValue(HavenProperties.Width, HavenLength.Px(180)); SheetNameInput.SetValue(HavenProperties.Height, HavenLength.Px(28)); SheetNameInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(28)); SheetNameInput.SetValue(HavenProperties.FontSize, 12d); SheetNameInput.SetValue(HavenProperties.Column, 0);
-        AddSheetButton = NewButton("Data.Sheet.Add", "Add sheet"); AddSheetButton.SetValue(HavenProperties.Column, 1); DeleteSheetButton = NewButton("Data.Sheet.Delete", "Delete sheet"); DeleteSheetButton.SetValue(HavenProperties.Column, 2);
-        sheetHeader.Add(SheetNameInput); sheetHeader.Add(AddSheetButton); sheetHeader.Add(DeleteSheetButton); Editor.Add(sheetHeader);
+        var sheetHeader = new Container { Name = "Data.Sheet.Header", Layout = HavenLayout.Vertical };
+        sheetHeader.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+        sheetHeader.Add(Caption("Sheet name"));
+        SheetNameInput = NewInput("Data.Sheet.Name", "Sheet name", "Sheet 1");
+        sheetHeader.Add(SheetNameInput);
+        var instructions = Caption("Enter to rename · Escape to cancel");
+        instructions.SetValue(HavenProperties.Foreground, "TextSecondary");
+        sheetHeader.Add(instructions);
+        AddSheetButton = NewButton("Data.Sheet.Add", "Add sheet");
+        DeleteSheetButton = NewButton("Data.Sheet.Delete", "Delete sheet…");
+        DocumentOmnibar.ConfigureCommand(AddSheetButton, "plus", "Add sheet", "Add sheet");
+        DocumentOmnibar.ConfigureCommand(DeleteSheetButton, "delete", "Delete sheet", "Delete sheet…");
+        sheetHeader.Add(AddSheetButton);
+        sheetHeader.Add(DeleteSheetButton);
+        Editor.Add(sheetHeader);
 
         var gridToolbar = NewToolbar("Data.Grid.Toolbar", 0);
         gridToolbar.SetValue(HavenProperties.Padding, HavenThickness.Parse("6px 22px"));
@@ -353,7 +376,7 @@ internal sealed class DataHavenScene : IDisposable
         Explorer.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         Editor.Add(Explorer);
 
-        var drawings = NewCard("Data.Drawings"); DrawingsCard = drawings; drawings.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed); drawings.Add(new HavenText("Sheet drawings") { Level = TextLevel.H2 }); DrawingSummaryText = Caption("No drawing objects on this sheet."); DrawingSummaryText.Name = "Data.Drawings.Summary"; drawings.Add(DrawingSummaryText);
+        var drawings = NewCard("Data.Drawings"); DrawingsCard = drawings; drawings.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed); DrawingSummaryText = Caption("No drawing objects on this sheet."); DrawingSummaryText.Name = "Data.Drawings.Summary"; drawings.Add(DrawingSummaryText);
         var drawingActions = NewToolbar("Data.Drawings.Actions", 0); AddShapeButton = NewButton("Data.Drawings.AddShape", "Add custom shape"); PreviousDrawingButton = NewButton("Data.Drawings.Previous", "Previous shape"); NextDrawingButton = NewButton("Data.Drawings.Next", "Next shape"); RotateDrawingButton = NewButton("Data.Drawings.Rotate", "Rotate +15°"); DeleteDrawingButton = NewActionButton("Data.Drawings.Delete", "Delete shape", ButtonVariant.Danger); foreach (var button in new[] { AddShapeButton, PreviousDrawingButton, NextDrawingButton, RotateDrawingButton, DeleteDrawingButton }) drawingActions.Add(button); drawings.Add(drawingActions);
         // The typed native slot mounts the canonical DataSharedInk.cui pane; app UI is authored there.
         // NativeHost (not Container): HavenSceneControl only realizes registered
@@ -369,8 +392,6 @@ internal sealed class DataHavenScene : IDisposable
         queryPanel.SetValue(HavenProperties.Gap, HavenLength.Px(12));
         queryPanel.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         QueryPanel = queryPanel;
-        var separator = new Separator { Name = "Data.Query.Separator" }; queryPanel.Add(separator);
-        queryPanel.Add(new HavenText("Visual SQL") { Name = "Data.Query.Heading", Level = TextLevel.H2 });
         QueryTabs = NewToolbar("Data.Query.Tabs", 0); AddQueryButton = NewButton("Data.Query.Add", "Add query"); DeleteQueryButton = NewButton("Data.Query.Delete", "Delete query"); QueryTabs.Add(AddQueryButton); QueryTabs.Add(DeleteQueryButton); queryPanel.Add(QueryTabs);
         QueryNameInput = NewInput("Data.Query.Name", "Query name", "Query 1"); queryPanel.Add(QueryNameInput);
 
@@ -405,50 +426,48 @@ internal sealed class DataHavenScene : IDisposable
 
     private void RebuildGrid(DataSheet sheet, int selectedRow, int selectedColumn, int rowOffset, int columnOffset)
     {
-        if (RebuildRetainedSpreadsheet()) return;
-        bool RebuildRetainedSpreadsheet()
+        GridHost.Columns = "1fr";
+        GridHost.Rows = "1fr";
+        GridHost.SetValue(HavenProperties.Gap, HavenLength.Px(0));
+        var spreadsheet = GridHost.Children.OfType<DataSpreadsheetSurface>().FirstOrDefault();
+        if (spreadsheet is null)
         {
-            var spreadsheet = GridHost.Children.OfType<DataSpreadsheetSurface>().FirstOrDefault();
-            if (spreadsheet is null)
+            spreadsheet = new DataSpreadsheetSurface();
+            spreadsheet.SelectionChanged += (row, column) => CellSelected?.Invoke(row, column);
+            spreadsheet.ApplyEdits = edits => ApplyEdits?.Invoke(edits) == true;
+            spreadsheet.DraftChanged += text =>
             {
-                spreadsheet = new DataSpreadsheetSurface();
-                spreadsheet.SelectionChanged += (row, column) => CellSelected?.Invoke(row, column);
-                spreadsheet.CellCommitted += (row, column, text) =>
-                {
-                    CellSelected?.Invoke(row, column);
-                    if (text.StartsWith("=", StringComparison.Ordinal)) { CellFormulaChanged?.Invoke(text); return; }
-                    CellFormulaChanged?.Invoke(string.Empty); CellValueChanged?.Invoke(text);
-                };
-                spreadsheet.UndoRequested += () => SpreadsheetUndoRequested?.Invoke(); spreadsheet.RedoRequested += () => SpreadsheetRedoRequested?.Invoke();
-                spreadsheet.ViewportChanged += () => GridWindowText.Content = spreadsheet.ViewportSummary;
-            }
-            GridHost.Children.ToList().ForEach(child => child.Parent?.Remove(child)); GridHost.Columns = "1fr"; GridHost.Rows = "1fr"; GridHost.SetValue(HavenProperties.Gap, HavenLength.Px(0)); GridHost.SetValue(HavenProperties.MinHeight, HavenLength.Px(600));
-            PreviousRowsButton.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed); NextRowsButton.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed); PreviousColumnsButton.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed); NextColumnsButton.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
-            spreadsheet.SetSheet(sheet, selectedRow, selectedColumn); GridHost.Add(spreadsheet); GridWindowText.Content = spreadsheet.ViewportSummary + " · scroll continuously · type to edit";
-            if (GridWindowText.Parent is Container toolbar && !toolbar.Children.Any(child => child.Name == "Data.Grid.Zoom.Out"))
+                _showingGridDraft = text is not null;
+                CellFormulaInput.Text = text ?? CurrentExpression;
+                ApplySaveIndicator(text is not null ? "Editing cell" : SavingStateText.Content ?? "");
+            };
+            spreadsheet.UndoRequested += () => SpreadsheetUndoRequested?.Invoke();
+            spreadsheet.RedoRequested += () => SpreadsheetRedoRequested?.Invoke();
+            spreadsheet.ViewportChanged += () => GridWindowText.Content = spreadsheet.ViewportSummary;
+            GridHost.Add(spreadsheet);
+            foreach (var pager in new[] { PreviousRowsButton, NextRowsButton, PreviousColumnsButton, NextColumnsButton })
+                pager.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+            if (GridWindowText.Parent is Container toolbar)
             {
-                var zoomOut = NewButton("Data.Grid.Zoom.Out", "Zoom −"); var zoomReset = NewButton("Data.Grid.Zoom.Reset", "100%"); var zoomIn = NewButton("Data.Grid.Zoom.In", "Zoom +");
-                zoomOut.Invoked += (_, _) => spreadsheet.SetZoom(spreadsheet.Zoom - .1); zoomReset.Invoked += (_, _) => spreadsheet.SetZoom(1); zoomIn.Invoked += (_, _) => spreadsheet.SetZoom(spreadsheet.Zoom + .1); toolbar.Add(zoomOut); toolbar.Add(zoomReset); toolbar.Add(zoomIn);
-            }
-            return true;
-        }
-        rowOffset = Math.Max(0, rowOffset); columnOffset = Math.Max(0, columnOffset); GridHost.Children.ToList().ForEach(child => child.Parent?.Remove(child));
-        GridHost.Columns = "48px 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr"; GridHost.Rows = string.Join(' ', Enumerable.Repeat("Auto", VisibleRows + 1));
-        GridWindowText.Content = $"{ColumnName(columnOffset)}{rowOffset + 1}:{ColumnName(columnOffset + VisibleColumns - 1)}{rowOffset + VisibleRows}";
-        for (var column = 0; column < VisibleColumns; column++)
-        {
-            var label = new HavenText(ColumnName(columnOffset + column)) { Level = TextLevel.Caption }; label.SetValue(HavenProperties.Row, 0); label.SetValue(HavenProperties.Column, column + 1); GridHost.Add(label);
-        }
-        for (var row = 0; row < VisibleRows; row++)
-        {
-            var actualRow = rowOffset + row; var rowLabel = new HavenText((actualRow + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)) { Level = TextLevel.Caption }; rowLabel.SetValue(HavenProperties.Row, row + 1); rowLabel.SetValue(HavenProperties.Column, 0); GridHost.Add(rowLabel);
-            for (var column = 0; column < VisibleColumns; column++)
-            {
-                var actualColumn = columnOffset + column; var cell = sheet.GetCell(actualRow, actualColumn); var display = cell?.Value ?? string.Empty; var capturedRow = actualRow; var capturedColumn = actualColumn;
-                var button = NewButton($"Data.Cell.{ColumnName(actualColumn)}{actualRow + 1}", Truncate(display, 18)); button.Variant = actualRow == selectedRow && actualColumn == selectedColumn ? ButtonVariant.Primary : ButtonVariant.Tertiary; button.Accessibility.AccessibleName = $"Cell {ColumnName(actualColumn)}{actualRow + 1}, {(string.IsNullOrEmpty(display) ? "empty" : display)}{(!string.IsNullOrWhiteSpace(cell?.Formula) ? $", formula {cell!.Formula}" : string.Empty)}"; button.SetValue(HavenProperties.Row, row + 1); button.SetValue(HavenProperties.Column, column + 1); button.SetValue(HavenProperties.MinHeight, HavenLength.Px(36)); button.Invoked += (_, _) => CellSelected?.Invoke(capturedRow, capturedColumn); GridHost.Add(button);
+                var zoomOut = NewButton("Data.Grid.Zoom.Out", "Zoom out");
+                var zoomReset = NewButton("Data.Grid.Zoom.Reset", "100%");
+                var zoomIn = NewButton("Data.Grid.Zoom.In", "Zoom in");
+                DocumentOmnibar.ConfigureCommand(zoomOut, "minus", "Zoom out");
+                DocumentOmnibar.ConfigureCommand(zoomIn, "plus", "Zoom in");
+                zoomOut.Invoked += (_, _) => spreadsheet.SetZoom(spreadsheet.Zoom - .1);
+                zoomReset.Invoked += (_, _) => spreadsheet.SetZoom(1);
+                zoomIn.Invoked += (_, _) => spreadsheet.SetZoom(spreadsheet.Zoom + .1);
+                spreadsheet.ViewportChanged += () => zoomReset.Content = $"{spreadsheet.Zoom:P0}";
+                toolbar.Add(zoomOut);
+                toolbar.Add(zoomReset);
+                toolbar.Add(zoomIn);
             }
         }
+        spreadsheet.SetSheet(sheet, selectedRow, selectedColumn);
+        GridWindowText.Content = spreadsheet.ViewportSummary;
     }
+
+    internal Func<IReadOnlyList<DataGridEdit>, bool>? ApplyEdits { get; set; }
 
     private void RebuildQueryTabs(DataWorkbook workbook, int selectedQuery)
     {
@@ -458,35 +477,45 @@ internal sealed class DataHavenScene : IDisposable
     }
 
     private void OnWorkbookTitleInvalidated(object? sender, EventArgs e) { if (_suppressChanges || WorkbookTitleInput.Text == _workbookTitle) return; _workbookTitle = WorkbookTitleInput.Text; WorkbookTitleChanged?.Invoke(_workbookTitle); }
-    private void OnSheetNameInvalidated(object? sender, EventArgs e) { if (_suppressChanges || SheetNameInput.Text == _sheetName) return; _sheetName = SheetNameInput.Text; SheetNameChanged?.Invoke(_sheetName); }
-    private void OnCellValueInvalidated(object? sender, EventArgs e) { if (_suppressChanges || CellValueInput.Text == _cellValue) return; _cellValue = CellValueInput.Text; CellValueChanged?.Invoke(_cellValue); }
-    // The formula bar stages its edit like the Functions draft editor: typing
-    // must not mutate (or autosave) the workbook per keystroke. Enter commits
-    // through CommitCellFormulaEdit; Escape cancels through
-    // CancelCellFormulaEdit. _cellFormula always holds the committed formula.
-    private void OnCellFormulaInvalidated(object? sender, EventArgs e)
+    public bool HasSheetNameDraft => !_suppressChanges && SheetNameInput.Text != _sheetName;
+
+    public void CommitSheetName()
     {
-        if (_suppressChanges || CellFormulaInput.Text == _cellFormula) return;
-        FormulaStatusText.Content = "Editing formula — Enter commits, Escape cancels.";
-        FormulaStatusText.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
+        if (HasSheetNameDraft) SheetNameChanged?.Invoke(SheetNameInput.Text);
     }
 
-    public bool HasCellFormulaDraft => CellFormulaInput is not null && !_suppressChanges && CellFormulaInput.Text != _cellFormula;
+    public void CancelSheetName() => SheetNameInput.Text = _sheetName;
 
-    public void CommitCellFormulaEdit()
+    private void OnCellValueInvalidated(object? sender, EventArgs e) { if (_suppressChanges || CellValueInput.Text == _cellValue) return; _cellValue = CellValueInput.Text; CellValueChanged?.Invoke(_cellValue); }
+    private string CurrentExpression => _selectedCellHasFormula ? _cellFormula : _cellValue;
+
+    private bool _showingGridDraft;
+    public bool HasCellFormulaDraft => !_suppressChanges && !_showingGridDraft && CellFormulaInput.Text != CurrentExpression;
+
+    private void OnCellFormulaInvalidated(object? sender, EventArgs e)
     {
-        if (_suppressChanges || CellFormulaInput is null) return;
-        var draft = CellFormulaInput.Text;
-        if (draft == _cellFormula) return;
-        _cellFormula = draft;
-        CellFormulaChanged?.Invoke(draft);
+        if (_suppressChanges || _showingGridDraft) return;
+        CellFormulaInput.Accessibility.Description = "Enter applies the edit. Escape cancels.";
+        ApplySaveIndicator(HasCellFormulaDraft ? "Editing cell" : SavingStateText.Content ?? "");
+    }
+
+    internal Func<string, bool>? SubmitExpression { get; set; }
+
+    public bool CommitCellFormulaEdit()
+    {
+        if (!HasCellFormulaDraft) return true;
+        return SubmitExpression?.Invoke(CellFormulaInput.Text) == true;
     }
 
     public void CancelCellFormulaEdit()
     {
         if (CellFormulaInput is null) return;
         _suppressChanges = true;
-        try { CellFormulaInput.Text = _cellFormula; }
+        try
+        {
+            CellFormulaInput.Text = CurrentExpression;
+            ApplySaveIndicator(SavingStateText.Content ?? "");
+        }
         finally { _suppressChanges = false; }
     }
     private void OnQueryNameInvalidated(object? sender, EventArgs e) { if (_suppressChanges || QueryNameInput.Text == _queryName) return; _queryName = QueryNameInput.Text; QueryNameChanged?.Invoke(_queryName); }
@@ -525,10 +554,8 @@ internal sealed class DataHavenScene : IDisposable
 
     internal static HavenButton StyleToolbarButton(HavenButton button)
     {
-        button.SetValue(HavenProperties.Background, "Transparent");
-        button.SetValue(HavenProperties.Foreground, "TextPrimary");
         button.SetValue(HavenProperties.BorderWidth, HavenLength.Px(0));
-        button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(7)));
+        button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(16)));
         button.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 8px"));
         button.SetValue(HavenProperties.MinHeight, HavenLength.Px(30));
         button.SetValue(HavenProperties.FontSize, 12d);
@@ -543,7 +570,7 @@ internal sealed class DataHavenScene : IDisposable
     public void Dispose()
     {
         if (_disposed) return; _disposed = true;
-        WorkbookTitleInput.Invalidated -= OnWorkbookTitleInvalidated; SheetNameInput.Invalidated -= OnSheetNameInvalidated; CellValueInput.Invalidated -= OnCellValueInvalidated; CellFormulaInput.Invalidated -= OnCellFormulaInvalidated; QueryNameInput.Invalidated -= OnQueryNameInvalidated; SqlInput.Invalidated -= OnSqlInvalidated;
+        WorkbookTitleInput.Invalidated -= OnWorkbookTitleInvalidated; CellValueInput.Invalidated -= OnCellValueInvalidated; CellFormulaInput.Invalidated -= OnCellFormulaInvalidated; QueryNameInput.Invalidated -= OnQueryNameInvalidated; SqlInput.Invalidated -= OnSqlInvalidated;
         VisualSourceInput.Invalidated -= OnVisualSourceInvalidated; VisualColumnsInput.Invalidated -= OnVisualColumnsInvalidated; VisualFilterInput.Invalidated -= OnVisualFilterInvalidated; VisualGroupInput.Invalidated -= OnVisualGroupInvalidated; VisualOrderInput.Invalidated -= OnVisualOrderInvalidated; VisualLimitInput.Invalidated -= OnVisualLimitInvalidated;
     }
 }

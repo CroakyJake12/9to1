@@ -42,10 +42,23 @@ internal sealed class DataBrowseAppContentSession : IBrowseNativeAppContentSessi
         CancellationTokenSource lifetime)
     {
         _request = request; _provider = provider; _home = home;
+        _location = new(request.Address, "Data", false);
         _appLifetime = appLifetime; _hostLifetime = hostLifetime; _lifetime = lifetime; _token = lifetime.Token;
     }
-    public AppContentAddress Address => _request.Address;
-    public string Title => "Data";
+    private volatile EditorDocumentLocation _location;
+    public AppContentAddress Address => _location.Address;
+    public string Title => _location.Title;
+    public bool CanSaveLocation => IsPublicationCurrent && _location.Bookmarkable;
+
+    private void OnWorkbookLocation(Guid? id, string? title)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (!CanAdmitPageSource()) return;
+        var next = EditorDocumentLocation.For("data", "Data", id, title);
+        if (next == _location) return;
+        _location = next;
+        if (IsPublicationCurrent) RunWithinOriginalSource(() => StateChanged?.Invoke(this, EventArgs.Empty));
+    }
     public string IconKey => "data";
     public event EventHandler? StateChanged;
     public Task? OriginalInitialization { get { lock (_gate) return _initialization; } }
@@ -177,10 +190,12 @@ internal sealed class DataBrowseAppContentSession : IBrowseNativeAppContentSessi
                     _home.Productivity.Engine,
                     _provider.GetService<IProviderModelClient>() is { } models ? new DataAgentProposalSource(models) : null);
                 _page.BindOriginalBrowsePresentation(CanAdmitPageSource);
+                _page.WorkbookLocationChanged += OnWorkbookLocation;
                 return true;
             });
             var original = _page ?? throw new InvalidOperationException("The actual Data page was not retained.");
-            _actualPageInitialization = originals.Invoke(() => original.InitializeAsync(linked.Token));
+            var target = EditorDocumentLocation.ReadTarget(_request.Address, "data");
+            _actualPageInitialization = originals.Invoke(() => original.InitializeWorkspaceAsync(target, linked.Token));
             await originals.AwaitAsync(_actualPageInitialization);
             originals.Invoke(() => { original.DemandOriginalInitializedWorkbook(); return true; });
             await RevalidateHomeAsync(originals, linked.Token);

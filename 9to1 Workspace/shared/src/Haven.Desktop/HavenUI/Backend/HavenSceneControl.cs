@@ -801,6 +801,9 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
                     break;
                 }
                 var formatted = CreateText(text.Layout, Resolve(text.Brush));
+                if (text.Layout.Alignment == HavenParagraphAlignment.Center) formatted.TextAlignment = TextAlignment.Center;
+                if (text.Layout.Alignment == HavenParagraphAlignment.Right) formatted.TextAlignment = TextAlignment.Right;
+                if (text.Layout.Underline && text.Layout.Text.Length > 0) formatted.SetTextDecorations(TextDecorations.Underline);
                 if (text.Layout.SingleLineEllipsis)
                 {
                     formatted.MaxLineCount = 1;

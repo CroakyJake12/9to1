@@ -19,7 +19,7 @@ public sealed partial class DataPage
     private HavenButton? _chartLegendButton;
     private HavenButton? _chartHeadersButton, _chartInsertButton;
     private Container? _chartSavedActions, _chartDraftActions;
-    private HavenText? _chartHeading, _chartContext, _chartReviewStatus;
+    private HavenText? _chartContext, _chartReviewStatus;
     private DataChartSurface? _chartSurface;
     private int _chartIndex;
     private bool _syncingChartUi;
@@ -39,8 +39,9 @@ public sealed partial class DataPage
         _chartCard = RecoveredCard("Data.Chart.Editor");
         _chartCard.SetValue(HavenProperties.Padding, HavenThickness.Parse("14px 20px"));
         _chartCard.SetValue(HavenProperties.Gap, HavenLength.Px(10));
-        _chartHeading = new HavenText("Chart") { Name = "Data.Chart.Heading", Level = TextLevel.H2 }; _chartCard.Add(_chartHeading);
-        _chartContext = new HavenText("") { Name = "Data.Chart.Context" }; _chartCard.Add(_chartContext);
+        _chartContext = new HavenText("") { Name = "Data.Chart.Context", Level = TextLevel.Caption };
+        _chartContext.SetValue(HavenProperties.Foreground, "TextSecondary");
+        _chartCard.Add(_chartContext);
         _chartSavedActions = RecoveredToolbar("Data.Chart.SavedActions");
         _chartSavedActions.Add(RecoveredButton("Data.Chart.Previous", "Previous", () => MoveChart(-1)));
         _chartSavedActions.Add(RecoveredButton("Data.Chart.Next", "Next", () => MoveChart(1)));
@@ -58,10 +59,10 @@ public sealed partial class DataPage
         _chartXAxisInput = RecoveredInput("Data.Chart.XAxis", "X axis title", "");
         _chartYAxisInput = RecoveredInput("Data.Chart.YAxis", "Y axis title", "");
         var fields = new Container { Name = "Data.Chart.Fields", Layout = HavenLayout.Vertical };
-        fields.SetValue(HavenProperties.Gap, HavenLength.Px(3));
+        fields.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         foreach (var input in new[] { _chartTitleInput, _chartRangeInput, _chartCategoryInput, _chartSeriesInput, _chartXAxisInput, _chartYAxisInput })
         {
-            var field = new Container { Name = input.Name + ".Field", Layout = HavenLayout.Grid, Columns = "145px 1fr", Rows = "Auto" };
+            var field = new Container { Name = input.Name + ".Field", Layout = HavenLayout.Grid, Columns = "127px 1fr", Rows = "Auto" };
             field.SetValue(HavenProperties.Gap, HavenLength.Px(10));
             var label = new HavenText(input.Accessibility.AccessibleName ?? string.Empty) { Name = input.Name + ".Label", Level = TextLevel.Caption };
             label.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center); label.SetValue(HavenProperties.Column, 0);
@@ -75,13 +76,18 @@ public sealed partial class DataPage
         // The preview is live feedback and tolerates being last/lowest.
         _chartDraftActions = RecoveredToolbar("Data.Chart.DraftActions");
         _chartDraftActions.Add(RecoveredButton("Data.Chart.Cancel", "Cancel", CancelChartDraft));
-        _chartDraftActions.Add(RecoveredButton("Data.Chart.Close", "Close", CancelChartDraft));
         _chartInsertButton = RecoveredButton("Data.Chart.Insert", "Insert chart", InsertChartDraft);
-        _chartInsertButton.Variant = ButtonVariant.Primary; _chartDraftActions.Add(_chartInsertButton); _chartCard.Add(_chartDraftActions);
-        _chartReviewStatus = new HavenText("") { Name = "Data.Chart.ReviewStatus" }; _chartCard.Add(_chartReviewStatus);
+        DocumentOmnibar.ConfigureCommand(_chartInsertButton, "chart", "Insert chart", "Insert chart", ButtonVariant.Primary);
+        _chartDraftActions.Add(_chartInsertButton);
+        _chartCard.Add(_chartDraftActions);
+        _chartReviewStatus = new HavenText("") { Name = "Data.Chart.ReviewStatus", Level = TextLevel.Caption };
+        _chartReviewStatus.SetValue(HavenProperties.Foreground, "TextSecondary");
+        _chartCard.Add(_chartReviewStatus);
         // Bounded preview height (see actions note above); the chart
         // letterboxes into these bounds.
-        _chartHost = new Container { Name = "Data.Chart.SurfaceHost", Layout = HavenLayout.Grid }; _chartHost.SetValue(HavenProperties.Height, HavenLength.Px(160)); _chartCard.Add(_chartHost);
+        _chartHost = new Container { Name = "Data.Chart.SurfaceHost", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "1fr" };
+        _chartHost.SetValue(HavenProperties.Height, HavenLength.Px(200));
+        _chartCard.Add(_chartHost);
         // s5.B.d.iii.1: the Insert chart panel is a right-side panel beside the
         // workbook (which stays visible), not a card in the editor scroll flow.
         _chartCard.SetValue(HavenProperties.Width, HavenLength.Px(380));
@@ -94,7 +100,7 @@ public sealed partial class DataPage
     {
         if (_disposed || _busy || Workbook is null || CurrentSheet is null || SpreadsheetSurface() is not { } surface) return;
         if (_chartDraft is not null && IsCurrentChartDraft())
-        { _route.SetStatus("Finish or cancel the current chart preview before starting another."); return; }
+        { OpenSavedCharts(); return; }
         var selected = surface.Selection; if (!ValidateCommandRange(selected, "preview a chart")) return;
         var range = new DataCellRange { StartRow = selected.StartRow, StartColumn = selected.StartColumn, EndRow = selected.EndRow, EndColumn = selected.EndColumn };
         var chart = new DataChartDefinition
@@ -105,7 +111,9 @@ public sealed partial class DataPage
         };
         if (chart.SeriesColumns.Count == 0) chart.SeriesColumns.Add(selected.StartColumn);
         _chartDraftWorkbook = Workbook; _chartDraftSheet = CurrentSheet; _chartDraft = chart;
-        _chartInputError = null; SyncChartUi();
+        _chartInputError = null;
+        ShowTool(_chartCard!, "Charts");
+        SyncChartUi();
         _route.SetStatus($"Chart preview for {CurrentSheet.Name}!{range}. Review the settings, then Insert chart.");
     }
 
@@ -132,7 +140,13 @@ public sealed partial class DataPage
     private void ClearChartDraft()
     { _chartDraft = null; _chartDraftWorkbook = null; _chartDraftSheet = null; _chartInputsFor = null; _chartInputError = null; _chartSaveBlocked = false; }
     private void CancelChartDraft()
-    { if (_chartDraft is null) return; ClearChartDraft(); SyncChartUi(); _route.SetStatus("Chart preview closed. No chart was inserted."); }
+    {
+        if (_chartDraft is null) return;
+        ClearChartDraft();
+        HideTool(_chartCard);
+        SyncChartUi();
+        _route.SetStatus("Chart preview closed. No chart was inserted.");
+    }
 
     private IReadOnlyList<DataChartDefinition> CurrentSheetCharts() => Workbook is null || CurrentSheet is null ? [] : Workbook.Charts.Where(chart => chart.SheetId == CurrentSheet.Id).ToArray();
     private DataChartDefinition? CurrentChart() { if (_chartDraft is not null) return IsCurrentChartDraft() ? _chartDraft : null; var charts = CurrentSheetCharts(); if (charts.Count == 0) return null; _chartIndex = Math.Clamp(_chartIndex, 0, charts.Count - 1); return charts[_chartIndex]; }
@@ -221,15 +235,15 @@ public sealed partial class DataPage
     {
         var chart = CurrentChart();
         if (_chartContext is not null && chart is not null)
-            _chartContext.Content = $"{Workbook?.Title} · {CurrentSheet?.Name}!{chart.SourceRange} · Category {ChartColumnName(chart.CategoryColumn)} · Series {string.Join(", ", chart.SeriesColumns.Select(ChartColumnName))}";
+            _chartContext.Content = $"{CurrentSheet?.Name} · {chart.SourceRange}";
         if (_chartReviewStatus is not null)
             _chartReviewStatus.Content = _chartInputError ?? (_chartSaveBlocked
                 ? (_chartDraft is not null
                     ? "Saving prevented insertion. Your preview and fields were kept. Select Insert chart again after saving finishes."
                     : "Saving prevented the chart change. Your fields were kept; after saving finishes, retry the action or edit a field to apply the settings.")
                 : _chartDraft is not null
-                ? "Preview only. Insert chart saves these settings and keeps the chart linked to the source cells."
-                : "This chart is linked to the source cells. Edits update the workbook.");
+                ? "Preview · Insert to link this chart to the selected cells."
+                 : "Linked to the source cells.");
         // Busy execution is checked again by InsertChartDraft; it must not leave this
         // button disabled after a background query or save finishes.
         _chartInsertButton?.SetValue(HavenProperties.Enabled, IsCurrentChartDraft() && _chartInputError is null);
@@ -241,7 +255,8 @@ public sealed partial class DataPage
         if (_chartDraft is not null && !IsCurrentChartDraft())
         { ClearChartDraft(); _route.SetStatus("The workbook or sheet changed. The chart preview was discarded; no chart was inserted."); }
         var chart = CurrentChart();
-        _chartCard.SetValue(HavenProperties.Visibility, chart is null ? HavenVisibility.Collapsed : HavenVisibility.Visible);
+        if (chart is null) HideTool(_chartCard);
+        else Show(_chartCard, _activeTool == _chartCard);
         if (chart is null)
         {
             _chartHost.Children.ToList().ForEach(child => child.Parent?.Remove(child));
@@ -264,7 +279,8 @@ public sealed partial class DataPage
                 if (_chartYAxisInput is not null) _chartYAxisInput.Text = chart.YAxisTitle;
             }
             var preview = _chartDraft is not null;
-            if (_chartHeading is not null) _chartHeading.Content = preview ? "Insert chart" : "Chart";
+            if (_activeTool == _chartCard)
+                _toolTitle.Content = preview ? "Insert chart" : "Charts";
             _chartSavedActions?.SetValue(HavenProperties.Visibility, preview ? HavenVisibility.Collapsed : HavenVisibility.Visible);
             _chartDraftActions?.SetValue(HavenProperties.Visibility, preview ? HavenVisibility.Visible : HavenVisibility.Collapsed);
             if (_chartTypeButton is not null) _chartTypeButton.Content = chart.Type.ToString();

@@ -9,13 +9,8 @@ using HavenText = Haven.UI.Components.Text;
 namespace Haven.Desktop.Views.Pages.Data;
 
 /// <summary>
-/// Atlas V8 chrome for the retained native Data surface (s5.B.d.i–iv):
-/// the File…Help menu row, the trailing toolbar group (Functions, Chart,
-/// Filter, SQL, Review AI edit), the anchored formula-expression editor with
-/// commit/cancel and function help, the named-ranges card, and the exact-action
-/// AI review dialog. Every control here dispatches to the existing owning
-/// DataPage operations or the canonical Haven.Application sessions
-/// (<see cref="DataCellEditSession"/>, <see cref="DataMutationReview"/>);
+/// The workbook commands, expression editor, named ranges and AI change
+/// review use the owning DataPage operations and canonical edit sessions.
 /// nothing here owns a second workbook store.
 /// </summary>
 public sealed partial class DataPage
@@ -69,17 +64,19 @@ public sealed partial class DataPage
         ["LOG10"] = ("number", "Returns the base-10 logarithm of a number."),
     };
 
-    private void InitializeAtlasChrome()
+    private void InitializeDataChrome()
     {
-        if (_route.MenuBar.Children.Count > 0) return;
+        if (_menus.Count > 0) return;
         BuildMenuBar();
-        BuildTrailingToolbar();
+        BuildWorkbookOmnibar();
         BuildFormulaEditor();
         BuildNamedRangesCard();
         BuildAiReviewCard();
+        ArrangeWorkbookContent();
+        FitWorkbookControls(1280);
     }
 
-    private void DisposeAtlasChrome()
+    private void DisposeDataChrome()
     {
         _openMenu?.Dismiss();
         _openMenu = null;
@@ -89,12 +86,14 @@ public sealed partial class DataPage
         _aiReview = null;
     }
 
-    private void SyncAtlasChromeUi()
+    private void SyncDataChromeUi()
     {
+        SyncFormattingControls();
+        ArrangeFilterControls();
         // A pending expression edit is pinned to one sheet/cell (s5.B.d.ii.1).
         // If the workbook moved to another sheet, discard it rather than
         // silently retargeting the commit.
-        if (_cellEditSession?.Pending is { } pending && CurrentSheet is not null && pending.SheetId != CurrentSheet.Id)
+        if (_cellEditSession?.Pending is { } pending && (!ReferenceEquals(Workbook, _cellEditSession.Workbook) || pending.SheetId != CurrentSheet?.Id))
         {
             _cellEditSession.Cancel();
             _cellEditSession = null;
@@ -109,88 +108,89 @@ public sealed partial class DataPage
     {
         AddMenuButton("Data.Menu.File", "File",
         [
-            new("New workbook", () => _ = RunBusyAsync(() => CreateWorkbookAsync(CancellationToken.None), "create a workbook")),
-            new("Previous workbook", () => OpenWorkbookOffset(-1)),
-            new("Next workbook", () => OpenWorkbookOffset(1)),
-            new("Save workbook", () => _ = SaveAsync()),
-            new("Save copy (.9to1d)…", () => _ = RunBusyAsync(PickSaveAsAsync, "save a managed workbook copy")),
-            new("Import .xlsx…", () => _ = RunBusyAsync(PickImportAsync, "import an XLSX workbook")),
-            new("Export .xlsx…", () => _ = RunBusyAsync(PickExportAsync, "export this workbook")),
+            new("New workbook", () => _ = RunBusyAsync(() => CreateWorkbookAsync(CancellationToken.None), "create a workbook"), IconKey: "new-document"),
+            new("Open workbook…", OpenWorkbookList, IconKey: "library"),
+            new("Previous workbook", () => OpenWorkbookOffset(-1), IconKey: "arrow-left"),
+            new("Next workbook", () => OpenWorkbookOffset(1), IconKey: "arrow-right"),
+            new("Save workbook", () => OnSaveRequested(this, EventArgs.Empty), IconKey: "save"),
+            new("Copy workbook link", CopyWorkbookLink, IconKey: "link"),
+            new("Copy cell reference", () => OnShareRequested(this, EventArgs.Empty), IconKey: "copy"),
+            new("Save copy (.9to1d)…", () => _ = RunBusyAsync(PickSaveAsAsync, "save a managed workbook copy"), IconKey: "copy"),
+            new("Import workbook…", () => _ = RunBusyAsync(PickImportAsync, "import an XLSX workbook"), IconKey: "file-import"),
+            new("Export .xlsx…", () => _ = RunBusyAsync(PickExportAsync, "export this workbook"), IconKey: "file-export"),
         ]);
         AddMenuButton("Data.Menu.Edit", "Edit",
         [
-            new("Undo", UndoSpreadsheetEdit),
-            new("Redo", RedoSpreadsheetEdit),
-            new("Edit formula…", OpenFormulaEditor),
+            new("Undo", UndoSpreadsheetEdit, IconKey: "undo"),
+            new("Redo", RedoSpreadsheetEdit, IconKey: "redo"),
+            new("Edit formula…", OpenFormulaEditor, IconKey: "formula"),
         ]);
         AddMenuButton("Data.Menu.Insert", "Insert",
         [
-            new("Chart from selection", CreateChartFromSelection),
-            new("Table from selection", CreateSpreadsheetTable),
-            new("New sheet", AddSheet),
+            new("Chart from selection", CreateChartFromSelection, IconKey: "chart"),
+            new("Table from selection", CreateSpreadsheetTable, IconKey: "table"),
+            new("New sheet", AddSheet, IconKey: "plus"),
+            new("Drawings", () => ShowTool(_route.DrawingsCard, "Drawings"), IconKey: "pen"),
         ]);
         AddMenuButton("Data.Menu.Format", "Format",
         [
-            new("Bold", () => ApplySelectionFormat(DataCellFormatMetadata.FontWeight, "700", "Applied bold formatting.")),
-            new("Italic", () => ApplySelectionFormat(DataCellFormatMetadata.Italic, "true", "Applied italic formatting.")),
-            new("Underline", () => ApplySelectionFormat(DataCellFormatMetadata.Underline, "true", "Applied underline formatting.")),
-            new("Cell fill", () => ApplySelectionFormat(DataCellFormatMetadata.Fill, "AccentSubtle", "Applied cell fill.")),
-            new("Align left", () => ApplySelectionFormat(DataCellFormatMetadata.HorizontalAlignment, "left", "Left-aligned selected cells.")),
-            new("Align center", () => ApplySelectionFormat(DataCellFormatMetadata.HorizontalAlignment, "center", "Centered selected cells.")),
-            new("Percentage", () => ApplySelectionFormat(DataCellFormatMetadata.NumberFormat, "percent", "Applied percentage number format.")),
+            new("Font", () => OpenFontMenu(_more), IconKey: "format-text"),
+            new("Font size", () => OpenFontSizeMenu(_more), IconKey: "font-increase"),
+            new("Bold", () => ApplySelectionFormat(DataCellFormatMetadata.FontWeight, "700", "Applied bold formatting."), IconKey: "bold"),
+            new("Italic", () => ApplySelectionFormat(DataCellFormatMetadata.Italic, "true", "Applied italic formatting."), IconKey: "italic"),
+            new("Underline", () => ApplySelectionFormat(DataCellFormatMetadata.Underline, "true", "Applied underline formatting."), IconKey: "underline"),
+            new("Cell fill", () => ApplySelectionFormat(DataCellFormatMetadata.Fill, "AccentSubtle", "Applied cell fill."), IconKey: "fill"),
+            new("Align left", () => ApplySelectionFormat(DataCellFormatMetadata.HorizontalAlignment, "left", "Left-aligned selected cells."), IconKey: "align-left"),
+            new("Align right", () => SetCellAlignment("right"), IconKey: "align-right"),
+            new("Align centre", () => ApplySelectionFormat(DataCellFormatMetadata.HorizontalAlignment, "center", "Centered selected cells."), IconKey: "align-center"),
+            new("Number format", () => OpenNumberMenu(_more), IconKey: "percent"),
+            new("Formatting and validation", ToggleFormatToolbar, IconKey: "properties"),
         ]);
         AddMenuButton("Data.Menu.Data", "Data",
         [
-            new("Sort A→Z", () => SortSpreadsheet(true)),
-            new("Sort Z→A", () => SortSpreadsheet(false)),
-            new("Filter & table options", ToggleGridToolbar),
-            new("Apply filter", ApplySpreadsheetFilter),
-            new("Clear filter", ClearSpreadsheetFilter),
-            new("Create table", CreateSpreadsheetTable),
-            new("Remove table", RemoveSpreadsheetTable),
-            new("Sheet options (rename / delete)", ToggleSheetHeader),
+            new("Sort A→Z", () => SortSpreadsheet(true), IconKey: "sort-asc"),
+            new("Sort Z→A", () => SortSpreadsheet(false), IconKey: "sort-desc"),
+            new("Filter and table options", ToggleGridToolbar, IconKey: "properties"),
+            new("Apply filter", ApplySpreadsheetFilter, IconKey: "filter"),
+            new("Clear filter", ClearSpreadsheetFilter, IconKey: "filter-reset"),
+            new("Create table", CreateSpreadsheetTable, IconKey: "table"),
+            new("Remove table", RemoveSpreadsheetTable, IconKey: "delete"),
+            new("Sheet options", ToggleSheetHeader, IconKey: "settings"),
         ]);
         AddMenuButton("Data.Menu.Tools", "Tools",
         [
-            new("SQL query", ScrollToSql),
-            new("Named ranges", ScrollToNamedRanges),
-            new("Review AI edit…", OpenAiReview),
+            new("SQL query", ScrollToSql, IconKey: "sql"),
+            new("Named ranges", ScrollToNamedRanges, IconKey: "bookmark"),
+            new("Review AI edit…", OpenAiReview, IconKey: "sparkles"),
         ]);
         AddMenuButton("Data.Menu.View", "View",
         [
-            new("Toggle sheets & fields panel", () =>
-            {
-                var current = _route.Explorer.GetValue(HavenProperties.Visibility, HavenValueSource.Explicit) is HavenVisibility v && v == HavenVisibility.Visible;
-                _route.Explorer.SetValue(HavenProperties.Visibility, current ? HavenVisibility.Collapsed : HavenVisibility.Visible);
-            }),
-            new("Toggle sheet drawings", () =>
-            {
-                var current = _route.DrawingsCard.GetValue(HavenProperties.Visibility, HavenValueSource.Explicit) is HavenVisibility v && v == HavenVisibility.Visible;
-                _route.DrawingsCard.SetValue(HavenProperties.Visibility, current ? HavenVisibility.Collapsed : HavenVisibility.Visible);
-            }),
-            new("Freeze panes at selected cell", FreezePanesAtSelection),
-            new("Unfreeze panes", () => SpreadsheetSurface()?.SetFrozenPanes(0, 0)),
-            new("Reset zoom to 100%", () => SpreadsheetSurface()?.SetZoom(1)),
+            new("Sheets and fields", () => ShowTool(_route.Explorer, "Sheets and fields"), IconKey: "table"),
+            new("Sheet drawings", () => ShowTool(_route.DrawingsCard, "Drawings"), IconKey: "pen"),
+            new("Charts", OpenSavedCharts, IconKey: "chart"),
+            new("Freeze panes at selected cell", FreezePanesAtSelection, IconKey: "layout"),
+            new("Unfreeze panes", () => SpreadsheetSurface()?.SetFrozenPanes(0, 0), IconKey: "view-grid"),
+            new("Reset zoom to 100%", () => SpreadsheetSurface()?.SetZoom(1), IconKey: "fit"),
         ]);
         AddMenuButton("Data.Menu.Help", "Help",
         [
-            new("Functions and formula help", OpenFormulaEditor),
-            new("Keyboard shortcuts", ShowKeyboardShortcuts),
+            new("Functions and formula help", OpenFormulaEditor, IconKey: "formula"),
+            new("Keyboard shortcuts", ShowKeyboardShortcuts, IconKey: "keyboard"),
         ]);
     }
 
-    private void AddMenuButton(string name, string label, IReadOnlyList<PopupMenuItem> items)
-    {
-        HavenButton? button = null;
-        button = RecoveredButton(name, label, () => OpenMenu(button!, label, items));
-        button.Variant = ButtonVariant.Text;
-        _route.MenuBar.Add(button);
-    }
+    private readonly Dictionary<string, (string Label, IReadOnlyList<PopupMenuItem> Items)> _menus = new();
+
+    private void AddMenuButton(string name, string label, IReadOnlyList<PopupMenuItem> items) =>
+        _menus.Add(name, (label, items));
 
     private void OpenMenu(HavenButton anchor, string label, IReadOnlyList<PopupMenuItem> items)
     {
+        if (_disposed || _busy || !BrowseAllowsWork) return;
         _openMenu?.Dismiss();
-        _openMenu = new PopupMenu(anchor, _route.Root, items, accessibleName: $"{label} menu");
+        var width = label == "Open workbook" ? Math.Clamp(_editorWidth - 24, 210, 440) : 255;
+        _openMenu = new PopupMenu(anchor, _route.Root, items, menuWidth: width, accessibleName: $"{label} menu");
+        _openMenu.Dismissed += (sender, _) => { if (ReferenceEquals(_openMenu, sender)) _openMenu = null; };
         _route.Root.Add(_openMenu);
     }
 
@@ -208,48 +208,7 @@ public sealed partial class DataPage
         _route.SetStatus($"Panes frozen above row {rows + 1} and left of column {columns + 1}.");
     }
 
-    // ---- s5.B.d.i.1 trailing toolbar group -----------------------------------
-
-    private void BuildTrailingToolbar()
-    {
-        var toolbar = _route.WorkbookToolbar;
-        // History moves to the workbook toolbar per the Atlas grouping; the
-        // retained grid-toolbar buttons keep their names and handlers.
-        foreach (var button in new[] { _spreadsheetUndoButton, _spreadsheetRedoButton })
-        {
-            if (button?.Parent is { } parent) parent.Remove(button);
-        }
-        var ordered = toolbar.Children.ToArray();
-        foreach (var child in ordered) toolbar.Remove(child);
-        if (_spreadsheetUndoButton is not null) toolbar.Add(_spreadsheetUndoButton);
-        if (_spreadsheetRedoButton is not null) toolbar.Add(_spreadsheetRedoButton);
-        toolbar.Add(AtlasButton("Data.Toolbar.Format", "Format", ToggleFormatToolbar));
-        foreach (var child in ordered) toolbar.Add(child);
-
-        // The chart entry created by InitializeCharting joins the trailing
-        // group instead of living only at the end of the grid toolbar.
-        var chartButton = _route.Root.DescendantsAndSelf().OfType<HavenButton>().FirstOrDefault(element => element.Name == "Data.Chart.Create");
-        if (chartButton?.Parent is { } chartParent)
-        {
-            chartParent.Remove(chartButton);
-            toolbar.Add(DataHavenScene.StyleToolbarButton(chartButton));
-        }
-
-        toolbar.Add(AtlasButton("Data.Toolbar.Functions", "∑ Functions", OpenFormulaEditor));
-        toolbar.Add(AtlasButton("Data.Toolbar.Filter", "Filter", ToggleGridToolbar));
-        toolbar.Add(AtlasButton("Data.Toolbar.Sql", "SQL", ScrollToSql));
-        var review = new HavenButton { Name = "Data.Toolbar.ReviewAi", Content = "Review AI edit", Variant = ButtonVariant.Secondary };
-        review.Accessibility.AccessibleName = "Review AI edit";
-        review.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(7)));
-        review.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 12px"));
-        review.SetValue(HavenProperties.MinHeight, HavenLength.Px(30));
-        review.SetValue(HavenProperties.FontSize, 12d);
-        review.SetValue(HavenProperties.FontWeight, 650);
-        review.Invoked += (_, _) => OpenAiReview();
-        toolbar.Add(review);
-    }
-
-    private static HavenButton AtlasButton(string name, string label, Action action)
+    private static HavenButton CommandButton(string name, string label, Action action)
     {
         var button = new HavenButton { Name = name, Content = label, Variant = ButtonVariant.Ghost };
         button.Accessibility.AccessibleName = label;
@@ -261,58 +220,13 @@ public sealed partial class DataPage
     private void OpenWorkbookOffset(int delta) =>
         _ = RunBusyAsync(() => MoveWorkbookAsync(delta), delta < 0 ? "open the previous workbook" : "open the next workbook");
 
-    private void ToggleFormatToolbar() => ToggleDataStrip("Data.Format.Toolbar", "Data.Grid.Toolbar", "Data.Sheet.Header",
-        "Format: adjust fonts, alignment, borders, number format or validation.");
-
-    private void ToggleGridToolbar() => ToggleDataStrip("Data.Grid.Toolbar", "Data.Format.Toolbar", "Data.Sheet.Header",
-        "Filter & table: sort, create tables, filter the active column, freeze panes or zoom.");
-
-    private void ToggleSheetHeader() => ToggleDataStrip("Data.Sheet.Header", "Data.Format.Toolbar", "Data.Grid.Toolbar",
-        "Sheet options: rename, add or delete sheets.");
-
-    private void ToggleDataStrip(string targetName, string other1, string other2, string openedStatus)
-    {
-        var target = _route.Root.DescendantsAndSelf().OfType<Container>().FirstOrDefault(element => element.Name == targetName);
-        if (target is null) return;
-        var nextOpen = target.GetValue(HavenProperties.Visibility) != HavenVisibility.Visible;
-        target.SetValue(HavenProperties.Visibility, nextOpen ? HavenVisibility.Visible : HavenVisibility.Collapsed);
-        if (nextOpen)
-        {
-            foreach (var name in new[] { other1, other2 })
-            {
-                var other = _route.Root.DescendantsAndSelf().OfType<Container>().FirstOrDefault(element => element.Name == name);
-                other?.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
-            }
-            _route.SetStatus(openedStatus);
-        }
-    }
-
-    private void ScrollToSql()
-    {
-        _route.QueryPanel.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
-        ScrollEditorToDeferred(_route.SqlInput);
-        _route.SetStatus("SQL: sheets are exposed as read-only tables with columns A, B, C… and a _row column. Run a SELECT to preview; writes are refused.");
-    }
-
+    private void ToggleFormatToolbar() => ToggleTool("Data.Format.Toolbar", "Formatting and validation");
+    private void ToggleGridToolbar() => ToggleTool("Data.Grid.Toolbar", "Sort and filter");
+    private void ToggleSheetHeader() => ToggleTool("Data.Sheet.Header", "Sheet options");
+    private void ScrollToSql() => ShowTool(_route.QueryPanel, "Query editor");
     private void ScrollToNamedRanges()
     {
-        if (_namedRangesCard is null) return;
-        _namedRangesCard.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
-        ScrollEditorToDeferred(_namedRangesCard);
-    }
-
-    // Scroll after the next layout pass: a just-shown card still has collapsed
-    // bounds at synchronous call time, and scrolling on those stale bounds
-    // previously jumped to the very bottom (MaxScrollY fallback).
-    private void ScrollEditorToDeferred(HavenElement element) =>
-        Avalonia.Threading.Dispatcher.UIThread.Post(() => ScrollEditorTo(element));
-
-    private void ScrollEditorTo(HavenElement element)
-    {
-        var editor = _route.Editor;
-        if (element.Bounds.Height <= 0 || editor.Bounds.Height <= 0) return;
-        var contentY = element.Bounds.Y - editor.Bounds.Y + editor.ScrollY - 12;
-        editor.ScrollY = Math.Clamp(contentY, 0, editor.MaxScrollY);
+        if (_namedRangesCard is not null) ShowTool(_namedRangesCard, "Named ranges");
     }
 
     // ---- s5.B.d.ii formula-expression editor ---------------------------------
@@ -322,6 +236,9 @@ public sealed partial class DataPage
         _formulaEditorCard = RecoveredCard("Data.FormulaEditor");
         _formulaEditorCard.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         _formulaEditorCard.Accessibility.AccessibleName = "Formula expression editor";
+        _formulaEditorCard.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(0)));
+        _formulaEditorCard.SetValue(HavenProperties.BorderWidth, HavenLength.Px(0));
+        _formulaEditorCard.SetValue(HavenProperties.Padding, HavenThickness.Parse("8px 14px"));
 
         var row = new Container { Name = "Data.FormulaEditor.Row", Layout = HavenLayout.Grid, Columns = "70px 1fr Auto Auto", Rows = "Auto" };
         row.SetValue(HavenProperties.Gap, HavenLength.Px(8));
@@ -336,10 +253,12 @@ public sealed partial class DataPage
         _formulaEditorInput.TextChanged += (_, _) => OnFormulaEditorTextChanged();
         row.Add(_formulaEditorInput);
 
-        var cancel = AtlasButton("Data.FormulaEditor.Cancel", "✕ Cancel", CancelFormulaEditor);
+        var cancel = CommandButton("Data.FormulaEditor.Cancel", "Cancel", CancelFormulaEditor);
+        cancel.IconKey = "close";
         cancel.SetValue(HavenProperties.Column, 2);
         row.Add(cancel);
-        var commit = AtlasButton("Data.FormulaEditor.Commit", "✓ Commit", CommitFormulaEditor);
+        var commit = CommandButton("Data.FormulaEditor.Commit", "Commit", CommitFormulaEditor);
+        commit.IconKey = "check";
         commit.Variant = ButtonVariant.Primary;
         commit.SetValue(HavenProperties.Column, 3);
         row.Add(commit);
@@ -349,7 +268,7 @@ public sealed partial class DataPage
         foreach (var function in new[] { "SUM", "AVERAGE", "MIN", "MAX", "COUNT", "IF" })
         {
             var captured = function;
-            insertRow.Add(AtlasButton($"Data.FormulaEditor.Insert.{captured}", $"Insert {captured}", () => InsertFunctionIntoEditor(captured)));
+            insertRow.Add(CommandButton($"Data.FormulaEditor.Insert.{captured}", captured, () => InsertFunctionIntoEditor(captured)));
         }
         _formulaEditorCard.Add(insertRow);
 
@@ -411,16 +330,29 @@ public sealed partial class DataPage
         finally { _syncingFormulaEditor = false; }
         RefreshFormulaHelp(pending.PendingText);
         ShowFormulaEditorCard();
-        _route.SetStatus($"Editing {CurrentSheet.Name}!{pending.Address}. Commit applies to this cell only; Cancel leaves it unchanged.");
+        _route.SetStatus($"Editing {CurrentSheet.Name}!{pending.Address} · Enter to apply · Escape to cancel");
     }
 
     private void ShowFormulaEditorCard()
     {
+        Show(SpreadsheetChrome.FormulaBar, false);
         _formulaEditorCard?.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
-        if (_formulaEditorCard is not null) ScrollEditorToDeferred(_formulaEditorCard);
+        // Focus requires the input to be part of the current layout. A newly
+        // expanded card is still marked excluded during the invoking press.
+        var edit = _cellEditSession;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed || !BrowseAllowsWork || edit?.IsEditing != true || edit != _cellEditSession
+                || _formulaEditorInput is null || !_formulaEditorInput.IsIncluded) return;
+            _dataScene.FocusElement(_formulaEditorInput);
+        }, Avalonia.Threading.DispatcherPriority.Background);
     }
 
-    private void HideFormulaEditor() => _formulaEditorCard?.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+    private void HideFormulaEditor()
+    {
+        _formulaEditorCard?.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+        Show(SpreadsheetChrome.FormulaBar, true);
+    }
 
     private void OnFormulaEditorTextChanged()
     {
@@ -440,6 +372,11 @@ public sealed partial class DataPage
             try { if (_formulaEditorInput is not null) _formulaEditorInput.Text = pending.PendingText; }
             finally { _syncingFormulaEditor = false; }
             RefreshFormulaHelp(pending.PendingText);
+            if (_formulaEditorInput is not null)
+            {
+                _dataScene.FocusElement(_formulaEditorInput);
+                _formulaEditorInput.SetSelection(pending.PendingText.Length, pending.PendingText.Length);
+            }
         }
         catch (Exception ex) { _route.SetStatus("Couldn’t insert the function: " + ex.Message); }
     }
@@ -455,7 +392,7 @@ public sealed partial class DataPage
         var references = tokens.Count == 0 ? string.Empty : $"  References: {string.Join(", ", tokens.Select(token => token.Text))}.";
         if (function is null)
         {
-            _formulaHelpText.Content = $"Type an expression, or insert a function below.{references}";
+            _formulaHelpText.Content = $"Type an expression or choose a function.{references}";
             return;
         }
         var (signature, description) = FunctionHelp.TryGetValue(function, out var help)
@@ -471,7 +408,7 @@ public sealed partial class DataPage
         for (var i = 0; i < tokens.Count; i++)
         {
             var token = tokens[i];
-            var chip = AtlasButton($"Data.FormulaEditor.Token.{i}", token.Text, () => NavigateToToken(token));
+            var chip = CommandButton($"Data.FormulaEditor.Token.{i}", token.Text, () => NavigateToToken(token));
             chip.SetValue(HavenProperties.Foreground, FormulaTokenColours[i % FormulaTokenColours.Length]);
             _formulaTokenRow.Add(chip);
         }
@@ -592,6 +529,7 @@ public sealed partial class DataPage
         MarkDirty();
         HideFormulaEditor();
         RenderCurrent();
+        if (SpreadsheetSurface() is { } grid) _dataScene.FocusElement(grid);
         _route.SetStatus(committed.IsError
             ? $"Committed {pending.SheetName}!{pending.Address} with calculation error {committed.DisplayedValue}."
             : $"Committed {pending.SheetName}!{pending.Address}: {committed.DisplayedValue}.");
@@ -616,14 +554,13 @@ public sealed partial class DataPage
         _namedRangesCard = RecoveredCard("Data.NamedRanges");
         _namedRangesCard.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         _namedRangesCard.Accessibility.AccessibleName = "Named ranges";
-        _namedRangesCard.Add(new HavenText("Named ranges") { Name = "Data.NamedRanges.Heading", Level = TextLevel.H2 });
         _namedRangesCard.Add(new HavenText("Create a name for the current selection, then use it in formulas such as =SUM(Inputs).") { Name = "Data.NamedRanges.Caption", Level = TextLevel.Caption });
 
         var row = RecoveredToolbar("Data.NamedRanges.Actions");
         _namedRangeNameInput = RecoveredInput("Data.NamedRanges.Name", "New named range name", "Inputs");
         _namedRangeNameInput.SetValue(HavenProperties.MaxWidth, HavenLength.Px(220));
         row.Add(_namedRangeNameInput);
-        row.Add(AtlasButton("Data.NamedRanges.Create", "Create named range from selection", CreateNamedRangeFromSelection));
+        row.Add(CommandButton("Data.NamedRanges.Create", "Create named range from selection", CreateNamedRangeFromSelection));
         _namedRangesCard.Add(row);
 
         _namedRangesList = new Container { Name = "Data.NamedRanges.List", Layout = HavenLayout.Vertical };
@@ -648,10 +585,10 @@ public sealed partial class DataPage
             var captured = range;
             var row = new Container { Name = $"Data.NamedRanges.Row.{captured.Name}", Layout = HavenLayout.Horizontal };
             row.SetValue(HavenProperties.Gap, HavenLength.Px(8));
-            var open = AtlasButton($"Data.NamedRanges.Open.{captured.Name}", $"{captured.Name} → {captured.RefersTo}", () => NavigateToNamedRange(captured));
+            var open = CommandButton($"Data.NamedRanges.Open.{captured.Name}", $"{captured.Name} → {captured.RefersTo}", () => NavigateToNamedRange(captured));
             open.SetValue(HavenProperties.MinWidth, HavenLength.Px(260));
             row.Add(open);
-            row.Add(AtlasButton($"Data.NamedRanges.Delete.{captured.Name}", $"Delete {captured.Name}", () => DeleteNamedRange(captured)));
+            row.Add(CommandButton($"Data.NamedRanges.Delete.{captured.Name}", $"Delete {captured.Name}", () => DeleteNamedRange(captured)));
             _namedRangesList.Add(row);
         }
     }
@@ -801,7 +738,6 @@ public sealed partial class DataPage
         _aiReviewCard.SetValue(HavenProperties.Background, "SurfaceRaised");
         _aiReviewCard.Accessibility.AccessibleName = "Review AI edit";
         _aiReviewCard.Add(new HavenText("DATA · ACTION REVIEW") { Name = "Data.AiReview.Caption", Level = TextLevel.Caption });
-        _aiReviewCard.Add(new HavenText("Approve this change?") { Name = "Data.AiReview.Title", Level = TextLevel.H2 });
 
         _aiReviewTarget = new HavenText("") { Name = "Data.AiReview.Target", Level = TextLevel.Caption };
         _aiReviewCard.Add(_aiReviewTarget);
@@ -809,7 +745,7 @@ public sealed partial class DataPage
         var instructionRow = RecoveredToolbar("Data.AiReview.Instruction.Row");
         _aiReviewInstructionInput = RecoveredInput("Data.AiReview.Instruction", "Instruction for the Agent proposal", "e.g. Normalise category names");
         instructionRow.Add(_aiReviewInstructionInput);
-        _aiReviewProposeButton = AtlasButton("Data.AiReview.ProposeWithAgent", "Propose with Agent", ProposeWithAgent);
+        _aiReviewProposeButton = CommandButton("Data.AiReview.ProposeWithAgent", "Propose with Agent", ProposeWithAgent);
         instructionRow.Add(_aiReviewProposeButton);
         _aiReviewCard.Add(instructionRow);
 
@@ -834,14 +770,15 @@ public sealed partial class DataPage
         _aiReviewCard.Add(new HavenText("This approval applies only to the change shown above.") { Name = "Data.AiReview.AppliesOnly", Level = TextLevel.Caption });
 
         var footer = RecoveredToolbar("Data.AiReview.Footer");
-        var close = AtlasButton("Data.AiReview.Close", "✕ Close", CloseAiReview);
+        var close = CommandButton("Data.AiReview.Close", "Close", CloseAiReview);
+        close.IconKey = "close";
         footer.Add(close);
-        _aiReviewRejectButton = AtlasButton("Data.AiReview.Reject", "Reject", RejectAiReview);
+        _aiReviewRejectButton = CommandButton("Data.AiReview.Reject", "Reject", RejectAiReview);
         footer.Add(_aiReviewRejectButton);
-        _aiReviewApproveButton = AtlasButton("Data.AiReview.Approve", "Approve 1-cell update", ApproveAiReview);
+        _aiReviewApproveButton = CommandButton("Data.AiReview.Approve", "Approve 1-cell update", ApproveAiReview);
         _aiReviewApproveButton.Variant = ButtonVariant.Primary;
         footer.Add(_aiReviewApproveButton);
-        _aiReviewExecuteButton = AtlasButton("Data.AiReview.Execute", "Execute approved change", ExecuteAiReview);
+        _aiReviewExecuteButton = CommandButton("Data.AiReview.Execute", "Execute approved change", ExecuteAiReview);
         _aiReviewExecuteButton.SetValue(HavenProperties.Enabled, false);
         footer.Add(_aiReviewExecuteButton);
         _aiReviewCard.Add(footer);
@@ -925,11 +862,10 @@ public sealed partial class DataPage
 
     private void ShowAiReviewCard()
     {
-        _aiReviewCard?.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
-        if (_aiReviewCard is not null) ScrollEditorToDeferred(_aiReviewCard);
+        if (_aiReviewCard is not null) ShowTool(_aiReviewCard, "Review AI edit");
     }
 
-    private void HideAiReview() => _aiReviewCard?.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+    private void HideAiReview() => HideTool(_aiReviewCard);
 
     private void OnAiReviewProposedChanged()
     {

@@ -37,7 +37,7 @@ internal sealed partial class WordWriteHavenScene
             var styles = editor.Document.Styles;
             var index = block is null ? -1 : styles.FindIndex(value => value.Id.Equals(block.StyleId, StringComparison.OrdinalIgnoreCase));
             var style = Choice("Write.Home.Style", "Paragraph style", styles.Select(value => value.Name).ToArray(), Math.Max(0, index));
-            StyleChoice(style, 110);
+            DocumentOmnibar.ConfigureChoice(style, 110);
             style.SelectionChanged += (_, _) => OwnOriginalCallback(() =>
             {
                 if (_editor == editor && style.SelectedIndex >= 0 && style.SelectedIndex < styles.Count)
@@ -55,7 +55,7 @@ internal sealed partial class WordWriteHavenScene
                 fontIndex = 0;
             }
             var familyChoice = Choice("Write.Home.Font", "Font family", families, Math.Max(0, fontIndex));
-            StyleChoice(familyChoice, 136);
+            DocumentOmnibar.ConfigureChoice(familyChoice, 136);
             familyChoice.SelectionChanged += (_, _) => OwnOriginalCallback(() =>
             { if (_editor == editor && familyChoice.SelectedItem is { } family) editor.SetFontFamily(family); });
             RibbonContent.Add(familyChoice);
@@ -65,7 +65,7 @@ internal sealed partial class WordWriteHavenScene
             var currentSize = (run?.FontSize ?? 14).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
             var sizes = CommonSizes.Contains(currentSize) ? CommonSizes : [currentSize, .. CommonSizes];
             var fontSize = Choice("Write.Home.Size", "Font size", sizes, Array.IndexOf(sizes, currentSize));
-            StyleChoice(fontSize, 62);
+            DocumentOmnibar.ConfigureChoice(fontSize, 62);
             fontSize.SelectionChanged += (_, _) => OwnOriginalCallback(() =>
             {
                 if (_editor == editor && double.TryParse(fontSize.SelectedItem, System.Globalization.NumberStyles.Float,
@@ -102,23 +102,6 @@ internal sealed partial class WordWriteHavenScene
         AddIfRoom("Write.Home.ListsMenu", "bulleted-list", "Lists", OpenListsMenu);
         AddIfRoom("Write.Home.ParagraphMenu", "highlighter", "Spacing and highlight", anchor => OpenParagraphMenu(anchor, block));
         AddIfRoom("Write.Home.Link", "link", "Insert or edit a link", _ => OpenLinkForm());
-    }
-
-    private static void StyleChoice(Haven.UI.Components.Select choice, double width)
-    {
-        choice.SetValue(HavenProperties.MinWidth, HavenLength.Px(width));
-        choice.SetValue(HavenProperties.Width, HavenLength.Px(width));
-        choice.SetValue(HavenProperties.MaxWidth, HavenLength.Px(width));
-        choice.SetValue(HavenProperties.Height, HavenLength.Px(34));
-        choice.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
-        choice.SetValue(HavenProperties.MaxHeight, HavenLength.Px(34));
-        choice.SetValue(HavenProperties.FontSize, 13d);
-        choice.SetValue(HavenProperties.FontWeight, 600);
-        choice.SetValue(HavenProperties.Background, "Transparent");
-        choice.SetValue(HavenProperties.BorderWidth, HavenLength.Px(0));
-        choice.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 7px"));
-        choice.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(16)));
-        choice.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
     }
 
     private void OpenTextColourMenu(HavenElement anchor) =>

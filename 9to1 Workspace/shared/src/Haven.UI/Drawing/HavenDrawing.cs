@@ -48,6 +48,8 @@ public sealed record HavenTextLayout(string Text, string FontFamily, double Font
     /// family. Existing authored/custom drawing layouts retain their own font.</summary>
     public bool UseInterfaceFont { get; init; }
     public bool SingleLineEllipsis { get; init; }
+    public HavenParagraphAlignment Alignment { get; init; }
+    public bool Underline { get; init; }
     public int? EditingCaret { get; init; }
     public HavenParagraphLayout? Paragraph { get; init; }
     public int ParagraphStart { get; init; }

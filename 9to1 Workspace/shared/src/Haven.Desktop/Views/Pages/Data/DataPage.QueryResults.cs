@@ -80,7 +80,7 @@ public sealed partial class DataPage
             ObjectDisposedException.ThrowIf(_disposed, this);
             var message = "Query did not complete: " + QueryMessage(error);
             _route.SetStatus(message + (previous is null ? " No successful result has been returned yet." : " The previous successful result is retained with its original source identity."));
-            ScrollEditorToDeferred(_route.ResultsText);
+            RevealQueryResult();
             _bus.Fire("Data.Query.PreviewFailed");
             if (previous is not null)
                 await PresentQuerySnapshotAsync(previous, message + " Showing the previous successful execution; these rows are not a new result.");
@@ -97,11 +97,23 @@ public sealed partial class DataPage
         if (ReferenceEquals(Workbook, workbook) && selectedQuery is not null && selectedQuery.Id == queryId && selectedQuery.Sql == sql)
         {
             _lastQueryResult = result; _route.SetQueryResult(result);
-            ScrollEditorToDeferred(_route.ResultsText);
+            RevealQueryResult();
         }
         _route.SetStatus($"Read-only local preview returned {result.Rows.Count} row(s){(result.Truncated ? " (truncated; total matching rows unknown)" : "")}. Results retain the executed query and source snapshot.");
         _bus.Fire("Data.Query.Previewed");
         await PresentQuerySnapshotAsync(snapshot, "Successful execution snapshot. Editing the workbook or SQL does not refresh these returned rows.");
+    }
+
+    private void RevealQueryResult()
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed || _browseRetiring || _activeTool != _route.QueryPanel) return;
+            var result = _route.ResultsText;
+            if (result.Bounds.Height <= 0 || _toolBody.Bounds.Height <= 0) return;
+            _toolBody.ScrollY = Math.Clamp(result.Bounds.Y - _toolBody.Bounds.Y + _toolBody.ScrollY - 12,
+                0, _toolBody.MaxScrollY);
+        }, Avalonia.Threading.DispatcherPriority.Background);
     }
 
     private async Task PresentQuerySnapshotAsync(DataQueryResultsSnapshot snapshot, string notice)

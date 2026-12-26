@@ -4,15 +4,17 @@ using Haven.UI;
 
 namespace Haven.Desktop.Views.Pages.Data;
 
+internal readonly record struct DataGridEdit(int Row, int Column, string Text);
+
 /// <summary>Spreadsheet-specific retained surface. It virtualizes only spreadsheet cells and relies on Haven's shared input contracts.</summary>
 internal sealed partial class DataSpreadsheetSurface : HavenElement, IHavenDrawCommandSource, IHavenPointerInputTarget, IHavenScrollInputTarget, IHavenKeyboardInputTarget, IHavenTextInputTarget, IHavenClipboardInputTarget
 {
     public const int MaximumRows = 1_048_576;
     public const int MaximumColumns = 16_384;
     private const double HeaderWidth = 42;
-    private const double HeaderHeight = 35;
-    private const double BaseColumnWidth = 132;
-    private const double BaseRowHeight = 35;
+    private const double HeaderHeight = 30;
+    private const double BaseColumnWidth = 118;
+    private const double BaseRowHeight = 30;
     private const double MinimumZoom = .6;
     private const double MaximumZoom = 2;
     private DataSheet? _sheet;
@@ -22,10 +24,10 @@ internal sealed partial class DataSpreadsheetSurface : HavenElement, IHavenDrawC
     public DataSpreadsheetSurface()
     {
         Name = "Data.Cell.A1.Spreadsheet"; Accessibility.Role = HavenAccessibleRole.Group; Accessibility.AccessibleName = "Spreadsheet grid"; Accessibility.Description = "Scrollable spreadsheet. Use arrows to move, Shift to extend a selection, type to edit, and copy or paste tab-separated cells."; Accessibility.Focusable = true;
-        SetValue(HavenProperties.Background, "SurfaceRaised"); SetValue(HavenProperties.Clip, true); SetValue(HavenProperties.MinHeight, HavenLength.Px(520)); SetValue(HavenProperties.Width, HavenLength.Percent(100)); SetValue(HavenProperties.Height, HavenLength.Percent(100));
+        SetValue(HavenProperties.Background, "SurfaceRaised"); SetValue(HavenProperties.Clip, true); SetValue(HavenProperties.MinHeight, HavenLength.Px(0)); SetValue(HavenProperties.Width, HavenLength.Percent(100)); SetValue(HavenProperties.Height, HavenLength.Percent(100));
     }
 
-    public event Action<int, int>? SelectionChanged; public event Action<DataSpreadsheetRange, DataSpreadsheetRange>? SelectionRangeChanged; public event Action<int, int, string>? CellCommitted; public event Action? ViewportChanged; public event Action? UndoRequested; public event Action? RedoRequested;
+    public event Action<int, int>? SelectionChanged; public event Action<DataSpreadsheetRange, DataSpreadsheetRange>? SelectionRangeChanged; internal Func<IReadOnlyList<DataGridEdit>, bool>? ApplyEdits { get; set; } public event Action? ViewportChanged; public event Action? UndoRequested; public event Action? RedoRequested;
     private DataSpreadsheetRange _lastNotifiedSelection = new(0, 0, 0, 0);
     public double OffsetX { get; private set; } public double OffsetY { get; private set; } public double Zoom { get; private set; } = 1; public int ActiveRow => _activeRow; public int ActiveColumn => _activeColumn; public int RealizedCellCount { get; private set; }
     public double RowHeight => BaseRowHeight * Zoom; public double ColumnWidth => BaseColumnWidth * Zoom;
@@ -36,7 +38,24 @@ internal sealed partial class DataSpreadsheetSurface : HavenElement, IHavenDrawC
 
     public void SetSheet(DataSheet sheet, int selectedRow, int selectedColumn)
     {
-        ArgumentNullException.ThrowIfNull(sheet); var changedSheet = !ReferenceEquals(_sheet, sheet); _sheet = sheet; LoadTableFromSheet(sheet); _activeRow = Math.Clamp(selectedRow, 0, MaximumRows - 1); _activeColumn = Math.Clamp(selectedColumn, 0, MaximumColumns - 1); _anchorRow = _extentRow = _activeRow; _anchorColumn = _extentColumn = _activeColumn; _editing = false; _editBuffer = string.Empty; if (changedSheet) { OffsetX = 0; OffsetY = 0; } if (IsRowFiltered(_activeRow)) _activeRow = _anchorRow = _extentRow = Math.Clamp(NextVisibleRow(_activeRow), 0, MaximumRows - 1); EnsureActiveVisible(); UpdateSemanticState(); Invalidate();
+        ArgumentNullException.ThrowIfNull(sheet);
+        var changedSheet = !ReferenceEquals(_sheet, sheet);
+        _sheet = sheet;
+        LoadTableFromSheet(sheet);
+        var row = Math.Clamp(selectedRow, 0, MaximumRows - 1);
+        var column = Math.Clamp(selectedColumn, 0, MaximumColumns - 1);
+        if (IsRowFiltered(row)) row = Math.Clamp(NextVisibleRow(row), 0, MaximumRows - 1);
+        if (changedSheet || row != _activeRow || column != _activeColumn)
+        {
+            _activeRow = _anchorRow = _extentRow = row;
+            _activeColumn = _anchorColumn = _extentColumn = column;
+            _editing = false;
+            _editBuffer = string.Empty;
+            if (changedSheet) { OffsetX = 0; OffsetY = 0; }
+            EnsureActiveVisible();
+        }
+        UpdateSemanticState();
+        Invalidate();
     }
 
     public void SelectCell(int row, int column, bool extend = false, bool raiseChanged = true)
@@ -58,7 +77,8 @@ internal sealed partial class DataSpreadsheetSurface : HavenElement, IHavenDrawC
         if (_sheet is null || input.Button != HavenPointerButton.Primary) return false;
         var local = input.LocalPosition;
         if (local.X < 0 || local.Y < 0 || local.X > Bounds.Width || local.Y > Bounds.Height) return false;
-        _editing = false; _editBuffer = string.Empty; _dragSelecting = false;
+        if (!CommitEditing()) return true;
+        _dragSelecting = false;
         if (TryBeginResize(local)) return true;
         if (local.X < HeaderWidth && local.Y < HeaderHeight)
         {
@@ -80,25 +100,42 @@ internal sealed partial class DataSpreadsheetSurface : HavenElement, IHavenDrawC
     }
     public bool PointerMoved(HavenPointerInput input) { if (ContinueResize(input.LocalPosition)) return true; if (!_dragSelecting || !TryCellAt(input.LocalPosition, out var row, out var column)) return false; _activeRow = _extentRow = row; _activeColumn = _extentColumn = column; UpdateSemanticState(); Invalidate(); return true; }
     public bool PointerReleased(HavenPointerInput input) { if (FinishResize()) return true; if (!_dragSelecting) return false; _dragSelecting = false; SelectionChanged?.Invoke(_activeRow, _activeColumn); return true; }
-    public bool PointerWheel(HavenPoint localPosition, double deltaX, double deltaY) { if (Math.Abs(deltaX) < .001 && Math.Abs(deltaY) < .001) return false; ScrollByPixels(-deltaX * 42, -deltaY * 42); return true; }
+    public bool PointerWheel(HavenPoint localPosition, double deltaX, double deltaY) { if (Math.Abs(deltaX) < .001 && Math.Abs(deltaY) < .001) return false; ScrollByPixels(deltaX, deltaY); return true; }
 
     public bool KeyDown(HavenKeyInput input)
     {
         if (_sheet is null) return false;
-        if (input.PrimaryModifier && input.Key == HavenKey.Z) { UndoRequested?.Invoke(); return true; }
-        if (input.PrimaryModifier && input.Key == HavenKey.Y) { RedoRequested?.Invoke(); return true; }
         if (_editing)
         {
-            if (input.Key == HavenKey.Enter) { CommitEditing(); MoveActive(input.Shift ? -1 : 1, 0, false); return true; } if (input.Key == HavenKey.Escape) { _editing = false; _editBuffer = string.Empty; Invalidate(); return true; } if (input.Key == HavenKey.Backspace) { if (_editBuffer.Length > 0) _editBuffer = _editBuffer[..^1]; Invalidate(); return true; }
-            // Tab commits the pending edit before moving (previously the buffer
-            // was silently discarded, losing typed cell values).
-            if (input.Key == HavenKey.Tab) { CommitEditing(); MoveActive(0, input.Shift ? -1 : 1, false); return true; }
+            if (input.Key == HavenKey.Escape || input.PrimaryModifier && input.Key == HavenKey.Z)
+            {
+                _editing = false;
+                _editBuffer = string.Empty;
+                DraftChanged?.Invoke(null);
+                Invalidate();
+                return true;
+            }
+            if (input.Key == HavenKey.Backspace)
+            {
+                if (_editBuffer.Length > 0)
+                    _editBuffer = _editBuffer[..System.Globalization.StringInfo.ParseCombiningCharacters(_editBuffer)[^1]];
+                DraftChanged?.Invoke(_editBuffer);
+                Invalidate();
+                return true;
+            }
+            if (input.Key is HavenKey.Enter or HavenKey.Tab or HavenKey.Up or HavenKey.Down or
+                HavenKey.Left or HavenKey.Right or HavenKey.Home or HavenKey.End)
+            {
+                if (!CommitEditing()) return true;
+            }
         }
+        if (input.PrimaryModifier && input.Key == HavenKey.Z) { UndoRequested?.Invoke(); return true; }
+        if (input.PrimaryModifier && input.Key == HavenKey.Y) { RedoRequested?.Invoke(); return true; }
         if (input.PrimaryModifier && input.Key == HavenKey.A)
         {
             var lastRow = _sheet.Cells.Count == 0 ? _activeRow : Math.Clamp(_sheet.Cells.Max(cell => cell.Row), 0, MaximumRows - 1);
             var lastColumn = _sheet.Cells.Count == 0 ? _activeColumn : Math.Clamp(_sheet.Cells.Max(cell => cell.Column), 0, MaximumColumns - 1);
-            SelectRange(0, 0, lastRow, lastColumn); return true;
+            SelectRange(0, 0, lastRow, lastColumn, raiseChanged: true); return true;
         }
         if (input.PrimaryModifier && input.Key == HavenKey.Home) { SelectCell(0, 0); return true; }
         if (input.PrimaryModifier && input.Key == HavenKey.End)
@@ -112,30 +149,84 @@ internal sealed partial class DataSpreadsheetSurface : HavenElement, IHavenDrawC
         return input.Key switch { HavenKey.Left => MoveActive(0, -1, input.Shift), HavenKey.Right => MoveActive(0, 1, input.Shift), HavenKey.Up => MoveActive(-1, 0, input.Shift), HavenKey.Down => MoveActive(1, 0, input.Shift), _ => false };
     }
 
-    public bool TextInput(string? text) { if (_sheet is null || CellCommitted is null || string.IsNullOrEmpty(text)) return false; if (!_editing) { _editing = true; _editBuffer = string.Empty; } _editBuffer += text; Invalidate(); return true; }
+    public bool TextInput(string? text) { if (_sheet is null || ApplyEdits is null || string.IsNullOrEmpty(text)) return false; if (!_editing) { _editing = true; _editBuffer = string.Empty; } _editBuffer += text; DraftChanged?.Invoke(_editBuffer); Invalidate(); return true; }
     public string? Copy()
     {
         if (_sheet is null) return null; var range = Selection; if ((long)range.RowCount * range.ColumnCount > 100_000) return null; var builder = new StringBuilder();
         for (var row = range.StartRow; row <= range.EndRow; row++) { if (row > range.StartRow) builder.AppendLine(); for (var column = range.StartColumn; column <= range.EndColumn; column++) { if (column > range.StartColumn) builder.Append('	'); var cell = _sheet.GetCell(row, column); var text = !string.IsNullOrWhiteSpace(cell?.Formula) ? cell!.Formula : cell?.Value ?? string.Empty; builder.Append(text.Replace("\t", " ", StringComparison.Ordinal).Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", " ", StringComparison.Ordinal)); } } return builder.ToString();
     }
-    public string? Cut() { var copied = Copy(); if (copied is not null) ClearSelection(); return copied; }
+    public string? Cut()
+    {
+        if (ApplyEdits is null || !CommitEditing()) return null;
+        var copied = Copy();
+        if (copied is not null) ClearSelection();
+        return copied;
+    }
+
     public bool Paste(string? text)
     {
-        if (_sheet is null || string.IsNullOrEmpty(text)) return false; var rows = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n'); var pastedRows = 0; var pastedColumns = 0;
-        for (var r = 0; r < rows.Length && _activeRow + r < MaximumRows; r++) { var values = rows[r].Split('\t'); pastedRows = r + 1; pastedColumns = Math.Max(pastedColumns, values.Length); for (var c = 0; c < values.Length && _activeColumn + c < MaximumColumns; c++) CellCommitted?.Invoke(_activeRow + r, _activeColumn + c, values[c]); }
-        if (pastedRows == 0) return false; SelectRange(_activeRow, _activeColumn, _activeRow + pastedRows - 1, Math.Min(MaximumColumns - 1, _activeColumn + pastedColumns - 1)); return true;
+        if (_sheet is null || ApplyEdits is null || string.IsNullOrEmpty(text)) return false;
+        if (_editing && text.IndexOfAny(['\r', '\n', '\t']) < 0) return TextInput(text);
+        if (!CommitEditing()) return true;
+        var normalized = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        // A terminal newline from another spreadsheet ends its last record.
+        if (normalized.EndsWith('\n')) normalized = normalized[..^1];
+        var startRow = _activeRow;
+        var startColumn = _activeColumn;
+        var rows = normalized.Split('\n');
+        var edits = new List<DataGridEdit>();
+        var columns = 0;
+        for (var r = 0; r < rows.Length; r++)
+        {
+            var values = rows[r].Split('\t');
+            if (startRow + r >= MaximumRows || startColumn + values.Length > MaximumColumns ||
+                edits.Count + values.Length > 100_000) return false;
+            columns = Math.Max(columns, values.Length);
+            for (var c = 0; c < values.Length; c++) edits.Add(new(startRow + r, startColumn + c, values[c]));
+        }
+        if (ApplyEdits(edits))
+            SelectRange(startRow, startColumn, startRow + rows.Length - 1, startColumn + columns - 1, raiseChanged: true);
+        return true;
     }
 
     public void Draw(HavenDrawingContext context, double opacity) => DrawAdvanced(context, opacity);
 
     private bool MoveActive(int rowDelta, int columnDelta, bool extend) { SelectCell(Math.Clamp(_activeRow + rowDelta, 0, MaximumRows - 1), Math.Clamp(_activeColumn + columnDelta, 0, MaximumColumns - 1), extend); return true; }
-    private void CommitEditing() { if (!_editing) return; var value = _editBuffer; _editing = false; _editBuffer = string.Empty; CellCommitted?.Invoke(_activeRow, _activeColumn, value); Invalidate(); }
-    private void ClearSelection() { var range = Selection; if ((long)range.RowCount * range.ColumnCount > 100_000) return; for (var row = range.StartRow; row <= range.EndRow; row++) for (var column = range.StartColumn; column <= range.EndColumn; column++) CellCommitted?.Invoke(row, column, string.Empty); }
+    internal bool IsEditing => _editing;
+    internal event Action<string?>? DraftChanged;
+    internal bool CommitEditing()
+    {
+        if (!_editing) return true;
+        var value = _editBuffer;
+        _editing = false;
+        if (ApplyEdits?.Invoke([new(_activeRow, _activeColumn, value)]) != true)
+        {
+            _editing = true;
+            return false;
+        }
+        _editBuffer = string.Empty;
+        DraftChanged?.Invoke(null);
+        Invalidate();
+        return true;
+    }
+
+    private void ClearSelection()
+    {
+        if (ApplyEdits is null) return;
+        var range = Selection;
+        if ((long)range.RowCount * range.ColumnCount > 100_000) return;
+        var edits = new List<DataGridEdit>();
+        for (var row = range.StartRow; row <= range.EndRow; row++)
+            for (var column = range.StartColumn; column <= range.EndColumn; column++)
+                if (_sheet?.GetCell(row, column) is not null) edits.Add(new(row, column, string.Empty));
+        if (edits.Count > 0) ApplyEdits(edits);
+    }
+
     private bool TryCellAt(HavenPoint local, out int row, out int column) { row = column = 0; if (local.X < HeaderWidth || local.Y < HeaderHeight || local.X > Bounds.Width || local.Y > Bounds.Height) return false; return TryColumnAtScreenX(local.X, out column) && TryRowAtScreenY(local.Y, out row); }
     private void EnsureActiveVisible() => EnsureActiveVisibleAdvanced();
     private void ClampOffsets() { OffsetX = Math.Clamp(OffsetX, 0, MaxOffsetX()); OffsetY = Math.Clamp(OffsetY, 0, MaxOffsetY()); } private double MaxOffsetX() => AdvancedMaxOffsetX(); private double MaxOffsetY() => AdvancedMaxOffsetY();
     private void UpdateSemanticState() { Name = $"Data.Cell.{ActiveAddress}.Spreadsheet"; var range = Selection; Accessibility.Selected = true; Accessibility.Description = range.RowCount == 1 && range.ColumnCount == 1 ? $"Selected cell {ActiveAddress}. Type to edit or paste tab-separated data." : $"Selected range {ColumnName(range.StartColumn)}{range.StartRow + 1}:{ColumnName(range.EndColumn)}{range.EndRow + 1}."; if (range != _lastNotifiedSelection) { var previous = _lastNotifiedSelection; _lastNotifiedSelection = range; SelectionRangeChanged?.Invoke(previous, range); } }
-    private static void DrawText(HavenDrawingContext context, string text, HavenRect rect, double size, int weight, string token, double opacity) { context.Add(new HavenTextCommand(rect, new HavenTextLayout(text, "Montserrat", size, weight, Math.Max(8, rect.Width)), new HavenTokenBrush(token), opacity)); }
+    private static void DrawText(HavenDrawingContext context, string text, HavenRect rect, double size, int weight, string token, double opacity) { context.Add(new HavenTextCommand(rect, new HavenTextLayout(text, "Montserrat", size, weight, Math.Max(8, rect.Width), true) { UseInterfaceFont = true, SingleLineEllipsis = true, Alignment = HavenParagraphAlignment.Center }, new HavenTokenBrush(token), opacity)); }
     private static string ColumnName(int column) { var value = column + 1; var result = string.Empty; while (value > 0) { value--; result = (char)('A' + value % 26) + result; value /= 26; } return result; }
 }
 

@@ -24,6 +24,23 @@ public static class DocumentOmnibar
         else button.ClearValue(HavenProperties.Width, HavenValueSource.Explicit);
     }
 
+    public static void ConfigureChoice(Select choice, double width)
+    {
+        choice.SetValue(HavenProperties.MinWidth, HavenLength.Px(width));
+        choice.SetValue(HavenProperties.Width, HavenLength.Px(width));
+        choice.SetValue(HavenProperties.MaxWidth, HavenLength.Px(width));
+        choice.SetValue(HavenProperties.Height, HavenLength.Px(34));
+        choice.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
+        choice.SetValue(HavenProperties.MaxHeight, HavenLength.Px(34));
+        choice.SetValue(HavenProperties.FontSize, 13d);
+        choice.SetValue(HavenProperties.FontWeight, 600);
+        choice.SetValue(HavenProperties.Background, "Transparent");
+        choice.SetValue(HavenProperties.BorderWidth, HavenLength.Px(0));
+        choice.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 7px"));
+        choice.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(16)));
+        choice.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+    }
+
     public static void ConfigureTitle(Input title)
     {
         title.SetValue(HavenProperties.Column, 1);

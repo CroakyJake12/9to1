@@ -29,7 +29,7 @@ public sealed partial class DataPage
     internal void DemandOriginalInitializedWorkbook()
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (!_initialized || _disposed || !BrowseAllowsWork || (_workbooks.Count > 0 && Workbook is null))
+        if (!_initialized || _disposed || !BrowseAllowsWork || (_workbooks.Count > 0 && Workbook is null && !_missingRequestedWorkbook))
             throw new InvalidOperationException("The original Data workbook library failed to initialize.");
     }
 
@@ -67,14 +67,14 @@ public sealed partial class DataPage
     internal object? CaptureOriginalBrowseCloseFence()
     {
         Dispatcher.UIThread.VerifyAccess();
-        return _initialized && BrowseIdle && !_dirty ? new BrowseFence(this, Workbook, _sharedInkEditGeneration, BrowseFingerprint()) : null;
+        return _initialized && BrowseIdle && !_dirty && !HasPendingEntry ? new BrowseFence(this, Workbook, _sharedInkEditGeneration, BrowseFingerprint()) : null;
     }
     internal bool IsOriginalBrowseCloseFenceCurrent(object fence)
     {
         Dispatcher.UIThread.VerifyAccess();
         return fence is BrowseFence captured && ReferenceEquals(captured.Owner, this) &&
             ReferenceEquals(captured.Workbook, Workbook) && captured.Generation == _sharedInkEditGeneration &&
-            _initialized && BrowseIdle && !_dirty && captured.Fingerprint == BrowseFingerprint();
+            _initialized && BrowseIdle && !_dirty && !HasPendingEntry && captured.Fingerprint == BrowseFingerprint();
     }
     internal Task BeginOriginalPreparedBrowseClose(object fence)
     {
@@ -102,7 +102,7 @@ public sealed partial class DataPage
     {
         // The Browse owner has already joined initialization; a published close is
         // accepted only through a clean fence. Never discard a retained dirty draft.
-        if (_busy || Volatile.Read(ref _saveRunning) != 0 || _dirty)
+        if (_busy || Volatile.Read(ref _saveRunning) != 0 || _dirty || HasPendingEntry)
             throw new InvalidOperationException("Data still owns pending or unsaved work; retain the original view.");
         await DisposeAsync();
     }

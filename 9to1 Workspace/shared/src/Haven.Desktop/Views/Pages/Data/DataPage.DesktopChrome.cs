@@ -31,11 +31,11 @@ public sealed partial class DataPage
             formatToolbar.Add(RecoveredButton("Data.Format.Border", "Border", () => ApplySelectionFormat(DataCellFormatMetadata.Border, "Accent", "Applied cell border.")));
             formatToolbar.Add(RecoveredButton("Data.Format.Left", "Align left", () => ApplySelectionFormat(DataCellFormatMetadata.HorizontalAlignment, "left", "Left-aligned selected cells.")));
             formatToolbar.Add(RecoveredButton("Data.Format.Center", "Center", () => ApplySelectionFormat(DataCellFormatMetadata.HorizontalAlignment, "center", "Centered selected cells.")));
-            var fontSize = RecoveredButton("Data.Format.FontSize", "11", CycleFontSize);
-            fontSize.Accessibility.AccessibleName = "Cell font size (cycles 11, 12, 14, 16)";
+            var fontSize = RecoveredButton("Data.Format.FontSize", "Font size", () => OpenFontSizeMenu(_more));
+            fontSize.Accessibility.AccessibleName = "Cell font size";
             formatToolbar.Add(fontSize);
-            var fontFamily = RecoveredButton("Data.Format.FontFamily", "Montserrat", CycleFontFamily);
-            fontFamily.Accessibility.AccessibleName = "Cell font family (cycles Montserrat, Serif, Sans-serif)";
+            var fontFamily = RecoveredButton("Data.Format.FontFamily", "Font", () => OpenFontMenu(_more));
+            fontFamily.Accessibility.AccessibleName = "Cell font family";
             formatToolbar.Add(fontFamily);
             formatToolbar.Add(RecoveredButton("Data.Format.Decimal", "0.00", () => ApplySelectionFormat(DataCellFormatMetadata.NumberFormat, "0.00", "Applied decimal number format.")));
             formatToolbar.Add(RecoveredButton("Data.Format.Percent", "%", () => ApplySelectionFormat(DataCellFormatMetadata.NumberFormat, "percent", "Applied percentage number format.")));
@@ -89,42 +89,18 @@ public sealed partial class DataPage
         CaptureSpreadsheetUndo(); foreach (var rule in matches) Workbook.Validations.Remove(rule); MarkDirty(); RenderCurrent(); _route.SetStatus($"Removed {matches.Length} validation rule(s).");
     }
 
-    private void ApplySelectionFormat(string key, string value, string status)
+    private void ApplySelectionFormat(string key, string? value, string status)
     {
         if (CurrentSheet is not { } sheet || SpreadsheetSurface() is not { } surface) return; var selection = surface.Selection; if (!ValidateCommandRange(selection, "format this range")) return;
+        if (value is not null && (key is DataCellFormatMetadata.FontWeight or DataCellFormatMetadata.Italic
+            or DataCellFormatMetadata.Underline or DataCellFormatMetadata.Fill or DataCellFormatMetadata.Border)
+            && SelectionHasFormat(sheet, selection, key, value))
+        {
+            value = null;
+            status = "Removed formatting from the selection.";
+        }
         var activity = BeginDataActivity("Format spreadsheet range", $"Formatting {Address(selection.StartRow, selection.StartColumn)}:{Address(selection.EndRow, selection.EndColumn)}.");
         CaptureSpreadsheetUndo(); DataSpreadsheetOperations.ApplyFormat(sheet, ToCoreRange(selection), new Dictionary<string, string?> { [key] = value }); MarkDirty(); RenderCurrent(); _route.SetStatus(status); CompleteDataActivity(activity, status);
-    }
-
-    // s5.B.d.i.1 toolbar font size: cycles the applied size for the selection.
-    // The surface reads format.fontSize per cell (default 12); starting at the
-    // Atlas-shown 11 matches the first-use label. Family stays the shared
-    // Montserrat interface default per AGENTS.md; cell content families are
-    // authored document data and are not overridden here.
-    private void CycleFontSize()
-    {
-        var button = _route.Root.DescendantsAndSelf().OfType<HavenButton>().FirstOrDefault(element => element.Name == "Data.Format.FontSize");
-        var current = button is not null && int.TryParse(button.Content?.ToString(), out var parsed) ? parsed : 11;
-        var next = current switch { 11 => 12, 12 => 14, 14 => 16, _ => 11 };
-        if (button is not null) button.Content = next.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        ApplySelectionFormat(DataCellFormatMetadata.FontSize, next.ToString(System.Globalization.CultureInfo.InvariantCulture), $"Applied font size {next} to the selected cells.");
-    }
-
-    // s5.B.d.i.1 toolbar font family: cycles the applied cell-content family.
-    // Interface chrome stays Montserrat via the shared theme (AGENTS.md);
-    // this is authored document content formatting only.
-    private void CycleFontFamily()
-    {
-        var button = _route.Root.DescendantsAndSelf().OfType<HavenButton>().FirstOrDefault(element => element.Name == "Data.Format.FontFamily");
-        var current = button?.Content?.ToString() ?? "Montserrat";
-        var (next, status) = current switch
-        {
-            "Montserrat" => ("Serif", "Applied Serif font family to the selected cells."),
-            "Serif" => ("Sans-serif", "Applied Sans-serif font family to the selected cells."),
-            _ => ("Montserrat", "Applied Montserrat font family to the selected cells."),
-        };
-        if (button is not null) button.Content = next;
-        ApplySelectionFormat(DataCellFormatMetadata.FontFamily, next, status);
     }
 
     private DataValidationResult ValidateCellValue(DataSheet sheet, int row, int column, string value) => Workbook is null ? DataValidationResult.Valid : DataSpreadsheetOperations.ValidateValue(Workbook.Validations, sheet.Id, row, column, value);
@@ -133,7 +109,7 @@ public sealed partial class DataPage
 
     private static HavenButton RecoveredButton(string name, string content, Action action)
     {
-        var button = new HavenButton { Name = name, Content = content, Variant = ButtonVariant.Tertiary }; button.Accessibility.AccessibleName = content; DataHavenScene.StyleToolbarButton(button); button.Invoked += (_, _) => action(); return button;
+        var button = new HavenButton { Name = name, Content = content, Variant = ButtonVariant.Ghost }; button.Accessibility.AccessibleName = content; DataHavenScene.StyleToolbarButton(button); button.Invoked += (_, _) => action(); return button;
     }
 
     private static Container RecoveredCard(string name)

@@ -336,17 +336,34 @@ internal sealed partial class DataSpreadsheetSurface
             var x = Bounds.X + ColumnScreenX(column);
             var width = ColumnWidthAt(column);
             var rect = new HavenRect(x, Bounds.Y, width, HeaderHeight);
+            var left = Bounds.X + HeaderWidth + (column >= FrozenColumns ? FrozenWidth : 0);
+            var clip = new HavenRect(left, Bounds.Y, Math.Max(0, Bounds.Right - left), HeaderHeight);
+            if (x < left) context.Add(new HavenPushClipCommand(clip));
+            if (column >= selected.StartColumn && column <= selected.EndColumn)
+                context.Add(new HavenFillRoundedRectCommand(rect, new HavenTokenBrush("Accent"), 0, opacity));
             context.Add(new HavenStrokeRoundedRectCommand(rect, gridPen, 0, opacity));
-            DrawText(context, ColumnName(column), new HavenRect(x + 6, Bounds.Y + 10, Math.Max(8, width - 12), HeaderHeight - 10), 11, 550, "TextSecondary", opacity);
+            var label = ColumnName(column);
+            DrawText(context, label, rect, 12, 600,
+                column >= selected.StartColumn && column <= selected.EndColumn ? "TextOnAccent" : "TextSecondary", opacity);
+            if (x < left) context.Add(new HavenPopClipCommand(clip));
         }
 
         foreach (var row in rows)
         {
             var y = Bounds.Y + RowScreenY(row);
             var height = RowHeightAt(row);
+            // Clip partially visible rows and columns at the frozen area. Scrolling
+            // by fractions of a cell must not paint over column letters or row numbers.
+            var top = Bounds.Y + HeaderHeight + (row >= FrozenRows ? FrozenHeight : 0);
+            var rowClip = new HavenRect(Bounds.X, top, Bounds.Width, Math.Max(0, Bounds.Bottom - top));
+            if (y < top) context.Add(new HavenPushClipCommand(rowClip));
             var rowHeader = new HavenRect(Bounds.X, y, HeaderWidth, height);
+            var highlighted = row >= selected.StartRow && row <= selected.EndRow;
+            if (highlighted) context.Add(new HavenFillRoundedRectCommand(rowHeader, new HavenTokenBrush("Accent"), 0, opacity));
             context.Add(new HavenStrokeRoundedRectCommand(rowHeader, gridPen, 0, opacity));
-            DrawText(context, (row + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), new HavenRect(Bounds.X + 6, y + 10, HeaderWidth - 12, Math.Max(8, height - 10)), 10, 550, "TextSecondary", opacity);
+            var number = (row + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            DrawText(context, number, rowHeader, number.Length >= 6 ? 9 : 11, 600,
+                highlighted ? "TextOnAccent" : "TextSecondary", opacity);
             foreach (var column in columns)
             {
                 var x = Bounds.X + ColumnScreenX(column);
@@ -355,8 +372,13 @@ internal sealed partial class DataSpreadsheetSurface
                 var isSelected = row >= selected.StartRow && row <= selected.EndRow && column >= selected.StartColumn && column <= selected.EndColumn;
                 var cell = _sheet?.GetCell(row, column);
                 var value = row == _activeRow && column == _activeColumn && _editing ? _editBuffer : cell?.Value ?? string.Empty;
+                var left = Bounds.X + HeaderWidth + (column >= FrozenColumns ? FrozenWidth : 0);
+                var clip = new HavenRect(left, y, Math.Max(0, Bounds.Right - left), height);
+                if (x < left) context.Add(new HavenPushClipCommand(clip));
                 DrawFormattedCell(context, cell, rect, value, isSelected, row == _activeRow && column == _activeColumn, opacity);
+                if (x < left) context.Add(new HavenPopClipCommand(clip));
             }
+            if (y < top) context.Add(new HavenPopClipCommand(rowClip));
         }
 
         if (FrozenColumns > 0)

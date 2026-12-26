@@ -42,9 +42,7 @@ internal sealed class DataBrowseAppContentFactory : IBrowseAppContentFactory
             throw new UnauthorizedAccessException("Retain the original Data tab and actual Home profile context.");
         if (request.Privacy != BrowserTabPrivacy.Standard)
             throw new NotSupportedException("The device-local Data workspace is unavailable in a private browser session.");
-        if (request.Address.Namespace != AppContentNamespace.NativeApp || request.Address.Authority != "data" ||
-            request.Address.ResourceSegments.Count != 0)
-            throw new NotSupportedException("Open the canonical 9to1://data workspace; saved-workbook deep links are not supported by this route yet.");
+        _ = EditorDocumentLocation.ReadTarget(request.Address, "data");
         WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(_provider, _home);
         var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_appLifetime, _hostLifetime);
         try { return new DataBrowseAppContentSession(request, _provider, _home, _appLifetime, _hostLifetime, lifetime); }

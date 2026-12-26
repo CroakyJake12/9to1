@@ -14,7 +14,12 @@ internal sealed class DataChartSurface : HavenElement, IHavenDrawCommandSource
     public DataChartSurface(DataSheet sheet, DataChartDefinition chart)
     {
         _sheet = sheet; _chart = chart; Accessibility.Role = HavenAccessibleRole.Image;
-        SetValue(HavenProperties.MinHeight, HavenLength.Px(280)); SetValue(HavenProperties.Width, HavenLength.Percent(100)); SetValue(HavenProperties.Background, "SurfaceRaised"); SetValue(HavenProperties.BorderColor, "Border"); SetValue(HavenProperties.BorderWidth, HavenLength.Px(1)); SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(16))); SetValue(HavenProperties.Clip, true); RefreshAccessibleName();
+        SetValue(HavenProperties.MinHeight, HavenLength.Px(140));
+        SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        SetValue(HavenProperties.Background, "Surface");
+        SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(14)));
+        SetValue(HavenProperties.Clip, true);
+        RefreshAccessibleName();
     }
 
     public void Update(DataSheet sheet, DataChartDefinition chart) { _sheet = sheet; _chart = chart; RefreshAccessibleName(); Invalidate(); }

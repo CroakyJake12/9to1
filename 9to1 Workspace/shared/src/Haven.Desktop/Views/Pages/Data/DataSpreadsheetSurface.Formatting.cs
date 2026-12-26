@@ -8,39 +8,55 @@ internal sealed partial class DataSpreadsheetSurface
 {
     private void DrawFormattedCell(HavenDrawingContext context, DataCell? cell, HavenRect rect, string rawValue, bool selected, bool active, double opacity)
     {
-        var fill = CellMetadata(cell, DataCellFormatMetadata.Fill);
-        if (fill == "AccentSoft") fill = "AccentSubtle"; // token used by earlier builds; resolver only maps AccentSubtle
-        if (!string.IsNullOrWhiteSpace(fill)) context.Add(new HavenFillRoundedRectCommand(rect, new HavenTokenBrush(fill), 0, opacity * .72));
-        if (selected) context.Add(new HavenFillRoundedRectCommand(rect, new HavenTokenBrush(active ? "Surface" : "AccentSubtle"), 0, opacity));
+        var fill = Paint(cell, DataCellFormatMetadata.Fill, "");
+        if (fill.Length > 0) context.Add(new HavenFillRoundedRectCommand(rect, new HavenTokenBrush(fill), 0, opacity * .72));
+        if (selected)
+            context.Add(new HavenFillRoundedRectCommand(rect, new HavenTokenBrush("AccentSubtle"), 0, opacity * (active ? .45 : 1)));
 
-        var border = CellMetadata(cell, DataCellFormatMetadata.Border);
-        if (active) border = "Accent";
-        else if (string.IsNullOrWhiteSpace(border)) border = "Border";
-        context.Add(new HavenStrokeRoundedRectCommand(rect, new HavenPen(new HavenTokenBrush(border), active ? 2 : 1), 0, opacity));
+        var border = active ? "Accent" : Paint(cell, DataCellFormatMetadata.Border, "Border");
+        var outline = active ? new HavenRect(rect.X + 1, rect.Y + 1, Math.Max(0, rect.Width - 2), Math.Max(0, rect.Height - 2)) : rect;
+        context.Add(new HavenStrokeRoundedRectCommand(outline, new HavenPen(new HavenTokenBrush(border), active ? 2 : 1), 0, opacity));
 
-        var value = FormatValue(cell, rawValue);
+        var editing = active && _editing;
+        var value = editing ? rawValue : FormatValue(cell, rawValue);
         if (string.IsNullOrEmpty(value)) return;
         var family = CellMetadata(cell, DataCellFormatMetadata.FontFamily);
         if (string.IsNullOrWhiteSpace(family)) family = "Montserrat";
-        if (CellMetadata(cell, DataCellFormatMetadata.Italic) == "true" && !family.Contains("Italic", StringComparison.OrdinalIgnoreCase)) family += " Italic";
-        var size = double.TryParse(CellMetadata(cell, DataCellFormatMetadata.FontSize), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedSize) ? Math.Clamp(parsedSize, 7, 72) : 12;
-        var weight = int.TryParse(CellMetadata(cell, DataCellFormatMetadata.FontWeight), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedWeight) ? Math.Clamp(parsedWeight, 100, 900) : 450;
-        var foreground = CellMetadata(cell, DataCellFormatMetadata.Foreground);
-        if (string.IsNullOrWhiteSpace(foreground)) foreground = "TextPrimary";
-
-        var available = Math.Max(8, rect.Width - 14);
-        var estimated = Math.Min(available, Math.Max(8, value.Length * size * .55));
-        var alignment = CellMetadata(cell, DataCellFormatMetadata.HorizontalAlignment).ToLowerInvariant();
-        var left = alignment switch { "center" => rect.X + (rect.Width - estimated) / 2, "right" => rect.Right - 7 - estimated, _ => rect.X + 7 };
-        var textRect = new HavenRect(left, rect.Y + 8, alignment is "center" or "right" ? estimated : available, Math.Max(8, rect.Height - 8));
-        context.Add(new HavenTextCommand(textRect, new HavenTextLayout(value, family, size, weight, Math.Max(8, textRect.Width)), new HavenTokenBrush(foreground), opacity));
-
-        if (CellMetadata(cell, DataCellFormatMetadata.Underline) == "true")
+        var size = Zoom * (double.TryParse(CellMetadata(cell, DataCellFormatMetadata.FontSize), NumberStyles.Float,
+            CultureInfo.InvariantCulture, out var parsedSize) && double.IsFinite(parsedSize) ? Math.Clamp(parsedSize, 7, 72) : 12);
+        var weight = int.TryParse(CellMetadata(cell, DataCellFormatMetadata.FontWeight), NumberStyles.Integer,
+            CultureInfo.InvariantCulture, out var parsedWeight) ? Math.Clamp(parsedWeight, 100, 900) : 500;
+        var foreground = Paint(cell, DataCellFormatMetadata.Foreground, "TextPrimary");
+        var available = Math.Max(1, rect.Width - 14);
+        var alignment = CellMetadata(cell, DataCellFormatMetadata.HorizontalAlignment).ToLowerInvariant() switch
         {
-            var y = Math.Min(rect.Bottom - 5, rect.Y + 11 + size);
-            context.Add(new HavenLineCommand(new HavenPoint(left, y), new HavenPoint(Math.Min(rect.Right - 7, left + estimated), y), new HavenPen(new HavenTokenBrush(foreground), 1), opacity));
-        }
+            "center" => HavenParagraphAlignment.Center, "right" => HavenParagraphAlignment.Right,
+            "" when !editing && (cell?.Kind == DataCellKind.Number || cell?.Kind == DataCellKind.Formula &&
+                double.TryParse(rawValue, NumberStyles.Float, CultureInfo.InvariantCulture, out _)) => HavenParagraphAlignment.Right,
+            _ => HavenParagraphAlignment.Left
+        };
+        var text = new HavenTextLayout(value, family, size, weight, available, true,
+            CellMetadata(cell, DataCellFormatMetadata.Italic) == "true")
+        {
+            SingleLineEllipsis = true, Alignment = alignment,
+            Underline = CellMetadata(cell, DataCellFormatMetadata.Underline) == "true"
+        };
+        var textRect = new HavenRect(rect.X + 7, rect.Y, available, rect.Height);
+        var clip = size * 1.6 > rect.Height || rect.Width < 18;
+        if (clip) context.Add(new HavenPushClipCommand(rect));
+        context.Add(new HavenTextCommand(textRect, text, new HavenTokenBrush(foreground), opacity));
+        if (clip) context.Add(new HavenPopClipCommand(rect));
     }
+
+    // Workbook metadata is document data, never an arbitrary application resource key.
+    private static string Paint(DataCell? cell, string key, string fallback) => CellMetadata(cell, key) switch
+    {
+        "AccentSoft" => "AccentSubtle",
+        "Accent" or "AccentSubtle" or "AccentSecondary" or "AccentMuted" or "Surface" or "SurfaceRaised" or
+        "SurfaceSecondary" or "TextPrimary" or "TextSecondary" or "TextMuted" or "TextOnAccent" or "Border" or
+        "Danger" or "Warning" or "Transparent" => CellMetadata(cell, key),
+        _ => fallback
+    };
 
     private static string FormatValue(DataCell? cell, string value)
     {

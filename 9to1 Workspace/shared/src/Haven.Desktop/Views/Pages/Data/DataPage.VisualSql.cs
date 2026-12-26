@@ -49,7 +49,7 @@ internal sealed class DataVisualQueryGraphController
         var original = visual.Children.ToArray(); foreach (var child in original) visual.Remove(child); if (original.FirstOrDefault() is { } intro) visual.Add(intro);
         _editor.Accessibility.AccessibleName = "Visual SQL pipeline"; _editor.Accessibility.Description = "Select a SQL stage to edit it below. Drag stages to arrange the pipeline; pan and zoom use the shared 9to1 node editor.";
         _editor.SetValue(HavenProperties.Width, HavenLength.Percent(100)); _editor.SetValue(HavenProperties.Height, HavenLength.Px(360)); _editor.SetValue(HavenProperties.MinHeight, HavenLength.Px(320));
-        var toolbar = new Container { Name = "Data.Query.Visual.Toolbar", Layout = HavenLayout.Horizontal }; toolbar.SetValue(HavenProperties.Gap, HavenLength.Px(8)); toolbar.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
+        var toolbar = new Container { Name = "Data.Query.Visual.Toolbar", Layout = HavenLayout.Wrap }; toolbar.SetValue(HavenProperties.Gap, HavenLength.Px(8)); toolbar.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
         var hint = new HavenText("Drag stages to arrange · select a stage to edit") { Level = TextLevel.Caption }; hint.SetValue(HavenProperties.Foreground, "TextSecondary"); toolbar.Add(hint);
         var undo = GraphButton("Data.Query.Visual.Undo", "Undo layout"); undo.Invoked += (_, _) => _editor.Undo(); var redo = GraphButton("Data.Query.Visual.Redo", "Redo layout"); redo.Invoked += (_, _) => _editor.Redo();
         var resetView = GraphButton("Data.Query.Visual.ResetView", "Reset view"); resetView.Invoked += (_, _) => _editor.ResetViewport(); var resetLayout = GraphButton("Data.Query.Visual.ResetLayout", "Reset layout"); resetLayout.Invoked += (_, _) => { if (_query() is not { } current) return; DataVisualQueryGraphAdapter.ClearLayout(current); _markDirty(); RefreshGraph(); };
@@ -58,7 +58,7 @@ internal sealed class DataVisualQueryGraphController
         if (_route.BuildSqlButton.Parent is not null) _route.BuildSqlButton.Parent.Remove(_route.BuildSqlButton); visual.Add(_route.BuildSqlButton);
     }
 
-    private void ConfigureResultGrid() { _resultHost.SetValue(HavenProperties.Width, HavenLength.Percent(100)); _resultHost.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed); _route.Editor.Add(_resultHost); }
+    private void ConfigureResultGrid() { _resultHost.SetValue(HavenProperties.Width, HavenLength.Percent(100)); _resultHost.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed); _route.QueryPanel.Add(_resultHost); }
     private void AddField(string stage, string label, Input input) { if (input.Parent is not null) input.Parent.Remove(input); var field = new Container { Name = $"Data.Query.Visual.Field.{stage}", Layout = HavenLayout.Vertical }; field.SetValue(HavenProperties.Gap, HavenLength.Px(4)); var caption = new HavenText(label) { Level = TextLevel.Caption }; caption.SetValue(HavenProperties.Foreground, "TextSecondary"); field.Add(caption); field.Add(input); _inspector.Add(field); _fields[stage] = field; }
     private IEnumerable<Input> VisualInputs() { yield return _route.VisualSourceInput; yield return _route.VisualColumnsInput; yield return _route.VisualFilterInput; yield return _route.VisualGroupInput; yield return _route.VisualOrderInput; yield return _route.VisualLimitInput; }
 
