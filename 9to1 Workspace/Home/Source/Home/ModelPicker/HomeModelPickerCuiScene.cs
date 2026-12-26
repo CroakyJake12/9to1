@@ -228,7 +228,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             // real durable policy is absent for the selected model; a saved policy is read back and
             // shown without repeating setup.
             case "HasFirstTimeContextSetup": value = _firstTimeContext is not null; return true;
-            case "FirstTimeContextHeading": value = _editingContextPolicy ? "Edit context" : "Set up context"; return true;
+            case "FirstTimeContextHeading": value = _editingContextPolicy ? "Edit context" : "Set up model"; return true;
             case "FirstTimeContextName": value = _firstTimeContext?.DisplayName ?? ""; return true;
             case "FirstTimeContextCapacity": value = FirstTimeContextCapacityLabel; return true;
             case "FirstTimeContextChoiceMessage":

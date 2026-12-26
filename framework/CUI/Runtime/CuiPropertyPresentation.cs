@@ -13,7 +13,7 @@ namespace CakeOS.Cui.Runtime;
 /// <summary>Internal backend projection of resolved CUI values. Native style priorities are never a CUI layer.</summary>
 public static class CuiPropertyPresentation
 {
-    internal enum TemplatePart { ScrollBar, ScrollThumb, RailButton, SliderThumb, SpinnerButton, DisclosureButton, EmbeddedInput, FloatingMenuItem }
+    internal enum TemplatePart { ScrollBar, ScrollThumb, RailButton, SliderThumb, SpectrumThumb, SpinnerButton, DisclosureButton, EmbeddedInput, FloatingMenuItem }
     private static readonly ConditionalWeakTable<Control, Projection> Projections = new();
     public static CuiEffectivePropertyStore For(Control control) => Get(control).Store;
     /// <summary>Non-creating lookup for read-only diagnostics. Returns null when no projection has been attached.</summary>
@@ -382,6 +382,15 @@ public static class CuiPropertyPresentation
                 void Completed(object? sender,Avalonia.Input.VectorEventArgs args) { _dragging=false;UpdateState(); }
                 thumb.DragStarted+=Started;thumb.DragCompleted+=Completed;
                 _subscriptions.Add(new CallbackDisposable(()=> {thumb.DragStarted-=Started;thumb.DragCompleted-=Completed;}));
+            }
+            if (part == TemplatePart.SpectrumThumb)
+            {
+                Watch("CuiSliderThumbBrush", "Background", source, 1);
+                Watch("CuiSpectrumEdgeBrush", "BorderColor", source, 1);
+                Watch("CuiSpectrumEdgeWidth", "BorderWidth", source, 2);
+                Watch("CuiSpectrumThumbSize", "Width", source, 1);
+                Watch("CuiSpectrumThumbSize", "Height", source, 1);
+                Watch("CuiSpectrumThumbRadius", "CornerRadius", source, 1);
             }
             if (part == TemplatePart.SliderThumb)
             {

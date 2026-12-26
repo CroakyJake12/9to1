@@ -427,6 +427,11 @@ public static class CuiThemeResourceApplier
         resources["CuiSliderThumbBrush"] = new SolidColorBrush(thumbInk);
         resources["CuiSliderThumbEdgeBrush"] = new SolidColorBrush(palette.Accent);
         resources["CuiSliderTrackBrush"] = new SolidColorBrush(unusedRail);
+        resources["CuiSpectrumBaseColor"] = palette.Accent;
+        resources["CuiSpectrumThumbSize"] = 28d * settings.DisplayScale;
+        resources["CuiSpectrumThumbRadius"] = new CornerRadius(14d * settings.DisplayScale);
+        resources["CuiSpectrumEdgeBrush"] = new SolidColorBrush(settings.HighContrast ? palette.Text : WithAlpha(palette.Text, dark ? (byte)0 : (byte)34));
+        resources["CuiSpectrumEdgeWidth"] = new Thickness(settings.HighContrast ? 2 : 1);
         resources["CuiRailHeight"] = railHeight;
         resources["CuiRailRadius"] = new CornerRadius(railHeight / 2);
         // Progress primitive: read-only determinate rail. The fill reuses CuiAccentBrush. Its track

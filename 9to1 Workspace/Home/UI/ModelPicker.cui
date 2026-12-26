@@ -92,14 +92,14 @@
                 </Container>
               </Button>
               <If condition="{Binding ShowOutcome, fallback=false}">
-                <Container id="model-outcome" Type="Vertical Stack" Margin="7 9 7 2" CellGap="3">
+                <Container id="model-outcome" Type="Vertical Stack" Margin="7 14 7 9" CellGap="4">
                   <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
                     <Text Text="{Binding OutcomeName}" FontSize="14" FontWeight="700" VerticalAlignment="Center" />
                     <Text Column="1" Text="{Binding OutcomeMark}" FontSize="14" FontWeight="750" Foreground="{Resource CuiAccentTextForegroundBrush}" VerticalAlignment="Center" />
                   </Container>
-                  <Input id="model-outcome-slider" Type="Slider" Minimum="0" Maximum="6"
+                  <Input id="model-outcome-slider" Type="Slider" Class="cui-spectrum" Minimum="0" Maximum="6"
                          TickFrequency="1" IsSnapToTickEnabled="true" SmallChange="1" LargeChange="1"
-                         Value="{Binding OutcomeStep, Mode=TwoWay}" Height="32" MinHeight="32" HorizontalAlignment="Stretch"
+                         Value="{Binding OutcomeStep, Mode=TwoWay}" Height="40" MinHeight="40" HorizontalAlignment="Stretch"
                          AccessibleName="Reasoning and work mode" AccessibleDescription="{Binding OutcomeDescription}" Tooltip="{Binding OutcomeDescription}" />
                   <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
                     <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">

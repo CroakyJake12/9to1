@@ -567,7 +567,10 @@ public static class CuiControlTemplates
 
     private static Control Slider(Slider owner, INameScope scope)
     {
-        var thumb = new Thumb();CuiPropertyPresentation.ConfigurePart(thumb,CuiPropertyPresentation.TemplatePart.SliderThumb);
+        var spectrum = owner.Classes.Contains("cui-spectrum");
+        var thumb = new Thumb();
+        CuiPropertyPresentation.ConfigurePart(thumb, spectrum
+            ? CuiPropertyPresentation.TemplatePart.SpectrumThumb : CuiPropertyPresentation.TemplatePart.SliderThumb);
         var track = Name(new Track { Thumb = thumb }, "PART_Track", scope);
         Bind(track, Track.MinimumProperty, owner, "Minimum"); Bind(track, Track.MaximumProperty, owner, "Maximum");
         Bind(track, Track.ValueProperty, owner, "Value", true);
@@ -576,6 +579,8 @@ public static class CuiControlTemplates
         track.IncreaseButton = Name(new RepeatButton { Focusable = false }, "PART_IncreaseButton", scope);
         CuiPropertyPresentation.ConfigurePart(track.DecreaseButton,CuiPropertyPresentation.TemplatePart.RailButton);
         CuiPropertyPresentation.ConfigurePart(track.IncreaseButton,CuiPropertyPresentation.TemplatePart.RailButton);
+        if (spectrum)
+            return new Panel { Children = { new CuiSpectrumRail(owner, thumb) { IsHitTestVisible = false }, track } };
         var rail = new SliderRail(owner, thumb) { IsHitTestVisible = false };
         Resource(rail, TemplatedControl.CornerRadiusProperty, "CuiRailRadius");
         Resource(rail, TemplatedControl.BackgroundProperty, "CuiSliderTrackBrush");
