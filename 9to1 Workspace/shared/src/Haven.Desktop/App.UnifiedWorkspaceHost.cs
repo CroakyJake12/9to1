@@ -1767,8 +1767,8 @@ public sealed partial class App
                 page.SetBoardCreationHost(BoardsBrowseAppContentFactory.CreateOriginalHomeBoardCreationHost(
                     CreateAndOpenBoardAsync, request, _windowLifetime), BoardsViewModel.CreateNewBoardDraftBytes);
             }
-            else if (BrowseOmniboxSearchRoute.TryParse(request.Address, out var searchText, out var filesOnly))
-                page.SetInitialSearch(searchText, filesOnly);
+            else if (BrowseOmniboxSearchRoute.TryParseForApp(request.Address, out var searchText, out var app))
+                page.SetInitialSearch(searchText, app == "files", app);
             return page;
         }
         private async Task PresentBoardReviewAsync(HomeNativeApprovalWindowOwner approvals,

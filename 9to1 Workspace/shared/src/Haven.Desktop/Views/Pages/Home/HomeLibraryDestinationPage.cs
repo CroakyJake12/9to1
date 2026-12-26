@@ -7,6 +7,8 @@ using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
 using CakeOS.Cui.Themes;
 using Haven.Application;
+using Haven.Core;
+using HavenOS.Apps.Browse;
 using Haven.Desktop.Services;
 using HavenOS.Home;
 using HavenOS.Home.Core;
@@ -110,7 +112,13 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         _loader.BindAuthoredControl("library-generated-filter", _ => _generatedFilter);
         _search.TextChanged += (_, _) => RefreshBindings();
         _search.KeyDown += OnLibrarySearchKey;
-        _ownerFilter.SelectionChanged += (_, _) => { if (!_updatingFilters) RefreshBindings(); };
+        _ownerFilter.SelectionChanged += (_, _) =>
+        {
+            if (_updatingFilters) return;
+            if (!IsSelectionMode && !_dashboardPresentation && IsActionAvailable("SearchLibrary") == true)
+                _ = DispatchAsync("SearchLibrary", null);
+            else RefreshBindings();
+        };
         _typeFilter.TextChanged += (_, _) => RefreshBindings();
         _sort.SelectionChanged += (_, _) => RefreshBindings(); _pinnedFilter.SelectionChanged += (_, _) => RefreshBindings();
         _sharedFilter.SelectionChanged += (_, _) => RefreshBindings(); _generatedFilter.SelectionChanged += (_, _) => RefreshBindings();
@@ -232,6 +240,41 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         if (_cardColumns != columns) { _cardColumns = columns; RefreshBindings(); }
     }
     internal void InvokeOriginalSource(Action body) => CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { body(); return true; });
+    internal event EventHandler? LocationChanged;
+
+    internal AppContentAddress Location
+    {
+        get
+        {
+            if (_query is { OwnerApp: "files", ArtifactType: "9to1 board document", Text: null })
+                return AppContentAddress.Parse("browse://home/library/boards");
+            if (_query.Text is { Length: > 0 and <= 256 } text && !text.Any(char.IsControl) &&
+                _query.OwnerApp is null or "data" or "files" or "write" or "boards" or "present" or "spaces")
+                return BrowseOmniboxSearchRoute.ForApp(text, _query.OwnerApp);
+            return AppContentAddress.Parse("browse://home/library");
+        }
+    }
+
+    // Publish a clean, admitted Library shell without waiting for its first
+    // search. The actual search remains owned by this page. Close preflight
+    // still joins the original task. Pickers and Dashboard await their results.
+    internal async Task ActivateWorkspaceAsync(CancellationToken token)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (IsSelectionMode || _dashboardPresentation || _initialization is not null)
+        {
+            await ActivateAsync(token);
+            return;
+        }
+        await _admit(token);
+        token.ThrowIfCancellationRequested();
+        if (!IsAlive) return;
+        _active = true;
+        _query = CurrentQuery(0);
+        _ = _work.RunAsync(original => SearchAsync(original, original.Token, 0),
+            actual => _initialization = actual);
+    }
+
     internal Task ActivateAsync(CancellationToken token) =>
         ObserveActivationAsync(ActivateOriginalAsync(token), _activationObservers.Token);
 
@@ -252,7 +295,7 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         SelectOwnerApp(ownerApp);
         _typeFilter.Text = artifactType;
     }
-    internal void SetInitialSearch(string text, bool filesOnly)
+    internal void SetInitialSearch(string text, bool filesOnly, string? ownerApp = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
@@ -261,7 +304,7 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         if (_active || _initialization is not null || _page is not null)
             throw new InvalidOperationException("Set the initial Library search before its first activation.");
         _search.Text = text;
-        SelectOwnerApp(filesOnly ? "files" : null);
+        SelectOwnerApp(filesOnly ? "files" : ownerApp);
         _typeFilter.Text = string.Empty;
     }
     internal void SetFolderSelectionMode(Func<HomeDeepLink, CancellationToken, Task<HomeDeepLink?>> selectCurrentFolder)
@@ -496,8 +539,24 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
                     if (!original.IsAcceptedPublicationCurrent) return;
                     if (result.Succeeded)
                     {
-                        await SearchAsync(original, cancellationToken, _query.Offset);
-                        if (original.IsAcceptedPublicationCurrent)
+                        // A confirmed preference changes no document. Preserve the
+                        // exact issued open links, scroll position and query unless
+                        // membership in a filtered result has actually changed.
+                        if (_query.Pinned is null && _page is { } current)
+                        {
+                            original.RunAcceptedPublicationCallback(() => _page = current with
+                            {
+                                Items = current.Items.Select(row => ReferenceEquals(row, selected)
+                                    ? row with { IsPinned = !selected.IsPinned } : row).ToArray()
+                            });
+                        }
+                        else
+                        {
+                            var offset = _page is { Items.Count: 1, HasMore: false }
+                                ? Math.Max(0, _query.Offset - _query.Limit) : _query.Offset;
+                            await SearchAsync(original, cancellationToken, offset);
+                        }
+                        if (original.IsAcceptedPublicationCurrent && _page?.Succeeded == true)
                             original.RunAcceptedPublicationCallback(() => _status = selected.IsPinned
                                 ? "Removed from favourites." : "Added to favourites.");
                     }
@@ -512,14 +571,7 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
                     original.RunAcceptedPublicationCallback(() =>
                     {
                         if (!opened.Succeeded) _page = null;
-                        _status = opened.Succeeded ? selected.OwnerApp == "files"
-                            ? selected.OpenLink.TargetRouteId switch
-                            {
-                                "files.board" => "Opening this .9to1board as a read-only rich Boards document from the selected Files revision.",
-                                "files.preview" => "Opening the original text/code preview in Files.",
-                                _ => "Opening the canonical folder in Files."
-                            }
-                            : $"Opening in {AppName(selected.OwnerApp)}…" : opened.Message;
+                        _status = opened.Succeeded ? "" : opened.Message;
                     });
             }
             catch (Exception cause) when (IsBoardCreationAction(command))
@@ -531,7 +583,7 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
             catch (Exception cause) when (_source?.IsExpectedRefusal(cause) == true)
             { ClearUnavailable(cause.Message); }
             catch
-            { if (original.IsAcceptedPublicationCurrent) ClearUnavailable("Library could not be refreshed. Its saved artifacts are preserved."); throw; }
+            { if (original.IsAcceptedPublicationCurrent) ClearUnavailable("Library couldn’t refresh. Your items are unchanged."); throw; }
             finally
             {
                 _opening = null; _busy = false;
@@ -544,7 +596,10 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         _selectedBoardFolder = null;
         var generation = ++_generation;
         original.BindPublicationGuard(() => _active && IsAlive && generation == _generation);
-        caller.ThrowIfCancellationRequested(); _busy = true; RefreshBindings();
+        caller.ThrowIfCancellationRequested();
+        _busy = true;
+        if (!_dashboardPresentation && !IsSelectionMode) _status = _page is null ? "Loading Library…" : "Updating results…";
+        RefreshBindings();
         try
         {
             await original.AwaitAsync(_admit(original.Token));
@@ -563,13 +618,17 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
                 if (_selectBoardFolder is not null && _page is { Items.Count: 1 } destinations &&
                     destinations.Items[0] is { OwnerApp: "files", ArtifactType: "Files folder" } choice)
                     _selectedBoardFolder = choice.OpenLink;
-                if (page.Succeeded) RefreshOwnerChoices(page.Items.Select(item => item.OwnerApp));
+                if (page.Succeeded)
+                {
+                    RefreshOwnerChoices(page.Items.Select(item => item.OwnerApp));
+                    if (!_dashboardPresentation && !IsSelectionMode) LocationChanged?.Invoke(this, EventArgs.Empty);
+                }
             });
         }
         catch (Exception cause) when (_source?.IsExpectedRefusal(cause) == true)
         { if (original.IsAcceptedPublicationCurrent) ClearUnavailable(cause.Message); }
         catch
-        { if (original.IsAcceptedPublicationCurrent) ClearUnavailable("Library is unavailable. Refresh after resolving the original source."); throw; }
+        { if (original.IsAcceptedPublicationCurrent) ClearUnavailable("Library couldn’t load. Try refreshing."); throw; }
         finally
         { _busy = false; if (original.IsAcceptedPublicationCurrent) original.RunAcceptedPublicationCallback(RefreshBindings); }
     }
@@ -623,9 +682,9 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         _bindings.Set("CanOpenBoardFilesSetup", available && _selectBoardFolder is not null && _source is Haven.Desktop.Services.NativeHomeFilesLibrarySource { RequiresWorkspaceSetup: true } && _openFilesSetup is not null);
         _bindings.Set("CanConfirmBoardFolder", available && _selectedBoardFolder is not null && !_folderSelection.Task.IsCompleted);
         _bindings.Set("CanCancelBoardFolder", available && _selectBoardFolder is not null && !_folderSelection.Task.IsCompleted);
-        var notice = _selectBoardFolder is null && _page?.Succeeded == true ? _source?.AvailabilityNotice : null;
+        var notice = !_busy && _selectBoardFolder is null && _page?.Succeeded == true ? _source?.AvailabilityNotice : null;
         var status = _page?.Succeeded == true && _status == _page.Message ? null : _status;
-        var summary = string.Join(" ", new[] { status, notice, _page is not null && !queryMatches
+        var summary = string.Join(" ", new[] { status, notice, !_busy && _page is not null && !queryMatches
             ? "Search to apply your changes." : null }.Where(value => !string.IsNullOrWhiteSpace(value)));
         if (_selectBoardFolder is not null && _page is { Items.Count: 0 } && string.IsNullOrWhiteSpace(summary))
             summary = available ? "Your Boards folder isn’t available. Check your Files workspace and refresh."

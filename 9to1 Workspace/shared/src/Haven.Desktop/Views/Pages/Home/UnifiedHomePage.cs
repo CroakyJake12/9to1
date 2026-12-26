@@ -204,6 +204,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
             return _section switch
             {
                 "settings" when _settings is not null => _settings.Location,
+                "library" when _library is not null => _library.Location,
                 "apps" => AppContentAddress.Parse("browse://home/apps"),
                 "newtab" => _request.Address,
                 "hubs-customise" => AppContentAddress.Parse("browse://home/hubs/customise"),
@@ -448,11 +449,14 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         if (section == "library")
         {
             if (_library is null)
-                original.RunAcceptedPublicationCallback(() => _library = (_createLibrary
-                    ?? throw new InvalidOperationException("The Home Library owner is unavailable."))());
+                original.RunAcceptedPublicationCallback(() =>
+                {
+                    _library = (_createLibrary ?? throw new InvalidOperationException("The Home Library owner is unavailable."))();
+                    _library.LocationChanged += OnLibraryLocationChanged;
+                });
             if (!original.IsAcceptedPublicationCurrent) return;
             var library = _library ?? throw new InvalidOperationException("The Home Library owner was not acquired.");
-            await original.AwaitAsync(library.ActivateAsync(token));
+            await original.AwaitAsync(library.ActivateWorkspaceAsync(token));
             if (!original.IsAcceptedPublicationCurrent) return;
             prepared = library;
         }
@@ -591,6 +595,12 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         original.DemandPublication();
         // Publish only after the selected destination has settled under its current generation.
         TabTitleChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void OnLibraryLocationChanged(object? sender, EventArgs args)
+    {
+        if (IsAlive && _section == "library" && ReferenceEquals(sender, _library))
+            TabTitleChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void OnSettingsCategoryChanged(object? sender, EventArgs args)
@@ -1137,7 +1147,11 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
             _settings.CategoryChanged -= OnSettingsCategoryChanged;
             Acquire(_settings.CloseAndDrainAsync);
         }
-        if (_library is not null) Acquire(_library.CloseAndDrainAsync);
+        if (_library is not null)
+        {
+            _library.LocationChanged -= OnLibraryLocationChanged;
+            Acquire(_library.CloseAndDrainAsync);
+        }
         if (_explore is not null) Acquire(_explore.CloseAndDrainAsync);
         if (_specialists is not null) Acquire(_specialists.CloseAndDrainAsync);
         Acquire(_loader.WhenActionsIdleAsync); Acquire(_appsLoader.WhenActionsIdleAsync);

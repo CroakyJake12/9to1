@@ -43,6 +43,34 @@ public sealed partial class DurableDriveProvider
     {
         if (expectedStoreId == Guid.Empty) throw new ArgumentException("Select the original Files store identity.", nameof(expectedStoreId));
         var state = await _store.ReadExistingAsync(cancellationToken).ConfigureAwait(false);
+        return EvidenceForExistingState(expectedStoreId, state);
+    }
+
+    // Trusted native owner only. This uses the same visibility and sharing
+    // projection as ListAsync, on the same read as the store identity. No
+    // file content, external locations or mutable store collections escape.
+    internal async Task<(FilesStoreEvidence Evidence, IReadOnlyList<HostedItemMetadata>? Rows)>
+        ReadLibraryMetadataAsync(Guid expectedStoreId, CancellationToken token)
+    {
+        if (expectedStoreId == Guid.Empty) throw new ArgumentException("Select the original Files store identity.");
+        var state = await _store.ReadExistingAsync(token).ConfigureAwait(false);
+        var evidence = EvidenceForExistingState(expectedStoreId, state);
+        var rows = new List<HostedItemMetadata>();
+        var ids = new HashSet<HostedItemId>();
+        foreach (var entry in state.Items)
+        {
+            token.ThrowIfCancellationRequested();
+            if (entry.Metadata.Id.Value == Guid.Empty || !ids.Add(entry.Metadata.Id))
+                throw new InvalidDataException("The Files store contains an invalid or repeated item identity.");
+            if (!IsVisible(state, entry)) continue;
+            if (rows.Count >= 4096) return (evidence, null);
+            rows.Add(ProjectSharingMetadata(state, entry.Metadata));
+        }
+        return (evidence, rows.AsReadOnly());
+    }
+
+    private FilesStoreEvidence EvidenceForExistingState(Guid expectedStoreId, State state)
+    {
         if (state.StoreId != expectedStoreId || state.StoreOwnerPrincipalId != _owner ||
             state.StoreLocationId != Location.Id)
             throw new UnauthorizedAccessException("The existing Files store differs from the original selection.");

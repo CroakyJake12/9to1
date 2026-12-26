@@ -94,8 +94,9 @@ internal sealed class NativeHomeFilesLibrarySource : IHomeOriginalLibrarySource,
             if (query.Offset != 0)
             {
                 if (_query != identity) throw Refuse("LibraryPageChanged", "Refresh Files references before opening another Library page.");
-                foreach (var page in _entries.Values.Select(entry => entry.Page).Distinct<FilesNativeBrowserPage>(ReferenceEqualityComparer.Instance))
-                    await source.AwaitAsync(source.Invoke(() => ValidatePageAsync(page, caller))).ConfigureAwait(false);
+                var retained = _entries.Values.Select(entry => entry.Page)
+                    .Distinct<FilesNativeBrowserPage>(ReferenceEqualityComparer.Instance).ToArray();
+                await source.AwaitAsync(source.Invoke(() => ValidatePagesAsync(retained, caller))).ConfigureAwait(false);
                 await RequireOwnerAsync(source, caller).ConfigureAwait(false);
                 return ProjectEntries(query.Text);
             }
@@ -108,67 +109,39 @@ internal sealed class NativeHomeFilesLibrarySource : IHomeOriginalLibrarySource,
             RequiresWorkspaceSetup = available.Code == "FilesSetupRequired";
             if (!available.IsAvailable || available.StoreId is not { } store || store == Guid.Empty)
                 throw Refuse(available.Code, available.Message);
-            // Traverse only original canonical metadata pages. The existing shared Library
-            // service owns text/app/type filtering, sorting, pins and final pagination.
-            var folders = new Queue<(Guid? Id, string Label)>(); folders.Enqueue((null, "Files"));
-            var seenFolders = new HashSet<Guid>();
-            var pages = new List<FilesNativeBrowserPage>();
+            var pages = await source.AwaitAsync(source.Invoke(() =>
+                _browser.ReadOriginalLibraryPagesWithinSourceAsync(_actor, store, _alive, Own, Retain, caller)))
+                .ConfigureAwait(false) ?? throw Refuse("LibraryQueryTooLarge",
+                    "This workspace has more than 4,096 items. Open Files to browse them.");
             string? revision = null;
-            var rowsObserved = 0;
-            while (folders.TryDequeue(out var folder))
-            {
-                FilesNativeBrowserCursor? cursor = null;
-                var offsets = new HashSet<string>(StringComparer.Ordinal);
-                do
-                {
-                    var page = await source.AwaitAsync(source.Invoke(() =>
-                        _browser.ListOriginalHomeLibraryFolderPageWithinSourceAsync(_actor, store, folder.Id,
-                            "", cursor, _alive, Own, Retain, caller))).ConfigureAwait(false);
-                    if (page.StoreID != store || page.ParentID != folder.Id || page.IsTrash ||
-                        revision is not null && revision != page.StoreRevision)
-                        throw new InvalidDataException("The original Files Library page changed its store, parent or revision.");
-                    revision ??= page.StoreRevision; pages.Add(page);
-                    rowsObserved = checked(rowsObserved + page.Items.Count);
-                    if (rowsObserved > 4096)
-                        throw Refuse("LibraryQueryTooLarge", "This Files Library view exceeds its current 4,096-item metadata limit. Browse the original Files app for this store.");
-                    foreach (var row in page.Items)
-                    {
-                        if (row.Id.Value == Guid.Empty || string.IsNullOrWhiteSpace(row.Name) || row.ParentId?.Value != folder.Id)
-                            throw new InvalidDataException("The original Files owner returned invalid folder/item metadata.");
-                        var isFolder = row.Kind == HostedItemKind.Folder;
-                        if (isFolder)
-                        {
-                            if (!seenFolders.Add(row.Id.Value))
-                                throw new InvalidDataException("The original Files folder hierarchy repeats a canonical identity.");
-                            folders.Enqueue((row.Id.Value, row.Name));
-                        }
-                        // Don't offer destinations the registered Boards owner cannot create in.
-                        if (_boardFolderPicker && (!isFolder ||
-                            !_browser.IsRegisteredBoardFolder(page, row, _actor))) continue;
-                        var isText = row.Kind == HostedItemKind.File && folder.Id is not null &&
-                            row.CurrentRevisionId is not null && _browser.HasOriginalTextPreviewOwner &&
-                            FilesNativeBrowserService.IsTextPreviewCandidate(row);
-                        var isBoard = row.Kind == HostedItemKind.File && folder.Id is not null &&
-                            row.CurrentRevisionId is not null && _boardRead is not null && _browser.HasOriginalBoardDocumentReadOwner &&
-                            FilesNativeBrowserService.IsBoardDocumentCandidate(row);
-                        if (!isFolder && !isText && !isBoard) continue; // Other owning artifacts/binary viewers are not guessed.
-                        var id = store.ToString("D") + "/" + row.Id.Value.ToString("D");
-                        var view = new HomeArtifactReference("files", id, row.Name, isFolder ? "Files folder" : isBoard ? "9to1 board document" : "Text/code file",
-                            folder.Label, row.OwnerPrincipalId, null, row.ModifiedAt, false, false, row.IsShared, false, [],
-                            new(HomeRoute.Library, "files", id, "open", isFolder ? "files.folder" : isBoard ? "files.board" : "files.preview"));
-                        if (!_entries.TryAdd(id, new(view, page, row)))
-                            throw new InvalidDataException("The original Files cursor returned duplicate item identities.");
-                    }
-                    cursor = page.Next;
-                    if (cursor is not null && (cursor.StoreID != store || cursor.StoreRevision != revision ||
-                        cursor.ParentID != folder.Id || cursor.OriginalActor != _actor || cursor.IsTrash ||
-                        cursor.Search != "" || !offsets.Add(cursor.Offset)))
-                        throw new InvalidDataException("The original Files Library cursor changed or repeated.");
-                } while (cursor is not null);
-            }
-            // Validate every actually traversed page, including pages without supported rows.
             foreach (var page in pages)
-                await source.AwaitAsync(source.Invoke(() => ValidatePageAsync(page, caller))).ConfigureAwait(false);
+            {
+                if (page.StoreID != store || page.IsTrash || revision is not null && revision != page.StoreRevision)
+                    throw new InvalidDataException("The Files catalogue changed while opening Library.");
+                revision ??= page.StoreRevision;
+                foreach (var row in page.Items)
+                {
+                    if (row.Id.Value == Guid.Empty || string.IsNullOrWhiteSpace(row.Name) || row.ParentId?.Value != page.ParentID)
+                        throw new InvalidDataException("The original Files owner returned invalid folder/item metadata.");
+                    var isFolder = row.Kind == HostedItemKind.Folder;
+                    // Don't offer destinations the registered Boards owner cannot create in.
+                    if (_boardFolderPicker && (!isFolder ||
+                        !_browser.IsRegisteredBoardFolder(page, row, _actor))) continue;
+                    var isText = row.Kind == HostedItemKind.File && page.ParentID is not null &&
+                        row.CurrentRevisionId is not null && _browser.HasOriginalTextPreviewOwner &&
+                        FilesNativeBrowserService.IsTextPreviewCandidate(row);
+                    var isBoard = row.Kind == HostedItemKind.File && page.ParentID is not null &&
+                        row.CurrentRevisionId is not null && _boardRead is not null && _browser.HasOriginalBoardDocumentReadOwner &&
+                        FilesNativeBrowserService.IsBoardDocumentCandidate(row);
+                    if (!isFolder && !isText && !isBoard) continue; // Other owning artifacts/binary viewers are not guessed.
+                    var id = store.ToString("D") + "/" + row.Id.Value.ToString("D");
+                    var view = new HomeArtifactReference("files", id, row.Name, isFolder ? "Files folder" : isBoard ? "9to1 board document" : "Text/code file",
+                        page.FolderTitle, row.OwnerPrincipalId, null, row.ModifiedAt, false, false, row.IsShared, false, [],
+                        new(HomeRoute.Library, "files", id, "open", isFolder ? "files.folder" : isBoard ? "files.board" : "files.preview"));
+                    if (!_entries.TryAdd(id, new(view, page, row)))
+                        throw new InvalidDataException("The original Files owner returned duplicate item identities.");
+                }
+            }
             await RequireOwnerAsync(source, caller).ConfigureAwait(false);
             _query = identity;
             return ProjectEntries(query.Text);
@@ -208,10 +181,10 @@ internal sealed class NativeHomeFilesLibrarySource : IHomeOriginalLibrarySource,
                 caller.ThrowIfCancellationRequested();
                 if (item.OwnerApp != "files" || !_entries.TryGetValue(item.ArtifactId, out var entry) ||
                     !ReferenceEquals(item, entry.View) || !IsIssuedRow(entry)) continue;
-                if (pages.Add(entry.Page))
-                    await source.AwaitAsync(source.Invoke(() => ValidatePageAsync(entry.Page, caller))).ConfigureAwait(false);
+                pages.Add(entry.Page);
                 permitted.Add(item);
             }
+            await source.AwaitAsync(source.Invoke(() => ValidatePagesAsync(pages.ToArray(), caller))).ConfigureAwait(false);
             await RequireOwnerAsync(source, caller).ConfigureAwait(false);
             return permitted;
         }, token);
@@ -591,6 +564,8 @@ internal sealed class NativeHomeFilesLibrarySource : IHomeOriginalLibrarySource,
         }
         return outcome.Lease ?? throw new InvalidDataException("The original board READ returned no lease.");
     }
+    private Task ValidatePagesAsync(IReadOnlyList<FilesNativeBrowserPage> pages, CancellationToken token) =>
+        _browser.RevalidateOriginalLibraryPagesWithinSourceAsync(pages, _actor, _alive, Own, Retain, token);
     private Task ValidatePageAsync(FilesNativeBrowserPage page, CancellationToken token) =>
         _browser.RevalidateOriginalHomeLibraryPageWithinSourceAsync(page, _actor, _alive, Own, Retain, token);
     private static FilesOriginalBoardDocumentCreateSettlementException? FindCreateSettlementFailure(Exception error)

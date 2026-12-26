@@ -38,7 +38,8 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
     public static readonly Guid RecentFolderId = Guid.Parse("f17e5a01-0000-4000-8000-000000000001");
     public static readonly Guid FavouritesFolderId = Guid.Parse("f17e5a01-0000-4000-8000-000000000002");
 
-    private sealed record OriginalPage(NativeFilesWorkspace Workspace, AuthenticatedResourceActor Actor);
+    private sealed record OriginalPage(NativeFilesWorkspace Workspace, AuthenticatedResourceActor Actor,
+        FilesStoreEvidence? LibraryEvidence = null);
     private readonly ConditionalWeakTable<FilesNativeBrowserPage, OriginalPage> _originalPages = new();
     private readonly FilesOriginalChildFolderReadSource? _originalFolders;
     private ResourceAuthorizationService OriginalMailResources => resources;
