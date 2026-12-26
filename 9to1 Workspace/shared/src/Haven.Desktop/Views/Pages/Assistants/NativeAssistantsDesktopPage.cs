@@ -464,8 +464,10 @@ internal sealed class AssistantSpacesChromeBridge(Control page, AssistantsNative
         _host = host;
         _lease = surface.BindOriginalSpaceChrome(host, (System.ComponentModel.INotifyPropertyChanged)host,
             () => ReadPresentation(host), () => IsExactMount,
-            () => IsExactMount && host.IsActionAvailable("spaces.manage") == true,
-            token => IsExactMount && host.IsActionAvailable("spaces.manage") == true
+            () => IsExactMount && host.TryGetValue("spaces.dropdownSelector", out var dropdown) && dropdown is true &&
+                host.IsActionAvailable("spaces.manage") == true,
+            token => IsExactMount && host.TryGetValue("spaces.dropdownSelector", out var dropdown) && dropdown is true &&
+                host.IsActionAvailable("spaces.manage") == true
                 ? host.DispatchAsync("spaces.manage", null, token) : ValueTask.CompletedTask);
     }
 

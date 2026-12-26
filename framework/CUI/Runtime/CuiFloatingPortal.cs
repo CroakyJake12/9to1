@@ -89,7 +89,8 @@ internal sealed class CuiFloatingPortal : IDisposable
             // gravity keeps the popup's top-left exactly at the solved offset.
             PlacementGravity = PopupPositioning.PopupGravity.BottomRight,
             PlacementConstraintAdjustment = PopupPositioning.PopupPositionerConstraintAdjustment.None,
-            IsLightDismissEnabled = false,   // the authored floating bar does not light-dismiss
+            IsLightDismissEnabled = host.FloatingCloseRequested is not null,
+            OverlayDismissEventPassThrough = true,
             WindowManagerAddShadowHint = false,
         };
         CuiPopupPresentation.RequestTransparency(_popup);
@@ -256,7 +257,12 @@ internal sealed class CuiFloatingPortal : IDisposable
             TeardownPortal();
         }
         catch (Exception error) { failure = error; }
+        // A click outside the popup closes the native window directly. Mirror
+        // Escape through the original owner, once, so layout cannot reopen it.
+        var dismiss = ownsReceipt ? _host.FloatingCloseRequested : null;
         try { _owner.OnPortalClosed(this); }
+        catch (Exception error) { failure ??= error; }
+        try { dismiss?.Invoke(); }
         catch (Exception error) { failure ??= error; }
         if (ownsReceipt && _closeReceipt is not null && !_closeReceipt.Task.IsCompleted)
         {

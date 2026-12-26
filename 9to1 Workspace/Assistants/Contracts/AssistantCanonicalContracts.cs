@@ -48,6 +48,8 @@ public sealed record AssistantConfiguration
 {
     public required string Name { get; init; }
     public string? IconResourceId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? PrimaryConversationId { get; init; }
     public string Description { get; init; } = "";
     public string Purpose { get; init; } = "";
     public string Role { get; init; } = "";
@@ -82,6 +84,9 @@ public sealed record AssistantConversationSummary(Guid ConversationId, string Ti
     /// <summary>Observed from actual acknowledged Main membership, never a name/newest guess.</summary>
     public bool IsMain { get; init; }
     public bool IsOrdinarySecondary { get; init; }
+    public TaskExecutionLifecycle? ActivityState { get; init; }
+    public string? Objective { get; init; }
+    public DateTimeOffset? ActivityTime { get; init; }
 }
 public sealed record AssistantConversationData(Conversation Conversation, IReadOnlyList<ChatMessage> Messages,
     IReadOnlyList<MessageAttachment> Attachments, IReadOnlyList<ConversationBranch> Branches,

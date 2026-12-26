@@ -236,14 +236,14 @@
             <If Condition="!{Binding spaces.isTasksSpace}">
               <Container Type="Vertical Stack" CellGap="0">
                 <Container id="space-recent-chats-divider" Type="Vertical Stack" Height="1" Margin="8 13" Background="{Resource CuiLineBrush}" />
-                <Container id="space-recent-chats-heading-row" Type="Vertical Stack" Padding="9 10 9 6">
+                <Container id="space-recent-chats-heading-row" Type="Vertical Stack" Padding="9 13 9 9">
                   <Text id="space-recent-chats-heading" text="{Binding spaces.conversationHistoryHeading}" font-size="12" FontRole="SectionLabel" foreground="{Resource CuiTextSoftBrush}" />
 
 
                 </Container>
                 <Button id="space-history-active-clear" action="ClearConversationSearch" content="Clear title search" accessible-name="Clear chat search and show recent chats" IsVisible="{Binding spaces.conversationQueryActive}" MinHeight="44" Padding="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="14" />
                 <Repeat id="space-conversations" Source="{Binding spaces.conversations}" As="conversation" Key="{Binding conversation.id}">
-                  <Container id="space-conversation-row" role="listitem" accessible-name="{Binding conversation.title}" Type="Vertical Stack" CellGap="0">
+                  <Container id="space-conversation-row" Margin="0 2" role="listitem" accessible-name="{Binding conversation.title}" Type="Vertical Stack" CellGap="0">
                     <Button id="open-space-conversation" HorizontalContentAlignment="Stretch" action="OpenConversation" accessible-name="{Binding conversation.openLabel}" Tooltip="{Binding conversation.tooltip}" Selected="{Binding conversation.isCurrent}" SelectionRole="Navigation" MinHeight="{Binding spaces.historyRowHeight}" Height="{Binding spaces.historyRowHeight}" Padding="9 4" Foreground="{Resource CuiTextBrush}" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="8">
                       <Container Type="Grid" ColumnSizes="16 1fr" CellGap="7">
                         <Image Source="icon:space-chat" Width="16" Height="16" VerticalAlignment="Center" />

@@ -6,6 +6,9 @@
     <Action name="CloseAssistantNavigation" command="assistants.navigation.close" parameter="{Binding AssistantNavigationTarget}" />
     <Action name="OpenAssistant" command="assistants.open" parameter="{Binding assistant}" />
     <Action name="ToggleConversationArchive" command="assistants.conversation.archive.toggle" parameter="{Binding conversation}" />
+    <Action name="MakePrimary" command="assistants.profile.primary" parameter="{Binding conversation}" />
+    <Action name="OpenProfileEntry" command="assistants.profile.output" parameter="{Binding activity}" />
+    <Action name="OpenProfileOutput" command="assistants.profile.output" parameter="{Binding artifact}" />
     <Action name="OpenConversation" command="assistants.conversation.open" parameter="{Binding conversation}" />
     <Action name="ResumeCompatiblePending" command="assistants.project.pending.resume" parameter="{Binding pending}" />
     <Action name="OpenWork" command="assistants.work.open" parameter="{Binding work}" />
@@ -15,7 +18,87 @@
     <Container id="assistant-work-layout" Type="Grid" ColumnSizes="1fr 0">
       <Container id="assistant-work-main" Column="0" Type="Grid" RowSizes="Auto 1fr Auto" Layer="0">
         <Button id="assistant-navigation-toggle" action="OpenAssistantNavigation" Active="{Binding ShowAssistantNavigationToggle}" Interactive="{Binding CanOpenAssistantNavigation}" AccessibleName="Show assistants" Padding="10,7" HorizontalAlignment="Left" Background="Transparent" BorderWidth="0">Assistants</Button>
-        <Object id="assistant-conversation" Type="AssistantConversation" AccessibleName="Assistant conversation" Row="1" />
+        <Object id="assistant-conversation" Type="AssistantConversation" AccessibleName="Assistant conversation" Row="1" Active="{Binding ShowAssistantConversation}" />
+        <Container id="assistant-profile" Row="1" Type="Grid" RowSizes="1fr Auto" Active="{Binding ShowAssistantProfile}" Padding="24,16,24,14" CellGap="14">
+          <Container id="assistant-profile-scroll" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="18" Padding="0,0,8,16">
+          <Container id="profile-actions" Type="Wrap" CellGap="8" HorizontalAlignment="Right">
+            <Button id="profile-return" action="assistants.profile.resume" Background="Transparent" BorderWidth="0" Padding="12,7">Open chat</Button>
+            <Button id="assistant-workspace-toggle" action="ToggleAssistantWorkspace" Interactive="{Binding CanToggleAssistantWorkspace}" Text="{Binding AssistantWorkspaceToggleLabel}" Background="Transparent" BorderWidth="0" Padding="12,7" />
+            <Button id="profile-edit" action="assistants.configuration.open" Interactive="{Binding CanConfigure}" AccentRole="Primary" CornerRadius="18" Padding="15,8">Edit assistant</Button>
+          </Container>
+          <Container id="profile-column" Type="Vertical Stack" MaxWidth="840" CellGap="22" HorizontalAlignment="Stretch" Margin="0,12,8,0">
+            <Container id="profile-summary" Type="Vertical Stack" CellGap="9">
+              <Object id="profile-portrait" Type="AssistantAvatar" Text="{Binding SelectedAssistantAvatarKey}" Width="64" Height="64" HorizontalAlignment="Left" AccessibleName="{Binding SelectedAssistantAvatarLabel}" />
+              <Text id="profile-name" Text="{Binding SelectedAssistantName}" FontSize="25" FontWeight="750" TextWrapping="Wrap" />
+              <Text id="profile-description" Text="{Binding SelectedAssistantDescription}" Active="{Binding ProfileDescriptionVisible}" FontSize="14" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            </Container>
+            <Container id="profile-tabs" Type="Wrap" CellGap="6" Margin="0,3,0,0">
+              <Button id="assistant-primary-chats" action="assistants.profile.chat" Selected="{Binding ProfileChats}" SelectionRole="Navigation" Background="Transparent" BorderWidth="0" CornerRadius="18" Padding="15,7">Chats</Button>
+              <Button id="assistant-primary-activity" action="assistants.profile.activity" Selected="{Binding ProfileActivitySelected}" SelectionRole="Navigation" Background="Transparent" BorderWidth="0" CornerRadius="18" Padding="15,7">Activity</Button>
+              <Button id="assistant-primary-outputs" action="assistants.profile.outputs" Selected="{Binding ProfileOutputsSelected}" SelectionRole="Navigation" Background="Transparent" BorderWidth="0" CornerRadius="18" Padding="15,7">Outputs</Button>
+            </Container>
+            <Container id="profile-chats" Type="Vertical Stack" Active="{Binding ProfileChats}" CellGap="10">
+              <Button id="profile-trash" action="assistants.profile.trash" Text="{Binding TrashLabel}" HorizontalAlignment="Right" Background="Transparent" BorderWidth="0" Padding="11,6" />
+              <Text Text="Trash is empty." Active="{Binding ProfileNoChats}" Foreground="{Resource CuiTextSoftBrush}" />
+              <Repeat id="profile-chat-list" Source="{Binding ProfileConversations}" As="conversation" Key="{Binding conversation.Id}">
+                <Container id="profile-chat-item" Type="Vertical Stack" Padding="9,5" CornerRadius="17" Background="{Resource CuiPanelBrush}">
+                  <Container id="profile-chat-row" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                    <Button id="profile-chat-open" action="OpenConversation" Interactive="{Binding conversation.CanOpen}" AccessibleName="{Binding conversation.Title}" HorizontalContentAlignment="Stretch" Background="Transparent" BorderWidth="0" CornerRadius="11" Padding="8,7">
+                      <Container id="profile-chat-info" Type="Vertical Stack" CellGap="5" IsHitTestVisible="False">
+                        <Text id="profile-chat-title" Text="{Binding conversation.Title}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" FontWeight="650" FontSize="14" />
+                        <Text id="profile-chat-date" Text="{Binding conversation.UpdatedLabel}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+                      </Container>
+                    </Button>
+                    <Container id="profile-chat-management" Column="1" Type="Wrap" VerticalAlignment="Center" CellGap="5" MaxWidth="265">
+                      <Text id="primary-marker" Text="Primary" Active="{Binding conversation.IsPrimary}" FontWeight="650" FontSize="13" Margin="10,5" VerticalAlignment="Center" />
+                      <Button id="chat-make-primary" action="MakePrimary" Active="{Binding conversation.CanSetPrimary}" Tooltip="Open this chat when you select the assistant" Background="Transparent" BorderWidth="0" FontSize="12" Padding="9,6">Make primary</Button>
+                      <Button id="chat-to-trash" action="ToggleConversationArchive" Active="{Binding conversation.CanToggleArchive}" Text="{Binding conversation.ArchiveLabel}" Background="Transparent" BorderWidth="0" FontSize="12" Padding="9,6" />
+                    </Container>
+                  </Container>
+                </Container>
+              </Repeat>
+            </Container>
+            <Container id="profile-activity" Type="Vertical Stack" Active="{Binding ProfileActivitySelected}" CellGap="10">
+              <Container id="profile-activity-header" Type="Grid" ColumnSizes="1fr Auto">
+                <Text Text="Activity" FontRole="SectionTitle" FontSize="18" VerticalAlignment="Center" />
+                <Button id="profile-activity-filter" Column="1" action="assistants.profile.activity-filter" Text="{Binding ActivityFilterLabel}" Padding="10,6" Background="Transparent" BorderWidth="0" />
+              </Container>
+              <Text id="profile-no-activity" Text="No tasks in this view." Active="{Binding NoProfileActivity}" Foreground="{Resource CuiTextSoftBrush}" />
+              <Repeat id="profile-activity-list" Source="{Binding ProfileActivity}" As="activity" Key="{Binding activity.Key}">
+                <Container id="profile-activity-row" Type="Vertical Stack" CellGap="8">
+                  <Text id="profile-activity-day" Text="{Binding activity.Day}" Active="{Binding activity.ShowDay}" Margin="0,10,0,2" Foreground="{Resource CuiTextSoftBrush}" FontWeight="650" />
+                  <Button id="profile-activity-open" action="OpenProfileEntry" AccessibleName="{Binding activity.Title}" HorizontalContentAlignment="Stretch" Padding="14,10" CornerRadius="17" Background="{Resource CuiPanelBrush}" BorderWidth="0">
+                    <Container id="profile-activity-info" Type="Grid" ColumnSizes="38 1fr" IsHitTestVisible="False" CellGap="12">
+                      <Container id="profile-activity-badge" Type="Grid" Background="{Resource CuiInputSurfaceBrush}" CornerRadius="11" Height="38" VerticalAlignment="Center">
+                        <Object Type="AssistantChromeIcon" Text="{Binding activity.Symbol}" Width="19" Height="19" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                      </Container>
+                      <Container id="profile-activity-name" Type="Vertical Stack" Column="1" CellGap="4" VerticalAlignment="Center">
+                        <Text Text="{Binding activity.Title}" FontSize="14" FontWeight="650" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                        <Text Text="{Binding activity.Detail}" FontSize="13" FontWeight="500" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                      </Container>
+                    </Container>
+                  </Button>
+                </Container>
+              </Repeat>
+            </Container>
+            <Container id="profile-outputs" Type="Vertical Stack" Active="{Binding ProfileOutputsSelected}" CellGap="12">
+              <Text Text="Outputs" FontRole="SectionTitle" FontSize="18" />
+              <Text id="profile-no-outputs" Text="No files created by this assistant yet." Active="{Binding NoProfileOutputs}" Foreground="{Resource CuiTextSoftBrush}" />
+              <Repeat id="profile-output-list" Source="{Binding ProfileOutputs}" As="artifact" Key="{Binding artifact.Key}">
+                <Button id="profile-output-open" action="OpenProfileOutput" AccessibleName="{Binding artifact.Title}" HorizontalContentAlignment="Stretch" Padding="14,10" CornerRadius="17" Background="{Resource CuiPanelBrush}" BorderWidth="0" Tooltip="Go to the original conversation">
+                  <Container id="output-line" Type="Vertical Stack" CellGap="6" IsHitTestVisible="False">
+                    <Text Text="{Binding artifact.Title}" FontSize="14" FontWeight="650" TextWrapping="Wrap" />
+                    <Text Text="{Binding artifact.Detail}" Foreground="{Resource CuiTextSoftBrush}" FontSize="13" />
+                  </Container>
+                </Button>
+              </Repeat>
+            </Container>
+          </Container>
+          </Container>
+          <Container id="profile-compose-dock" Row="1" Type="Vertical Stack" MaxWidth="840" HorizontalAlignment="Stretch" Margin="0,0,16,0">
+            <Container id="assistant-profile-composer" MinHeight="46" Type="Vertical Stack" AccessibleName="Start a new chat or task" />
+          </Container>
+        </Container>
         <Container Row="2" Type="Vertical Stack" Padding="16,0,16,4" CellGap="4" Active="{Binding HasWorkspaceStatus}">
           <Text Text="{Binding Status}" FontSize="12" TextWrapping="Wrap" AccessibleName="Assistant work status" Foreground="{Resource CuiTextSoftBrush}" />
           <Text Text="{Binding Error}" FontSize="13" TextWrapping="Wrap" AccessibleName="Assistant work error" Active="{Binding HasError}" />
@@ -54,15 +137,7 @@
               <Button action="assistants.resources.open" Margin="0,0,8,8" Interactive="{Binding CanInspectResources}">Resources</Button>
             </Container>
           </Container>
-          <Container Type="Vertical Stack" CellGap="8" Padding="4,8" Active="{Binding HasSelectedConversations}">
-            <Text FontSize="16" FontWeight="850">Conversations</Text>
-            <Repeat Source="{Binding SelectedConversations}" As="conversation" Key="{Binding conversation.Id}">
-              <Container Type="Wrap" CellGap="8">
-                <Button action="OpenConversation" Text="{Binding conversation.Title}" Margin="0,0,0,6" Interactive="{Binding conversation.CanOpen}" />
-                <Button action="ToggleConversationArchive" Text="{Binding conversation.ArchiveLabel}" Active="{Binding conversation.CanToggleArchive}" Interactive="{Binding conversation.CanToggleArchive}" />
-              </Container>
-            </Repeat>
-          </Container>
+          <Button id="assistant-open-profile" action="assistants.profile.current" Background="Transparent" BorderWidth="0" Padding="8,7" HorizontalContentAlignment="Left">View profile</Button>
           <Container id="assistant-work-tools-card" Type="Vertical Stack" CellGap="8" Padding="4,8">
             <Text FontSize="16" FontRole="SectionTitle" Text="Tools and resources" Margin="0,12,0,0" />
             <Container Orientation="Horizontal" AccessibleName="Assistant actions" Type="Wrap">

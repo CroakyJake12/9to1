@@ -84,7 +84,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     public bool IsResponding => Current && _streaming;
     public TaskExecutionSnapshot? CurrentTask => HasAssistantWorkRoute ? _taskProgressSnapshot : null;
     public AssistantConfigurationDraft? Draft => Current ? _draft : null;
-    public string Prompt => Current ? _prompt : "";
+    public string Prompt => Current ? ProfileVisible ? _profilePrompt : _prompt : "";
     public AssistantModelChoice? SelectedModel => Current ? _selectedModel : null;
     public AssistantsWorkspaceSnapshot Snapshot => Current ? _snapshot : AssistantsWorkspaceSnapshot.Empty;
     internal AssistantConfigurationDraft? OriginalDraft => _draft;
@@ -124,7 +124,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     public void ShowHome() { _route = "home"; Refresh(); }
     public void ShowMemory() { _route = "memory"; Refresh(); }
     public void ShowLegacyMigration() { _route = "migration"; Refresh(); }
-    public void ShowWork() { _route = "work"; Refresh(); }
+    public void ShowWork() { _showProfile = false; _route = "work"; Refresh(); }
     internal void ReturnToConfiguration() { _route = "configuration"; Refresh(); }
     internal void BeginConfigurationCapabilityReview(AssistantConfigurationDraft.Submission submitted)
     { _configurationCapabilities.Begin(submitted); Refresh(); }
@@ -284,7 +284,14 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         _publish(() =>
         {
             if (!Current || _branchBusy) return;
-            if (path == "ConversationSearchQuery") accepted = SetOriginalConversationSearchQuery(value);
+            if (path == "Prompt" && ProfileVisible && value is string input)
+            {
+                if (_startingProfile) return;
+                _profilePrompt = input;
+                accepted = true;
+                Set("Prompt", input);
+            }
+            else if (path == "ConversationSearchQuery") accepted = SetOriginalConversationSearchQuery(value);
             else if (path == "ProjectSearchText" && value is string search && search.Length <= 256 &&
                 !_hasPendingProjectSubmission && _projectChooserVisible && !_projectBusy && !Busy)
             {
@@ -312,7 +319,15 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     public bool? IsActionAvailable(string command) => !_unavailable && Current && !_snapshot.IsRetiring && (command switch
     {
         "assistants.conversation.archive.toggle" => _route == "work" && _snapshot.SelectedAssistant is { } activeAssistant &&
-            _openAssistantWorkspaces.Contains(activeAssistant.Identity) && !Busy && !_streaming && HasSecondaryConversationArchiveOwner,
+            (_showProfile || _openAssistantWorkspaces.Contains(activeAssistant.Identity)) && !Busy && !_streaming && HasSecondaryConversationArchiveOwner,
+        "assistants.profile.open" => !Busy && !_streaming,
+        "assistants.profile.send" or "assistants.profile.task" => ProfileVisible && HasProfileDraft && CanNewConversation && _selectedModel is not null,
+        "assistants.profile.attach" => ProfileVisible && CanNewConversation && _hasAttachmentPicker,
+        "assistants.profile.current" => HasAssistantWorkRoute && _snapshot.SelectedAssistant is not null && !Busy && !_streaming,
+        "assistants.profile.chat" or "assistants.profile.activity" or "assistants.profile.outputs" or
+        "assistants.profile.resume" or "assistants.profile.trash" or "assistants.profile.activity-filter" =>
+            ProfileVisible && !Busy && !_streaming,
+        "assistants.profile.primary" or "assistants.profile.output" => ProfileVisible && !Busy && !_streaming,
         "assistants.workspace.close" => VisibleWorkspaceIdentity is not null,
         "assistants.navigation.open" => _compactWork && CurrentNavigationTarget is not null && !IsAssistantNavigationOpen,
         "assistants.spaces.browse" => _spaceNavigationTarget?.CanBrowse == true,
@@ -498,7 +513,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         });
     }
 
-    private bool Busy => _conversationSearchBusy || _branchBusy || _attachmentBusy || _snapshot.IsLoading || _snapshot.IsSaving || _configurationInitializationBusy || _configurationModelsBusy;
+    private bool Busy => _startingProfile || _conversationSearchBusy || _branchBusy || _attachmentBusy || _snapshot.IsLoading || _snapshot.IsSaving || _configurationInitializationBusy || _configurationModelsBusy;
     private bool CanNewConversation => _snapshot.SelectedAssistant is { Configuration.Enabled: true, Configuration.Archived: false } && !Busy && !_streaming;
     private bool CanStopOriginalReply => _streaming && !_replyStopPending && !Busy &&
         _originalChatStopObservation is { } actual && _snapshot.ConversationBinding is { } current &&
@@ -550,6 +565,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         Set("SpaceHeadingName", name);
         Set("SpaceHeadingIcon", iconKey);
         Set("SpaceHeadingAccessibleName", $"{name} · Browse Spaces");
+        Set("HasSpaceNavigation", target.CanBrowse);
         Set("CanBrowseSpaces", target.CanBrowse);
     }
 
@@ -600,7 +616,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         Set("WorkspaceAssistantIdentity", identity);
         Set("AssistantNavigationTarget", CurrentNavigationTarget);
         Set("SpaceNavigationTarget", _spaceNavigationTarget);
-        Set("HasSpaceNavigation", _spaceNavigationTarget is not null);
+        Set("HasSpaceNavigation", _spaceNavigationTarget?.CanBrowse == true);
         Set("SpaceHeadingName", _spaceHeadingName);
         Set("SpaceHeadingIcon", _spaceHeadingIcon);
         Set("SpaceHeadingAccessibleName", $"{_spaceHeadingName} · Browse Spaces");
@@ -636,7 +652,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     private void RefreshPromptProjection()
     {
         var usable = !_unavailable && Current && !_snapshot.IsRetiring;
-        Set("Prompt", _prompt);
+        Set("Prompt", Prompt);
         RefreshPromptActions(usable);
         RefreshConversationAvailability(usable);
         // The identity owner's archived/disabled guidance has the same final precedence
@@ -676,6 +692,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
             $"{Uri.EscapeDataString(definition.Identity.DenId)}/{Uri.EscapeDataString(definition.Identity.NamespaceId)}/{Uri.EscapeDataString(definition.Identity.DefinitionId)}", definition.Configuration.Name, definition.Configuration.Description,
             definition.Configuration.Archived ? "Archived" : definition.Configuration.Enabled ? "Enabled" : "Disabled", usable && !Busy, definition.Configuration.IconResourceId)).ToArray());
         Set("HasAssistants", _snapshot.Assistants.Count != 0);
+        var primary = EffectivePrimary();
         Set("RecentConversations", _snapshot.Conversations.Where(conversation => !conversation.IsArchived || conversation.IsMain).OrderByDescending(conversation => conversation.IsMain).ThenByDescending(conversation => conversation.UpdatedAt).Take(8).Select(conversation => new ConversationRow(
             conversation.ConversationId, conversation.IsMain ? "Main conversation" : conversation.Title, selected?.Configuration.Name ?? "",
             conversation.UpdatedAt.ToLocalTime().ToString("g"), usable && !Busy, conversation.IsMain)).ToArray());
@@ -683,18 +700,23 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         Set("SelectedConversations", _snapshot.Conversations.OrderByDescending(conversation => conversation.IsMain)
             .ThenBy(conversation => conversation.IsArchived).ThenByDescending(conversation => conversation.UpdatedAt)
             .Select(conversation => new ConversationRow(
-                conversation.ConversationId, conversation.IsMain ? "Main · protected" :
-                    conversation.IsArchived ? conversation.Title + " · Archived" : conversation.Title,
+                conversation.ConversationId, conversation.IsMain ? "Main conversation" :
+                    conversation.Title,
                 selected?.Configuration.Name ?? "", conversation.UpdatedAt.ToLocalTime().ToString("g"),
                 usable && !Busy && (!conversation.IsArchived || conversation.IsMain), conversation.IsMain)
             {
+                IsPrimary = conversation.ConversationId == primary,
+                CanSetPrimary = !conversation.IsArchived && (conversation.IsMain || conversation.IsOrdinarySecondary) &&
+                    conversation.ConversationId != primary && !Busy && !_streaming,
                 ArchiveIdentity = selected?.Identity,
                 IsArchived = conversation.IsArchived,
                 CanToggleArchive = HasSecondaryConversationArchiveOwner && usable && !Busy && !_streaming &&
                     !conversation.IsMain && conversation.IsOrdinarySecondary &&
-                    _snapshot.ConversationBinding?.Conversation.Id != conversation.ConversationId
+                    (conversation.IsArchived || conversation.ConversationId != primary) &&
+                    (_showProfile || _snapshot.ConversationBinding?.Conversation.Id != conversation.ConversationId)
             }).ToArray());
         Set("HasSelectedConversations", _snapshot.Conversations.Count != 0);
+        RefreshProfile();
         var work = _snapshot.Work?.CanonicalTask;
         var active = work?.State is TaskExecutionLifecycle.Running or TaskExecutionLifecycle.WaitingSafeBoundary or TaskExecutionLifecycle.Blocked or TaskExecutionLifecycle.Suspended;
         Set("ActiveWork", active && work is not null ? new[] { new WorkRow(work.TaskId, work.PromptSummary, work.State.ToString(), false) } : Array.Empty<WorkRow>());
@@ -803,7 +825,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
                 ? $"Configured model unavailable: {selected.Configuration.Model.ModelId}. Choose an available model explicitly."
                 : "No authorized model is currently available."
             : DisplayModel(_selectedModel));
-        Set("Prompt", _prompt); Set("CanEditPrompt", usable && _snapshot.ConversationBinding is not null && !_branchBusy);
+        Set("Prompt", Prompt); Set("CanEditPrompt", usable && _snapshot.ConversationBinding is not null && !_branchBusy);
         Set("OriginalChatStopInput", _originalChatStopObservation);
         Set("CanStopReply", usable && CanStopOriginalReply);
         Set("ShowStopReply", _streaming && _originalChatStopObservation is not null);
@@ -855,14 +877,14 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     }
     public sealed record ConversationRow(Guid Id, string Title, string AssistantName, string UpdatedLabel, bool CanOpen, bool IsMain = false)
     {
-        // No delete UI is currently composed. Main remains explicitly non-removable when
-        // a future supported thread command uses this observation and canonical guard.
-        public bool CanRemove => false; // No genuine deletion effect owner is composed for any row.
+        internal bool IsPrimary { get; init; }
+        internal bool CanSetPrimary { get; init; }
+        public bool CanRemove => !IsArchived && CanToggleArchive;
         public bool IsProtected => IsMain;
         internal AssistantIdentity? ArchiveIdentity { get; init; }
         internal bool IsArchived { get; init; }
         internal bool CanToggleArchive { get; init; }
-        internal string ArchiveLabel => IsArchived ? "Restore" : "Archive";
+        internal string ArchiveLabel => IsArchived ? "Restore" : "Move to Trash";
     }
     public sealed record WorkRow(Guid Id, string Title, string StatusLabel, bool CanOpen);
     public sealed record SettingRow(string Id, string Category, string ChoiceLabel, string AvailabilityLabel, bool CanChoose);

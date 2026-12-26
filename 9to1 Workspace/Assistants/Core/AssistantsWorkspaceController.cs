@@ -125,6 +125,20 @@ public sealed partial class AssistantsWorkspaceController : IAsyncDisposable
             UpsertDefinition(definition);
             if (_bridge is IAssistantMainConversationOwner mainOwner)
             {
+                // A preference is only an address. Re-check membership and current
+                // eligibility before opening it, including after archive or restore.
+                if (definition.Configuration.PrimaryConversationId is { } preferred)
+                {
+                    var rows = await ObserveSourceAsync(() => _bridge.ReadConversationsAsync(identity, 1000, token)).ConfigureAwait(false);
+                    if (rows.Any(row => row.ConversationId == preferred && row.IsOrdinarySecondary &&
+                        !row.IsArchived && row.CanonicalTask is null))
+                    {
+                        var chosen = await ObserveSourceAsync(() => _bridge.OpenConversationAsync(identity, preferred, token)).ConfigureAwait(false);
+                        if (chosen.Definition.Identity == identity && chosen.Definition.Revision == definition.Revision &&
+                            !chosen.Conversation.IsArchived && chosen.Conversation.Kind == ConversationKind.Chat)
+                            return await ReadAndPublishConversationAsync(chosen, generation, token).ConfigureAwait(false);
+                    }
+                }
                 var main = await ObserveSourceAsync(() => mainOwner.OpenMainConversationAsync(identity, token)).ConfigureAwait(false);
                 return await ReadAndPublishConversationAsync(main, generation, token).ConfigureAwait(false);
             }
@@ -212,6 +226,33 @@ public sealed partial class AssistantsWorkspaceController : IAsyncDisposable
         {
             var binding = await ObserveSourceAsync(() => _bridge.OpenConversationAsync(identity, conversationId, token)).ConfigureAwait(false);
             return await ReadAndPublishConversationAsync(binding, generation, token).ConfigureAwait(false);
+        }, false, token);
+    }
+
+    public sealed record OutputRow(Guid Id, Guid ConversationId, string Name, DateTimeOffset CreatedAt, string ConversationTitle);
+    public Task<IReadOnlyList<OutputRow>> ReadOutputsAsync(CancellationToken token)
+    {
+        var owner = DemandSelected();
+        var generation = CurrentNavigation();
+        return CommandAsync<IReadOnlyList<OutputRow>>(async () =>
+        {
+            var rows = await ObserveSourceAsync(() => _bridge.ReadConversationsAsync(owner.Identity, 1000, token)).ConfigureAwait(false);
+            var found = new List<OutputRow>();
+            foreach (var row in rows.Where(row => !row.IsArchived))
+            {
+                if (!IsCurrentNavigation(generation)) return [];
+                var current = await ObserveSourceAsync(() => _bridge.OpenConversationAsync(owner.Identity, row.ConversationId, token)).ConfigureAwait(false);
+                if (current.Definition.Identity != owner.Identity || current.Definition.Revision != owner.Revision ||
+                    current.Conversation.Id != row.ConversationId || current.Conversation.IsArchived) continue;
+                var data = await ObserveSourceAsync(() => _bridge.ReadConversationAsync(current, token)).ConfigureAwait(false);
+                var authored = data.Messages.Where(message => message.ConversationId == row.ConversationId &&
+                    message.Role == MessageRole.Assistant && !message.IsCompacted).ToDictionary(message => message.Id);
+                foreach (var file in data.Attachments)
+                    if (file.ConversationId == row.ConversationId && file.MessageId is { } message && authored.ContainsKey(message))
+                        found.Add(new(file.Id, row.ConversationId, file.OriginalName, file.CreatedAt, row.Title));
+            }
+            if (!IsCurrentNavigation(generation) || Snapshot.SelectedAssistant?.Identity != owner.Identity) return [];
+            return found.OrderByDescending(item => item.CreatedAt).ToArray();
         }, false, token);
     }
 

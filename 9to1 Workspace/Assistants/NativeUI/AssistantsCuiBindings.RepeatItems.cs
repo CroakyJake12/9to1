@@ -34,6 +34,7 @@ public sealed partial class AssistantsCuiBindings
                     "Id" => row.Id,
                     "Name" => row.Name,
                     "Description" => row.Description,
+                    "HasDescription" => !string.IsNullOrWhiteSpace(row.Description),
                     "AvatarKey" => row.AvatarKey,
                     "AvatarLabel" => row.AvatarLabel,
                     "ActivityLabel" => row.ActivityLabel,
@@ -42,7 +43,7 @@ public sealed partial class AssistantsCuiBindings
                     "NavigationWeight" => row.Identity == _snapshot.SelectedAssistant?.Identity ? "800" : "700",
                     _ => null
                 };
-                return path is "Id" or "Name" or "Description" or "AvatarKey" or "AvatarLabel" or "ActivityLabel" or "CanOpen" or "IsSelected" or "NavigationWeight";
+                return path is "Id" or "Name" or "Description" or "HasDescription" or "AvatarKey" or "AvatarLabel" or "ActivityLabel" or "CanOpen" or "IsSelected" or "NavigationWeight";
             case ConversationRow row when ContainsOriginalRow(row, "RecentConversations", "SelectedConversations"):
                 value = path switch
                 {
@@ -50,12 +51,21 @@ public sealed partial class AssistantsCuiBindings
                     "Title" => row.Title,
                     "AssistantName" => row.AssistantName,
                     "UpdatedLabel" => row.UpdatedLabel,
+                    "IsPrimary" => row.IsPrimary,
+                    "CanSetPrimary" => row.CanSetPrimary,
                     "CanToggleArchive" => row.CanToggleArchive,
                     "ArchiveLabel" => row.ArchiveLabel,
                     "CanOpen" => row.CanOpen,
                     _ => null
                 };
-                return path is "Id" or "Title" or "AssistantName" or "UpdatedLabel" or "CanOpen" or "CanToggleArchive" or "ArchiveLabel";
+                return path is "Id" or "Title" or "AssistantName" or "UpdatedLabel" or "CanOpen" or "CanToggleArchive" or "ArchiveLabel" or "IsPrimary" or "CanSetPrimary";
+            case ProfileEntry row when ContainsOriginalRow(row, "ProfileActivity", "ProfileOutputs"):
+                value = path switch
+                {
+                    "Key" => row.Key, "Title" => row.Title, "Day" => row.Day, "ShowDay" => row.Day.Length != 0,
+                    "Symbol" => row.Symbol, "Detail" => row.Detail, _ => null
+                };
+                return value is not null;
             case WorkRow row when ContainsOriginalRow(row, "ActiveWork", "SelectedWork"):
                 value = path switch
                 {
@@ -196,7 +206,9 @@ public sealed partial class AssistantsCuiBindings
         "assistants.branch.switch" => CurrentConversationBranchRow(item) is not null,
         "assistants.attachment.detach" => CurrentAttachmentRow(item) is not null,
         "assistants.avatar.select" => IsCurrentAvatarRow(item),
-        "assistants.open" => item is AssistantRow assistant && ContainsOriginalRow(assistant, "Assistants"),
+        "assistants.profile.primary" => item is ConversationRow { CanSetPrimary: true } primary && ContainsOriginalRow(primary, "SelectedConversations"),
+        "assistants.profile.output" => item is ProfileEntry entry && ContainsOriginalRow(entry, "ProfileActivity", "ProfileOutputs"),
+        "assistants.open" or "assistants.profile.open" => item is AssistantRow assistant && ContainsOriginalRow(assistant, "Assistants"),
         "assistants.conversation.archive.toggle" => item is ConversationRow { CanToggleArchive: true } archive &&
             ContainsOriginalRow(archive, "SelectedConversations"),
         "assistants.conversation.open" => item is ConversationRow conversation && ContainsOriginalRow(conversation, "RecentConversations", "SelectedConversations"),

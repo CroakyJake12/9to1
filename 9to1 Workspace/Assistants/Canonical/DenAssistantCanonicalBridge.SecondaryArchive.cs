@@ -14,6 +14,8 @@ public sealed partial class DenAssistantCanonicalBridge : IAssistantSecondaryCon
                 var original = current.Conversation;
                 if (original.Id == MainIdentity(current.Definition.Identity, "conversation"))
                     throw new AssistantCommandRefusedException("The Assistant's protected Main cannot be archived.");
+                if (archived && current.Definition.Configuration.PrimaryConversationId == original.Id)
+                    throw new AssistantCommandRefusedException("Choose another primary conversation first.");
                 if (original.Mode != HavenMode.Chat || original.Kind != ConversationKind.Chat || original.IsTemporary)
                     throw new AssistantCommandRefusedException("Only ordinary secondary conversations are handled here. Tasks retain their original lifecycle.");
                 if (_conversations is not IAssistantConversationArchiveStore store)

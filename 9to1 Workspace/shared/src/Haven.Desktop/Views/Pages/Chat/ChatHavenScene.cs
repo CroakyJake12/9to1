@@ -84,9 +84,22 @@ internal sealed partial class ChatHavenScene : IDisposable
     }
 
     internal sealed record ConversationContent(IChatComposerSource Composer,
-        Avalonia.Controls.Control Transcript, Avalonia.Controls.Control Avatar,
+        Avalonia.Controls.Control Transcript, Avalonia.Controls.Control Avatar, Avalonia.Controls.ContentControl ProfileSlot,
         Func<ValueTask> OpenDetails, Func<bool> HasTask);
     private readonly ConversationContent? _content;
+    private readonly Avalonia.Controls.ContentControl? _composerSlot;
+
+    // Reparent the one live editor. Its draft, operation identity and action
+    // ownership stay on the existing conversation throughout profile navigation.
+    internal void ShowOwnerProfile(bool visible)
+    {
+        if (_content is not { } owner || _composerSlot is null) return;
+        var target = visible ? owner.ProfileSlot : _composerSlot;
+        if (ReferenceEquals(target.Content, ComposerView)) return;
+        var previous = visible ? _composerSlot : owner.ProfileSlot;
+        if (ReferenceEquals(previous.Content, ComposerView)) previous.Content = null;
+        target.Content = ComposerView;
+    }
 
     public ChatHavenScene(IHavenNativeControlRegistrar nativeResolver,
         CakeOS.Cui.Themes.CuiThemePreferenceContext? interfaceTheme = null,
@@ -107,7 +120,14 @@ internal sealed partial class ChatHavenScene : IDisposable
         _composerSource = new HavenComposerSource(this);
         ComposerView = new ChatComposerCuiView(content?.Composer ?? _composerSource, themePreference: interfaceTheme);
         _composerInit = ComposerView.InitializeAsync();
-        _nativeResolver.Register(ComposerHost, ComposerView);
+        if (content is not null)
+            _composerSlot = new Avalonia.Controls.ContentControl
+            {
+                HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+                VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Bottom,
+                Content = ComposerView
+            };
+        _nativeResolver.Register(ComposerHost, _composerSlot ?? (Avalonia.Controls.Control)ComposerView);
         Messages = (DynamicUIRuntime)Root.DescendantsAndSelf().Single(element => element.Name == "Messages");
         InitializeConversationPresentation();
         ToolsView.LayoutObserved += OnMessageActionLayoutObserved;
@@ -998,7 +1018,9 @@ internal sealed partial class ChatHavenScene : IDisposable
         // Detach/unregister only after the child close acknowledged. Resolver unregister failures
         // are not swallowed and do not set success state; they remain observable as the SAME
         // retained release-attempt task.
-        _nativeResolver.Unregister(ComposerHost, ComposerView);
+        _nativeResolver.Unregister(ComposerHost, _composerSlot ?? (Avalonia.Controls.Control)ComposerView);
+        if (_composerSlot is not null) _composerSlot.Content = null;
+        if (_content is { } owner) owner.ProfileSlot.Content = null;
         ComposerView.Dispose();
         _composerReleased = true;
     }

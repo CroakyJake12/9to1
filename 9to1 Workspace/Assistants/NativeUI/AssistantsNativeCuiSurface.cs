@@ -108,6 +108,8 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
             var conversation = OwnScene(new CuiSceneHost(conversationRegistry));
             _richConversationScene = conversation; DemandCurrent();
             var workRegistry = CreateChromeRegistry(portraits);
+            workRegistry.BindAuthoredControl("assistant-profile-composer", _ => ProfileComposerSlot);
+            _registry.BindAuthoredControl("assistant-row-actions", _ => new CuiRowMenuButton());
             workRegistry.RegisterObjectRenderer("AssistantConversation", _ => _conversationFrame ?? conversation);
             var work = OwnScene(new CuiSceneHost(workRegistry)); DemandCurrent();
             _registry.RegisterObjectRenderer("AssistantsHome", _ => home);
@@ -129,6 +131,8 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
         finally { _construction.TrySetResult(); }
     }
 
+    public ContentControl ProfileComposerSlot { get; } = new()
+    { HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
     public AssistantsCuiBindings Bindings => _bindings ?? throw new InvalidOperationException("The actual native bindings were not acquired.");
     public AssistantsWorkspaceController OriginalController => _controller;
     public ICuiSceneReadiness OriginalReadiness => _readiness;
@@ -138,7 +142,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
     public Task? OriginalClose { get { lock (_gate) return _close; } }
     public AssistantConversationBinding? CurrentConversationBinding => IsRetiring ? null : _binding;
     public long PresentationGeneration => Interlocked.Read(ref _presentationGeneration);
-    public bool HasUnsavedChanges => _miniComputerBindings?.HasUnconfirmedChanges == true || _memoryBindings?.HasUnconfirmedChanges == true || HasUnresolvedProjectCreation || _migrationBindings?.HasUnconfirmedChanges == true || _bindings?.OriginalDraft?.IsDirty == true ||
+    public bool HasUnsavedChanges => _bindings?.HasProfileDraft == true || _miniComputerBindings?.HasUnconfirmedChanges == true || _memoryBindings?.HasUnconfirmedChanges == true || HasUnresolvedProjectCreation || _migrationBindings?.HasUnconfirmedChanges == true || _bindings?.OriginalDraft?.IsDirty == true ||
         (_binding is not null && (_savedPromptConversation != _binding.Conversation.Id ||
             _bindings?.OriginalPrompt != _savedPrompt));
     public bool IsOriginalClosePrepared => !IsRetiring && OriginalInitialization?.IsCompletedSuccessfully == true &&
@@ -298,7 +302,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
         private void OnPresentationChanged(object? sender, PropertyChangedEventArgs args)
         {
             if (ReferenceEquals(sender, presentationChanges) &&
-                (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName is "selection.name" or "selection.iconSource"))
+                (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName is "selection.name" or "selection.iconSource" or "spaces.dropdownSelector" or "spaces.sidebarSelector"))
                 RefreshPresentation();
         }
         private void RefreshPresentation()
@@ -360,6 +364,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
             { PublishSynchronous(() => Bindings.SetConversationStatus("The earlier project Task creation is unresolved. Review its retained operation before closing.")); return; }
             if (_migrationBindings?.HasUnconfirmedChanges == true)
             { PublishSynchronous(() => MigrationBindings.SetError("Confirm your conversion or cancel this review before closing.")); return; }
+            if (Bindings.HasProfileDraft && !await MaterialiseProfileDraftAsync(false, token)) return;
             if (Bindings.OriginalDraft?.IsDirty == true)
             {
                 if (Bindings.OriginalDraft.Configuration.Name.Trim().Length == 0) return;
@@ -549,18 +554,73 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
             case "assistants.avatar.select": PublishSynchronous(() => Bindings.ChooseOriginalAvatar(parameter)); break;
             case "assistants.configuration.save": await SaveConfigurationAsync(token); break;
             case "assistants.refresh": await SourceAsync(() => _controller.InitializeAsync(token)); break;
-            case "assistants.open" when parameter is AssistantsCuiBindings.AssistantRow assistant:
+            case "assistants.profile.send":
+            case "assistants.profile.task":
+            case "assistants.profile.attach":
+                var startTask = command == "assistants.profile.task";
+                if (!await MaterialiseProfileDraftAsync(startTask, token)) break;
+                if (command == "assistants.profile.attach") await PickOriginalAttachmentAsync(token);
+                else if (Bindings.IsActionAvailable(startTask ? "assistants.task.start" : "assistants.send") == true)
+                    await SendAsync(startTask, token);
+                break;
+            case "assistants.profile.current":
+                if (await PrepareNavigationAsync(token)) PublishSynchronous(Bindings.ShowProfile);
+                break;
+            case "assistants.profile.chat":
+            case "assistants.profile.trash":
+            case "assistants.profile.activity-filter":
+                PublishSynchronous(() => Bindings.SelectProfileTab(command));
+                break;
+            case "assistants.profile.activity":
+                await SourceAsync(() => _controller.RefreshWorkAsync(token));
+                PublishSynchronous(() => Bindings.SelectProfileTab(command));
+                break;
+            case "assistants.profile.outputs":
+                var outputs = await SourceAsync(() => _controller.ReadOutputsAsync(token));
+                PublishSynchronous(() => Bindings.SelectProfileTab(command, outputs));
+                break;
+            case "assistants.profile.resume":
+                if (await PrepareNavigationAsync(token)) PublishSynchronous(Bindings.ShowWork);
+                break;
+            case "assistants.profile.primary" when parameter is AssistantsCuiBindings.ConversationRow primary:
+                if (!await PrepareNavigationAsync(token)) return;
+                var owner = DemandDefinition();
+                if (owner.Identity != primary.ArchiveIdentity || !_controller.Snapshot.Conversations.Any(row =>
+                    row.ConversationId == primary.Id && !row.IsArchived && (row.IsMain || row.IsOrdinarySecondary))) return;
+                var updated = owner.Configuration with { PrimaryConversationId = primary.IsMain ? null : primary.Id };
+                await SourceAsync(() => _controller.ConfigureAsync(owner.Identity, owner.Revision, updated, Guid.NewGuid(), token));
+                await RefreshOriginalConversationModelsAsync(token);
+                break;
+            case "assistants.profile.output" when parameter is AssistantsCuiBindings.ProfileEntry entry:
+                if (!await PrepareNavigationAsync(token)) return;
+                await SourceAsync(() => _controller.OpenConversationAsync(entry.Conversation, token));
+                PublishSynchronous(Bindings.ShowWork);
+                await RefreshOriginalConversationModelsAsync(token);
+                break;
+            case "assistants.open" or "assistants.profile.open" when parameter is AssistantsCuiBindings.AssistantRow assistant:
                 if (!await PrepareNavigationAsync(token)) return;
                 await SourceAsync(() => _controller.OpenAssistantAsync(assistant.Identity, token));
                 PublishSynchronous(() =>
                 {
-                    Bindings.ShowWork();
+                    var current = _controller.Snapshot;
+                    if (current.SelectedAssistant?.Identity != assistant.Identity) return;
+                    if (current.Revision >= _appliedSnapshot) ApplySnapshot(current);
+                    if (command == "assistants.profile.open") Bindings.ShowProfile();
+                    else Bindings.ShowWork();
                     Bindings.DismissAssistantNavigationAfterOpen();
                 });
                 if (_controller.Snapshot.ConversationBinding is not null) await RefreshOriginalConversationModelsAsync(token);
                 break;
             case "assistants.conversation.archive.toggle" when parameter is AssistantsCuiBindings.ConversationRow
                 { ArchiveIdentity: { } identity, CanToggleArchive: true } archive:
+                if (!await PrepareNavigationAsync(token)) return;
+                if (_controller.Snapshot.ConversationBinding?.Conversation.Id == archive.Id)
+                {
+                    // Save the outgoing draft before returning to an eligible
+                    // primary. The lifecycle owner refuses live or Main threads.
+                    await SourceAsync(() => _controller.OpenAssistantAsync(identity, token));
+                    await RefreshOriginalConversationModelsAsync(token);
+                }
                 await SourceAsync(() => _controller.SetSecondaryConversationArchivedAsync(identity, archive.Id, archive.IsArchived, token));
                 break;
             case "assistants.conversation.open" when parameter is AssistantsCuiBindings.ConversationRow conversation:
@@ -579,6 +639,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
                 {
                     var current = _controller.Snapshot;
                     if (current.Revision >= _appliedSnapshot) ApplySnapshot(current);
+                    Bindings.ShowWork();
                 });
                 await RefreshOriginalConversationModelsAsync(token);
                 break;
@@ -629,8 +690,50 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
     private ProviderExecutionContext DemandTask() => _controller.Snapshot.Work?.Controls?.CanonicalTaskContext
         ?? throw new InvalidOperationException("This conversation has no current canonical Task control.");
 
+    private async Task<bool> MaterialiseProfileDraftAsync(bool task, CancellationToken token)
+    {
+        if (!Bindings.ProfileVisible || Bindings.StartingProfile) return false;
+        var identity = DemandDefinition().Identity;
+        var prompt = Bindings.Prompt.Trim();
+        var name = prompt.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim();
+        if (string.IsNullOrWhiteSpace(name)) name = task ? "New task" : "New conversation";
+        if (name.Length > 68) name = name[..(char.IsHighSurrogate(name[66]) ? 66 : 67)].TrimEnd() + "…";
+        var id = Guid.NewGuid();
+        var model = Bindings.SelectedModel;
+        PublishSynchronous(() => Bindings.SetStartingProfile(true));
+        try
+        {
+            var result = await SourceAsync(() => _controller.NewConversationAsync(id, name,
+                Guid.NewGuid(), token, task ? AssistantConversationKind.Task : AssistantConversationKind.Chat));
+            if (result.SelectedAssistant?.Identity != identity || result.ConversationBinding?.Conversation.Id != id) return false;
+            var adopted = false;
+            PublishSynchronous(() =>
+            {
+                var current = _controller.Snapshot;
+                if (current.SelectedAssistant?.Identity != identity || current.ConversationBinding?.Conversation.Id != id) return;
+                if (current.Revision >= _appliedSnapshot) ApplySnapshot(current);
+                Bindings.AdoptProfilePrompt();
+                adopted = true;
+            });
+            if (!adopted) return false;
+            if (prompt.Length != 0) await SaveDraftAsync(token);
+            await RefreshOriginalConversationModelsAsync(token);
+            if (_controller.Snapshot.ConversationBinding?.Conversation.Id != id) return false;
+            if (model is not null && Bindings.SelectedModel?.Model.Name != model.Model.Name)
+            {
+                var same = _controller.Snapshot.Models.FirstOrDefault(choice => choice.ProviderId == model.ProviderId &&
+                    choice.Model.Name == model.Model.Name);
+                if (same is null) return false;
+                PublishSynchronous(() => Bindings.SelectModel(same));
+            }
+            return true;
+        }
+        finally { if (!IsRetiring) PublishSynchronous(() => Bindings.SetStartingProfile(false)); }
+    }
+
     private async Task<bool> PrepareNavigationAsync(CancellationToken token)
     {
+        if (Bindings.HasProfileDraft && !await MaterialiseProfileDraftAsync(false, token)) return false;
         if (Bindings.OriginalDraft?.IsDirty == true)
         { PublishSynchronous(() => Bindings.SetConversationStatus("Save or discard your configuration changes before navigating.")); return false; }
         if (_binding is not null && (_savedPromptConversation != _binding.Conversation.Id || Bindings.OriginalPrompt != _savedPrompt))
@@ -699,6 +802,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
     private async Task SendAsync(bool task, CancellationToken token)
     {
         var binding = _controller.Snapshot.ConversationBinding ?? throw new InvalidOperationException("Open a canonical conversation first.");
+        if (Bindings.ProfileVisible) PublishSynchronous(Bindings.ShowWork);
         var generation = PresentationGeneration;
         var prompt = Bindings.Prompt;
         var model = Bindings.SelectedModel ?? throw new InvalidOperationException("Choose a currently authorized model.");

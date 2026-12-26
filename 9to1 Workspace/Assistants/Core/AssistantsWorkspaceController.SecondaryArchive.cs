@@ -17,6 +17,7 @@ public sealed partial class AssistantsWorkspaceController
             if (!IsCurrentNavigation(generation) || state.SelectedAssistant?.Identity != identity ||
                 state.SelectedAssistant.Revision != initial.SelectedAssistant?.Revision ||
                 state.ConversationBinding?.Conversation.Id == conversationId ||
+                (!observedArchived && state.SelectedAssistant.Configuration.PrimaryConversationId == conversationId) ||
                 !state.Conversations.Any(row => row.ConversationId == conversationId &&
                     row.IsOrdinarySecondary && !row.IsMain && row.CanonicalTask is null && row.IsArchived == observedArchived))
                 throw IssueLocalRefusal("Select an unchanged secondary conversation from the current Assistant Workspace without leaving your current draft.");

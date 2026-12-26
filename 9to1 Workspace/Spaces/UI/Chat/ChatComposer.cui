@@ -419,8 +419,8 @@
       </Container>
     </Container>
 
-    <Container id="composer-floating-layer" Type="Floating" Target="composer-body" Placement="Above" action="composer.close-formatting-and-focus">
-    <Container id="format-toolbar" Type="Wrap" CellGap="6" padding="8"
+    <Container id="composer-floating-layer" Type="Floating" Target="composer-body" Placement="Above" action="composer.close-formatting">
+    <Container id="format-toolbar" Type="Wrap" CellGap="4" padding="6"
           background="{Resource CuiPopupSurfaceBrush}" CornerRadius="14" IsVisible="{Binding FormattingOpen}"
           accessible-name="Formatting toolbar">
       <Button id="format-bold" Action="composer.format.Bold" Width="36" Height="36" MinWidth="36" MinHeight="36" Padding="0" AccessibleName="Bold" ToolTip="Bold"><Image id="format-bold-mark" Source="icon:bold" Width="18" Height="18" IsHitTestVisible="False" /></Button>
@@ -436,8 +436,8 @@
     </Container>
     </Container>
     <Container id="emoji-floating-layer" Type="Floating" Target="composer-body" Placement="Above" action="composer.close-emoji">
-      <Container id="emoji-panel" Type="Vertical Stack" CellGap="6" padding="8" Margin="0 0 0 8" Width="340" MaxWidth="360" HorizontalAlignment="Left"
-            background="{Resource CuiPopupSurfaceBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14"
+      <Container id="emoji-panel" Type="Vertical Stack" CellGap="9" padding="12" Margin="0 0 0 8" Width="340" MaxWidth="360" HorizontalAlignment="Left"
+            background="{Resource CuiPopupSurfaceBrush}" BorderWidth="0" CornerRadius="17"
             IsVisible="{Binding Composer.ShowEmoji}" accessible-name="Emoji panel">
         <Container id="emoji-query" Type="QueryViewport" CellGap="6" Source="{Binding Composer.EmojiCatalogueSource}">
           <Input id="emoji-search" Type="Text" Value="{Binding Query}" placeholdertext="Search emoji…" MinHeight="34" Padding="10 6" CornerRadius="9" Background="{Resource CuiInputSurfaceBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" accessible-name="Search emoji" />

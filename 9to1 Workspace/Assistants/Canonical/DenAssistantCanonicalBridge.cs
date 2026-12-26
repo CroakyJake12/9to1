@@ -112,6 +112,20 @@ public sealed partial class DenAssistantCanonicalBridge : IAssistantCanonicalBri
         var metadata = ReadMetadata<DefinitionMetadata>(current, DefinitionKey)!;
         ValidateConfiguration(metadata.Kind, configuration, operationId);
         if (current.Revision != expectedRevision) throw new DenException(DenErrorCode.Conflict, "The configured definition changed.", recoverable: true);
+if (configuration.PrimaryConversationId is { } target && metadata.Configuration.PrimaryConversationId != target)
+        {
+            var candidate = await _originals.Source(() => _conversations.GetAsync(target, token)).ConfigureAwait(false);
+            var session = await _originals.Source(() => home.Den.GetAsync<SessionRecord>(identity.NamespaceId,
+                SessionId(target), token)).ConfigureAwait(false);
+            var membership = session is null ? null : ReadMetadata<AssistantCanonicalMembershipSource.MembershipMetadata>(session, SessionKey);
+            if (candidate is null || candidate.IsArchived || candidate.IsTemporary || candidate.Kind != ConversationKind.Chat ||
+                candidate.Mode != HavenMode.Chat || target == MainIdentity(identity, "conversation") ||
+                membership is not { Schema: 1, Publication: "ready", Kind: AssistantConversationKind.Chat } ||
+                membership.DefinitionId != identity.DefinitionId || !MatchesMembership(candidate, membership) ||
+                session!.ConversationId != candidate.Id.ToString("D") ||
+                await _originals.Source(() => _tasks.GetByContextAsync(target, token)).ConfigureAwait(false) is not null)
+                throw new AssistantCommandRefusedException("Choose an active chat that belongs to this assistant.");
+        }
         var changed = current with { DisplayName = configuration.Name, Instructions = configuration.Instructions,
             Enabled = configuration.Enabled, ToolIds = configuration.ToolIds.ToArray(), PluginIds = configuration.ConnectedAppIds.ToArray(),
             ModelPolicyJson = JsonSerializer.Serialize(configuration.Model, DenJson.Options), BudgetJson = JsonSerializer.Serialize(configuration.Limits, DenJson.Options),

@@ -1,0 +1,51 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.VisualTree;
+
+namespace CakeOS.Cui.Runtime;
+
+/// <summary>Reveal a row's contextual menu trigger without relayout. The same
+/// authored menu serves a click, keyboard invocation or a context request.</summary>
+public sealed class CuiRowMenuButton : Button
+{
+    private CuiContainerControl? _row;
+    protected override Type StyleKeyOverride => typeof(Button);
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _row = this.GetVisualAncestors().OfType<CuiContainerControl>().FirstOrDefault();
+        if (_row is not null) _row.PropertyChanged += OnPresentation;
+        if (ContextMenu is { } menu) menu.PropertyChanged += OnPresentation;
+        UpdateVisibility();
+    }
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        if (_row is not null) _row.PropertyChanged -= OnPresentation;
+        if (ContextMenu is { } menu) menu.PropertyChanged -= OnPresentation;
+        _row = null;
+        base.OnDetachedFromVisualTree(e);
+    }
+    private void OnPresentation(object? sender, AvaloniaPropertyChangedEventArgs args)
+    {
+        if (args.Property.Name is "IsPointerOver" or "IsKeyboardFocusWithin" or "IsOpen") UpdateVisibility();
+    }
+    private void UpdateVisibility()
+    {
+        var show = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() || _row is null ||
+            _row.IsPointerOver || _row.IsKeyboardFocusWithin || ContextMenu?.IsOpen == true;
+        if (_row is not null)
+        {
+            if (show && _row.TryFindResource("CuiButtonHoverBrush", out var hover))
+                CuiPropertyPresentation.Set(_row, "Background", hover, CuiPropertyLevel.Overlay, "Row menu highlight");
+            else CuiPropertyPresentation.Remove(_row, "Background", CuiPropertyLevel.Overlay, "Row menu highlight");
+        }
+        CuiPropertyPresentation.Set(this, "Opacity", show ? 1d : 0d, CuiPropertyLevel.Overlay, "Row menu disclosure");
+    }
+
+    protected override void OnClick()
+    {
+        base.OnClick();
+        if (IsEffectivelyEnabled && ContextMenu is { IsOpen: false } menu) menu.Open(this);
+    }
+}

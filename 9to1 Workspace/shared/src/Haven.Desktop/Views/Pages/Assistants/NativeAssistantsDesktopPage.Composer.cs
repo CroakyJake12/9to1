@@ -22,7 +22,7 @@ internal sealed partial class NativeAssistantsDesktopPage
         surface.BindConversationFrame(transcript =>
         {
             var resolver = new ChatGenUiNativeControlResolver();
-            var content = new ChatHavenScene.ConversationContent(source, transcript, _portrait,
+            var content = new ChatHavenScene.ConversationContent(source, transcript, _portrait, surface.ProfileComposerSlot,
                 () => binding.DispatchAsync("assistants.workspace.toggle", binding.Snapshot.SelectedAssistant?.Identity, _window.Token),
                 () => binding.CurrentTask is { State: TaskExecutionLifecycle.Running or TaskExecutionLifecycle.Suspended
                     or TaskExecutionLifecycle.WaitingSafeBoundary or TaskExecutionLifecycle.Blocked });
@@ -46,6 +46,7 @@ internal sealed partial class NativeAssistantsDesktopPage
         if (_portrait is not null) _portrait.Text = Read("SelectedAssistantAvatarKey");
         var title = owner?.Configuration.Name ?? "Assistant";
         if (conversation?.Title is { Length: > 0 } name && name != "Main") title += " · " + name;
+        scene.ShowOwnerProfile(binding.ProfileVisible);
         scene.SetConversationHeader((owner?.Identity, conversation?.Id, binding.Snapshot.Conversation?.Draft?.BranchId),
             title, Read("SelectedModelLabel"));
         scene.SetStatus(Read("ReplyStopStatus") is { Length: > 0 } stop ? stop : Read("ComposerAvailability"));
@@ -63,10 +64,13 @@ internal sealed partial class NativeAssistantsDesktopPage
             surface.IsPresentationCurrent(binding, surface.PresentationGeneration) && Flag("ShowWork");
         private bool Flag(string name) => Bindings.TryGetValue(name, out var value) && value is true;
         private bool Can(string command) => Live && Bindings.IsActionAvailable(command) == true;
-        private bool IsTask => Flag("ShowTaskComposer");
+        private bool IsTask => !Bindings.ProfileVisible && Flag("ShowTaskComposer");
         private bool RunningTask => IsTask && Bindings.CurrentTask is { State: TaskExecutionLifecycle.Running or
             TaskExecutionLifecycle.WaitingSafeBoundary or TaskExecutionLifecycle.Blocked or TaskExecutionLifecycle.Suspended };
-        private string SendCommand => IsTask ? "assistants.task.start" : "assistants.send";
+        private string SendCommand => Bindings.ProfileVisible
+            ? (SpacesChatIntentRouting.ShouldRouteToCanonicalTask(Bindings.Prompt, ChatActionMode.AllowBasicActions, false)
+                ? "assistants.profile.task" : "assistants.profile.send")
+            : IsTask ? "assistants.task.start" : "assistants.send";
         public object? ActionIdentity => Live ? (surface.CurrentConversationBinding?.Conversation.Id,
             surface.PresentationGeneration, Bindings.Snapshot.Conversation?.Draft?.BranchId,
             Bindings.Snapshot.Work?.CanonicalTask?.ExecutionId) : null;
@@ -76,10 +80,12 @@ internal sealed partial class NativeAssistantsDesktopPage
             set { if (!IsSafetyLocked && value != Bindings.Prompt) Bindings.TrySetValue("Prompt", value); }
         }
         public string Placeholder => RunningTask ? "Steer this task or queue a follow-up" :
-            IsTask ? "Describe your task" : "Ask anything";
+            IsTask ? "Describe your task" : Bindings.Snapshot.SelectedAssistant is { } owner
+                ? "Ask " + owner.Configuration.Name : "Ask anything";
         public bool IsSending => Bindings.IsResponding || RunningTask;
-        public bool IsSafetyLocked => !Live || !Flag("CanEditPrompt");
-        public bool HasAdd => Can("assistants.attachment.pick");
+        public bool IsSafetyLocked => !Live || Bindings.StartingProfile || !Flag("CanEditPrompt");
+        private string AttachCommand => Bindings.ProfileVisible ? "assistants.profile.attach" : "assistants.attachment.pick";
+        public bool HasAdd => Can(AttachCommand);
         public bool HasSettings => false;
         public bool IsEditing => false;
         public bool HasSendAction => !IsTask || Bindings.CurrentTask is null;
@@ -92,13 +98,13 @@ internal sealed partial class NativeAssistantsDesktopPage
         public bool HasSteerAction => HasQueueAction;
         public bool CanQueue => Can("assistants.task.queue");
         public bool CanSteer => Can("assistants.task.steer");
-        public IReadOnlyList<ChatComposerChip> Chips => Live ? Bindings.ComposerAttachments
+        public IReadOnlyList<ChatComposerChip> Chips => Live && !Bindings.ProfileVisible ? Bindings.ComposerAttachments
             .Select(row => new ChatComposerChip(row.Id, row.Name, false)).ToArray() : [];
 
         private ValueTask Dispatch(string command, object? parameter = null) =>
             Can(command) ? Bindings.DispatchAsync(command, parameter, page._window.Token) : Unavailable();
         public ValueTask Send() => Dispatch(SendCommand);
-        public ValueTask Add() => Dispatch("assistants.attachment.pick");
+        public ValueTask Add() => Dispatch(AttachCommand);
         public ValueTask Steer() => Dispatch("assistants.task.steer");
         public ValueTask Queue() => Dispatch("assistants.task.queue");
         public ValueTask Pause() => Dispatch("assistants.pause");

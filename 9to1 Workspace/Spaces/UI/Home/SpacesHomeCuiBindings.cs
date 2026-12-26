@@ -198,7 +198,7 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
             "spaces.railButtonSize" => 44,
             "spaces.railCornerRadius" => 14,
             "spaces.navRowHeight" => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() ? 44 : 36,
-            "spaces.historyRowHeight" => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() ? 44 : 32,
+            "spaces.historyRowHeight" => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() ? 44 : 34,
             "spaces.catalogueCardWidth" => 300,
             "spaces.query" => snapshot.Query,
             "spaces.builtIns" => _orderedBuiltIns,
