@@ -1202,31 +1202,22 @@ public sealed partial class App
                 Path.Combine(_services.GetRequiredService<IAppPaths>().DataDirectory, "Boards"),
                 cancel => BoardsWorkspaceFolders.ResolveAppDirectoryAsync(_services, "boards", cancel));
             var id = await documents.CreateAsync(bytes, token);
-            _localCreatedBoards[origin.TabId] = id;
-            var opened = await OpenRetainedLocalBoardAsync(origin, id, token);
-            // The owner's complaint was a board that "says saved locally, gives no location". A created
-            // board now reports the exact file it was written into, and when that could not happen the
-            // reason instead of a success wording.
-            return documents.PlacedPath is { } placed
-                ? opened with { Message = "Saved in " + placed }
-                : opened with { Message = CakeOS.Apps.Boards.App.BoardsWritablePresentation.StorageNoticeFor(documents, id) };
+            var notice = documents.PlacedPath is { } placed ? "Saved in " + placed
+                : CakeOS.Apps.Boards.App.BoardsWritablePresentation.StorageNoticeFor(documents, id);
+            var created = (id, notice);
+            _localCreatedBoards[origin.TabId] = created;
+            return await OpenRetainedLocalBoardAsync(origin, created, token);
         }
 
-        private readonly Dictionary<Guid, Guid> _localCreatedBoards = [];
+        private readonly Dictionary<Guid, (Guid Id, string Notice)> _localCreatedBoards = [];
         private async Task<BoardsHomeBoardCreationResult> OpenRetainedLocalBoardAsync(BrowseAppContentRequest origin,
-            Guid id, CancellationToken token)
+            (Guid Id, string Notice) created, CancellationToken token)
         {
             try
             {
-                await OpenLocalBoardAsync(origin, id, token);
+                await OpenLocalBoardAsync(origin, created.Id, token);
                 _localCreatedBoards.Remove(origin.TabId);
-                // Opening a retained board reports the folder it lives in rather than the old bare
-                // "Saved locally — draft": the owner could not tell where a board actually was.
-                var workspace = await BoardsWorkspaceFolders.ResolveAppDirectoryAsync(_services, "boards", token);
-                return new(BoardsHomeBoardCreationOutcome.Opened, "LocalBoardOpened", workspace is null
-                    ? "Opened the local draft. The 9to1 Boards folder is unavailable - " +
-                        (BoardsWorkspaceFolders.LastResolveFailure ?? "no Files workspace is set up yet") + "."
-                    : "Saved in " + workspace);
+                return new(BoardsHomeBoardCreationOutcome.Opened, "LocalBoardOpened", created.Notice);
             }
             catch (Exception error)
             {
@@ -1250,12 +1241,21 @@ public sealed partial class App
             var document = await localRead;
             if (document?.DocumentId != documentId) throw new InvalidDataException("This local board is unavailable in the current profile.");
             var address = BoardsBrowseAppContentAddress.ForLocalDocument(documentId);
+            var priorTabs = _chrome!.State.Tabs.Select(tab => tab.Id).ToHashSet();
             if (_workspace is null || !_workspace.TryQueueNavigationOriginal(
                 new(origin.TabId, address, OpenInNewTab: true), localRead, out var navigation) || navigation is null)
                 throw new InvalidOperationException("The local board is saved; opening its tab was not admitted.");
             _ = Track(navigation);
             await navigation;
+            DemandCurrent();
+            if (!PublishedNewBoard(priorTabs, origin.ProfileId, address))
+                throw new InvalidOperationException("The requested local board could not be opened.");
         }
+
+        private bool PublishedNewBoard(HashSet<Guid> priorTabs, string profileId, AppContentAddress address) =>
+            _chrome!.State.Tabs.Count(tab => !priorTabs.Contains(tab.Id) &&
+                NativeAppContentRegistry.PublishedWritableBoard(_chrome.ObserveOriginalAppContent(tab.Id),
+                    tab.Id, profileId, address)) == 1;
 
         private readonly Dictionary<Guid, BoardCreationState> _boardCreations = [];
         private readonly List<BoardCreationState> _retainedBoardCreations = [];
@@ -1290,21 +1290,34 @@ public sealed partial class App
             // board. Create still presents the destination surface hosted in the Boards window, the owner
             // chooses the folder and clicks Create, and the board is saved into that folder. Provisioning
             // runs first so that surface always has a real workspace to browse without any setup step.
-            if (!BoardsCreateRouting.OffersDestinationSelection(request.Operation, BoardsDestinationSelectionAvailable()))
-                return CreateAndOpenLocalBoardAsync(origin, request.ValidatedDraft, token);
-            if (request.Operation == BoardsHomeBoardCreationOperation.RetryOpenExisting &&
-                _localCreatedBoards.TryGetValue(origin.TabId, out var retainedLocal))
-                return OpenRetainedLocalBoardAsync(origin, retainedLocal, token);
+            // A retry has no draft. It can only resume its saved local ID or its
+            // original Files settlement, even if Files is now unavailable.
+            if (_localCreatedBoards.TryGetValue(origin.TabId, out var retainedLocal))
+                return request.Operation == BoardsHomeBoardCreationOperation.RetryOpenExisting
+                    ? OpenRetainedLocalBoardAsync(origin, retainedLocal, token)
+                    : Task.FromResult(new BoardsHomeBoardCreationResult(BoardsHomeBoardCreationOutcome.CreatedOpenFailed,
+                        "LocalDraftRetained", "Retry opening the saved board first."));
+            var creating = request.Operation == BoardsHomeBoardCreationOperation.Create;
+            if (creating && request.ValidatedDraft.IsEmpty)
+                return Task.FromResult(new BoardsHomeBoardCreationResult(BoardsHomeBoardCreationOutcome.CreateFailedBeforeCommit,
+                    "BoardDraftRequired", "This board could not be created. Try again."));
             lock (_gate)
             {
                 _boardCreations.TryGetValue(origin.TabId, out var state);
                 if (state?.Driver is { IsCompleted: false })
                     return Task.FromResult(new BoardsHomeBoardCreationResult(BoardsHomeBoardCreationOutcome.OperationInProgress,
                         "BoardCreateOperationInProgress", "A Board operation is already in progress."));
+                if (!creating && state is null)
+                    return Task.FromResult(new BoardsHomeBoardCreationResult(BoardsHomeBoardCreationOutcome.CreateFailedBeforeCommit,
+                        "NoRetainedBoardCreate", "There is no board operation to resume."));
+                if (!creating && state is { Opened: true }) return Task.FromResult(OpenedBoard(state));
+                if (creating && state is { CreateDispatched: true, Opened: false } &&
+                    state.Result?.State != FilesOriginalBoardDocumentCreateSettlementState.NotCreated)
+                    return Task.FromResult(DescribeBoardCreation(state, "RetainedCreateRequiresRecovery",
+                        "Finish opening the previous board first."));
                 // Every new create gets a new picker/source. Old sources remain retained
                 // because an opened document still borrows its exact read/write lease.
-                if (state is null || request.Operation == BoardsHomeBoardCreationOperation.Create &&
-                    (!state.CreateDispatched || state.Opened || state.Result?.State == FilesOriginalBoardDocumentCreateSettlementState.NotCreated))
+                if (state is null || creating)
                 {
                     if (_retainedBoardCreations.Count >= 64)
                         return Task.FromResult(new BoardsHomeBoardCreationResult(BoardsHomeBoardCreationOutcome.CreateFailedBeforeCommit,
@@ -1316,7 +1329,7 @@ public sealed partial class App
                 async Task<BoardsHomeBoardCreationResult> Run()
                 {
                     await begin.Task;
-                    if (request.Operation == BoardsHomeBoardCreationOperation.Create)
+                    if (BoardsCreateRouting.OffersDestinationSelection(request.Operation, BoardsDestinationSelectionAvailable()))
                         state.BoardsFolder = await BoardsWorkspaceFolders.ResolveAppDirectoryAsync(_services, "boards", token);
                     if (Haven.Desktop.Services.BoardsCreateRouting.FallsBackToRecoverableDraft(request.Operation, state.BoardsFolder))
                     {
@@ -1345,9 +1358,6 @@ public sealed partial class App
             {
                 if (request.Operation == BoardsHomeBoardCreationOperation.Create)
                 {
-                    if (state.CreateDispatched && !state.Opened)
-                        return DescribeBoardCreation(state, "RetainedCreateRequiresRecovery", "Resume the retained create or open operation; it will not be created again.");
-                    if (request.ValidatedDraft.IsEmpty) return new(BoardsHomeBoardCreationOutcome.CreateFailedBeforeCommit, "BoardDraftRequired", "This Board could not be created. Try again.");
                     state.Source ??= CreateBoardCreationSource(origin, state);
                     var theme = _homeTheme ?? throw new InvalidOperationException("The actual Home theme owner is absent.");
                     state.Page ??= state.Source.CreateBoardFolderPickerPage(token => AdmitHomeAsync(origin, token), theme.Context);
@@ -1441,15 +1451,10 @@ public sealed partial class App
                 state.Navigation = navigation; _ = Track(navigation);
                 await navigation; // actual admitted driver, including native initialization/publication
                 DemandCurrent();
-                var createdTabs = _chrome!.State.Tabs.Where(tab => !priorTabs.Contains(tab.Id)).ToArray();
-                var published = createdTabs.Length == 1 ? _chrome.ObserveOriginalAppContent(createdTabs[0].Id) : null;
-                if (published is not BoardsWritableRichDocumentBrowseAppContentSession { IsPublicationCurrent: true } ||
-                    !selectedAddress.IdentifiesSameFileRevision(BoardsBrowseAppContentAddress.Parse(published.Address)))
+                if (!PublishedNewBoard(priorTabs, origin.ProfileId, address))
                     return DescribeBoardCreation(state, "BoardPublicationNotCurrent", "The board exists, but its exact writable rich session was not published. Retry the same board.");
                 state.Opened = true;
-                var warning = state.Result.State != FilesOriginalBoardDocumentCreateSettlementState.Committed || state.Result.CleanupFailures.Count != 0;
-                return new(warning ? BoardsHomeBoardCreationOutcome.OpenedWithAuditWarning : BoardsHomeBoardCreationOutcome.Opened,
-                    warning ? "BoardOpenedWithRecordedAuditWarning" : "BoardOpened", "Board opened.");
+                return OpenedBoard(state);
             }
             catch (OperationCanceledException cause) when (!state.CreateDispatched && caller.IsCancellationRequested && cause.CancellationToken == caller)
             { return new(BoardsHomeBoardCreationOutcome.CancelledBeforeCreate, "BoardCreateCancelled", "No Board was created."); }
@@ -1463,6 +1468,14 @@ public sealed partial class App
                     : new(BoardsHomeBoardCreationOutcome.CreateFailedBeforeCommit, "BoardCreateNotStarted", "This Board was not created. Try again.");
             }
         }
+        private static BoardsHomeBoardCreationResult OpenedBoard(BoardCreationState state)
+        {
+            var warning = state.Result?.State != FilesOriginalBoardDocumentCreateSettlementState.Committed ||
+                state.Result.CleanupFailures.Count != 0;
+            return new(warning ? BoardsHomeBoardCreationOutcome.OpenedWithAuditWarning : BoardsHomeBoardCreationOutcome.Opened,
+                warning ? "BoardOpenedWithRecordedAuditWarning" : "BoardOpened", "Board opened.");
+        }
+
         private static BoardsHomeBoardCreationResult DescribeBoardCreation(BoardCreationState state, string code, string message)
         {
             var outcome = state.Result?.State switch {

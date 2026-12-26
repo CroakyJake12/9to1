@@ -25,8 +25,13 @@ public sealed class RichBoardSession : IAsyncDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Timer _autosaveTimer;
     private readonly TimeSpan _autosaveDelay = TimeSpan.FromMilliseconds(750);
-    private readonly Stack<string> _undo = new();
-    private readonly Stack<string> _redo = new();
+    // A history image keeps its content identity across restores. The live revision
+    // still advances, so stale mutation preconditions cannot become valid again.
+    private readonly record struct HistoryEntry(string Json, long ContentId);
+    private readonly Stack<HistoryEntry> _undo = new();
+    private readonly Stack<HistoryEntry> _redo = new();
+    private long _contentId;
+    private long? _durableContentId;
     private string? _lastHistoryGroup;
     private long _lastHistoryGroupStamp;
 
@@ -40,7 +45,6 @@ public sealed class RichBoardSession : IAsyncDisposable
     /// then its own step, which is what the pre-existing history tests assume).
     /// </summary>
     public TimeSpan HistoryCoalescingWindow { get; set; } = TimeSpan.FromMilliseconds(1500);
-    private long _lastSavedRichVersion = -1;
     private bool _disposed;
     private string? _recoveryPath;
     private string? _expectedFileHash;
@@ -83,7 +87,8 @@ public sealed class RichBoardSession : IAsyncDisposable
         _externalSave = externalSave;
         Document = document;
         FilePath = filePath;
-        _lastSavedRichVersion = document.RichNotes?.Version ?? -1;
+        _contentId = document.RichNotes?.Version ?? -1;
+        if (filePath is not null || externalSave is not null) _durableContentId = _contentId;
         _autosaveTimer = new Timer(_ => _ = AutosaveTickAsync(), null, Timeout.Infinite, Timeout.Infinite);
         UpdateStatus(document.RichNotes is null ? "No notes yet" : "Loaded locally", hasUnsavedChanges: false);
     }
@@ -287,7 +292,7 @@ public sealed class RichBoardSession : IAsyncDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            string previous;
+            HistoryEntry previous;
             long nextRevision;
             lock (_undo)
             {
@@ -297,16 +302,13 @@ public sealed class RichBoardSession : IAsyncDisposable
             }
             lock (_redo)
             {
-                _redo.Push(SerializeRich());
+                _redo.Push(new(SerializeRich(), _contentId));
                 while (_redo.Count > MaxHistoryEntries) TrimStack(_redo);
             }
             // An undo boundary is a step boundary: the next keystroke must open its own group, otherwise a
             // grouped edit would extend the entry that was just restored and the user would lose a step.
             _lastHistoryGroup = null;
-            RestoreRich(previous, nextRevision);
-            HasUnsavedChanges = true;
-            UpdateStatus("Undone — editing…", hasUnsavedChanges: true);
-            if (_externalSave is null) _autosaveTimer.Change(_autosaveDelay, Timeout.InfiniteTimeSpan);
+            RestoreRich(previous, nextRevision, "Undone — editing…");
             return true;
         }
         finally
@@ -322,7 +324,7 @@ public sealed class RichBoardSession : IAsyncDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            string next;
+            HistoryEntry next;
             long nextRevision;
             lock (_redo)
             {
@@ -332,14 +334,11 @@ public sealed class RichBoardSession : IAsyncDisposable
             }
             lock (_undo)
             {
-                _undo.Push(SerializeRich());
+                _undo.Push(new(SerializeRich(), _contentId));
                 while (_undo.Count > MaxHistoryEntries) TrimStack(_undo);
                 _lastHistoryGroup = null;
             }
-            RestoreRich(next, nextRevision);
-            HasUnsavedChanges = true;
-            UpdateStatus("Redone — editing…", hasUnsavedChanges: true);
-            if (_externalSave is null) _autosaveTimer.Change(_autosaveDelay, Timeout.InfiniteTimeSpan);
+            RestoreRich(next, nextRevision, "Redone — editing…");
             return true;
         }
         finally
@@ -382,12 +381,13 @@ public sealed class RichBoardSession : IAsyncDisposable
             }
             else
             {
-                _undo.Push(previousHead);
+                _undo.Push(new(previousHead, _contentId));
                 while (_undo.Count > MaxHistoryEntries) TrimStack(_undo);
                 _lastHistoryGroup = historyGroup;
                 _lastHistoryGroupStamp = now;
             }
         }
+        _contentId = Rich.Version;
         lock (_redo) _redo.Clear();
     }
 
@@ -396,7 +396,17 @@ public sealed class RichBoardSession : IAsyncDisposable
 
     // History restores content as a new revision. Reusing a historical revision
     // would make a stale UI/agent precondition valid again after an undo/redo.
-    private void RestoreRich(string json, long revision) => ApplyRich(json, validate: true, revision);
+    private void RestoreRich(HistoryEntry image, long revision, string editStatus)
+    {
+        ApplyRich(image.Json, validate: true, revision);
+        _contentId = image.ContentId;
+        var changed = _durableContentId != _contentId;
+        var saved = _externalSave is not null ? "Saved source revision" :
+            LastSavedUtc is { } time ? "Saved " + time.ToLocalTime().ToString("HH:mm:ss") : "Loaded locally";
+        UpdateStatus(changed ? editStatus : saved, hasUnsavedChanges: changed);
+        if (_externalSave is null)
+            _autosaveTimer.Change(changed ? _autosaveDelay : Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+    }
 
     /// <summary>Installs a serialized head. A rollback re-installs the exact previous head and
     /// therefore must not re-run validation over a document that was already current.</summary>
@@ -409,7 +419,7 @@ public sealed class RichBoardSession : IAsyncDisposable
         Document = Document with { RichNotes = restored };
     }
 
-    private static void TrimStack(Stack<string> stack)
+    private static void TrimStack(Stack<HistoryEntry> stack)
     {
         var kept = stack.Take(MaxHistoryEntries).Reverse().ToArray();
         stack.Clear();
@@ -706,7 +716,6 @@ public sealed class RichBoardSession : IAsyncDisposable
         if (Document.RichNotes is null)
             throw new InvalidOperationException("This board has no rich notes to save.");
 
-        var capturedVersion = Document.RichNotes.Version;
         HavenRichNotesValidator.Validate(Document.RichNotes);
         var now = DateTimeOffset.UtcNow;
         var toSave = Document with { ModifiedUtc = now };
@@ -761,7 +770,9 @@ public sealed class RichBoardSession : IAsyncDisposable
         }
 
         Document = toSave;
-        _lastSavedRichVersion = capturedVersion;
+        // The next keystroke starts a fresh undo group even if Save was immediate.
+        _lastHistoryGroup = null;
+        _durableContentId = _contentId;
         LastSavedUtc = now;
         HasUnsavedChanges = false;
         if (_recoveryPath is not null)
@@ -769,6 +780,7 @@ public sealed class RichBoardSession : IAsyncDisposable
             try { LocalFileSaved?.Invoke(FilePath!, _expectedFileHash!); }
             catch (Exception error)
             {
+                _durableContentId = null;
                 throw new IOException("The board contents were saved, but its destination metadata could not be updated. Retry Save.", error);
             }
         }

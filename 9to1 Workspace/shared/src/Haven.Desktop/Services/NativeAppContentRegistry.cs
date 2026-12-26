@@ -57,6 +57,12 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
         HavenOS.Home.Core.IHomeModelPickerConversationSource CreateConversationPickerSource(AuthenticatedResourceActor actor);
     }
 
+    // Browse publishes the registered owner. Prove the request (including its one-use
+    // read token) and the resulting durable location without exposing the inner session.
+    internal static bool PublishedWritableBoard(IBrowseAppContentSession? session,
+        Guid tabId, string profileId, AppContentAddress admitted) =>
+        session is RegisteredSession owner && owner.PublishedWritableBoard(tabId, profileId, admitted);
+
     internal static IOriginalChatModelTarget? CaptureOriginalChatModelTarget(
         IBrowseAppContentSession originalSession, Guid tabId, string profileId)
     {
@@ -194,6 +200,25 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
 
         internal bool MatchesOriginalProfile(Guid tabId, string profileId) =>
             _request.TabId == tabId && string.Equals(_request.ProfileId, profileId, StringComparison.Ordinal);
+
+        internal bool PublishedWritableBoard(Guid tabId, string profileId, AppContentAddress admitted)
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(this);
+            lock (_gate)
+            {
+                if (!MatchesOriginalProfile(tabId, profileId) || _request.Privacy != BrowserTabPrivacy.Standard ||
+                    _request.Address != admitted || _inner is not BoardsWritableRichDocumentBrowseAppContentSession board)
+                    return false;
+                var actual = WithinOriginal(() => board.Address);
+                if (!IsExactOwnerCurrent(board, actual)) return false;
+                var expected = BoardsBrowseAppContentAddress.Parse(admitted);
+                var published = BoardsBrowseAppContentAddress.Parse(actual);
+                return expected.Writable && (expected.IsLocalDocument
+                    ? expected == published
+                    : expected.IdentifiesSameFileRevision(published) && published.DocumentId.HasValue);
+            }
+        }
 
         internal IOriginalChatModelTarget? CaptureOriginalChatModelTarget(Guid tabId, string profileId)
         {
