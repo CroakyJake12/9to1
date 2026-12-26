@@ -155,6 +155,21 @@
                             </Container>
                           </Button>
                         </Container>
+                        <Container id="library-local-documents" Type="Grid" ColumnSizes="1fr Auto" CellGap="14" IsVisible="{Binding ShowDocumentSetup, fallback=false}">
+                          <Container id="library-document-description" Type="Vertical Stack" CellGap="5" VerticalAlignment="Center">
+                            <Text id="library-document-name" Text="Write and Boards" FontWeight="650" FontSize="13" />
+                            <Text id="library-document-step" Text="{Binding DocumentSetupMessage}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                          </Container>
+                          <Container id="library-document-options" Column="1" Type="Horizontal Stack" CellGap="5" VerticalAlignment="Center">
+                            <Button id="library-document-check" Action="LibraryDocumentCheck" Tooltip="Check again" AccessibleName="Check local documents again"
+                                    Background="Transparent" Chromeless="True" Width="33" MinWidth="33" Height="33" MinHeight="33" Padding="6" CornerRadius="17"
+                                    IsVisible="{Binding CanRecheckDocuments, fallback=false}" Interactive="{Binding CanRecheckDocuments, fallback=false}">
+                              <Image id="library-document-refresh-mark" Source="icon:refresh" Width="16" Height="16" />
+                            </Button>
+                            <Button id="library-document-connect" Action="LibraryDocumentStep" Content="{Binding DocumentSetupAction, fallback=Connect}"
+                                    Interactive="{Binding CanSetUpDocuments, fallback=false}" MinHeight="34" Padding="12 6" />
+                          </Container>
+                        </Container>
                         <Container id="library-advanced-filters" Type="Wrap" CellGap="8" IsVisible="{Binding ShowLibraryFilters, fallback=false}">
                           <Input id="library-type-filter" PlaceholderText="Item type" AccessibleName="Filter Library by item type" Width="160" Type="Text" />
                           <Input id="library-sort" Type="Select" AccessibleName="Sort items" Width="170" />
@@ -228,7 +243,7 @@
                             <Text id="library-heading-name" Text="Name" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
                             <Text id="library-heading-app" Column="1" Text="App" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
                             <Text id="library-heading-location" Column="2" Text="Location" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
-                            <Text id="library-heading-availability" Column="3" Text="Availability" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+                            <Text id="library-heading-availability" Column="3" Text="Details" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
                             <Text id="library-heading-modified" Column="4" Text="Modified" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
                           </Container>
                         </Container>
@@ -290,7 +305,7 @@
                         </Repeat>
                       </Container>
                     </If>
-                    <Text id="library-empty" Text="No matching documents or files are available from your connected sources." IsVisible="{Binding HasLibraryEmpty}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text id="library-empty" Text="No items match these filters." IsVisible="{Binding HasLibraryEmpty}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                     <If Condition="{Binding IsLibraryBrowseMode}">
                       <Container Type="Wrap" CellGap="8" IsVisible="{Binding LibraryHasPages, fallback=false}">
                         <Button id="library-previous" Action="PreviousLibraryPage" Content="Previous" IsEnabled="{Binding CanPreviousLibraryPage, fallback=false}" />
