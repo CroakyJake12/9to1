@@ -1326,7 +1326,8 @@ public sealed partial class CuiControlLoader : IDisposable
         {
             var failure = original is OperationCanceledException
                 ? new CuiActionFailure("CUIA_CANCELLED", "The action was cancelled.", true)
-                : new CuiActionFailure("CUIA_FAILED", "The action could not complete. Check the current state before trying again.", false);
+                : new CuiActionFailure("CUIA_FAILED", "The action could not complete. Check the current state before trying again.", false)
+                    { Command = commandName };
             try
             {
                 if (ReportActionFailure(control, failure) is { } observerFailure)

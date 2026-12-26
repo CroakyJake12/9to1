@@ -48,13 +48,13 @@ When the user adds a local HTML file, retain a reference to that file. Open it a
 
 ## Model control and active work · 26 December
 
-**V10-REQ-00245 to 00253.** Keep a quick way to choose a model from the shared toolbar. The selected default follows the signed-in user across applications and sessions. An ordinary new message in an already open conversation uses the new selection. Keep the model that started an existing job for that job, including its tools, pauses, resumptions and follow-ups needed to finish. Switching the default must leave other work running.
+**V10-REQ-00245 to 00253.** Keep a quick way to choose a model from the shared toolbar. Present the current model and activity in two vertically stacked floating panels. Keep the main selection easy to reach as the list of jobs changes. The selected default follows the signed-in user across applications and sessions. An ordinary new message in an already open conversation uses the new selection. Keep the model that started an existing job for that job, including its tools, pauses, resumptions and follow-ups needed to finish. Switching the default must leave other work running.
 
 Show which models are active and what they are doing. Let the user open the associated session and pause, resume or stop work through that job’s own controls. Show the actual state after the operation. A model preference alone authorises no tool, action or access to another user’s work.
 
 **In-chat questions.** Selecting a clarification answer puts it in the composer for review and editing. Keep existing draft text. Only a separate Send action submits it.
 
-**Shared panels.** Clicking outside Notifications dismisses it. Keep Notifications, the model controller, Dashboard and utilities consistent with the current shared menu and toolbar controls.
+**Shared panels.** Clicking outside Notifications dismisses it. An interrupted action should produce a notification without adding a full-width error row above the tabs or moving the workspace. A refused request to open a second tab must not prevent the original app from closing. Preserve genuine save decisions and unresolved work. Keep Notifications, the model controller, Dashboard and utilities consistent with the current shared menu and toolbar controls.
 
 ## Theme and font settings
 

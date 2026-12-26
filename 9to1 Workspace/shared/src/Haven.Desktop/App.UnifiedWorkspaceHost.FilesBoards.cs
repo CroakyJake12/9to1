@@ -64,7 +64,21 @@ public sealed partial class App
             }
         }
 
+        private readonly HashSet<(Guid Tab, string Location)> _openingRecentBoards = [];
+
         private async Task OpenRecentFilesBoardAsync(BrowseAppContentRequest origin,
+            BoardsBrowseAppContentAddress location, CancellationToken token)
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            var key = (origin.TabId, location.ForRestoration().Value);
+            // A double-click is one open intent. The first gesture retains
+            // the exact admission and navigation until they have both settled.
+            if (!_openingRecentBoards.Add(key)) return;
+            try { await OpenOneRecentBoardAsync(origin, location, token); }
+            finally { _openingRecentBoards.Remove(key); }
+        }
+
+        private async Task OpenOneRecentBoardAsync(BrowseAppContentRequest origin,
             BoardsBrowseAppContentAddress location, CancellationToken token)
         {
             Dispatcher.UIThread.VerifyAccess();
@@ -94,7 +108,12 @@ public sealed partial class App
             }
             if (_workspace is null || !_workspace.TryQueueNavigationOriginal(
                 new(origin.TabId, address, OpenInNewTab: true), admission, out var navigation) || navigation is null)
-                throw new InvalidOperationException("Wait for the current tab to finish opening.");
+            {
+                // The workspace admitted no navigation. A busy tab is not
+                // a failed operation for the board's close owner to join.
+                NotifyWorkspace("Board not opened", "Another tab is still opening. Try the board again in a moment.", origin.TabId);
+                return;
+            }
             _ = Track(navigation);
             await navigation;
         }

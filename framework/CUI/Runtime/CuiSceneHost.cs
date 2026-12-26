@@ -37,6 +37,11 @@ public sealed record CuiNativeScene(string AppId, string Title, string Surface, 
 /// <summary>Retained canonical CUI scene adapter, shared by native app windows and embedded Desktop surfaces.</summary>
 public sealed class CuiSceneHost : ContentControl, IDisposable
 {
+    /// <summary>Embedded scenes inherit the containing window’s notification
+    /// destination. Reporting affects presentation only, never the action result.</summary>
+    public static readonly AttachedProperty<Action<CuiActionFailure>?> ActionNoticeProperty =
+        AvaloniaProperty.RegisterAttached<CuiSceneHost, Control, Action<CuiActionFailure>?>("ActionNotice", inherits: true);
+
     private readonly CuiControlRegistry _registry;
     private readonly Func<Exception, bool>? _isSettledActionFailure;
 
@@ -504,6 +509,11 @@ public sealed class CuiSceneHost : ContentControl, IDisposable
         LastActionFailure = failure;
         Diagnostics = Diagnostics.Append(new CuiDiagnostic(failure.Code, failure.Cancelled ? CuiDiagnosticSeverity.Info : CuiDiagnosticSeverity.Error,
             failure.Message, default)).ToArray();
+        if (GetValue(ActionNoticeProperty) is { } notify)
+        {
+            notify(failure);
+            return;
+        }
         // Owner directive 21 November: an action failure is a NOTIFICATION, not a persistent
         // banner. The scene used to keep the status row mounted forever (a stale "could not
         // complete" sentence outliving its cause by hours). It now shows briefly and removes
@@ -674,7 +684,10 @@ public sealed class CuiSceneHost : ContentControl, IDisposable
         var errors = new List<Exception>();
         try
         {
-            publication = AdmitOriginalBanner();
+            var notify = GetValue(ActionNoticeProperty);
+            // A notification does not create a scene child. Retain the
+            // callback under this actual scene without reserving a banner.
+            publication = notify is not null && originalOwner is not null ? originalOwner : AdmitOriginalBanner();
             errors = publication.Errors;
             DemandPublicationCurrent(generation, isPublicationCurrent, CancellationToken.None, publication);
             if (originalOwner is null || originalOwner.Retired || originalOwner.DisposeAttempted ||
@@ -684,6 +697,11 @@ public sealed class CuiSceneHost : ContentControl, IDisposable
             Publish(() => LastActionFailure = failure);
             Publish(() => Diagnostics = Diagnostics.Append(new CuiDiagnostic(failure.Code,
                 failure.Cancelled ? CuiDiagnosticSeverity.Info : CuiDiagnosticSeverity.Error, failure.Message, default)).ToArray());
+            if (notify is not null)
+            {
+                Publish(() => notify(failure));
+                return;
+            }
             model = _failureModel;
             if (model is null)
             {

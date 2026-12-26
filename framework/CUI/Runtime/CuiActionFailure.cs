@@ -6,4 +6,6 @@ public sealed class CuiActionFailure(string code, string message, bool cancelled
     public string Code { get; } = code;
     public string Message { get; } = message;
     public bool Cancelled { get; } = cancelled;
+    // For hosts to categorise a failure. Never include command arguments.
+    public string? Command { get; internal init; }
 }

@@ -32,7 +32,7 @@
                   FontSize="13" FontWeight="650" CornerRadius="16" BorderWidth="0" Text="{Binding AttentionFilterLabel}" Background="Transparent" AccessibleName="Show notifications needing attention" />
         </Container>
         <Repeat id="notification-items" Source="{Binding Notifications}" As="n" Key="{Binding n.Id}">
-          <Container Type="Vertical Stack" CellGap="7" Padding="5 7 5 10">
+          <Container Type="Vertical Stack" CellGap="4" Padding="5 1 5 3">
             <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="6">
               <Text Text="{Binding n.Title}" FontSize="14" FontWeight="700" TextWrapping="Wrap" VerticalAlignment="Center" />
               <Container Type="Overlay" Column="1" Width="7" Height="7" CornerRadius="4" VerticalAlignment="Center"
@@ -42,7 +42,7 @@
                 <Image Source="icon:close" Width="14" Height="14" />
               </Button>
             </Container>
-            <Text Text="{Binding n.Message}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
+            <Text Text="{Binding n.Message}" IsVisible="{Binding n.HasMessage, fallback=true}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
               <Text Text="{Binding n.Meta}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
               <Button Column="1" action="MarkRead" Text="Mark as read" IsVisible="{Binding n.Unread}" MinHeight="30" Padding="8 5"

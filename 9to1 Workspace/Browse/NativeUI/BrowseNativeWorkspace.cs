@@ -73,6 +73,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     internal Func<Guid?, Action<Guid?>?>? CaptureTabTransitionFocus { get; set; }
     public event PropertyChangedEventHandler? PropertyChanged;
     public BrowseChromeSnapshot State => _snapshot;
+    public event Action<Guid>? TabCloseDeclined;
     public bool IsOriginalPublicationCurrent => !_retiring && !_disposed && _chrome.OriginalClose is null;
     public bool IsReady => _ready && IsOriginalPublicationCurrent && _pendingCloseAttempt is null;
     public BrowseChrome OriginalChrome => _chrome;
@@ -1341,6 +1342,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     break;
             }
             if (IsOriginalPublicationCurrent) { ApplySnapshot(_chrome.State); _status = presentationStatus ?? _snapshot.Status; }
+            if (IsOriginalPublicationCurrent && closingTab is { } kept &&
+                tabTransition is { } closed && closed.Tabs.Any(tab => tab.Id == kept && tab.IsCloseable))
+                TabCloseDeclined?.Invoke(kept);
             if (restoreTabFocus is not null && tabTransition is { } transition &&
                 (closingTab is { } closedId ? transition.Tabs.All(tab => tab.Id != closedId) : transition.SelectedTabId != tabId))
                 tabFocusTarget = transition.SelectedTabId;

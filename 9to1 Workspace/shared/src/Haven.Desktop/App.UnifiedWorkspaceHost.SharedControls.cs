@@ -393,7 +393,9 @@ public sealed partial class App
             var theme = _homeTheme?.Context
                 ?? throw new InvalidOperationException("The original Home theme owner is unavailable.");
             var shellBindings = new SharedPanelShellBindings(this);
-            var shellLoader = new CuiControlLoader(new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true });
+            var shellRegistry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
+            NineToOne.Web.BrowserCanonicalIcons.Register(shellRegistry, Haven.Desktop.HavenUI.Backend.HavenPackagedSvgResolver.Resolve);
+            var shellLoader = new CuiControlLoader(shellRegistry);
             try
             {
                 shellLoader.SetThemePreferenceContext(theme);
@@ -720,7 +722,7 @@ public sealed partial class App
                     if (!_notificationsHooked)
                     {
                         _notificationsHooked = true;
-                        service.Changed += (_, _) => RefreshNotificationsUnread();
+                        service.Changed += OnNotificationChanged;
                     }
                     var items = await service.GetRecentAsync(500, includeDismissed: false, ModelProjectionToken).ConfigureAwait(false);
                     var count = items.Count(item => !item.IsRead && !item.IsDismissed);
@@ -982,6 +984,11 @@ public sealed partial class App
             // typed handlers are unsubscribed so a retired host never re-runs a refresh; pending
             // refreshes already admitted remain tracked and are joined below (failures preserved).
             UnsubscribeModelSource();
+            if (_notificationsHooked && _services.GetService<HavenNotificationService>() is { } notifications)
+            {
+                notifications.Changed -= OnNotificationChanged;
+                _notificationsHooked = false;
+            }
             // Dispose FIRST so the post-Dispose cleanup task is reserved, then join the FULL
             // settlement (which includes that disposal task via WhenActionsIdleAsync). Awaits
             // before Dispose never captured the new disposal task.
@@ -1588,7 +1595,7 @@ public sealed partial class App
         /// <summary>Nonvisual binding context for the authored shared-panel shell. The authored
         /// shell drives backdrop/visibility from HasOpenPanel; the host only changes this value and
         /// mounts the active panel control into the authored host element.</summary>
-        private sealed class SharedPanelShellBindings(UnifiedWorkspaceHost host)
+        private sealed partial class SharedPanelShellBindings(UnifiedWorkspaceHost host)
             : ICuiBindingContext, ICuiActionDispatcher, INotifyPropertyChanged
         {
             private bool _hasOpenPanel;
@@ -1609,7 +1616,14 @@ public sealed partial class App
             public bool HasOpenPanel
             {
                 get => _hasOpenPanel;
-                set { if (_hasOpenPanel == value) return; _hasOpenPanel = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("HasOpenPanel")); }
+                set
+                {
+                    if (_hasOpenPanel == value) return;
+                    _hasOpenPanel = value;
+                    if (value) ClearNotice();
+                    Notify("HasOpenPanel");
+                    Notify("HasTabNotice");
+                }
             }
             public bool TryGetValue(string path, out object? value)
             {
@@ -1625,6 +1639,9 @@ public sealed partial class App
                     "PanelMaxHeight" => _isNotificationPopover ? Math.Min(574d, _compactPlacement.MaxHeight)
                         : IsPopover ? _compactPlacement.MaxHeight : 720d,
                     "PanelShowHeaderClose" => !IsPopover,
+                    "HasTabNotice" => _noticeTitle is not null && !_hasOpenPanel,
+                    "NoticeTitle" => _noticeTitle ?? "",
+                    "NoticeDetail" => _noticeDetail ?? "",
                     "PanelHasSurface" => ModelPicker is not { IsSettingsOpen: false },
                     "PanelPadding" => new Thickness(ModelPicker is { IsSettingsOpen: false } ? 0 : 16),
                     _ => null
@@ -1678,6 +1695,16 @@ public sealed partial class App
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 Dispatcher.UIThread.VerifyAccess();
+                if (command == "9to1.Haven.DismissNotice")
+                {
+                    ClearNotice();
+                    return ValueTask.CompletedTask;
+                }
+                if (command == "9to1.Haven.ShowNotice")
+                {
+                    ClearNotice();
+                    return new ValueTask(host.OpenNotificationsPanelAsync(cancellationToken));
+                }
                 if (command == "9to1.Haven.ClosePanel")
                 {
                     // Dismissal is local presentation retirement, not a model/route mutation or
@@ -2228,6 +2255,7 @@ public sealed partial class App
                     "Id" => Id,
                     "Title" => Title,
                     "Message" => Message,
+                    "HasMessage" => !string.IsNullOrWhiteSpace(Message),
                     "Time" => Time,
                     "Meta" => Meta,
                     "Unread" => Unread,

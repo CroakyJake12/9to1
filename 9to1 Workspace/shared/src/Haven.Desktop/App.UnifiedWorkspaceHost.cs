@@ -740,7 +740,9 @@ public sealed partial class App
                 source == HavenTabLogo && HomeAppBrandingIcons.PackagedBitmap.TryResolve(source, out var logo)
                     ? logo : HomeAppBrandingIcons.Resolve(source, target) ?? HavenPackagedSvgResolver.Resolve(source, target));
             ReleaseStartupHarness();
-            _scene = new CuiSceneHost(controlRegistry);
+            _scene = new CuiSceneHost(controlRegistry, _chrome.IsVerifiedSettledActionFailure);
+            _scene.SetValue(CuiSceneHost.ActionNoticeProperty, (Action<CuiActionFailure>)OnSceneActionNotice);
+            _workspace.TabCloseDeclined += OnTabCloseDeclined;
             _scene.AttachedToVisualTree += OnOriginalBrowseSceneAttached;
             ComposeSharedFrame();
             _sceneInitialization = Track(_scene.ShowAsync(scene, currentToken));
@@ -1325,7 +1327,10 @@ public sealed partial class App
             var priorTabs = _chrome!.State.Tabs.Select(tab => tab.Id).ToHashSet();
             if (_workspace is null || !_workspace.TryQueueNavigationOriginal(
                 new(origin.TabId, address, OpenInNewTab: true), localRead, out var navigation) || navigation is null)
-                throw new InvalidOperationException("The local board is saved; opening its tab was not admitted.");
+            {
+                NotifyWorkspace("Board saved", "Wait for the current tab to finish opening, then open the saved board.", origin.TabId);
+                return;
+            }
             _ = Track(navigation);
             await navigation;
             DemandCurrent();
@@ -2142,7 +2147,11 @@ public sealed partial class App
                 foreach (var actual in _acceptedChromeSources.Distinct()) await Join(actual);
                 KeyDown -= OnWorkspaceKeyDown;
                 if (_scene is { } scene) scene.AttachedToVisualTree -= OnOriginalBrowseSceneAttached;
-                if (_workspace is not null) _workspace.PropertyChanged -= OnSelectedAppPresentationChanged;
+                if (_workspace is not null)
+                {
+                    _workspace.PropertyChanged -= OnSelectedAppPresentationChanged;
+                    _workspace.TabCloseDeclined -= OnTabCloseDeclined;
+                }
                 try { ReleaseStartupHarness(); }
                 catch (Exception error) { AddAppCause(failures, error); }
                 // A failed CreateAsync can retain an owner whose own cleanup failed.

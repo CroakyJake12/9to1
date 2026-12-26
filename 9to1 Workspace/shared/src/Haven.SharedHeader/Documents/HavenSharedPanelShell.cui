@@ -1,5 +1,7 @@
 <Cui id="haven-shared-panel-shell" product="9-1" version="1">
   <Actions>
+    <Action name="DismissNotice" command="9to1.Haven.DismissNotice" />
+    <Action name="ShowNotice" command="9to1.Haven.ShowNotice" />
     <Action name="CloseSharedPanel" command="9to1.Haven.ClosePanel" />
   </Actions>
   <Theme Name="user_preference">
@@ -11,6 +13,24 @@
            structure/backdrop/visibility is authored in C#. -->
       <Container id="shared-frame-root" Type="Overlay">
         <Container id="shared-scene-host" Type="Grid" ColumnSizes="1fr" RowSizes="1fr" />
+        <Container id="workspace-notice" Type="Grid" ColumnSizes="1fr Auto" CellGap="6" IsVisible="{Binding HasTabNotice, fallback=false}"
+                   VerticalAlignment="Top" HorizontalAlignment="Right" Margin="12 104 14 12" Padding="9" MaxWidth="354"
+                   Background="{Resource CuiPopupSurfaceBrush}" CornerRadius="{Resource CuiMenuRadius}"
+                   BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}">
+          <Button Action="ShowNotice" AccessibleName="Open notifications" HorizontalContentAlignment="Stretch" Background="Transparent" BorderWidth="0" Padding="6">
+            <Container Type="Grid" ColumnSizes="18 1fr" CellGap="10" IsHitTestVisible="False">
+              <Image Source="icon:bell" Width="17" Height="17" VerticalAlignment="Top" />
+              <Container Column="1" Type="Vertical Stack" CellGap="5">
+                <Text Text="{Binding NoticeTitle}" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
+                <Text Text="{Binding NoticeDetail}" FontSize="12" FontWeight="500" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
+            </Container>
+          </Button>
+          <Button Column="1" Action="DismissNotice" AccessibleName="Hide notification" Tooltip="Hide notification"
+                  Height="30" Width="30" MinHeight="30" MinWidth="30" Padding="7" Background="Transparent" BorderWidth="0" VerticalAlignment="Top">
+            <Image Source="icon:close" Width="14" Height="14" />
+          </Button>
+        </Container>
         <Container id="shared-shell-backdrop" Type="Grid" IsVisible="{Binding HasOpenPanel}" Background="{Binding PanelBackdrop, fallback=#667F7F7F}">
           <Container id="shared-panel-frame" Type="Overlay"
                      HorizontalAlignment="{Binding PanelHorizontalAlignment, fallback=Stretch}" VerticalAlignment="{Binding PanelVerticalAlignment, fallback=Stretch}"
