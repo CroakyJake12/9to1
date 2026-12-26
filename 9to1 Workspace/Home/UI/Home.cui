@@ -187,10 +187,10 @@
                         </Container>
                         <Container id="library-advanced-filters" Type="Wrap" CellGap="8" IsVisible="{Binding ShowLibraryFilters, fallback=false}">
                           <Input id="library-type-filter" PlaceholderText="Item type" AccessibleName="Filter Library by item type" Width="160" Type="Text" />
-                          <Input id="library-sort" Type="Select" AccessibleName="Sort items" Width="170" />
-                          <Input id="library-pinned-filter" Type="Select" AccessibleName="Filter favourite membership" Width="145" />
-                          <Input id="library-shared-filter" Type="Select" AccessibleName="Filter shared items" Width="140" />
-                          <Input id="library-generated-filter" Type="Select" AccessibleName="Filter generated items" Width="140" />
+                          <Input id="library-sort" Type="Select" AccessibleName="Sort items" Width="202" MinHeight="38" FontSize="13" />
+                          <Input id="library-pinned-filter" Type="Select" AccessibleName="Filter favourite membership" Width="170" MinHeight="38" FontSize="13" />
+                          <Input id="library-shared-filter" Type="Select" AccessibleName="Filter shared items" Width="158" MinHeight="38" FontSize="13" />
+                          <Input id="library-generated-filter" Type="Select" AccessibleName="Filter generated items" Width="158" MinHeight="38" FontSize="13" />
                         </Container>
                       </Container>
                     </If>
