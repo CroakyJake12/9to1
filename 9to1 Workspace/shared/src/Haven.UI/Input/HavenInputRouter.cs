@@ -118,7 +118,7 @@ public sealed class HavenInputRouter(HavenElement root)
                     other.IsExpanded = false;
                 _pressed = candidate;
                 _pressed.SetState(HavenElementState.Pressed, true);
-                Focus(candidate);
+                Focus(candidate, keyboard: false);
                 _pointerConsumed = true;
                 return;
             }
@@ -149,7 +149,7 @@ public sealed class HavenInputRouter(HavenElement root)
             _pointerTargetElement = pointerTargetElement;
             _pointerConsumed = pointerTarget.PointerPressed(PointerInput(pointerTargetElement, point, pointerKind, modifiers, pointerButton) with { ClickCount = clickCount });
         }
-        if (_pressed.Accessibility.Focusable) Focus(_pressed);
+        if (_pressed.Accessibility.Focusable) Focus(_pressed, keyboard: false);
 
         if (input is not null && pointerButton == HavenPointerButton.Primary)
         {
@@ -289,7 +289,7 @@ public sealed class HavenInputRouter(HavenElement root)
         if (_focused is null || root.DescendantsAndSelf().Contains(_focused)) return;
         var stale = _focused;
         var stableName = stale.Name;
-        stale.SetState(HavenElementState.Focused, false);
+        stale.SetState(HavenElementState.Focused | HavenElementState.KeyboardFocus, false);
         _focused = null;
         if (string.IsNullOrWhiteSpace(stableName)) return;
         var replacement = root.DescendantsAndSelf().FirstOrDefault(element =>
@@ -576,15 +576,22 @@ public sealed class HavenInputRouter(HavenElement root)
         return changed;
     }
 
-    public void Focus(HavenElement? element)
+    public void Focus(HavenElement? element) => Focus(element, keyboard: true);
+
+    private void Focus(HavenElement? element, bool keyboard)
     {
-        if (ReferenceEquals(_focused, element)) return;
+        if (ReferenceEquals(_focused, element))
+        {
+            _focused?.SetState(HavenElementState.KeyboardFocus, keyboard);
+            return;
+        }
         var next = element is { Accessibility.Focusable: true } && IsInteractive(element) ? element : null;
         DismissPopups(next as Select);
-        _focused?.SetState(HavenElementState.Focused, false);
+        _focused?.SetState(HavenElementState.Focused | HavenElementState.KeyboardFocus, false);
         _focused = next;
         if (_focused is Input input) input.PlaceCaretAtEnd();
         _focused?.SetState(HavenElementState.Focused, true);
+        _focused?.SetState(HavenElementState.KeyboardFocus, keyboard);
     }
 
     private bool MoveFocus(int direction)

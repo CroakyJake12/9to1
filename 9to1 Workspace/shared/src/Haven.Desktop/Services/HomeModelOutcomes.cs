@@ -127,8 +127,15 @@ internal sealed class HomeOutcomePicker(HomeModelOutcomes outcomes, HomeModelOut
     private string DescribeLevel()
     {
         var levels = surface.EffectiveAdvertisedReasoningIds;
-        if (levels.Count == 0) return "No adjustable effort";
-        if (levels.Count == 1) return "Fixed effort";
+        if (levels.Count <= 1) return _value switch
+        {
+            ModelOutcome.AutonomousWork => "9to1 · Ongoing review",
+            ModelOutcome.ThoroughResponse or ModelOutcome.DifficultTask => "9to1 · Detailed review",
+            ModelOutcome.CarefulResponse or ModelOutcome.ComplexTask => "9to1 · Review",
+            _ => "9to1 · Single pass"
+        };
+        if (levels is ["disabled", "enabled"])
+            return _value.AdvertisedOrdinal(levels.Count) == 1 ? "Model thinking · On" : "Model thinking · Off";
         return _value.AdvertisedOrdinal(levels.Count) is { } index
             ? "Effort · " + levels[index] : "Effort unavailable";
     }

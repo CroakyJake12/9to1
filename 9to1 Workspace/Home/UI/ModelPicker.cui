@@ -5,6 +5,11 @@
     <Action name="ResumeModelWork" command="ResumeModelWork" parameter="{Binding work.Ticket}" />
     <Action name="StopModelWork" command="StopModelWork" parameter="{Binding work.Ticket}" />
     <Action name="SaveDefaultOutcome" command="SaveDefaultOutcome" />
+    <Action name="ReviewSuggestion" command="ReviewSuggestion" parameter="{Binding suggestion.Ticket}" />
+    <Action name="BackToSuggestions" command="BackToSuggestions" />
+    <Action name="InstallSuggestion" command="InstallSuggestion" parameter="{Binding SuggestionTicket}" />
+    <Action name="CancelModelDownload" command="CancelModelDownload" />
+    <Action name="RetrySuggestions" command="RetrySuggestions" />
     <Action name="UseDefaultOutcome" command="UseDefaultOutcome" />
     <Action name="Refresh" command="Refresh" parameter="{Binding RefreshSelection}" />
     <Action name="RefreshCatalogue" command="RefreshCatalogue" />
@@ -159,6 +164,46 @@
                       <Image Source="icon:refresh" Width="17" Height="17" />
                     </Button>
                   </Container>
+                  <If condition="{Binding IsMainRole}">
+                    <Container id="device-model-suggestions" Type="Vertical Stack" CellGap="7" Margin="0 9 0 0" IsVisible="{Binding ShowSuggestions, fallback=false}">
+                      <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Margin="8 0">
+                        <Text Text="Popular for this device" FontSize="13" FontWeight="700" VerticalAlignment="Center" />
+                        <Button Action="RetrySuggestions" Content="Retry" MinHeight="28" HorizontalAlignment="Right" Column="1"
+                                IsVisible="{Binding SuggestionRetry, fallback=false}" Background="Transparent" BorderWidth="0" Padding="8 4"/>
+                      </Container>
+                      <Text IsVisible="{Binding HasSuggestionStatus, fallback=false}" Text="{Binding SuggestionStatus}" TextWrapping="Wrap"
+                            FontSize="12" Foreground="{Resource CuiTextSoftBrush}" Margin="8 0" />
+                      <Repeat Source="{Binding SuggestedModels}" As="suggestion" Key="{Binding suggestion.Key}">
+                        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Padding="9 7" CornerRadius="13" Background="{Resource CuiPanelBrush}">
+                          <Container Type="Vertical Stack" CellGap="3" Tooltip="{Binding suggestion.Details}">
+                            <Text Text="{Binding suggestion.Name}" TextTrimming="CharacterEllipsis" MaxLines="1" TextWrapping="NoWrap" FontSize="13" FontWeight="650" />
+                            <Text Text="{Binding suggestion.Summary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                          </Container>
+                          <Button Column="1" Content="Download" Action="ReviewSuggestion" AccessibleName="{Binding suggestion.Action}" VerticalAlignment="Center"
+                                  FontSize="12" Padding="11 6" CornerRadius="16" MinHeight="32" BorderWidth="0" />
+                        </Container>
+                      </Repeat>
+                      <If condition="{Binding ReviewSuggestion, fallback=false}">
+                        <Container id="picker-download-review" Type="Vertical Stack" Padding="12" CellGap="7" Background="{Resource CuiPanelBrush}" CornerRadius="14">
+                          <Text Text="{Binding SuggestionName}" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
+                          <Text Text="{Binding SuggestionInfo}" FontSize="12" TextWrapping="Wrap" />
+                          <Text Text="{Binding SuggestionFile}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                          <Text Text="{Binding SuggestionFit}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                          <Text Text="Download from Hugging Face, verify the file and set up Auto context. Your current model stays selected." FontSize="12" TextWrapping="Wrap" />
+                          <Container Type="Wrap" CellGap="6">
+                            <Button Action="InstallSuggestion" Content="Download and set up" AccentRole="Primary" Padding="13 8" FontSize="13" MinHeight="36" CornerRadius="18" />
+                            <Button Action="BackToSuggestions" Content="Back" MinHeight="36" Padding="10 6" Background="Transparent" BorderWidth="0" />
+                          </Container>
+                        </Container>
+                      </If>
+                      <If condition="{Binding ModelDownloading, fallback=false}">
+                        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                          <Input Type="Progress" Minimum="0" Maximum="100" Value="{Binding ModelProgress}" VerticalAlignment="Center" AccessibleName="Model download" />
+                          <Button Column="1" Action="CancelModelDownload" Content="Cancel" MinHeight="32" Padding="10 6" CornerRadius="16" />
+                        </Container>
+                      </If>
+                    </Container>
+                  </If>
                   <Container id="compact-model-list-options" Type="Vertical Stack" CellGap="2" IsVisible="{Binding ShowModelOptions, fallback=false}">
                     <Button id="compact-model-context" IsVisible="{Binding CanInspectContext, fallback=false}" Action="ToggleCompactContext" AccessibleName="{Binding CompactContextDisclosureName}" HorizontalContentAlignment="Stretch"
                             Background="Transparent" Padding="8 6" MinHeight="34" CornerRadius="10" BorderWidth="0">
@@ -340,10 +385,11 @@
               <Text Text="Activity" FontSize="14" FontRole="SectionTitle" VerticalAlignment="Center" />
               <Text Column="1" Text="{Binding WorkCount}" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" VerticalAlignment="Center" />
             </Container>
-            <Container id="active-model-work" Type="Vertical Stack" MaxHeight="200" VerticalScrolling="True"
+            <Container id="active-model-work" Type="Vertical Stack" CellGap="8" MaxHeight="230" VerticalScrolling="True"
                        HorizontalScrolling="False" ScrollBarThickness="5" IsVisible="{Binding HasWork, fallback=false}">
               <Repeat Source="{Binding WorkItems}" As="work" Key="{Binding work.Key}">
-                <Container Type="Grid" ColumnSizes="1fr Auto Auto Auto" CellGap="3">
+                <Container Type="Grid" ColumnSizes="1fr Auto Auto Auto" CellGap="3" CornerRadius="17" Padding="7 5 9 5"
+                           Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}">
                   <Button action="OpenModelWork" AccessibleName="{Binding work.OpenName}" Tooltip="{Binding work.OpenName}"
                           HorizontalContentAlignment="Stretch" Padding="6 6" Background="Transparent" BorderWidth="0">
                     <Container Type="Grid" ColumnSizes="1fr 15" CellGap="6" IsHitTestVisible="False">

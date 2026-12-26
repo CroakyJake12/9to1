@@ -32,7 +32,8 @@
                   FontSize="13" FontWeight="650" CornerRadius="16" BorderWidth="0" Text="{Binding AttentionFilterLabel}" Background="Transparent" AccessibleName="Show notifications needing attention" />
         </Container>
         <Repeat id="notification-items" Source="{Binding Notifications}" As="n" Key="{Binding n.Id}">
-          <Container Type="Vertical Stack" CellGap="4" Padding="5 1 5 3">
+          <Container Type="Vertical Stack" CellGap="5" Padding="15 10 11 10" CornerRadius="17"
+                     Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}">
             <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="6">
               <Text Text="{Binding n.Title}" FontSize="14" FontWeight="700" TextWrapping="Wrap" VerticalAlignment="Center" />
               <Container Type="Overlay" Column="1" Width="7" Height="7" CornerRadius="4" VerticalAlignment="Center"

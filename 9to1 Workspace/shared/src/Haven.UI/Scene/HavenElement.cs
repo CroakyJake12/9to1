@@ -10,7 +10,8 @@ public enum HavenElementState
     Selected = 1 << 3,
     Disabled = 1 << 4,
     Checked = 1 << 5,
-    Expanded = 1 << 6
+    Expanded = 1 << 6,
+    KeyboardFocus = 1 << 7
 }
 
 public sealed record HavenComponentMetadata(

@@ -35,9 +35,9 @@ internal sealed partial class ChatHavenScene
                 ShowMessageMenu(menu, messageId, role);
         };
         var root = item.GetComponent<Container>("MessageRoot");
-        root.Invalidated += (_, _) => RefreshUserActionVisibility(item, role);
+        root.Invalidated += (_, _) => RefreshActionVisibility(item);
         foreach (var button in row.Children.OfType<HavenButton>())
-            button.Invalidated += (_, _) => RefreshUserActionVisibility(item, role);
+            button.Invalidated += (_, _) => RefreshActionVisibility(item);
         item.GetComponent<Markdown>("Body").CodeActionRequested += (_, request) =>
             MarkdownCodeActionRequested?.Invoke(this, new ChatMarkdownCodeActionRequest(messageId, request));
 
@@ -89,7 +89,7 @@ internal sealed partial class ChatHavenScene
             button.SetValue(HavenProperties.Height, HavenLength.Px(size));
             button.SetValue(HavenProperties.MinHeight, HavenLength.Px(size));
         }
-        RefreshUserActionVisibility(item, message.Role);
+        RefreshActionVisibility(item);
 
         void SetEnabled(string name, bool enabled)
         {
@@ -99,15 +99,17 @@ internal sealed partial class ChatHavenScene
         }
     }
 
-    private void RefreshUserActionVisibility(DynamicUIItem item, MessageRole role)
+    private void RefreshActionVisibility(DynamicUIItem item)
     {
-        if (_disposed || role == MessageRole.Assistant) return;
+        if (_disposed) return;
         var root = item.GetComponent<Container>("MessageRoot");
         var row = item.GetComponent<Container>("MessageActions");
-        var visible = _compactMessageActions || root.State.HasFlag(HavenElementState.Hover) ||
-            row.Children.Any(button => button.State.HasFlag(HavenElementState.Focused) || button.State.HasFlag(HavenElementState.Hover));
-        // Opacity preserves the row's geometry and keyboard targets. The message's hover
-        // region reveals them before a pointer click; compact/touch-sized layouts keep them visible.
+        // Hover includes the message padding and the space between its text
+        // and actions. Touch presses also establish the current hover path.
+        // A mouse click should not pin its button after the pointer leaves.
+        var visible = root.State.HasFlag(HavenElementState.Hover) || row.Children.Any(button =>
+            button.State.HasFlag(HavenElementState.KeyboardFocus) ||
+            button.State.HasFlag(HavenElementState.Hover) || button.State.HasFlag(HavenElementState.Pressed));
         row.SetValue(HavenProperties.Opacity, visible ? 1d : 0d);
     }
 

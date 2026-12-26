@@ -320,6 +320,7 @@ public sealed partial class App
         /// refresh, which would lose committed selections), wired to the real personal routes and
         /// Den advertised reasoning levels when resolvable.</summary>
         private HomeModelSelectionSource? _homeModelSelectionSource;
+        private HomeModelSuggestions? _modelSuggestions;
 
         /// <summary>The authored shared-panel shell loader/bindings and its named host elements.
         /// Host elements are the real CUI containers (AddChild/RemoveChild contract), never a
@@ -1464,10 +1465,23 @@ public sealed partial class App
                         outcome = new HomeOutcomePicker(outcomes, store, controller.Surface, actor, outcomeTab,
                             originalChat?.ConversationId, CurrentTarget, EnsureLayoutStoreAsync);
                     }
-                    var pickerDispatcher = new HomeModelPickerDispatcher(controller, this, generation, actor, activity, outcome);
+                    HomeModelSuggestions? suggestions = null;
+                    if (modelToUse is null && originalChrome?.State.SelectedTab.Privacy == BrowserTabPrivacy.Standard)
+                    {
+                        var hardware = new Haven.Infrastructure.LocalModelHardwareProbe();
+                        bool Online() => IsCurrent && _actor == actor &&
+                            !_services.GetRequiredService<IPrivacyPreferenceStore>().Current.LocalOnlyMode;
+                        suggestions = _modelSuggestions ??= new HomeModelSuggestions(
+                            new HomeDashboardModelSource(hardware, _services.GetRequiredService<IHuggingFaceModelService>(),
+                                async ct => await ObserveActorAsync(ct), Online), actor, hardware,
+                            _services.GetRequiredService<IModelProviderRegistry>(),
+                            new HomeModelContextPolicyRepository(_home.StateStore),
+                            new HomeModelProfileRepository(_home.StateStore), Online, ModelProjectionToken);
+                    }
+                    var pickerDispatcher = new HomeModelPickerDispatcher(controller, this, generation, actor, activity, outcome, suggestions);
                     loader.SetBindingContext(new HomeModelPickerConversationBindings(controller.Surface,
                         () => IsPanelCurrent(generation, actor.ProfileId),
-                        choice => { Track(pickerDispatcher.DispatchAsync("SelectReasoningLevel", choice, ModelProjectionToken).AsTask()); }, activity, outcome));
+                        choice => { Track(pickerDispatcher.DispatchAsync("SelectReasoningLevel", choice, ModelProjectionToken).AsTask()); }, activity, outcome, suggestions));
                     loader.SetActionDispatcher(pickerDispatcher);
                     var loaded = loader.TryLoad(controller.Surface.Document);
                     if (loaded.Root is null || loaded.Diagnostics.Any(diagnostic => diagnostic.Severity == CuiDiagnosticSeverity.Error))
@@ -1490,6 +1504,7 @@ public sealed partial class App
                         return new(HavenSharedOpenResult.Refused("PanelHostUnavailable",
                             "The authored shared-panel host is unavailable."));
                     _modelSessions.Add(session); sessionTransferred = true;
+                    pickerDispatcher.DiscoverIfExpanded();
                     _ = Track(controller.ObserveRuntimeUntilSettledAsync(ModelProjectionToken));
                     HomeDiscoverModelUseResult? selection = null;
                     if (modelToUse is not null)
@@ -1745,10 +1760,17 @@ public sealed partial class App
         /// retired panel refuses and never reaches the service. Missing/malformed parameters refuse
         /// structurally rather than silently succeeding.</summary>
         private sealed class HomeModelPickerDispatcher(HomeModelPickerCuiController controller, UnifiedWorkspaceHost host,
-            long generation, AuthenticatedResourceActor actor, HomeModelActivity activity, HomeOutcomePicker? outcome)
+            long generation, AuthenticatedResourceActor actor, HomeModelActivity activity, HomeOutcomePicker? outcome, HomeModelSuggestions? suggestions)
             : ICuiActionDispatcher
         {
             private readonly HomeModelPickerCuiController _controller = controller;
+
+            internal void DiscoverIfExpanded()
+            {
+                if (suggestions is null || !_host.IsPanelCurrent(_generation, _profile) || _controller.Surface.CompactRole != "chat" ||
+                    !_controller.Surface.TryGetValue("CompactModelOpen", out var flag) || flag is not true) return;
+                _ = Dispatch(() => suggestions.DiscoverAsync());
+            }
             private readonly UnifiedWorkspaceHost _host = host;
             private readonly long _generation = generation;
             private readonly AuthenticatedResourceActor _actor = actor;
@@ -1792,6 +1814,31 @@ public sealed partial class App
                         ? "The model-picker admission was cancelled."
                         : "This model-picker panel is no longer current for the authenticated profile.");
                     return;
+                }
+                if (suggestions is not null)
+                {
+                    switch (command)
+                    {
+                        case "ReviewSuggestion" when parameter is HomeModelSuggestions.Row choice:
+                            suggestions.Review(choice);
+                            return;
+                        case "BackToSuggestions":
+                            suggestions.Review(null);
+                            return;
+                        case "CancelModelDownload":
+                            suggestions.CancelTransfer();
+                            return;
+                        case "RetrySuggestions":
+                            await Dispatch(() => suggestions.DiscoverAsync(force: true));
+                            return;
+                        case "InstallSuggestion" when parameter is HomeModelSuggestions.Row confirmed:
+                            await Dispatch(async () =>
+                            {
+                                if (await suggestions.InstallAsync(confirmed) && _host.IsPanelCurrent(_generation, _profile))
+                                    await _controller.ExecuteAsync(new(HomeModelPickerAction.RefreshCatalogue), cancellationToken);
+                            });
+                            return;
+                    }
                 }
                 if (command == "UseDefaultOutcome") { outcome?.Reset(); return; }
                 if (command == "SaveDefaultOutcome")
@@ -1846,10 +1893,12 @@ public sealed partial class App
                     case "SelectCompactRole" when parameter is string role:
                         await Dispatch(() => _controller.ExecuteAsync(new HomeModelPickerActionRequest(
                             HomeModelPickerAction.SelectCompactRole, Category: role), cancellationToken));
+                        DiscoverIfExpanded();
                         return;
                     case "ToggleCompactSection" when parameter is string section:
                         await Dispatch(() => _controller.ExecuteAsync(new HomeModelPickerActionRequest(
                             HomeModelPickerAction.ToggleCompactSection, FamilyKey: section), cancellationToken));
+                        DiscoverIfExpanded();
                         return;
                     case "ChooseCompactModel" when parameter is HomeModelPickerCatalogueSelection compactChoice:
                         await Dispatch(() => _controller.ExecuteAsync(new HomeModelPickerActionRequest(

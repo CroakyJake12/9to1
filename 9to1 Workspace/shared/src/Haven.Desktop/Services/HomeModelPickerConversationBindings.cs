@@ -9,7 +9,7 @@ namespace Haven.Desktop.Services;
 /// is writable; model routes and participant changes still use the existing typed dispatcher.</summary>
 internal sealed class HomeModelPickerConversationBindings(HomeModelPickerCuiSurface surface, Func<bool> isCurrent,
     Action<HomeModelPickerReasoningLevelSelection>? selectReasoning = null, HomeModelActivity? activity = null,
-    HomeOutcomePicker? outcome = null)
+    HomeOutcomePicker? outcome = null, HomeModelSuggestions? suggestions = null)
     : ICuiWritableBindingContext, ICuiRepeatItemBindingContext, INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged
@@ -19,17 +19,20 @@ internal sealed class HomeModelPickerConversationBindings(HomeModelPickerCuiSurf
             surface.PropertyChanged += value;
             if (activity is not null) activity.PropertyChanged += value;
             if (outcome is not null) outcome.PropertyChanged += value;
+            if (suggestions is not null) suggestions.PropertyChanged += value;
         }
         remove
         {
             surface.PropertyChanged -= value;
             if (activity is not null) activity.PropertyChanged -= value;
             if (outcome is not null) outcome.PropertyChanged -= value;
+            if (suggestions is not null) suggestions.PropertyChanged -= value;
         }
     }
 
     public bool TryGetValue(string path, out object? value)
     {
+        if (suggestions is not null && suggestions.TryGetValue(path, out value)) return true;
         if (outcome is not null && outcome.TryGetValue(path, out value)) return true;
         if (activity is not null && activity.TryGetValue(path, out value)) return true;
         return surface.TryGetValue(path, out value);

@@ -1,5 +1,5 @@
 <DynamicUI Name="ChatAssistantMessage">
-  <Container Name="MessageRoot" Layout="Vertical" Width="100%" Gap="8px" Padding="0px 0px 16px 0px">
+  <Container Name="MessageRoot" Layout="Vertical" Hover="true" Width="100%" Gap="8px" Padding="0px 0px 16px 0px">
     <Container Name="AssistantIdentity" Layout="Wrap" Gap="9px">
       <Image Name="Avatar" Source="{{AVATAR}}" Width="24px" Height="24px" Radius="12px" Visibility="{{AVATARVISIBILITY}}" />
       <Text Name="Role" Content="{{AGENT}}" FontSize="14" FontWeight="650" Foreground="TextPrimary" VerticalAlignment="Center" />

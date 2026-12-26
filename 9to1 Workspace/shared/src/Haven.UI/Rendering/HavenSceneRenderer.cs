@@ -17,6 +17,9 @@ public sealed class HavenSceneRenderer
         bool ancestorFocusAllowed = true)
     {
         if (!element.IsIncluded || element.GetValue(HavenProperties.Visibility) != HavenVisibility.Visible) return;
+        // Transparent groups still take part in measurement, keyboard traversal
+        // and pointer hit testing. Their children must not paint through them.
+        if (element.GetValue(HavenProperties.Opacity) <= 0) return;
         if (element is Select { IsExpanded: true } expandedSelect && suppressContent?.Invoke(element) != true)
             context.CollectOverlaySelect(expandedSelect);
         var opacity = Math.Clamp(element.GetValue(HavenProperties.Opacity), 0d, 1d);

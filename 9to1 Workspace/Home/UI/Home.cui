@@ -345,7 +345,7 @@
                     <Text id="events-page-status" text="{Binding EventsSummary}" foreground="{Resource CuiTextSoftBrush}" margin="0 10 0 12" />
                     <Container id="events-page-items" Type="Vertical Stack" MaxHeight="480" VerticalScrolling="True" HorizontalScrolling="False" CellGap="8" role="list" accessible-name="Activity items">
                       <Repeat id="home-events-rows" Source="{Binding EventItems}" As="activity" Key="{Binding activity.EventId}">
-                        <Button id="home-event-row" action="SelectHomeEvent" Selected="{Binding activity.IsSelected}" IsEnabled="{Binding CanSelectEventObject, fallback=false}" accessible-name="{Binding activity.Summary}" HorizontalAlignment="Stretch" Padding="12" Margin="0 0 0 8">
+                        <Button id="home-event-row" action="SelectHomeEvent" Selected="{Binding activity.IsSelected}" IsEnabled="{Binding CanSelectEventObject, fallback=false}" accessible-name="{Binding activity.Summary}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="16 13" CornerRadius="17" Background="{Resource CuiPanelBrush}" BorderWidth="0">
                           <Container Type="Vertical Stack" CellGap="4" HorizontalAlignment="Stretch">
                             <Text Text="{Binding activity.Summary}" TextWrapping="Wrap" />
                             <Container Type="Wrap" CellGap="8">

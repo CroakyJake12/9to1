@@ -227,8 +227,9 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             // V7 first-time context policy (Auto / Set Manually). The setup is only exposed while a
             // real durable policy is absent for the selected model; a saved policy is read back and
             // shown without repeating setup.
-            case "HasFirstTimeContextSetup": value = _firstTimeContext is not null; return true;
-            case "FirstTimeContextHeading": value = _editingContextPolicy ? "Edit context" : "Set up model"; return true;
+            case "HasFirstTimeContextSetup": value = _firstTimeContext is not null &&
+                (NeedsModelSetup || IsSectionOpen("model") || IsSectionOpen("setup") || _editingContextPolicy); return true;
+            case "FirstTimeContextHeading": value = _editingContextPolicy ? "Edit context" : NeedsModelSetup ? "Set up model" : "Context"; return true;
             case "FirstTimeContextName": value = _firstTimeContext?.DisplayName ?? ""; return true;
             case "FirstTimeContextCapacity": value = FirstTimeContextCapacityLabel; return true;
             case "FirstTimeContextChoiceMessage":
@@ -462,6 +463,12 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
         _contextPolicyStatus = null;
         NotifyChanged();
     }
+
+    // Running models and existing profiles can use their current context
+    // without repeating first-use setup. Keep allocation editable in the list.
+    private bool NeedsModelSetup => _firstTimeContext is { ExpectedRevision: null } &&
+        CompactCatalogueModel is { } model && IsSavedProfileVisible(model) is null &&
+        CurrentRuntime is not { IsReady: true } && CurrentRuntime?.State != "on-demand";
 
     private bool IsSectionOpen(string section) =>
         _compactSections.TryGetValue((CompactRole, section), out var open)
