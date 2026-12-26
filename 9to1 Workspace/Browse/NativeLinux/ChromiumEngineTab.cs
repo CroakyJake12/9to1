@@ -39,6 +39,8 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
         get { lock (_gate) return _disposed || _retiring || _state.IsLoading ? null : _completedMainFrame; }
     }
     private bool _navigationBlocked;
+    private long _documentGeneration;
+    private string? _mainFrameId;
     private BrowserSnapshot _state;
     private bool _retiring, _disposed;
     private Task? _closeTask;
@@ -61,6 +63,7 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
     private static readonly HashSet<string> _trackedLifecycleEvents = new(StringComparer.Ordinal)
     {
         "Page.frameNavigated",
+        "Page.frameStoppedLoading",
         "Page.loadEventFired",
         "Page.lifecycleEvent",
         "Page.screencastFrame",
@@ -334,7 +337,7 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
         var assessment = ChromiumNavigationPolicy.Assess(address);
         if (!assessment.IsAllowed) throw new ArgumentException(assessment.Reason, nameof(address));
         lock (_gate) _loadingMainFrame = _completedMainFrame = null;
-        Publish(State with { Address = address, IsLoading = true, Status = "Loading…" });
+        Publish(State with { Address = address, Title = address.Host, IsLoading = true, Status = "Loading…" });
         var result = await SendCommandAsync("Page.navigate", new Dictionary<string, object?> { ["url"] = address.AbsoluteUri }, cancellationToken).ConfigureAwait(false);
         if (result.TryGetProperty("errorText", out var error) && error.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(error.GetString()))
             Publish(State with { IsLoading = false, Status = "Chromium could not load this page." });
@@ -422,6 +425,10 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
             case "Page.loadEventFired":
                 HandleLoadEventFired();
                 break;
+            case "Page.frameStoppedLoading":
+                if (_mainFrameId is not null && e.Params.TryGetProperty("frameId", out var stopped) &&
+                    stopped.GetString() == _mainFrameId && !_navigationBlocked) HandleLoadEventFired();
+                break;
             case "Page.screencastFrame":
                 HandleScreencastFrame(e.Params);
                 break;
@@ -457,15 +464,64 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
         }
 
         _navigationBlocked = false;
+        _mainFrameId = frame.TryGetProperty("id", out var id) ? id.GetString() : null;
         _committedAddress = uri;
-        lock (_gate) _loadingMainFrame = uri;
+        long generation;
+        lock (_gate)
+        {
+            generation = ++_documentGeneration;
+            _loadingMainFrame = uri;
+        }
+        var restored = parameters.TryGetProperty("type", out var type) && type.GetString() == "BackForwardCacheRestore";
+        if (restored && _view is ChromiumEngineSurface surface) surface.InvalidateDocument();
         Publish(State with
         {
             Address = uri,
-            Title = string.IsNullOrWhiteSpace(State.Title) ? uri.Host : State.Title,
+            Title = uri.Host,
             IsLoading = true,
             Status = "Loading…"
         });
+        if (restored)
+        {
+            // A cached renderer has already loaded. There may be no second
+            // loadEventFired, or another paint until the user interacts.
+            HandleLoadEventFired();
+            _ = QueueInputAsync(() => RefreshRestoredFrameAsync(generation));
+        }
+    }
+
+    private async Task RefreshRestoredFrameAsync(long generation)
+    {
+        // Chrome announces the document before the replacement render widget
+        // is active. Do not navigate a second time (in particular, never replay
+        // a form submission). Only retry the idempotent presentation step.
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            await Task.Delay(40 << attempt).ConfigureAwait(false);
+            ChromiumViewport viewport;
+            lock (_gate)
+            {
+                if (!_pageVisible || _retiring || generation != _documentGeneration) return;
+                viewport = _frameViewport;
+            }
+            try
+            {
+                await SendVoidAsync("Page.bringToFront", null, CancellationToken.None).ConfigureAwait(false);
+                await SendVoidAsync("Page.stopScreencast", null, CancellationToken.None).ConfigureAwait(false);
+                lock (_gate)
+                {
+                    _captureActive = false;
+                    if (!_pageVisible || _retiring || generation != _documentGeneration) return;
+                }
+                await StartCaptureAsync(viewport, CancellationToken.None).ConfigureAwait(false);
+                return;
+            }
+            catch (ChromiumCdpException) when (!_retiring)
+            {
+                if (attempt == 4 && generation == Interlocked.Read(ref _documentGeneration))
+                    Crash("Chromium could not display the restored page. Reload to try again.");
+            }
+        }
     }
 
     private void HandleLoadEventFired()
@@ -503,7 +559,14 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
             if (result.TryGetProperty("entries", out var entries) && result.TryGetProperty("currentIndex", out var indexEl))
             {
                 var current = indexEl.GetInt32();
-                Publish(State with { CanGoBack = current > 0, CanGoForward = current < entries.GetArrayLength() - 1 });
+                if ((uint)current >= entries.GetArrayLength()) return;
+                var entry = entries[current];
+                var state = State;
+                if (state.IsLoading || !entry.TryGetProperty("url", out var url) ||
+                    !Uri.TryCreate(url.GetString(), UriKind.Absolute, out var address) || state.Address != address) return;
+                var title = entry.TryGetProperty("title", out var pageTitle) ? pageTitle.GetString()?.Trim() : null;
+                Publish(state with { Title = string.IsNullOrWhiteSpace(title) ? address.Host : title,
+                    CanGoBack = current > 0, CanGoForward = current < entries.GetArrayLength() - 1 });
             }
         }
         catch { /* history refresh is best-effort and never fatal */ }

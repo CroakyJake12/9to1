@@ -173,6 +173,21 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
             PostDrain();
     }
 
+    // A restored renderer may have different pixels even at the same size.
+    // Do not let a stale frame take input for the new document.
+    internal void InvalidateDocument()
+    {
+        Interlocked.Exchange(ref _latestFrame, null);
+        Dispatcher.UIThread.Post(() =>
+        {
+            IImage? old;
+            lock (_gate) { old = _current; _current = null; }
+            (old as IDisposable)?.Dispose();
+            _frameViewport.Publish(null);
+            InvalidateVisual();
+        }, DispatcherPriority.Send);
+    }
+
     private void PostDrain()
     {
         try { Dispatcher.UIThread.Post(DrainFrames); }
@@ -184,7 +199,9 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         PendingFrame? frame;
         try
         {
-            while ((frame = Interlocked.Exchange(ref _latestFrame, null)) is not null)
+            // Present at most one frame per dispatch so high-rate video cannot
+            // starve shell navigation, input and paints on the UI thread.
+            if ((frame = Interlocked.Exchange(ref _latestFrame, null)) is not null)
                 PublishFrame(frame);
         }
         finally
