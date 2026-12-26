@@ -93,7 +93,9 @@ internal static class ChromiumEndpointPolicy
 /// </summary>
 internal sealed class ChromiumClient : IChromiumEndpoint
 {
-    private const int MaxFrameBytes = 16 * 1024 * 1024;
+    // Bounded CDP frame budget. Settled native-resolution PNG screenshots are larger
+    // than the old motion-only JPEG stream, so keep a generous capped ceiling for them.
+    private const int MaxFrameBytes = 64 * 1024 * 1024;
 
     private readonly IChromiumTransport _transport;
     private readonly ChromiumCdpRouter _router = new();

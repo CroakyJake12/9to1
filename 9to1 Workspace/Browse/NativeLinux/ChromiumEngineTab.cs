@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Avalonia.Controls;
 using Haven.Browser;
@@ -57,6 +58,25 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
     private Task? _viewportUpdate;
     private bool _viewportReady;
 
+    // Settled frames are captured once the page stops changing. Motion stays on the
+    // bounded screencast stream; a quiet page gets a native-resolution lossless PNG.
+    private static readonly TimeSpan SettledFrameDebounce = TimeSpan.FromMilliseconds(180);
+    private readonly CancellationTokenSource _settledCaptureLifetime = new();
+    private long _contentRevision;
+    private long _settledRevision;
+    private long _lastFrameTimestamp;
+    private int _settledPump;
+    private int _reportedSettledFailure;
+
+    // Drag state shared between UI input events and CDP dragIntercepted events.
+    private readonly object _dragGate = new();
+    private JsonElement? _interceptedDragData;
+    private bool _hostDragActive;
+    private double _lastMouseX, _lastMouseY;
+    private int _mouseButtons;
+    private int _lastMouseModifiers;
+    private readonly HashSet<string> _suppressedKeyUps = new(StringComparer.Ordinal);
+
     // Bounded set of known lifecycle events we care about for stall diagnosis. Only
     // these are recorded/emitted, so the diagnostic dictionary never grows with
     // arbitrary/unrelated method keys.
@@ -100,6 +120,8 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
             surface.ViewportChanged += OnViewportChanged;
             surface.KeyGesture += OnKey;
             surface.TextGesture += OnText;
+            surface.HostDragGesture += OnHostDrag;
+            surface.ContextAction += OnContextAction;
         }
     }
 
@@ -161,6 +183,16 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
             }, cancellationToken).ConfigureAwait(false);
             // Deny downloads by default; nothing is ever auto-downloaded or auto-granted.
             await SendVoidAsync("Browser.setDownloadBehavior", new Dictionary<string, object?> { ["behavior"] = "deny" }, cancellationToken).ConfigureAwait(false);
+            // Page-initiated HTML5 drags pause after dragIntercepted so the host can drive
+            // dragEnter/dragOver/drop through CDP instead of waiting for a native window.
+            try
+            {
+                await SendVoidAsync("Input.setInterceptDrags", new Dictionary<string, object?> { ["enabled"] = true }, cancellationToken).ConfigureAwait(false);
+            }
+            catch (ChromiumCdpException)
+            {
+                EmitDiagnostic("drag interception unavailable");
+            }
             // Browser-level target discovery (a browser command, not a page-session
             // command). Genuine new pages are attributed by opener id in HandleTargetCreated.
             await SendBrowserAsync("Target.setDiscoverTargets", new Dictionary<string, object?> { ["discover"] = true }, cancellationToken).ConfigureAwait(false);
@@ -187,6 +219,7 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
             await StartCaptureAsync(_viewport, cancellationToken).ConfigureAwait(false);
             lock (_gate) _viewportReady = true;
             if (_view is ChromiumEngineSurface actualSurface) OnViewportChanged(actualSurface, actualSurface.RequestedViewport);
+            RequestSettledCapture();
 
             Publish(_state with { Status = "Chromium page is ready." });
             _stage = "navigate";
@@ -219,6 +252,9 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
 
     private async Task StartCaptureAsync(ChromiumViewport viewport, CancellationToken token)
     {
+        // Continuous motion stays within the viewport's bounded pixel budget so the UI
+        // thread can decode frames affordably. A settled page is upgraded to a native
+        // resolution PNG by the debounced capture path below.
         await SendVoidAsync("Page.startScreencast", new Dictionary<string, object?>
         {
             ["format"] = "jpeg", ["quality"] = 95, ["maxWidth"] = viewport.ScaledCaptureWidth,
@@ -269,6 +305,7 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
             {
                 await SetViewportMetricsAsync(viewport, CancellationToken.None).ConfigureAwait(false);
                 await StartCaptureAsync(viewport, CancellationToken.None).ConfigureAwait(false);
+                RequestSettledCapture();
             }
             else if (_captureActive)
             {
@@ -323,6 +360,7 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
                 bool visibleNow; lock (_gate) { visibleNow = _pageVisible; _captureActive = false; }
                 if (visibleNow) await StartCaptureAsync(next, CancellationToken.None).ConfigureAwait(false);
                 lock (_gate) _viewport = next;
+                if (visibleNow) RequestSettledCapture();
             }
         }
         catch { lock (_gate) _viewportUpdate = null; throw; }
@@ -432,6 +470,9 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
             case "Page.screencastFrame":
                 HandleScreencastFrame(e.Params);
                 break;
+            case "Input.dragIntercepted":
+                HandleDragIntercepted(e.Params);
+                break;
             case "Fetch.requestPaused":
                 HandleFetchRequestPaused(e.Params);
                 break;
@@ -514,6 +555,7 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
                     if (!_pageVisible || _retiring || generation != _documentGeneration) return;
                 }
                 await StartCaptureAsync(viewport, CancellationToken.None).ConfigureAwait(false);
+                RequestSettledCapture();
                 return;
             }
             catch (ChromiumCdpException) when (!_retiring)
@@ -548,6 +590,7 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
         };
         Publish(snapshot);
         if (address is { Scheme: "http" or "https" }) PageCommitted?.Invoke(this, snapshot);
+        RequestSettledCapture();
         _ = QueueInputAsync(RefreshHistoryStateAsync);
     }
 
@@ -665,6 +708,9 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
             else _view.PresentFrame(jpeg);
         }
         catch (FormatException) { return; }
+        Interlocked.Increment(ref _contentRevision);
+        Volatile.Write(ref _lastFrameTimestamp, Stopwatch.GetTimestamp());
+        EnsureSettledPump();
         _ = QueueInputAsync(() => SendVoidAsync("Page.screencastFrameAck", new Dictionary<string, object?> { ["sessionId"] = session.GetInt32() }, CancellationToken.None));
     }
 
@@ -681,9 +727,263 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
         return expected;
     }
 
+    // ---- Settled native-resolution frames ----
+
+    private void RequestSettledCapture()
+    {
+        Interlocked.Increment(ref _contentRevision);
+        Volatile.Write(ref _lastFrameTimestamp, Stopwatch.GetTimestamp());
+        EnsureSettledPump();
+    }
+
+    private void EnsureSettledPump()
+    {
+        if (_retiring || _disposed || !_viewportReady) return;
+        if (Interlocked.CompareExchange(ref _settledPump, 1, 0) != 0) return;
+        try
+        {
+            _ = QueueInputAsync(RunSettledPumpAsync);
+        }
+        catch (Exception fault)
+        {
+            Interlocked.Exchange(ref _settledPump, 0);
+            EmitDiagnostic("settled capture scheduling failed kind=" + fault.GetType().Name);
+        }
+    }
+
+    private bool SettledCaptureCanRun()
+    {
+        lock (_gate) return !_retiring && !_disposed && _pageVisible;
+    }
+
+    private void ReportSettledFailure(string kind)
+    {
+        if (Interlocked.Exchange(ref _reportedSettledFailure, 1) == 0)
+            EmitDiagnostic("settled frame capture unavailable kind=" + kind);
+    }
+
+    private async Task<byte[]?> CaptureSettledFrameAsync()
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_settledCaptureLifetime.Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            var result = await SendCommandAsync("Page.captureScreenshot", new Dictionary<string, object?>
+            {
+                ["format"] = "png",
+                ["fromSurface"] = true,
+                ["captureBeyondViewport"] = false
+            }, timeout.Token).ConfigureAwait(false);
+            if (!result.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.String) return null;
+            var base64 = data.GetString();
+            if (string.IsNullOrEmpty(base64)) return null;
+            return Convert.FromBase64String(base64);
+        }
+        catch (OperationCanceledException) when (!_settledCaptureLifetime.IsCancellationRequested)
+        {
+            ReportSettledFailure("timeout");
+            return null;
+        }
+        catch (ChromiumCdpException)
+        {
+            ReportSettledFailure("cdp");
+            return null;
+        }
+        catch (FormatException)
+        {
+            ReportSettledFailure("decode");
+            return null;
+        }
+    }
+
+    private async Task RunSettledPumpAsync()
+    {
+        try
+        {
+            while (true)
+            {
+                lock (_gate) if (_retiring || _disposed || !_pageVisible) return;
+                var revision = Volatile.Read(ref _contentRevision);
+                if (revision == Interlocked.Read(ref _settledRevision)) return;
+                var elapsed = Stopwatch.GetElapsedTime(Volatile.Read(ref _lastFrameTimestamp));
+                if (elapsed < SettledFrameDebounce)
+                {
+                    await Task.Delay(SettledFrameDebounce - elapsed, _settledCaptureLifetime.Token).ConfigureAwait(false);
+                    continue;
+                }
+                ChromiumViewport viewport;
+                lock (_gate)
+                {
+                    if (_retiring || _disposed || !_pageVisible) return;
+                    viewport = _frameViewport;
+                }
+                var generation = Interlocked.Read(ref _documentGeneration);
+                var png = await CaptureSettledFrameAsync().ConfigureAwait(false);
+                Interlocked.Exchange(ref _settledRevision, revision);
+                if (png is null) continue;
+                if (!SettledCaptureCanRun()) return;
+                lock (_gate)
+                {
+                    if (_retiring || _disposed || !_pageVisible || viewport != _frameViewport) return;
+                }
+                if (Volatile.Read(ref _contentRevision) != revision ||
+                    Interlocked.Read(ref _documentGeneration) != generation)
+                    continue;
+                if (_view is ChromiumEngineSurface surface) surface.PresentFrame(png, viewport);
+                else _view.PresentFrame(png);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (ChromiumCdpException) { ReportSettledFailure("cdp"); }
+        catch (Exception fault) { ReportSettledFailure(fault.GetType().Name); }
+        finally
+        {
+            Interlocked.Exchange(ref _settledPump, 0);
+            if (SettledCaptureCanRun() &&
+                Volatile.Read(ref _contentRevision) != Interlocked.Read(ref _settledRevision))
+                EnsureSettledPump();
+        }
+    }
+
     // ---- Input routing ----
 
+    private void HandleDragIntercepted(JsonElement parameters)
+    {
+        if (parameters.ValueKind != JsonValueKind.Object ||
+            !parameters.TryGetProperty("data", out var data) ||
+            data.ValueKind != JsonValueKind.Object) return;
+        var clone = data.Clone();
+        JsonElement? prior = null;
+        bool cancelOnly;
+        double x, y; int modifiers;
+        lock (_dragGate)
+        {
+            x = _lastMouseX; y = _lastMouseY; modifiers = _lastMouseModifiers;
+            cancelOnly = _mouseButtons == 0 || _retiring || _disposed;
+            if (!cancelOnly)
+            {
+                prior = _interceptedDragData;
+                _interceptedDragData = clone;
+            }
+        }
+        if (prior is { } old) DispatchDragEvent("dragCancel", x, y, old, modifiers);
+        DispatchDragEvent(cancelOnly ? "dragCancel" : "dragEnter", x, y, clone, modifiers);
+    }
+
+    private void DispatchDragEvent(string type, double x, double y, object data, int modifiers)
+    {
+        if (_retiring || _disposed) return;
+        var parameters = new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["type"] = type,
+            ["x"] = x,
+            ["y"] = y,
+            ["data"] = data
+        };
+        if (modifiers != 0) parameters["modifiers"] = modifiers;
+        _ = QueueInputAsync(() => SendVoidAsync("Input.dispatchDragEvent", parameters, CancellationToken.None));
+    }
+
+    private void OnHostDrag(object? sender, ChromiumHostDragArgs args)
+    {
+        if (_retiring || _disposed) return;
+        var payload = new ChromiumHostDragPayload(args.Files, args.Text, args.DragOperationsMask);
+        var data = ChromiumDragDrop.BuildDragData(payload);
+        JsonElement? cancelIntercepted = null;
+        bool dispatch = true, sendEnter = false;
+        double cancelX, cancelY; int cancelModifiers;
+        lock (_dragGate)
+        {
+            cancelX = _lastMouseX; cancelY = _lastMouseY; cancelModifiers = _lastMouseModifiers;
+            _lastMouseX = args.X; _lastMouseY = args.Y; _lastMouseModifiers = args.Modifiers;
+            switch (args.Type)
+            {
+                case "dragEnter":
+                    if (_interceptedDragData is { } intercepted)
+                    {
+                        _interceptedDragData = null;
+                        cancelIntercepted = intercepted;
+                    }
+                    _hostDragActive = true;
+                    break;
+                case "dragOver":
+                    if (!_hostDragActive) { _hostDragActive = true; sendEnter = true; }
+                    break;
+                case "drop":
+                    if (!_hostDragActive) sendEnter = true;
+                    _hostDragActive = false;
+                    break;
+                case "dragCancel":
+                    if (!_hostDragActive) dispatch = false;
+                    _hostDragActive = false;
+                    break;
+                default:
+                    dispatch = false;
+                    break;
+            }
+        }
+        if (cancelIntercepted is { } cancelData) DispatchDragEvent("dragCancel", cancelX, cancelY, cancelData, cancelModifiers);
+        if (!dispatch) return;
+        if (sendEnter) DispatchDragEvent("dragEnter", args.X, args.Y, data, args.Modifiers);
+        DispatchDragEvent(args.Type, args.X, args.Y, data, args.Modifiers);
+    }
+
     private void OnMouse(object? sender, ChromiumMouseArgs args)
+    {
+        if (args.Type == "mouseWheel")
+        {
+            var wheel = BuildMouseParameters(args);
+            _ = QueueInputAsync(() => SendVoidAsync("Input.dispatchMouseEvent", wheel, CancellationToken.None));
+            return;
+        }
+        JsonElement? cancelDrag = null, dragData = null;
+        var dragType = string.Empty;
+        double dragX = args.X, dragY = args.Y;
+        var dragModifiers = args.Modifiers;
+        bool sendMouse;
+        lock (_dragGate)
+        {
+            if (args.Type != "mouseWheel")
+            {
+                _lastMouseX = args.X; _lastMouseY = args.Y; _lastMouseModifiers = args.Modifiers;
+                _mouseButtons = args.Buttons;
+            }
+            if (args.Type == "mousePressed")
+            {
+                if (_interceptedDragData is { } prior)
+                {
+                    _interceptedDragData = null;
+                    cancelDrag = prior;
+                    dragX = _lastMouseX; dragY = _lastMouseY; dragModifiers = _lastMouseModifiers;
+                }
+                sendMouse = true;
+            }
+            else if (args.Type == "mouseMoved" && _interceptedDragData is { } moved)
+            {
+                dragType = "dragOver"; dragData = moved; sendMouse = false;
+            }
+            else if (args.Type == "mouseReleased" && _interceptedDragData is { } released)
+            {
+                _interceptedDragData = null;
+                dragType = "drop"; dragData = released; sendMouse = false;
+            }
+            else
+            {
+                sendMouse = true;
+            }
+        }
+        if (cancelDrag is { } priorDrag) DispatchDragEvent("dragCancel", dragX, dragY, priorDrag, dragModifiers);
+        if (dragData is { } active)
+        {
+            DispatchDragEvent(dragType, args.X, args.Y, active, args.Modifiers);
+            return;
+        }
+        if (!sendMouse) return;
+        var parameters = BuildMouseParameters(args);
+        _ = QueueInputAsync(() => SendVoidAsync("Input.dispatchMouseEvent", parameters, CancellationToken.None));
+    }
+
+    private static Dictionary<string, object?> BuildMouseParameters(ChromiumMouseArgs args)
     {
         var parameters = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
@@ -694,12 +994,44 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
         };
         if (args.Button is not null) parameters["button"] = args.Button;
         if (args.ClickCount > 0) parameters["clickCount"] = args.ClickCount;
+        if (args.Modifiers != 0) parameters["modifiers"] = args.Modifiers;
         if (args.Type == "mouseWheel") { parameters["deltaX"] = args.DeltaX; parameters["deltaY"] = args.DeltaY; }
-        _ = QueueInputAsync(() => SendVoidAsync("Input.dispatchMouseEvent", parameters, CancellationToken.None));
+        return parameters;
     }
 
     internal void OnKey(object? sender, ChromiumKeyArgs args)
     {
+        if (args.Type == "keyDown")
+        {
+            if (args.AutoRepeat && _suppressedKeyUps.Contains(args.Key)) return;
+            if (args.Key == "Escape")
+            {
+                JsonElement? drag; double x, y; int modifiers;
+                lock (_dragGate)
+                {
+                    drag = _interceptedDragData;
+                    _interceptedDragData = null;
+                    x = _lastMouseX; y = _lastMouseY; modifiers = _lastMouseModifiers;
+                }
+                if (drag is { } active)
+                {
+                    _suppressedKeyUps.Add(args.Key);
+                    DispatchDragEvent("dragCancel", x, y, active, modifiers);
+                    return;
+                }
+            }
+            if (TryGetClipboardAction(args, out var action))
+            {
+                _suppressedKeyUps.Add(args.Key);
+                if (!args.AutoRepeat)
+                    _ = QueueInputAsync(() => HandleClipboardActionAsync(action));
+                return;
+            }
+        }
+        else if (args.Type == "keyUp")
+        {
+            if (_suppressedKeyUps.Remove(args.Key)) return;
+        }
         var parameters = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["type"] = args.Type,
@@ -720,6 +1052,95 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
             if (args.Type == "keyDown") _lastKeyText = args.Text;
         }
         _ = QueueInputAsync(() => SendVoidAsync("Input.dispatchKeyEvent", parameters, CancellationToken.None));
+    }
+
+    private static bool TryGetClipboardAction(ChromiumKeyArgs args, out ChromiumContextAction action)
+    {
+        action = default;
+        if (args.Type != "keyDown") return false;
+        if (args.Modifiers == 2 && args.Key == "c") { action = ChromiumContextAction.Copy; return true; }
+        if (args.Modifiers == 2 && args.Key == "x") { action = ChromiumContextAction.Cut; return true; }
+        if ((args.Modifiers == 2 || args.Modifiers == 10) && args.Key == "v") { action = ChromiumContextAction.Paste; return true; }
+        if (args.Modifiers == 2 && args.Key == "Insert") { action = ChromiumContextAction.Copy; return true; }
+        if (args.Modifiers == 8 && args.Key == "Insert") { action = ChromiumContextAction.Paste; return true; }
+        return false;
+    }
+
+    private void OnContextAction(object? sender, ChromiumContextAction action)
+    {
+        if (_retiring || _disposed) return;
+        _ = QueueInputAsync(() => HandleClipboardActionAsync(action));
+    }
+
+    private async Task HandleClipboardActionAsync(ChromiumContextAction action)
+    {
+        try
+        {
+            switch (action)
+            {
+                case ChromiumContextAction.Copy:
+                    await CopySelectionAsync(cut: false).ConfigureAwait(false);
+                    break;
+                case ChromiumContextAction.Cut:
+                    await CopySelectionAsync(cut: true).ConfigureAwait(false);
+                    break;
+                case ChromiumContextAction.Paste:
+                    await PasteFromHostClipboardAsync().ConfigureAwait(false);
+                    break;
+                case ChromiumContextAction.SelectAll:
+                    await SelectAllAsync().ConfigureAwait(false);
+                    break;
+            }
+        }
+        catch (OperationCanceledException) when (_retiring || _disposed) { }
+        catch (ChromiumCdpException) { EmitDiagnostic("clipboard action failed action=" + action); }
+        catch (Exception fault) { EmitDiagnostic("clipboard action failed action=" + action + " kind=" + fault.GetType().Name); }
+    }
+
+    private async Task CopySelectionAsync(bool cut)
+    {
+        if (_view is not ChromiumEngineSurface surface) return;
+        var generation = Interlocked.Read(ref _documentGeneration);
+        var response = await SendCommandAsync("Runtime.evaluate", new Dictionary<string, object?>
+        {
+            ["expression"] = ChromiumClipboard.ReadSelectionScript,
+            ["returnByValue"] = true,
+            ["userGesture"] = true
+        }, CancellationToken.None).ConfigureAwait(false);
+        var selection = ChromiumClipboard.ParseSelection(response);
+        if (selection is null || selection.Text.Length == 0) return;
+        await surface.WriteClipboardTextAsync(selection.Text).ConfigureAwait(false);
+        if (!cut || !selection.Editable || Interlocked.Read(ref _documentGeneration) != generation) return;
+        await SendCommandAsync("Runtime.evaluate", new Dictionary<string, object?>
+        {
+            ["expression"] = ChromiumClipboard.DeleteSelectionScript,
+            ["returnByValue"] = true,
+            ["userGesture"] = true
+        }, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private async Task PasteFromHostClipboardAsync()
+    {
+        if (_view is not ChromiumEngineSurface surface) return;
+        var text = await surface.ReadClipboardTextAsync().ConfigureAwait(false);
+        if (string.IsNullOrEmpty(text)) return;
+        text = ChromiumClipboard.Bound(text);
+        if (string.IsNullOrEmpty(text)) return;
+        await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { surface.Focus(); }).GetTask().ConfigureAwait(false);
+        await SendVoidAsync("Input.insertText", new Dictionary<string, object?>
+        {
+            ["text"] = text
+        }, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private async Task SelectAllAsync()
+    {
+        await SendCommandAsync("Runtime.evaluate", new Dictionary<string, object?>
+        {
+            ["expression"] = ChromiumClipboard.SelectAllScript,
+            ["returnByValue"] = true,
+            ["userGesture"] = true
+        }, CancellationToken.None).ConfigureAwait(false);
     }
 
     internal void OnText(object? sender, ChromiumTextArgs args)
@@ -888,6 +1309,10 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
         var failures = new List<Exception>();
         async Task Join(Task? task) { if (task is null) return; try { await task.ConfigureAwait(false); } catch (Exception failure) { failures.Add(failure); } }
 
+        // Cancel a pending settled-frame screenshot before joining sources so a slow
+        // compositor never delays tab retirement.
+        try { _settledCaptureLifetime.Cancel(); } catch (ObjectDisposedException) { }
+
         // A failed original transfer retirement keeps its real endpoint and view
         // attached; do not destroy its source while merely retaining an exception.
         if (_responseDownloads is not null) await _responseDownloads.DisposeAsync().ConfigureAwait(false);
@@ -924,9 +1349,12 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
             surface.ViewportChanged -= OnViewportChanged;
             surface.KeyGesture -= OnKey;
             surface.TextGesture -= OnText;
+            surface.HostDragGesture -= OnHostDrag;
+            surface.ContextAction -= OnContextAction;
         }
         await _lease.DisposeAsync().ConfigureAwait(false);
         lock (_gate) _disposed = true;
+        _settledCaptureLifetime.Dispose();
         if (failures.Count != 0) throw new AggregateException("Chromium retained its engine source failures.", failures);
     }
 

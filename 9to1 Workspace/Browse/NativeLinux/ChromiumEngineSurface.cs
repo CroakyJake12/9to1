@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -9,7 +10,20 @@ namespace HavenOS.Apps.Browse;
 
 /// <summary>Raw pointer gesture forwarded from the engine surface to CDP. The X/Y
 /// coordinates and wheel deltas are already scaled to the render viewport.</summary>
-public sealed record ChromiumMouseArgs(string Type, double X, double Y, string? Button, int Buttons, int ClickCount, double DeltaX = 0, double DeltaY = 0);
+public sealed record ChromiumMouseArgs(string Type, double X, double Y, string? Button, int Buttons, int ClickCount, double DeltaX = 0, double DeltaY = 0, int Modifiers = 0);
+
+/// <summary>Host drag/drop gesture in viewport coordinates. <see cref="Type"/> is one of
+/// dragEnter/dragOver/drop/dragCancel and the payload is already bounded and validated.</summary>
+public sealed record ChromiumHostDragArgs(string Type, double X, double Y, IReadOnlyList<string> Files, string? Text, int DragOperationsMask, int Modifiers = 0);
+
+/// <summary>Host context-menu action for the focused Chromium page.</summary>
+public enum ChromiumContextAction
+{
+    Copy,
+    Cut,
+    Paste,
+    SelectAll
+}
 
 /// <summary>Raw key gesture forwarded from the engine surface to CDP. The text
 /// carries the genuine platform symbol (layout/shift-aware) for printable keys and
@@ -25,7 +39,8 @@ public sealed record ChromiumTextArgs(string Text);
 public interface IChromiumEngineView
 {
     Control View { get; }
-    void PresentFrame(byte[] jpeg);
+    /// <summary>Presents an encoded frame: a bounded JPEG during motion or a native-resolution PNG when settled.</summary>
+    void PresentFrame(byte[] encoded);
 }
 
 /// <summary>UI-thread state: input uses only the viewport of the displayed, decoded frame.</summary>
@@ -66,6 +81,13 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
     private ChromiumViewport _requestedViewport = ChromiumViewport.Default;
     private readonly ChromiumViewportFrameState _frameViewport = new();
     private readonly HashSet<string> _pressedMouseButtons = new(StringComparer.Ordinal);
+    private (double X, double Y) _lastPointerPosition;
+    private ContextMenu? _contextMenu;
+    private bool _hostDragActive;
+    private object? _hostDragTransfer;
+    private ChromiumHostDragPayload? _hostDragPayload;
+    private double _hostDragX, _hostDragY;
+    private int _hostDragModifiers;
     private TopLevel? _topLevel;
     internal ChromiumViewport RequestedViewport => Volatile.Read(ref _requestedViewport);
     internal event EventHandler<ChromiumViewport>? ViewportChanged;
@@ -137,12 +159,26 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         catch { /* diagnostics are best-effort and never fatal */ }
     }
 
-    public ChromiumEngineSurface() => Focusable = true;
+    public ChromiumEngineSurface()
+    {
+        Focusable = true;
+        DragDrop.SetAllowDrop(this, true);
+        DragDrop.AddDragEnterHandler(this, OnHostDragOver);
+        DragDrop.AddDragOverHandler(this, OnHostDragOver);
+        DragDrop.AddDragLeaveHandler(this, OnHostDragLeave);
+        DragDrop.AddDropHandler(this, OnHostDrop);
+    }
 
     public Control View => this;
 
-    /// <summary>Raised for every accepted screencast frame (JPEG bytes).</summary>
+    /// <summary>Raised for every accepted frame (bounded JPEG during motion, native PNG when settled).</summary>
     public event Action<byte[]>? FramePresented;
+
+    /// <summary>Raised for host-side drag/drop gestures (external files or text).</summary>
+    public event EventHandler<ChromiumHostDragArgs>? HostDragGesture;
+
+    /// <summary>Raised when the host context menu invokes Copy/Cut/Paste/Select All.</summary>
+    public event EventHandler<ChromiumContextAction>? ContextAction;
 
     /// <summary>Raised for pointer pressed/moved/released/wheel gestures.</summary>
     public event EventHandler<ChromiumMouseArgs>? MouseGesture;
@@ -153,22 +189,22 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
     /// <summary>Raised for composed text input.</summary>
     public event EventHandler<ChromiumTextArgs>? TextGesture;
 
-    /// <summary>Feeds the next screencast JPEG frame to the surface. Only the
+    /// <summary>Feeds the next encoded frame to the surface. Only the
     /// latest frame is ever published; a single bounded UI drain coalesces the
     /// queue so notifications never accumulate unboundedly.</summary>
-    public void PresentFrame(byte[] jpeg) => PresentFrame(jpeg, null);
+    public void PresentFrame(byte[] encoded) => PresentFrame(encoded, null);
 
-    internal void PresentFrame(byte[] jpeg, ChromiumViewport? viewport)
+    internal void PresentFrame(byte[] encoded, ChromiumViewport? viewport)
     {
-        if (jpeg is null || jpeg.Length == 0) return;
-        FramePresented?.Invoke(jpeg);
+        if (encoded is null || encoded.Length == 0) return;
+        FramePresented?.Invoke(encoded);
         var received = Interlocked.Increment(ref _framesReceived);
         if (!_reportedReceived)
         {
             _reportedReceived = true;
-            EmitDiagnostic($"surface received bytes={jpeg.Length} frames={received} attached={_attached}");
+            EmitDiagnostic($"surface received bytes={encoded.Length} frames={received} attached={_attached}");
         }
-        _latestFrame = new(jpeg, viewport);
+        _latestFrame = new(encoded, viewport);
         if (Interlocked.CompareExchange(ref _frameQueued, 1, 0) == 0)
             PostDrain();
     }
@@ -180,6 +216,8 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         Interlocked.Exchange(ref _latestFrame, null);
         Dispatcher.UIThread.Post(() =>
         {
+            CancelHostDrag();
+            _contextMenu?.Close();
             IImage? old;
             lock (_gate) { old = _current; _current = null; }
             (old as IDisposable)?.Dispose();
@@ -276,23 +314,33 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         base.OnPointerPressed(e);
         if (!_frameViewport.CanAcceptInput) { e.Handled = true; return; }
         Focus();
-        var (button, buttons) = ResolveButton(e);
+        var (button, _) = ResolveButton(e);
         var (x, y) = Scale(e.GetPosition(this));
-        if (button is not null) _pressedMouseButtons.Add(button);
-        MouseGesture?.Invoke(this, new ChromiumMouseArgs("mousePressed", x, y, button, buttons, 1));
+        _lastPointerPosition = (x, y);
+        _pressedMouseButtons.Add(button);
+        // Capture so held-button movement, drag-out and release outside the
+        // content bounds keep reaching the page instead of losing the gesture.
+        e.Pointer.Capture(this);
+        MouseGesture?.Invoke(this, new ChromiumMouseArgs("mousePressed", x, y, button, PressedButtonMask(), 1,
+            Modifiers: ChromiumKeyMap.ToCdpModifiers(e.KeyModifiers)));
         e.Handled = true;
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        var (button, buttons) = ResolveButton(e);
-        if (button is null || !_pressedMouseButtons.Remove(button)) { e.Handled = true; return; }
+        var (button, _) = ResolveButton(e);
+        if (!_pressedMouseButtons.Remove(button)) { e.Handled = true; return; }
         // Finish an admitted press even while resizing, outside page content so the
         // stale image cannot turn its release into a click on a different element.
-        var (x, y) = _frameViewport.CanAcceptInput ? Scale(e.GetPosition(this)) : (-1d, -1d);
-        buttons = _pressedMouseButtons.Sum(value => value == "right" ? 2 : value == "middle" ? 4 : 1);
-        MouseGesture?.Invoke(this, new ChromiumMouseArgs("mouseReleased", x, y, button, buttons, 1));
+        var canUsePage = _frameViewport.CanAcceptInput;
+        var (x, y) = canUsePage ? Scale(e.GetPosition(this)) : (-1d, -1d);
+        if (canUsePage) _lastPointerPosition = (x, y);
+        var buttons = PressedButtonMask();
+        if (_pressedMouseButtons.Count == 0) e.Pointer.Capture(null);
+        MouseGesture?.Invoke(this, new ChromiumMouseArgs("mouseReleased", x, y, button, buttons, 1,
+            Modifiers: ChromiumKeyMap.ToCdpModifiers(e.KeyModifiers)));
+        if (canUsePage && button == "right") RequestContextMenu();
         e.Handled = true;
     }
 
@@ -300,10 +348,27 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
     {
         base.OnPointerMoved(e);
         if (!_frameViewport.CanAcceptInput) { e.Handled = true; return; }
-        var buttons = e.GetCurrentPoint(this).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed ? 1 : 0;
+        // Read the real held-button state from the pointer rather than the update kind:
+        // a move carries "Other", so checking LeftButtonPressed here reported buttons=0
+        // and ended the page's drag state on every mouse-move.
+        var properties = e.GetCurrentPoint(this).Properties;
+        var buttons = (properties.IsLeftButtonPressed ? 1 : 0) |
+            (properties.IsRightButtonPressed ? 2 : 0) |
+            (properties.IsMiddleButtonPressed ? 4 : 0) |
+            (properties.IsXButton1Pressed ? 8 : 0) |
+            (properties.IsXButton2Pressed ? 16 : 0);
         var (x, y) = Scale(e.GetPosition(this));
-        MouseGesture?.Invoke(this, new ChromiumMouseArgs("mouseMoved", x, y, null, buttons, 0));
+        _lastPointerPosition = (x, y);
+        MouseGesture?.Invoke(this, new ChromiumMouseArgs("mouseMoved", x, y, null, buttons, 0,
+            Modifiers: ChromiumKeyMap.ToCdpModifiers(e.KeyModifiers)));
         e.Handled = true;
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        var fallback = _frameViewport.CanAcceptInput ? _lastPointerPosition : (-1d, -1d);
+        ReleaseHeldButtons(fallback);
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
@@ -311,8 +376,10 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         base.OnPointerWheelChanged(e);
         if (!_frameViewport.CanAcceptInput) { e.Handled = true; return; }
         var (x, y) = Scale(e.GetPosition(this));
+        _lastPointerPosition = (x, y);
         var delta = ChromiumViewport.WheelPixels(e.Delta, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
-        MouseGesture?.Invoke(this, new ChromiumMouseArgs("mouseWheel", x, y, null, 0, 0, delta.X, delta.Y));
+        MouseGesture?.Invoke(this, new ChromiumMouseArgs("mouseWheel", x, y, null, 0, 0, delta.X, delta.Y,
+            Modifiers: ChromiumKeyMap.ToCdpModifiers(e.KeyModifiers)));
         e.Handled = true;
     }
 
@@ -377,6 +444,9 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
+        CancelHostDrag();
+        _contextMenu?.Close();
+        ReleaseHeldButtons((-1d, -1d));
         _attached = false;
         LayoutUpdated -= OnLayoutRetryTopLevel;
         if (_topLevel is not null) _topLevel.ScalingChanged -= OnScalingChanged;
@@ -387,13 +457,211 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         (current as IDisposable)?.Dispose();
     }
 
-    private (string? Button, int Buttons) ResolveButton(PointerEventArgs e)
+    /// <summary>Reads selected text from the owning platform clipboard on the UI thread.
+    /// Only explicit user clipboard gestures call this; it never runs in the background.</summary>
+    internal Task<string?> ReadClipboardTextAsync()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+            return Dispatcher.UIThread.InvokeAsync(ReadClipboardTextAsync);
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is null) return Task.FromResult<string?>(null);
+        return ReadClipboardTextCoreAsync(clipboard);
+    }
+
+    private static async Task<string?> ReadClipboardTextCoreAsync(IClipboard clipboard)
+    {
+        try { return await clipboard.TryGetTextAsync(); }
+        catch (Exception) { return null; }
+    }
+
+    internal Task WriteClipboardTextAsync(string text)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+            return Dispatcher.UIThread.InvokeAsync(() => WriteClipboardTextAsync(text));
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is null) return Task.CompletedTask;
+        return WriteClipboardTextCoreAsync(clipboard, text);
+    }
+
+    private static async Task WriteClipboardTextCoreAsync(IClipboard clipboard, string text)
+    {
+        try { await clipboard.SetTextAsync(text); }
+        catch (Exception) { }
+    }
+
+    private void RequestContextMenu()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_attached || !_frameViewport.CanAcceptInput) return;
+            (_contextMenu ??= BuildContextMenu()).Open(this);
+        });
+    }
+
+    private ContextMenu BuildContextMenu()
+    {
+        var menu = new ContextMenu();
+        AddContextItem(menu, "Copy", ChromiumContextAction.Copy);
+        AddContextItem(menu, "Cut", ChromiumContextAction.Cut);
+        AddContextItem(menu, "Paste", ChromiumContextAction.Paste);
+        menu.Items.Add(new Separator());
+        AddContextItem(menu, "Select All", ChromiumContextAction.SelectAll);
+        return menu;
+    }
+
+    private void AddContextItem(ContextMenu menu, string header, ChromiumContextAction action)
+    {
+        var item = new MenuItem { Header = header };
+        Avalonia.Automation.AutomationProperties.SetName(item, header);
+        item.Click += (_, _) =>
+        {
+            _contextMenu?.Close();
+            ContextAction?.Invoke(this, action);
+            Dispatcher.UIThread.Post(() => { if (_attached) Focus(); });
+        };
+        menu.Items.Add(item);
+    }
+
+    private void OnHostDragOver(object? sender, DragEventArgs e)
+    {
+        if (!_frameViewport.CanAcceptInput)
+        {
+            CancelHostDrag();
+            e.DragEffects = DragDropEffects.None;
+            e.Handled = true;
+            return;
+        }
+        if (!EnsureHostDragPayload(e.DataTransfer))
+        {
+            CancelHostDrag();
+            e.DragEffects = DragDropEffects.None;
+            e.Handled = true;
+            return;
+        }
+        var payload = _hostDragPayload!;
+        var (x, y) = MapHostDragPoint(e.GetPosition(this));
+        _hostDragX = x; _hostDragY = y;
+        _hostDragModifiers = ChromiumKeyMap.ToCdpModifiers(e.KeyModifiers);
+        var type = _hostDragActive ? "dragOver" : "dragEnter";
+        _hostDragActive = true;
+        e.DragEffects = DragDropEffects.Copy;
+        e.Handled = true;
+        HostDragGesture?.Invoke(this, new ChromiumHostDragArgs(type, x, y, payload.Files, payload.Text,
+            payload.DragOperationsMask, _hostDragModifiers));
+    }
+
+    private void OnHostDragLeave(object? sender, DragEventArgs e)
+    {
+        CancelHostDrag();
+        e.Handled = true;
+    }
+
+    private void OnHostDrop(object? sender, DragEventArgs e)
+    {
+        if (!_frameViewport.CanAcceptInput)
+        {
+            CancelHostDrag();
+            e.DragEffects = DragDropEffects.None;
+            e.Handled = true;
+            return;
+        }
+        var payload = ChromiumDragDrop.TryRead(e.DataTransfer) ?? _hostDragPayload;
+        if (payload is null)
+        {
+            CancelHostDrag();
+            e.DragEffects = DragDropEffects.None;
+            e.Handled = true;
+            return;
+        }
+        var (x, y) = MapHostDragPoint(e.GetPosition(this));
+        var modifiers = ChromiumKeyMap.ToCdpModifiers(e.KeyModifiers);
+        var wasActive = _hostDragActive;
+        _hostDragActive = false;
+        _hostDragTransfer = null;
+        _hostDragPayload = null;
+        e.DragEffects = DragDropEffects.Copy;
+        e.Handled = true;
+        if (!wasActive)
+            HostDragGesture?.Invoke(this, new ChromiumHostDragArgs("dragEnter", x, y, payload.Files, payload.Text,
+                payload.DragOperationsMask, modifiers));
+        HostDragGesture?.Invoke(this, new ChromiumHostDragArgs("drop", x, y, payload.Files, payload.Text,
+            payload.DragOperationsMask, modifiers));
+    }
+
+    private bool EnsureHostDragPayload(IDataTransfer transfer)
+    {
+        if (_hostDragActive && ReferenceEquals(transfer, _hostDragTransfer) && _hostDragPayload is not null) return true;
+        var payload = ChromiumDragDrop.TryRead(transfer);
+        if (payload is null) return false;
+        if (_hostDragActive) CancelHostDrag();
+        _hostDragTransfer = transfer;
+        _hostDragPayload = payload;
+        return true;
+    }
+
+    private (double X, double Y) MapHostDragPoint(Point point)
+    {
+        var mapped = _frameViewport.Displayed.MapPoint(point, Bounds.Size);
+        return (mapped.X, mapped.Y);
+    }
+
+    private void CancelHostDrag()
+    {
+        if (!_hostDragActive || _hostDragPayload is not { } payload)
+        {
+            _hostDragActive = false;
+            _hostDragTransfer = null;
+            _hostDragPayload = null;
+            return;
+        }
+        var x = _hostDragX; var y = _hostDragY; var modifiers = _hostDragModifiers;
+        _hostDragActive = false;
+        _hostDragTransfer = null;
+        _hostDragPayload = null;
+        HostDragGesture?.Invoke(this, new ChromiumHostDragArgs("dragCancel", x, y, payload.Files, payload.Text,
+            payload.DragOperationsMask, modifiers));
+    }
+
+    private void ReleaseHeldButtons((double X, double Y) position)
+    {
+        if (_pressedMouseButtons.Count == 0) return;
+        var held = _pressedMouseButtons.ToArray();
+        _pressedMouseButtons.Clear();
+        var buttons = 0;
+        foreach (var button in held) buttons |= ButtonBit(button);
+        foreach (var button in held)
+        {
+            buttons &= ~ButtonBit(button);
+            MouseGesture?.Invoke(this, new ChromiumMouseArgs("mouseReleased", position.X, position.Y, button, buttons, 1));
+        }
+    }
+
+    private int PressedButtonMask()
+    {
+        var buttons = 0;
+        foreach (var button in _pressedMouseButtons) buttons |= ButtonBit(button);
+        return buttons;
+    }
+
+    private static int ButtonBit(string button) => button switch
+    {
+        "left" => 1,
+        "right" => 2,
+        "middle" => 4,
+        "back" => 8,
+        "forward" => 16,
+        _ => 0
+    };
+
+    private (string Button, int Bit) ResolveButton(PointerEventArgs e)
     {
         var kind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
         return kind switch
         {
             PointerUpdateKind.RightButtonPressed or PointerUpdateKind.RightButtonReleased => ("right", 2),
             PointerUpdateKind.MiddleButtonPressed or PointerUpdateKind.MiddleButtonReleased => ("middle", 4),
+            PointerUpdateKind.XButton1Pressed or PointerUpdateKind.XButton1Released => ("back", 8),
+            PointerUpdateKind.XButton2Pressed or PointerUpdateKind.XButton2Released => ("forward", 16),
             _ => ("left", 1)
         };
     }
