@@ -90,7 +90,7 @@ public static class CuiControlTemplates
         target.Bind(property, new Binding(path) { Source = source, Mode = twoWay ? BindingMode.TwoWay : BindingMode.OneWay });
     private static void Resource(Control target, AvaloniaProperty property, string key) =>
         target.Bind(property, target.GetResourceObservable(key));
-    private static Border Frame(TemplatedControl owner, Control? content = null)
+    private static CuiMaterialBorder Frame(TemplatedControl owner, Control? content = null)
     {
         var frame = new CuiMaterialBorder { Child = content };
         Bind(frame, Border.BackgroundProperty, owner, "Background"); Bind(frame, Border.BorderBrushProperty, owner, "BorderBrush");
@@ -101,7 +101,8 @@ public static class CuiControlTemplates
     }
     private static ContentPresenter Presenter(TemplatedControl owner, INameScope scope, string name = "PART_ContentPresenter", string property = "Content")
     {
-        var presenter = Name(new ContentPresenter(), name, scope);
+        var presenter = Name(owner is Avalonia.Controls.Button and not (CheckBox or RadioButton or ToggleSwitch)
+            ? new CommandPresenter() : new ContentPresenter(), name, scope);
         // A retiring template must release its visual content when its templated
         // parent is removed. A Binding with Source=owner survives that removal
         // and leaves the same Control parented by the old presenter on retemplate.
@@ -119,6 +120,64 @@ public static class CuiControlTemplates
             Bind(presenter, ContentPresenter.VerticalContentAlignmentProperty, owner, "VerticalContentAlignment");
         }
         return presenter;
+    }
+
+    /// <summary>Respect an authored hit area even when its theme was designed
+    /// for a larger button. Preserve the actual glyphs, reducing only the
+    /// decorative inset if it would otherwise clip a single line or icon.</summary>
+    private sealed class CommandPresenter : ContentPresenter
+    {
+        private Thickness _inset;
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            if (Child is not (TextBlock or Image)) return base.MeasureOverride(availableSize);
+            var content = Child;
+            var padding = Padding;
+            // Asymmetric insets often reserve a leading icon or a trailing
+            // disclosure. An ellipsised or wrapping label must respect them.
+            // Only centred, single-item controls may reclaim both edges.
+            var mayTrimX = padding.Left == padding.Right && HorizontalContentAlignment == HorizontalAlignment.Center &&
+                (content is Image || Content is string && content is TextBlock { TextWrapping: TextWrapping.NoWrap });
+            var mayTrimY = padding.Top == padding.Bottom;
+            if (!mayTrimX && !mayTrimY || padding == default)
+            {
+                _inset = padding;
+                return base.MeasureOverride(availableSize);
+            }
+            var measuredWidth = mayTrimX ? availableSize.Width : Math.Max(0, availableSize.Width - padding.Left - padding.Right);
+            content.Measure(new Size(measuredWidth, availableSize.Height));
+            static double Scale(double available, double wanted, double total) =>
+                total <= 0 || !double.IsFinite(available) ? 1 : Math.Clamp((available - wanted) / total, 0, 1);
+            var x = mayTrimX ? Scale(availableSize.Width, content.DesiredSize.Width, padding.Left + padding.Right) : 1;
+            var y = mayTrimY ? Scale(availableSize.Height, content.DesiredSize.Height, padding.Top + padding.Bottom) : 1;
+            _inset = new Thickness(padding.Left * x, padding.Top * y, padding.Right * x, padding.Bottom * y);
+            if (_inset == padding) return base.MeasureOverride(availableSize);
+            return new Size(content.DesiredSize.Width + _inset.Left + _inset.Right,
+                content.DesiredSize.Height + _inset.Top + _inset.Bottom);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            if (Child is not (TextBlock or Image) || _inset == Padding) return base.ArrangeOverride(finalSize);
+            var area = new Rect(finalSize).Deflate(_inset);
+            var width = HorizontalContentAlignment == HorizontalAlignment.Stretch ? area.Width : Math.Min(area.Width, Child.DesiredSize.Width);
+            var height = VerticalContentAlignment == VerticalAlignment.Stretch ? area.Height : Math.Min(area.Height, Child.DesiredSize.Height);
+            var left = HorizontalContentAlignment switch
+            {
+                HorizontalAlignment.Center => area.X + (area.Width - width) / 2,
+                HorizontalAlignment.Right => area.Right - width,
+                _ => area.Left
+            };
+            var top = VerticalContentAlignment switch
+            {
+                VerticalAlignment.Center => area.Y + (area.Height - height) / 2,
+                VerticalAlignment.Bottom => area.Bottom - height,
+                _ => area.Top
+            };
+            Child.Arrange(new Rect(left, top, width, height));
+            return finalSize;
+        }
     }
 
     private static Control Button(Button owner, INameScope scope)
@@ -255,7 +314,7 @@ public static class CuiControlTemplates
         Resource(hoverTrack, Border.BackgroundProperty, "CuiSwitchHoverBrush");
         Resource(hoverTrack, Border.CornerRadiusProperty, "CuiSwitchTrackRadius");
         var onTrack = new Border();
-        Resource(onTrack, Border.BackgroundProperty, "CuiAccentBrush");
+        Resource(onTrack, Border.BackgroundProperty, "CuiAccentPrimaryBrush");
         Resource(onTrack, Border.CornerRadiusProperty, "CuiSwitchTrackRadius");
 
         var surface = new Panel { Children = { offTrack, hoverTrack, onTrack } };
@@ -499,7 +558,7 @@ public static class CuiControlTemplates
         var rail = new SliderRail(owner, thumb) { IsHitTestVisible = false };
         Resource(rail, TemplatedControl.CornerRadiusProperty, "CuiRailRadius");
         Resource(rail, TemplatedControl.BackgroundProperty, "CuiSliderTrackBrush");
-        Resource(rail, TemplatedControl.BorderBrushProperty, "CuiAccentBrush");
+        Resource(rail, TemplatedControl.BorderBrushProperty, "CuiAccentPrimaryBrush");
         return new Panel { Children = { rail, track } };
     }
 
@@ -695,20 +754,29 @@ public static class CuiControlTemplates
         Bind(iconGlyph, TextBlock.TextProperty, owner, "IconGlyph");
         Resource(iconGlyph, TextBlock.ForegroundProperty, "CuiTextBrush");
         Grid.SetColumn(iconGlyph, 0); row.Children.Add(iconGlyph);
-        TextBlock? shortcut = null, arrow = null;
+        TextBlock? shortcut = null;
+        var arrow = new Avalonia.Controls.Shapes.Path
+        {
+            Data = Geometry.Parse(owner.IsTopLevel ? "M1 1 L5 5 L9 1" : "M1 1 L5 5 L1 9"),
+            Width = owner.IsTopLevel ? 10 : 6, Height = owner.IsTopLevel ? 6 : 10,
+            StrokeThickness = 1.6, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round,
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
+            IsHitTestVisible = false
+        };
+        Resource(arrow, Avalonia.Controls.Shapes.Shape.StrokeProperty, "CuiTextSoftBrush");
         if (!owner.IsTopLevel)
         {
             shortcut = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
             Bind(shortcut, TextBlock.TextProperty, owner, "InputGesture");
             Resource(shortcut, TextBlock.ForegroundProperty, "CuiTextSoftBrush");
             Grid.SetColumn(shortcut, 2); row.Children.Add(shortcut);
-            arrow = new TextBlock { Text = "›", IsVisible = owner.Items.Count > 0, VerticalAlignment = VerticalAlignment.Center };
+            arrow.IsVisible = owner.Items.Count > 0;
             Grid.SetColumn(arrow, 3); row.Children.Add(arrow);
         }
         else
         {
-            arrow = new TextBlock { Text = "▾", IsVisible = false, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(5, 0, 0, 0), IsHitTestVisible = false };
-            Resource(arrow, TextBlock.ForegroundProperty, "CuiTextSoftBrush");
+            arrow.IsVisible = false;
+            arrow.Margin = new Thickness(6, 0, 0, 0);
             row.Children.Add(arrow);
         }
         void UpdateRow()

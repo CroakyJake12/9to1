@@ -10,7 +10,7 @@ using SkiaSharp;
 namespace CakeOS.Cui.Runtime;
 
 /// <summary>CUI's material surface adapter. Decoration never reparents its content or intercepts input.</summary>
-public class CuiMaterialBorder : Border
+public partial class CuiMaterialBorder : Border
 {
     private MaterialLayer? _materialLayer;
     private Border? _hoverLayer;
@@ -90,6 +90,11 @@ public class CuiMaterialBorder : Border
         if (_hoverLayer is not null)
         {
             _hoverLayer.Measure(rect.Size); _hoverLayer.Arrange(rect);
+        }
+        if (_textReveal is not null)
+        {
+            _textReveal.Measure(size);
+            _textReveal.Arrange(new Rect(size));
         }
         return size;
     }

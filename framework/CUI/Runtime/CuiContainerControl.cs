@@ -219,7 +219,8 @@ public class CuiContainerControl : CuiMaterialBorder, IDisposable
             CuiPropertyLevel.Overlay, "CUI compound focus", -100);
         _compoundFocusHandler = (_, change) =>
         {
-            if (change.Property == InputElement.IsKeyboardFocusWithinProperty)
+            if (change.Property == InputElement.IsKeyboardFocusWithinProperty ||
+                change.Property == InputElement.IsPointerOverProperty && Classes.Contains("cui-tint-focus"))
                 ApplyCompoundFocus();
         };
         PropertyChanged += _compoundFocusHandler;
@@ -234,9 +235,18 @@ public class CuiContainerControl : CuiMaterialBorder, IDisposable
         var invalid = _compoundFocusScope?.HasValidationError ?? false;
         // Truthful descendant validation wins over focus on the outer compound ring so a genuine
         // error is never hidden; otherwise valid focused/rest state uses the theme-owned brush.
+        var tint = Classes.Contains("cui-tint-focus");
+        var subtle = tint && !invalid && !(this.TryFindResource("CuiHighContrast", out var high) && high is true);
+        if (tint)
+        {
+            var accent = this.TryFindResource("CuiAccentBrush", out var active) && active is ISolidColorBrush colour
+                ? colour.Color : (_focusBrush as ISolidColorBrush)?.Color;
+            SetHoverTint(subtle && (focused || IsPointerOver) && accent is { } ink
+                ? Color.FromArgb((byte)(focused ? 14 : 7), ink.R, ink.G, ink.B) : null);
+        }
         IBrush? brush;
         if (invalid) brush = _validationBrush;
-        else brush = focused && _focusBrush is not null ? _focusBrush : Avalonia.Media.Brushes.Transparent;
+        else brush = focused && !subtle && _focusBrush is not null ? _focusBrush : Avalonia.Media.Brushes.Transparent;
         CuiPropertyPresentation.Set(this, "BorderBrush", brush ?? Avalonia.Media.Brushes.Transparent,
             CuiPropertyLevel.Overlay, "CUI compound focus", -100);
         CuiPropertyPresentation.Set(this, "BorderThickness", new Thickness(_focusThickness),

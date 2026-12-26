@@ -1,312 +1,68 @@
+using System.Collections.Frozen;
+using System.Globalization;
+
 namespace Haven.UI;
 
-/// <summary>
-/// Minimal canonical line-icon geometry used by the Haven renderer. Geometry
-/// is expressed in a 24x24 Haven view box; platform backends only rasterise it.
-/// Unknown keys deliberately return a visible fallback instead of disappearing.
-/// </summary>
+/// <summary>Canonical, platform-independent interface paths. The packaged SVGs
+/// are authored from the same 24-unit strokes. No caller supplies path data.</summary>
 public static class HavenIconCatalog
 {
-    private static readonly HavenRect ViewBox = new(0, 0, 24, 24);
+    public const double StrokeWidth = 1.75;
+    private static readonly FrozenDictionary<string, Lazy<HavenGeometry>> Shapes = Load();
 
-    public static HavenGeometry Resolve(string? key) => (key ?? string.Empty).Trim().ToLowerInvariant() switch
+    public static HavenGeometry Resolve(string? key) =>
+        Shapes.TryGetValue(key?.Trim() ?? string.Empty, out var shape) ? shape.Value : Shapes["help-circle"].Value;
+
+    private static FrozenDictionary<string, Lazy<HavenGeometry>> Load()
     {
-        // Core Space presentation keys are separate from user-selected generic icon keys.
-        // The Desktop packaged SVG family uses the same 24x24 outline identities.
-        "space-chat" => Geometry(new HavenPathFigure(new HavenPoint(12, 3),
-            [new HavenArcSegment(new HavenPoint(21, 12), new HavenSize(9, 9), SweepDirection: HavenSweepDirection.Clockwise),
-             new HavenArcSegment(new HavenPoint(12, 21), new HavenSize(9, 9), SweepDirection: HavenSweepDirection.Clockwise),
-             new HavenArcSegment(new HavenPoint(7.4, 19.7), new HavenSize(9, 9), SweepDirection: HavenSweepDirection.Clockwise),
-             new HavenLineSegment(new HavenPoint(3, 21)), new HavenLineSegment(new HavenPoint(4.3, 16.6)),
-             new HavenArcSegment(new HavenPoint(3, 12), new HavenSize(9, 9), SweepDirection: HavenSweepDirection.Clockwise),
-             new HavenArcSegment(new HavenPoint(12, 3), new HavenSize(9, 9), SweepDirection: HavenSweepDirection.Clockwise)], true)),
-        "space-study" => Geometry(Line((2, 8.5), (12, 3.5), (22, 8.5), (12, 13.5), (2, 8.5)),
-            new HavenPathFigure(new HavenPoint(6, 12), [new HavenLineSegment(new HavenPoint(6, 17.5)),
-                new HavenQuadraticBezierSegment(new HavenPoint(12, 21.5), new HavenPoint(18, 17.5)),
-                new HavenLineSegment(new HavenPoint(18, 12))]), Line((22, 8.5), (22, 18))),
-        "space-agent" => Geometry(new HavenPathFigure(new HavenPoint(10.5, 16),
-            [new HavenLineSegment(new HavenPoint(4, 16)),
-             new HavenQuadraticBezierSegment(new HavenPoint(2, 16), new HavenPoint(2, 14)),
-             new HavenLineSegment(new HavenPoint(2, 5)),
-             new HavenQuadraticBezierSegment(new HavenPoint(2, 3), new HavenPoint(4, 3)),
-             new HavenLineSegment(new HavenPoint(18, 3)),
-             new HavenQuadraticBezierSegment(new HavenPoint(20, 3), new HavenPoint(20, 5)),
-             new HavenLineSegment(new HavenPoint(20, 9.5))]),
-            Line((11, 16), (11, 20)), Line((8, 20), (13, 20)),
-            Line((13, 10.5), (14.7, 21), (17.2, 18), (21, 17.6), (13, 10.5)),
-            Line((10.3, 8.4), (9.2, 7.3)), Line((13.3, 6.8), (13.3, 5.4)), Line((16.3, 8.1), (17.3, 7.1))),
-        "space-assistant" => Geometry(RoundedBox(4, 6.9, 16, 14.1, 2), Line((12, 6.9), (12, 3), (8.9, 3)),
-            Line((8.3, 11.5), (8.3, 12.5)), Line((15.7, 11.5), (15.7, 12.5)), Line((9.4, 17), (14.6, 17)),
-            Line((1.3, 11.9), (1.3, 16.1)), Line((22.7, 11.9), (22.7, 16.1))),
-        "space-shopping" => Geometry(Line((5, 7), (19, 7), (21, 21), (3, 21), (5, 7)),
-            new HavenPathFigure(new HavenPoint(8, 9), [new HavenLineSegment(new HavenPoint(8, 6)),
-                new HavenQuadraticBezierSegment(new HavenPoint(8, 2), new HavenPoint(12, 2)),
-                new HavenQuadraticBezierSegment(new HavenPoint(16, 2), new HavenPoint(16, 6)),
-                new HavenLineSegment(new HavenPoint(16, 9))])),
-        "space-research" => Geometry(Circle(10.5, 10.5, 8), Line((16.8, 16.8), (21.7, 21.7)),
-            Line((6.55, 9.55), (9.2, 12.2), (14.45, 6.95))),
-        "space-translate" => Geometry(Line((3, 6), (14, 6)), Line((8, 3), (8, 6)),
-            new HavenPathFigure(new HavenPoint(12, 6), [new HavenQuadraticBezierSegment(new HavenPoint(11.6, 12.5), new HavenPoint(3, 18))]),
-            new HavenPathFigure(new HavenPoint(5.1, 9), [new HavenQuadraticBezierSegment(new HavenPoint(7.7, 14), new HavenPoint(12, 16))]),
-            Line((14, 21.8), (18, 12), (22, 21.8)), Line((16, 18), (20, 18))),
-        "space-roleplay" => Geometry(Circle(12, 12, 10), Line((16.7, 7.3), (13.8, 13.8), (7.3, 16.7), (10.2, 10.2), (16.7, 7.3))),
-        "space-browse" => Geometry(RoundedBox(2, 3, 20, 18, 2), Line((3, 8), (21, 8)), Line((9, 8), (9, 21))),
-        "space-settings" => Geometry(Circle(7, 6, 2), Line((2, 6), (4.1, 6)), Line((9.9, 6), (22, 6)),
-            Circle(17, 12, 2), Line((2, 12), (14.1, 12)), Line((19.9, 12), (22, 12)),
-            Circle(7, 18, 2), Line((2, 18), (4.1, 18)), Line((9.9, 18), (22, 18))),
-        "layout-dashboard" => Geometry(RoundedBox(3, 3, 7, 10, 1.5), RoundedBox(14, 3, 7, 6, 1.5),
-            RoundedBox(3, 17, 7, 4, 1.5), RoundedBox(14, 13, 7, 8, 1.5)),
-        "square-plus" => Geometry(RoundedBox(3, 3, 18, 18, 2.5), Line((8, 12), (16, 12)), Line((12, 8), (12, 16))),
-        "library-shelves" => Geometry(RoundedBox(3, 5, 4, 15, 1), RoundedBox(8.5, 5, 4, 15, 1),
-            Line((14, 6), (17, 5), (21, 19), (18, 20), (14, 6))),
-        "assistant-bot" => Geometry(RoundedBox(4, 8, 16, 12, 2.5), Line((12, 8), (12, 4), (8, 4)),
-            Line((1, 13), (4, 13)), Line((20, 13), (23, 13)), Line((9, 12), (9, 15)), Line((15, 12), (15, 15))),
-        "devices-network" => Geometry(RoundedBox(9, 3, 6, 5, 1), RoundedBox(2.5, 16, 6, 5, 1),
-            RoundedBox(15.5, 16, 6, 5, 1), Line((12, 8), (12, 12)), Line((5.5, 16), (5.5, 12), (18.5, 12), (18.5, 16))),
-        "account-user" => Geometry(Circle(12, 8, 3.5), Arc((5, 20), (19, 20), (7, 6)), Line((5, 20), (19, 20))),
-        "user-check" => Geometry(Circle(9, 7, 4), Arc((2, 21), (13, 18), (7, 7)),
-            Line((16, 13), (18, 15), (22, 10))),
-        "compass" => Geometry(Circle(12, 12, 9), Line((16, 8), (14, 14), (8, 16), (10, 10), (16, 8))),
-        "filter" => Geometry(Line((4, 4), (20, 4), (14, 11), (14, 18), (10, 21), (10, 11), (4, 4))),
-        "sliders" => Geometry(Line((3, 6), (7, 6)), Line((11, 6), (21, 6)), Circle(9, 6, 2),
-            Line((3, 12), (13, 12)), Line((17, 12), (21, 12)), Circle(15, 12, 2),
-            Line((3, 18), (6, 18)), Line((10, 18), (21, 18)), Circle(8, 18, 2)),
-        "home" => Geometry(Line((3, 11), (12, 3), (21, 11)), Line((5, 9), (5, 21), (10, 21), (10, 15), (14, 15), (14, 21), (19, 21), (19, 9))),
-        "wave" => Geometry(Line((3, 10), (3, 14)), Line((7, 6), (7, 18)), Line((12, 3), (12, 21)), Line((17, 7), (17, 17)), Line((21, 10), (21, 14))),
-        "volume" => Geometry(new HavenPathFigure(new HavenPoint(3, 9), [new HavenLineSegment(new HavenPoint(7, 9)), new HavenLineSegment(new HavenPoint(12, 5)), new HavenLineSegment(new HavenPoint(12, 19)), new HavenLineSegment(new HavenPoint(7, 15)), new HavenLineSegment(new HavenPoint(3, 15))], true),
-            Arc((16, 8), (16, 16), (5, 5)), Arc((19, 4), (19, 20), (10, 10))),
-        "shield" or "shield-check" => Geometry(new HavenPathFigure(new HavenPoint(12, 3),
-            [new HavenLineSegment(new HavenPoint(20, 6)), new HavenLineSegment(new HavenPoint(19, 15)), new HavenLineSegment(new HavenPoint(16, 19)), new HavenLineSegment(new HavenPoint(12, 22)), new HavenLineSegment(new HavenPoint(8, 19)), new HavenLineSegment(new HavenPoint(5, 15)), new HavenLineSegment(new HavenPoint(4, 6))], true), Line((8, 12), (11, 15), (16, 9))),
-        "boards" => Geometry(new HavenPathFigure(new HavenPoint(3, 4),
-            [new HavenLineSegment(new HavenPoint(21, 4)), new HavenLineSegment(new HavenPoint(21, 20)), new HavenLineSegment(new HavenPoint(3, 20))], true), Line((9, 4), (9, 20)), Line((15, 4), (15, 20)), Line((5, 8), (7, 8)), Line((11, 8), (13, 8)), Line((17, 8), (19, 8)), Line((5, 12), (7, 12)), Line((11, 12), (13, 12))),
-        "plus" or "add" => Geometry(Line((12, 4), (12, 20)), Line((4, 12), (20, 12))),
-        "close" or "x" => Geometry(Line((5, 5), (19, 19)), Line((19, 5), (5, 19))),
-        "check" => Geometry(Line((4, 13), (9, 18), (20, 6))),
-        "more" or "ellipsis" => Geometry(Circle(6, 12, 1.25), Circle(12, 12, 1.25), Circle(18, 12, 1.25)),
-        "grip" => Geometry(Circle(8, 5, 1.35), Circle(16, 5, 1.35),
-            Circle(8, 12, 1.35), Circle(16, 12, 1.35), Circle(8, 19, 1.35), Circle(16, 19, 1.35)),
-        "chevron-left" => Geometry(Line((16, 5), (9, 12), (16, 19))),
-        "chevron-right" => Geometry(Line((8, 5), (15, 12), (8, 19))),
-        "window" => Geometry(new HavenPathFigure(new HavenPoint(3, 5), [new HavenLineSegment(new HavenPoint(21, 5)), new HavenLineSegment(new HavenPoint(21, 19)), new HavenLineSegment(new HavenPoint(3, 19))], true), Line((3, 9), (21, 9)), Circle(6, 7, .8), Circle(9, 7, .8)),
-        "cpu" => Geometry(new HavenPathFigure(new HavenPoint(7, 7), [new HavenLineSegment(new HavenPoint(17, 7)), new HavenLineSegment(new HavenPoint(17, 17)), new HavenLineSegment(new HavenPoint(7, 17))], true), Line((10, 3), (10, 7)), Line((14, 3), (14, 7)), Line((10, 17), (10, 21)), Line((14, 17), (14, 21)), Line((3, 10), (7, 10)), Line((3, 14), (7, 14)), Line((17, 10), (21, 10)), Line((17, 14), (21, 14))),
-        "bell" => Geometry(Line((5, 17), (7, 15), (7, 10)), Arc((7, 10), (17, 10), (5, 5)), Line((17, 10), (17, 15), (19, 17), (5, 17)), Arc((10, 19), (14, 19), (2, 2))),
-        "chevron-down" => Geometry(Line((5, 8), (12, 15), (19, 8))),
-        "chevron-up" => Geometry(Line((5, 16), (12, 9), (19, 16))),
-        "arrow-up" => Geometry(Line((5, 12), (12, 5), (19, 12)), Line((12, 5), (12, 20))),
-        "arrow-down" => Geometry(Line((5, 12), (12, 19), (19, 12)), Line((12, 4), (12, 19))),
-        "arrow-left" => Geometry(Line((12, 5), (5, 12), (12, 19)), Line((5, 12), (20, 12))),
-        "arrow-right" => Geometry(Line((12, 5), (19, 12), (12, 19)), Line((4, 12), (19, 12))),
-        "arrow-up-right" => Geometry(Line((7, 7), (17, 7), (17, 17)), Line((7, 17), (17, 7))),
-        "indent-increase" => Geometry(Line((3, 12), (8, 12)), Line((5, 9), (8, 12), (5, 15)),
-            RoundedBox(11, 4.5, 10, 2.4, 1.1), RoundedBox(11, 10.8, 10, 2.4, 1.1), RoundedBox(11, 17.1, 10, 2.4, 1.1)),
-        "indent-decrease" => Geometry(Line((8, 12), (3, 12)), Line((6, 9), (3, 12), (6, 15)),
-            RoundedBox(11, 4.5, 10, 2.4, 1.1), RoundedBox(11, 10.8, 10, 2.4, 1.1), RoundedBox(11, 17.1, 10, 2.4, 1.1)),
-        "search" => Geometry(Circle(10, 10, 6), Line((14.5, 14.5), (20, 20))),
-        "info" => Geometry(Circle(12, 12, 9), Circle(12, 7, 1), Line((12, 10), (12, 17)), Line((10, 17), (14, 17))),
-        "chat" => Geometry(new HavenPathFigure(new HavenPoint(4, 5),
-            [new HavenLineSegment(new HavenPoint(20, 5)), new HavenLineSegment(new HavenPoint(20, 16)), new HavenLineSegment(new HavenPoint(11, 16)), new HavenLineSegment(new HavenPoint(6, 20)), new HavenLineSegment(new HavenPoint(6, 16)), new HavenLineSegment(new HavenPoint(4, 16))], true)),
-        "messages-square" => Geometry(new HavenPathFigure(new HavenPoint(3, 3),
-            [new HavenLineSegment(new HavenPoint(17, 3)), new HavenLineSegment(new HavenPoint(17, 13)), new HavenLineSegment(new HavenPoint(8, 13)), new HavenLineSegment(new HavenPoint(3, 17))], true),
-            Line((8, 16), (16, 16), (21, 21), (21, 7), (20, 7))),
-        "folder" => Geometry(new HavenPathFigure(new HavenPoint(3, 6),
-            [new HavenLineSegment(new HavenPoint(10, 6)), new HavenLineSegment(new HavenPoint(12, 9)), new HavenLineSegment(new HavenPoint(21, 9)), new HavenLineSegment(new HavenPoint(21, 19)), new HavenLineSegment(new HavenPoint(3, 19))], true)),
-        // The existing Desktop/Assets/refresh.svg line artwork, kept in the shared
-        // stroke geometry so every icon:refresh consumer receives the complete mark.
-        "refresh" => Geometry(Arc((4, 12), (18.93, 8), (8, 8)), Arc((20, 12), (5.07, 16), (8, 8)),
-            Line((17.65, 6.35), (20.5, 4), (20.5, 9.5), (15, 9.5))),
-        "study" => Geometry(new HavenPathFigure(new HavenPoint(3, 5),
-            [new HavenLineSegment(new HavenPoint(10, 7)), new HavenLineSegment(new HavenPoint(10, 20)), new HavenLineSegment(new HavenPoint(3, 18))], true),
-            new HavenPathFigure(new HavenPoint(21, 5),
-            [new HavenLineSegment(new HavenPoint(14, 7)), new HavenLineSegment(new HavenPoint(14, 20)), new HavenLineSegment(new HavenPoint(21, 18))], true)),
-        "file" or "notes" => Geometry(new HavenPathFigure(new HavenPoint(6, 3),
-            [new HavenLineSegment(new HavenPoint(15, 3)), new HavenLineSegment(new HavenPoint(20, 8)), new HavenLineSegment(new HavenPoint(20, 21)), new HavenLineSegment(new HavenPoint(6, 21))], true),
-            Line((15, 3), (15, 8), (20, 8)), Line((9, 12), (17, 12)), Line((9, 16), (16, 16))),
-        "file-pen" => Geometry(Line((10, 21), (4, 21), (4, 3), (14, 3), (19, 8), (19, 10)),
-            Line((14, 3), (14, 8), (19, 8)),
-            new HavenPathFigure(new HavenPoint(12, 21), [new HavenLineSegment(new HavenPoint(13, 17)),
-                new HavenLineSegment(new HavenPoint(20, 10)), new HavenLineSegment(new HavenPoint(23, 13)),
-                new HavenLineSegment(new HavenPoint(16, 20))], true), Line((18, 12), (21, 15))),
-        "section" => Geometry(RoundedBox(4, 4, 16, 6, 1.5), RoundedBox(4, 14, 16, 6, 1.5),
-            Line((8, 5.5), (18, 5.5)), Line((8, 7.5), (16, 7.5)), Line((8, 15.5), (18, 15.5)), Line((8, 17.5), (16, 17.5))),
-        "table" => Geometry(RoundedBox(3, 4, 18, 16, 2), Line((3, 10), (21, 10)),
-            Line((3, 15), (21, 15)), Line((9, 4), (9, 20)), Line((15, 4), (15, 20))),
-        "chart" => Geometry(Line((4, 20), (20, 20)), Line((4, 20), (4, 4)),
-            RoundedBox(7, 13, 3, 7, 1), RoundedBox(12, 9, 3, 11, 1), RoundedBox(17, 5, 3, 15, 1)),
-        "agents" or "agent" or "agent-default" or "agent-auto" or "agent-research" or "duo" => Geometry(Circle(8, 8, 3), Circle(16.5, 8.5, 2.5), Line((3, 20), (3, 17), (5, 14), (11, 14), (13, 17), (13, 20)), Line((14, 14), (19, 14), (21, 17), (21, 20))),
-        "skills" => Geometry(new HavenPathFigure(new HavenPoint(3, 6),
-            [new HavenLineSegment(new HavenPoint(9, 5)), new HavenLineSegment(new HavenPoint(12, 7)), new HavenLineSegment(new HavenPoint(15, 5)), new HavenLineSegment(new HavenPoint(21, 6)), new HavenLineSegment(new HavenPoint(21, 19)), new HavenLineSegment(new HavenPoint(15, 18)), new HavenLineSegment(new HavenPoint(12, 20)), new HavenLineSegment(new HavenPoint(9, 18)), new HavenLineSegment(new HavenPoint(3, 19))], true), Line((12, 7), (12, 20))),
-        "plugin" or "puzzle" => Geometry(Line((7, 3), (7, 8)), Line((12, 3), (12, 8)),
-            new HavenPathFigure(new HavenPoint(5, 8), [new HavenLineSegment(new HavenPoint(14, 8)), new HavenLineSegment(new HavenPoint(14, 12)), new HavenLineSegment(new HavenPoint(18, 12)), new HavenLineSegment(new HavenPoint(18, 17)), new HavenLineSegment(new HavenPoint(14, 17)), new HavenLineSegment(new HavenPoint(14, 21)), new HavenLineSegment(new HavenPoint(6, 21)), new HavenLineSegment(new HavenPoint(6, 17)), new HavenLineSegment(new HavenPoint(3, 17)), new HavenLineSegment(new HavenPoint(3, 12)), new HavenLineSegment(new HavenPoint(6, 12)), new HavenLineSegment(new HavenPoint(6, 8))], true)),
-        "gamepad" => Geometry(RoundedBox(3, 8, 18, 9, 3), Line((7.5, 11), (7.5, 15)), Line((5.5, 13), (9.5, 13)), Circle(15.5, 11, 1.2), Circle(18, 13.5, 1.2)),
-        "apps" => Geometry(RoundedBox(3, 3, 8, 8, 1.5), RoundedBox(13, 3, 8, 8, 1.5), RoundedBox(3, 13, 8, 8, 1.5), RoundedBox(13, 13, 8, 8, 1.5)),
-        "bolt" or "rapid" or "build" => Geometry(new HavenPathFigure(new HavenPoint(13, 2),
-            [new HavenLineSegment(new HavenPoint(5, 13)), new HavenLineSegment(new HavenPoint(11, 13)), new HavenLineSegment(new HavenPoint(10, 22)), new HavenLineSegment(new HavenPoint(19, 10)), new HavenLineSegment(new HavenPoint(13, 10))], true)),
-        "prompt" => Geometry(Circle(12, 9, 6), Line((9, 15), (9, 18), (15, 18), (15, 15)), Line((10, 21), (14, 21))),
-        "rocket" => Geometry(new HavenPathFigure(new HavenPoint(14, 3),
-            [new HavenLineSegment(new HavenPoint(21, 3)), new HavenLineSegment(new HavenPoint(21, 10)), new HavenLineSegment(new HavenPoint(13, 18)), new HavenLineSegment(new HavenPoint(8, 16)), new HavenLineSegment(new HavenPoint(6, 11))], true), Circle(16.5, 7.5, 1.8), Line((7, 15), (3, 21), (9, 19))),
-        "browse" => Geometry(Circle(12, 12, 9), Line((3, 12), (21, 12)), Line((12, 3), (12, 21)), Arc((12, 3), (12, 21), (5, 9)), Arc((12, 21), (12, 3), (5, 9))),
-        "tasks" or "plan" => Geometry(Line((5, 5), (8, 5), (8, 8), (5, 8), (5, 5)), Line((11, 6.5), (20, 6.5)), Line((5, 11), (8, 11), (8, 14), (5, 14), (5, 11)), Line((11, 12.5), (20, 12.5)), Line((5, 17), (8, 17), (8, 20), (5, 20), (5, 17)), Line((11, 18.5), (18, 18.5))),
-        "studio" => Geometry(Line((9, 5), (3, 12), (9, 19)), Line((15, 5), (21, 12), (15, 19)), Line((13, 4), (11, 20))),
-        "test" or "experiment" or "flask" => Geometry(Line((9, 3), (15, 3)), Line((11, 3), (11, 9), (5, 20), (19, 20), (13, 9), (13, 3)), Line((8, 15), (16, 15))),
-        "bookmark" => Geometry(new HavenPathFigure(new HavenPoint(7, 3),
-            [new HavenLineSegment(new HavenPoint(17, 3)), new HavenLineSegment(new HavenPoint(17, 21)), new HavenLineSegment(new HavenPoint(12, 17)), new HavenLineSegment(new HavenPoint(7, 21))], true)),
-        "book" => Resolve("study"),
-        "code" => Resolve("studio"),
-        "globe" => Resolve("browse"),
-        "calendar" => Geometry(new HavenPathFigure(new HavenPoint(4, 6), [new HavenLineSegment(new HavenPoint(20, 6)), new HavenLineSegment(new HavenPoint(20, 20)), new HavenLineSegment(new HavenPoint(4, 20))], true), Line((4, 10), (20, 10)), Line((8, 3), (8, 7)), Line((16, 3), (16, 7))),
-        "target" => Geometry(Circle(12, 12, 8), Circle(12, 12, 3), Line((12, 2), (12, 6)), Line((12, 18), (12, 22)), Line((2, 12), (6, 12)), Line((18, 12), (22, 12))),
-        "palette" => Geometry(Circle(11, 12, 8), Circle(8, 8, 1), Circle(13, 7, 1), Circle(16, 11, 1), Arc((13, 19), (19, 15), (5, 5))),
-        "present" => Geometry(new HavenPathFigure(new HavenPoint(3, 4), [new HavenLineSegment(new HavenPoint(21, 4)), new HavenLineSegment(new HavenPoint(21, 17)), new HavenLineSegment(new HavenPoint(3, 17))], true), Line((8, 21), (12, 17), (16, 21))),
-        "data" => Geometry(Arc((5, 6), (19, 6), (7, 3)), Arc((19, 6), (5, 6), (7, 3)), Line((5, 6), (5, 18)), Arc((5, 18), (19, 18), (7, 3)), Line((19, 18), (19, 6))),
-        "vision" => Geometry(Arc((3, 12), (21, 12), (10, 7)), Arc((21, 12), (3, 12), (10, 7)), Circle(12, 12, 3)),
-        "play" => Geometry(new HavenPathFigure(new HavenPoint(8, 5), [new HavenLineSegment(new HavenPoint(19, 12)), new HavenLineSegment(new HavenPoint(8, 19))], true)),
-        // Catalogue keys for the not-yet-implemented Apps tiles (Train, Sculpt,
-        // Virtual Device, Connect, Projector, Story Sequences). Without entries
-        // these tiles showed the boxed-X unknown fallback in the All-apps view,
-        // indistinguishable from a missing-icon error.
-        "train" => Geometry(RoundedBox(6, 3, 12, 13, 2), Line((6, 10), (18, 10)),
-            Circle(9.5, 13.5, 1.2), Circle(14.5, 13.5, 1.2), Line((4, 21), (9, 16)), Line((20, 21), (15, 16))),
-        "box" => Geometry(Line((12, 3), (20, 7), (20, 17), (12, 21), (4, 17), (4, 7), (12, 3)),
-            Line((4, 7), (12, 11), (20, 7)), Line((12, 11), (12, 21))),
-        "monitor" => Geometry(RoundedBox(3, 4, 18, 13, 2), Line((12, 17), (12, 21)), Line((8, 21), (16, 21))),
-        "mail" => Geometry(RoundedBox(3, 5, 18, 14, 2), Line((4, 6.5), (12, 13), (20, 6.5))),
-        "projector" => Geometry(RoundedBox(3, 6, 13, 12, 2), Circle(17.5, 12, 3.2),
-            Line((19.5, 8.5), (22, 6.5)), Line((19.5, 15.5), (22, 17.5))),
-        "route" => Geometry(Circle(6.5, 17.5, 2.4), Line((8.5, 15.5), (12, 12), (12, 9.5)),
-            Line((12, 9.5), (15.5, 9.5)), Circle(17.8, 9.5, 2.4), Line((17.8, 11.9), (17.8, 18)), Line((15, 18), (20.5, 18))),
-        "pause" => Geometry(Line((9, 5), (9, 19)), Line((15, 5), (15, 19))),
-        "stop" => Geometry(new HavenPathFigure(new HavenPoint(6, 6), [new HavenLineSegment(new HavenPoint(18, 6)), new HavenLineSegment(new HavenPoint(18, 18)), new HavenLineSegment(new HavenPoint(6, 18))], true)),
-        "scale" => Geometry(RoundedBox(3, 3, 12, 12, 2), Line((15, 9), (21, 9)), Line((21, 9), (21, 15)), Line((9, 15), (9, 21)), Line((9, 21), (15, 21))),
-        "terminal" => Geometry(RoundedBox(3, 4, 18, 16, 2), Line((7, 9), (11, 12), (7, 15)), Line((13, 15), (17, 15))),
-        "translate" => Geometry(Line((4, 6), (12, 6)), Line((8, 3), (8, 15)), Line((4, 11), (12, 3)), Line((13, 18), (17, 8), (21, 18)), Line((14.5, 14), (19.5, 14))),
-        "dashboard" => Geometry(new HavenPathFigure(new HavenPoint(4, 4), [new HavenLineSegment(new HavenPoint(10, 4)), new HavenLineSegment(new HavenPoint(10, 10)), new HavenLineSegment(new HavenPoint(4, 10))], true), new HavenPathFigure(new HavenPoint(14, 4), [new HavenLineSegment(new HavenPoint(20, 4)), new HavenLineSegment(new HavenPoint(20, 10)), new HavenLineSegment(new HavenPoint(14, 10))], true), new HavenPathFigure(new HavenPoint(4, 14), [new HavenLineSegment(new HavenPoint(10, 14)), new HavenLineSegment(new HavenPoint(10, 20)), new HavenLineSegment(new HavenPoint(4, 20))], true), new HavenPathFigure(new HavenPoint(14, 14), [new HavenLineSegment(new HavenPoint(20, 14)), new HavenLineSegment(new HavenPoint(20, 20)), new HavenLineSegment(new HavenPoint(14, 20))], true)),
-        "settings" => Geometry(Circle(12, 12, 4), Circle(12, 12, 8), Line((12, 2), (12, 5)), Line((12, 19), (12, 22)), Line((2, 12), (5, 12)), Line((19, 12), (22, 12))),
-        "pin" => Geometry(new HavenPathFigure(new HavenPoint(8, 4), [new HavenLineSegment(new HavenPoint(16, 4)), new HavenLineSegment(new HavenPoint(15, 10)), new HavenLineSegment(new HavenPoint(19, 14)), new HavenLineSegment(new HavenPoint(5, 14)), new HavenLineSegment(new HavenPoint(9, 10))], true), Line((12, 14), (12, 22))),
-        "pen" => Geometry(new HavenPathFigure(new HavenPoint(4, 20), [new HavenLineSegment(new HavenPoint(8, 12)), new HavenLineSegment(new HavenPoint(12, 16))], true), Line((10, 14), (19, 5)), Line((6.5, 17.5), (9, 15))),        "highlighter" => Geometry(new HavenPathFigure(new HavenPoint(3, 17), [new HavenLineSegment(new HavenPoint(5, 15)), new HavenLineSegment(new HavenPoint(13, 7)), new HavenLineSegment(new HavenPoint(17, 11)), new HavenLineSegment(new HavenPoint(9, 19))], true), Line((14, 4), (20, 10)), Line((3, 21), (8, 21))),
-        "eraser" => Geometry(new HavenPathFigure(new HavenPoint(6, 13), [new HavenLineSegment(new HavenPoint(11, 8)), new HavenLineSegment(new HavenPoint(18, 15)), new HavenLineSegment(new HavenPoint(13, 20)), new HavenLineSegment(new HavenPoint(8, 20))], true), Line((4, 21), (10, 21))),
-        "select" => Geometry(new HavenPathFigure(new HavenPoint(7, 3), [new HavenLineSegment(new HavenPoint(17, 12)), new HavenLineSegment(new HavenPoint(12, 12)), new HavenLineSegment(new HavenPoint(14, 19)), new HavenLineSegment(new HavenPoint(11, 20)), new HavenLineSegment(new HavenPoint(9, 13)), new HavenLineSegment(new HavenPoint(5, 16))], true)),
-        "shape" => Geometry(RoundedBox(3, 5, 10, 10, 2), Circle(16.5, 16, 4.5)),
-        "rect" or "rectangle" => Geometry(new HavenPathFigure(new HavenPoint(5, 7), [new HavenLineSegment(new HavenPoint(19, 7)), new HavenLineSegment(new HavenPoint(19, 17)), new HavenLineSegment(new HavenPoint(5, 17))], true)),
-        "ellipse" => Geometry(Circle(12, 12, 7)),
-        "line" => Geometry(Line((5, 19), (19, 5))),
-        "arrow" => Geometry(Line((5, 19), (19, 5)), Line((12, 5), (19, 5), (19, 12))),
-        "layout" => Geometry(RoundedBox(3, 4, 18, 16, 2), Line((3, 10), (21, 10)), Line((11, 10), (11, 20))),
-        "transition" => Geometry(Line((3, 5), (14, 5), (14, 19), (3, 19), (3, 5)), Line((17, 5), (21, 5), (21, 19), (17, 19)), Line((8, 12), (18, 12)), Line((15, 9), (18, 12), (15, 15))),
-        "text" => Geometry(Line((5, 5), (19, 5)), Line((12, 5), (12, 20)), Line((8, 20), (16, 20))),
-        "edit" => Geometry(Line((5, 19), (7, 14), (16, 5), (19, 8), (10, 17), (5, 19)),
-            Line((14, 7), (17, 10)), Line((5, 19), (10, 17))),
-        "strikethrough" => Geometry(
-            Line((17, 6), (15, 4), (8, 4), (5, 7), (5, 9), (8, 11), (15, 13), (18, 15), (18, 17), (15, 20), (8, 20), (5, 18)),
-            Line((4, 12), (20, 12))),
-        "subscript" => Geometry(Line((5, 6), (13, 14)), Line((13, 6), (5, 14)),
-            Line((16.5, 18), (18, 17), (18, 21)), Line((16.5, 21), (19.5, 21))),
-        "superscript" => Geometry(Line((5, 10), (13, 18)), Line((13, 10), (5, 18)),
-            Line((16.5, 4), (18, 3), (18, 7)), Line((16.5, 7), (19.5, 7))),
-        "bold" => Geometry(Line((7, 4), (7, 20), (14, 20)), Arc((14, 12), (14, 20), (4, 4)), Line((14, 12), (7, 12)), Arc((14, 4), (14, 12), (4, 4)), Line((14, 4), (7, 4))),
-        "italic" => Geometry(Line((10, 4), (19, 4)), Line((5, 20), (14, 20)), Line((15, 4), (9, 20))),
-        "underline" => Geometry(Line((6, 4), (6, 11)), new HavenPathFigure(new HavenPoint(6, 11),
-            [new HavenArcSegment(new HavenPoint(18, 11), new HavenSize(6, 6), SweepDirection: HavenSweepDirection.CounterClockwise)]),
-            Line((18, 11), (18, 4)), Line((4, 21), (20, 21))),
-        "text-color" => Geometry(Line((6, 17), (12, 3), (18, 17)), Line((8, 12), (16, 12)), Line((4, 21), (20, 21))),
-        "font-increase" => Geometry(Line((3, 20), (8, 6), (13, 20)), Line((5, 15), (11, 15)), Line((15, 7), (22, 7)), Line((18.5, 3.5), (18.5, 10.5))),
-        "font-decrease" => Geometry(Line((3, 20), (8, 6), (13, 20)), Line((5, 15), (11, 15)), Line((15, 7), (22, 7))),
-        "stroke" => Geometry(RoundedBox(4, 4, 16, 16, 2), Line((4, 22), (20, 22))),
-        "stroke-width" => Geometry(Line((4, 5), (20, 5)), Line((4, 11), (20, 11)), Line((4, 17), (20, 17)), Line((4, 19), (20, 19))),
-        "align-text" => Geometry(Line((4, 5), (20, 5)), Line((7, 10), (17, 10)), Line((4, 15), (20, 15)), Line((7, 20), (17, 20))),
-        "align-left" => Geometry(RoundedBox(4, 4, 16, 2.6, 1.3), RoundedBox(4, 8, 10, 2.6, 1.3),
-            RoundedBox(4, 12, 16, 2.6, 1.3), RoundedBox(4, 16, 10, 2.6, 1.3)),
-        "align-center" => Geometry(RoundedBox(4, 4, 16, 2.6, 1.3), RoundedBox(7, 8, 10, 2.6, 1.3),
-            RoundedBox(4, 12, 16, 2.6, 1.3), RoundedBox(7, 16, 10, 2.6, 1.3)),
-        "align-right" => Geometry(RoundedBox(4, 4, 16, 2.6, 1.3), RoundedBox(10, 8, 10, 2.6, 1.3),
-            RoundedBox(4, 12, 16, 2.6, 1.3), RoundedBox(10, 16, 10, 2.6, 1.3)),
-        "align-justify" => Geometry(RoundedBox(4, 4, 16, 2.6, 1.3), RoundedBox(4, 8, 16, 2.6, 1.3),
-            RoundedBox(4, 12, 16, 2.6, 1.3), RoundedBox(4, 16, 16, 2.6, 1.3)),
-        "bulleted-list" => Geometry(Circle(5.5, 5.5, 1.3), Circle(5.5, 12, 1.3), Circle(5.5, 18.5, 1.3),
-            RoundedBox(9, 4.2, 11, 2.6, 1.3), RoundedBox(9, 10.7, 11, 2.6, 1.3), RoundedBox(9, 17.2, 11, 2.6, 1.3)),
-        "numbered-list" => Geometry(Line((4, 5), (5.5, 4), (5.5, 7)), Line((4.5, 10), (6, 10), (6, 11), (4.5, 12.3), (6, 12.3)),
-            Line((4.5, 17), (6, 17), (6, 18), (4.5, 18.5), (6, 19), (6, 20)),
-            RoundedBox(9, 4.2, 11, 2.6, 1.3), RoundedBox(9, 10.7, 11, 2.6, 1.3), RoundedBox(9, 17.2, 11, 2.6, 1.3)),
-        "image" => Geometry(RoundedBox(3, 4, 18, 16, 2), Circle(16.5, 8, 1.5),
-            Line((5, 17), (9, 12), (12, 15), (15, 11), (20, 17)),
-            Line((5, 17), (20, 17))),
-        "paperclip" => Geometry(Line((16, 4), (13, 3), (10, 4), (7, 7), (7, 17), (9, 20), (12, 20), (15, 17), (15, 8), (13, 6), (11, 8), (11, 17), (10, 18)),
-            Line((17, 6), (17, 17), (14, 21), (9, 21), (5, 17), (5, 8), (9, 4))),
-        "align-text-vertical" => Geometry(Line((4, 9), (20, 9)), Line((7, 15), (17, 15)),
-            Line((12, 2), (12, 6)), Line((9, 3), (12, 6), (15, 3)),
-            Line((12, 18), (12, 22)), Line((9, 21), (12, 18), (15, 21))),
-        "align-objects" => Geometry(Line((4, 3), (4, 21)), RoundedBox(8, 5, 12, 5, 1.5), RoundedBox(8, 14, 8, 5, 1.5)),
-        "layers" => Geometry(Line((3, 8), (12, 3), (21, 8), (12, 13), (3, 8)), Line((3, 13), (12, 18), (21, 13)), Line((3, 18), (12, 23), (21, 18))),
-        "copy" => Geometry(RoundedBox(8, 8, 13, 13, 2), Line((16, 4), (16, 3), (3, 3), (3, 16), (4, 16))),
-        "paste" => Geometry(RoundedBox(5, 5, 14, 16, 2), RoundedBox(8, 3, 8, 4, 1.5), Line((9, 12), (15, 12)), Line((9, 16), (15, 16))),
-        "duplicate-slide" => Geometry(RoundedBox(7, 7, 14, 13, 2), Line((17, 3), (3, 3), (3, 16))),
-        "delete" => Geometry(Line((4, 6), (20, 6)), Line((9, 3), (15, 3)), Line((6, 6), (7, 21), (17, 21), (18, 6)), Line((10, 10), (10, 17)), Line((14, 10), (14, 17))),
-        "history" => Geometry(Circle(12, 12, 8), Line((2, 3), (2, 9), (8, 9)), Line((12, 7), (12, 12), (16, 14))),
-        "properties" => Geometry(Line((5, 3), (5, 6)), Line((5, 10), (5, 21)), Circle(5, 8, 2), Line((12, 3), (12, 14)), Line((12, 18), (12, 21)), Circle(12, 16, 2), Line((19, 3), (19, 8)), Line((19, 12), (19, 21)), Circle(19, 10, 2)),
-        "slides" => Geometry(Line((3, 4), (21, 4), (21, 20), (3, 20), (3, 4)), Line((9, 4), (9, 20)), Line((3, 10), (9, 10)), Line((3, 15), (9, 15))),
-        "add-slide" => Geometry(RoundedBox(3, 4, 18, 16, 2), Line((12, 8), (12, 16)), Line((8, 12), (16, 12))),
-        "undo" => Geometry(Line((8, 4), (3, 9), (8, 14)), Line((3, 9), (15, 9)), Arc((15, 9), (15, 21), (6, 6))),
-        "redo" => Geometry(Line((16, 4), (21, 9), (16, 14)), Line((21, 9), (9, 9)), new HavenPathFigure(new HavenPoint(9, 9), [new HavenArcSegment(new HavenPoint(9, 21), new HavenSize(6, 6), SweepDirection: HavenSweepDirection.CounterClockwise)])),
-        "retry" or "rotate-left" => Geometry(Line((3, 3), (3, 9), (9, 9)), new HavenPathFigure(new HavenPoint(3, 9),
-            [new HavenArcSegment(new HavenPoint(6, 19), new HavenSize(9, 9), IsLargeArc: true, SweepDirection: HavenSweepDirection.Clockwise)])),
-        "rotate-right" => Geometry(Line((21, 3), (21, 9), (15, 9)), new HavenPathFigure(new HavenPoint(21, 9),
-            [new HavenArcSegment(new HavenPoint(18, 19), new HavenSize(9, 9), IsLargeArc: true, SweepDirection: HavenSweepDirection.CounterClockwise)])),
-        "fit" => Geometry(Line((4, 9), (4, 4), (9, 4)), Line((15, 4), (20, 4), (20, 9)), Line((20, 15), (20, 20), (15, 20)), Line((9, 20), (4, 20), (4, 15))),
-        "save" => Geometry(new HavenPathFigure(new HavenPoint(5, 4), [new HavenLineSegment(new HavenPoint(19, 4)), new HavenLineSegment(new HavenPoint(19, 20)), new HavenLineSegment(new HavenPoint(5, 20))], true), Line((9, 4), (9, 9), (15, 9), (15, 4)), Line((8, 20), (8, 15), (16, 15), (16, 20))),
-        "folder-open" => Geometry(new HavenPathFigure(new HavenPoint(3, 9), [new HavenLineSegment(new HavenPoint(21, 9)), new HavenLineSegment(new HavenPoint(21, 19)), new HavenLineSegment(new HavenPoint(3, 19))], true), Line((3, 9), (9, 9), (12, 5), (21, 5))),
-        "zoom-in" => Geometry(Circle(11, 11, 7), Line((11, 8), (11, 14)), Line((8, 11), (14, 11)), Line((16, 16), (21, 21))),
-        "zoom-out" => Geometry(Circle(11, 11, 7), Line((8, 11), (14, 11)), Line((16, 16), (21, 21))),
-        "cart" => Geometry(new HavenPathFigure(new HavenPoint(3, 6),
-            [new HavenLineSegment(new HavenPoint(6, 6)), new HavenLineSegment(new HavenPoint(8, 18)), new HavenLineSegment(new HavenPoint(18, 18)), new HavenLineSegment(new HavenPoint(20, 6))], true),
-            Line((8, 6), (20, 6)), Circle(9, 21, 1.5), Circle(17, 21, 1.5)),
-        "experiences" => Geometry(Circle(12, 12, 9), Circle(12, 12, 4), Line((12, 3), (12, 8)), Line((12, 16), (12, 21)), Line((3, 12), (8, 12)), Line((16, 12), (21, 12))),
-        // Block-grip menu family, added for the owner's 29 October block menu mockups. Kept on the same
-        // 24 unit grid with the same open-stroke treatment as the rest of the family, and drawn so each
-        // silhouette is distinguishable at 14 px: Duplicate is a front card with a plus, Move is a pair of
-        // opposing arrows, Link is two rings joined by a bar.
-        "duplicate" => Geometry(RoundedBox(7, 7, 13, 13, 2), Line((17, 3), (3, 3), (3, 17)),
-            Line((13.5, 10), (13.5, 17)), Line((10, 13.5), (17, 13.5))),
-        "move" => Geometry(Line((3, 9), (17, 9)), Line((14, 6), (17, 9), (14, 12)),
-            Line((7, 15), (21, 15)), Line((18, 12), (21, 15), (18, 18))),
-        // Games V3.1 tool-settings magnet and pan (hand) glyphs, same 24-unit
-        // open-stroke treatment as the rest of the catalogue.
-        "magnet" => Geometry(Line((6, 3), (6, 13)), Arc((6, 13), (18, 13), (6, 6)), Line((18, 13), (18, 3)),
-            Line((6, 8), (10, 8)), Line((14, 8), (18, 8))),
-        "pan" => Geometry(Line((7, 13), (7, 6)), Line((10, 13), (10, 5)), Line((13, 13), (13, 6)), Line((16, 13), (16, 9)),
-            Line((7, 13), (7, 17)), Arc((7, 17), (16, 17), (4.5, 4)), Line((16, 17), (16, 13))),
-        "link" => Geometry(Circle(8.5, 15.5, 3.6), Circle(15.5, 8.5, 3.6), Line((11, 13), (13, 11))),
-        "swap-vertical" => Geometry(Line((8, 4), (8, 18)), Line((5, 7), (8, 4), (11, 7)),
-            Line((16, 20), (16, 6)), Line((13, 17), (16, 20), (19, 17))),
-        "sparkles" => Geometry(Line((12, 3), (12, 7)), Line((10, 5), (14, 5)), Line((19, 8), (19, 12)), Line((17, 10), (21, 10)), Line((5, 14), (5, 18)), Line((3, 16), (7, 16)), Line((15, 16), (15, 20)), Line((13, 18), (17, 18))),
-        _ => Geometry(new HavenPathFigure(new HavenPoint(4, 4),
-            [new HavenLineSegment(new HavenPoint(20, 4)), new HavenLineSegment(new HavenPoint(20, 20)), new HavenLineSegment(new HavenPoint(4, 20))], true), Line((7, 7), (17, 17)), Line((17, 7), (7, 17)))
-    };
+        using var source = typeof(HavenIconCatalog).Assembly.GetManifestResourceStream("Haven.UI.Resources.interface-icons.tsv")
+            ?? throw new InvalidOperationException("The interface icon catalogue is missing.");
+        using var reader = new StreamReader(source);
+        var shapes = new Dictionary<string, Lazy<HavenGeometry>>(StringComparer.OrdinalIgnoreCase);
+        while (reader.ReadLine() is { } entry)
+        {
+            var fields = entry.Split('\t');
+            if (fields.Length < 4) throw new InvalidDataException("An interface icon has no geometry.");
+            if (fields[1].Length == 0) continue;
+            var shape = new Lazy<HavenGeometry>(() => ReadShape(fields));
+            foreach (var key in fields[1].Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                shapes.Add(key, shape);
+        }
+        return shapes.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+    }
 
-    private static HavenGeometry Geometry(params HavenPathFigure[] figures) => new(new HavenPath(figures), ViewBox);
-
-    private static HavenPathFigure RoundedBox(double x, double y, double width, double height, double radius) => new(
-        new HavenPoint(x + radius, y),
-        [new HavenLineSegment(new HavenPoint(x + width - radius, y)),
-         new HavenQuadraticBezierSegment(new HavenPoint(x + width, y), new HavenPoint(x + width, y + radius)),
-         new HavenLineSegment(new HavenPoint(x + width, y + height - radius)),
-         new HavenQuadraticBezierSegment(new HavenPoint(x + width, y + height), new HavenPoint(x + width - radius, y + height)),
-         new HavenLineSegment(new HavenPoint(x + radius, y + height)),
-         new HavenQuadraticBezierSegment(new HavenPoint(x, y + height), new HavenPoint(x, y + height - radius)),
-         new HavenLineSegment(new HavenPoint(x, y + radius)),
-         new HavenQuadraticBezierSegment(new HavenPoint(x, y), new HavenPoint(x + radius, y))], true);
-
-    private static HavenPathFigure Line(params (double X, double Y)[] points) => new(
-        new HavenPoint(points[0].X, points[0].Y),
-        points.Skip(1).Select(point => (HavenPathSegment)new HavenLineSegment(new HavenPoint(point.X, point.Y))).ToArray());
-
-    private static HavenPathFigure Circle(double centerX, double centerY, double radius) => new(
-        new HavenPoint(centerX + radius, centerY),
-        [
-            new HavenArcSegment(new HavenPoint(centerX - radius, centerY), new HavenSize(radius, radius), SweepDirection: HavenSweepDirection.Clockwise),
-            new HavenArcSegment(new HavenPoint(centerX + radius, centerY), new HavenSize(radius, radius), SweepDirection: HavenSweepDirection.Clockwise)
-        ],
-        true);
-
-    private static HavenPathFigure Arc((double X, double Y) start, (double X, double Y) end, (double X, double Y) radius) => new(
-        new HavenPoint(start.X, start.Y),
-        [new HavenArcSegment(new HavenPoint(end.X, end.Y), new HavenSize(radius.X, radius.Y), SweepDirection: HavenSweepDirection.Clockwise)]);
+    // Only the normalised commands in the embedded table are supported. This
+    // is not an SVG import path. Keep the immutable geometry shared by aliases.
+    private static HavenGeometry ReadShape(string[] fields)
+    {
+        var figures = new List<HavenPathFigure>();
+        foreach (var path in fields.Skip(3))
+        {
+            var words = path.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var i = 0;
+            double Number() => double.Parse(words[i++], NumberStyles.Float, CultureInfo.InvariantCulture);
+            HavenPoint Point() => new(Number(), Number());
+            while (i < words.Length)
+            {
+                if (words[i++] != "M") throw new InvalidDataException($"Missing start point in {fields[0]}.");
+                var start = Point();
+                var segments = new List<HavenPathSegment>();
+                var closed = false;
+                while (i < words.Length && words[i] != "M")
+                {
+                    var command = words[i++];
+                    if (command == "Z") { closed = true; break; }
+                    segments.Add(command switch
+                    {
+                        "L" => new HavenLineSegment(Point()),
+                        "Q" => new HavenQuadraticBezierSegment(Point(), Point()),
+                        "C" => new HavenCubicBezierSegment(Point(), Point(), Point()),
+                        _ => throw new InvalidDataException($"Unsupported geometry in {fields[0]}.")
+                    });
+                }
+                figures.Add(new HavenPathFigure(start, segments.AsReadOnly(), closed));
+            }
+        }
+        return new HavenGeometry(new HavenPath(figures.AsReadOnly()), new HavenRect(0, 0, 24, 24));
+    }
 }

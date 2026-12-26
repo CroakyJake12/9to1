@@ -251,10 +251,14 @@ public static class CuiAccessibilityPalette
         var levels = surfaces.Select(role => role.ToHsl().L).ToArray();
         var min = levels.Min();
         var max = levels.Max();
-        var spread = Math.Min(1 + (contrast - 50) * .009, max > min ? 1 / (max - min) : 1);
+        var professional = palette.Theme == CuiTheme.Professional;
+        var spread = Math.Min(1 + (contrast - 50) * (professional ? .0065 : .009), max > min ? 1 / (max - min) : 1);
+        // Move both Professional planes with the dial. A pivot between the
+        // two keeps the original visual order even at minimum contrast.
+        var pivot = professional ? (canvas.L + palette.Panel.ToHsl().L) / 2 : canvas.L;
         // Translate the whole range if necessary. Clipping individual near-white roles
         // would paint panels, cards and inset controls the same colour at maximum brightness.
-        var offset = Math.Max(-min * spread, Math.Min(1 - max * spread, canvas.L * (1 - spread)));
+        var offset = Math.Max(-min * spread, Math.Min(1 - max * spread, pivot * (1 - spread)));
         var target = brightness >= 50 ? (dark ? .48 : 1d) : (dark ? 0d : .54);
         var amount = Math.Abs(brightness - 50) / 50d * .38;
         Color Surface(Color colour)

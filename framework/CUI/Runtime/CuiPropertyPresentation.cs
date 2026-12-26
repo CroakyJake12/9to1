@@ -186,6 +186,8 @@ public static class CuiPropertyPresentation
                     if (!Enum.IsDefined(_selectionRole)) throw new ArgumentOutOfRangeException(nameof(value));
                     UpdateState();
                 });
+                WatchCustom("CuiTheme", _ => UpdateState());
+                WatchCustom("CuiHighContrast", _ => UpdateState());
                 WatchCustom("CuiNavigationSelectionBrush", _ => UpdateState());
                 WatchCustom("CuiNavigationSelectionForegroundBrush", _ => UpdateState());
                 Register("AccentRole", typeof(CuiAccentRole), CuiAccentRole.None, value =>
@@ -553,6 +555,8 @@ public static class CuiPropertyPresentation
             var desired = new Dictionary<string, object?>();
             void State(string name, string key)
             { if (_resources.TryGetValue(key, out var value)) desired[name] = value; }
+            var professional = _resources.GetValueOrDefault("CuiTheme") is CuiTheme.Professional &&
+                _resources.GetValueOrDefault("CuiHighContrast") is not true;
             var rail = _control is Menu || _part is TemplatePart.RailButton or TemplatePart.ScrollBar or TemplatePart.EmbeddedInput;
             if (_part == TemplatePart.ScrollThumb)
             {
@@ -589,10 +593,20 @@ public static class CuiPropertyPresentation
                     // In borderless themes (e.g. Professional where CuiButtonBorderWidth is 0),
                     // a selected non-primary Button needs a visible indicator outline so selected
                     // option pills (e.g. Keep Models Loaded, List/Grid) are unmistakably distinct.
-                    if (_control is Button && _accentRole == CuiAccentRole.None && _selectionRole == CuiSelectionRole.Default &&
+                    if (!professional && _control is Button && _accentRole == CuiAccentRole.None && _selectionRole == CuiSelectionRole.Default &&
                         _resources.TryGetValue("CuiButtonBorderWidth", out var bw) && bw is Thickness thickness &&
                         thickness == default)
                         desired["BorderWidth"] = new Thickness(1.5);
+                }
+            }
+            if (professional && !rail && !_compoundFocus && !_chromeless && _control is Button { IsEffectivelyEnabled: true }
+                && _accentRole != CuiAccentRole.None)
+            {
+                desired["BorderWidth"] = default(Thickness);
+                if (_control.IsPointerOver)
+                {
+                    State("Background", AccentStateBackground("Hover"));
+                    State("Foreground", AccentStateForeground("Hover"));
                 }
             }
             if (!rail && !_compoundFocus && !_chromeless && _control is Button { IsPressed: true })
@@ -651,6 +665,12 @@ public static class CuiPropertyPresentation
         {
             var value = CuiInterfaceScale.IsAuthored(resolved.Source)
                 ? CuiInterfaceScale.Apply(resolved.Value, _interfaceScale) : resolved.Value;
+            if (_control is Button and not (CheckBox or RadioButton or ToggleSwitch) &&
+                resolved.Name == "MinHeight" && resolved.Level == CuiPropertyLevel.Theme && value is double floor)
+            {
+                var height = double.IsFinite(_control.Height) ? _control.Height : double.PositiveInfinity;
+                value = Math.Min(floor, Math.Min(height, _control.MaxHeight));
+            }
             if (_custom.TryGetValue(resolved.Name, out var apply)) { apply(value); return; }
             if (!_mapped.TryGetValue(resolved.Name, out var property) || Equals(_control.GetValue(property), value)) return;
             _applying = true;
@@ -678,6 +698,8 @@ public static class CuiPropertyPresentation
                 }
             }
             finally { _applying = false; }
+            if (property.Name is "Height" or "MaxHeight" && _control is Button && Store.Contains("MinHeight"))
+                Apply(Store.Resolve("MinHeight"));
             // The backend raises its effective input-state notification inside
             // SetValue. That notification is intentionally ignored by the native
             // appearance fence above; refresh the CUI state once projection has

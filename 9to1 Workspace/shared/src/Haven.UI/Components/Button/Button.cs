@@ -54,6 +54,12 @@ public sealed class Button : HavenElement, IHavenKeyboardInputTarget
     public static readonly HavenProperty<string> IconKeyProperty = HavenPropertyRegistry.Register(new HavenProperty<string>("Button.IconKey", string.Empty));
     private bool _wasPressed;
 
+    // Measurement and painting must agree on the room reserved before a
+    // command label. Compact controls still keep their full hit area.
+    public double IconSize => GetValue(HavenProperties.MinHeight) is { Unit: HavenLengthUnit.Pixel, Value: <= 36 } ? 18d : 20d;
+    public double IconGap => IconSize == 18d ? 6d : 10d;
+    public double IconAdvance => string.IsNullOrWhiteSpace(IconKey) ? 0d : IconSize + IconGap;
+
     public string Content
     {
         get => GetValue(ContentProperty);

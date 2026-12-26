@@ -38,21 +38,27 @@ public sealed class HavenSceneRenderer
         DrawAnimatedGlow(element, context, opacity, radius);
         DrawAnimatedFill(element, HavenProperties.Background, context, element.Bounds, radius, opacity);
         var hoverOpacity = 0d;
-        if (element is Button hoverButton
-            && (hoverButton.State & (HavenElementState.Pressed | HavenElementState.Disabled)) == 0)
+        if (element is Button hoverButton && !element.State.HasFlag(HavenElementState.Disabled))
         {
             var background = hoverButton.GetValue(HavenProperties.Background);
-            var hoverProgress = Math.Clamp(hoverButton.GetValue(HavenProperties.HoverProgress), 0d, 1d);
-            if (hoverProgress > 0d
-                && !string.Equals(background, "Transparent", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(background, "None", StringComparison.OrdinalIgnoreCase))
+            var clear = background.Equals("Transparent", StringComparison.OrdinalIgnoreCase)
+                || background.Equals("None", StringComparison.OrdinalIgnoreCase);
+            var pressed = element.State.HasFlag(HavenElementState.Pressed);
+            var selected = element.State.HasFlag(HavenElementState.Selected);
+            if (clear && selected && hoverButton.Variant is ButtonVariant.Ghost or ButtonVariant.Icon)
             {
-                hoverOpacity = opacity * hoverProgress * .12d;
-                context.Add(new HavenFillRoundedRectCommand(
-                    hoverButton.Bounds,
-                    new HavenContrastHoverBrush(new HavenTokenBrush(background)),
-                    radius,
-                    hoverOpacity));
+                context.Add(new HavenFillRoundedRectCommand(element.Bounds, new HavenTokenBrush("AccentMuted"), radius, opacity));
+                context.Add(new HavenStrokeRoundedRectCommand(element.Bounds,
+                    new HavenPen(new HavenTokenBrush("Accent"), 1d), radius, opacity * .72d));
+            }
+            var hoverProgress = Math.Clamp(hoverButton.GetValue(HavenProperties.HoverProgress), 0d, 1d);
+            if (pressed || hoverProgress > 0d)
+            {
+                hoverOpacity = opacity * (pressed ? .16d : (clear ? .085d : .12d) * hoverProgress);
+                HavenBrush tint = clear
+                    ? new HavenTokenBrush(hoverButton.GetValue(HavenProperties.Foreground))
+                    : new HavenContrastHoverBrush(new HavenTokenBrush(background));
+                context.Add(new HavenFillRoundedRectCommand(hoverButton.Bounds, tint, radius, hoverOpacity));
             }
         }
         var borderWidth = ResolvePixels(element.GetValue(HavenProperties.BorderWidth));
@@ -166,7 +172,7 @@ public sealed class HavenSceneRenderer
             button.Bounds.Y + top,
             Math.Max(0, button.Bounds.Width - left - right),
             Math.Max(0, button.Bounds.Height - top - bottom));
-        var size = Math.Min(20d, Math.Min(content.Width, content.Height));
+        var size = Math.Min(button.IconSize, Math.Min(content.Width, content.Height));
         if (size <= 0) return;
         var rect = new HavenRect(
             content.X + (content.Width - size) / 2d,
@@ -211,10 +217,11 @@ public sealed class HavenSceneRenderer
         var rect = new HavenRect(element.Bounds.X + left, element.Bounds.Y + top, Math.Max(0, element.Bounds.Width - left - right), Math.Max(0, element.Bounds.Height - top - bottom));
         if (!string.IsNullOrWhiteSpace(leadingIconKey) && rect.Width > 0 && rect.Height > 0)
         {
-            var iconSize = Math.Min(20d, rect.Height);
+            var command = (Button)element;
+            var iconSize = Math.Min(command.IconSize, rect.Height);
             var iconRect = new HavenRect(rect.X, rect.Y + Math.Max(0, (rect.Height - iconSize) / 2d), iconSize, iconSize);
             context.Add(new HavenIconCommand(iconRect, leadingIconKey, new HavenTokenBrush(element.GetValue(HavenProperties.Foreground)), opacity));
-            var advance = iconSize + 10d;
+            var advance = iconSize + command.IconGap;
             rect = new HavenRect(rect.X + advance, rect.Y, Math.Max(0, rect.Width - advance), rect.Height);
         }
         var layout = HavenTextLayout.FromElement(value, element, rect.Width, centerVertically);

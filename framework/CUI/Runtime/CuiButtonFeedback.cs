@@ -17,13 +17,13 @@ namespace CakeOS.Cui.Runtime;
 internal sealed class CuiButtonFeedback
 {
     private readonly Button _owner;
-    private readonly Border _frame;
+    private readonly CuiMaterialBorder _frame;
     private readonly CuiEffectivePropertyStore _store;
     private readonly List<IDisposable> _subscriptions = [];
     private TimeSpan _duration;
     private bool _active;
 
-    public CuiButtonFeedback(Button owner, Border frame)
+    public CuiButtonFeedback(Button owner, CuiMaterialBorder frame)
     {
         _owner = owner; _frame = frame; _store = CuiPropertyPresentation.For(owner);
         frame.RenderTransformOrigin = new RelativePoint(.5, .5, RelativeUnit.Relative);
@@ -36,9 +36,10 @@ internal sealed class CuiButtonFeedback
         if (_active) return;
         _active = true;
         _owner.PropertyChanged += OwnerChanged;
+        _owner.PointerEntered += ObserveEntry;
         _store.Changed += EffectiveChanged;
         foreach (var key in new[] { "CuiTheme", "CuiReduceMotion", "CuiHighContrast", "CuiButtonMotionDuration",
-            "CuiAccentPrimaryHoverEffect", "CuiAccentSecondaryHoverEffect", "CuiAccentTertiaryHoverEffect",
+            "CuiAccentTextForegroundBrush", "CuiAccentPrimaryHoverEffect", "CuiAccentSecondaryHoverEffect", "CuiAccentTertiaryHoverEffect",
             "CuiAccentNegativeHoverEffect", "CuiComicPrimaryShadow", "CuiComicPrimaryHoverShadow", "CuiComicPrimaryPressedShadow" })
             _subscriptions.Add(_owner.GetResourceObservable(key).Subscribe(new Observer(_ => Refresh())));
         Refresh();
@@ -49,12 +50,17 @@ internal sealed class CuiButtonFeedback
         if (!_active) return;
         _active = false;
         _owner.PropertyChanged -= OwnerChanged;
+        _owner.PointerEntered -= ObserveEntry;
+        _frame.SetTextReveal(null, TimeSpan.Zero);
         _store.Changed -= EffectiveChanged;
         foreach (var subscription in _subscriptions) subscription.Dispose();
         _subscriptions.Clear();
         _frame.Transitions = null; _duration = TimeSpan.Zero;
         _frame.Effect = null; _frame.RenderTransform = null; _frame.BoxShadow = new();
     }
+
+    private void ObserveEntry(object? sender, PointerEventArgs args) =>
+        _frame.SetRevealOrigin(args.GetPosition(_frame));
 
     private void OwnerChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
     {
@@ -92,16 +98,13 @@ internal sealed class CuiButtonFeedback
         var decorated = role is CuiAccentRole.Primary or CuiAccentRole.Secondary or CuiAccentRole.Tertiary or CuiAccentRole.Negative;
         var theme = Resource("CuiTheme");
         var professional = theme is CuiTheme.Professional;
-        // Only Glow decorated actions animate. Professional keeps its pressed
-        // scale and hover wash without animated transitions (Atlas V8).
-        var animated = theme is CuiTheme.Glow && decorated &&
-            Resource("CuiReduceMotion") is not true && Resource("CuiHighContrast") is not true &&
-            store.Resolve("Chromeless").Value is not true;
-        var professionalActive = professional &&
-            Resource("CuiReduceMotion") is not true && Resource("CuiHighContrast") is not true &&
-            store.Resolve("Chromeless").Value is not true;
-        var enabled = animated || professionalActive;
-        var duration = animated && Resource("CuiButtonMotionDuration") is TimeSpan time ? time : TimeSpan.Zero;
+        var normal = Resource("CuiHighContrast") is not true && store.Resolve("Chromeless").Value is not true;
+        var motion = normal && Resource("CuiReduceMotion") is not true;
+        var enabled = motion && (theme is CuiTheme.Glow && decorated || professional && (decorated || role == CuiAccentRole.Text));
+        var duration = enabled && Resource("CuiButtonMotionDuration") is TimeSpan time ? time : TimeSpan.Zero;
+        var reveal = professional && normal && role == CuiAccentRole.Text &&
+            _owner.IsPointerOver && _owner.IsEffectivelyEnabled;
+        _frame.SetTextReveal(reveal ? Resource("CuiAccentTextForegroundBrush") as IBrush : null, duration);
         if (duration != _duration)
         {
             // These native transitions run on the internal frame's bindings,
@@ -111,7 +114,7 @@ internal sealed class CuiButtonFeedback
                 new BrushTransition { Property = Border.BackgroundProperty, Duration = duration },
                 new EffectTransition { Property = Visual.EffectProperty, Duration = duration },
                 new TransformOperationsTransition { Property = Visual.RenderTransformProperty, Duration = duration,
-                    Easing = new BackEaseOut() }
+                    Easing = professional ? new CubicEaseOut() : new BackEaseOut() }
             } : null;
             _duration = duration;
         }
@@ -120,13 +123,12 @@ internal sealed class CuiButtonFeedback
             _frame.Effect = null; _frame.RenderTransform = null;
             return;
         }
-        // Only Glow supplies accent glow effects. Atlas Professional uses the
-        // existing hover wash and a .98 pressed scale, on the template visual
-        // rather than the owner/hit target. Never move layout or focus bounds.
+        // Transform the visual only. The hit target and surrounding layout stay fixed.
         _frame.Effect = !professional && _owner.IsEffectivelyEnabled && _owner.IsPointerOver
             ? Resource($"CuiAccent{role}HoverEffect") as IEffect : null;
         _frame.RenderTransform = TransformOperations.Parse(_owner.IsEffectivelyEnabled && _owner.IsPressed
-            ? professional ? "scale(.98)" : "scale(1.025)" : "scale(1)");
+            ? professional ? "scale(.965)" : "scale(1.025)" :
+            professional && decorated && _owner.IsEffectivelyEnabled && _owner.IsPointerOver ? "scale(1.02)" : "scale(1)");
     }
 
     private sealed class Observer(Action<object?> next) : IObserver<object?>
@@ -316,15 +318,22 @@ internal sealed class CuiHoverFeedback : IDisposable
             && !CuiPropertyPresentation.SuppressesTemplateHover(_owner)
             && !chromeless;
         var background = _store.Contains("Background") ? _store.Resolve("Background").Value as IBrush : null;
-        var tint = DeriveTint(background, highContrast);
+        // A translucent tab is already composited over its parent. Do not
+        // multiply the feedback alpha by the opacity of that filter again.
+        var tint = _requiredClass is not null && Representative(background) is { A: < 96 }
+            ? DeriveTint(Resource("CuiPanelBrush") as IBrush, highContrast)
+            : DeriveTint(background, highContrast);
         if (active && tint is null)
             tint = DeriveTint(Resource("CuiPanelBrush") as IBrush, highContrast);
         // Authored opt-out: CuiHoverTintPolicy is what lets a surface say "no hover fill on this control"
         // (HoverTint="None") without dropping its rest chrome the way Chromeless would. An Outline mode control
         // gets an accent border instead of a wash. Both default to today's behaviour when nothing is authored.
-        var paintsFill = active && CuiHoverTintPolicy.PaintsFill(_owner);
+        var ownAccent = !highContrast && Resource("CuiTheme") is CuiTheme.Professional && _owner is Button &&
+            _store.Contains("AccentRole") && _store.Resolve("AccentRole").Value is CuiAccentRole role && role != CuiAccentRole.None;
+        var paintsFill = active && !ownAccent && CuiHoverTintPolicy.PaintsFill(_owner);
         _frame.SetHoverTint(paintsFill ? tint : null);
-        _frame.SetHoverOutline(active && CuiHoverTintPolicy.WantsOutline(_owner)
+        _frame.SetHoverOutline(active && (highContrast || Resource("CuiTheme") is not CuiTheme.Professional) &&
+            CuiHoverTintPolicy.WantsOutline(_owner)
             ? Resource("CuiAccentBrush") as IBrush : null);
     }
 

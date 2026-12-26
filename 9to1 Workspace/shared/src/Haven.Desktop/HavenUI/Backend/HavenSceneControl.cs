@@ -74,6 +74,8 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         // The router retains semantic focus while another native control owns
         // the keyboard, including an admitted child of this host. Only focus on
         // the host itself paints the retained ring; returning restores its target.
+        ToolTip.SetServiceEnabled(this, false);
+        _tipTimer.Tick += ShowCommandTip;
         GotFocus += (_, _) => InvalidateScene();
         LostFocus += (_, _) => InvalidateScene();
         _animationTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Render, (_, _) => AdvanceAnimationFrame());
@@ -84,6 +86,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
             _input?.CancelPointer();
             _input?.PointerExited();
             DetachTopLevelPointerObserver();
+            TrackCommandTip(null);
             _animationTimer.Stop();
         };
     }
@@ -135,6 +138,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         set
         {
             if (ReferenceEquals(_root, value)) return;
+            TrackCommandTip(null);
             _input?.CancelPointer();
             _input?.PointerExited();
             ClearSubscriptions();
@@ -245,9 +249,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         };
         if (string.IsNullOrEmpty(text)) return new HavenSize(Math.Min(available.Width, 48), Math.Min(available.Height, 48));
         var formatted = CreateText(text, element, available.Width);
-        var leadingIconAdvance = element is Haven.UI.Components.Button button && !string.IsNullOrWhiteSpace(button.IconKey)
-            ? 30d
-            : 0d;
+        var leadingIconAdvance = element is Haven.UI.Components.Button button ? button.IconAdvance : 0d;
         return new HavenSize(
             Math.Min(available.Width, formatted.Width + leadingIconAdvance + 2),
             Math.Min(available.Height, formatted.Height + 2));
@@ -328,10 +330,40 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
             e.Pointer.Type == PointerType.Touch ? HavenPointerKind.Touch : e.Pointer.Type == PointerType.Pen ? HavenPointerKind.Pen : HavenPointerKind.Mouse,
             ToHavenModifiers(e.KeyModifiers));
         UpdatePointerCursor(p);
+        TrackCommandTip(e.Pointer.Type == PointerType.Mouse && e.Pointer.Captured is null ? _input?.Hovered : null);
         // Hover/state changes invalidate through the retained element subscription. An idle
         // pointer sample with the same visual state needs no whole-scene repaint. Keep the
         // legacy fallback while this host owns a captured gesture, including custom canvases.
         if (ReferenceEquals(e.Pointer.Captured, this)) InvalidateScene();
+    }
+
+    private Haven.UI.Components.Button? _tipTarget;
+    private readonly DispatcherTimer _tipTimer = new() { Interval = TimeSpan.FromMilliseconds(520) };
+
+    // The whole scene is one native control. Track the semantic command so a
+    // move to the next tool closes the previous tip and restarts the delay.
+    private void TrackCommandTip(HavenElement? hit)
+    {
+        var target = hit as Haven.UI.Components.Button;
+        if (target is not null && (string.IsNullOrWhiteSpace(target.IconKey) ||
+            !string.IsNullOrWhiteSpace(target.Content) || string.IsNullOrWhiteSpace(target.Accessibility.AccessibleName)))
+            target = null;
+        if (ReferenceEquals(target, _tipTarget)) return;
+        _tipTimer.Stop();
+        ToolTip.SetIsOpen(this, false);
+        ToolTip.SetTip(this, null);
+        _tipTarget = target;
+        if (target is not null) _tipTimer.Start();
+    }
+
+    private void ShowCommandTip(object? sender, EventArgs args)
+    {
+        _tipTimer.Stop();
+        if (_tipTarget is not { } target || !IsEffectivelyVisible ||
+            !ReferenceEquals(_input?.Hovered, target) || !_subscriptions.Contains(target) ||
+            !target.State.HasFlag(HavenElementState.Hover) || !IsPointerOver) return;
+        ToolTip.SetTip(this, target.Accessibility.Description ?? target.Accessibility.AccessibleName);
+        ToolTip.SetIsOpen(this, true);
     }
 
     private HavenCursor? _pointerCursor;
@@ -364,6 +396,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
+        TrackCommandTip(null);
         _input?.PointerExited();
         if (ReferenceEquals(e.Pointer.Captured, this)) InvalidateScene();
     }
@@ -371,6 +404,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
+        TrackCommandTip(null);
         if (IsNativeControlSource(e.Source)) return;
         ConfigureInputRouter();
         var p = e.GetPosition(this);
@@ -425,6 +459,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
+        TrackCommandTip(null);
         if (IsNativeControlSource(e.Source)) return;
         var p = e.GetPosition(this);
         if (_input?.Scroll(new HavenPoint(p.X, p.Y), -e.Delta.X * 48d, -e.Delta.Y * 48d) == true)
@@ -438,6 +473,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        TrackCommandTip(null);
         // Native-origin keys (from a mounted native control such as the TextBox) must not feed the
         // separate HUI router; leave ordinary Avalonia propagation/default commands intact.
         if (IsNativeControlSource(e.Source)) return;
@@ -494,7 +530,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
 
         var verticalOffset = input.Multiline ? 0d : Math.Max(0d, (contentHeight - layout.Height) / 2d);
         var point = new Point(
-            Math.Max(0d, localPoint.X - left),
+            Math.Max(0d, localPoint.X - left + InputScroll(layoutInfo, layout, contentWidth)),
             Math.Max(0d, localPoint.Y - top - verticalOffset));
         var hit = layout.HitTestPoint(point).CharacterHit;
         return Math.Clamp(hit.FirstCharacterIndex + hit.TrailingLength, 0, input.Text.Length);
@@ -612,7 +648,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         var start = Math.Clamp(selection.SelectionStart, 0, selection.Layout.Text.Length);
         var length = Math.Clamp(selection.SelectionLength, 0, selection.Layout.Text.Length - start);
         if (length == 0) return [];
-        var origin = EditableTextOrigin(selection.Rect, selection.Layout, layout.Height);
+        var origin = EditableTextOrigin(selection.Rect, selection.Layout, layout);
         var result = new List<Avalonia.Rect>();
         foreach (var range in layout.HitTestTextRange(start, length))
         {
@@ -640,7 +676,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         var caretIndex = caret.CaretIndex >= 0
             ? Math.Clamp(caret.CaretIndex, 0, layoutInfo.Text.Length)
             : layoutInfo.Text.Length;
-        var origin = EditableTextOrigin(caret.Rect, layoutInfo, layout.Height);
+        var origin = EditableTextOrigin(caret.Rect, layoutInfo, layout);
         var position = string.IsNullOrEmpty(layoutInfo.Text)
             ? new Avalonia.Rect(0, 0, 0, Math.Max(layoutInfo.FontSize, layout.Height))
             : layout.HitTestTextPosition(caretIndex);
@@ -652,7 +688,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         return new Avalonia.Rect(x, y, 1.5d, height);
     }
 
-    private static Avalonia.Media.TextFormatting.TextLayout CreateEditableTextLayout(HavenTextLayout layout, Control? scope)
+    private static TextLayout CreateEditableTextLayout(HavenTextLayout layout, Control? scope, IBrush? foreground = null)
     {
         var family = layout.FontFamily;
         var fontFamily = HavenUiFont.Resolve(family, scope, layout.UseInterfaceFont);
@@ -661,15 +697,23 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
             layout.Text,
             typeface,
             layout.FontSize,
-            foreground: null,
+            foreground: foreground,
             textAlignment: TextAlignment.Left,
             textWrapping: layout.CenterVertically ? TextWrapping.NoWrap : TextWrapping.Wrap,
-            maxWidth: Math.Max(1d, layout.MaxWidth),
+            maxWidth: layout.EditingCaret.HasValue ? double.PositiveInfinity : Math.Max(1d, layout.MaxWidth),
             maxHeight: double.PositiveInfinity);
     }
 
-    private static Point EditableTextOrigin(HavenRect rect, HavenTextLayout layout, double layoutHeight) =>
-        new(rect.X, rect.Y + (layout.CenterVertically ? Math.Max(0d, (rect.Height - layoutHeight) / 2d) : 0d));
+    private static double InputScroll(HavenTextLayout info, TextLayout layout, double width)
+    {
+        if (info.EditingCaret is not { } caret || info.Text.Length == 0) return 0;
+        var position = layout.HitTestTextPosition(Math.Clamp(caret, 0, info.Text.Length));
+        return Math.Max(0, position.X + 2 - width);
+    }
+
+    private static Point EditableTextOrigin(HavenRect rect, HavenTextLayout info, TextLayout layout) =>
+        new(rect.X - InputScroll(info, layout, rect.Width),
+            rect.Y + (info.CenterVertically ? Math.Max(0d, (rect.Height - layout.Height) / 2d) : 0d));
 
     private async void OnClipboardCopyRequested(string text)
     {
@@ -728,6 +772,13 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
                         text.Layout.ParagraphStart, text.Layout.ParagraphLength);
                     break;
                 }
+                if (text.Layout.EditingCaret.HasValue)
+                {
+                    using var layout = CreateEditableTextLayout(text.Layout, this, Resolve(text.Brush));
+                    using (context.PushClip(Rect(text.Rect)))
+                        layout.Draw(context, EditableTextOrigin(text.Rect, text.Layout, layout));
+                    break;
+                }
                 var formatted = CreateText(text.Layout, Resolve(text.Brush));
                 if (text.Layout.SingleLineEllipsis)
                 {
@@ -772,7 +823,16 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
             case HavenLineCommand line: context.DrawLine(new Pen(Resolve(line.Pen.Brush), line.Pen.Thickness), new Point(line.Start.X, line.Start.Y), new Point(line.End.X, line.End.Y)); break;
             case HavenEllipseCommand ellipse: context.DrawEllipse(Resolve(ellipse.Brush), ellipse.Pen is null ? null : new Pen(Resolve(ellipse.Pen.Brush), ellipse.Pen.Thickness), new Point(ellipse.Rect.X + ellipse.Rect.Width / 2, ellipse.Rect.Y + ellipse.Rect.Height / 2), ellipse.Rect.Width / 2, ellipse.Rect.Height / 2); break;
             case HavenGeometryCommand geometry: context.DrawGeometry(geometry.Fill is null ? null : Resolve(geometry.Fill), geometry.Stroke is null ? null : new Pen(Resolve(geometry.Stroke.Brush), geometry.Stroke.Thickness), CreateGeometry(geometry.Geometry, geometry.Rect)); break;
-            case HavenIconCommand icon: context.DrawGeometry(null, new Pen(Resolve(icon.Brush), Math.Max(1.5d, Math.Min(icon.Rect.Width, icon.Rect.Height) / 12d)), CreateGeometry(HavenIconCatalog.Resolve(icon.Key), icon.Rect, true)); break;
+            case HavenIconCommand icon:
+            {
+                // Use the same cap, join and optical weight as the shared outline icons.
+                var side = Math.Min(icon.Rect.Width, icon.Rect.Height);
+                var stroke = icon.Key == "bold" ? 2.5d : HavenIconCatalog.StrokeWidth;
+                var pen = new Pen(Resolve(icon.Brush), Math.Max(1.35d, side * stroke / 24d),
+                    lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                context.DrawGeometry(null, pen, CreateGeometry(HavenIconCatalog.Resolve(icon.Key), icon.Rect, true));
+                break;
+            }
             case HavenImageCommand image: DrawImage(context, image); break;
             case HavenShadowCommand shadow: DrawEffect(context, shadow.Rect, shadow.Radius, shadow.Shadow.Brush, shadow.Shadow.OffsetX, shadow.Shadow.OffsetY, shadow.Shadow.Blur, shadow.Shadow.Spread); break;
             case HavenGlowCommand glow:

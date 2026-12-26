@@ -48,6 +48,7 @@ public sealed record HavenTextLayout(string Text, string FontFamily, double Font
     /// family. Existing authored/custom drawing layouts retain their own font.</summary>
     public bool UseInterfaceFont { get; init; }
     public bool SingleLineEllipsis { get; init; }
+    public int? EditingCaret { get; init; }
     public HavenParagraphLayout? Paragraph { get; init; }
     public int ParagraphStart { get; init; }
     public int ParagraphLength { get; init; }
@@ -64,7 +65,14 @@ public sealed record HavenTextLayout(string Text, string FontFamily, double Font
             fontOwner = fontOwner.Parent;
         return new HavenTextLayout(text, (fontOwner ?? element).GetValue(HavenProperties.FontFamily),
             element.GetValue(HavenProperties.FontSize), element.GetValue(HavenProperties.FontWeight),
-            maxWidth, centerVertically) { UseInterfaceFont = fontOwner is null };
+            maxWidth, centerVertically)
+        {
+            UseInterfaceFont = fontOwner is null,
+            SingleLineEllipsis = element is Components.Input { Multiline: false }
+                || element is Components.Button && element.GetValue(HavenProperties.MaxHeight) is { Unit: HavenLengthUnit.Pixel, Value: <= 38 },
+            EditingCaret = element is Components.Input { Multiline: false } field &&
+                field.State.HasFlag(HavenElementState.Focused) && !string.IsNullOrEmpty(field.Text) ? field.CaretIndex : null
+        };
     }
 }
 public sealed record HavenShadow(HavenBrush Brush, double Blur, double OffsetX, double OffsetY, double Spread = 0, double Opacity = 1d);

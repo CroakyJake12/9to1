@@ -53,7 +53,6 @@ public sealed record CuiPalette(
     Color? SurfaceAccent = null)
 {
     internal CuiGlowMaterialOrigin? GlowOrigin { get; init; }
-    internal bool IsAtlasProfessionalDark { get; init; }
     internal bool HasExplicitAccent { get; init; }
     public CuiGlowFieldBrush? GlowField { get; init; }
     /// <summary>Ink for an opaque primitive button, using existing palette roles only.</summary>
@@ -393,29 +392,29 @@ public static class CuiSurfacePaletteCatalog
         var deep = appearance == CuiAppearance.SuperDark;
         var white = appearance == CuiAppearance.SuperBright;
         var accent = palette.Accent;
-        var background = Color.Parse(dark ? deep ? "#FF171819" : "#FF151619" : white ? "#FFFCFCFD" : "#FFF2F3F5");
-        // Atlas V8 Professional tokens: dark bg #151619 / panel #202125 / panel2 #2a2c32;
-        // light bg #f2f3f5 / panel #fff / panel2 #e7e9ef. SuperDark retains its deeper hierarchy.
-        var panel = Color.Parse(dark ? deep ? "#FF1C1C1E" : "#FF202125" : "#FFFFFFFF");
-        var panel2 = Color.Parse(dark ? deep ? "#FF232324" : "#FF2A2C32" : "#FFE7E9EF");
+        // Professional has one neutral reading surface, a slightly raised
+        // surround and a separate control tone. Reflect a small amount of
+        // the resolved user accent once when this palette is constructed.
+        Color Surface(string value, double mix) => Blend(Color.Parse(value), accent, mix);
+        var background = Surface(dark ? deep ? "#111111" : "#1B1B1B" : white ? "#FFFFFF" : "#FDFDFC", .007);
+        var panel = Surface(dark ? deep ? "#1A1A1A" : "#232323" : white ? "#F7F7F7" : "#F1F1EF", .014);
+        var panel2 = Surface(dark ? deep ? "#242424" : "#2C2C2C" : white ? "#EDEDED" : "#E9E9E7", .018);
+        var text = Color.Parse(dark ? deep ? "#F0F0F0" : "#E2E2E2" : "#1C1C1C");
+        var muted = Color.Parse(dark ? "#B0B0B0" : "#5D5D60");
         return palette with
         {
-            IsAtlasProfessionalDark = appearance == CuiAppearance.Dark,
-            TideBase = background,
-            TideColour = Color.Parse(dark ? deep ? "#FF090B0E" : "#FF151619" : white ? "#FFFFFFFF" : "#FFF2F3F5"),
+            TideBase = background, TideColour = background,
             Accent = accent, AccentSecondary = accent, AccentStrong = accent,
-            AccentSoft = Blend(panel, accent, dark ? .16 : .10),
+            AccentSoft = Blend(panel, accent, dark ? .20 : .14),
             AccentInk = CuiContrast.Ratio(Colors.Black, accent) >= CuiContrast.Ratio(Colors.White, accent) ? Colors.Black : Colors.White,
-            Text = Color.Parse(dark ? deep ? "#FFE5E5E7" : "#FFF5F6FA" : "#FF191C25"),
-            TextSoft = Color.Parse(dark ? deep ? "#FFC3C4C7" : "#FFADB4C3" : "#FF535C70"),
-            Muted = Color.Parse(dark ? "#FFADB4C3" : "#FF535C70"),
-            Muted2 = Color.Parse(dark ? deep ? "#FF929399" : "#FFADB4C3" : "#FF535C70"),
-            Panel = panel, Panel2 = panel2,
-            Panel3 = Color.Parse(dark ? deep ? "#FF0E1013" : "#FF111216" : white ? "#FFF2F2F4" : "#FFE3E5E9"),
-            PanelHover = Color.Parse(dark ? deep ? "#FF313133" : "#FF3B3B3E" : white ? "#FFEAEAEC" : "#FFE2E2E5"),
-            Line = Color.Parse(dark ? "#FF2D2E31" : "#FFE0E1E5"), LineStrong = Color.Parse(dark ? "#FF55565C" : "#FFA6A7AD"),
-            Button = Color.Parse(dark ? "#FF292A2D" : "#FFE8E9ED"), ButtonHover = Color.Parse(dark ? "#FF343538" : "#FFDDDEE3"),
-            ButtonPressed = Color.Parse(dark ? "#FF242527" : "#FFD1D2D8"),
+            Text = text, TextSoft = muted, Muted = muted,
+            Muted2 = Color.Parse(dark ? "#A2A2A2" : "#646464"),
+            Panel = panel, Panel2 = panel2, Panel3 = background,
+            PanelHover = Surface(dark ? deep ? "#303030" : "#3A3A3A" : "#E4E4E3", .026),
+            Line = Color.Parse(dark ? deep ? "#292929" : "#373737" : "#DFDFDC"),
+            LineStrong = Color.Parse(dark ? "#626262" : "#A5A5A2"),
+            Button = panel2, ButtonHover = Surface(dark ? "#3B3B3B" : "#E2E2E1", .024),
+            ButtonPressed = Surface(dark ? "#424242" : "#DCDCD9", .04),
             Focus = CuiContrast.EnsureForegroundContrast(accent, panel, 3), AccentBorder = accent
         };
     }

@@ -277,20 +277,18 @@ public static class CuiThemeResourceApplier
         var spacing = expression.SpacingScale * settings.DisplayScale;
         resources["CuiControlPadding"] = new Avalonia.Thickness((professional ? 12 : 14) * spacing, (professional ? 7 : 10) * spacing);
         resources["CuiControlMinHeight"] = (professional ? 34d : 40d * expression.ControlHeightScale) * settings.DisplayScale;
-        // Atlas V6 final rendered Professional .btn (Home, Games, Build and
-        // onboarding): 40px minimum, 9px 16px padding, 14px radius, 13px/750.
-        // Keep field/menu metrics independent, and preserve every other preset
-        // and custom-theme override. High contrast keeps its existing metrics.
-        var atlasButton = professional && !settings.HighContrast;
-        resources["CuiButtonPadding"] = atlasButton
-            ? new Thickness(16 * spacing, 9 * spacing) : resources["CuiControlPadding"];
-        resources["CuiButtonMinHeight"] = atlasButton
-            ? 40d * settings.DisplayScale : resources["CuiControlMinHeight"];
-        resources["CuiButtonRadius"] = atlasButton
-            ? new CornerRadius(14 * settings.DisplayScale) : resources["CuiControlRadius"];
-        resources["CuiButtonFontSize"] = (atlasButton ? 13d : CuiTypography.BodySize)
+        // The control rhythm follows the interface scale. An ordinary control
+        // receives less emphasis than its section heading.
+        var standardButton = professional && !settings.HighContrast;
+        resources["CuiButtonPadding"] = standardButton
+            ? new Thickness(12 * spacing, 7 * spacing) : resources["CuiControlPadding"];
+        resources["CuiButtonMinHeight"] = standardButton
+            ? 36d * settings.DisplayScale : resources["CuiControlMinHeight"];
+        resources["CuiButtonRadius"] = standardButton
+            ? new CornerRadius(10 * settings.DisplayScale) : resources["CuiControlRadius"];
+        resources["CuiButtonFontSize"] = (standardButton ? 13d : CuiTypography.BodySize)
             * expression.TypographyScale * settings.DisplayScale;
-        resources["CuiButtonFontWeight"] = atlasButton ? (FontWeight)750 : CuiTypography.BodyWeight;
+        resources["CuiButtonFontWeight"] = standardButton ? FontWeight.SemiBold : CuiTypography.BodyWeight;
         resources["CuiButtonVerticalContentAlignment"] = Avalonia.Layout.VerticalAlignment.Center;
         resources["CuiButtonHorizontalContentAlignment"] = Avalonia.Layout.HorizontalAlignment.Center;
         resources["CuiControlBorderWidth"] = new Thickness((settings.HighContrast ? 2 : 1) * settings.DisplayScale);
@@ -303,6 +301,11 @@ public static class CuiThemeResourceApplier
             ? (34d * settings.DisplayScale) / 2d // default single-line control → full capsule
             : CuiThemeExpression.BaseControlRadius * expression.ControlRadiusScale * settings.DisplayScale);
         resources["CuiChromeMaterial"] = resources["CuiPanelBrush"];
+        // A transparent shade filters the actual chrome below each control.
+        // No screen sampling, gradients, or duplicate backdrop layers.
+        resources["CuiChromeInsetBrush"] = professional && !settings.HighContrast
+            ? new SolidColorBrush(WithAlpha(Colors.Black, Luminance(palette.Panel) < .35 ? (byte)26 : (byte)12))
+            : Brushes.Transparent;
         resources["CuiWorkspaceBrush"] = new SolidColorBrush(professional ? palette.TideColour : palette.TideBase);
         var dark = Luminance(palette.Text) > Luminance(palette.Panel);
         // A scene viewport is an editing surface, not page chrome. Derive one
@@ -311,9 +314,7 @@ public static class CuiThemeResourceApplier
         // high contrast keeps the palette's own extreme surface.
         resources["CuiSceneViewportBrush"] = new SolidColorBrush(settings.HighContrast ? WithAlpha(palette.TideBase, 255) :
             dark ? Color.FromRgb(0x15, 0x17, 0x1B) : Color.FromRgb(0xF5, 0xF7, 0xF9));
-        // Professional uses crisp, opaque Atlas surfaces by default. The
-        // material roles remain as tokens; only an explicit theme experiment
-        // should opt them into backdrop sampling.
+        // Roles share the active palette and respect the solid contrast fallback.
         resources["CuiWorkspaceMaterial"] = resources["CuiWorkspaceBrush"];
         resources["CuiShellMaterial"] = resources["CuiBackgroundBrush"];
         resources["CuiSurfaceMaterial"] = resources["CuiPanelBrush"];
@@ -425,24 +426,14 @@ public static class CuiThemeResourceApplier
         resources["CuiSelectionIndicatorRadius"] = new CornerRadius(2);
         CuiPresetSurfaceResources.Apply(resources, palette, settings);
         ApplyGlowSurfaceResources(resources, palette, settings);
-        var atlasProfessionalDark = palette.IsAtlasProfessionalDark && !settings.HighContrast &&
-            settings.Brightness == 50 && settings.ColourContrast == 50;
-        ApplyApplicationSurfaceRoles(resources, atlasProfessionalDark,
-            atlasProfessionalDark && !palette.HasExplicitAccent);
+        ApplyApplicationSurfaceRoles(resources);
     }
 
-    // Consumer roles, not a replacement palette: other appearances and explicit
-    // appearance/contrast/accent choices keep their original semantic resources.
-    internal static void ApplyApplicationSurfaceRoles(IResourceDictionary resources, bool atlasSearch, bool atlasNavigation)
+    internal static void ApplyApplicationSurfaceRoles(IResourceDictionary resources)
     {
-        resources["CuiSearchSurfaceBrush"] = atlasSearch
-            ? new SolidColorBrush(Color.Parse("#FF242529")) : resources["CuiPanelBrush"];
-        var navigationFill = Color.Parse("#FF0020AF");
-        resources["CuiNavigationSelectionBrush"] = atlasNavigation
-            ? new SolidColorBrush(navigationFill) : resources["CuiSelectionBrush"];
-        resources["CuiNavigationSelectionForegroundBrush"] = atlasNavigation &&
-            resources["CuiTextBrush"] is ISolidColorBrush text
-            ? new SolidColorBrush(CuiContrast.EnsureForegroundContrast(text.Color, navigationFill, 4.5)) : null;
+        resources["CuiSearchSurfaceBrush"] = resources["CuiPanelBrush"];
+        resources["CuiNavigationSelectionBrush"] = resources["CuiSelectionBrush"];
+        resources["CuiNavigationSelectionForegroundBrush"] = resources["CuiSelectionForegroundBrush"];
     }
 
     private static void ApplyGlowSurfaceResources(IResourceDictionary resources, CuiPalette palette, CuiAccessibilitySettings settings)
@@ -669,12 +660,66 @@ public static class CuiThemeResourceApplier
         resources["CuiAccentNegativeHoverEffect"] = glow && !settings.ReduceMotion
             ? new DropShadowEffect { Color = negative.Middle, BlurRadius = 14, Opacity = .3, OffsetX = 0, OffsetY = 0 }
             : null;
-        // Professional's Atlas CSS uses a 100ms button feedback transition.
-        // Keep its explicit reduced-motion setting and other presets' timing.
+        if (palette.Theme == CuiTheme.Professional && !settings.HighContrast)
+            ApplyProfessionalActions(resources, palette);
+
         resources["CuiButtonMotionDuration"] = TimeSpan.FromMilliseconds(
             palette.Theme == CuiTheme.Professional
-                ? 100 * settings.EffectiveMotionScale(1)
+                ? 155 * settings.EffectiveMotionScale(1)
                 : 180 * settings.EffectiveMotionScale(CuiThemeCatalog.Resolve(palette.Theme).MotionDurationScale));
+    }
+
+    private static void ApplyProfessionalActions(IResourceDictionary resources, CuiPalette palette)
+    {
+        var hue = palette.Accent.ToHsl();
+        var dark = Luminance(palette.Panel) < .35;
+        var saturation = Math.Min(1, hue.S * 1.12);
+        var level = dark ? .37 : .34;
+        Color Tone(double lightness, double contrast) =>
+            CuiContrast.EnsureForegroundContrast(new HslColor(1, hue.H, saturation, lightness).ToRgb(), Colors.White, contrast);
+
+        // Bold flat tiers. Each step gets brighter on hover while retaining
+        // white ink, including pale, yellow and custom accent choices.
+        var primary = Tone(level, 6);
+        var secondary = Tone(level * .75, 8.8);
+        var tertiary = Tone(level * .48, 12);
+        var hover = Tone(level * 1.2, 4.75);
+        var pressed = Tone(level * 1.3, 4.5);
+        foreach (var (role, normal, over, down) in new[]
+        {
+            ("Primary", primary, hover, pressed),
+            ("Secondary", secondary, primary, hover),
+            ("Tertiary", tertiary, secondary, primary),
+            ("Negative", Color.Parse("#BC080C"), Color.Parse("#D9131C"), Color.Parse("#E61C23"))
+        })
+        {
+            foreach (var (state, colour) in new[] { ("", normal), ("Hover", over), ("Pressed", down) })
+            {
+                var fill = CuiContrast.EnsureForegroundContrast(colour, Colors.White, 4.5);
+                resources[$"CuiAccent{role}{state}Brush"] = new SolidColorBrush(fill);
+                resources[$"CuiAccent{role}{state}ForegroundBrush"] = Brushes.White;
+            }
+        }
+        var ink = CuiContrast.EnsureForegroundContrast(
+            new HslColor(1, hue.H, saturation, dark ? .65 : .34).ToRgb(), palette.Panel2, 4.5);
+        var bright = CuiContrast.EnsureForegroundContrast(
+            new HslColor(1, hue.H, saturation, dark ? .76 : .28).ToRgb(), palette.Panel2, 5);
+        resources["CuiAccentTextForegroundBrush"] = new SolidColorBrush(ink);
+        resources["CuiAccentTextHoverForegroundBrush"] = new SolidColorBrush(bright);
+        resources["CuiAccentTextPressedForegroundBrush"] = new SolidColorBrush(bright);
+        resources["CuiAccentTextPressedBrush"] = new SolidColorBrush(WithAlpha(ink, 28));
+        resources["CuiAccentBrush"] = new SolidColorBrush(palette.Accent);
+        resources["CuiAccentPressedBrush"] = resources["CuiAccentPrimaryPressedBrush"];
+        resources["PrimaryBrush"] = resources["CuiAccentPrimaryBrush"];
+        resources["CuiAccentForegroundBrush"] = Brushes.White;
+        resources["CuiAccentInkBrush"] = Brushes.White;
+        resources["CuiAccentSoftBrush"] = new SolidColorBrush(palette.AccentSoft);
+        // Selected controls carry the same unmuted action and matching ink
+        // as the current tab. Unselected panels retain the reading palette.
+        resources["CuiSelectionBrush"] = resources["CuiAccentPrimaryBrush"];
+        resources["CuiSelectionForegroundBrush"] = resources["CuiAccentPrimaryForegroundBrush"];
+        resources["CuiSliderThumbEdgeBrush"] = resources["CuiAccentPrimaryBrush"];
+        ApplyApplicationSurfaceRoles(resources);
     }
 
     private static void ApplyPlayfulActionInk(IResourceDictionary resources, string role, string state, Color preferred)
@@ -842,12 +887,19 @@ public static class CuiThemeResourceApplier
         resources["CuiFocusIndicatorThickness"] = settings.HighContrast ? 3d : 2d;
         resources["CuiStateCommunication"] = "IconAndLabel";
 
-        // Atlas v5.2 owner density roles. They are surface roles, not a theme
-        // style: every appearance carries the same role weights, and a custom
-        // theme's explicit typography still overrides them. High contrast only
-        // changes measured contrast, not these semantic weights.
         foreach (var role in CuiAtlasDensityRoles.WeightedRoles)
-            resources[CuiAtlasDensityRoles.ResourceKey(role)] = (FontWeight)CuiAtlasDensityRoles.Weight(role);
+        {
+            var weight = expression.Theme != CuiTheme.Professional || settings.HighContrast
+                ? (FontWeight)CuiAtlasDensityRoles.Weight(role)
+                : role switch
+                {
+                    CuiFontRole.PageTitle or CuiFontRole.SectionTitle or CuiFontRole.DialogHeading => FontWeight.ExtraBold,
+                    CuiFontRole.Navigation => FontWeight.SemiBold,
+                    CuiFontRole.SelectedNavigation or CuiFontRole.SectionLabel => FontWeight.Bold,
+                    _ => FontWeight.SemiBold
+                };
+            resources[CuiAtlasDensityRoles.ResourceKey(role)] = weight;
+        }
 
         var culture = localization ?? new CuiLocalizationContext();
         resources["CuiCultureName"] = culture.Culture.Name;

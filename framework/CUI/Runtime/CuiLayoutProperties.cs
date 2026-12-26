@@ -27,6 +27,7 @@ public static class CuiLayoutProperties
         private readonly HashSet<string> _owned = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<(string, CuiPropertyLevel, string), string> _lastLiterals = [];
         private bool _bringIntoView, _revealPending, _disposed;
+        private ScrollContentPresenter? _observedViewport;
         public Projection(Control control)
         { _control = control; _store = CuiPropertyPresentation.For(control); }
         private Grid RequireGrid() => (_control as CuiContainerControl)?.Layout as Grid ?? _control as Grid
@@ -153,17 +154,34 @@ public static class CuiLayoutProperties
             {
                 _control.AttachedToVisualTree += OnRevealAttached;
                 _control.DetachedFromVisualTree += OnRevealDetached;
+                _control.SizeChanged += OnRevealSizeChanged;
                 RequestReveal();
             }
             else
             {
                 _control.AttachedToVisualTree -= OnRevealAttached;
                 _control.DetachedFromVisualTree -= OnRevealDetached;
-                CancelReveal();
+                _control.SizeChanged -= OnRevealSizeChanged;
+                ReleaseViewport();
             }
         }
         private void OnRevealAttached(object? sender, VisualTreeAttachmentEventArgs args) => RequestReveal();
-        private void OnRevealDetached(object? sender, VisualTreeAttachmentEventArgs args) => CancelReveal();
+        private void OnRevealDetached(object? sender, VisualTreeAttachmentEventArgs args) => ReleaseViewport();
+
+        private void ReleaseViewport()
+        {
+            CancelReveal();
+            if (_observedViewport is not null) _observedViewport.SizeChanged -= OnRevealSizeChanged;
+            _observedViewport = null;
+        }
+
+        private void OnRevealSizeChanged(object? sender, SizeChangedEventArgs args)
+        {
+            // Resizing the window or renaming a selected tab can obscure its
+            // trailing action even if the selected key never changes. A manual
+            // pan changes the offset only and must never pull the reader back.
+            if (args.WidthChanged && !_disposed && _control.IsAttachedToVisualTree()) RequestReveal();
+        }
         private void RequestReveal()
         {
             if (!_bringIntoView || _revealPending) return;
@@ -186,13 +204,20 @@ public static class CuiLayoutProperties
             CancelReveal(); // Retire the one-shot request before gutter layout or offset changes.
             if (overflowOwner is not null)
             {
+                if (viewport is not null && _observedViewport != viewport)
+                {
+                    ReleaseViewport();
+                    _observedViewport = viewport;
+                    viewport.SizeChanged += OnRevealSizeChanged;
+                }
                 overflowOwner.ReserveOverflowGuttersForReveal();
                 // Reserve gutters in the current layout pass, then reveal after the content
                 // viewport has measured with its final symmetric width. Updating layout inside
                 // LayoutUpdated would recurse; a background dispatcher pass keeps one reveal.
                 Dispatcher.UIThread.Post(() =>
                 {
-                    if (_disposed || !_bringIntoView || viewport is null) return;
+                    if (_disposed || !_bringIntoView || viewport is null || viewport != _observedViewport ||
+                        !_control.IsEffectivelyVisible || !viewport.IsVisualAncestorOf(_control)) return;
                     viewport.UpdateLayout();
                     if (!viewport.IsArrangeValid || viewport.Viewport.Width <= 0 || viewport.Viewport.Height <= 0) return;
                     viewport.BringDescendantIntoView(_control, new Rect(_control.Bounds.Size));

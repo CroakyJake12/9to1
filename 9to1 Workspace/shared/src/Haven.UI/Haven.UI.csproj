@@ -10,6 +10,8 @@
     <!-- The canonical Unicode 17 emoji catalogue: one dataset shared by the chat composer's emoji picker
          and the Boards icon picker, so search results, categories and accessible names agree across
          surfaces. Every fully-qualified sequence, with its CLDR name and Unicode group. -->
+    <EmbeddedResource Include="Resources/interface-icons.tsv" LogicalName="Haven.UI.Resources.interface-icons.tsv" />
+    <None Update="Resources/LICENSE-Hugeicons.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" TargetPath="licenses/Hugeicons.md" />
     <EmbeddedResource Include="Resources/emoji-test-17.0.txt" LogicalName="Haven.UI.Resources.emoji-test-17.0.txt" />
     <EmbeddedResource Include="Prefabs\**\*.hui" />
     <EmbeddedResource Include="DynamicUI\**\*.hui" />

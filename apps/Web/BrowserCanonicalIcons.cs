@@ -73,7 +73,7 @@ internal static class BrowserCanonicalIcons
                 writer.EndFigure(figure.Closed);
             }
         }
-        var pen = new Pen(brush, 1.8, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+        var pen = new Pen(brush, HavenIconCatalog.StrokeWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
         var image = new DrawingImage(new GeometryDrawing
         {
             Geometry = geometry,
