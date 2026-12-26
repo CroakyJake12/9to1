@@ -83,6 +83,7 @@ public sealed partial class CanvasHostSurface : ContentControl
         _approvals = new(Get<HomeCoreRuntime>(), Get<HomeLocalProfileIdentity>(), Get<HomePermissionTrustService>());
         _approvals.DemandExternalOriginalRetirementJoin();
         var controls = new CuiControlRegistry();
+        NineToOne.Web.BrowserCanonicalIcons.Register(controls);
         controls.BindAuthoredControl("canvas-native-content", _ => _content);
         controls.BindAuthoredControl("canvas-import-preview", _ => _importPreview);
         controls.BindAuthoredControl("canvas-home-approvals", _ => _approvals);
@@ -91,6 +92,35 @@ public sealed partial class CanvasHostSurface : ContentControl
         _model.Set("SearchQuery", "");
         Content = _shell;
     }
+    public sealed record DocumentLocation(Guid StoreId, Guid FileId, string Title);
+    private (Guid StoreId, HostedItemId FileId)? _requestedDocument;
+    public DocumentLocation? CurrentDocument { get; private set; }
+    public event EventHandler? CurrentDocumentChanged;
+
+    // A location is only a request to read through Canvas's own file bridge.
+    // The Files tab lends no credentials, selection or writer to the destination.
+    public Task InitializeFromFilesAsync(Guid storeId, Guid fileId, CancellationToken token)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_initialization is not null || _embeddedChooser || _embeddedTarget is not null || _closed ||
+            storeId == Guid.Empty || fileId == Guid.Empty)
+            throw new InvalidOperationException("Open a saved drawing in a new Canvas tab.");
+        _requestedDocument = (storeId, new HostedItemId(fileId));
+        return InitializeAsync(token);
+    }
+
+    private void PublishLocation()
+    {
+        if (_closed || _embeddedTarget is not null || _embeddedChooser) return;
+        var location = _workspaceSurface?.IsVisible == true && _opened is { } opened &&
+            _openedFile is { } file && HasRetainedCanvas() && ReferenceEquals(_content.Content, _view)
+            ? new DocumentLocation(opened.StoreId, file.Value, opened.Artifact.DisplayName)
+            : null;
+        if (location == CurrentDocument) return;
+        CurrentDocument = location;
+        Original(() => { CurrentDocumentChanged?.Invoke(this, EventArgs.Empty); return true; });
+    }
+
     public Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         Dispatcher.UIThread.VerifyAccess();
@@ -253,7 +283,19 @@ public sealed partial class CanvasHostSurface : ContentControl
         using var reader = new StreamReader(stream);
         var parser = new CuiRichParser(); var document = parser.Parse(await reader.ReadToEndAsync(ct));
         if (parser.Diagnostics.Diagnostics.Any(d => d.Severity == CuiDiagnosticSeverity.Error)) throw new InvalidDataException("Canvas host CUI is invalid.");
-        if (_embeddedTarget is not null)
+        CanvasFilesOpenResult? initial = null;
+        if (_requestedDocument is { } requested)
+        {
+            await RefreshAsync(null, ct);
+            if (_workspace is { } workspace && workspace.Configuration.StoreId == requested.StoreId)
+            {
+                var reference = await Original(() => workspace.Provider.GetArtifactAsync(requested.FileId, ct));
+                if (reference.IsSuccess && reference.Value is { OwnerAppId: "canvas", ArtifactType: nameof(FilesArtifactType.Canvas) } item &&
+                    item.FileId == requested.FileId)
+                    initial = await Original(() => _files!.OpenAsync(requested.FileId, requested.StoreId, ct));
+            }
+        }
+        if (_embeddedTarget is not null || initial is not null)
         {
             var variables = new Dictionary<string, CuiVariableDeclaration>(document.Variables, StringComparer.Ordinal);
             if (!variables.TryGetValue("ShowStart", out var showStart) || !variables.TryGetValue("ShowWorkspace", out var showWorkspace))
@@ -280,12 +322,22 @@ public sealed partial class CanvasHostSurface : ContentControl
         {
             // Active=False is authored navigation. Detach native input to cancel unsubmitted
             // captures while retaining the exact document/session for a later genuine resume.
-            if (args.Property == IsVisibleProperty && args.NewValue is false && ReferenceEquals(_content.Content, _view))
-                _content.Content = null;
+            if (args.Property != IsVisibleProperty) return;
+            if (args.NewValue is false && ReferenceEquals(_content.Content, _view)) _content.Content = null;
+            PublishLocation();
         };
         await _originalWork.ObserveOriginalAsync(Original(() => _approvals.InitializeAsync(ct)));
-        await RefreshAsync(null, ct);
-        if (_embeddedTarget is { } target) await OpenEmbeddedTargetAsync(target, ct);
+        if (_requestedDocument is { } location)
+        {
+            if (initial is not null) await OpenAsync(location.FileId, initial, ct);
+            else SetStatus("This drawing is no longer available here. Choose another canvas or check Files.");
+            RefreshBindings();
+        }
+        else
+        {
+            await RefreshAsync(null, ct);
+            if (_embeddedTarget is { } target) await OpenEmbeddedTargetAsync(target, ct);
+        }
     }
     private async ValueTask<CuiSceneAvailability> CheckHostAsync(CancellationToken ct)
     {
@@ -388,6 +440,7 @@ public sealed partial class CanvasHostSurface : ContentControl
         _model.Set("CanSelect", chooser && choiceAllowsSelect && choicePending && idle && _documents.Length > 0 && noPending);
         _model.Set("CanPage", canBrowse && idle && _nextPage is not null && noPending);
         _model.Set("SelectedName", _documents.Length == 0 ? "No document selected" : _documents[_selected].Name);
+        PublishLocation();
     }
     private void SetStatus(string message) => Original(() => { _model.Set("Status", message); return true; });
     private async Task ShowViewAsync(Control control, IDisposable owner, Func<Task> validatePublication)

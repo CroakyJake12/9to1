@@ -1242,6 +1242,7 @@ public sealed partial class FilesNativeBrowserSurface
             "SelectedLocation" => selected is null ? "" : _page!.FolderTitle,
             "SelectedOpenLabel" => selected?.Kind == HostedItemKind.Folder ? "Open folder" : InDrive ? "Open in Google Drive"
                 : selected is not null && FilesNativeBrowserService.IsBoardDocumentCandidate(selected) ? "Open in Boards"
+                : selected is not null && SelectedArtifact(selected) is { } target ? $"Open in {_artifacts!.OwnerName(target)}"
                 : CanOpenTextSelection ? "Preview text" : CanOpenSelection ? "Inspect package" : "Open",
             "SelectedOpenUnavailable" => selected is not null && (_page!.IsTrash || !InDrive && !CanOpenSelection),
             "SelectedOpenReason" => _page?.IsTrash == true ? "Restore this item to its original folder before opening it."

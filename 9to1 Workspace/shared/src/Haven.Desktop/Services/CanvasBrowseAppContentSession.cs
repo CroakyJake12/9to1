@@ -34,8 +34,24 @@ internal sealed class CanvasBrowseAppContentSession : IBrowseNativeAppContentSes
         _request = request; _route = route; _lifetime = lifetime; _token = lifetime.Token; _theme = theme;
         route.BindOriginalPresentationOwner(this); // Before the first Home or native source callback.
     }
-    public AppContentAddress Address => _request.Address;
-    public string Title => "Canvas";
+    private static readonly AppContentAddress Launcher = AppContentAddress.Parse("9to1://canvas");
+    private AppContentAddress? _visibleAddress;
+    private string _visibleTitle = "Canvas";
+    public AppContentAddress Address => _visibleAddress ?? _request.Address;
+    public string Title => _visibleTitle;
+    public bool CanSaveLocation => IsPublicationCurrent && _visibleAddress is not null;
+
+    private void OnDocumentChanged(object? sender, EventArgs args)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_closing || sender is not CanvasHostSurface surface || !ReferenceEquals(_surface, surface)) return;
+        var location = surface.CurrentDocument;
+        _visibleTitle = location?.Title ?? "Canvas";
+        _visibleAddress = location is null ? Launcher :
+            CanvasBrowseAppContentAddress.ForFile(location.StoreId, location.FileId);
+        if (IsPublicationCurrent)
+            CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { StateChanged?.Invoke(this, EventArgs.Empty); return true; });
+    }
     public string IconKey => "canvas";
     public event EventHandler? StateChanged;
     public Task? OriginalInitialization { get { lock (_gate) return _initialization; } }
@@ -96,7 +112,11 @@ internal sealed class CanvasBrowseAppContentSession : IBrowseNativeAppContentSes
             // Retain the actual acquisition inside the finite callback, before its scope can fail.
             originals.Invoke(() => _surface = _route.AcquireOriginalSurface(_theme));
             var surface = _surface ?? throw new InvalidOperationException("The actual Canvas content was not retained.");
-            await originals.AwaitAsync(originals.Invoke(() => surface.InitializeAsync(linked.Token)));
+            var requested = CanvasBrowseAppContentAddress.Parse(_request.Address);
+            await originals.AwaitAsync(originals.Invoke(() => requested.Store is { } store && requested.File is { } file
+                ? surface.InitializeFromFilesAsync(store, file, linked.Token) : surface.InitializeAsync(linked.Token)));
+            surface.CurrentDocumentChanged += OnDocumentChanged;
+            OnDocumentChanged(surface, EventArgs.Empty);
             await originals.AwaitAsync(originals.Invoke(() => _route.RevalidateAsync(linked.Token)));
             DemandAlive(); linked.Token.ThrowIfCancellationRequested();
             originals.Invoke(() => { _route.DemandPublicationCurrent(); return true; });
@@ -257,7 +277,9 @@ internal sealed class CanvasBrowseAppContentSession : IBrowseNativeAppContentSes
         void Capture(Action body) { try { originals.Invoke(() => { body(); return true; }); } catch (Exception error) { originals.Retain(error); } }
         void BeginContentClose()
         {
-            if (_surface is not { } surface || _surfaceClose is not null) return;
+            if (_surface is not { } surface) return;
+            surface.CurrentDocumentChanged -= OnDocumentChanged;
+            if (_surfaceClose is not null) return;
             Capture(() => _surfaceClose = surface.CloseAndDrainAsync());
             // Keep an already-published original even if its finite acquisition faults.
             _surfaceClose ??= surface.OriginalCloseTask;

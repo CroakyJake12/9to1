@@ -447,7 +447,16 @@ public sealed partial class App
                         return approvals.PresentInlineOriginalAsync(_actualWindow, requestId, token);
                     }, DispatcherPriority.Normal, token);
                     await pending;
-                }, stackHost: stacks.ForFilesTab);
+                }, stackHost: stacks.ForFilesTab, artifactHost: source => new NativeFilesArtifactOpenHost((actor, location, settlement) =>
+                {
+                    DemandCurrent();
+                    if (_actor != actor || actor.ProfileId != source.ProfileId || source.Privacy != BrowserTabPrivacy.Standard ||
+                        OriginalClose is not null || _workspace is not { } workspace ||
+                        _chrome?.ObserveOriginalAppContent(source.TabId) is not { IsPublicationCurrent: true } original ||
+                        original.Address.Authority != "files") return false;
+                    return workspace.QueueNavigation(new(source.TabId, location,
+                        OpenInNewTab: true), settlement);
+                }));
             var spaces = SpacesBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime,
                 (intent, settlement) => OriginalClose is null && _workspace is { } workspace && workspace.QueueNavigation(intent, settlement),
                 actualApp: _app, actualWindow: _actualWindow, interfaceTheme: actualTheme.Context,

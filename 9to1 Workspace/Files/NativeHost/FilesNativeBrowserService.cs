@@ -21,6 +21,7 @@ public sealed record FilesNativeBrowserPage(Guid StoreID, string StoreRevision, 
     // They are never candidates for Open, rename or other selection operations.
     public IReadOnlyList<HostedItemMetadata> Locations { get; internal init; } = [];
     public IReadOnlyList<HostedItemMetadata> Ancestors { get; internal init; } = [];
+    public IReadOnlyList<FilesArtifactReference> Artifacts { get; internal init; } = [];
 }
 
 /// <summary>Canonical metadata navigation bound to the actor captured at the original host click.
@@ -214,6 +215,18 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
         }
         foreach (var item in page.Items)
             await RequireMetadataAsync(item, originalActor, workspace.Configuration.StoreId, token, isTrash).ConfigureAwait(false);
+        // Resolve the file's real owner while the page revision is pinned. File
+        // names and extensions are not used to decide which app may receive it.
+        var artifacts = new List<FilesArtifactReference>();
+        if (includeNavigation && !isTrash)
+        {
+            foreach (var row in page.Items.Where(item => item.Kind == HostedItemKind.Artifact && item.CurrentRevisionId is not null))
+            {
+                var reference = await workspace.Provider.GetArtifactAsync(row.Id, token).ConfigureAwait(false);
+                if (reference.IsSuccess && reference.Value is { } artifact && artifact.FileId == row.Id)
+                    artifacts.Add(artifact);
+            }
+        }
         IReadOnlyList<HostedItemMetadata> locations = [], ancestors = [];
         if (includeNavigation)
             (locations, ancestors) = await ReadNavigationAsync(workspace, originalActor, currentFolder,
@@ -237,7 +250,8 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
             isRecent ? "Recent" : isFavourites ? "Favourites" : "Folder", favouriteIds, organisation, itemSections, itemOrganisationTypes, reviewedItemIds)
         {
             Locations = locations,
-            Ancestors = ancestors
+            Ancestors = ancestors,
+            Artifacts = artifacts.AsReadOnly()
         };
         _originalPages.Add(issued, new(workspace, originalActor));
         return issued;

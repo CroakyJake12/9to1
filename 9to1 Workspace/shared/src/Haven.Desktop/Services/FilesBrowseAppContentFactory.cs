@@ -24,14 +24,16 @@ internal sealed class FilesBrowseAppContentFactory : IBrowseAppContentFactory
         CancellationToken originalHostLifetime, CuiThemePreferenceContext? interfaceTheme = null,
         Func<BrowseAppContentRequest, FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeBoardOpenHost?>? boardHost = null,
         Func<string, CancellationToken, Task>? presentCreateFolderReview = null,
-        Func<BrowseAppContentRequest, FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeStackOpenHost?>? stackHost = null)
+        Func<BrowseAppContentRequest, FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeStackOpenHost?>? stackHost = null,
+        Func<BrowseAppContentRequest, IFilesNativeArtifactOpenHost>? artifactHost = null)
     {
         WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(originalProvider, sameHome);
         DemandLifetimes(originalAppLifetime, originalHostLifetime);
         return new((request, tab) => NativeFilesDesktopRoute.BindOriginalSameProcess(originalProvider, sameHome,
             originalAppLifetime, tab, interfaceTheme,
             boardHost is null ? null : (browser, actor) => boardHost(request, browser, actor), presentCreateFolderReview,
-            stackHost is null ? null : (browser, actor) => stackHost(request, browser, actor)), originalHostLifetime);
+            stackHost is null ? null : (browser, actor) => stackHost(request, browser, actor),
+            artifactHost?.Invoke(request)), originalHostLifetime);
     }
 
     internal static FilesBrowseAppContentFactory BindOriginal(IServiceProvider originalProvider,

@@ -5,6 +5,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../HavenOS.Canvas.csproj" />
+    <ProjectReference Include="../../shared/src/Haven.UI/Haven.UI.csproj" />
+    <Compile Include="../../../apps/Web/BrowserCanonicalIcons.cs" Link="UI/BrowserCanonicalIcons.cs" />
     <ProjectReference Include="../../Files/NativeHost/HavenOS.Files.NativeHost.csproj" />
     <ProjectReference Include="../../Home/NativeUI/HavenOS.Home.NativeUI.csproj" />
     <ProjectReference Include="../../../framework/CUI/Runtime/CakeOS.Cui.Runtime.csproj" />

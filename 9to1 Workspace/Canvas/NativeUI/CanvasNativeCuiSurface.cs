@@ -48,6 +48,7 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
             token.ThrowIfCancellationRequested();
             _viewport = new CanvasNativeViewport(_document, readiness);
             var registry = new CuiControlRegistry();
+            NineToOne.Web.BrowserCanonicalIcons.Register(registry);
             registry.RegisterObjectRenderer("CanvasSpatialSurface", _ => _viewport!);
             _scene = new CuiSceneHost(registry);
             if (ink is not null)

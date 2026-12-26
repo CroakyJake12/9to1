@@ -129,11 +129,13 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     public FilesNativeBrowserSurface(FilesNativeBrowserService browser, FilesCompatibilityPackageOpenCoordinator? packages,
         AuthenticatedResourceActor originalActor, ICuiSceneReadiness readiness, CancellationToken hostLifetime,
         CuiThemePreferenceContext? interfaceTheme = null, IFilesNativeBoardOpenHost? boards = null,
-        Func<string, CancellationToken, Task>? presentCreateFolderReview = null, IFilesNativeStackOpenHost? stacks = null)
+        Func<string, CancellationToken, Task>? presentCreateFolderReview = null, IFilesNativeStackOpenHost? stacks = null,
+        IFilesNativeArtifactOpenHost? artifacts = null)
     {
         _browser = browser; _packages = packages; _originalActor = originalActor; _readiness = readiness;
         _boards = boards;
         _stacks = stacks;
+        _artifacts = artifacts;
         _presentCreateFolderReview = presentCreateFolderReview;
         _interfaceTheme = interfaceTheme; // Borrowed from the original host; this surface never disposes it.
         ArgumentNullException.ThrowIfNull(originalActor);
@@ -465,8 +467,16 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         }
     }
     private bool Available => !_closing && !_disposed && !_busy && !_lifetime.IsCancellationRequested && _scene is not null;
+    private readonly IFilesNativeArtifactOpenHost? _artifacts;
+    private FilesArtifactReference? SelectedArtifact(HostedItemMetadata row) =>
+        !InDrive && _artifacts is not null && _page is { IsTrash: false } page &&
+        row.Kind == HostedItemKind.Artifact && row.CurrentRevisionId is not null &&
+        page.Items.Any(item => ReferenceEquals(item, row))
+            ? page.Artifacts.FirstOrDefault(item => item.FileId == row.Id && _artifacts.OwnerName(item) is not null)
+            : null;
+
     private bool CanOpenSelection => _page is { IsTrash: false } && _items.SelectedItem is HostedItemMetadata selected &&
-        (selected.Kind == HostedItemKind.Folder ||
+        (selected.Kind == HostedItemKind.Folder || SelectedArtifact(selected) is not null ||
          (FilesNativeBrowserService.IsBoardDocumentCandidate(selected)
              ? CanOpenBoardSelection
              : CanOpenTextSelection || selected.Kind == HostedItemKind.File && _packages is not null &&
@@ -1109,6 +1119,17 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 { destination = (selected.Id.Value, selected.Name, false); appendHistory = true; _query = ""; _search.Text = ""; RequireRetainedPage(); }
                 else
                 {
+                    if (SelectedArtifact(selected) is { } artifact)
+                    {
+                        var owner = _originalPageCurrent ?? throw new UnauthorizedAccessException("The Files tab has retired.");
+                        await RequireOriginalOwnerAsync(owner, linked.Token);
+                        RequireRetainedPage();
+                        _status = originalSelectionEpoch == _selectionEpoch && ReferenceEquals(selected, _items.SelectedItem) &&
+                            ReferenceEquals(artifact, SelectedArtifact(selected)) &&
+                            _artifacts!.Queue(_originalActor, originalPage!.StoreID, artifact, originalSettlement)
+                            ? $"Opening in {_artifacts.OwnerName(artifact)}…" : "This file changed. Refresh and choose it again.";
+                        return;
+                    }
                     if (FilesNativeBrowserService.IsBoardDocumentCandidate(selected))
                     { await OpenBoardOriginalAsync(originalPage!, selected, originalSelectionEpoch, originalSettlement, linked.Token); return; }
                     var packageSelection = _packages is not null && Path.GetExtension(selected.Name).ToLowerInvariant() is ".exe" or ".msi" or ".apk";
