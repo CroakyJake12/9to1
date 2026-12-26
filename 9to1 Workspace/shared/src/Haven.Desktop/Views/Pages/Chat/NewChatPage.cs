@@ -64,7 +64,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private readonly List<MessageAttachment> _persistedAttachments = [];
     private readonly Dictionary<Guid, string> _attachmentSourcePaths = [];
     private readonly TaskAttachmentContext _taskAttachments = new();
-    private readonly Dictionary<Guid, string> _thinkingContent = [];
+    private readonly Dictionary<Guid, Guid> _progressOperations = [];
     private readonly Dictionary<Guid, long> _thinkingStartTick = [];
     private readonly Dictionary<Guid, long> _thinkingEndTick = [];
     private readonly Dictionary<(Guid MessageId, int SurfaceIndex), ChatGenUiSurfaceMount> _generatedSurfaces = [];
@@ -2293,7 +2293,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 _streamingMessages.Add(assistantId);
                 _thinkingStartTick[assistantId] = Environment.TickCount64;
                 _thinkingEndTick.Remove(assistantId);
-                _thinkingContent.Remove(assistantId);
+                if (streamEvent.ProgressOperation is { } operation) _progressOperations[assistantId] = operation;
                 UpsertMessage(new ChatMessage(
                     assistantId,
                     _conversation.Id,
@@ -2315,26 +2315,15 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 ScrollToEndIfFollowing(followLatest);
                 break;
             }
-            case ChatStreamEventKind.ThinkingDelta when streamEvent.MessageId is { } thinkingId:
-            {
-                var followLatest = IsFollowingLatest();
-                if (!_thinkingContent.ContainsKey(thinkingId))
-                    _thinkingContent[thinkingId] = string.Empty;
-                if (!_thinkingStartTick.ContainsKey(thinkingId))
-                    _thinkingStartTick[thinkingId] = Environment.TickCount64;
-                _thinkingContent[thinkingId] += streamEvent.Thinking ?? string.Empty;
-                var message = _messages.FirstOrDefault(item => item.Id == thinkingId);
-                if (message is not null)
-                {
-                    RefreshMessage(message);
-                    ScrollToEndIfFollowing(followLatest);
-                }
+            case ChatStreamEventKind.ThinkingDelta:
+                // Refresh public stage durations on the existing one-second timer.
+                // A private token never becomes transcript content or metadata.
                 break;
-            }
             case ChatStreamEventKind.AssistantCompleted when streamEvent.Message is not null:
             {
                 var followLatest = IsFollowingLatest();
                 _streamingMessages.Remove(streamEvent.Message.Id);
+                _progressOperations.Remove(streamEvent.Message.Id);
                 if (_thinkingStartTick.ContainsKey(streamEvent.Message.Id) && !_thinkingEndTick.ContainsKey(streamEvent.Message.Id))
                     _thinkingEndTick[streamEvent.Message.Id] = Environment.TickCount64;
                 UpsertMessage(streamEvent.Message);
@@ -2507,25 +2496,17 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         if (message.Role == MessageRole.Assistant && string.IsNullOrWhiteSpace(display) && directive.HasDirective &&
             directive.Requests.Count == 0 && _streamingMessages.Contains(message.Id))
             display = "Preparing interactive content…";
-        var thinking = string.Empty;
-        if (_thinkingContent.TryGetValue(message.Id, out var content) && !string.IsNullOrWhiteSpace(content))
-        {
-            var elapsed = 0L;
-            if (_thinkingStartTick.TryGetValue(message.Id, out var start))
-            {
-                var end = _thinkingEndTick.TryGetValue(message.Id, out var completed) ? completed : Environment.TickCount64;
-                elapsed = Math.Max(0, (end - start) / 1000);
-            }
-            thinking = (elapsed > 0 ? $"Thought for {elapsed} seconds\n" : "Thinking…\n") + content;
-        }
         var isStreaming = _streamingMessages.Contains(message.Id);
-        if (message.Role == MessageRole.Assistant && _thinkingStartTick.TryGetValue(message.Id, out var responseStart))
+        var thinking = string.Empty;
+        if (message.Role == MessageRole.Assistant)
         {
-            var responseEnd = _thinkingEndTick.TryGetValue(message.Id, out var completed) ? completed : Environment.TickCount64;
-            var elapsed = Math.Max(0, (responseEnd - responseStart) / 1000);
-            _thinkingContent.TryGetValue(message.Id, out var detail);
+            var live = isStreaming && _progressOperations.TryGetValue(message.Id, out var operation) &&
+                _sessions.CurrentExecution is { } current && current.OperationId == operation ? current : null;
+            var elapsed = _thinkingStartTick.TryGetValue(message.Id, out var start)
+                ? Math.Max(0, (_thinkingEndTick.GetValueOrDefault(message.Id, Environment.TickCount64) - start) / 1000)
+                : (long?)null;
             thinking = _stoppedResponses.Contains(message.Id) ? "Response stopped" :
-                ChatProgressText.Format(isStreaming, elapsed, detail);
+                ChatProgressText.ForMessage(message, live, isStreaming, elapsed);
         }
         return new ChatSceneMessage(
             message.Id,
@@ -3175,7 +3156,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         // Reassert the model-availability dimension the safety publish just ignored.
         PublishOriginalModelGateVisual();
         _streamingMessages.Clear();
-        _thinkingContent.Clear();
+        _progressOperations.Clear();
         _stoppedResponses.Clear();
         _thinkingStartTick.Clear();
         _thinkingEndTick.Clear();

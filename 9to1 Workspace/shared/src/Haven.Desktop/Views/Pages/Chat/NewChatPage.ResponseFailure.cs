@@ -184,12 +184,12 @@ public sealed partial class NewChatPage
 
     private void RemoveFailedStreamingPlaceholdersOriginalUi()
     {
-        if (_streamingMessages.Count == 0 && _thinkingStartTick.Count == 0 && _thinkingContent.Count == 0) return;
+        if (_streamingMessages.Count == 0 && _thinkingStartTick.Count == 0 && _progressOperations.Count == 0) return;
         var streamingIds = _streamingMessages.ToHashSet();
         _streamingMessages.Clear();
         foreach (var id in streamingIds)
         {
-            _thinkingContent.Remove(id);
+            _progressOperations.Remove(id);
             _thinkingStartTick.Remove(id);
             _thinkingEndTick.Remove(id);
         }

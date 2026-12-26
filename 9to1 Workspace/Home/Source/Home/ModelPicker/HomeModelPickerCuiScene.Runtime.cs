@@ -166,11 +166,9 @@ public sealed partial class HomeModelPickerCuiSurface
     private HomeModelPickerCatalogueRow[] CompactCatalogueRows()
     {
         var rows = Catalogue.Where(entry => MatchesCompactCapability(entry, CompactRole)
-                && MatchesModelQuery(entry) && IsPickerVisible(entry))
+                && MatchesModelQuery(entry) && IsPickerVisible(entry) && !IsSelected(entry))
             .Select(entry => new HomeModelPickerCatalogueRow(entry, CompactRole, IsSelected(entry),
                 canChoose: CanEditCompactRoute && !_preparationWaiting)).ToList();
-        if (CompactCatalogueModel is null && SelectedRuntimeModel is { } saved && MatchesModelQuery(saved))
-            rows.Insert(0, new(saved, CompactRole, selected: true, available: false, canChoose: false));
         return rows.ToArray();
     }
 

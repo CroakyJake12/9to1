@@ -177,6 +177,8 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             case "ShowContextSetup": value = _firstTimeContext is not null && IsSectionOpen("setup"); return true;
             case "CanInspectContext": value = _firstTimeContext is null && CompactIdentity is not null; return true;
             case "InspectingContext": value = _firstTimeContext is null && IsSectionOpen("context"); return true;
+            case "HasCurrentModel": value = CompactIdentity is not null; return true;
+            case "ModelListLabel": value = CompactIdentity is null ? "Choose a model" : "Switch model"; return true;
             case "CompactModelOpen": value = IsSectionOpen("model"); return true;
             case "CompactParticipantOpen": value = IsSectionOpen("participant"); return true;
             case "CompactContextChevron": value = SectionChevron("context"); return true;

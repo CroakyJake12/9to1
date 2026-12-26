@@ -1429,7 +1429,7 @@ public sealed partial class ChatSessionService(
         var buffer = new StringBuilder();
         var toolActivities = new List<ToolActivity>();
         execution.Update(ChatExecutionStage.Thinking, "Thinking");
-        yield return ChatStreamEvent.AssistantStarted(assistantId, turnModel.Name, agentName);
+        yield return ChatStreamEvent.AssistantStarted(assistantId, turnModel.Name, agentName) with { ProgressOperation = execution.OperationId };
 
         // A route edit while tools run must not rebind this invocation's
         // effort. Provider dispatch still checks the exact model identity.
@@ -2149,7 +2149,7 @@ public sealed partial class ChatSessionService(
                         : ordinaryOriginal.ProviderStream(() => ollama.StreamChatAsync(originalRequest, cancellationToken));
                     await foreach (var chunk in providerStream.ConfigureAwait(false))
                     {
-                        if (firstChunk && review is null)
+                        if (firstChunk && review is null && !chunk.StartsWith("\x00T:", StringComparison.Ordinal))
                         {
                             execution.Update(ChatExecutionStage.Generating, "Writing Response");
                             firstChunk = false;
@@ -2255,7 +2255,7 @@ public sealed partial class ChatSessionService(
                             if (!hasChunk) { originalResponse!.StreamReachedEnd = true; break; }
                             string chunk = "";
                             InvokeOriginalResponseCallback(originalResponse!, () => chunk = actualStream.Current, cleanup: true);
-                            if (firstChunk && review is null)
+                            if (firstChunk && review is null && !chunk.StartsWith("\x00T:", StringComparison.Ordinal))
                             {
                                 execution.Update(ChatExecutionStage.Generating, "Writing Response");
                                 firstChunk = false;
@@ -2409,7 +2409,8 @@ public sealed partial class ChatSessionService(
         }
         await (ordinaryOriginal is null ? safety.EnsureMayActAsync(conversation.Id, "chat.complete", cancellationToken)
                     : ordinaryOriginal.Read(() => safety.EnsureMayActAsync(conversation.Id, "chat.complete", cancellationToken), cancellationToken)).ConfigureAwait(false);
-        var assistantMetadata = toolActivities.Count == 0 ? null : JsonSerializer.Serialize(new { toolActivities });
+        var stages = ChatStageDuration.Capture(execution.Snapshot, DateTimeOffset.UtcNow);
+        var assistantMetadata = JsonSerializer.Serialize(new { toolActivities, stages });
         var assistant = new ChatMessage(assistantId, conversation.Id, MessageRole.Assistant, buffer.ToString(), agentName, turnModel.Name, assistantMetadata, DateTimeOffset.UtcNow);
         if (!conversation.IsTemporary)
             await (ordinaryOriginal is null ? WriteOriginalMessageAsync(assistant)
@@ -3059,6 +3060,7 @@ public sealed record ChatStreamEvent(
 {
     /// <summary>Source-issued waiting request metadata only; never permission or resume authority.</summary>
     public RemediationRequest? PermissionRequest { get; init; }
+    public Guid? ProgressOperation { get; init; }
     /// <summary>Detached IDs/revision from the SAME acknowledged suspension; observation only, never a grant.</summary>
     public ProviderExecutionContext? CanonicalTaskContext { get; init; }
     public static ChatStreamEvent PermissionRequired(Guid messageId, RemediationRequest actualRequest) =>

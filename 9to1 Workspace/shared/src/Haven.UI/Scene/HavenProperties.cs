@@ -72,5 +72,6 @@ public static class HavenProperties
     public static readonly HavenProperty<string?> Transition = Property<string?>(nameof(Transition), null);
     public static readonly HavenProperty<string> FontFamily = Property(nameof(FontFamily), "Montserrat");
     public static readonly HavenProperty<double> FontSize = Property(nameof(FontSize), 15d);
+    public static readonly HavenProperty<bool> Italic = Property(nameof(Italic), false);
     public static readonly HavenProperty<int> FontWeight = Property(nameof(FontWeight), 600);
 }

@@ -29,9 +29,9 @@
                   AccessibleName="Mark all notifications read" Tooltip="Mark all as read" Width="34" Height="34" Padding="7" CornerRadius="17" Background="Transparent" BorderWidth="0">
             <Image Source="icon:check-circle" Width="18" Height="18" VerticalAlignment="Center" />
           </Button>
-          <Button Column="2" action="CloseNotifications" CancelAction="True" AccessibleName="Close notifications" Tooltip="Close notifications"
-                  Width="34" Height="34" Padding="7" CornerRadius="17" Background="Transparent" BorderWidth="0">
-            <Image Source="icon:close" Width="16" Height="16" VerticalAlignment="Center" />
+          <Button id="notifications-settings" Column="2" action="OpenSettings" AccessibleName="Notification settings" Tooltip="Notification settings"
+                  Width="34" Height="34" MinHeight="34" Padding="7" CornerRadius="17" Background="Transparent" BorderWidth="0">
+            <Image Source="icon:settings" Width="18" Height="18" VerticalAlignment="Center" IsHitTestVisible="False" />
           </Button>
         </Container>
         <Container Type="Wrap" CellGap="5" HorizontalAlignment="Left" Padding="3" Background="{Resource CuiPanelBrush}" CornerRadius="20">
@@ -101,15 +101,6 @@
             <Text Text="{Binding EmptyDetail}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" TextAlignment="Center" />
           </Container>
         </If>
-        <Container Type="Grid" Height="1" Background="{Resource CuiLineBrush}" />
-        <Button id="notifications-settings" action="OpenSettings" HorizontalContentAlignment="Stretch" MinHeight="38" Padding="6 6"
-                CornerRadius="11" Background="Transparent" BorderWidth="0" AccessibleName="Open notification settings">
-          <Container Type="Grid" ColumnSizes="18 1fr 16" CellGap="12" IsHitTestVisible="False" VerticalAlignment="Center">
-            <Image Source="icon:settings" Width="18" Height="18" VerticalAlignment="Center" />
-            <Text Column="1" Text="Notification settings" FontSize="13" FontWeight="600" VerticalAlignment="Center" TextWrapping="Wrap" />
-            <Image Column="2" Source="icon:arrow-up-right" Width="16" Height="16" VerticalAlignment="Center" />
-          </Container>
-        </Button>
       </Container>
     </Page>
   </Theme>

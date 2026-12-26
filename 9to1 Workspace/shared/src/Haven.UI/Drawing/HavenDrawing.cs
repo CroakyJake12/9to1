@@ -68,7 +68,7 @@ public sealed record HavenTextLayout(string Text, string FontFamily, double Font
             fontOwner = fontOwner.Parent;
         return new HavenTextLayout(text, (fontOwner ?? element).GetValue(HavenProperties.FontFamily),
             element.GetValue(HavenProperties.FontSize), element.GetValue(HavenProperties.FontWeight),
-            maxWidth, centerVertically)
+            maxWidth, centerVertically, Italic: element.GetValue(HavenProperties.Italic))
         {
             UseInterfaceFont = fontOwner is null,
             UseHeadingFont = fontOwner is null && element is Components.Text

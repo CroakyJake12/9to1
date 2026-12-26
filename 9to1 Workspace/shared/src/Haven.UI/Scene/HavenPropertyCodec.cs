@@ -67,6 +67,7 @@ public static class HavenPropertyCodec
             case "transition": element.SetValue(HavenProperties.Transition, EmptyToNull(value), source); return;
             case "fontfamily": element.SetValue(HavenProperties.FontFamily, value, source); return;
             case "fontsize": element.SetValue(HavenProperties.FontSize, ParseDouble(value), source); return;
+            case "italic": element.SetValue(HavenProperties.Italic, ParseBool(value), source); return;
             case "fontweight": element.SetValue(HavenProperties.FontWeight, ParseInt(value), source); return;
         }
 

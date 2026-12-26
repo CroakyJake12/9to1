@@ -13,6 +13,7 @@ internal sealed partial class HomeSettingsDestinationPage
     {
         var selected = ConversationPreferences?.Current?.Value.Width ?? ConversationWidth.Natural;
         _bindings.Set("ContentWidthAvailable", ConversationPreferences is not null);
+        _bindings.Set("ContentWidthValue", (double)selected);
         _bindings.Set("CanSetContentWidth", CanSetContentWidth);
         foreach (var option in Enum.GetValues<ConversationWidth>())
             _bindings.Set("ContentWidth" + option, selected == option);

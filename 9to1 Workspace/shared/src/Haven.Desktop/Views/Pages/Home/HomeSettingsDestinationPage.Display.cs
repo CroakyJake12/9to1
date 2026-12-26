@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using Haven.Desktop.Services;
 
 namespace Haven.Desktop.Views.Pages.Home;
 
@@ -42,6 +43,16 @@ internal sealed partial class HomeSettingsDestinationPage
         }
     }
 
+    private void CommitWidthGesture(object? source)
+    {
+        if (source is not Visual visual || !CanSetContentWidth || _category != "layout") return;
+        var slider = visual.GetVisualAncestors().Prepend(visual).OfType<Slider>()
+            .FirstOrDefault(element => AutomationProperties.GetAutomationId(element) == "settings-content-width");
+        if (slider is null || !double.IsFinite(slider.Value)) return;
+        var option = (ConversationWidth)(int)Math.Clamp(Math.Round(slider.Value), 0, 2);
+        _ = SetContentWidthAsync(option.ToString(), default);
+    }
+
     private static bool IsDisplaySlider(object? source)
     {
         if (source is not Visual visual) return false;
@@ -52,22 +63,26 @@ internal sealed partial class HomeSettingsDestinationPage
     private void OnDisplayPointerReleased(object? sender, PointerReleasedEventArgs args)
     {
         if (IsDisplaySlider(args.Source)) CommitDisplayGesture();
+        else CommitWidthGesture(args.Source);
     }
 
     private void OnDisplayPointerWheelChanged(object? sender, PointerWheelEventArgs args)
     {
         if (IsDisplaySlider(args.Source)) CommitDisplayGesture();
+        else CommitWidthGesture(args.Source);
     }
 
     private void OnDisplayFocusLost(object? sender, RoutedEventArgs args)
     {
         if (IsDisplaySlider(args.Source)) CommitDisplayGesture();
+        else CommitWidthGesture(args.Source);
     }
 
     private void OnDisplayKeyUp(object? sender, KeyEventArgs args)
     {
-        if ((args.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown) &&
-            IsDisplaySlider(args.Source)) CommitDisplayGesture();
+        if (args.Key is not (Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)) return;
+        if (IsDisplaySlider(args.Source)) CommitDisplayGesture();
+        else CommitWidthGesture(args.Source);
     }
 
     private void CommitDisplayGesture()

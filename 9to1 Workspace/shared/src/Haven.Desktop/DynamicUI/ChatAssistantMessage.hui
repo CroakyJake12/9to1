@@ -1,12 +1,12 @@
 <DynamicUI Name="ChatAssistantMessage">
-  <Container Name="MessageRoot" Layout="Vertical" Hover="true" Width="100%" Gap="8px" Padding="0px 0px 16px 0px">
+  <Container Name="MessageRoot" Layout="Vertical" Hover="true" Width="100%" Gap="13px" Padding="0px 0px 16px 0px">
     <Container Name="AssistantIdentity" Layout="Wrap" Gap="9px">
       <Image Name="Avatar" Source="{{AVATAR}}" Width="24px" Height="24px" Radius="12px" Visibility="{{AVATARVISIBILITY}}" />
       <Text Name="Role" Content="{{AGENT}}" FontSize="14" FontWeight="650" Foreground="TextPrimary" VerticalAlignment="Center" />
       <Text Name="Model" Content="{{MODEL}}" FontSize="12" Foreground="TextSecondary" VerticalAlignment="Center" Visibility="{{MODELVISIBILITY}}" />
     </Container>
     <Container Name="MessageBody" Layout="Vertical" Width="100%" Gap="5px">
-      <Text Name="Thinking" Content="{{THINKING}}" FontSize="12" FontWeight="500" Foreground="TextSecondary" Visibility="{{THINKINGVISIBILITY}}" />
+      <Text Name="Thinking" Content="{{THINKING}}" FontSize="13" FontWeight="500" Italic="true" Margin="0px 0px 7px 0px" Foreground="TextSecondary" Visibility="{{THINKINGVISIBILITY}}" />
       <Markdown Name="Body" Content="{{CONTENT}}" FontSize="15" FontWeight="550" />
       <Container Name="GeneratedContent" Layout="Vertical" Gap="10px" />
       <Container Name="ActivitySummary" Layout="Wrap" Gap="8px" Visibility="Collapsed">

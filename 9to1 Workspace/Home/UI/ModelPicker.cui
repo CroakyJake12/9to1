@@ -65,7 +65,13 @@
         <Container id="compact-model-picker" Type="Vertical Stack" IsVisible="{Binding IsPickerOpen, fallback=true}" CellGap="10">
           <Container id="compact-inference-panel" Type="Vertical Stack" Padding="14" CornerRadius="{Resource CuiMenuRadius}"
                      Background="{Resource CuiPopupSurfaceBrush}" BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}">
-            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="9">
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Margin="5 0 0 8">
+              <Text Text="Current Session" FontSize="16" FontRole="SectionTitle" VerticalAlignment="Center"/>
+              <Button id="compact-model-picker-edit" Column="1" VerticalAlignment="Center" Action="ShowModelSettings" Tooltip="Model settings and routes"
+                      AccessibleName="Model settings and routes" Background="Transparent" BorderWidth="0" Width="32" Height="32" MinHeight="32" Padding="7">
+                <Image Source="icon:settings" Width="17" Height="17" />
+              </Button>
+            </Container>
               <Container id="compact-model-picker-roles" Type="Grid" ColumnSizes="1fr 1fr 1fr"
                          CellGap="2" Padding="3" CornerRadius="20"
                          Background="{Resource CuiPanelBrush}" AccessibleName="Model role">
@@ -79,24 +85,15 @@
                         Height="32" MinHeight="32" Padding="8 5" CornerRadius="16" BorderWidth="0"
                         Background="Transparent" FontSize="13" FontWeight="650" />
               </Container>
-              <Button id="compact-model-picker-edit" Column="1" VerticalAlignment="Center" Action="ShowModelSettings" Tooltip="Model settings and routes"
-                      AccessibleName="Model settings and routes" Background="Transparent" BorderWidth="0" Width="32" Height="32" MinHeight="32" Padding="7">
-                <Image Source="icon:settings" Width="17" Height="17" />
-              </Button>
-            </Container>
-            <Container id="compact-model-role-panel" Type="Vertical Stack" CellGap="0" Margin="0 8 0 0">
-              <Button id="compact-model-collection" Action="ToggleCompactModel" Tooltip="Choose a model for new messages and tasks" AccessibleName="{Binding CompactModelDisclosureName}" HorizontalContentAlignment="Stretch"
-                      Background="Transparent" Padding="7 6" MinHeight="36" CornerRadius="9" BorderWidth="0">
-                <Container Type="Grid" ColumnSizes="19 1fr 16" CellGap="11" VerticalAlignment="Center" IsHitTestVisible="False">
-                  <Image Source="icon:cpu" Width="19" Height="19" VerticalAlignment="Center" />
-                  <Container Column="1" Type="Vertical Stack" CellGap="3">
-                    <Text id="compact-model-picker-selection" Text="{Binding CompactModelName}" FontWeight="700" FontSize="15" TextWrapping="Wrap" />
-                    <Text Text="{Binding ModelByline}" IsVisible="{Binding HasModelByline, fallback=false}" FontSize="12"
-                          Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                  </Container>
-                  <Image Column="2" Source="{Binding CompactModelChevron}" Width="16" Height="16" VerticalAlignment="Center" />
+            <Container id="compact-model-role-panel" Type="Vertical Stack" CellGap="0" Margin="0 10 0 0">
+              <Container id="compact-model-current" Type="Grid" ColumnSizes="18 1fr" CellGap="10"
+                         IsVisible="{Binding HasCurrentModel, fallback=false}" Background="{Resource CuiPanelBrush}" CornerRadius="14" Padding="12 10">
+                <Image Source="icon:cpu" Width="18" Height="18" VerticalAlignment="Center" />
+                <Container Column="1" Type="Vertical Stack" CellGap="3">
+                  <Text id="compact-model-picker-selection" Text="{Binding CompactModelName}" FontWeight="700" FontSize="15" TextWrapping="Wrap" />
+                  <Text Text="{Binding ModelByline}" IsVisible="{Binding HasModelByline, fallback=false}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 </Container>
-              </Button>
+              </Container>
               <If condition="{Binding ShowOutcome, fallback=false}">
                 <Container id="model-outcome" Type="Vertical Stack" Margin="7 14 7 9" CellGap="4">
                   <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
@@ -124,6 +121,13 @@
                   </Container>
                 </Container>
               </If>
+              <Button id="compact-model-collection" Action="ToggleCompactModel" Tooltip="Choose a model for new messages and tasks" AccessibleName="{Binding CompactModelDisclosureName}" HorizontalContentAlignment="Stretch"
+                      Background="Transparent" Padding="8 6" MinHeight="34" CornerRadius="12" BorderWidth="0">
+                <Container Type="Grid" ColumnSizes="1fr 16" CellGap="8" VerticalAlignment="Center" IsHitTestVisible="False">
+                  <Text Text="{Binding ModelListLabel}" FontWeight="650" FontSize="14" TextWrapping="Wrap" />
+                  <Image Column="1" Source="{Binding CompactModelChevron}" Width="15" Height="15" VerticalAlignment="Center" />
+                </Container>
+              </Button>
               <If condition="{Binding CompactModelOpen}">
                 <Container id="compact-model-discovery" Type="Vertical Stack" CellGap="6" Margin="0 5 0 0">
                   <Text IsVisible="{Binding HasCompactRouteMessage, fallback=false}" Text="{Binding CompactRouteMessage}"
@@ -138,7 +142,7 @@
                     <Repeat Source="{Binding CompactCatalogue}" As="model" Key="{Binding model.Identity}">
                       <Button Action="ChooseCompactModel" AccessibleName="{Binding model.CompactChooseName}"
                               Selected="{Binding model.IsSelected}" IsEnabled="{Binding model.CanChoose, fallback=false}"
-                              HorizontalContentAlignment="Stretch" MinHeight="45" Padding="9 7" BorderWidth="0" Margin="0 1" Background="Transparent" CornerRadius="11">
+                              HorizontalContentAlignment="Stretch" MinHeight="48" Padding="12 9" BorderWidth="0" Margin="0 2" Background="{Resource CuiPanelBrush}" CornerRadius="14">
                         <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsHitTestVisible="false">
                           <Container Type="Vertical Stack" CellGap="3">
                             <Text Text="{Binding model.DisplayName}" FontWeight="750" FontSize="13" TextWrapping="Wrap" />
@@ -390,7 +394,7 @@
                      Background="{Resource CuiPopupSurfaceBrush}" BorderColor="{Resource CuiPopupBorderBrush}"
                      BorderWidth="{Resource CuiControlBorderWidth}" IsVisible="{Binding SupportsActivity, fallback=false}">
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" Margin="6 0">
-              <Text Text="Activity" FontSize="14" FontRole="SectionTitle" VerticalAlignment="Center" />
+              <Text Text="Background Activity" FontSize="15" FontRole="SectionTitle" VerticalAlignment="Center" />
               <Text Column="1" Text="{Binding WorkCount}" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" VerticalAlignment="Center" />
             </Container>
             <Container id="active-model-work" Type="Vertical Stack" CellGap="8" MaxHeight="230" VerticalScrolling="True"

@@ -168,3 +168,24 @@ public static class ChatExecutionStageText
         _ => "Working"
     };
 }
+
+/// <summary>Elapsed product stages only. No provider reasoning, prompt,
+/// command arguments, file paths or tool results enter the timing record.</summary>
+public readonly record struct ChatStageDuration(ChatExecutionStage Stage, long Milliseconds)
+{
+    public static ChatStageDuration[] Capture(ChatExecutionSnapshot snapshot, DateTimeOffset now)
+    {
+        var durations = new Dictionary<ChatExecutionStage, long>();
+        for (var index = 0; index < snapshot.Log.Count; index++)
+        {
+            var entry = snapshot.Log[index];
+            var end = index + 1 < snapshot.Log.Count ? snapshot.Log[index + 1].Timestamp : now;
+            var stage = entry.Stage;
+            if (stage is ChatExecutionStage.Completed or ChatExecutionStage.Cancelled or ChatExecutionStage.Failed)
+                continue;
+            var elapsed = Math.Max(0, (long)(end - entry.Timestamp).TotalMilliseconds);
+            durations[stage] = durations.GetValueOrDefault(stage) + elapsed;
+        }
+        return durations.Select(pair => new ChatStageDuration(pair.Key, pair.Value)).ToArray();
+    }
+}
