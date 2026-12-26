@@ -636,6 +636,11 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         }
         Changed(); return true;
     }
+    private static bool IsMeshAppTab(BrowseTabSnapshot tab) =>
+        tab.EngineState == BrowseEngineState.NativeApp &&
+        tab.Address.Namespace == AppContentNamespace.NativeApp &&
+        string.Equals(tab.Address.Authority, "mesh", StringComparison.OrdinalIgnoreCase);
+
     public bool? IsActionAvailable(string command)
     {
         // Persist each admitted selection through its original task, but let another tab
@@ -665,7 +670,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         var tab = _snapshot.SelectedTab; var interactive = tab.EngineState == BrowseEngineState.Ready && _chrome.ObserveOriginalEngine(tab.Id) is not null;
         return command switch
         {
-            "9to1.Browse.Back" => interactive && tab.CanGoBack,
+            "9to1.Browse.Back" => (interactive && tab.CanGoBack) || IsMeshAppTab(tab),
             "9to1.Browse.Forward" => interactive && tab.CanGoForward,
             "9to1.Browse.SearchHome" or "9to1.Browse.SearchFiles" => CanSearchLocal,
             "9to1.Browse.SearchWeb" => true,
@@ -1097,7 +1102,23 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     await SendQuestionAsync(token);
                     break;
                 case "9to1.Browse.Navigate": await Operation(() => NavigateOmniboxAsync(token)); _addressDraft = false; break;
-                case "9to1.Browse.Back": await Operation(() => _chrome.BackAsync(token)); break;
+                case "9to1.Browse.Back":
+                    if (IsMeshAppTab(_snapshot.SelectedTab))
+                    {
+                        var tabs = _snapshot.Tabs;
+                        var index = -1;
+                        for (var i = 0; i < tabs.Count; i++)
+                            if (tabs[i].Id == _snapshot.SelectedTabId) { index = i; break; }
+                        var previous = tabs.Count > 1 && index >= 0
+                            ? tabs[index > 0 ? index - 1 : index + 1]
+                            : null;
+                        if (previous is not null)
+                            await Operation(() => _chrome.SelectTabAsync(previous.Id, token));
+                        else
+                            await Operation(() => _chrome.OpenContentAsync(AppContentAddress.Parse("browse://home"), false, tabId, token));
+                    }
+                    else await Operation(() => _chrome.BackAsync(token));
+                    break;
                 case "9to1.Browse.Forward": await Operation(() => _chrome.ForwardAsync(token)); break;
                 case "9to1.Browse.Reload":
                     await Operation(() => _snapshot.SelectedTab.Address.IsWeb
