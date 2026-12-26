@@ -102,7 +102,7 @@ internal static class HomeSettingsCatalog
         new("local-apps", "local", "Installed Apps", "apps", "Apps and packages available on this device.",
             "installed apps updates packages", "Package installation, updates and rollback are unavailable here.",
             Actions: [
-                Open("Home app library", "Browse apps available to the current profile.", "browse://home"),
+                Open("Home app library", "Browse apps available to the current profile.", "browse://home/apps"),
                 Related("local-models", "Manage local model files and residency."),
                 Related("local-notifications", "Review device notifications."),
                 Launch("Files", "Browse local workspaces and files.", "files"),
@@ -207,7 +207,7 @@ internal static class HomeSettingsCatalog
         _ => ByRoute.TryGetValue(route, out var destination) ? destination.Key : null
     };
 
-    private static string CanonicalRoute(Destination destination) => destination.Key switch
+    internal static string CanonicalRoute(Destination destination) => destination.Key switch
     {
         "global-general" => "settings-general",
         "theme" => "appearance",

@@ -604,7 +604,22 @@ public sealed partial class App
                         workspace.QueueNavigation(new(request.TabId, address, true)
                         { Brief = new(conversationId, brief) }, settlement), actualTheme.Context),
                 specialists: request => new HomeSpecialistsDestinationPage(_services.GetRequiredService<ICatalogRepository>(),
-                    token => AdmitHomeAsync(request, token), actualTheme.Context));
+                    token => AdmitHomeAsync(request, token), actualTheme.Context))
+            {
+                Briefing = request => new HomeBriefingSource(_services.GetService<HavenNotificationService>(),
+                    _services.GetService<IPlannerRepository>(), token => AdmitHomeAsync(request, token)),
+                SubmitQuestion = async (origin, question, token) =>
+                {
+                    if (_chrome is not { } chrome || chrome.State.SelectedTab is not { } selected ||
+                        selected.Id != origin.TabId || selected.ProfileId != origin.ProfileId ||
+                        selected.Privacy != BrowserTabPrivacy.Standard ||
+                        !UnifiedHomeContentFactory.IsExploreLocation(selected.Address) ||
+                        chrome.ObserveOriginalAppContent(selected.Id) is not { IsPublicationCurrent: true } owner ||
+                        owner.Address != selected.Address)
+                        return "Return to Explore to send your question.";
+                    return await new SharedHostContext(this).AskAsync(selected, question, [], token);
+                }
+            };
             IBrowseEngineHostFactory? engines = null;
 #if HAVEN_LINUX_CHROMIUM
             if (!OperatingSystem.IsWindows())
@@ -786,6 +801,10 @@ public sealed partial class App
 
         private static string? TabIconSource(AppContentAddress address)
         {
+            if (address is { Namespace: AppContentNamespace.Browse, Authority: "home", ResourceSegments: [] or ["explore"] })
+                return "icon:compass";
+            if (address is { Namespace: AppContentNamespace.Browse, Authority: "home", ResourceSegments: ["models"] })
+                return "icon:cpu";
             if (address.Namespace == AppContentNamespace.Browse)
                 return LocationIcons + (address.Authority switch
                 {
@@ -1048,7 +1067,8 @@ public sealed partial class App
             var chrome = _chrome ?? throw new UnauthorizedAccessException("The original New Tab is no longer available.");
             var owner = chrome.ObserveOriginalAppContent(origin.TabId);
             if (origin.Privacy != BrowserTabPrivacy.Standard || origin.Address.Namespace != AppContentNamespace.Browse ||
-                origin.Address.Authority != "newtab" || owner is null)
+                !UnifiedHomeContentFactory.IsExploreLocation(origin.Address) || owner is null ||
+                !UnifiedHomeContentFactory.IsExploreLocation(owner.Address))
                 throw new UnauthorizedAccessException("Open a standard New Tab to prepare a Spaces draft.");
 
             return await CreateChatDraftAsync(origin, prompt, () =>

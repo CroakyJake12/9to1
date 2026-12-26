@@ -9,7 +9,8 @@ public sealed partial class BrowseNativeWorkspace
     private bool _offerWeb;
     private bool _addressEditing, _siteInformation;
     private bool AtNewTab => _snapshot.SelectedTab.NativePage == BrowserNativePage.PrivateNewTab ||
-        _snapshot.SelectedTab.Address is { Namespace: AppContentNamespace.Browse, Authority: "newtab", ResourceSegments.Count: 0 };
+        _snapshot.SelectedTab.Address is { Namespace: AppContentNamespace.Browse, Authority: "newtab" or "home", ResourceSegments.Count: 0 }
+            or { Namespace: AppContentNamespace.Browse, Authority: "home", ResourceSegments: ["explore"] };
     private bool IsUtility => _snapshot.SelectedTab.NativePage is BrowserNativePage.History
         or BrowserNativePage.Bookmarks or BrowserNativePage.Downloads or BrowserNativePage.Settings;
     private bool ShowModeSwitcher => AtNewTab || _addressEditing || _addressDraft || IsAsking;
@@ -28,6 +29,7 @@ public sealed partial class BrowseNativeWorkspace
         if (address.Namespace == AppContentNamespace.Browse && address.Authority == "home")
             return address.ResourceSegments.FirstOrDefault() switch
             {
+                null or "explore" => "Explore", "apps" => "Apps", "briefing" => "Briefing",
                 "settings" => "Settings", "library" => "Library", "models" => "Models",
                 "dashboard" => "Dashboard", "events" => "Events", _ => "Home"
             };

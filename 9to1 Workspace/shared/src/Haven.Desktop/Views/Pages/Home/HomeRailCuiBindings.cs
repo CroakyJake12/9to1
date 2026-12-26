@@ -9,82 +9,95 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
 {
     private readonly Func<string> _section;
     private readonly CuiViewModel _values = new();
-    private long _revision;
-    private bool _showLabels;
+    private bool _narrow;
+    private bool _drawer;
+    private readonly bool _assistantsAvailable;
 
     public HomeRailCuiBindings(Func<string> section, bool settingsAvailable, bool filesAvailable, bool assistantsAvailable,
         bool exploreAvailable = false, bool specialistsAvailable = false)
     {
         _section = section ?? throw new ArgumentNullException(nameof(section));
+        _assistantsAvailable = assistantsAvailable;
         _values.Set("rail.settingsAvailable", settingsAvailable);
         _values.Set("rail.filesAvailable", filesAvailable);
         _values.Set("rail.assistantsAvailable", assistantsAvailable);
         _values.Set("rail.exploreAvailable", exploreAvailable);
         _values.Set("rail.specialistsAvailable", specialistsAvailable);
-        _values.Set("rail.exploreTooltip", exploreAvailable ? "Explore" : "Explore is unavailable in this host.");
-        _values.Set("rail.specialistsTooltip", specialistsAvailable ? "Specialists" : "The Specialists owner is unavailable in this host.");
         _values.PropertyChanged += (_, args) => PropertyChanged?.Invoke(this, args);
-        SetViewportWidth(0);
+        SetViewportWidth(1024);
         Refresh();
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
+    internal bool DrawerOpen => _drawer;
+    internal bool IsCompact => _narrow && _section() != "settings";
+
+    internal void SetDrawer(bool open)
+    {
+        _drawer = open && IsCompact;
+        UpdateRail();
+    }
+
+    private void UpdateRail()
+    {
+        var visible = _section() != "settings";
+        var inline = visible && !_narrow;
+        _values.Set("rail.compact", visible && _narrow);
+        _values.Set("rail.drawer", visible && _narrow && _drawer);
+        _values.Set("rail.homeVisible", inline || (visible && _drawer));
+        _values.Set("rail.span", inline ? 1 : 2);
+        _values.Set("rail.columns", inline ? "246 1fr" : "0 1fr");
+    }
+
     public void Refresh()
     {
-        UpdateRailDimensions();
-        _values.Set("Revision", _revision++);
+        _drawer = false;
+        UpdateRail();
+        var selected = _section() switch
+        {
+            "hubs" or "hubs-customise" => "apps",
+            "newtab" or "explore" => "explore",
+            var section => section
+        };
+        var links = new (string Key, string Label, string Icon, bool Enabled, bool Separator)[]
+        {
+            ("explore", "Explore", "compass", true, false),
+            ("briefing", "Briefing", "mail", true, false),
+            ("dashboard", "Dashboard", "layout-dashboard", true, false),
+            ("apps", "Apps", "apps", true, true),
+            ("models", "Models", "cpu", true, false),
+            ("assistants", "Assistants", "assistant-bot", _assistantsAvailable, false),
+            ("mesh", "Your Devices", "devices-network", true, false)
+        };
+        _values.Set("rail.items", links.Select(entry => new Dictionary<string, object?>
+        {
+            ["Key"] = entry.Key, ["Label"] = entry.Label, ["Icon"] = "icon:" + entry.Icon,
+            ["Selected"] = selected == entry.Key, ["Available"] = entry.Enabled,
+            ["Weight"] = selected == entry.Key ? 700 : 600, ["Separator"] = entry.Separator,
+            ["AutomationId"] = "home-" + entry.Key,
+            ["Hint"] = entry.Enabled ? entry.Label : entry.Label + " is unavailable in this profile."
+        }).ToArray());
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
     }
 
     public void SetViewportWidth(double width)
     {
-        _showLabels = width > 750;
-        _values.Set("rail.showLabels", _showLabels);
-        UpdateRailDimensions();
-        _values.Set("newTab.contentPadding", _showLabels ? "30 26 30 38" : "18 22 18 32");
-        _values.Set("newTab.showActionLabels", width >= 470);
-        _values.Set("newTab.searchGap", width >= 470 ? 16d : 8d);
-    }
-
-    private void UpdateRailDimensions()
-    {
-        _values.Set("rail.sidebarWidth", _showLabels ? 234d : 68d);
-        _values.Set("rail.itemWidth", _showLabels ? 210d : 52d);
-        _values.Set("rail.brandWidth", _showLabels ? 124d : 52d);
-        _values.Set("rail.sidebarPadding", _showLabels ? "12 24 12 12" : "8 10 8 12");
-        _values.Set("rail.itemPadding", _showLabels ? "14 9" : "0 9");
-        _values.Set("rail.itemContentAlignment", _showLabels ? "Left" : "Center");
-        _values.Set("rail.brandPadding", _showLabels ? "10 5 14 5" : "11 5");
+        _narrow = width is > 0 and < 820;
+        if (!_narrow) _drawer = false;
+        _values.Set("rail.sidebarWidth", _narrow ? Math.Clamp(width - 24, 180, 276) : 246d);
+        _values.Set("newTab.contentPadding", _narrow ? "18 0 22 26" : "32 16 36 42");
+        UpdateRail();
     }
 
     public bool TryGetValue(string path, out object? value)
     {
         var section = _section();
-        var selectedSection = section is "hubs" or "hubs-customise" ? "apps" : section;
-        // Atlas v5.2 owner density: a rail row is navigation (700) and the
-        // current row is selected navigation (800).
-        if (path.StartsWith("rail.", StringComparison.Ordinal) && path.EndsWith("FontRole", StringComparison.Ordinal))
-        {
-            value = path.AsSpan(5, path.Length - 5 - "FontRole".Length).SequenceEqual(selectedSection)
-                ? "SelectedNavigation" : "Navigation";
-            return true;
-        }
         value = path switch
         {
-            "rail.appsSelected" => selectedSection == "apps",
-            "rail.exploreSelected" => section == "explore",
-            "rail.specialistsSelected" => section == "specialists",
-            "rail.assistantsSelected" => section == "assistants",
-            "rail.dashboardSelected" => section == "dashboard",
-            "rail.modelsSelected" => section == "models",
-            "rail.settingsSelected" => section == "settings",
-            "rail.homeVisible" => section != "settings",
-            "rail.pageGap" => section is "settings" or "newtab" or "apps" or "hubs" or "hubs-customise" or "explore" or "specialists" ? 0d : 8d,
-            "rail.customCanvas" => section == "newtab",
-            "rail.pagePadding" => section is "settings" or "newtab" or "apps" or "hubs" or "hubs-customise" or "explore" or "specialists" ? "0" : "16",
-            "rail.eventsSelected" => section == "events",
-            "rail.newtabSelected" => section == "newtab",
+            "rail.pageGap" => section == "dashboard" ? 8d : 0d,
+            "rail.pagePadding" => section == "dashboard" ? "16" : "0",
+            "rail.briefing" => section == "briefing",
             _ => Unresolved
         };
         return !ReferenceEquals(value, Unresolved) || _values.TryGetValue(path, out value);
@@ -92,6 +105,8 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
 
     public bool TrySetValue(string path, object? value) => false;
 
+    internal void Set(string key, object? value) => _values.Set(key, value);
+    internal void SetExplore(string key, object? value) => _values.Set("newTab.search." + key, value);
     internal void SetNewTabShortcut(string key, object? value) => _values.Set("newTab.shortcut." + key, value);
 
     private static readonly object Unresolved = new();

@@ -151,6 +151,9 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     internal Func<HomeSettingsOwner, CancellationToken, Task<HavenSharedOpenResult>>? OpenOwnerAsync { get; set; }
     internal Func<CancellationToken, Task>? OpenPermissionReviewAsync { get; set; }
     private bool CreatorOpen => _bindings.Get("HomeThemeCreatorOpen") is true;
+    internal AppContentAddress Location => AppContentAddress.Parse("browse://home/settings/" +
+        (_category == "theme" && _themePage == ThemePage.Palette
+            ? "appearance-palette" : HomeSettingsCatalog.CanonicalRoute(HomeSettingsCatalog.Get(_category))));
     internal string CategoryTitle => _category switch
     {
         "theme" when _themePage == ThemePage.Palette => "Accent palette",
@@ -714,7 +717,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         foreach (var group in HomeSettingsCatalog.Groups)
         {
             var sections = new List<CategoryRow>();
-            var groupMatches = Includes($"{group.Label} {group.Subtitle}");
+            var groupMatches = Includes(group.Label);
             foreach (var section in HomeSettingsCatalog.Children(group.Key))
             {
                 var includeSectionChildren = groupMatches || Includes(section.Label);

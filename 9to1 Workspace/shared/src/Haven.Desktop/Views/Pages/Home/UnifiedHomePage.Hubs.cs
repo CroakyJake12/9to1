@@ -81,7 +81,7 @@ internal sealed partial class UnifiedHomePage
             switch (command)
             {
                 case "home.hub-all-apps":
-                    Queue(AppContentAddress.Parse("browse://home"), original, newTab: false); return;
+                    Queue(AppContentAddress.Parse("browse://home/apps"), original, newTab: false); return;
                 case "home.hub-back": await ShowHomeHubsAsync(original, token); return;
                 case "home.hub-customise":
                     Queue(AppContentAddress.Parse("browse://home/hubs/customise"), original, newTab: false); return;

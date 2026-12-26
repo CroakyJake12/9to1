@@ -29,7 +29,6 @@ internal sealed partial class UnifiedHomePage
     private void PublishNewTabEditorAvailability()
     {
         var canOpenWidgetEditor = CanOpenNewTabWidgetEditor && !_widgetBusy;
-        Set(_newTabCustomiseAddWidget, "IsEnabled", canOpenWidgetEditor);
         _widgetBindings.Set("WidgetCanOpenEditor", canOpenWidgetEditor);
         _railBindings.SetNewTabShortcut("CanOpenEditor", CanOpenNewTabShortcutEditor);
         _railBindings.SetNewTabShortcut("CanReorder", CanReorderNewTabShortcuts);

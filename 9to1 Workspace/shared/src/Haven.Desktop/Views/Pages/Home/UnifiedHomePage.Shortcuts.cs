@@ -17,8 +17,8 @@ internal sealed partial class UnifiedHomePage
     private static readonly (string Target, string Label, string Icon)[] ShortcutDestinations =
     [
         (NewTabShortcutPlacement.Apps, "Apps", "apps"),
-        (NewTabShortcutPlacement.Library, "Library", "folder"),
-        (NewTabShortcutPlacement.Dashboard, "Dashboard", "dashboard"),
+        (NewTabShortcutPlacement.Library, "Library", "library-shelves"),
+        (NewTabShortcutPlacement.Dashboard, "Dashboard", "layout-dashboard"),
         (NewTabShortcutPlacement.Models, "Models", "cpu"),
         (NewTabShortcutPlacement.Events, "Events", "calendar"),
         (NewTabShortcutPlacement.Settings, "Settings", "settings")
@@ -40,7 +40,7 @@ internal sealed partial class UnifiedHomePage
 
     private void RegisterNewTabShortcuts()
     {
-        if (_request.Address.Authority != "newtab") return;
+        if (_newTabClock is null) return;
         _loader.BindAuthoredControl("home-newtab-shortcut-name", _ => _shortcutName);
         _loader.BindAuthoredControl("home-newtab-shortcut-target", _ => _shortcutAddress);
         AddHandler(KeyDownEvent, OnNewTabShortcutKey, RoutingStrategies.Tunnel);
@@ -170,7 +170,10 @@ internal sealed partial class UnifiedHomePage
         DesktopOriginalWorkLifetime.Original original, CancellationToken token, bool openInNewTab = false)
     {
         if (!IsShortcutAvailable(shortcut) || !await IsShortcutAppCurrentAsync(shortcut, original, token)) return;
-        var target = AppContentAddress.Parse(shortcut.Target);
+        // Older shortcut records use the permanent Home address for Apps.
+        // Keep those records intact and resolve the explicit Apps location.
+        var target = AppContentAddress.Parse(shortcut.Target == NewTabShortcutPlacement.Apps
+            ? "browse://home/apps" : shortcut.Target);
         token.ThrowIfCancellationRequested();
         if (openInNewTab)
         {
@@ -179,7 +182,8 @@ internal sealed partial class UnifiedHomePage
         }
         switch (shortcut.Target)
         {
-            case NewTabShortcutPlacement.Apps: await SelectAsync("apps", original, token); break;
+            case NewTabShortcutPlacement.Apps when _request.Address.Authority == "home":
+                await SelectAsync("apps", original, token); break;
             case NewTabShortcutPlacement.Events: await SelectAsync("events", original, token); break;
             case NewTabShortcutPlacement.Dashboard: await OpenDashboardAsync(original, token); break;
             default: Queue(target, original, newTab: false); break;
@@ -405,15 +409,14 @@ internal sealed partial class UnifiedHomePage
             (edit && IsNewTabCustomising ? ShortcutEditAutomationPrefix : ShortcutAutomationPrefix) + id)
         ?.Focus(NavigationMethod.Tab));
 
-    // Atlas 007 shows four equally sized shortcut tiles at desktop widths. The
-    // responsive column count must depend on space, not on whether Add is allowed.
+    // Preserve the same placement when the user starts editing.
     internal static int NewTabShortcutColumnCount(double width) =>
-        width >= 780 ? 4 : width >= 660 ? 3 : width >= 312 ? 2 : 1;
+        width >= 568 ? 4 : width >= 428 ? 3 : width >= 266 ? 2 : 1;
 
     private void UpdateNewTabShortcutWidth(double width)
     {
         _shortcutColumns = NewTabShortcutColumnCount(width);
-        _shortcutTileHeight = _shortcutColumns >= 3 ? 94 : 80;
+        _shortcutTileHeight = 78;
         PublishNewTabShortcuts();
     }
 

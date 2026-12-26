@@ -21,7 +21,6 @@ internal sealed partial class UnifiedHomePage
     private const string MissingNewTabBackground = "The saved background image is unavailable. Showing its built-in background.";
     private readonly Button _newTabCustomise = new();
     private readonly Button _newTabCustomiseDone = new();
-    private readonly Button _newTabCustomiseAddWidget = new();
     private readonly Border _newTabCustomiseMount = new();
     private readonly CuiViewModel _newTabEditor = new();
     private readonly List<IDisposable> _newTabBackgroundObservations = [];
@@ -52,11 +51,10 @@ internal sealed partial class UnifiedHomePage
 
     private void RegisterNewTabCustomisation(NewTabLayoutPreferences? preferences)
     {
-        if (_request.Address.Authority != "newtab") return;
+        if (_newTabClock is null) return;
         _newTabLayoutPreferences = preferences;
         _loader.BindAuthoredControl("home-newtab-customise-open", _ => _newTabCustomise);
         _loader.BindAuthoredControl("home-newtab-customise-done", _ => _newTabCustomiseDone);
-        _loader.BindAuthoredControl("home-newtab-customise-add-widget", _ => _newTabCustomiseAddWidget);
         _loader.BindAuthoredControl("home-newtab-customise-mount", _ => _newTabCustomiseMount);
         _loader.BindAuthoredControl("home-main", _ => _newTabBackdrop = new("Grid"));
         _loader.BindAuthoredControl("home-newtab-hero", _ => _newTabHero = new("Vertical Stack"));
@@ -212,18 +210,13 @@ internal sealed partial class UnifiedHomePage
 
     private static NewTabLayoutPreference ResetNewTabLayout(NewTabLayoutPreference layout)
     {
-        var defaultOrder = NewTabLayoutPreference.Default.Widgets
-            .Select((widget, index) => (widget.Id, Index: index))
-            .ToDictionary(entry => entry.Id, entry => entry.Index, StringComparer.Ordinal);
         var defaultShortcutOrder = NewTabShortcutPlacement.Defaults
             .Select((shortcut, index) => (shortcut.Id, Index: index))
             .ToDictionary(entry => entry.Id, entry => entry.Index, StringComparer.Ordinal);
         return layout with
         {
-            Preset = NewTabLayoutPreset.Balanced, ShowClock = true, ShowShortcuts = true,
-            Shortcuts = [.. layout.Shortcuts.OrderBy(shortcut => defaultShortcutOrder.GetValueOrDefault(shortcut.Id, int.MaxValue))],
-            Widgets = [.. layout.Widgets.OrderBy(widget => defaultOrder.GetValueOrDefault(widget.Id, int.MaxValue))
-                .Select(widget => widget with { IsVisible = true, IsWide = false, IsPinned = false, IsLocked = false })]
+            ShowClock = true, ShowShortcuts = true,
+            Shortcuts = [.. layout.Shortcuts.OrderBy(shortcut => defaultShortcutOrder.GetValueOrDefault(shortcut.Id, int.MaxValue))]
         };
     }
 
@@ -437,14 +430,9 @@ internal sealed partial class UnifiedHomePage
         }
         Set(_newTabCustomise, "IsVisible", CanCustomiseNewTab && !IsNewTabCustomising);
         Set(_newTabCustomiseDone, "IsVisible", IsNewTabCustomising);
-        // New Tab widgets are retired (s3.B.b.ii.4): the Add widget entry never shows.
-        Set(_newTabCustomiseAddWidget, "IsVisible", false);
         Set(_newTabClockBlock, "IsVisible", layout.ShowClock);
         Set(_newTabShortcutsBlock, "IsVisible", layout.ShowShortcuts);
-        Set(_newTabHero, "Margin", layout.Preset == NewTabLayoutPreset.Focus ? new Thickness(0, 26, 0, 10) : default(Thickness));
-        Set(_newTabHero, "CellGap", layout.Preset == NewTabLayoutPreset.MoreWidgets ? 8d : 14d);
-        Set(_newTabTime, "FontSize", (layout.Preset == NewTabLayoutPreset.MoreWidgets
-            ? 42d : InterfaceWidth(_newTabHero.Bounds.Width) >= 520 ? 58d : 46d) * _interfaceScale);
+        Set(_newTabTime, "FontSize", (InterfaceWidth(_newTabHero.Bounds.Width) >= 540 ? 68d : 52d) * _interfaceScale);
         ApplyNewTabBackground();
         ApplyNewTabWidgets(layout);
         PublishNewTabShortcuts();

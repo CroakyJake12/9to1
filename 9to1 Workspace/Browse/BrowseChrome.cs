@@ -229,7 +229,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             }
 
             if (internalContentFactory is not null && !chrome._tabs.Any(tab => tab.IsHome))
-                await chrome.AddRuntimeAsync(Guid.NewGuid(), "Home", HomeAddress, BrowserTabPrivacy.Standard,
+                await chrome.AddRuntimeAsync(Guid.NewGuid(), "Explore", HomeAddress, BrowserTabPrivacy.Standard,
                     string.Empty, cancellationToken, homeProfileId, restoring: true).ConfigureAwait(false);
 
             if (chrome._tabs.Count == 0)
@@ -532,7 +532,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         ThrowIfCannotAccept();
         cancellationToken.ThrowIfCancellationRequested();
         var tab = RequireTab(tabId);
-        if (tab.IsHome) { _status = "Home stays available in this window."; return Publish(); }
+        if (tab.IsHome) { _status = "Explore stays available in this window."; return Publish(); }
         // Owner report 21 Nov, second shape: content (measured live: the Write document) can
         // re-create its preparation lease BETWEEN acquisition and begin, and the begin-side
         // churn vetoed the tab with no retry at all - surfacing only the shell's generic
@@ -1306,7 +1306,8 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         // one timestamp so its stable order survives that sort and restoration.
         var capturedAt = DateTimeOffset.UtcNow;
         return _tabs.Where(tab => tab.Privacy == BrowserTabPrivacy.Standard)
-            .Select(tab => new BrowserTabState(tab.Id, tab.Title, tab.Address.Value, tab.Privacy, tab.Group, capturedAt)
+            .Select(tab => new BrowserTabState(tab.Id, tab.IsHome ? "Explore" : tab.Title,
+                tab.IsHome ? HomeAddress.Value : tab.Address.Value, tab.Privacy, tab.Group, capturedAt)
             {
                 ProfileId = tab.ProfileId, IsPinned = tab.IsPinned, TitleOverride = tab.TitleOverride,
                 RestoreOnRequest = !tab.IsHome && (tab.RestoreInProgress ||
@@ -1585,7 +1586,9 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         public string Title { get => TitleOverride ?? _pageTitle; set => _pageTitle = value; }
         public AppContentAddress Address { get; set; } = address;
         public string ProfileId { get; } = profileId;
-        public bool IsHome => IsHomeAddress(Address);
+        // Permanence belongs to the original Home slot, not to whichever
+        // subpage the user has opened in its navigation rail.
+        public bool IsHome { get; } = IsHomeAddress(address);
         public bool IsPinned { get; set; }
         public bool IsDeferredRestore { get; set; }
         public bool RestoreInProgress { get; set; }

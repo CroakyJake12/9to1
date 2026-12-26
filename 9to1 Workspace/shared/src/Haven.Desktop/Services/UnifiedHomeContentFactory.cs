@@ -36,6 +36,8 @@ internal sealed class UnifiedHomeContentFactory : IBrowseInternalContentFactory
     private readonly IPinRepository? _appPins;
     private readonly Func<BrowseAppContentRequest, HomeAppHubPreferences>? _appHubs;
     private readonly Func<BrowseAppContentRequest, HomeSavedModelPreferences>? _savedModels;
+    internal Func<BrowseAppContentRequest, HomeBriefingSource>? Briefing { get; init; }
+    internal Func<BrowseAppContentRequest, string, CancellationToken, Task<string?>>? SubmitQuestion { get; init; }
 
     internal UnifiedHomeContentFactory(IModeRegistry modes, Func<NewDashboardPage> dashboard,
         Func<HomeDiscoverPage> discover, Func<BrowseNavigationIntent, Task, bool> queue,
@@ -75,12 +77,15 @@ internal sealed class UnifiedHomeContentFactory : IBrowseInternalContentFactory
         _filesAvailable = filesAvailable;
     }
 
+    internal static bool IsExploreLocation(AppContentAddress address) =>
+        address is { Namespace: AppContentNamespace.Browse, Authority: "newtab", ResourceSegments: [] or ["customise"] }
+            or { Namespace: AppContentNamespace.Browse, Authority: "home", ResourceSegments: [] or ["explore"] };
+
     public bool RecognizesNestedCanvas(AppContentAddress address) =>
         _settings is not null && HomeSettingsCatalog.IsSettingsAddress(address) ||
         _newTabLayout is not null && HomeSettingsCatalog.IsNewTabCustomisationAddress(address) ||
         address.Namespace == AppContentNamespace.Browse && address.Authority == "home" &&
-        (address.ResourceSegments is ["hubs"] or ["hubs", "customise"] ||
-            _explore is not null && address.ResourceSegments is ["explore"] ||
+        (address.ResourceSegments is ["apps"] or ["briefing"] or ["hubs"] or ["hubs", "customise"] or ["explore"] ||
             _specialists is not null && address.ResourceSegments is ["specialists"]);
 
     public IBrowseAppContentSession CreateSession(BrowseAppContentRequest request)
@@ -142,13 +147,15 @@ internal sealed class UnifiedHomeContentFactory : IBrowseInternalContentFactory
             _owner = owner; _request = request;
             _work = new(StopAsync, CleanupAsync);
         }
-        public AppContentAddress Address => _request.Address;
+        private volatile AppContentAddress? _displayedLocation;
+        public AppContentAddress Address => _displayedLocation ?? _request.Address;
         public string Title => _tabTitle ?? (Address.Authority switch
         {
+            "home" when Address.ResourceSegments is ["briefing"] => "Briefing",
             "home" when Address.ResourceSegments is ["dashboard"] => "Dashboard",
             "home" when Address.ResourceSegments is ["models"] => "Discover",
             "home" when Address.ResourceSegments is ["events"] => "Events",
-            "home" when Address.ResourceSegments is ["explore"] => "Explore",
+            "home" when Address.ResourceSegments is [] or ["explore"] => "Explore",
             "home" when Address.ResourceSegments is ["specialists"] => "Specialists",
             "home" when Address.ResourceSegments is ["hubs"] => "Hubs",
             "home" when Address.ResourceSegments is ["hubs", "customise"] => "Your arrangement",
@@ -199,14 +206,17 @@ internal sealed class UnifiedHomeContentFactory : IBrowseInternalContentFactory
                                 _owner._events is null ? null : () => _owner._events(_request),
                                 _owner._settings is null ? null : () => _owner.CreateSettings(_request, PageCommandSlot),
                                 _owner._library is null ? null : () => _owner._library(_request),
-                                newTabLayout: _request.Address.Authority == "newtab" ? _owner._newTabLayout?.Invoke(_request) : null,
-                                newTabWidgets: _request.Address.Authority == "newtab" ? _owner._newTabWidgets?.Invoke(_request) : null,
+                                newTabLayout: IsExploreLocation(_request.Address) ? _owner._newTabLayout?.Invoke(_request) : null,
                                 assistantsAvailable: _owner._assistantsAvailable, shortcutAppAvailable: _owner._shortcutAppAvailable,
                                 interfaceTheme: _owner._interfaceTheme, appPins: _owner._appPins,
                                 appHubs: _owner._appHubs?.Invoke(_request), admitAppChange: token => _owner._admit(_request, token),
                                 createExplore: _owner._explore is null ? null : () => _owner._explore(_request),
                                 createSpecialists: _owner._specialists is null ? null : () => _owner._specialists(_request),
-                                savedModels: _owner._savedModels?.Invoke(_request), filesAvailable: _owner._filesAvailable));
+                                savedModels: _owner._savedModels?.Invoke(_request), filesAvailable: _owner._filesAvailable)
+                            {
+                                Briefing = _owner.Briefing?.Invoke(_request),
+                                SubmitQuestion = _owner.SubmitQuestion
+                            });
                         DemandCurrent();
                         var page = _page ?? throw new InvalidOperationException("The original Home page was not acquired.");
                         await original.AwaitAsync(page.InitializeAsync(linked.Token));
@@ -233,7 +243,10 @@ internal sealed class UnifiedHomeContentFactory : IBrowseInternalContentFactory
         {
             if (sender is not UnifiedHomePage page || !IsPublicationCurrent) return;
             var title = page.TabTitle;
-            if (_tabTitle == title) return;
+            var location = page.CurrentLocation;
+            if (_tabTitle == title && Address == location) return;
+            if (location.Namespace != _request.Address.Namespace || location.Authority != _request.Address.Authority) return;
+            _displayedLocation = location;
             _tabTitle = title;
             CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { StateChanged?.Invoke(this, EventArgs.Empty); return true; });
         }

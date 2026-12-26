@@ -102,15 +102,16 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         _filesAvailable = filesAvailable;
         _section = request.Address.Authority switch
         {
-            "newtab" => "newtab",
+            _ when UnifiedHomeContentFactory.IsExploreLocation(request.Address) => "newtab",
             "home" when HomeSettingsCatalog.IsSettingsAddress(request.Address) => "settings",
             "home" when request.Address.ResourceSegments.SequenceEqual(new[] { "hubs", "customise" }) => "hubs-customise",
             _ when request.Address.ResourceSegments.Count == 1 &&
-                request.Address.ResourceSegments[0] is "dashboard" or "models" or "events" or "library" or "hubs" or "explore" or "specialists" => request.Address.ResourceSegments[0],
+                request.Address.ResourceSegments[0] is "briefing" or "dashboard" or "models" or "events" or "library" or "hubs" or "explore" or "specialists" => request.Address.ResourceSegments[0],
             _ => "apps"
         };
         if (_section == "newtab")
         {
+            _settingsReturnSection = "newtab";
             _newTabClock = new DispatcherTimer(DispatcherPriority.Background);
             _newTabClock.Tick += OnNewTabClockTick;
         }
@@ -145,22 +146,21 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         _loader.BindAuthoredControl("home-search", _ => _search);
         _loader.BindAuthoredControl("home-submit", _ => _newTabGo);
         _loader.BindAuthoredControl("home-newtab-ask-ai", _ => _newTabAskAi);
+        _loader.BindAuthoredControl("home-explore-greeting", _ => _greeting);
         _loader.BindAuthoredControl("home-newtab-ai-unavailable", _ => _newTabAiUnavailable);
         _loader.BindAuthoredControl("home-newtab-time", _ => _newTabTime);
         _loader.BindAuthoredControl("home-newtab-date", _ => _newTabDate);
         _loader.BindAuthoredControl("home-newtab-shortcuts", _ => _newTabShortcuts = new("Grid"));
         RegisterNewTabCustomisation(newTabLayout);
         RegisterNewTabShortcuts();
-        RegisterNewTabWidgets(newTabWidgets, newTabLayout?.CanEdit == true);
         var loaded = _loader.TryLoad(document);
         if (loaded.Root is null || loaded.Diagnostics.Any(item => item.Severity == CuiDiagnosticSeverity.Error))
             throw new InvalidDataException("The shared Home document could not be rendered. " + string.Join(" ", loaded.Diagnostics));
         _loader.WireBindings(loaded.Root);
-        MountNewTabWidgets();
         // Bounded canonical CUI keyboard-focus tooltip capability: authored rail tooltips gain real
         // keyboard-focus visibility (same retained popup/transparency seam) for this Home surface.
         _keyboardTooltips = CuiKeyboardTooltipHost.Attach(loaded.Root);
-        Set(_newTabAiUnavailable, "IsVisible", !_aiAvailable);
+        SelectSearchMode(ExploreMode.Web, focus: false);
         RefreshNewTabSearchActions();
         Content = loaded.Root;
         SizeChanged += (_, args) => RefreshInterfaceViewport(args.NewSize.Width);
@@ -168,6 +168,9 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
             _newTabShortcuts.SizeChanged += OnNewTabShortcutsSizeChanged;
         _search.TextChanged += OnSearchTextChanged;
         _search.KeyDown += OnSearchKey;
+        AddHandler(KeyDownEvent, OnHomeNavigationKey, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        _status.PropertyChanged += OnHomeStatusChanged;
+        RefreshInterfaceViewport(Bounds.Width);
     }
 
     private CuiControlLoader CreateHomeInterfaceLoader(IHomeBrandObservationCoordinator? branding = null)
@@ -185,8 +188,28 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
     {
         "models" => _discover?.PageTitle ?? "Discover",
         "settings" => _settings?.CategoryTitle ?? "Settings",
+        "newtab" when _request.Address.Authority == "home" => "Explore",
         _ => HeadingFor(_section)
     };
+    internal AppContentAddress CurrentLocation
+    {
+        get
+        {
+            if (_request.Address.Authority != "home") return _request.Address;
+            return _section switch
+            {
+                "settings" when _settings is not null => _settings.Location,
+                "apps" => AppContentAddress.Parse("browse://home/apps"),
+                "newtab" => _request.Address,
+                "hubs-customise" => AppContentAddress.Parse("browse://home/hubs/customise"),
+                "explore" => AppContentAddress.Parse("browse://home/explore"),
+                "models" or "specialists" or "hubs" or "events" or "library" or "dashboard" or "briefing"
+                    => AppContentAddress.Parse("browse://home/" + _section),
+                _ => _request.Address
+            };
+        }
+    }
+
     internal event EventHandler? TabTitleChanged;
     internal Task WhenActionsIdleAsync() => Task.WhenAll(
         _loader.WhenActionsIdleAsync(), _appsLoader.WhenActionsIdleAsync(),
@@ -216,10 +239,13 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         ? _createEvents is not null : command is "home.settings" or "home.account" ? _createSettings is not null :
         command == "home.files" ? _filesAvailable :
         command == "home.library" ? _createLibrary is not null :
-        command == "home.explore" ? _createExplore is not null :
+        command is "home.navigate" or "home.briefing" or "home.open-navigation" or "home.dismiss-navigation" or "home.explore" ? true :
+        command is "home.briefing-open" or "home.refresh-briefing" ? _section == "briefing" && !_readingBriefing :
+        command == "home.guide" ? _createExplore is not null :
         command == "home.specialists" ? _createSpecialists is not null :
         command == "home.assistants" ? _assistantsAvailable :
-        command == "home.ask-ai" ? _aiAvailable && _section == "newtab" : command is
+        command is "home.ask-ai" or "home.search-web" or "home.search-content" or "home.suggestion"
+            ? _section == "newtab" && !_preparingAiDraft : command is
         "home.apps" or "home.dashboard" or "home.models" or "home.newtab" or "home.submit" or
         "home.mesh" or
         "home.open-app" or "home.set-app-query" or "home.clear-app-query");
@@ -227,7 +253,19 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
         Dispatcher.UIThread.VerifyAccess();
+        if (command == "home.navigate")
+        {
+            if (parameter is not ("explore" or "briefing" or "dashboard" or "apps" or "models" or "assistants" or "mesh"))
+                return ValueTask.CompletedTask;
+            command = "home." + parameter;
+        }
         if (IsActionAvailable(command) != true) throw new InvalidOperationException("This Home action is unavailable.");
+        if (command is "home.open-navigation" or "home.dismiss-navigation")
+        {
+            ShowHomeNavigation(command == "home.open-navigation");
+            return ValueTask.CompletedTask;
+        }
+        if (_railBindings.DrawerOpen) _railBindings.SetDrawer(false);
         return new(_work.RunAsync(async original =>
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(original.Token, cancellationToken);
@@ -239,20 +277,33 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
                     await DispatchNewTabShortcutAsync(command, parameter, original, linked.Token); break;
                 case var _ when command.StartsWith(widgetActionPrefix, StringComparison.Ordinal):
                     await DispatchNewTabWidgetAsync(command, parameter, original, linked.Token); break;
+                case "home.refresh-briefing":
+                    var generation = _selection;
+                    original.BindPublicationGuard(() => IsAlive && generation == _selection && _section == "briefing");
+                    await RefreshBriefingAsync(original, linked.Token);
+                    break;
+                case "home.briefing-open":
+                    if (parameter is AppContentAddress target && _briefingLinks.Any(link => ReferenceEquals(link, target)))
+                        Queue(target, original, newTab: true);
+                    break;
                 case "home.dashboard":
                     await OpenDashboardAsync(original, linked.Token);
                     break;
-                case "home.apps" when _request.Address == DashboardAddress:
-                    Queue(AppContentAddress.Parse("browse://home"), original);
+                case "home.apps": case "home.models": case "home.specialists": case "home.briefing":
+                    if (_request.Address.Authority == "newtab")
+                        Queue(AppContentAddress.Parse("browse://home/" + command[5..]), original, newTab: false);
+                    else await SelectAsync(command[5..], original, linked.Token);
                     break;
-                case "home.apps" when _request.Address.ResourceSegments.FirstOrDefault() == "hubs":
-                    Queue(AppContentAddress.Parse("browse://home"), original, newTab: false);
+                case "home.guide": await SelectAsync("explore", original, linked.Token); break;
+                case "home.explore":
+                case "home.newtab":
+                    if (_newTabClock is not null)
+                    {
+                        if (_section != "newtab") await SelectAsync("newtab", original, linked.Token);
+                        FocusAfterSelection(() => _search.Focus(NavigationMethod.Tab));
+                    }
+                    else Queue(AppContentAddress.Parse("browse://newtab"), original, newTab: false);
                     break;
-                case "home.models" when _request.Address == DashboardAddress:
-                    Queue(AppContentAddress.Parse("browse://home/models"), original);
-                    break;
-                case "home.apps": case "home.models": case "home.explore": case "home.specialists":
-                    await SelectAsync(command[5..], original, linked.Token); break;
                 case "home.events":
                     if (_createEvents is null) throw new InvalidOperationException("The Home Events source is unavailable.");
                     await SelectAsync("events", original, linked.Token); break;
@@ -275,14 +326,13 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
                     if (_request.Address.Authority == "newtab") Queue(AppContentAddress.Parse("browse://home/library"), original, false);
                     else await SelectAsync("library", original, linked.Token);
                     break;
-                case "home.newtab":
-                    if (_request.Address.Authority == "newtab") await SelectAsync("newtab", original, linked.Token);
-                    else Queue(AppContentAddress.Parse("browse://newtab"), original, true);
-                    break;
                 case "home.account": Queue(AccountSettingsAddress, original, newTab: true); break;
                 case "home.assistants": Queue(AssistantsAddress, original, newTab: true); break;
-                case "home.submit": SubmitSearch(original, linked.Token); break;
-                case "home.ask-ai": await AskAiAsync(original, linked.Token); break;
+                case "home.submit": await SubmitExploreAsync(original, linked.Token); break;
+                case "home.search-web": SelectSearchMode(ExploreMode.Web); break;
+                case "home.ask-ai": SelectSearchMode(ExploreMode.Ask); break;
+                case "home.search-content": SelectSearchMode(ExploreMode.Content); break;
+                case "home.suggestion": ApplySuggestion(parameter); break;
                 case "home.open-app":
                     if (TryResolveAppRoute(parameter as string, out var appAddress)) Queue(appAddress, original);
                     else UpdateAppsState("That exact app cannot be opened in this profile. Choose an available app from the current list.");
@@ -306,7 +356,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
 
     private static string HeadingFor(string section) => section switch
     {
-        "newtab" => "New Tab", "models" => "Models", "dashboard" => "Dashboard",
+        "newtab" => "Explore", "models" => "Models", "dashboard" => "Dashboard", "briefing" => "Briefing",
         "hubs" => "Hubs", "hubs-customise" => "Your arrangement",
         "explore" => "Explore", "specialists" => "Specialists",
         "events" => "Events", "settings" => "Settings", "library" => "Library", _ => "Apps"
@@ -411,6 +461,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         if (section != "library") _library?.Deactivate();
         if (section != "explore") _explore?.Deactivate();
         if (section != "specialists") _specialists?.Deactivate();
+        if (section != "briefing") ClearBriefing();
         _section = section;
         if (section != "newtab")
         {
@@ -421,13 +472,14 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         _railBindings.Refresh();
         if (focusRailButton is not null)
             FocusAfterSelection(() => this.GetVisualDescendants().OfType<Button>()
-                .SingleOrDefault(button => button.Name == focusRailButton)?.Focus(NavigationMethod.Tab));
+                .FirstOrDefault(button => button.Name == focusRailButton ||
+                    Avalonia.Automation.AutomationProperties.GetAutomationId(button) == focusRailButton)?.Focus(NavigationMethod.Tab));
         Set(_searchRow!, "IsVisible", section == "newtab");
         RefreshNewTabClock();
-        _viewport.IsVisible = section != "newtab";
+        _viewport.IsVisible = section is not ("newtab" or "briefing");
         Set(_heading, "Text", HeadingFor(section));
         UpdateHeaderVisibilityForDashboardBriefing();
-        Set(_status, "IsVisible", section != "settings");
+        Set(_status, "IsVisible", false);
         Set(_status, "Text", string.Empty);
         if (section is "apps" or "hubs" or "hubs-customise")
         {
@@ -468,7 +520,11 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
             await RefreshNewTabLayoutAsync(original, token);
             if (original.IsAcceptedPublicationCurrent && SavedShortcuts.Any(shortcut => shortcut.AppId.HasValue))
                 await RefreshShortcutAppsAsync(original, token);
-            if (original.IsAcceptedPublicationCurrent) await RefreshNewTabWidgetsAsync(original, token);
+        }
+        else if (section == "briefing")
+        {
+            _viewport.Child = null;
+            await RefreshBriefingAsync(original, token);
         }
         else if (section == "models")
         {
@@ -524,10 +580,10 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         string? focusRailButton = null)
     {
         token.ThrowIfCancellationRequested();
-        if (_request.Address == DashboardAddress)
+        if (_request.Address.Authority == "home")
             return _section == "dashboard" ? Task.CompletedTask : SelectAsync("dashboard", original, token, focusRailButton);
 
-        Queue(DashboardAddress, original, newTab: true);
+        Queue(DashboardAddress, original, newTab: false);
         return Task.CompletedTask;
     }
 
@@ -554,6 +610,49 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
             // before making a new tab visible. Settings remains the existing source tab.
             return Task.FromResult(Queue(address, original, newTab: true, additionalSettlement: settings.WhenActionsIdleAsync()));
         });
+    }
+
+    private void OnHomeStatusChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
+    {
+        if (change.Property == TextBlock.TextProperty)
+            Set(_status, "IsVisible", _section != "settings" && !string.IsNullOrWhiteSpace(_status.Text));
+    }
+
+    private void ShowHomeNavigation(bool open)
+    {
+        _railBindings.SetDrawer(open);
+        FocusAfterSelection(() => this.GetVisualDescendants().OfType<Button>()
+            .FirstOrDefault(button => button.Name == (open ? "home-drawer-close" : "home-navigation-open"))
+            ?.Focus(NavigationMethod.Tab));
+    }
+
+    private void OnHomeNavigationKey(object? sender, KeyEventArgs args)
+    {
+        if (args.Handled || !IsAlive) return;
+        if (args.Key == Key.Escape && _railBindings.DrawerOpen)
+        {
+            ShowHomeNavigation(false);
+            args.Handled = true;
+            return;
+        }
+        if (args.Key is not (Key.Down or Key.Up or Key.Home or Key.End) || args.KeyModifiers != KeyModifiers.None ||
+            args.Source is not Button active || !active.GetVisualAncestors().OfType<Control>().Any(item => item.Name == "home-sidebar"))
+            return;
+        var buttons = this.GetVisualDescendants().OfType<Button>()
+            .Where(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled &&
+                button.Name is "home-navigate" or "home-account" or "home-settings")
+            .ToArray();
+        if (buttons.Length == 0) return;
+        var current = Array.IndexOf(buttons, active);
+        var next = args.Key switch
+        {
+            Key.Home => 0, Key.End => buttons.Length - 1,
+            Key.Up => current <= 0 ? buttons.Length - 1 : current - 1,
+            _ => (current + 1) % buttons.Length
+        };
+        buttons[next].Focus(NavigationMethod.Directional);
+        buttons[next].BringIntoView();
+        args.Handled = true;
     }
 
     private void FocusAfterSelection(Action focus)
@@ -641,7 +740,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         return true;
     }
     private void UpdateHeaderVisibilityForDashboardBriefing() =>
-        Set(_heading, "IsVisible", _section is not ("settings" or "newtab" or "events" or "library" or "apps" or "hubs" or "hubs-customise" or "explore" or "specialists" or "models") &&
+        Set(_heading, "IsVisible", _section is not ("briefing" or "settings" or "newtab" or "events" or "library" or "apps" or "hubs" or "hubs-customise" or "explore" or "specialists" or "models") &&
             (_section != "dashboard" || _dashboard?.ShowsHomeBriefing != true));
 
     private void OnDashboardBriefingVisibilityChanged(object? sender, EventArgs args)
@@ -721,6 +820,9 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
     private void RefreshInterfaceViewport(double width)
     {
         _railBindings.SetViewportWidth(InterfaceWidth(width));
+        var logicalHeight = InterfaceWidth(Bounds.Height);
+        var top = (int)Math.Clamp((logicalHeight - 460) * .32, 10, 158);
+        _railBindings.Set("newTab.heroMargin", $"0 {top} 0 {(logicalHeight < 650 ? 22 : 42)}");
         if (_appsView is { } apps) RefreshAppsViewport(apps.Bounds.Width);
     }
 
@@ -736,8 +838,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         if (width <= 0) return;
         var logicalWidth = InterfaceWidth(width);
         UpdateNewTabShortcutWidth(logicalWidth);
-        Set(_newTabTime, "FontSize", (EffectiveNewTabLayout.Preset == NewTabLayoutPreset.MoreWidgets
-            ? 42d : logicalWidth >= 520 ? 58d : 46d) * _interfaceScale);
+        Set(_newTabTime, "FontSize", (logicalWidth >= 540 ? 68d : 52d) * _interfaceScale);
     }
 
     private void RefreshNewTabClock()
@@ -752,7 +853,9 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         var now = DateTimeOffset.Now;
         var culture = CultureInfo.CurrentCulture;
         Set(_newTabTime, "Text", now.ToString("t", culture));
-        Set(_newTabDate, "Text", now.ToString("D", culture));
+        Set(_newTabDate, "Text", now.ToString("dddd, d MMMM", culture));
+        if (_welcome < 0) _welcome = ChooseWelcome();
+        Set(_greeting, "Text", _welcome == 0 ? TimeGreeting(now.Hour) : WelcomeMessages[_welcome]);
         // Avalonia schedules in whole milliseconds. Round past the minute boundary.
         var ticksUntilNextMinute = TimeSpan.TicksPerMinute - now.Ticks % TimeSpan.TicksPerMinute;
         _newTabClock.Interval = TimeSpan.FromTicks(ticksUntilNextMinute + TimeSpan.TicksPerMillisecond);
@@ -764,19 +867,15 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
     private void RefreshNewTabSearchActions()
     {
         var hasQuery = !string.IsNullOrWhiteSpace(_search.Text);
-        Set(_newTabGo, "IsEnabled", hasQuery);
-        Set(_newTabAskAi, "IsEnabled", hasQuery && _aiAvailable && !_preparingAiDraft);
+        Set(_newTabGo, "IsEnabled", hasQuery && !_preparingAiDraft && (_exploreMode != ExploreMode.Ask || _aiAvailable));
+        _railBindings.SetExplore("ShowPrompts", _exploreMode == ExploreMode.Ask && !hasQuery && _aiAvailable);
     }
 
     private void OnSearchKey(object? sender, KeyEventArgs args)
     {
-        if (args.Key != Key.Enter || !IsAlive || _section != "newtab") return;
+        if (args.Key != Key.Enter || !IsAlive || _section != "newtab" || args.Handled) return;
         args.Handled = true;
-        _ = _work.RunAsync(original =>
-        {
-            SubmitSearch(original, original.Token);
-            return Task.CompletedTask;
-        });
+        _ = _work.RunAsync(original => SubmitExploreAsync(original, original.Token));
     }
 
     private void SubmitSearch(DesktopOriginalWorkLifetime.Original original, CancellationToken token)
@@ -818,6 +917,16 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         RefreshNewTabSearchActions();
         try
         {
+            if (SubmitQuestion is { } send)
+            {
+                var notice = await original.AwaitAsync(send(_request, query.Trim(), token));
+                if (original.IsAcceptedPublicationCurrent)
+                {
+                    if (notice is null) _search.Text = string.Empty;
+                    Set(_status, "Text", notice ?? string.Empty);
+                }
+                return;
+            }
             if (_preparedAiDraft is not { } draft || draft.Query != query)
             {
                 // The Spaces owner prepares an unsent draft and returns its own exact route.
@@ -975,6 +1084,8 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
             _newTabClock.Tick -= OnNewTabClockTick;
             if (_newTabShortcuts is not null) _newTabShortcuts.SizeChanged -= OnNewTabShortcutsSizeChanged;
             RemoveHandler(KeyDownEvent, OnNewTabShortcutKey);
+            RemoveHandler(KeyDownEvent, OnHomeNavigationKey);
+            _status.PropertyChanged -= OnHomeStatusChanged;
         }
         List<Exception> failures = [];
         void Attempt(Action action) { try { action(); } catch (Exception error) { failures.Add(error); } }
