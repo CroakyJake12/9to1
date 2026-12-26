@@ -9,6 +9,7 @@ namespace Haven.Desktop.ViewModels;
 /// <summary>Presentation model for trusted Mesh devices and the multi-device Work Mode team room.</summary>
 public sealed class MeshPageViewModel : ObservableObject, IDisposable
 {
+    private static readonly JsonSerializerOptions PairingJson = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private readonly MeshCoordinator _mesh;
     private string _status = "Mesh is ready.";
     private string _pairingOffer = string.Empty;
@@ -23,6 +24,12 @@ public sealed class MeshPageViewModel : ObservableObject, IDisposable
     private string _teamMessage = string.Empty;
     private string _coordinatorCommand = string.Empty;
     private string _output = string.Empty;
+    private MeshLocalIdentity? _localDevice;
+    private bool _transportRunning;
+    private MeshPairingOffer? _activePairingOffer;
+    private string _errorMessage = string.Empty;
+    private bool _hasError;
+    private long _refreshSequence, _appliedRefreshSequence;
     private bool _disposed;
 
     public MeshPageViewModel(MeshCoordinator mesh)
@@ -30,6 +37,8 @@ public sealed class MeshPageViewModel : ObservableObject, IDisposable
         _mesh = mesh ?? throw new ArgumentNullException(nameof(mesh));
         _mesh.StateChanged += OnMeshStateChanged;
     }
+
+    internal event Action? PresentationChanged;
 
     public ObservableCollection<MeshPeerSnapshot> Devices { get; } = [];
     public ObservableCollection<MeshDiscoveryCandidate> NearbyDevices { get; } = [];
@@ -44,6 +53,13 @@ public sealed class MeshPageViewModel : ObservableObject, IDisposable
     public ObservableCollection<MeshConflict> SyncConflicts { get; } = [];
 
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
+    public string ErrorMessage { get => _errorMessage; private set => SetProperty(ref _errorMessage, value); }
+    public bool HasError { get => _hasError; private set => SetProperty(ref _hasError, value); }
+    public MeshLocalIdentity? LocalDevice => _localDevice;
+    public bool HasLocalDevice => _localDevice is not null;
+    public bool TransportRunning => _transportRunning;
+    public MeshPairingOffer? ActivePairingOffer => _activePairingOffer;
+    public bool HasPairingOffer => _activePairingOffer is not null && !string.IsNullOrWhiteSpace(PairingOffer);
     public string PairingOffer { get => _pairingOffer; private set => SetProperty(ref _pairingOffer, value); }
     public string IncomingPairingOffer { get => _incomingPairingOffer; set => SetProperty(ref _incomingPairingOffer, value); }
     public string WorkerName { get => _workerName; set => SetProperty(ref _workerName, value); }
@@ -60,30 +76,99 @@ public sealed class MeshPageViewModel : ObservableObject, IDisposable
 
     public async Task InitialiseAsync(CancellationToken cancellationToken)
     {
-        await _mesh.InitialiseAsync(cancellationToken);
+        try
+        {
+            await _mesh.InitialiseAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            ErrorMessage = "Mesh could not start: " + exception.Message;
+            HasError = true;
+            Status = ErrorMessage;
+            NotifyPresentationChanged();
+            return;
+        }
         await RefreshAsync(cancellationToken);
     }
 
-    public async Task RefreshAsync(CancellationToken cancellationToken)
+    public Task RetryAsync(CancellationToken cancellationToken) => InitialiseAsync(cancellationToken);
+
+    public Task RefreshAsync(CancellationToken cancellationToken) =>
+        RefreshCoreAsync(cancellationToken, completionStatus: null, keepFailure: false);
+
+    private async Task RefreshCoreAsync(CancellationToken cancellationToken, string? completionStatus, bool keepFailure)
     {
-        var dashboard = await _mesh.GetDashboardAsync(cancellationToken);
-        var work = await _mesh.GetWorkModeAsync(cancellationToken);
-        var transfers = await _mesh.GetTransferSnapshotAsync(cancellationToken);
-        Replace(Devices, dashboard.TrustedPeers);
-        Replace(NearbyDevices, dashboard.NearbyDevices ?? []);
-        Replace(Workers, work.Members);
-        Replace(TeamMessages, work.RecentMessages);
-        Replace(WorkItems, work.RecentWork);
-        Replace(ReceivedClipboards, transfers.RecentClipboards);
-        Replace(ReceivedFiles, transfers.RecentFiles);
-        Replace(SyncDeliveries, _mesh.GetSyncDeliveries());
-        Replace(PendingSyncs, _mesh.GetPendingSyncIntents());
-        Replace(SyncConflicts, dashboard.Conflicts);
-        if (DirectWorkerId is { } direct && !Workers.Any(worker => worker.Member.WorkerId == direct)) DirectWorkerId = null;
+        var sequence = Interlocked.Increment(ref _refreshSequence);
+        var applied = false;
+        try
+        {
+            var dashboard = await _mesh.GetDashboardAsync(cancellationToken);
+            var work = await _mesh.GetWorkModeAsync(cancellationToken);
+            var transfers = await _mesh.GetTransferSnapshotAsync(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (sequence < Interlocked.Read(ref _appliedRefreshSequence)) return;
+            Interlocked.Exchange(ref _appliedRefreshSequence, sequence);
+            _localDevice = dashboard.LocalDevice;
+            _transportRunning = dashboard.TransportRunning;
+            Replace(Devices, dashboard.TrustedPeers);
+            Replace(NearbyDevices, dashboard.NearbyDevices ?? []);
+            Replace(Workers, work.Members);
+            Replace(TeamMessages, work.RecentMessages);
+            Replace(WorkItems, work.RecentWork);
+            Replace(ReceivedClipboards, transfers.RecentClipboards);
+            Replace(ReceivedFiles, transfers.RecentFiles);
+            Replace(SyncDeliveries, _mesh.GetSyncDeliveries());
+            Replace(PendingSyncs, _mesh.GetPendingSyncIntents());
+            Replace(SyncConflicts, dashboard.Conflicts);
+            if (DirectWorkerId is { } direct && !Workers.Any(worker => worker.Member.WorkerId == direct)) DirectWorkerId = null;
+            var summary = BuildSummary();
+            if (keepFailure && !string.IsNullOrWhiteSpace(completionStatus))
+            {
+                ErrorMessage = completionStatus;
+                HasError = true;
+                Status = completionStatus;
+            }
+            else
+            {
+                ErrorMessage = string.Empty;
+                HasError = false;
+                Status = completionStatus ?? summary;
+            }
+            applied = true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            if (sequence >= Interlocked.Read(ref _appliedRefreshSequence))
+            {
+                var message = (keepFailure && !string.IsNullOrWhiteSpace(completionStatus)
+                    ? completionStatus + " Mesh status could not be refreshed: "
+                    : "Could not refresh Mesh state: ") + exception.Message;
+                ErrorMessage = message;
+                HasError = true;
+                Status = message;
+                applied = true;
+            }
+        }
+        finally
+        {
+            if (applied) NotifyPresentationChanged();
+        }
+    }
+
+    private string BuildSummary()
+    {
         var synchronization = $"{SyncDeliveries.Count} synchronization result{(SyncDeliveries.Count == 1 ? string.Empty : "s")}";
         if (PendingSyncs.Count > 0) synchronization += $" · {PendingSyncs.Count} still waiting";
         if (SyncConflicts.Count > 0) synchronization += $" · {SyncConflicts.Count} unresolved conflict{(SyncConflicts.Count == 1 ? string.Empty : "s")}";
-        Status = $"{Devices.Count} trusted device{(Devices.Count == 1 ? string.Empty : "s")} · {Workers.Count} Work Mode member{(Workers.Count == 1 ? string.Empty : "s")} · {ReceivedFiles.Count} recent file{(ReceivedFiles.Count == 1 ? string.Empty : "s")} · {synchronization}";
+        return $"{Devices.Count} trusted device{(Devices.Count == 1 ? string.Empty : "s")} · {Workers.Count} Work Mode member{(Workers.Count == 1 ? string.Empty : "s")} · {ReceivedFiles.Count} recent file{(ReceivedFiles.Count == 1 ? string.Empty : "s")} · {synchronization}";
     }
 
     public async Task RefreshRuntimeChoicesAsync(CancellationToken cancellationToken)
@@ -106,57 +191,144 @@ public sealed class MeshPageViewModel : ObservableObject, IDisposable
 
     public async Task CreatePairingOfferAsync(CancellationToken cancellationToken)
     {
-        var offer = await _mesh.CreatePairingOfferAsync(cancellationToken);
-        PairingOffer = JsonSerializer.Serialize(offer, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true });
-        Status = $"Pairing code {offer.VerificationCode} is valid until {offer.ExpiresAt.LocalDateTime:t}.";
+        MeshPairingOffer? offer = null;
+        string? failure = null;
+        try { offer = await _mesh.CreatePairingOfferAsync(cancellationToken); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex) { failure = "Could not create a pairing offer: " + ex.Message; }
+        if (offer is not null)
+        {
+            _activePairingOffer = offer;
+            PairingOffer = JsonSerializer.Serialize(offer, PairingJson);
+        }
+        if (failure is not null)
+        {
+            ErrorMessage = failure;
+            HasError = true;
+            Status = failure;
+        }
+        else if (offer is not null)
+        {
+            ErrorMessage = string.Empty;
+            HasError = false;
+            Status = $"Pairing code {offer.VerificationCode} is valid until {offer.ExpiresAt.LocalDateTime:g}. Share the full offer with the other device.";
+        }
+        NotifyPresentationChanged();
     }
 
     public async Task AcceptPairingOfferAsync(CancellationToken cancellationToken)
     {
+        var raw = IncomingPairingOffer?.Trim() ?? string.Empty;
+        if (raw.Length == 0)
+        {
+            ReportFailure("Paste a complete Mesh pairing offer first.");
+            return;
+        }
         MeshPairingOffer? offer;
-        try { offer = JsonSerializer.Deserialize<MeshPairingOffer>(IncomingPairingOffer, new JsonSerializerOptions(JsonSerializerDefaults.Web)); }
-        catch (JsonException ex) { Status = "That pairing offer is not valid JSON: " + ex.Message; return; }
-        if (offer is null) { Status = "Paste a complete Mesh pairing offer first."; return; }
-        var result = await _mesh.PairAsync(offer, cancellationToken);
-        Status = result.Message;
-        if (result.Succeeded) { IncomingPairingOffer = string.Empty; await RefreshAsync(cancellationToken); }
+        try { offer = JsonSerializer.Deserialize<MeshPairingOffer>(raw, PairingJson); }
+        catch (JsonException ex) { ReportFailure("That pairing offer is not valid JSON. Check the copied text and try again: " + ex.Message); return; }
+        catch (NotSupportedException ex) { ReportFailure("That pairing offer could not be read: " + ex.Message); return; }
+        if (offer is null) { ReportFailure("Paste a complete Mesh pairing offer first."); return; }
+        MeshPairingResult result;
+        try { result = await _mesh.PairAsync(offer, cancellationToken); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex) { ReportFailure("Pairing could not complete: " + ex.Message); return; }
+        if (!result.Succeeded)
+        {
+            ReportFailure(result.Message);
+            return;
+        }
+        IncomingPairingOffer = string.Empty;
+        await RefreshCoreAsync(cancellationToken, completionStatus: result.Message, keepFailure: false);
     }
 
     public async Task ConnectAsync(Guid deviceId, CancellationToken cancellationToken)
     {
-        try { await _mesh.ConnectAsync(deviceId, cancellationToken); Status = "Reconnect request completed."; }
-        catch (Exception ex) { Status = "Could not connect: " + ex.Message; }
-        await RefreshAsync(cancellationToken);
+        var name = DeviceName(deviceId);
+        string? failure = null;
+        try { await _mesh.ConnectAsync(deviceId, cancellationToken); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex) { failure = $"Could not connect to {name}: " + ex.Message; }
+        var completion = failure ?? $"Connection request completed for {name}. Check the status shown below.";
+        await RefreshCoreAsync(cancellationToken, completion, keepFailure: failure is not null);
     }
 
     public async Task RevokeAsync(Guid deviceId, CancellationToken cancellationToken)
     {
-        await _mesh.RevokeAsync(deviceId, cancellationToken);
-        await RefreshAsync(cancellationToken);
-        Status = "Device trust revoked. It cannot reconnect without being paired again explicitly.";
+        var name = DeviceName(deviceId);
+        string? failure = null;
+        try { await _mesh.RevokeAsync(deviceId, cancellationToken); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex) { failure = $"Could not revoke trust for {name}: " + ex.Message; }
+        var completion = failure ?? $"Trust revoked and {name} disconnected. The revoked identity remains recorded so 9to1 will not silently replace it.";
+        await RefreshCoreAsync(cancellationToken, completion, keepFailure: failure is not null);
     }
 
     public async Task SendClipboardAsync(Guid deviceId, string text, CancellationToken cancellationToken)
     {
-        var receipt = await _mesh.SendClipboardTextAsync(deviceId, text, cancellationToken);
-        await RefreshAsync(cancellationToken);
-        Status = receipt.Message;
+        MeshTransferReceipt? receipt = null;
+        string? failure = null;
+        try { receipt = await _mesh.SendClipboardTextAsync(deviceId, text, cancellationToken); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex) { failure = "Could not send clipboard: " + ex.Message; }
+        if (receipt is not null && !receipt.Succeeded) failure = receipt.Message;
+        var completion = failure ?? receipt?.Message ?? "Clipboard transfer completed.";
+        await RefreshCoreAsync(cancellationToken, completion, keepFailure: failure is not null);
     }
 
     public async Task SendFileAsync(Guid deviceId, string fileName, Stream content, CancellationToken cancellationToken)
     {
-        var receipt = await _mesh.SendFileAsync(deviceId, fileName, content, cancellationToken);
-        await RefreshAsync(cancellationToken);
-        Status = receipt.Message;
+        MeshTransferReceipt? receipt = null;
+        string? failure = null;
+        try { receipt = await _mesh.SendFileAsync(deviceId, fileName, content, cancellationToken); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex) { failure = "Could not send file: " + ex.Message; }
+        if (receipt is not null && !receipt.Succeeded) failure = receipt.Message;
+        var completion = failure ?? receipt?.Message ?? "File transfer completed.";
+        await RefreshCoreAsync(cancellationToken, completion, keepFailure: failure is not null);
     }
 
-    public void SetStatus(string status) => Status = status;
+    public void SetStatus(string status, bool isError = false)
+    {
+        Status = status;
+        ErrorMessage = isError ? status : string.Empty;
+        HasError = isError;
+        NotifyPresentationChanged();
+    }
+
+    private void ReportFailure(string message)
+    {
+        ErrorMessage = message;
+        HasError = true;
+        Status = message;
+        NotifyPresentationChanged();
+    }
+
+    private string DeviceName(Guid deviceId) =>
+        Devices.FirstOrDefault(device => device.Peer.DeviceId == deviceId)?.Peer.DisplayName ?? "the device";
+
+    private static string CapabilityLabel(string capability) => capability switch
+    {
+        MeshCoordinator.RemoteModelCapability => "Models",
+        MeshCoordinator.RemoteAgentCapability => "Agents",
+        MeshCoordinator.RemoteTaskCapability => "Tasks",
+        "computer-device-use" => "Device actions",
+        MeshCoordinator.RemoteClipboardCapability => "Clipboard receive",
+        MeshCoordinator.RemoteFileCapability => "File receive",
+        MeshCoordinator.SyncInboundCapability => "Accept sync from this device",
+        MeshCoordinator.SyncOutboundCapability => "Share my changes with this device",
+        _ => capability
+    };
 
     public async Task SetRemoteGrantAsync(Guid deviceId, string capability, bool allowed, CancellationToken cancellationToken)
     {
-        await _mesh.SetPeerCapabilityPermissionAsync(deviceId, capability, allowed, cancellationToken);
-        await RefreshAsync(cancellationToken);
-        Status = $"Remote {capability} is now {(allowed ? "allowed" : "blocked")} for this device.";
+        var label = CapabilityLabel(capability);
+        string? failure = null;
+        try { await _mesh.SetPeerCapabilityPermissionAsync(deviceId, capability, allowed, cancellationToken); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex) { failure = $"Could not change '{label}' permission: " + ex.Message; }
+        var completion = failure ?? $"{label} is now {(allowed ? "allowed" : "blocked")} for {DeviceName(deviceId)}.";
+        await RefreshCoreAsync(cancellationToken, completion, keepFailure: failure is not null);
     }
 
     public async Task CreateWorkerAsync(CancellationToken cancellationToken)
@@ -238,11 +410,14 @@ public sealed class MeshPageViewModel : ObservableObject, IDisposable
         foreach (var item in source) target.Add(item);
     }
 
+    private void NotifyPresentationChanged() => PresentationChanged?.Invoke();
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
         _mesh.StateChanged -= OnMeshStateChanged;
+        PresentationChanged = null;
     }
 }
 

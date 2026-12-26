@@ -4,13 +4,34 @@ using Haven.UI;
 using Haven.UI.Components;
 using Container = Haven.UI.Components.Container;
 using HavenButton = Haven.UI.Components.Button;
+using HavenText = Haven.UI.Components.Text;
 
 namespace Haven.Desktop.Views.Pages.Mesh;
 
 internal sealed partial class MeshHavenScene
 {
+    internal event Action? CopyPairingOfferRequested;
+    internal event Action? PastePairingOfferRequested;
+    private Guid? _pendingRevokeDeviceId;
+
     private void BuildDevicesContent(Container parent)
     {
+        if (_viewModel.LocalDevice is { } local)
+        {
+            var localCard = Card("Mesh.LocalDevice");
+            localCard.Add(Heading("This device", TextLevel.H2));
+            localCard.Add(Heading(local.DisplayName, TextLevel.H3));
+            localCard.Add(Muted($"{FormatDeviceClass(local.DeviceClass)} · {FormatPlatform(local.Platform)}"));
+            var network = Muted(_viewModel.TransportRunning
+                ? "Mesh is listening on this local network for paired devices."
+                : "Mesh is not listening. Retry or refresh before pairing or connecting.");
+            if (!_viewModel.TransportRunning) Set(network, HavenProperties.Foreground, "Warning");
+            localCard.Add(network);
+            localCard.Add(FingerprintLine("Your device fingerprint", local.PublicKeyFingerprint));
+            localCard.Add(Muted("Other devices compare this name and fingerprint when pairing. Pairing uses your private local network; no public relay is configured."));
+            parent.Add(localCard);
+        }
+
         var trustHeader = Row();
         trustHeader.Add(Heading("Trusted devices", TextLevel.H2));
         var count = Muted(_viewModel.Devices.Count == 0 ? "No trusted peers yet" : $"{_viewModel.Devices.Count} paired");
@@ -26,29 +47,55 @@ internal sealed partial class MeshHavenScene
         }
         else
         {
+            if (_pendingRevokeDeviceId is { } pending && !_viewModel.Devices.Any(device => device.Peer.DeviceId == pending))
+                _pendingRevokeDeviceId = null;
             foreach (var device in _viewModel.Devices) parent.Add(BuildDeviceCard(device));
         }
 
         var pairing = Card("Mesh.Devices.Pairing");
         pairing.Add(Heading("Pair a device", TextLevel.H2));
-        pairing.Add(Muted("Pairing is explicit and fingerprint-bound. Share an offer with your other 9to1 device or paste one received from it. Trust never grants automatic remote execution."));
-
-        var generate = Button("Mesh.Pairing.Generate", "Create pairing offer", ButtonVariant.Ghost);
+        pairing.Add(Muted("Both devices must be on the same private network. Pairing is one-time and fingerprint-bound: create an offer on one device, then use it on the other within five minutes. Trusting a device does not grant remote models, agents, tasks, device actions, clipboard, files or sync until you allow each permission below."));
+        pairing.Add(Heading("Create an offer on this device", TextLevel.H3));
+        var generate = Button("Mesh.Pairing.Generate", _viewModel.HasPairingOffer ? "Create new pairing offer" : "Create pairing offer", ButtonVariant.Ghost);
         Set(generate, HavenProperties.Background, "SurfaceRaised");
         Set(generate, HavenProperties.BorderColor, "Border");
         Set(generate, HavenProperties.BorderWidth, HavenLength.Px(1));
         Set(generate, HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(12)));
+        generate.Accessibility.AccessibleName = "Create a pairing offer for another device";
         generate.Invoked += async (_, _) => await RunAndRenderAsync(token => _viewModel.CreatePairingOfferAsync(token));
-        pairing.Add(ActionRow("Mesh.Pairing.GenerateActions", generate));
-        if (!string.IsNullOrWhiteSpace(_viewModel.PairingOffer))
+        var copyOffer = Button("Mesh.Pairing.CopyOffer", "Copy offer", ButtonVariant.Secondary);
+        copyOffer.Accessibility.AccessibleName = "Copy this device's pairing offer";
+        Set(copyOffer, HavenProperties.Enabled, _viewModel.HasPairingOffer);
+        copyOffer.Invoked += (_, _) => { if (_viewModel.HasPairingOffer) CopyPairingOfferRequested?.Invoke(); };
+        pairing.Add(ActionRow("Mesh.Pairing.GenerateActions", generate, copyOffer));
+
+        if (_viewModel.ActivePairingOffer is { } offer && _viewModel.HasPairingOffer)
         {
-            var offer = InputField("Mesh.Pairing.LocalOffer", "Pairing offer", multiline: true);
-            offer.Text = _viewModel.PairingOffer;
-            offer.Accessibility.AccessibleName = "Generated pairing offer";
-            pairing.Add(offer);
+            var active = new Container { Name = "Mesh.Pairing.ActiveOffer", Layout = HavenLayout.Vertical };
+            Set(active, HavenProperties.Width, HavenLength.Percent(100));
+            Set(active, HavenProperties.Background, "Surface");
+            Set(active, HavenProperties.BorderColor, "Border");
+            Set(active, HavenProperties.BorderWidth, HavenLength.Px(1));
+            Set(active, HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(12)));
+            Set(active, HavenProperties.Padding, HavenThickness.Parse("12px"));
+            Set(active, HavenProperties.Gap, HavenLength.Px(5));
+            active.Add(Muted("Verification code — the other device must use this exact code."));
+            active.Add(new HavenText(offer.VerificationCode) { Name = "Mesh.Pairing.Code", Level = TextLevel.H3 });
+            active.Add(Muted($"Endpoint {offer.Endpoint} · valid until {offer.ExpiresAt.LocalDateTime:g}. Create a new offer if it expires."));
+            pairing.Add(active);
+            var localOffer = InputField("Mesh.Pairing.LocalOffer", "Generated pairing offer JSON", multiline: true);
+            localOffer.Text = _viewModel.PairingOffer;
+            localOffer.Accessibility.AccessibleName = "Generated pairing offer";
+            pairing.Add(localOffer);
+        }
+        else
+        {
+            pairing.Add(Muted("No active pairing offer on this device yet."));
         }
 
-        var incoming = InputField("Mesh.Pairing.IncomingOffer", "Paste a pairing offer from another device", multiline: false);
+        pairing.Add(Heading("Use an offer from another device", TextLevel.H3));
+        pairing.Add(Muted("Ask the other device to create an offer, then copy or paste its complete offer JSON here. It contains the endpoint, device fingerprint and six-digit verification code."));
+        var incoming = InputField("Mesh.Pairing.IncomingOffer", "Paste the pairing offer JSON from the other device", multiline: false);
         incoming.Text = _viewModel.IncomingPairingOffer;
         incoming.Invalidated += (_, _) => _viewModel.IncomingPairingOffer = incoming.Text;
         pairing.Add(incoming);
@@ -57,14 +104,21 @@ internal sealed partial class MeshHavenScene
         Set(accept, HavenProperties.BorderColor, "Border");
         Set(accept, HavenProperties.BorderWidth, HavenLength.Px(1));
         Set(accept, HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(12)));
+        accept.Accessibility.AccessibleName = "Pair this device using the pasted pairing offer";
         accept.Invoked += async (_, _) =>
         {
             _viewModel.IncomingPairingOffer = incoming.Text;
             await RunAndRenderAsync(token => _viewModel.AcceptPairingOfferAsync(token));
         };
-        pairing.Add(ActionRow("Mesh.Pairing.AcceptActions", accept));
+        var paste = Button("Mesh.Pairing.PasteIncoming", "Paste from clipboard", ButtonVariant.Secondary);
+        paste.Accessibility.AccessibleName = "Paste a pairing offer from the clipboard";
+        paste.Invoked += (_, _) => PastePairingOfferRequested?.Invoke();
+        var clearIncoming = Button("Mesh.Pairing.ClearIncoming", "Clear offer", ButtonVariant.Ghost);
+        clearIncoming.Accessibility.AccessibleName = "Clear the pasted pairing offer";
+        clearIncoming.Invoked += (_, _) => { _viewModel.IncomingPairingOffer = string.Empty; Render(); };
+        pairing.Add(ActionRow("Mesh.Pairing.AcceptActions", accept, paste, clearIncoming));
+        pairing.Add(Muted("After pairing, review the device status and allow only the capabilities you intend to use on its trusted device card below."));
         parent.Add(pairing);
-
         BuildSynchronizationContent(parent);
         BuildTransferHistory(parent);
 
@@ -74,10 +128,11 @@ internal sealed partial class MeshHavenScene
             foreach (var candidate in _viewModel.NearbyDevices)
             {
                 var card = Card("Mesh.Nearby." + candidate.DeviceId.ToString("N"));
-                card.Add(Heading(candidate.DisplayName));
-                card.Add(Muted($"{candidate.Platform} · {candidate.DeviceClass} · seen {candidate.ObservedAt.LocalDateTime:t}"));
-                card.Add(Muted($"Endpoint {candidate.Endpoint} · fingerprint {ShortFingerprint(candidate.PublicKeyFingerprint)}"));
-                card.Add(Muted("Nearby discovery is informational only. Explicit pairing and code verification are still required before this device is trusted."));
+                card.Add(Heading(candidate.DisplayName, TextLevel.H3));
+                card.Add(Muted($"{FormatDeviceClass(candidate.DeviceClass)} · {FormatPlatform(candidate.Platform)} · seen {candidate.ObservedAt.LocalDateTime:g}"));
+                card.Add(Muted($"Endpoint {candidate.Endpoint}"));
+                card.Add(FingerprintLine("Discovered fingerprint", candidate.PublicKeyFingerprint));
+                card.Add(Muted("Nearby discovery is informational and unauthenticated. Explicit pairing with code and fingerprint verification is still required before this device is trusted."));
                 parent.Add(card);
             }
         }
@@ -86,19 +141,39 @@ internal sealed partial class MeshHavenScene
     private Container BuildDeviceCard(MeshPeerSnapshot snapshot)
     {
         var peer = snapshot.Peer;
-        var card = Card("Mesh.Device." + peer.DeviceId.ToString("N"));
-        var title = Row();
-        title.Add(Heading(peer.DisplayName));
-        var state = Muted($"{snapshot.Presence.Presence} · {snapshot.Presence.Connection}");
-        Set(state, HavenProperties.Column, 1);
-        title.Add(state);
-        card.Add(title);
-        card.Add(Muted($"{peer.Platform} · {peer.DeviceClass} · {peer.LastKnownEndpoint ?? "endpoint unavailable"}"));
-        card.Add(Muted($"Identity {ShortFingerprint(peer.PublicKeyFingerprint)} · trusted {peer.TrustedAt?.LocalDateTime:g}"));
+        var id = peer.DeviceId.ToString("N");
+        var card = Card("Mesh.Device." + id);
+        card.Add(Heading(peer.DisplayName, TextLevel.H3));
+
+        var status = new HavenText(FormatConnectionStatus(snapshot.Presence)) { Name = "Mesh.Device.Status." + id, Level = TextLevel.Paragraph };
+        Set(status, HavenProperties.FontWeight, 700);
+        Set(status, HavenProperties.Foreground, StatusToken(snapshot.Presence.Connection));
+        card.Add(status);
+
+        var details = new List<string>();
+        if (!string.IsNullOrWhiteSpace(snapshot.Presence.Activity)) details.Add("Detail: " + snapshot.Presence.Activity);
+        if (snapshot.Presence.LastSeenAt is { } seen) details.Add("Last seen " + seen.LocalDateTime.ToString("g"));
+        else details.Add("No connection observed yet.");
+        if (snapshot.Presence.ActiveRemoteTasks > 0)
+            details.Add($"{snapshot.Presence.ActiveRemoteTasks} active remote task{(snapshot.Presence.ActiveRemoteTasks == 1 ? string.Empty : "s")}");
+        card.Add(Muted(string.Join(" · ", details)));
+
+        card.Add(Muted($"{FormatDeviceClass(peer.DeviceClass)} · {FormatPlatform(peer.Platform)}"));
+        card.Add(Muted(peer.LastKnownEndpoint is { Length: > 0 } endpoint
+            ? "Endpoint " + endpoint
+            : "No verified endpoint remembered yet. Connect after both devices are paired, or let nearby discovery verify the trusted fingerprint."));
+        card.Add(Muted(peer.TrustedAt is { } trustedAt ? "Trusted " + trustedAt.LocalDateTime.ToString("g") : "Trusted peer"));
+        card.Add(FingerprintLine("Identity fingerprint", peer.PublicKeyFingerprint));
 
         if (snapshot.Presence.Capabilities.Count > 0)
-            card.Add(Muted("Advertised: " + string.Join(", ", snapshot.Presence.Capabilities.Select(capability => capability.Name))));
+            card.Add(Muted("Advertises: " + string.Join(", ", snapshot.Presence.Capabilities.Select(capability => capability.Name))));
+        else
+            card.Add(Muted("No capabilities advertised yet. Connect the device to see what it offers."));
 
+        var permissionSection = new Container { Name = "Mesh.Permissions." + id, Layout = HavenLayout.Vertical };
+        Set(permissionSection, HavenProperties.Gap, HavenLength.Px(6));
+        permissionSection.Add(Heading("Allow this device to…", TextLevel.H4));
+        permissionSection.Add(Muted("Trust alone does not grant remote execution. Choose each permission explicitly; blocked permissions stay blocked."));
         var grants = (peer.AllowedRemoteCapabilities ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var permissions = new Container { Layout = HavenLayout.Wrap };
         Set(permissions, HavenProperties.Gap, HavenLength.Px(7));
@@ -110,23 +185,71 @@ internal sealed partial class MeshHavenScene
         permissions.Add(GrantButton(peer.DeviceId, MeshCoordinator.RemoteFileCapability, "File receive", grants));
         permissions.Add(GrantButton(peer.DeviceId, MeshCoordinator.SyncInboundCapability, "Accept sync from this device", grants));
         permissions.Add(GrantButton(peer.DeviceId, MeshCoordinator.SyncOutboundCapability, "Share my changes with this device", grants));
-        card.Add(permissions);
+        permissionSection.Add(permissions);
+        card.Add(permissionSection);
 
+        var connected = snapshot.Presence.Connection == MeshConnectionState.Connected;
         var actions = new Container { Layout = HavenLayout.Wrap };
         Set(actions, HavenProperties.Gap, HavenLength.Px(8));
-        var sendClipboard = Button("Mesh.Device.SendClipboard." + peer.DeviceId.ToString("N"), "Send clipboard", ButtonVariant.Secondary);
+        var sendClipboard = Button("Mesh.Device.SendClipboard." + id, "Send clipboard", ButtonVariant.Secondary);
+        sendClipboard.Accessibility.AccessibleName = $"Send clipboard to {peer.DisplayName}";
+        Set(sendClipboard, HavenProperties.Enabled, connected);
         sendClipboard.Invoked += (_, _) => ClipboardSendRequested?.Invoke(peer.DeviceId);
         actions.Add(sendClipboard);
-        var sendFile = Button("Mesh.Device.SendFile." + peer.DeviceId.ToString("N"), "Send file", ButtonVariant.Secondary);
+        var sendFile = Button("Mesh.Device.SendFile." + id, "Send file", ButtonVariant.Secondary);
+        sendFile.Accessibility.AccessibleName = $"Send a file to {peer.DisplayName}";
+        Set(sendFile, HavenProperties.Enabled, connected);
         sendFile.Invoked += (_, _) => FileSendRequested?.Invoke(peer.DeviceId);
         actions.Add(sendFile);
-        var connect = Button("Mesh.Device.Connect." + peer.DeviceId.ToString("N"), snapshot.Presence.Connection == MeshConnectionState.Connected ? "Reconnect" : "Connect", ButtonVariant.Secondary);
+        var connectLabel = snapshot.Presence.Connection switch
+        {
+            MeshConnectionState.Connected => "Reconnect",
+            MeshConnectionState.Failed => "Retry connection",
+            MeshConnectionState.Disconnected => "Connect",
+            _ => "Reconnect"
+        };
+        var connect = Button("Mesh.Device.Connect." + id, connectLabel, ButtonVariant.Secondary);
+        connect.Accessibility.AccessibleName = $"{connectLabel} {peer.DisplayName}";
         connect.Invoked += async (_, _) => await RunAndRenderAsync(token => _viewModel.ConnectAsync(peer.DeviceId, token));
         actions.Add(connect);
-        var revoke = Button("Mesh.Device.Revoke." + peer.DeviceId.ToString("N"), "Revoke trust", ButtonVariant.Danger);
-        revoke.Invoked += async (_, _) => await RunAndRenderAsync(token => _viewModel.RevokeAsync(peer.DeviceId, token));
+        var revoke = Button("Mesh.Device.Revoke." + id, "Revoke trust", ButtonVariant.Danger);
+        revoke.Accessibility.AccessibleName = $"Revoke trust for {peer.DisplayName}";
+        revoke.Invoked += (_, _) => { _pendingRevokeDeviceId = peer.DeviceId; Render(); };
         actions.Add(revoke);
         card.Add(actions);
+
+        if (!connected)
+            card.Add(Muted("Connect this device to send clipboard or file transfers. Connection failures keep the trusted identity and permissions unchanged."));
+
+        if (_pendingRevokeDeviceId == peer.DeviceId)
+        {
+            var confirmation = new Container { Name = "Mesh.Device.RevokeConfirm." + id, Layout = HavenLayout.Vertical };
+            Set(confirmation, HavenProperties.Width, HavenLength.Percent(100));
+            Set(confirmation, HavenProperties.Background, "Surface");
+            Set(confirmation, HavenProperties.BorderColor, "Danger");
+            Set(confirmation, HavenProperties.BorderWidth, HavenLength.Px(1));
+            Set(confirmation, HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(14)));
+            Set(confirmation, HavenProperties.Padding, HavenThickness.Parse("13px"));
+            Set(confirmation, HavenProperties.Gap, HavenLength.Px(6));
+            confirmation.Add(Muted($"Revoke trust for {peer.DisplayName}? 9to1 disconnects it now and refuses future connections until it is paired again explicitly."));
+            confirmation.Add(Muted("The trusted card is removed from this list. 9to1 keeps a revoked identity record so it will not silently replace the device."));
+            var confirmActions = new Container { Layout = HavenLayout.Wrap };
+            Set(confirmActions, HavenProperties.Gap, HavenLength.Px(8));
+            var confirm = Button("Mesh.Device.ConfirmRevoke." + id, "Revoke trust", ButtonVariant.Danger);
+            confirm.Accessibility.AccessibleName = $"Confirm revoking trust for {peer.DisplayName}";
+            confirm.Invoked += async (_, _) =>
+            {
+                _pendingRevokeDeviceId = null;
+                await RunAndRenderAsync(token => _viewModel.RevokeAsync(peer.DeviceId, token));
+            };
+            var cancel = Button("Mesh.Device.CancelRevoke." + id, "Cancel", ButtonVariant.Ghost);
+            cancel.Accessibility.AccessibleName = $"Cancel revoking trust for {peer.DisplayName}";
+            cancel.Invoked += (_, _) => { _pendingRevokeDeviceId = null; Render(); };
+            confirmActions.Add(confirm);
+            confirmActions.Add(cancel);
+            confirmation.Add(confirmActions);
+            card.Add(confirmation);
+        }
         return card;
     }
 
@@ -134,9 +257,70 @@ internal sealed partial class MeshHavenScene
     {
         var allowed = grants.Contains(capability);
         var button = Button($"Mesh.Grant.{deviceId:N}.{capability}", $"{label}: {(allowed ? "allowed" : "blocked")}", allowed ? ButtonVariant.Tertiary : ButtonVariant.Ghost);
+        button.Accessibility.AccessibleName = $"{label} permission: {(allowed ? "allowed" : "blocked")}";
         button.Invoked += async (_, _) => await RunAndRenderAsync(token => _viewModel.SetRemoteGrantAsync(deviceId, capability, !allowed, token));
         return button;
     }
+
+    private static string FormatConnectionStatus(MeshPresenceSnapshot presence)
+    {
+        var connection = presence.Connection;
+        var state = presence.Presence;
+        return connection switch
+        {
+            MeshConnectionState.Connected => state switch
+            {
+                MeshPresenceState.Busy => "Connected · Busy",
+                MeshPresenceState.Stale => "Connected · Status may be stale",
+                MeshPresenceState.Offline => "Connected · Offline reported",
+                _ => "Connected"
+            },
+            MeshConnectionState.Connecting => "Connecting…",
+            MeshConnectionState.Reconnecting => "Reconnecting…",
+            MeshConnectionState.Pairing => "Pairing…",
+            MeshConnectionState.Failed => "Connection failed",
+            _ => state == MeshPresenceState.Offline ? "Disconnected" : $"Disconnected · {state}"
+        };
+    }
+
+    private static string StatusToken(MeshConnectionState connection) => connection switch
+    {
+        MeshConnectionState.Failed => "Danger",
+        MeshConnectionState.Connecting or MeshConnectionState.Reconnecting or MeshConnectionState.Pairing => "Warning",
+        MeshConnectionState.Connected => "AccentSecondary",
+        _ => "TextSecondary"
+    };
+
+    private static HavenText FingerprintLine(string label, string fingerprint)
+    {
+        var text = new HavenText($"{label}: {FormatFingerprint(fingerprint)}") { Level = TextLevel.Caption };
+        Set(text, HavenProperties.Foreground, "TextSecondary");
+        return text;
+    }
+
+    private static string FormatFingerprint(string fingerprint)
+    {
+        if (string.IsNullOrWhiteSpace(fingerprint)) return "unavailable";
+        var trimmed = fingerprint.Trim();
+        if (trimmed.Length <= 16) return trimmed;
+        return string.Join(" ", Enumerable.Range(0, (trimmed.Length + 3) / 4)
+            .Select(index => trimmed.Substring(index * 4, Math.Min(4, trimmed.Length - index * 4))));
+    }
+
+    private static string FormatPlatform(CapabilityPlatform platform) => platform switch
+    {
+        CapabilityPlatform.Windows => "Windows",
+        CapabilityPlatform.Android => "Android",
+        CapabilityPlatform.Linux => "Linux",
+        CapabilityPlatform.All => "Windows/Android",
+        _ => "Unknown platform"
+    };
+
+    private static string FormatDeviceClass(MeshDeviceClass deviceClass) => deviceClass switch
+    {
+        MeshDeviceClass.Tv => "TV",
+        _ => deviceClass.ToString()
+    };
 
     private static string ShortFingerprint(string fingerprint) => fingerprint.Length <= 16 ? fingerprint : fingerprint[..8] + "…" + fingerprint[^8..];
 }

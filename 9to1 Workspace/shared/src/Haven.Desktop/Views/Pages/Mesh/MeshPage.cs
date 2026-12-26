@@ -38,6 +38,8 @@ public sealed class MeshPage : UserControl, IDisposable, IAsyncDisposable, IDesk
         _scene.ClipboardSendRequested += OnClipboardSendRequested;
         _scene.FileSendRequested += OnFileSendRequested;
         _scene.ClipboardApplyRequested += OnClipboardApplyRequested;
+        _scene.CopyPairingOfferRequested += OnCopyPairingOfferRequested;
+        _scene.PastePairingOfferRequested += OnPastePairingOfferRequested;
         Scene = new HavenSceneControl { Root = _scene.Root };
         AutomationProperties.SetAutomationId(this, "HavenNativeMeshPage");
         AutomationProperties.SetName(this, "9to1 Mesh and Work Mode");
@@ -59,12 +61,11 @@ public sealed class MeshPage : UserControl, IDisposable, IAsyncDisposable, IDesk
         try
         {
             var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-            if (clipboard is null) { SetStatus("The platform clipboard is unavailable."); return; }
+            if (clipboard is null) { SetStatus("The platform clipboard is unavailable.", isError: true); return; }
             var text = await Avalonia.Input.Platform.ClipboardExtensions.TryGetTextAsync(clipboard) ?? string.Empty;
             await _viewModel.SendClipboardAsync(deviceId, text, token);
-            _scene.RenderCurrent();
         }
-        catch (Exception ex) { SetStatus("Could not send clipboard: " + ex.Message); throw; }
+        catch (Exception ex) { SetStatus("Could not send clipboard: " + ex.Message, isError: true); }
     }));
 
     private void OnFileSendRequested(Guid deviceId) => Observe(RunOriginalAsync(async token =>
@@ -72,7 +73,7 @@ public sealed class MeshPage : UserControl, IDisposable, IAsyncDisposable, IDesk
         try
         {
             var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
-            if (storage is null) { SetStatus("The platform file picker is unavailable."); return; }
+            if (storage is null) { SetStatus("The platform file picker is unavailable.", isError: true); return; }
             var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Send file with 9to1 Mesh", AllowMultiple = false });
             var file = files.FirstOrDefault();
             if (file is null) return;
@@ -108,9 +109,8 @@ public sealed class MeshPage : UserControl, IDisposable, IAsyncDisposable, IDesk
                     try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
                 }
             }
-            _scene.RenderCurrent();
         }
-        catch (Exception ex) { SetStatus("Could not send file: " + ex.Message); throw; }
+        catch (Exception ex) { SetStatus("Could not send file: " + ex.Message, isError: true); }
     }));
 
     private void OnClipboardApplyRequested(string text) => Observe(RunOriginalAsync(async token =>
@@ -118,16 +118,43 @@ public sealed class MeshPage : UserControl, IDisposable, IAsyncDisposable, IDesk
         try
         {
             var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-            if (clipboard is null) { SetStatus("The platform clipboard is unavailable."); return; }
+            if (clipboard is null) { SetStatus("The platform clipboard is unavailable.", isError: true); return; }
             await clipboard.SetTextAsync(text);
             SetStatus("Copied the received Mesh value to this device's clipboard.");
         }
-        catch (Exception ex) { SetStatus("Could not update the clipboard: " + ex.Message); throw; }
+        catch (Exception ex) { SetStatus("Could not update the clipboard: " + ex.Message, isError: true); }
     }));
 
-    private void SetStatus(string status)
+    private void OnCopyPairingOfferRequested() => Observe(RunOriginalAsync(async token =>
     {
-        _viewModel.SetStatus(status);
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is null) { SetStatus("The platform clipboard is unavailable.", isError: true); return; }
+            if (!_viewModel.HasPairingOffer) { SetStatus("Create a pairing offer first.", isError: true); return; }
+            await clipboard.SetTextAsync(_viewModel.PairingOffer);
+            SetStatus("Pairing offer copied. Share it with the other device before the code expires.");
+        }
+        catch (Exception ex) { SetStatus("Could not copy the pairing offer: " + ex.Message, isError: true); }
+    }));
+
+    private void OnPastePairingOfferRequested() => Observe(RunOriginalAsync(async token =>
+    {
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is null) { SetStatus("The platform clipboard is unavailable.", isError: true); return; }
+            var text = await Avalonia.Input.Platform.ClipboardExtensions.TryGetTextAsync(clipboard);
+            if (string.IsNullOrWhiteSpace(text)) { SetStatus("The clipboard does not contain a pairing offer.", isError: true); return; }
+            _viewModel.IncomingPairingOffer = text;
+            SetStatus("Pasted the pairing offer. Review it, then choose Pair this device.");
+        }
+        catch (Exception ex) { SetStatus("Could not paste the pairing offer: " + ex.Message, isError: true); }
+    }));
+
+    private void SetStatus(string status, bool isError = false)
+    {
+        _viewModel.SetStatus(status, isError);
         _scene.RenderCurrent();
     }
 
@@ -238,6 +265,8 @@ public sealed class MeshPage : UserControl, IDisposable, IAsyncDisposable, IDesk
                 _scene.ClipboardSendRequested -= OnClipboardSendRequested;
                 _scene.FileSendRequested -= OnFileSendRequested;
                 _scene.ClipboardApplyRequested -= OnClipboardApplyRequested;
+                _scene.CopyPairingOfferRequested -= OnCopyPairingOfferRequested;
+                _scene.PastePairingOfferRequested -= OnPastePairingOfferRequested;
             }
             _viewModel.Dispose(); // Unsubscribe only; the shared MeshCoordinator stays alive.
         }).GetTask();

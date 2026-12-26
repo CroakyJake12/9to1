@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using Haven.Desktop.ViewModels;
 using Haven.UI;
 using Haven.UI.Components;
@@ -19,8 +20,9 @@ internal sealed partial class MeshHavenScene : IDisposable
     {
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
         _runOriginal = runOriginal;
+        _viewModel.PresentationChanged += OnViewModelPresentationChanged;
         Root = new Page { Name = "Mesh.Root", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "auto auto auto 1fr" };
-        Set(Root, HavenProperties.Padding, HavenThickness.Parse("24px 28px"));
+        Set(Root, HavenProperties.Padding, HavenThickness.Parse("20px 22px 32px 22px"));
         Set(Root, HavenProperties.Gap, HavenLength.Px(14));
         Set(Root, HavenProperties.Background, "Transparent");
 
@@ -42,7 +44,7 @@ internal sealed partial class MeshHavenScene : IDisposable
         header.Add(RefreshButton);
         Root.Add(header);
 
-        var tabs = new Container { Name = "Mesh.Tabs", Layout = HavenLayout.Horizontal };
+        var tabs = new Container { Name = "Mesh.Tabs", Layout = HavenLayout.Wrap };
         Set(tabs, HavenProperties.Row, 1);
         Set(tabs, HavenProperties.Gap, HavenLength.Px(8));
         DevicesTab = Button("Mesh.Tab.Devices", "Devices", ButtonVariant.Primary);
@@ -85,9 +87,36 @@ internal sealed partial class MeshHavenScene : IDisposable
         DevicesTab.Variant = _showWorkMode ? ButtonVariant.Ghost : ButtonVariant.Primary;
         WorkModeTab.Variant = _showWorkMode ? ButtonVariant.Primary : ButtonVariant.Ghost;
         StatusText.Content = _viewModel.Status;
+        Set(StatusText, HavenProperties.Foreground, _viewModel.HasError ? "Danger" : "TextSecondary");
         foreach (var child in ContentPanel.Children.ToArray()) ContentPanel.Remove(child);
+        if (_viewModel.HasError) BuildErrorCard(ContentPanel);
         if (_showWorkMode) BuildWorkModeContent(ContentPanel);
+        else if (_viewModel.HasError && !_viewModel.HasLocalDevice)
+            ContentPanel.Add(Muted("Pairing and trusted devices will appear here after Mesh starts successfully."));
         else BuildDevicesContent(ContentPanel);
+    }
+
+    private void BuildErrorCard(Container parent)
+    {
+        var card = Card("Mesh.Error");
+        Set(card, HavenProperties.BorderColor, "Danger");
+        card.Add(Heading("Mesh needs attention", TextLevel.H3));
+        card.Add(Muted(string.IsNullOrWhiteSpace(_viewModel.ErrorMessage) ? "The last Mesh action did not complete." : _viewModel.ErrorMessage));
+        card.Add(Muted(_viewModel.HasLocalDevice
+            ? "Existing device status remains visible below. Retry to refresh the latest state."
+            : "No Mesh state has loaded yet. Retry to start Mesh and load this device."));
+        var retry = Button("Mesh.Error.Retry", "Try again", ButtonVariant.Primary);
+        retry.Accessibility.AccessibleName = "Try starting or refreshing Mesh again";
+        retry.Invoked += async (_, _) => await RunAndRenderAsync(token => _viewModel.RetryAsync(token));
+        card.Add(ActionRow("Mesh.Error.Actions", retry));
+        parent.Add(card);
+    }
+
+    private void OnViewModelPresentationChanged()
+    {
+        if (_disposed) return;
+        if (Dispatcher.UIThread.CheckAccess()) Render();
+        else Dispatcher.UIThread.Post(() => { if (!_disposed) Render(); });
     }
 
     private async Task RunAndRenderAsync(Func<CancellationToken, Task> operation)
@@ -95,19 +124,20 @@ internal sealed partial class MeshHavenScene : IDisposable
         if (_disposed) return;
         async Task Run(CancellationToken token)
         {
-            try { await operation(token); if (!_disposed) Render(); }
+            try { await operation(token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
-                if (!_disposed) StatusText.Content = "Mesh action failed: " + ex.Message;
-                throw;
+                if (!_disposed) _viewModel.SetStatus("Mesh action failed: " + ex.Message, isError: true);
             }
+            finally { if (!_disposed) Render(); }
         }
         try
         {
             if (_runOriginal is { } run) await run(Run);
             else await Run(CancellationToken.None); // Direct scene fixtures have no native owner.
         }
-        catch { /* Native page owner retains the original operation and its failure. */ }
+        catch { /* Native page owner retains canceled or refused original work. */ }
     }
 
     internal static Container Card(string name)
@@ -169,6 +199,7 @@ internal sealed partial class MeshHavenScene : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _viewModel.PresentationChanged -= OnViewModelPresentationChanged;
         _viewModel.Dispose();
         foreach (var child in Root.Children.ToArray()) Root.Remove(child);
     }
