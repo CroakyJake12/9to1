@@ -23,6 +23,13 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
     private string? _unavailableToolStatus;
     private int _viewZoomPercent = 100;
     private bool _showPenOptions;
+    private static readonly Dictionary<string, CanvasRnoteInkKind> Shapes = new(StringComparer.Ordinal)
+    {
+        ["Rectangle"] = CanvasRnoteInkKind.Rectangle,
+        ["Ellipse"] = CanvasRnoteInkKind.Ellipse,
+        ["Line"] = CanvasRnoteInkKind.Line,
+        ["Arrow"] = CanvasRnoteInkKind.Arrow
+    };
     private string _typedColour = "#000000";
     private static readonly IReadOnlyDictionary<string, string> InkColours =
         new Dictionary<string, string>(StringComparer.Ordinal)
@@ -86,6 +93,12 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
                 return true;
             }
         }
+        if (path.StartsWith("ShapeChoice", StringComparison.Ordinal) &&
+            Shapes.TryGetValue(path["ShapeChoice".Length..], out var kind))
+        {
+            value = _tools?.ShapeKind == kind;
+            return true;
+        }
         if (path.StartsWith("InkSwatch", StringComparison.Ordinal) && InkColours.TryGetValue(path[9..], out var colour))
         {
             value = string.Equals(_tools?.InkStyle.Color, colour, StringComparison.OrdinalIgnoreCase);
@@ -102,7 +115,7 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
             "InkSolid" => _tools?.InkStyle.Kind == CanvasRnoteInkKind.Solid,
             "InkMarker" => _tools?.InkStyle.Kind == CanvasRnoteInkKind.Marker,
             "InkColourEntry" => _typedColour,
-            "PenPresetsVisible" => _showPenOptions && _tools?.Selected == CanvasPrimaryTool.Pen,
+            "PenPresetsVisible" => _showPenOptions && _tools?.Selected is CanvasPrimaryTool.Pen or CanvasPrimaryTool.Insert,
             "EraserNatural" => _tools?.EraserOptions.Mode == CanvasEraserMode.Natural,
             "EraserQuick" => _tools?.EraserOptions.Mode == CanvasEraserMode.Quick,
             "EraserPartial" => _tools?.EraserOptions.NaturalStyle == CanvasNaturalEraserStyle.PartialStroke,
@@ -153,11 +166,13 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
             "CanEraseChosenTarget" => _eraser?.CanCapture==true && _eraser.HasTarget && _tools?.EraserOptions.Mode==CanvasEraserMode.Quick,
             "EraseTargetSummary" => _eraser?.TargetSummary ?? "No stroke chosen",
             "EraseInputStatus" => _eraser?.Status ?? "Eraser input is unavailable",
-            "PenOptionsVisible" => _tools?.Selected==CanvasPrimaryTool.Pen,
+            "PenOptionsVisible" => _tools?.Selected is CanvasPrimaryTool.Pen or CanvasPrimaryTool.Insert,
+            "BrushChoicesVisible" => _tools?.Selected == CanvasPrimaryTool.Pen,
+            "ShapesVisible" => _tools?.Selected == CanvasPrimaryTool.Insert,
             "EraserOptionsVisible" => _tools?.Selected==CanvasPrimaryTool.Eraser,
             "CanEditInk" => IsActionAvailable("9to1.Canvas.Ink.Solid") == true,
             "SelectedToolName" => _tools?.Selected.ToString() ?? "Select",
-            "ToolOptionsVisible" => _tools?.Selected is CanvasPrimaryTool.Pen or CanvasPrimaryTool.Select or CanvasPrimaryTool.Eraser,
+            "ToolOptionsVisible" => _tools?.Selected is CanvasPrimaryTool.Pen or CanvasPrimaryTool.Insert or CanvasPrimaryTool.Select or CanvasPrimaryTool.Eraser,
             "ToolOptionsSummary" => OptionsSummary(),
             "ToolCapabilityStatus" => _unavailableToolStatus ?? (_tools is null ? "Native tool input is unavailable" : _tools.Capability(_tools.Selected).Reason),
             "AiSurfaceVisible" => _tools?.Ai?.Snapshot.Visibility == CanvasAiSurfaceVisibility.Expanded,
@@ -166,7 +181,7 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
             _ => null
         };
         return path is "InkWidth" or "InkWidthLabel" or "InkOpacity" or "InkOpacityLabel" or "InkSolid" or "InkMarker"
-            or "InkColourEntry" or "PenPresetsVisible" or "EraserNatural" or "EraserQuick" or "EraserPartial" or "EraserWhole"
+            or "BrushChoicesVisible" or "ShapesVisible" or "InkColourEntry" or "PenPresetsVisible" or "EraserNatural" or "EraserQuick" or "EraserPartial" or "EraserWhole"
             or "EraserWidthLabel" or "HasSelection" or "HasMove" or "Notice" or "HasNotice" or "DisplayName" or "ViewZoomLabel" or "PersistenceStatus" or "CompatibilityStatus" or "SelectionSummary" or "LayersSummary" or "ArtifactId" or "RevisionId"
             or "CanOpen" or "CanImport" or "CanFlush" or "CanExport" or "CanUndo" or "CanRedo" or "CanEditInk"
             or "CanFitView" or "CanZoomIn" or "CanZoomOut"
@@ -216,7 +231,11 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
         if (command == "9to1.Canvas.Tool.ai" && RequestAsk is not null) return _snapshot is not null;
         if (command.StartsWith("9to1.Canvas.Selection.", StringComparison.Ordinal)) return SelectionActionAvailable(command);
         if(command.StartsWith("9to1.Canvas.Erase.",StringComparison.Ordinal))return EraserOptionAvailable(command);
-        if (IsInkOption(command)) return _snapshot is not null && _tools?.Selected == CanvasPrimaryTool.Pen && _tools.Capability(CanvasPrimaryTool.Pen).Available;
+        if (command.StartsWith("9to1.Canvas.Shape.", StringComparison.Ordinal))
+            return _snapshot is not null && _tools?.Selected == CanvasPrimaryTool.Insert &&
+                _tools.Capability(CanvasPrimaryTool.Insert).Available && Shapes.ContainsKey(command["9to1.Canvas.Shape.".Length..]);
+        if (IsInkOption(command)) return _snapshot is not null && _tools?.Selected is CanvasPrimaryTool.Pen or CanvasPrimaryTool.Insert &&
+            _tools.Capability(_tools.Selected).Available;
         if (TryTool(command, out var tool)) return _snapshot is not null && _tools?.Capability(tool).Available == true;
         return TryCommand(command, out var kind) && _isAvailable(kind)
             && (_snapshot is not null || kind is CanvasWorkspaceCommandKind.Open or CanvasWorkspaceCommandKind.Import);
@@ -256,6 +275,12 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
                 _eraser!.ChooseTarget(command.EndsWith("Previous",StringComparison.Ordinal) ? -1 : 1);
             else if(command=="9to1.Canvas.Erase.Chosen")return new ValueTask(_eraser!.RequestChosenTargetAsync(cancellationToken));
             else _tools!.SetEraserOptions(ProposedEraserOptions(command));
+            return ValueTask.CompletedTask;
+        }
+        if (command.StartsWith("9to1.Canvas.Shape.", StringComparison.Ordinal))
+        {
+            if (IsActionAvailable(command) == true)
+                _tools!.SetShape(Shapes[command["9to1.Canvas.Shape.".Length..]]);
             return ValueTask.CompletedTask;
         }
         if (IsInkOption(command))
@@ -321,7 +346,7 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
                 return ValueTask.CompletedTask;
             }
             _unavailableToolStatus = null;
-            _showPenOptions = tool == CanvasPrimaryTool.Pen && _tools!.Selected == tool && !_showPenOptions;
+            _showPenOptions = tool is CanvasPrimaryTool.Pen or CanvasPrimaryTool.Insert && _tools!.Selected == tool && !_showPenOptions;
             _typedColour = _tools!.InkStyle.Color;
             _tools.Select(tool);
             return ValueTask.CompletedTask;
@@ -426,7 +451,7 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
         CanvasPrimaryTool.Eraser => $"{_tools.EraserOptions.Mode} · {_tools.EraserOptions.NaturalStyle} · {_tools.EraserOptions.Width}px",
         // s8.B.d.vii.1/vii.6: name the catalogue and the actual capability
         // reason; never present an empty panel as if it were the tool.
-        CanvasPrimaryTool.Insert => $"Text, Shapes, Media, Table, Other. {_tools.Capability(CanvasPrimaryTool.Insert).Reason}",
+        CanvasPrimaryTool.Insert => $"Drag to draw a {_tools.ShapeKind.ToString().ToLowerInvariant()}.",
         CanvasPrimaryTool.Tools => $"Measure distance, Straightedge, Colour picker, Fill closed shape. {_tools.Capability(CanvasPrimaryTool.Tools).Reason}",
         CanvasPrimaryTool.Pan => _tools.Capability(CanvasPrimaryTool.Pan).Reason,
         _ => _tools is null ? "" : _tools.Capability(_tools.Selected).Reason,

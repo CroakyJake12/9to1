@@ -47,7 +47,7 @@ public static class CanvasSharedInkStrokeFactory
         var stroke = new CanvasInkStroke
         {
             StrokeId = id, LayerId = layerId, RevisionId = Guid.NewGuid(),
-            ToolDefinitionId = resolved.Kind == CanvasRnoteInkKind.Solid ? "pen" : "highlighter",
+            ToolDefinitionId = resolved.ToolId,
             Samples = captured.Select(sample => new CanvasStrokeSample(sample.X, sample.Y, sample.Pressure, sample.TiltX, sample.TiltY)).ToList(),
             ResolvedBrushProperties = resolved.BrushSnapshot(), Transform = new CanvasTransform()
         };

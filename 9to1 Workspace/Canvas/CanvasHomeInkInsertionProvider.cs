@@ -36,7 +36,7 @@ public sealed class CanvasHomeInkInsertionProvider(CanvasFilesArtifactBridge fil
         {
             StrokeId = intent.OperationId, RevisionId = intent.OperationId,
             LayerId = opened.Artifact.Pages[0].LayerOrder[0],
-            ToolDefinitionId = intent.Style.Kind == CanvasRnoteInkKind.Solid ? "pen" : "highlighter",
+            ToolDefinitionId = intent.Style.ToolId,
             Samples = intent.Samples.Select(sample => new CanvasStrokeSample(sample.X, sample.Y, sample.Pressure, sample.TiltX, sample.TiltY)).ToList(),
             ResolvedBrushProperties = intent.Style.BrushSnapshot()
         };

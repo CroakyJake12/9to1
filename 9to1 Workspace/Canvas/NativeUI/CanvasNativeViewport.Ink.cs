@@ -19,6 +19,8 @@ public partial class CanvasNativeViewport
         private readonly List<Entry> _entries = [];
         private readonly Stack<Entry> _redo = [];
         private DraftPath? _drawing;
+        private IReadOnlyList<RnotePointerSample>? _pendingSamples;
+        private CanvasRnoteInkStyle? _pendingStyle;
         private int _points;
 
         internal CanvasInkDraft(CanvasNativeViewport view)
@@ -36,30 +38,60 @@ public partial class CanvasNativeViewport
 
         internal void Preview(IReadOnlyList<RnotePointerSample> samples, CanvasRnoteInkStyle style)
         {
+            // Input, frame drawing and Stage all run on the UI thread. Several
+            // coalesced pointer events need at most one new preview per frame.
+            _pendingSamples = samples;
+            _pendingStyle = style;
+            InvalidateVisual();
+        }
+
+        private void BuildPreview()
+        {
+            if (_pendingSamples is not { } samples || _pendingStyle is not { } style) return;
+            _pendingSamples = null;
+            _pendingStyle = null;
+            _drawing = null;
             if (samples.Count == 0) return;
             var geometry = new StreamGeometry();
             var start = new Point(samples[0].X, samples[0].Y);
+            var shape = CanvasShapeOutline.Supports(style.Kind);
             var dot = true;
             using (var path = geometry.Open())
             {
-                path.BeginFigure(start, false);
-                for (var i = 1; i < samples.Count; i++)
+                if (shape)
                 {
-                    var point = new Point(samples[i].X, samples[i].Y);
-                    if (point != start) dot = false;
-                    path.LineTo(point);
+                    if (samples.Count != 2 || !CanvasShapeOutline.HasExtent(style.Kind, samples[0], samples[1])) return;
+                    var outline = CanvasShapeOutline.Draft(style, samples[0], samples[1]);
+                    path.BeginFigure(new Point(outline.Start.X, outline.Start.Y), false);
+                    foreach (var edge in outline.Segments)
+                    {
+                        var end = new Point(edge.End.X, edge.End.Y);
+                        if (edge.Control1 is { } one && edge.Control2 is { } two)
+                            path.CubicBezierTo(new Point(one.X, one.Y), new Point(two.X, two.Y), end);
+                        else path.LineTo(end);
+                    }
+                    dot = false;
+                }
+                else
+                {
+                    path.BeginFigure(start, false);
+                    for (var i = 1; i < samples.Count; i++)
+                    {
+                        var point = new Point(samples[i].X, samples[i].Y);
+                        if (point != start) dot = false;
+                        path.LineTo(point);
+                    }
                 }
                 path.EndFigure(false);
             }
-            var colour = Color.Parse(style.Color);
-            var brush = new SolidColorBrush(colour, style.Opacity);
-            var pen = new Pen(brush, style.BaseWidth * .5, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+            var brush = new SolidColorBrush(Color.Parse(style.Color), style.Opacity);
+            var pen = new Pen(brush, style.BaseWidth * (shape ? 1 : .5), lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
             _drawing = new(geometry, pen, start, dot, samples.Count);
-            InvalidateVisual();
         }
 
         internal void Stage(CanvasStrokeWriteIntent stroke)
         {
+            BuildPreview();
             if (_drawing is null || !Fits(_drawing.SampleCount) || !_view.HasCurrentFrame() ||
                 _view._frameIdentity != (stroke.ArtifactId, stroke.ExpectedArtifactRevision))
                 throw new InvalidOperationException("This drawing changed before the stroke was captured.");
@@ -69,7 +101,13 @@ public partial class CanvasNativeViewport
             ClearPreview();
         }
 
-        internal void ClearPreview() { _drawing = null; InvalidateVisual(); }
+        internal void ClearPreview()
+        {
+            _pendingSamples = null;
+            _pendingStyle = null;
+            _drawing = null;
+            InvalidateVisual();
+        }
 
         internal bool TryHistory(bool undo)
         {
@@ -104,6 +142,7 @@ public partial class CanvasNativeViewport
             var top = (Bounds.Height - h) * .5 * _view._zoom + _view._pan.Y;
             using var clip = context.PushClip(new Rect(left, top, w * _view._zoom, h * _view._zoom));
             using var transform = context.PushTransform(new Matrix(sx, 0, 0, sy, left - frame.X * sx, top - frame.Y * sy));
+            BuildPreview();
             foreach (var entry in _entries) Paint(entry.Path);
             if (_drawing is { } current) Paint(current);
 

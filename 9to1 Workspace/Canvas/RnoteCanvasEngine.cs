@@ -103,7 +103,8 @@ public sealed class RnoteCanvasEngine : IDisposable
 
     internal void DrawCapturedStroke(ImmutableArray<RnotePointerSample> samples, CanvasRnoteInkStyle? style = null)
     {
-        var resolved = (style ?? CanvasRnoteInkStyle.Default).ValidateAndResolve();
+        style ??= CanvasRnoteInkStyle.Default;
+        var resolved = style.ValidateAndResolve();
         lock (_gate)
         {
             EnsureOpen();
@@ -111,7 +112,34 @@ public sealed class RnoteCanvasEngine : IDisposable
             // the donor snapshot. Existing imported strokes keep their own style.
             Check(Native.SetTool(_handle, resolved.Tool), "select ink instrument");
             Check(Native.SetPenStyle(_handle, resolved.Tool, resolved.Red, resolved.Green, resolved.Blue, resolved.Alpha,
-                (style ?? CanvasRnoteInkStyle.Default).BaseWidth), "configure ink style");
+                style.BaseWidth), "configure ink style");
+            if (style.IsShape)
+            {
+                if (samples.Length != 2) throw new InvalidDataException("A shape needs two endpoints.");
+                var builder = style.Kind switch
+                {
+                    CanvasRnoteInkKind.Rectangle => 0u, CanvasRnoteInkKind.Ellipse => 1u,
+                    CanvasRnoteInkKind.Line => 2u, CanvasRnoteInkKind.Arrow => 3u,
+                    _ => throw new InvalidDataException("This shape is unavailable.")
+                };
+                Check(Native.SetShape(_handle, builder), "select shape");
+                var start = samples[0];
+                var end = samples[1];
+                if (style.Kind is CanvasRnoteInkKind.Rectangle or CanvasRnoteInkKind.Ellipse)
+                {
+                    // The editor retains opposite corners. Rnote's ellipse builder
+                    // starts at the centre and its rectangle needs positive extents.
+                    start = style.Kind == CanvasRnoteInkKind.Ellipse
+                        ? new((start.X + end.X) * .5, (start.Y + end.Y) * .5, .5)
+                        : new(Math.Min(start.X, end.X), Math.Min(start.Y, end.Y), .5);
+                    end = new(Math.Max(samples[0].X, end.X), Math.Max(samples[0].Y, end.Y), .5);
+                }
+                Check(Native.Begin(_handle, start), "begin shape");
+                // The builder reads its last Down event to finalise the geometry.
+                Check(Native.Append(_handle, end), "size shape");
+                Check(Native.End(_handle, end), "finish shape");
+                return;
+            }
             Check(Native.Begin(_handle, samples[0]), "begin stroke");
             for (var index = 1; index < samples.Length - 1; index++) Check(Native.Append(_handle, samples[index]), "append stroke");
             Check(Native.End(_handle, samples[^1]), "end stroke");
@@ -418,6 +446,7 @@ public sealed class RnoteCanvasEngine : IDisposable
         [DllImport(Library, EntryPoint = "cake_canvas_end_stroke", CallingConvention = CallingConvention.Cdecl)] internal static extern int End(EngineHandle handle, RnotePointerSample sample);
         [DllImport(Library, EntryPoint = "cake_canvas_set_pen_style", CallingConvention = CallingConvention.Cdecl)] internal static extern int SetPenStyle(EngineHandle handle, uint tool, double red, double green, double blue, double alpha, double width);
         [DllImport(Library, EntryPoint = "cake_canvas_set_stroke_tool", CallingConvention = CallingConvention.Cdecl)] internal static extern int SetTool(EngineHandle handle, uint tool);
+        [DllImport(Library, EntryPoint = "cake_canvas_set_shape", CallingConvention = CallingConvention.Cdecl)] internal static extern int SetShape(EngineHandle handle, uint shape);
         [DllImport(Library, EntryPoint = "cake_canvas_set_eraser", CallingConvention = CallingConvention.Cdecl)] internal static extern int SetEraser(EngineHandle handle, double width, uint style);
         [DllImport(Library, EntryPoint = "cake_canvas_stroke_mutation_api_version", CallingConvention = CallingConvention.Cdecl)] internal static extern uint StrokeMutationApiVersion();
         [DllImport(Library, EntryPoint = "cake_canvas_split_erase_api_version", CallingConvention = CallingConvention.Cdecl)] internal static extern uint SplitEraseApiVersion();

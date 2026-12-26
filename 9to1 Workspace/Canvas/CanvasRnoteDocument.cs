@@ -110,7 +110,7 @@ public sealed class CanvasRnoteDocument : IDisposable
                 StrokeId = request.OperationId,
                 RevisionId = request.OperationId,
                 LayerId = page.LayerOrder[0],
-                ToolDefinitionId = inkStyle.Kind == CanvasRnoteInkKind.Solid ? "pen" : "highlighter",
+                ToolDefinitionId = inkStyle.ToolId,
                 Samples = capturedSamples.Select(sample => new CanvasStrokeSample(sample.X, sample.Y, sample.Pressure, sample.TiltX, sample.TiltY)).ToList(),
                 ResolvedBrushProperties = resolvedBrush
             };
@@ -270,6 +270,13 @@ public sealed class CanvasRnoteDocument : IDisposable
                 if (values.Count > 1) throw new InvalidDataException("The native selection unexpectedly contains other entities.");
             }
             var entities = values.ToArray();
+            if (entities.Length == 1 && entities[0].ValueKind == JsonValueKind.Object &&
+                entities[0].TryGetProperty("shapestroke", out var nativeShape))
+            {
+                var stroke = artifact.Pages[0].Strokes.Single(item => item.StrokeId == strokeId);
+                var outline = CanvasShapeOutline.Read(nativeShape, CanvasInkObjectHandler.ResolveStyle(stroke));
+                return new(artifact.ArtifactId, artifact.RevisionId, strokeId, outline);
+            }
             if (entities.Length != 1 || entities[0].ValueKind != JsonValueKind.Object ||
                 !entities[0].TryGetProperty("brushstroke", out var brush) || !brush.TryGetProperty("path", out var path))
                 throw new NotSupportedException("The selected donor entity has no single authoritative brush penpath for this renderer.");

@@ -124,7 +124,7 @@ public sealed partial class CanvasHostSurface : ContentControl
             return;
         }
         if (args.Source is TextBox || args.Source is Control child && child.FindAncestorOfType<TextBox>() is not null) return;
-        if (args.KeyModifiers == KeyModifiers.None && args.Key is Key.P or Key.H or Key.V or Key.E)
+        if (args.KeyModifiers == KeyModifiers.None && args.Key is Key.P or Key.H or Key.V or Key.E or Key.I)
             args.Handled = editor.UseShortcut(args.Key.ToString());
         if (command && args.Key is Key.Z or Key.Y)
             args.Handled = editor.TryDraftHistory(args.Key == Key.Z);

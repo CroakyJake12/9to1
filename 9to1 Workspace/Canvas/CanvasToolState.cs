@@ -30,11 +30,7 @@ public sealed class CanvasToolState : IDisposable
          new("ink.opacity", "Opacity", CanvasToolOptionKind.Number, Minimum: 0, Maximum: 1)], "canvas.ink.rnote"),
         Define(CanvasPrimaryTool.Eraser, "eraser", "Eraser", "eraser", "E", "crosshair",
         [new("eraser.mode", "Eraser mode", CanvasToolOptionKind.Choice, ["natural", "quick"])], "canvas.erase.history"),
-        // s8.B.d.vii.1/vii.6 catalogues. The native Rnote host does not yet
-        // admit these operations (see CanvasNativeCuiSurface capability
-        // resolver), so the buttons stay unavailable with that reason shown
-        // in the options summary instead of opening an empty panel.
-        Define(CanvasPrimaryTool.Insert, "insert", "Insert", "plus", null, "default",
+        Define(CanvasPrimaryTool.Insert, "insert", "Insert", "plus", "I", "crosshair",
         [new("insert.kind", "Insert", CanvasToolOptionKind.Choice, ["Text", "Shapes", "Media", "Table", "Other"])], "canvas.shared.insert"),
         Define(CanvasPrimaryTool.Tools, "tools", "Tools", "tools", null, "default",
         [new("tools.kind", "Specialised tools", CanvasToolOptionKind.Choice, ["Measure distance", "Straightedge", "Colour picker", "Fill closed shape"])], "canvas.donor.tools"),
@@ -59,6 +55,15 @@ public sealed class CanvasToolState : IDisposable
 
     public CanvasPrimaryTool Selected { get; private set; } = CanvasPrimaryTool.Select;
     public CanvasRnoteInkStyle InkStyle { get; private set; } = CanvasRnoteInkStyle.Default;
+    public CanvasRnoteInkKind ShapeKind { get; private set; } = CanvasRnoteInkKind.Rectangle;
+    public void SetShape(CanvasRnoteInkKind kind)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!CanvasShapeOutline.Supports(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
+        ShapeKind = kind;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
     public CanvasEraserOptions EraserOptions { get; private set; } = new();
     public CanvasToolCapability EraserCapability(CanvasEraserOptions options) => _eraserCapability?.Invoke(options) ?? CanvasToolCapability.Unavailable("The native eraser operation is unavailable.");
     public void SetEraserOptions(CanvasEraserOptions options)

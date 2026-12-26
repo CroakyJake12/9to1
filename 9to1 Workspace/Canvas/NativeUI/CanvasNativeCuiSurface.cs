@@ -137,6 +137,10 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
                     ? new(true, _selection.CapabilityReason)
                     : tool == CanvasPrimaryTool.Pan && _available
                     ? new(true, "Pan this view with the pointer; wheel zooms around its position. The document is unchanged.")
+                    : tool == CanvasPrimaryTool.Insert && StageInkForSave && _available && ink is not null &&
+                      ink.IsAvailable() && _ink?.HasSubmittedStroke != true && _eraser?.HasSubmittedOperation != true &&
+                      _selection?.HasSubmittedOperation != true
+                        ? new(true, "Choose a shape, then drag across your drawing.")
                     : tool == CanvasPrimaryTool.Pen && _available && ink is not null &&
                       ink.IsAvailable() && _ink?.HasSubmittedStroke != true && _eraser?.HasSubmittedOperation!=true && _selection?.HasSubmittedOperation!=true
                         ? new(true, StageInkForSave ? "Draw, then choose Save to keep your changes in Files." : "Draw a stroke to review it in Home.")
@@ -144,7 +148,7 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
                             ? eraser.Capability(_document,_tools?.EraserOptions ?? new())
                         : CanvasToolCapability.Unavailable(tool switch
                             {
-                                CanvasPrimaryTool.Insert => "Text, shapes and media aren’t available for this drawing yet.",
+                                CanvasPrimaryTool.Insert => "Open this drawing in an editable Canvas tab to insert a shape.",
                                 CanvasPrimaryTool.Tools => "Measuring, straightedge and fill tools aren’t available here yet.",
                                 CanvasPrimaryTool.Eraser => _eraser?.Status ?? _ink?.Status ?? "The native eraser operation is unavailable.",
                                 _ => _eraser?.Status ?? _ink?.Status ?? "This native tool has no current owning input operation.",
@@ -217,13 +221,14 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
         finally { EndOperation(); }
     }
 
-    internal sealed record PresentationState(double Zoom, Vector Pan, CanvasRnoteInkStyle InkStyle, CanvasPrimaryTool Tool);
+    internal sealed record PresentationState(double Zoom, Vector Pan, CanvasRnoteInkStyle InkStyle,
+        CanvasPrimaryTool Tool, CanvasRnoteInkKind ShapeKind);
 
     internal PresentationState? CapturePresentationState()
     {
         Dispatcher.UIThread.VerifyAccess();
         return !_available || _disposed || _viewport is null || _tools is null ? null :
-            new(_viewport.ViewZoom, _viewport.ViewPan, _tools.InkStyle, _tools.Selected);
+            new(_viewport.ViewZoom, _viewport.ViewPan, _tools.InkStyle, _tools.Selected, _tools.ShapeKind);
     }
 
     internal void RestorePresentationState(PresentationState state)
@@ -233,6 +238,7 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
         if (!_viewport.RestoreView(state.Zoom, state.Pan)) return;
         // These are transient preferences, not a grant of access or a donor revision.
         _tools.SetInkStyle(state.InkStyle);
+        _tools.SetShape(state.ShapeKind);
         if (_tools.Selected != state.Tool && _tools.Capability(state.Tool).Available)
             _tools.Select(state.Tool);
     }

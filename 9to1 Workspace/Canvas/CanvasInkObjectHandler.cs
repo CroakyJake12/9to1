@@ -120,10 +120,16 @@ public sealed class CanvasInkObjectHandler : IHomeProductivityObjectHandler, IHo
         if (brush.EngineId != "rnote" || !brush.EngineParameters.TryGetValue("brushStyle", out var style) || style.ValueKind != JsonValueKind.String ||
             brush.EngineParameters.Keys.Any(key => key != "brushStyle"))
             throw new NotSupportedException("Shared ink retains these brush properties but this native renderer cannot reproduce them.");
-        var kind = style.GetString() switch { "solid" => CanvasRnoteInkKind.Solid, "marker" => CanvasRnoteInkKind.Marker,
-            _ => throw new NotSupportedException("The requested donor brush is unavailable in this renderer.") };
-        if (stroke.ToolDefinitionId != (kind == CanvasRnoteInkKind.Solid ? "pen" : "highlighter"))
-            throw new InvalidDataException("Canonical stroke tool and resolved donor brush disagree.");
-        return new(kind, brush.Color, brush.BaseWidth, brush.Opacity);
+        var kind = style.GetString() switch
+        {
+            "solid" => CanvasRnoteInkKind.Solid, "marker" => CanvasRnoteInkKind.Marker,
+            "rectangle" => CanvasRnoteInkKind.Rectangle, "ellipse" => CanvasRnoteInkKind.Ellipse,
+            "line" => CanvasRnoteInkKind.Line, "arrow" => CanvasRnoteInkKind.Arrow,
+            _ => throw new NotSupportedException("The requested donor brush is unavailable in this renderer.")
+        };
+        var resolved = new CanvasRnoteInkStyle(kind, brush.Color, brush.BaseWidth, brush.Opacity);
+        if (stroke.ToolDefinitionId != resolved.ToolId || resolved.IsShape && stroke.Samples.Count != 2)
+            throw new InvalidDataException("The saved geometry does not match the drawing tool.");
+        return resolved;
     }
 }

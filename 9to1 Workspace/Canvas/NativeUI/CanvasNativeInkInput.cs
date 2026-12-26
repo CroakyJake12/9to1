@@ -48,13 +48,17 @@ public sealed class CanvasNativeInkInput : IDisposable
         viewport.ViewChanged += ViewChanged;
     }
 
-    private bool CanCapture => !_retiring && !_disposed && !_submitting && !_submitted && _tools.Selected == CanvasPrimaryTool.Pen && _tools.Capability(CanvasPrimaryTool.Pen).Available && _isAvailable();
+    private bool Inserting => StageUntilSave && _tools.Selected == CanvasPrimaryTool.Insert;
+    private bool CanCapture => !_retiring && !_disposed && !_submitting && !_submitted &&
+        (_tools.Selected == CanvasPrimaryTool.Pen || Inserting) && _tools.Capability(_tools.Selected).Available &&
+        (_style is null || _style.Kind == (Inserting ? _tools.ShapeKind : _tools.InkStyle.Kind)) && _isAvailable();
     private void Pressed(object? sender, PointerPressedEventArgs args)
     {
-        if (!CanCapture || _pointer is not null) return;
+        if (args.Handled || !CanCapture || _pointer is not null) return;
         var point = args.GetCurrentPoint(_viewport);
         if (!point.Properties.IsLeftButtonPressed || point.Properties.IsEraser || _viewport.ToDocumentPoint(point.Position) is not { } position) return;
-        _captured = _document.Identity; _style = _tools.InkStyle;
+        _captured = _document.Identity;
+        _style = Inserting ? _tools.InkStyle with { Kind = _tools.ShapeKind } : _tools.InkStyle;
         _pointer = args.Pointer; _samples.Clear();
         if (!Add(position.X, position.Y, point.Properties, args.Pointer.Type)) return;
         args.Pointer.Capture(_viewport);
@@ -89,6 +93,8 @@ public sealed class CanvasNativeInkInput : IDisposable
             var current = _document.Identity;
             if (current.ArtifactId != _captured.Value.ArtifactId || current.RevisionId != _captured.Value.RevisionId)
             { CancelCapture("The Canvas revision changed during input. Reopen its current revision."); return; }
+            if (Inserting && (_samples.Count != 2 || !CanvasShapeOutline.HasExtent(_style.Kind, _samples[0], _samples[1])))
+            { CancelCapture("Drag to give the shape a size."); return; }
             var intent = _expectedStoreId==Guid.Empty
                 ? CanvasStrokeWriteIntent.Capture(_fileId,_filesRevision,_captured.Value.ArtifactId,_captured.Value.RevisionId,Guid.NewGuid(),_samples,_style)
                 : CanvasStrokeWriteIntent.Capture(_fileId,_filesRevision,_captured.Value.ArtifactId,_captured.Value.RevisionId,Guid.NewGuid(),_expectedStoreId,_samples,_style);
@@ -170,7 +176,7 @@ public sealed class CanvasNativeInkInput : IDisposable
     { try { Changed?.Invoke(this, EventArgs.Empty); } catch (Exception error) { RetainReleaseFailure(error); } }
     private bool Add(double x, double y, PointerPointProperties properties, PointerType type)
     {
-        if (StageUntilSave && !_viewport.InkDraft.Fits(_samples.Count + 1))
+        if (StageUntilSave && !_viewport.InkDraft.Fits(Inserting ? 2 : _samples.Count + 1))
         {
             CancelCapture("Save your current strokes before drawing more.");
             return false;
@@ -181,7 +187,9 @@ public sealed class CanvasNativeInkInput : IDisposable
         var sample = new RnotePointerSample(x, y, pen ? properties.Pressure : 0.5,
             pen ? properties.XTilt : 0, pen ? properties.YTilt : 0);
         if (!sample.IsValid) { CancelCapture("The device returned invalid pen data; no change was submitted."); return false; }
-        _samples.Add(sample); return true;
+        if (Inserting && _samples.Count == 2) _samples[1] = sample;
+        else _samples.Add(sample);
+        return true;
     }
     private void ReleaseCapture()
     {

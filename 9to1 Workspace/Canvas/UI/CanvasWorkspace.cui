@@ -30,6 +30,32 @@
       </Container>
       <Container ID="canvas-floating-tools" Type="Vertical Stack" Row="1" RowSpan="2" HorizontalAlignment="Center" VerticalAlignment="Bottom" CellGap="8" Margin="10 8 10 14" MaxWidth="960">
         <Container ID="canvas-tool-options" Type="Vertical Stack" HorizontalAlignment="Center" Padding="9 6" CellGap="6" CornerRadius="23" AccessibleName="Tool options" Background="{Resource CuiFloatingSurfaceMaterial}" Active="{Binding ToolOptionsVisible}">
+          <Container ID="canvas-shape-strip" Type="Wrap" CellGap="4" HorizontalAlignment="Center" Active="{Binding ShapesVisible}" AccessibleName="Insert shape">
+            <Button ID="canvas-insert-rectangle" Action="9to1.Canvas.Shape.Rectangle" AccessibleName="Rectangle" ToolTip="Drag to draw a rectangle" Chromeless="True" Selected="{Binding ShapeChoiceRectangle}" Interactive="{Binding CanEditInk}" MinHeight="34" Height="34" BorderWidth="0" CornerRadius="17" Padding="12 0" Background="{Resource CuiTransparentBrush}">
+              <Container Type="Horizontal Stack" CellGap="7">
+                <Image Source="icon:rectangle" Width="18" Height="18" VerticalAlignment="Center" />
+                <Text Text="Rectangle" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Button ID="canvas-insert-ellipse" Action="9to1.Canvas.Shape.Ellipse" AccessibleName="Ellipse" ToolTip="Drag to draw an ellipse" Chromeless="True" Selected="{Binding ShapeChoiceEllipse}" Interactive="{Binding CanEditInk}" MinHeight="34" Height="34" BorderWidth="0" CornerRadius="17" Padding="12 0" Background="{Resource CuiTransparentBrush}">
+              <Container Type="Horizontal Stack" CellGap="7">
+                <Image Source="icon:ellipse" Width="18" Height="18" VerticalAlignment="Center" />
+                <Text Text="Ellipse" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Button ID="canvas-insert-line" Action="9to1.Canvas.Shape.Line" AccessibleName="Line" ToolTip="Drag to draw a line" Chromeless="True" Selected="{Binding ShapeChoiceLine}" Interactive="{Binding CanEditInk}" MinHeight="34" Height="34" BorderWidth="0" CornerRadius="17" Padding="12 0" Background="{Resource CuiTransparentBrush}">
+              <Container Type="Horizontal Stack" CellGap="7">
+                <Image Source="icon:line" Width="18" Height="18" VerticalAlignment="Center" />
+                <Text Text="Line" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Button ID="canvas-insert-arrow" Action="9to1.Canvas.Shape.Arrow" AccessibleName="Arrow" ToolTip="Drag to draw an arrow" Chromeless="True" Selected="{Binding ShapeChoiceArrow}" Interactive="{Binding CanEditInk}" MinHeight="34" Height="34" BorderWidth="0" CornerRadius="17" Padding="12 0" Background="{Resource CuiTransparentBrush}">
+              <Container Type="Horizontal Stack" CellGap="7">
+                <Image Source="icon:arrow-up-right" Width="18" Height="18" VerticalAlignment="Center" />
+                <Text Text="Arrow" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+          </Container>
           <Container Type="Wrap" CellGap="6" VerticalAlignment="Center" Active="{Binding PenPresetsVisible}" HorizontalAlignment="Center">
             <Button ID="canvas-ink-fine" Action="9to1.Canvas.Ink.Fine" Content="Fine" AccessibleName="Fine" Interactive="{Binding CanEditInk}" MinHeight="32" Height="32" FontSize="13" FontWeight="SemiBold" CornerRadius="16" Padding="10 0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" />
             <Button ID="canvas-ink-bold" Action="9to1.Canvas.Ink.Bold" Content="Bold" AccessibleName="Bold" Interactive="{Binding CanEditInk}" MinHeight="32" Height="32" FontSize="13" FontWeight="SemiBold" CornerRadius="16" Padding="10 0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" />
@@ -38,7 +64,7 @@
             <Button ID="canvas-ink-applycolour" Action="9to1.Canvas.Ink.ApplyColour" Content="Use colour" AccessibleName="Use colour" Interactive="{Binding CanEditInk}" MinHeight="32" Height="32" FontSize="13" FontWeight="SemiBold" CornerRadius="16" Padding="10 0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" />
           </Container>
           <Container Type="Wrap" CellGap="12" VerticalAlignment="Center" Active="{Binding PenOptionsVisible}" HorizontalAlignment="Center">
-            <Container Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center">
+            <Container Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" Active="{Binding BrushChoicesVisible}">
               <Button ID="ink-solid" Action="9to1.Canvas.Ink.Solid" AccessibleName="Solid ink" ToolTip="Solid ink" Width="34" MinWidth="34" Height="34" MinHeight="34" Padding="0 0" CornerRadius="17" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanEditInk}" IsEnabled="{Binding CanEditInk}" Selected="{Binding InkSolid}" SelectionRole="Navigation"><Image ID="ink-solid-icon" Source="icon:pen" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
               <Button ID="ink-marker" Action="9to1.Canvas.Ink.Marker" AccessibleName="Marker" ToolTip="Marker" Width="34" MinWidth="34" Height="34" MinHeight="34" Padding="0 0" CornerRadius="17" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanEditInk}" IsEnabled="{Binding CanEditInk}" Selected="{Binding InkMarker}" SelectionRole="Navigation"><Image ID="ink-marker-icon" Source="icon:highlighter" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
             </Container>
@@ -148,7 +174,7 @@
                 <Text Text="{Binding EraserToolLabel}" Active="{Binding EraserToolSelected}" FontWeight="SemiBold" FontSize="13" Margin="7 0 4 0" VerticalAlignment="Center" />
               </Container>
             </Button>
-            <Button ID="canvas-tool-insert" Action="9to1.Canvas.Tool.insert" AccessibleName="Insert" ToolTip="Insert" Interactive="{Binding CanInsertTool}" Selected="{Binding InsertToolSelected}" SelectionRole="Navigation" Height="38" MinHeight="38" MinWidth="40" Padding="9 0" CornerRadius="19" BorderWidth="0" Background="{Resource CuiTransparentBrush}">
+            <Button ID="canvas-tool-insert" Action="9to1.Canvas.Tool.insert" AccessibleName="Insert" ToolTip="Insert (I)" Interactive="{Binding CanInsertTool}" Selected="{Binding InsertToolSelected}" SelectionRole="Navigation" Height="38" MinHeight="38" MinWidth="40" Padding="9 0" CornerRadius="19" BorderWidth="0" Background="{Resource CuiTransparentBrush}">
               <Container ID="canvas-tool-insert-body" Type="Horizontal Stack" CellGap="0" VerticalAlignment="Center">
                 <Image ID="canvas-tool-insert-icon" Source="icon:plus" Width="20" Height="20" VerticalAlignment="Center" />
                 <Text Text="{Binding InsertToolLabel}" Active="{Binding InsertToolSelected}" FontWeight="SemiBold" FontSize="13" Margin="7 0 4 0" VerticalAlignment="Center" />
