@@ -33,9 +33,7 @@ internal sealed class WriteBrowseAppContentFactory : IBrowseAppContentFactory
             throw new UnauthorizedAccessException("Retain the original Write tab and actual Home profile context.");
         if (request.Privacy != BrowserTabPrivacy.Standard)
             throw new NotSupportedException("The device-local Write workspace is unavailable in a private browser session.");
-        if (request.Address.Namespace != AppContentNamespace.NativeApp || request.Address.Authority != "write" ||
-            request.Address.ResourceSegments.Count != 0)
-            throw new NotSupportedException("Open the canonical 9to1://write workspace; saved-document deep links are not supported by this route yet.");
+        _ = EditorDocumentLocation.ReadTarget(request.Address, "write");
         WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(_provider, _home);
         var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_appLifetime, _hostLifetime);
         try { return new WriteBrowseAppContentSession(request, _provider, _home, _appLifetime, _hostLifetime, lifetime); }

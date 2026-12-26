@@ -2,17 +2,12 @@ using Haven.Application;
 using Haven.Core;
 using Haven.UI;
 using Haven.UI.Components;
+using HavenButton = Haven.UI.Components.Button;
 
 namespace Haven.Desktop.Views.Pages.Write;
 
-/// <summary>
-/// Single-row Atlas toolbar (Specification V8 s8.B.b.iii.1): Insert and Pen at
-/// the left, then Style, Font, Size, emphasis, text colour, highlight,
-/// alignment, lists, spacing, Link and More (right, with Views at the far
-/// right in its own cell). The former Home/Insert/Layout/Review ribbon tabs
-/// are removed; their workflows continue in the Insert catalogue, the right
-/// Properties/Review/Layout panes, and the Find &amp; replace form.
-/// </summary>
+/// <summary>The centre group follows the current selection. The Format menu
+/// keeps typography and paragraph tools available on narrow windows.</summary>
 internal sealed partial class WordWriteHavenScene
 {
     private static readonly string[] CommonFonts = ["Montserrat", "Arial", "Calibri", "Cambria", "Georgia", "Times New Roman", "Cascadia Mono"];
@@ -23,6 +18,7 @@ internal sealed partial class WordWriteHavenScene
     {
         if (_editor is null) return;
         RebuildRibbon();
+        if (_rightPaneMode == WriteRightPaneMode.Properties) RebuildRightPane();
         RefreshCommands();
         PresentationChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -31,75 +27,104 @@ internal sealed partial class WordWriteHavenScene
     {
         var editor = _editor!;
         var block = editor.SelectedBlock;
-        var run = editor.ActiveRun;
-        var styles = editor.Document.Styles;
-        var styleIndex = block is null ? -1 : styles.FindIndex(value => value.Id.Equals(block.StyleId, StringComparison.OrdinalIgnoreCase));
-        var style = Choice("Write.Home.Style", "Paragraph style", styles.Select(value => value.Name).ToArray(), Math.Max(0, styleIndex));
-        style.SetValue(HavenProperties.MinWidth, HavenLength.Px(78));
-        style.SelectionChanged += (_, _) =>
-        OwnOriginalCallback(() => {
-            if (style.SelectedIndex >= 0 && style.SelectedIndex < styles.Count) { editor.ApplyStyle(styles[style.SelectedIndex].Id); DocumentSurface.InvalidateDocument(); }
-        });
-        RibbonContent.Add(style);
-
-        var fontIndex = Array.FindIndex(CommonFonts, value => value.Equals(run?.FontFamily, StringComparison.OrdinalIgnoreCase));
-        var font = Choice("Write.Home.Font", "Font family", CommonFonts, Math.Max(0, fontIndex));
-        font.SetValue(HavenProperties.MinWidth, HavenLength.Px(92));
-        font.SelectionChanged += (_, _) => OwnOriginalCallback(() => { if (font.SelectedItem is { } family) editor.SetFontFamily(family); });
-        RibbonContent.Add(font);
-
-        var currentSize = Math.Round(run?.FontSize ?? 14).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var sizeIndex = Array.IndexOf(CommonSizes, currentSize);
-        var size = Choice("Write.Home.Size", "Font size", CommonSizes, Math.Max(0, sizeIndex));
-        size.SetValue(HavenProperties.MinWidth, HavenLength.Px(44));
-        size.SelectionChanged += (_, _) => OwnOriginalCallback(() => { if (double.TryParse(size.SelectedItem, out var points)) editor.SetFontSize(points); });
-        RibbonContent.Add(size);
-
-        RibbonContent.Add(Format("Write.Home.Bold", "B", run?.Bold == true, WriteCharacterFormat.Bold));
-        RibbonContent.Add(Format("Write.Home.Italic", "I", run?.Italic == true, WriteCharacterFormat.Italic));
-        RibbonContent.Add(Format("Write.Home.Underline", "U", run?.Underline == true, WriteCharacterFormat.Underline));
-        RibbonContent.Add(Format("Write.Home.Strike", "S", run?.StrikeThrough == true, WriteCharacterFormat.StrikeThrough));
-
-        var textColour = Btn("Write.Home.TextColourMenu", "A");
-        textColour.Accessibility.AccessibleName = "Text colour";
-        textColour.Accessibility.Description = "Choose a text colour for the selected text";
-        textColour.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 7px"));
-        textColour.Invoked += (_, _) => OwnOriginalCallback(() => OpenColourMenu(
-            textColour, "Text colour",
-            [("Black", "#FF1C222A"), ("Blue", "#FF246BCE"), ("Red", "#FFD64545"), ("Green", "#FF238B57")],
-            value => editor.SetForeground(value)));
-        RibbonContent.Add(textColour);
-
-        var alignLabel = block?.Paragraph.Alignment switch
+        var formatting = editor.FormattingAtSelection();
+        var run = formatting.First;
+        // A whole group is admitted only when it fits. Object-specific commands
+        // keep the horizontal viewport, with formatting available from More.
+        var room = block is not null && IsObjectSelection(block) ? 0 : _commandSpace;
+        if (room >= 445)
         {
-            NotesTextAlignment.Center => "Align C",
-            NotesTextAlignment.Right => "Align R",
-            NotesTextAlignment.Justify => "Justify",
-            _ => "Align"
+            var styles = editor.Document.Styles;
+            var index = block is null ? -1 : styles.FindIndex(value => value.Id.Equals(block.StyleId, StringComparison.OrdinalIgnoreCase));
+            var style = Choice("Write.Home.Style", "Paragraph style", styles.Select(value => value.Name).ToArray(), Math.Max(0, index));
+            StyleChoice(style, 110);
+            style.SelectionChanged += (_, _) => OwnOriginalCallback(() =>
+            {
+                if (_editor == editor && style.SelectedIndex >= 0 && style.SelectedIndex < styles.Count)
+                { editor.ApplyStyle(styles[style.SelectedIndex].Id); DocumentSurface.InvalidateDocument(); }
+            });
+            RibbonContent.Add(style);
+        }
+        if (room >= 575)
+        {
+            var families = CommonFonts;
+            var fontIndex = Array.FindIndex(families, family => family.Equals(run?.FontFamily, StringComparison.OrdinalIgnoreCase));
+            if (fontIndex < 0 && !string.IsNullOrWhiteSpace(run?.FontFamily))
+            {
+                families = [run.FontFamily, .. families];
+                fontIndex = 0;
+            }
+            var familyChoice = Choice("Write.Home.Font", "Font family", families, Math.Max(0, fontIndex));
+            StyleChoice(familyChoice, 136);
+            familyChoice.SelectionChanged += (_, _) => OwnOriginalCallback(() =>
+            { if (_editor == editor && familyChoice.SelectedItem is { } family) editor.SetFontFamily(family); });
+            RibbonContent.Add(familyChoice);
+        }
+        if (room >= 270)
+        {
+            var currentSize = (run?.FontSize ?? 14).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+            var sizes = CommonSizes.Contains(currentSize) ? CommonSizes : [currentSize, .. CommonSizes];
+            var fontSize = Choice("Write.Home.Size", "Font size", sizes, Array.IndexOf(sizes, currentSize));
+            StyleChoice(fontSize, 62);
+            fontSize.SelectionChanged += (_, _) => OwnOriginalCallback(() =>
+            {
+                if (_editor == editor && double.TryParse(fontSize.SelectedItem, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var size)) editor.SetFontSize(size);
+            });
+            RibbonContent.Add(fontSize);
+        }
+        if (room >= 194)
+        {
+            AddEmphasis("bold", "Bold", formatting.Bold, WriteCharacterFormat.Bold);
+            AddEmphasis("italic", "Italic", formatting.Italic, WriteCharacterFormat.Italic);
+            AddEmphasis("underline", "Underline", formatting.Underline, WriteCharacterFormat.Underline);
+        }
+        if (room >= 665)
+            AddEmphasis("strikethrough", "Strikethrough", formatting.StrikeThrough, WriteCharacterFormat.StrikeThrough);
+
+        var spent = (room >= 535 ? 120 : 74) + (room >= 445 ? 113 : 0) + (room >= 575 ? 139 : 0)
+            + (room >= 270 ? 65 : 0) + (room >= 194 ? 111 : 0) + (room >= 665 ? 37 : 0);
+        void AddIfRoom(string id, string icon, string label, Action<HavenButton> command)
+        {
+            if (room - spent < 39) return;
+            var button = Btn(id, label);
+            button.Invoked += (_, _) => OwnOriginalCallback(() => command(button));
+            FormatCommand(button, icon, label);
+            spent += 37;
+        }
+        AddIfRoom("Write.Home.TextColourMenu", "text-color", "Text colour", OpenTextColourMenu);
+        var alignIcon = block?.Paragraph.Alignment switch
+        {
+            NotesTextAlignment.Center => "align-center", NotesTextAlignment.Right => "align-right",
+            NotesTextAlignment.Justify => "align-justify", _ => "align-left"
         };
-        var alignMenu = Btn("Write.Home.AlignMenu", alignLabel);
-        alignMenu.Accessibility.AccessibleName = "Text alignment";
-        alignMenu.Invoked += (_, _) => OwnOriginalCallback(() => OpenAlignmentMenu(alignMenu));
-        RibbonContent.Add(alignMenu);
-
-        var lists = Btn("Write.Home.ListsMenu", "Lists");
-        lists.Accessibility.Description = "Insert a bulleted, numbered or checklist list";
-        lists.Invoked += (_, _) => OwnOriginalCallback(() => OpenListsMenu(lists));
-        RibbonContent.Add(lists);
-
-        var paragraph = Btn("Write.Home.ParagraphMenu", "Paragraph");
-        paragraph.Accessibility.AccessibleName = "Paragraph formatting: highlight, line spacing and indent";
-        paragraph.Invoked += (_, _) => OwnOriginalCallback(() => OpenParagraphMenu(paragraph, block));
-        RibbonContent.Add(paragraph);
-
-        var link = Field("Write.Home.Link", "Link for selected text", "Link…");
-        link.SetValue(HavenProperties.Width, HavenLength.Px(62));
-        link.SetValue(HavenProperties.MinHeight, HavenLength.Px(30));
-        link.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 6px"));
-        link.Invalidated += (_, _) => OwnOriginalCallback(() => { if (!_suppress && link.Text.Length > 0) editor.SetLink(link.Text); });
-        RibbonContent.Add(link);
-        AddContextualAuthoringControls(block);
+        AddIfRoom("Write.Home.AlignMenu", alignIcon, "Text alignment", OpenAlignmentMenu);
+        AddIfRoom("Write.Home.ListsMenu", "bulleted-list", "Lists", OpenListsMenu);
+        AddIfRoom("Write.Home.ParagraphMenu", "highlighter", "Spacing and highlight", anchor => OpenParagraphMenu(anchor, block));
+        AddIfRoom("Write.Home.Link", "link", "Insert or edit a link", _ => OpenLinkForm());
     }
+
+    private static void StyleChoice(Haven.UI.Components.Select choice, double width)
+    {
+        choice.SetValue(HavenProperties.MinWidth, HavenLength.Px(width));
+        choice.SetValue(HavenProperties.Width, HavenLength.Px(width));
+        choice.SetValue(HavenProperties.MaxWidth, HavenLength.Px(width));
+        choice.SetValue(HavenProperties.Height, HavenLength.Px(34));
+        choice.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
+        choice.SetValue(HavenProperties.MaxHeight, HavenLength.Px(34));
+        choice.SetValue(HavenProperties.FontSize, 13d);
+        choice.SetValue(HavenProperties.FontWeight, 600);
+        choice.SetValue(HavenProperties.Background, "Transparent");
+        choice.SetValue(HavenProperties.BorderWidth, HavenLength.Px(0));
+        choice.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 7px"));
+        choice.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(16)));
+        choice.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+    }
+
+    private void OpenTextColourMenu(HavenElement anchor) =>
+        OpenColourMenu(anchor, "Text colour",
+            [("Black", "#FF1C222A"), ("Blue", "#FF246BCE"), ("Red", "#FFD64545"), ("Green", "#FF238B57")],
+            value => _editor?.SetForeground(value));
 
     private void OpenAlignmentMenu(HavenElement anchor)
     {
@@ -107,10 +132,10 @@ internal sealed partial class WordWriteHavenScene
         DismissPopup();
         var items = new[]
         {
-            new PopupMenuItem("Align left", () => OwnOriginalCallback(() => _editor.SetAlignment(NotesTextAlignment.Left))),
-            new PopupMenuItem("Align center", () => OwnOriginalCallback(() => _editor.SetAlignment(NotesTextAlignment.Center))),
-            new PopupMenuItem("Align right", () => OwnOriginalCallback(() => _editor.SetAlignment(NotesTextAlignment.Right))),
-            new PopupMenuItem("Justify", () => OwnOriginalCallback(() => _editor.SetAlignment(NotesTextAlignment.Justify)))
+            new PopupMenuItem("Align left", () => OwnOriginalCallback(() => _editor.SetAlignment(NotesTextAlignment.Left)), IconKey: "align-left"),
+            new PopupMenuItem("Align centre", () => OwnOriginalCallback(() => _editor.SetAlignment(NotesTextAlignment.Center)), IconKey: "align-center"),
+            new PopupMenuItem("Align right", () => OwnOriginalCallback(() => _editor.SetAlignment(NotesTextAlignment.Right)), IconKey: "align-right"),
+            new PopupMenuItem("Justify", () => OwnOriginalCallback(() => _editor.SetAlignment(NotesTextAlignment.Justify)), IconKey: "align-justify")
         };
         ShowPopup(anchor, items, "Write.Toolbar.AlignMenu", "Alignment");
     }
@@ -147,9 +172,9 @@ internal sealed partial class WordWriteHavenScene
         DismissPopup();
         var items = new[]
         {
-            new PopupMenuItem("Bulleted list", () => OwnOriginalCallback(() => InsertListBlock(NotesListKind.Bulleted))),
-            new PopupMenuItem("Numbered list", () => OwnOriginalCallback(() => InsertListBlock(NotesListKind.Numbered))),
-            new PopupMenuItem("Checklist", () => OwnOriginalCallback(() => InsertListBlock(NotesListKind.Checklist)))
+            new PopupMenuItem("Bulleted list", () => OwnOriginalCallback(() => InsertListBlock(NotesListKind.Bulleted)), IconKey: "bulleted-list"),
+            new PopupMenuItem("Numbered list", () => OwnOriginalCallback(() => InsertListBlock(NotesListKind.Numbered)), IconKey: "numbered-list"),
+            new PopupMenuItem("Checklist", () => OwnOriginalCallback(() => InsertListBlock(NotesListKind.Checklist)), IconKey: "tasks")
         };
         ShowPopup(anchor, items, "Write.Toolbar.ListsMenu", "Lists");
     }
@@ -168,15 +193,27 @@ internal sealed partial class WordWriteHavenScene
         DismissPopup();
         var items = new List<PopupMenuItem>
         {
-            new("Document layout…", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Layout))),
-            new("Find & replace…", () => OwnOriginalCallback(OpenFindForm)),
-            new("Review proposals…", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Review))),
-            new("Collaborate…", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Collaborate))),
-            new("Print preview…", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Print))),
-            new("Read aloud", () => OwnOriginalCallback(() => ReadAloudRequested?.Invoke(this, EventArgs.Empty))),
-            new(_sectionsVisible ? "\u2713 Sections pane" : "Sections pane", () => OwnOriginalCallback(ToggleSections)),
-            new("Keyboard shortcuts", () => OwnOriginalCallback(OpenShortcutsForm))
+            new("Format selection", () => OwnOriginalCallback(OpenFormatMenu), IconKey: "format-text",
+                Enabled: _editMode == WriteEditMode.Edit && !_hostReadOnly),
+            new("Document layout…", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Layout)), IconKey: "layout"),
+            new("Find & replace…", () => OwnOriginalCallback(OpenFindForm), IconKey: "search"),
+            new("Review proposals…", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Review)), IconKey: "messages-square"),
+            new("Collaborate…", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Collaborate)), IconKey: "collaborate"),
+            new("Print preview…", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Print)), IconKey: "print"),
+            new("Read aloud", () => OwnOriginalCallback(() => ReadAloudRequested?.Invoke(this, EventArgs.Empty)), IconKey: "volume"),
+            new(SectionsPane.GetValue(HavenProperties.Visibility) == HavenVisibility.Visible ? "Hide sections" : "Show sections",
+                () => OwnOriginalCallback(ToggleSections), IconKey: "section"),
+            new("Keyboard shortcuts", () => OwnOriginalCallback(OpenShortcutsForm), IconKey: "keyboard")
         };
+        if (_windowWidth < 910) items.Insert(1, new("Views", () => OwnOriginalCallback(OpenViewsMenu), IconKey: "layout"));
+        if (_windowWidth < 610) items.Insert(1, new("Properties", () => OwnOriginalCallback(TogglePropertiesPane), IconKey: "properties"));
+        if (_windowWidth < 760)
+        {
+            items.Add(new("Undo", () => OwnOriginalCallback(() => Apply(editor => editor.Undo())), IconKey: "undo",
+                Enabled: UndoButton.GetValue(HavenProperties.Enabled)));
+            items.Add(new("Redo", () => OwnOriginalCallback(() => Apply(editor => editor.Redo())), IconKey: "redo",
+                Enabled: RedoButton.GetValue(HavenProperties.Enabled)));
+        }
         ShowPopup(MoreButton, items, "Write.Toolbar.MoreMenu", "More commands");
     }
 

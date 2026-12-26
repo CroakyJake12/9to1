@@ -16,6 +16,7 @@ internal sealed partial class WordWriteHavenScene
     /// SetBusy blanket-enables every button (see WordWriteHavenScene.SetBusy).</summary>
     internal Haven.UI.Components.Button? PenButton { get; private set; }
     internal HavenElement DrawingToolsHost { get; } = CreateDrawingToolsHost();
+    private readonly Container _inkCommands = new() { Name = "Write.InkCommands", Layout = HavenLayout.Horizontal };
     private static HavenElement CreateDrawingToolsHost()
     {
         // NativeHost (not Container): HavenSceneControl.RefreshNativeControls
@@ -63,10 +64,12 @@ internal sealed partial class WordWriteHavenScene
 
     private void AddSharedInkControls()
     {
-        if (_editor?.SelectedBlock?.SharedProductivityBundles is null) return;
+        var drawing = _editor?.SelectedBlock?.SharedProductivityBundles is not null;
+        _inkCommands.SetValue(HavenProperties.Visibility, drawing ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        if (!drawing) return;
         // Composition, tools, labels and selected state are owned by WriteSharedInk.cui.
         // This is only its existing native mounting boundary within the Write chrome.
         DrawingToolsHost.Parent?.Remove(DrawingToolsHost);
-        RibbonContent.Add(DrawingToolsHost);
+        _inkCommands.Add(DrawingToolsHost);
     }
 }

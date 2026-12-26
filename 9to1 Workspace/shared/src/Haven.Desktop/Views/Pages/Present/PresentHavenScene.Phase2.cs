@@ -267,7 +267,8 @@ internal sealed partial class PresentHavenScene
     }
 
     public void SetPhase2Document(
-        PresentDocument document, int slideIndex, IReadOnlyCollection<Guid> selectedElementIds, bool canUndo, bool canRedo)
+        PresentDocument document, int slideIndex, IReadOnlyCollection<Guid> selectedElementIds, bool canUndo, bool canRedo,
+        IReadOnlyCollection<Guid>? selectedSlideIds = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         selectedElementIds ??= Array.Empty<Guid>();
@@ -282,7 +283,7 @@ internal sealed partial class PresentHavenScene
         MoveSlideEarlierButton.SetValue(HavenProperties.Enabled, slideIndex > 0);
         MoveSlideLaterButton.SetValue(HavenProperties.Enabled, slideIndex < document.Slides.Count - 1);
 
-        SlideNavigator.SetDocument(document, slideIndex);
+        SlideNavigator.SetDocument(document, slideIndex, selectedSlideIds);
 
         ClearChildren(ObjectNavigator);
         foreach (var element in slide.Elements.OrderBy(item => item.Order))

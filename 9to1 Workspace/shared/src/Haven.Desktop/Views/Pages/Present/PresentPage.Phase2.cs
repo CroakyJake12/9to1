@@ -207,7 +207,7 @@ public sealed partial class PresentPage
     {
         if (Document is null) return;
         if (_editor is null || !ReferenceEquals(_editor.Document, Document)) AttachEditor(Document);
-        PublishOriginalPresentSource(() => _route.SetPhase2Document(Document, _slideIndex, _editor!.Selection.ElementIds, _editor.CanUndo, _editor.CanRedo));
+        PublishOriginalPresentSource(() => _route.SetPhase2Document(Document, _slideIndex, _editor!.Selection.ElementIds, _editor.CanUndo, _editor.CanRedo, _editor.SelectedSlideIds));
     }
 
     private void OnImportRequested(object? sender, EventArgs e) => ObserveOriginalPresentEvent(async () =>
@@ -639,7 +639,9 @@ public sealed partial class PresentPage
         if (_editor is null || Document is null || indices.Count == 0) return;
         var valid = indices.Where(index => index >= 0 && index < Document.Slides.Count).ToArray();
         if (valid.Length == 0) return;
-        _editor.SelectSlides(valid.Select(index => Document.Slides[index].Id));
+        // The range arrives in deck order. Keep the end clicked by the user primary.
+        var primary = _route.SlideNavigator.SelectedIndex;
+        _editor.SelectSlides(valid.OrderByDescending(index => index == primary).Select(index => Document.Slides[index].Id));
     });
 
     private void OnSlidesReorderRequested(IReadOnlyList<int> indices, int targetIndex) => RunOriginalPresentEvent(() =>
@@ -749,7 +751,9 @@ public sealed partial class PresentPage
     {
         if (Document is null || _editor is null) return;
         _slideIndex = Math.Clamp(index, 0, Document.Slides.Count - 1);
-        _editor.SelectSlide(Document.Slides[_slideIndex].Id);
+        var id = Document.Slides[_slideIndex].Id;
+        if (_route.SlideNavigator.SelectedIndices.Count == 1) _editor.SelectSlides([id]);
+        else _editor.SelectSlide(id);
         RenderCurrent();
     });
 

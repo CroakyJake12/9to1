@@ -283,6 +283,31 @@ public sealed partial class WriteDocumentEditor
         SetCaretState(new WriteDocumentPosition(first.Id, start.Offset));
     }
 
+    /// <summary>Describe the text that formatting commands will affect.
+    /// Mixed selections show only the marks shared by the entire range.</summary>
+    public (NotesTextRun? First, bool Bold, bool Italic, bool Underline, bool StrikeThrough) FormattingAtSelection()
+    {
+        if (!HasDocumentSelection)
+        {
+            var active = ActiveRun;
+            return (active, active?.Bold == true, active?.Italic == true, active?.Underline == true, active?.StrikeThrough == true);
+        }
+        NotesTextRun? first = null;
+        var bold = true;
+        var italic = true;
+        var underline = true;
+        var strike = true;
+        foreach (var run in SelectedRuns())
+        {
+            first ??= run;
+            bold &= run.Bold;
+            italic &= run.Italic;
+            underline &= run.Underline;
+            strike &= run.StrikeThrough;
+        }
+        return first is null ? default : (first, bold, italic, underline, strike);
+    }
+
     private IEnumerable<NotesTextRun> SelectedRuns(bool splitBoundaries = false)
     {
         if (!TryOrderedSelection(out var start, out var end)) yield break;

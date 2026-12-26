@@ -71,21 +71,7 @@ internal sealed partial class PresentHavenScene : IDisposable
         NextDeckButton = NewButton("Present.Deck.Next", "Next deck");
         NewDeckButton = NewButton("Present.Deck.New", "New deck");
         SaveButton = NewButton("Present.Deck.Save", "Save");
-        SaveStatePill = new Container
-        {
-            Name = "Present.Header.SaveState", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "1fr"
-        };
-        SaveStatePill.SetValue(HavenProperties.Width, HavenLength.Px(34));
-        SaveStatePill.SetValue(HavenProperties.Height, HavenLength.Px(34));
-        SaveStatePill.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
-        SaveStatePill.SetValue(HavenProperties.Background, "Transparent");
-        SaveStateDot = new Container { Name = "Present.Header.SaveState.Dot", Layout = HavenLayout.Grid };
-        SaveStateDot.SetValue(HavenProperties.Width, HavenLength.Px(5));
-        SaveStateDot.SetValue(HavenProperties.Height, HavenLength.Px(5));
-        SaveStateDot.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(2.5)));
-        SaveStateDot.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Center);
-        SaveStateDot.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.End);
-        SaveStateDot.SetValue(HavenProperties.PointerEvents, HavenPointerEvents.None);
+        (SaveStatePill, SaveStateDot) = DocumentOmnibar.CreateSaveIndicator("Present.Header.SaveState");
         SetSaveState("unknown");
         ExportButton = NewButton("Present.Deck.Export", "Export .pptx");
         DeckToolbar.Add(PreviousDeckButton); DeckToolbar.Add(NextDeckButton); DeckToolbar.Add(NewDeckButton); DeckToolbar.Add(SaveButton); DeckToolbar.Add(ExportButton);
@@ -279,10 +265,7 @@ internal sealed partial class PresentHavenScene : IDisposable
             _ => ("Opening presentation…", "TextMuted")
         };
         var state = string.IsNullOrWhiteSpace(detail) ? label : $"{label} · {detail}";
-        SaveButton.Accessibility.AccessibleName = "Save presentation";
-        SaveButton.Accessibility.Description = $"Save (Ctrl+S)\n{state}";
-        SaveStateDot.SetValue(HavenProperties.Background, colour);
-        SaveStateDot.SetValue(HavenProperties.Visibility, SaveStateKind == "none" ? HavenVisibility.Collapsed : HavenVisibility.Visible);
+        DocumentOmnibar.SetSaveState(SaveButton, SaveStateDot, "Save presentation", state, colour, SaveStateKind != "none");
     }
 
     public string SaveStateKind { get; private set; } = "unknown";

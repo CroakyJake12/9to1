@@ -176,8 +176,22 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         {
             _activeTableCellId = null;
             _tableCellSelection = null;
-            _editor.SetDocumentCaret(position.BlockId, position.Offset, input.Modifiers.HasFlag(HavenKeyModifiers.Shift));
-            _pointerSelecting = true;
+            var extend = input.Modifiers.HasFlag(HavenKeyModifiers.Shift);
+            if (input.ClickCount >= 2 && !extend)
+            {
+                var layout = _layouts.First(item => item.Block.Id == position.BlockId);
+                var paragraph = layout.Paragraph!;
+                var point = new HavenPoint(input.LocalPosition.X - layout.ContentRect.X, input.LocalPosition.Y - layout.ContentRect.Y);
+                var (start, end) = input.ClickCount >= 3 ? (0, paragraph.Text.Length) : paragraph.WordAt(point);
+                _editor.SetDocumentCaret(position.BlockId, start);
+                _editor.SetDocumentCaret(position.BlockId, end, extendSelection: true);
+                _pointerSelecting = false;
+            }
+            else
+            {
+                _editor.SetDocumentCaret(position.BlockId, position.Offset, extend);
+                _pointerSelecting = true;
+            }
             SelectionChanged?.Invoke(this, EventArgs.Empty);
             Invalidate();
             return true;
@@ -386,18 +400,6 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             context.Add(new HavenFillRoundedRectCommand(absolute, fill is HavenSolidBrush { A: > 0 } solid ? solid : new HavenSolidBrush(255, 255, 255, 255), 3, opacity));
             context.Add(new HavenStrokeRoundedRectCommand(absolute, new HavenPen(new HavenSolidBrush(35, 25, 35, 45), 1), 3, opacity));
         }
-        // In Continuous view draw a clean, theme-aware document sheet behind the flowing column
-        // so an empty or short draft reads clearly as a writing canvas rather than blank chrome.
-        if (_workspaceForeground is null && _editor.View == WriteDocumentView.Continuous && _layouts.Count > 0)
-        {
-            var minX = Math.Max(12, _layouts.Min(l => l.Rect.X) - 42 * _zoom);
-            var maxX = Math.Min(Bounds.Width - 12, _layouts.Max(l => l.Rect.Right) + 42 * _zoom);
-            var sheetTop = Math.Max(8, _layouts.Min(l => l.Rect.Y) - 34 * _zoom);
-            var sheetBottom = Math.Max(sheetTop + Math.Max(520, Bounds.Height - 40), _layouts.Max(l => l.Rect.Bottom) + 64 * _zoom);
-            var sheet = Absolute(new HavenRect(minX, sheetTop, Math.Max(220, maxX - minX), sheetBottom - sheetTop));
-            context.Add(new HavenFillRoundedRectCommand(sheet, new HavenTokenBrush("SurfaceRaised"), 12, opacity));
-            context.Add(new HavenStrokeRoundedRectCommand(sheet, new HavenPen(new HavenTokenBrush("Border"), 1), 12, opacity));
-        }
         foreach (var layout in _layouts) DrawBlock(context, layout, opacity);
         if (_workspaceForeground is null && _layouts.Count == 1 && IsTextBlock(_layouts[0].Block) && string.IsNullOrEmpty(TextOf(_layouts[0].Block)))
         {
@@ -406,7 +408,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
                 ? new HavenTokenBrush("TextMuted")
                 : new HavenSolidBrush(160, 90, 100, 112);
             context.Add(new HavenTextCommand(hintRect,
-                new HavenTextLayout("Start writing, or click Insert to add a heading, list or table…", "Montserrat", 14 * _zoom, 400, Math.Max(120, hintRect.Width)),
+                new HavenTextLayout("Start writing…", "Montserrat", 14 * _zoom, 400, Math.Max(120, hintRect.Width)),
                 hintBrush, opacity));
         }
         DrawPageFurniture(context, opacity);
@@ -577,7 +579,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         var origin = new HavenPoint(rect.X, rect.Y);
         var fullLayout = ParagraphDescriptor(paragraph, origin, rect.Width);
         if (_editor.SelectionForBlock(block.Id) is { } selected && selected.End > selected.Start)
-            context.Add(new HavenTextSelectionCommand(rect, fullLayout, selected.Start, selected.End - selected.Start, new HavenSolidBrush(95, 57, 110, 220), opacity));
+            context.Add(new HavenTextSelectionCommand(rect, fullLayout, selected.Start, selected.End - selected.Start, new HavenTokenBrush("Accent"), opacity * .45));
 
         // Pending suggestion marks (s8.B.b.iv.2): deletions strike through in red,
         // insertions/replacements/highlight marks use amber/green tints. The
@@ -687,7 +689,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             var textOrigin = new HavenPoint(textRect.X, textRect.Y + Math.Max(0, (textRect.Height - paragraph.Size.Height) / 2));
             var textLayout = ParagraphDescriptor(paragraph, textOrigin, textRect.Width);
             if (_tableCellSelection is { } tableSelection && tableSelection.CellId == cell.Id && tableSelection.Length > 0)
-                context.Add(new HavenTextSelectionCommand(textRect, textLayout, tableSelection.Start, tableSelection.Length, new HavenSolidBrush(95, 57, 110, 220), opacity));
+                context.Add(new HavenTextSelectionCommand(textRect, textLayout, tableSelection.Start, tableSelection.Length, new HavenTokenBrush("Accent"), opacity * .45));
             context.Add(new HavenTextCommand(textRect, textLayout, DefaultTextBrush(), opacity));
             if (State.HasFlag(HavenElementState.Focused) && selected)
             {
@@ -735,12 +737,20 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         // its setup differs from the preceding section or StartOnNewPage is set.
         var view = _editor.View;
         var pageGap = 26 * _zoom;
-        var viewportWidth = Math.Max(320, Bounds.Width);
+        var viewportWidth = Math.Max(160, Bounds.Width);
         var twoUp = view == WriteDocumentView.Book;
         var paginated = view is WriteDocumentView.Pages or WriteDocumentView.Book;
 
         SectionGeometry GeometryFor(NotesSection section)
         {
+            // Continuous editing reflows to the space left by both panes.
+            // Only Pages and Book should inherit the authored print margins.
+            if (!paginated)
+            {
+                var column = Math.Max(140, Math.Min(viewportWidth - 20, 828 * _zoom));
+                var inset = Math.Clamp(column * .056, 10, 46);
+                return new SectionGeometry(section, column, 480, inset, inset, 36, 54, column - 2 * inset);
+            }
             const double pointsToDip = 96d / 72d;
             var setup = _editor!.EffectivePageSetup(section);
             var authoredWidth = Math.Max(360, setup.WidthPoints * pointsToDip * _zoom);

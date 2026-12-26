@@ -50,6 +50,8 @@ internal sealed partial class PresentHavenScene
 
         // The slide canvas owns paper fit and all editor hit coordinates; its
         // overlay parent must share the same origin for inline edits and ink.
+        SlideCanvas.SetValue(HavenProperties.Background, "Transparent");
+        SlideCanvas.SetValue(HavenProperties.BorderWidth, HavenLength.Px(0));
         CanvasOverlay.SetValue(HavenProperties.Background, "Transparent");
         CanvasOverlay.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px"));
 

@@ -93,28 +93,29 @@ internal sealed class PresentThumbnailNavigator : HavenElement, IHavenDrawComman
 
     internal void RefreshText() => Invalidate(HavenInvalidationKinds.Paint);
 
-    public void SetDocument(PresentDocument document, int selectedIndex)
+    public void SetDocument(PresentDocument document, int selectedIndex, IReadOnlyCollection<Guid>? selectedSlideIds = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         document.Normalize();
         var index = Math.Clamp(selectedIndex, 0, Math.Max(0, document.Slides.Count - 1));
         var slideId = document.Slides[index].Id;
         var selectionChanged = _document?.Id != document.Id || _selectedIndex != index || _selectedSlideId != slideId;
-        var sameDocument = _document?.Id == document.Id && _document.Slides.Count == document.Slides.Count;
+        // A slide can be inserted, moved or deleted on the same mutable document.
+        // The editor's primary slide always owns the canvas and the rail outline.
+        var newDeck = _document?.Id != document.Id;
         _document = document;
         _selectedIndex = index;
         _selectedSlideId = slideId;
-        _multiSelected.RemoveWhere(i => i < 0 || i >= document.Slides.Count);
-        if (!sameDocument || _multiSelected.Count == 0)
+        _multiSelected.Clear();
+        _multiSelected.Add(index);
+        if (selectedSlideIds is { Count: > 1 })
         {
-            _multiSelected.Clear();
-            _multiSelected.Add(index);
+            var ids = selectedSlideIds.ToHashSet();
+            for (var i = 0; i < document.Slides.Count; i++)
+                if (ids.Contains(document.Slides[i].Id)) _multiSelected.Add(i);
+        }
+        if (newDeck || _multiSelected.Count == 1 || !_multiSelected.Contains(_anchorIndex))
             _anchorIndex = index;
-        }
-        else if (!_multiSelected.Contains(index))
-        {
-            _selectedIndex = _multiSelected.Min;
-        }
         _pressedIndex = null;
         _dragging = false;
         _dropIndex = -1;

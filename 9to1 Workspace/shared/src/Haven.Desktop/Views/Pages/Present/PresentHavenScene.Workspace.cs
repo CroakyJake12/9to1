@@ -577,7 +577,7 @@ internal sealed partial class PresentHavenScene
         ZoomFitButton.Accessibility.AccessibleName = "Fit to window";
         ZoomFitButton.Accessibility.Description = "Fit slide to window";
         ZoomFitButton.SetValue(HavenProperties.Column, 6);
-        ConfigureCommand(ZoomFitButton, "fit", "Fit to window");
+        DocumentOmnibar.ConfigureCommand(ZoomFitButton, "fit", "Fit to window");
         StatusBar.Add(ZoomFitButton);
         StageHost.Add(StatusBar);
         SetNotesVisible(false);

@@ -107,6 +107,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         Content = Scene;
         InitializeSharedInkMount();
         Scene.Root = _route.Root;
+        SizeChanged += OnWriteSizeChanged;
         _route.LibraryRequested += OnLibraryRequested;
         _route.DocumentOpenRequested += OnDocumentOpenRequested;
         _route.AiProposalRequested += OnAiProposalRequested;
@@ -163,6 +164,12 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         }
     }
 
+    private void OnWriteSizeChanged(object? sender, SizeChangedEventArgs args)
+    {
+        if (_disposed || args.NewSize.Width <= 0 || !args.WidthChanged || _work.IsRetiring) return;
+        Scene.UpdateScene(() => _route.ApplyOmnibarWidth(args.NewSize.Width));
+    }
+
     public NotesDocument? Document { get; private set; }
     public bool IsDirty => _dirty;
     /// <summary>True while the open document has never completed a canonical save (s8.B.b.i.2).</summary>
@@ -194,10 +201,30 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         base.OnKeyDown(e);
     }
 
-    public Task InitializeAsync(CancellationToken cancellationToken = default) =>
-        RunOriginalAsync(() => InitializeCoreAsync(cancellationToken));
+    internal event Action<Guid?, string?>? DocumentLocationChanged;
 
-    private async Task InitializeCoreAsync(CancellationToken cancellationToken)
+    private (Guid? Id, string? Title)? _publishedLocation;
+    private void PublishDocumentLocation()
+    {
+        if (!CanPublishOriginal || DocumentLocationChanged is null) return;
+        var document = Document;
+        Guid? id = document is { Version: > 0 } && _hasCanonicalSave && _canonicalFilePath is null ? document.Id : null;
+        var title = document is null ? null : string.IsNullOrWhiteSpace(document.Title) ? "Untitled document" : document.Title;
+        if (_publishedLocation == (id, title)) return;
+        Publish(() =>
+        {
+            DocumentLocationChanged?.Invoke(id, title);
+            _publishedLocation = (id, title);
+        });
+    }
+
+    public Task InitializeAsync(CancellationToken cancellationToken = default) =>
+        InitializeWorkspaceAsync(null, cancellationToken);
+
+    internal Task InitializeWorkspaceAsync(Guid? target, CancellationToken cancellationToken) =>
+        RunOriginalAsync(() => InitializeCoreAsync(cancellationToken, target));
+
+    private async Task InitializeCoreAsync(CancellationToken cancellationToken, Guid? target)
     {
         if (_initialized || _disposed || _closePreparing)
             return;
@@ -211,10 +238,15 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
             if (!CanPublishOriginal) return;
             RefreshTemplates();
             if (!CanPublishOriginal) return;
-            if (_initialDocumentId is { } initialDocumentId)
+            // An embedded editor still requires its exact original document.
+            // A missing saved tab opens the library with a visible explanation.
+            if ((_initialDocumentId ?? target) is { } initialDocumentId)
             {
                 if (!await OpenDocumentByIdAsync(initialDocumentId, cancellationToken, saveBeforeSwitch: false))
+                {
                     ShowLibrary();
+                    Publish(() => _route.SetStatus("This document isn’t in your library. Choose another document or open a file."));
+                }
             }
             else
             {
@@ -291,6 +323,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         try
         {
             var document = Document;
+            Publish(() => _route.SetSaveState("Saving…"));
             if (string.IsNullOrWhiteSpace(document.Title))
             {
                 document.Title = "Untitled document";
@@ -325,6 +358,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
                     Publish(() => _route.SetStatus(_dirty ? "Newer changes remain unsaved. Save them before closing." : $"Saved to {filePath}"));
                     Publish(() => _route.SetSaveState(_dirty ? "Unsaved changes" : "Saved locally"));
                 }
+                PublishDocumentLocation();
                 Publish(() => _bus.Fire("Write.Saved"));
                 return Document is { } remainingFile && remainingFile.Id == document.Id && !_dirty;
             }
@@ -351,9 +385,10 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
             {
                 _documentIndex = IndexOfDocument(document.Id);
                 UpdatePosition();
+                PublishDocumentLocation();
                 Publish(() => _route.SetStatus(_dirty ? "Newer changes remain unsaved. Save them before closing."
                     : $"Saved locally at {result.SavedAt.LocalDateTime:t} · v{result.Version}"));
-                Publish(() => _route.SetSaveState(_dirty ? "Unsaved changes" : "Saved locally"));
+                Publish(() => _route.SetSaveState(_dirty ? "Unsaved changes" : $"Saved {result.SavedAt.LocalDateTime:t} · Version {result.Version}"));
             }
             Publish(() => _bus.Fire("Write.Saved"));
             return Document is { } remaining && remaining.Id == document.Id && !_dirty
@@ -372,6 +407,8 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         finally
         {
             Interlocked.Exchange(ref _saveRunning, 0);
+            if (CanPublishOriginal && _route.SaveStateText.Content == "Saving…")
+                Publish(() => _route.SetSaveState("Save failed"));
         }
     }
 
@@ -477,7 +514,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         {
             _hasCanonicalSave = wasCanonical;
             _canonicalFilePath = previousPath;
-            Publish(() => _route.SetSaveState("Unsaved draft"));
+            Publish(() => _route.SetSaveState("Save failed"));
             Publish(() => _route.SetStatus("The save did not complete. Your draft is retained in recovery; try Save again."));
         }
     }
@@ -512,7 +549,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
                     Publish(() => _route.SetStatus($"Couldn't save the copy ({result.Error?.Code}): {result.Error?.Message}"));
                     return;
                 }
-                Publish(() => _route.SetStatus($"Saved an independent copy to {result.Value}. This document is unchanged."));
+                Publish(() => _route.SetStatus($"Saved a copy as {Path.GetFileName(filePath)}"));
             }
             else
             {
@@ -557,20 +594,33 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
             Publish(() => _route.SetStatus("Choosing a file destination isn't available from this platform surface."));
             return;
         }
-        var suggested = SanitizeFileName(Document?.Title ?? "Untitled document") + WriteNativeDocumentPackageMetadata.Extension;
-        var file = await ObserveOriginalAsync(() => top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        var extension = WriteNativeDocumentPackageMetadata.Extension;
+        var proposed = SanitizeFileName(_route.ProposedFileName ?? Document?.Title ?? "Untitled document");
+        var suggested = proposed.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ? proposed : proposed + extension;
+        using var documents = await ObserveOriginalAsync(() => top.StorageProvider.TryGetWellKnownFolderAsync(WellKnownFolder.Documents));
+        if (!CanPublishOriginal || !_route.FormIsOpen) return;
+        using var file = await ObserveOriginalAsync(() => top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = "Save Write document",
+            SuggestedStartLocation = documents,
             SuggestedFileName = suggested,
-            DefaultExtension = WriteNativeDocumentPackageMetadata.Extension.TrimStart('.'),
+            FileTypeChoices = [new FilePickerFileType("Write document") { Patterns = ["*" + extension] }],
+            DefaultExtension = extension.TrimStart('.'),
             ShowOverwritePrompt = true
         }));
-        if (!CanPublishOriginal) return;
-        var localPath = file?.TryGetLocalPath();
-        if (!string.IsNullOrWhiteSpace(localPath))
+        if (!CanPublishOriginal || !_route.FormIsOpen || file is null) return;
+        var localPath = file.TryGetLocalPath();
+        if (string.IsNullOrWhiteSpace(localPath) || !Path.IsPathFullyQualified(localPath))
+            Publish(() => _route.RejectDestinationPath("Choose a local Write file."));
+        else if (!Path.GetExtension(localPath).Equals(extension, StringComparison.OrdinalIgnoreCase)
+                 || string.IsNullOrWhiteSpace(Path.GetFileNameWithoutExtension(localPath).Trim('.', ' '))
+                 || Directory.Exists(localPath))
+            Publish(() => _route.RejectDestinationPath("Enter a file name ending in .9to1w, such as Notes.9to1w."));
+        else if (_canonicalFilePath is not null && Path.GetFullPath(_canonicalFilePath).Equals(Path.GetFullPath(localPath),
+                     OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            Publish(() => _route.RejectDestinationPath("This file is already open. Choose a new name or use Save."));
+        else
             Publish(() => _route.SetDestinationPath(localPath));
-        else if (file is not null)
-            Publish(() => _route.SetStatus("That destination has no local path. Choose a local .9to1w file."));
     }
 
     private void OnPrintRequested(object? sender, EventArgs e) => RunOriginalEvent(() => OnPrintRequestedCoreAsync());
@@ -707,6 +757,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         _dirty = true;
         _journalledGeneration = _editGeneration;
         Publish(() => _route.SetDocument(recovered, 0, 0));
+        PublishDocumentLocation();
         Publish(() => _route.RestoreReadingAnchor());
         Publish(() => _route.SetSaveState("Unsaved draft (recovery copy kept)"));
         Publish(() => _route.SetStatus($"Recovered draft '{recovered.Title}'. Review it, then Save to choose its name and destination."));
@@ -815,6 +866,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         _dirty = false;
         _journalledGeneration = -1;
         Publish(() => _route.SetDocument(draft, 0, 0));
+        PublishDocumentLocation();
         Publish(() => _route.SetSaveState("Unsaved draft"));
         Publish(() => _route.SetStatus($"Started new draft from template '{draft.Title}'. Choose Save to pick its name and destination."));
         Publish(() => _bus.Fire("Write.Document.Created"));
@@ -1184,9 +1236,12 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
             Publish(() => _route.SetStatus("Open isn’t available from this platform surface."));
             return;
         }
+        using var documents = await ObserveOriginalAsync(() => top.StorageProvider.TryGetWellKnownFolderAsync(WellKnownFolder.Documents));
+        if (!CanPublishOriginal) return;
         var files = await ObserveOriginalAsync(() => top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = "Open Write document",
+            SuggestedStartLocation = documents,
             AllowMultiple = false,
             FileTypeFilter = [new FilePickerFileType("9to1 Write document") { Patterns = ["*" + WriteNativeDocumentPackageMetadata.Extension] }]
         }));
@@ -1302,6 +1357,8 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
             _documentIndex = IndexOfDocument(opened.Id);
             _dirty = false;
             Publish(() => _route.SetDocument(opened, _documentIndex, _documents.Count));
+            Publish(() => _route.SetSaveState($"Saved locally · Version {save.Version}"));
+            PublishDocumentLocation();
             Publish(() => _route.SetStatus($"Opened {Path.GetFileName(sourcePath)}"));
             Publish(() => _bus.Fire("Write.Document.Opened"));
             return true;
@@ -1434,6 +1491,8 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
             _documentIndex = IndexOfDocument(imported.Id);
             _dirty = false;
             Publish(() => _route.SetDocument(imported, _documentIndex, _documents.Count));
+            Publish(() => _route.SetSaveState($"Saved locally · Version {save.Version}"));
+            PublishDocumentLocation();
             Publish(() => _route.SetStatus(importDescription));
             Publish(() => _bus.Fire("Write.Document.Imported"));
             return true;
@@ -1851,7 +1910,8 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         if (!CanPublishOriginal) return;
         Document = null; _dirty = false; _documentIndex = 0; _hasCanonicalSave = false; _canonicalFilePath = null;
         Publish(() => _route.SetLibrary(_documents));
-        Publish(() => _route.SetStatus(_documents.Count == 0 ? string.Empty : "Choose a local document to open."));
+        Publish(() => _route.SetStatus(string.Empty));
+        PublishDocumentLocation();
         Publish(() => _bus.Fire("Write.Library.Opened"));
     }
 
@@ -1914,8 +1974,9 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         _dirty = false;
         _journalledGeneration = -1;
         Publish(() => _route.SetDocument(document, 0, 0));
+        PublishDocumentLocation();
         Publish(() => _route.SetSaveState("Unsaved draft"));
-        Publish(() => _route.SetStatus("New untitled draft. Choose Save to pick its name and destination; until then it is kept only in recovery."));
+        Publish(() => _route.SetStatus("New draft · Save to choose a destination."));
         Publish(() => _bus.Fire("Write.Document.Created"));
     }
 
@@ -1953,8 +2014,9 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         _hasCanonicalSave = true;
         _canonicalFilePath = null;
         Publish(() => _route.SetDocument(loaded, index, _documents.Count));
+        PublishDocumentLocation();
         Publish(() => _route.RestoreReadingAnchor());
-        Publish(() => _route.SetSaveState(loaded.Recovery.HasUnsavedRecovery ? "Recovered draft" : "Saved locally"));
+        Publish(() => _route.SetSaveState(loaded.Recovery.HasUnsavedRecovery ? "Recovered draft" : $"Saved locally · Version {loaded.Version}"));
         Publish(() => _route.SetStatus(
             loaded.Recovery.HasUnsavedRecovery
                 ? "Recovered the last valid local version. Review it, then save to confirm recovery."
@@ -2031,6 +2093,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
             _autosaveTimer.Tick -= OnAutosaveTick;
         }
         Loaded -= OnLoaded;
+        SizeChanged -= OnWriteSizeChanged;
         DetachedFromVisualTree -= OnDetachedFromVisualTree;
         if (_route is null) return;
         _route.LibraryRequested -= OnLibraryRequested;

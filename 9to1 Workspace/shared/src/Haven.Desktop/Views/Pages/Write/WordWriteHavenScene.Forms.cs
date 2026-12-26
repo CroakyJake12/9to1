@@ -20,7 +20,9 @@ internal sealed partial class WordWriteHavenScene
     private enum NameDestinationPurpose { FirstSave, SaveAs, SaveCopy }
 
     private Container? _formPanel;
+    private Container? _formLayer;
     private Input? _formNameInput;
+    internal string? ProposedFileName => _formNameInput?.Text;
     private Select? _formDestinationSelect;
     private HavenText? _formDestinationPath;
     private HavenText? _formError;
@@ -39,25 +41,31 @@ internal sealed partial class WordWriteHavenScene
         {
             NameDestinationPurpose.SaveAs => "Save as",
             NameDestinationPurpose.SaveCopy => "Save a copy",
-            _ => "Name and Destination"
+            _ => "Save document"
         };
         _formFilePath = null;
         var caption = purpose == NameDestinationPurpose.SaveCopy
-            ? "Save a copy creates a new independent document; this document is unchanged."
-            : "Choose where this document is saved. Until a destination is established it stays an unsaved draft, kept only in recovery.";
+            ? "Keep this document open and save a separate copy."
+            : "Choose a name and where to save your document.";
         BeginForm(title, caption, "Write.Form.");
         _formNameInput = Field("Write.Form.Name", "Document name", "Untitled document");
-        _formNameInput.Text = _editor.Document.Title;
+        _formNameInput.Text = purpose == NameDestinationPurpose.SaveCopy
+            ? _editor.Document.Title + " copy" : _editor.Document.Title;
         _formPanel!.Add(_formNameInput);
         _formPanel.Add(Caption("Destination"));
         _formDestinationSelect = Choice("Write.Form.Destination", "Destination",
-            ["Document library", "Native .9to1w file"], 0);
+            ["Document library", "Write file (.9to1w)"], 0);
         _formDestinationSelect.SelectionChanged += (_, _) => OwnOriginalCallback(RefreshFormDestinationPath);
         _formPanel.Add(_formDestinationSelect);
         _formDestinationPath = Caption("Saved in your documents library on this device.");
         _formDestinationPath.Name = "Write.Form.DestinationPath";
         _formPanel.Add(_formDestinationPath);
         var browse = Btn("Write.Form.Browse", "Choose file…");
+        browse.IconKey = "folder-open";
+        void ShowBrowse() => browse.SetValue(HavenProperties.Visibility,
+            _formDestinationSelect?.SelectedIndex == 1 ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        _formDestinationSelect.SelectionChanged += (_, _) => OwnOriginalCallback(ShowBrowse);
+        ShowBrowse();
         browse.Invoked += (_, _) => OwnOriginalCallback(() =>
         {
             _formDestinationSelect!.SelectedIndex = 1;
@@ -74,12 +82,19 @@ internal sealed partial class WordWriteHavenScene
         RefreshFormDestinationPath();
     }
 
+    internal void RejectDestinationPath(string message)
+    {
+        SetDestinationPath(null);
+        ShowFormError(message);
+    }
+
     private void RefreshFormDestinationPath()
     {
         if (_formDestinationPath is null || _formDestinationSelect is null) return;
         _formDestinationPath.Content = _formDestinationSelect.SelectedIndex == 1
-            ? (_formFilePath is { } path && path.Length > 0 ? path : "No file chosen yet.")
+            ? (_formFilePath is { } path && path.Length > 0 ? Path.GetFileName(path) : "Choose the file name and folder.")
             : "Saved in your documents library on this device.";
+        _formDestinationPath.Accessibility.Description = _formDestinationSelect.SelectedIndex == 1 ? _formFilePath ?? "" : "";
         ClearFormError();
     }
 
@@ -137,13 +152,14 @@ internal sealed partial class WordWriteHavenScene
         CloseForm();
         _formPanel = new Container { Name = namePrefix + "Panel", Layout = HavenLayout.Vertical };
         _formPanel.SetValue(HavenProperties.Background, "SurfaceRaised");
-        _formPanel.SetValue(HavenProperties.BorderColor, "Border");
-        _formPanel.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
+        _formPanel.SetValue(HavenProperties.Shadow, "Card");
         _formPanel.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(16)));
         _formPanel.SetValue(HavenProperties.Padding, HavenThickness.Parse("18px"));
-        _formPanel.SetValue(HavenProperties.Gap, HavenLength.Px(8));
-        _formPanel.SetValue(HavenProperties.Width, HavenLength.Px(380));
-        _formPanel.SetValue(HavenProperties.Row, 1);
+        _formPanel.SetValue(HavenProperties.Gap, HavenLength.Px(12));
+        _formPanel.SetValue(HavenProperties.Width, HavenLength.Px(420));
+        _formPanel.SetValue(HavenProperties.MaxWidth, HavenLength.Percent(94));
+        _formPanel.SetValue(HavenProperties.MaxHeight, HavenLength.Percent(94));
+        _formPanel.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
         _formPanel.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Center);
         _formPanel.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         var heading = new HavenText(title) { Name = namePrefix + "Title", Level = TextLevel.Paragraph };
@@ -151,7 +167,14 @@ internal sealed partial class WordWriteHavenScene
         heading.SetValue(HavenProperties.FontWeight, 700);
         _formPanel.Add(heading);
         _formPanel.Add(Caption(caption));
-        Root.Add(_formPanel);
+        _formLayer = new Container { Name = namePrefix + "Layer", Layout = HavenLayout.Overlay };
+        _formLayer.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Overlay);
+        _formLayer.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        _formLayer.SetValue(HavenProperties.Height, HavenLength.Percent(100));
+        _formLayer.SetValue(HavenProperties.ZIndex, 350);
+        _formLayer.SetValue(HavenProperties.Background, "Overlay");
+        _formLayer.Add(_formPanel);
+        Root.Add(_formLayer);
         DocumentSurface.KeyboardNavigationSuspended = true;
     }
 
@@ -163,6 +186,7 @@ internal sealed partial class WordWriteHavenScene
         _formPanel!.Add(_formError);
         var row = new Container { Name = "Write.Form.Buttons", Layout = HavenLayout.Horizontal };
         row.SetValue(HavenProperties.Gap, HavenLength.Px(8));
+        row.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.End);
         var cancelButton = Btn("Write.Form.Cancel", "Cancel");
         cancelButton.Invoked += (_, _) => OwnOriginalCallback(cancel);
         row.Add(cancelButton);
@@ -189,11 +213,9 @@ internal sealed partial class WordWriteHavenScene
     private void CloseForm()
     {
         DocumentSurface.KeyboardNavigationSuspended = false;
-        if (_formPanel is { } panel)
-        {
-            panel.Parent?.Remove(panel);
-            _formPanel = null;
-        }
+        if (_formLayer is { } layer) layer.Parent?.Remove(layer);
+        _formLayer = null;
+        _formPanel = null;
         _formNameInput = null;
         _formDestinationSelect = null;
         _formDestinationPath = null;

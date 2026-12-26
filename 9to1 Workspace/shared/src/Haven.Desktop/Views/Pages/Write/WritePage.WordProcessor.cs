@@ -13,6 +13,7 @@ public sealed partial class WritePage
         if (!CanPublishOriginal) return;
         if (_route.Document is { } current) Document = current;
         MarkDirty();
+        PublishDocumentLocation();
     }
 
     private void OnWordImageRequested(object? sender, EventArgs e) => RunOriginalEvent(() => OnWordImageRequestedCoreAsync(sender, e));

@@ -1,6 +1,7 @@
 using Haven.Core;
 using Haven.UI;
 using Haven.UI.Components;
+using static Haven.UI.Components.DocumentOmnibar;
 using HavenButton = Haven.UI.Components.Button;
 
 namespace Haven.Desktop.Views.Pages.Present;
@@ -36,17 +37,7 @@ internal sealed partial class PresentHavenScene
         _fileMenu = ActionButton("Present.Menu.File", "File", ButtonVariant.Ghost, () => ShowFileMenu(_fileMenu));
         ConfigureCommand(_fileMenu, "present", "File menu", "File");
         Header.Add(_fileMenu);
-        DeckTitleInput.SetValue(HavenProperties.Column, 1);
-        DeckTitleInput.SetValue(HavenProperties.MinWidth, HavenLength.Px(0));
-        DeckTitleInput.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 6px"));
-        DeckTitleInput.SetValue(HavenProperties.Height, HavenLength.Px(34));
-        DeckTitleInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
-        DeckTitleInput.SetValue(HavenProperties.MaxHeight, HavenLength.Px(34));
-        DeckTitleInput.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
-        DeckTitleInput.SetValue(HavenProperties.FontSize, 13d);
-        DeckTitleInput.SetValue(HavenProperties.FontWeight, 650);
-        DeckTitleInput.SetValue(HavenProperties.Background, "Transparent");
-        DeckTitleInput.SetValue(HavenProperties.BorderWidth, HavenLength.Px(0));
+        DocumentOmnibar.ConfigureTitle(DeckTitleInput);
         ConfigureCommand(UndoButton, "undo", "Undo");
         ConfigureCommand(RedoButton, "redo", "Redo");
         UndoButton.SetValue(HavenProperties.Column, 2);
@@ -115,21 +106,7 @@ internal sealed partial class PresentHavenScene
         foreach (var command in new HavenElement[] { SaveStatePill, PropertiesButton, PresentButton, _presentOptions })
             WorkspacePill.Add(command);
 
-        var index = 0;
-        foreach (var group in new[] { Header, MenuBar, WorkspacePill })
-        {
-            group.SetValue(HavenProperties.Column, index++);
-            group.SetValue(HavenProperties.Row, 0);
-            group.SetValue(HavenProperties.Height, HavenLength.Px(46));
-            group.SetValue(HavenProperties.MinHeight, HavenLength.Px(46));
-            group.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
-            group.SetValue(HavenProperties.Padding, HavenThickness.Parse("6px"));
-            group.SetValue(HavenProperties.Gap, HavenLength.Px(2));
-            group.SetValue(HavenProperties.Background, "SurfaceRaised");
-            group.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(23)));
-            group.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
-            EditorChrome.Add(group);
-        }
+        DocumentOmnibar.Compose(EditorChrome, Header, MenuBar, WorkspacePill);
         Header.Accessibility.AccessibleName = "Presentation and history";
         MenuBar.Accessibility.AccessibleName = "Edit slide";
         WorkspacePill.Accessibility.AccessibleName = "Save and present";
@@ -144,26 +121,6 @@ internal sealed partial class PresentHavenScene
         _askSlide.SetValue(HavenProperties.Shadow, "Card");
         StatusBar.Add(_askSlide);
         ApplyOmnibarWidth(_barWidth);
-    }
-
-    private static void ConfigureCommand(HavenButton button, string icon, string name,
-        string label = "", ButtonVariant variant = ButtonVariant.Ghost)
-    {
-        button.Variant = variant;
-        button.IconKey = icon;
-        button.Content = label;
-        button.Accessibility.AccessibleName = name;
-        button.Accessibility.Description = name;
-        button.SetValue(HavenProperties.Height, HavenLength.Px(34));
-        button.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
-        button.SetValue(HavenProperties.MaxHeight, HavenLength.Px(34));
-        button.SetValue(HavenProperties.FontSize, 13d);
-        button.SetValue(HavenProperties.FontWeight, 600);
-        button.SetValue(HavenProperties.Padding, label == "" ? HavenThickness.Zero : HavenThickness.Parse("0px 10px"));
-        button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(17)));
-        button.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
-        if (label == "") button.SetValue(HavenProperties.Width, HavenLength.Px(34));
-        else button.ClearValue(HavenProperties.Width, HavenValueSource.Explicit);
     }
 
     internal void ApplyOmnibarWidth(double width)
@@ -183,15 +140,9 @@ internal sealed partial class PresentHavenScene
             < 1200 => (286, 228),
             _ => (344, 228)
         };
-        var middle = Math.Max(0, width - left - right - (narrow ? 20 : 48));
+        var middle = DocumentOmnibar.Arrange(EditorChrome, Header, MenuBar, WorkspacePill, width, left, right);
         _commandSpace = Math.Max(0, middle - 52);
-        EditorChrome.Columns = $"{left}px 1fr {right}px";
-        Header.SetValue(HavenProperties.Width, HavenLength.Px(left));
-        MenuBar.SetValue(HavenProperties.Width, HavenLength.Px(middle));
         ObjectToolbar.SetValue(HavenProperties.MaxWidth, HavenLength.Px(Math.Max(0, middle - 48)));
-        WorkspacePill.SetValue(HavenProperties.Width, HavenLength.Px(right));
-        EditorChrome.SetValue(HavenProperties.Padding, HavenThickness.Parse(narrow ? "6px 5px" : "8px 14px 10px 14px"));
-        EditorChrome.SetValue(HavenProperties.Gap, HavenLength.Px(narrow ? 5 : 10));
         ConfigureCommand(_fileMenu, "present", "File menu", compact ? "" : "File");
         ConfigureCommand(PresentButton, "play", "Present from this slide", compact ? "" : "Present", ButtonVariant.Primary);
         ConfigureCommand(_insert, "plus", "Insert", _commandSpace < 320 ? "" : "Insert", ButtonVariant.Ghost);

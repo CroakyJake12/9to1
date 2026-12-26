@@ -57,6 +57,7 @@ internal sealed partial class WordWriteHavenScene
     {
         _rightPaneMode = mode;
         _rightDrawerOpen = mode != WriteRightPaneMode.None;
+        if (_compact && _rightDrawerOpen) _sectionsDrawerOpen = false;
         _paneError = null;
         ApplyPaneLayout();
         RebuildRightPane();
@@ -73,7 +74,8 @@ internal sealed partial class WordWriteHavenScene
 
     private void OnViewportWidthChanged(double surfaceWidth)
     {
-        // Approximate root width from the surface plus currently reserved columns.
+        if (_windowWidth > 0) return;
+        // Before the first host size, estimate the width from the visible columns.
         var approx = surfaceWidth
             + (SectionsPane.GetValue(HavenProperties.Visibility) == HavenVisibility.Visible ? 240 : 0)
             + (_rightPaneMode != WriteRightPaneMode.None ? 320 : 0);
@@ -93,7 +95,7 @@ internal sealed partial class WordWriteHavenScene
         if (_compact)
         {
             _sectionsDrawerOpen = false;
-            _rightDrawerOpen = false;
+            _rightDrawerOpen = _rightPaneMode != WriteRightPaneMode.None;
         }
     }
 
@@ -113,7 +115,7 @@ internal sealed partial class WordWriteHavenScene
             ? (_sectionsDrawerOpen ? 240 : 0)
             : (_sectionsVisible ? 240 : 0);
         var rightShown = _rightPaneMode != WriteRightPaneMode.None && (!_compact || _rightDrawerOpen);
-        var rightColumn = rightShown ? 320 : 0;
+        var rightColumn = rightShown ? Math.Min(320, (int)Math.Max(1, _windowWidth)) : 0;
         SectionsPane.SetValue(HavenProperties.Visibility,
             sectionsColumn > 0 ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         RightPane.SetValue(HavenProperties.Visibility,
@@ -172,8 +174,8 @@ internal sealed partial class WordWriteHavenScene
         {
             var target = zoom;
             var current = Math.Abs(DocumentSurface.Zoom - target) < .001;
-            items.Add(new PopupMenuItem(current ? "\u2713 " + label : label,
-                () => OwnOriginalCallback(() => SetDocumentZoom(target))));
+            items.Add(new PopupMenuItem(label,
+                () => OwnOriginalCallback(() => SetDocumentZoom(target)), IconKey: current ? "check" : "zoom-in"));
         }
         items.Add(new PopupMenuItem("Fit width", () => OwnOriginalCallback(() =>
         {
@@ -195,7 +197,8 @@ internal sealed partial class WordWriteHavenScene
     {
         var editor = _editor!;
         var block = editor.SelectedBlock;
-        var run = editor.ActiveRun;
+        var formatting = editor.FormattingAtSelection();
+        var run = formatting.First;
         RightPaneBody.Add(Caption("Text selection"));
         var styles = editor.Document.Styles;
         var styleIndex = block is null ? -1 : styles.FindIndex(value => value.Id.Equals(block.StyleId, StringComparison.OrdinalIgnoreCase));
@@ -235,7 +238,12 @@ internal sealed partial class WordWriteHavenScene
             }
         });
         RightPaneBody.Add(size);
-        RightPaneBody.Add(Caption($"Weight: {(run?.Bold == true ? "Bold" : "Regular")}"));
+        var marks = new List<string>();
+        if (formatting.Bold) marks.Add("Bold");
+        if (formatting.Italic) marks.Add("Italic");
+        if (formatting.Underline) marks.Add("Underline");
+        if (formatting.StrikeThrough) marks.Add("Strikethrough");
+        if (marks.Count > 0) RightPaneBody.Add(Caption(string.Join(" · ", marks)));
 
         RightPaneBody.Add(Caption("Paragraph"));
         var spacingValues = new[] { "1.0", "1.15", "1.25", "1.5", "2.0" };
@@ -722,7 +730,8 @@ internal sealed partial class WordWriteHavenScene
             card.Add(reattach);
         }
         var actions = new Container { Name = $"Write.ReviewPane.Suggestion.{suggestion.Id:N}.Actions", Layout = HavenLayout.Horizontal };
-        var accept = Btn($"Write.ReviewPane.Suggestion.{suggestion.Id:N}.Accept", "\u2713 Accept", ButtonVariant.Primary);
+        var accept = Btn($"Write.ReviewPane.Suggestion.{suggestion.Id:N}.Accept", "Accept", ButtonVariant.Primary);
+        accept.IconKey = "check";
         accept.SetValue(HavenProperties.Enabled, anchor == WriteSuggestionAnchorState.Exact && _editMode != WriteEditMode.View);
         accept.Invoked += (_, _) => OwnOriginalCallback(() =>
         {
@@ -735,6 +744,7 @@ internal sealed partial class WordWriteHavenScene
         });
         actions.Add(accept);
         var dismiss = Btn($"Write.ReviewPane.Suggestion.{suggestion.Id:N}.Dismiss", "Dismiss");
+        dismiss.IconKey = "close";
         dismiss.Invoked += (_, _) => OwnOriginalCallback(() =>
         {
             if (editor.DismissSuggestion(suggestion.Id))

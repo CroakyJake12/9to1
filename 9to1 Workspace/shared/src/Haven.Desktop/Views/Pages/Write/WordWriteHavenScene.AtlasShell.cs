@@ -6,16 +6,7 @@ using HavenButton = Haven.UI.Components.Button;
 
 namespace Haven.Desktop.Views.Pages.Write;
 
-/// <summary>
-/// V8 Atlas shell composition for Write (Specification s8.B.b.i.3–i.6, s8.B.b.ii.1–ii.6):
-/// slim document header with file menu, saving state and the Edit/Suggest/View segment,
-/// the left Sections pane with its view-selector footer, the Views menu at the toolbar's
-/// right end, and the status-row page position, Sections toggle and Review button.
-/// Runtime behaviour stays with existing owners: layout mode, selection, read-only
-/// surface gating, read-aloud and file events. Book view, section creation and recorded
-/// suggestions need runtime hooks from the Write runtime lane and are intentionally not
-/// faked here (see lane receipt).
-/// </summary>
+/// <summary>Current editing mode, shared between the document and omnibar.</summary>
 internal enum WriteEditMode { Edit, Suggest, View }
 
 internal sealed partial class WordWriteHavenScene
@@ -44,13 +35,19 @@ internal sealed partial class WordWriteHavenScene
             _ => WriteEditingMode.Edit
         }, _hostReadOnly);
 
-    /// <summary>Header saving state (s8.B.b.i.2–i.3). Empty text collapses the caption.</summary>
     public void SetSaveState(string? state)
     {
         SaveStateText.Content = state ?? string.Empty;
-        SaveStateText.SetValue(
-            HavenProperties.Visibility,
-            string.IsNullOrWhiteSpace(state) ? HavenVisibility.Collapsed : HavenVisibility.Visible);
+        var tone = state switch
+        {
+            null or "" => "TextMuted",
+            _ when state.Contains("failed", StringComparison.OrdinalIgnoreCase) => "Danger",
+            _ when state.StartsWith("Saving", StringComparison.OrdinalIgnoreCase) => "CuiAccentTextForegroundBrush",
+            _ when state.StartsWith("Saved", StringComparison.OrdinalIgnoreCase) => "CuiSuccessBrush",
+            _ => "Warning"
+        };
+        DocumentOmnibar.SetSaveState(SaveButton, _saveDot, "Save document", state ?? "", tone,
+            !string.IsNullOrWhiteSpace(state));
     }
 
     internal void SetEditMode(WriteEditMode mode)
@@ -87,9 +84,14 @@ internal sealed partial class WordWriteHavenScene
 
     private void StyleModeSegment()
     {
-        StyleRibbonTab(ModeEditButton, _editMode == WriteEditMode.Edit);
-        StyleRibbonTab(ModeSuggestButton, _editMode == WriteEditMode.Suggest);
-        StyleRibbonTab(ModeViewButton, _editMode == WriteEditMode.View);
+        SetModeCommand(ModeEditButton, "pen", "Edit", _editMode == WriteEditMode.Edit);
+        SetModeCommand(ModeSuggestButton, "new-chat", "Suggest", _editMode == WriteEditMode.Suggest);
+        SetModeCommand(ModeViewButton, "vision", "View", _editMode == WriteEditMode.View);
+        void SetModeCommand(HavenButton command, string icon, string label, bool selected)
+        {
+            DocumentOmnibar.ConfigureCommand(command, _compactModes ? icon : "", label,
+                _compactModes ? "" : label, selected ? ButtonVariant.Primary : ButtonVariant.Ghost);
+        }
     }
 
     /// <summary>
@@ -103,7 +105,7 @@ internal sealed partial class WordWriteHavenScene
         foreach (var element in _modeDisabled)
             element.SetValue(HavenProperties.Enabled, true);
         _modeDisabled.Clear();
-        if (_editMode == WriteEditMode.Edit || _editor is null)
+        if (_editMode == WriteEditMode.Edit && !_hostReadOnly || _editor is null)
         {
             StyleModeSegment();
             return;
@@ -186,6 +188,7 @@ internal sealed partial class WordWriteHavenScene
         if (_compact)
         {
             _sectionsDrawerOpen = !_sectionsDrawerOpen;
+            if (_sectionsDrawerOpen && _rightDrawerOpen) CloseRightPane();
         }
         else
         {
@@ -234,10 +237,13 @@ internal sealed partial class WordWriteHavenScene
                 grip.Accessibility.AccessibleName = $"Drag to reorder section {title}; hold Alt while dragging to nest inside a section";
                 rowHost.Add(grip);
             }
-            row.SetValue(HavenProperties.Width, HavenLength.Px(172));
+            row.SetValue(HavenProperties.Width, HavenLength.Px(158));
+            row.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
+            row.SetValue(HavenProperties.Height, HavenLength.Px(34));
+            row.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(10)));
             rowHost.Add(row);
-            var sectionMenu = Btn($"Write.Sections.SectionMenu.{section.Id:N}", "\u22EF");
-            sectionMenu.Accessibility.AccessibleName = $"Section actions for {title}";
+            var sectionMenu = Btn($"Write.Sections.SectionMenu.{section.Id:N}", "");
+            DocumentOmnibar.ConfigureCommand(sectionMenu, "more", $"Section actions for {title}");
             sectionMenu.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.End);
             var menuSectionId = section.Id;
             sectionMenu.Invoked += (_, _) => OwnOriginalCallback(() => OpenSectionMenu(menuSectionId, sectionMenu));
@@ -252,17 +258,18 @@ internal sealed partial class WordWriteHavenScene
                     label,
                     heading.Id == selectedId ? ButtonVariant.Primary : ButtonVariant.Ghost);
                 headingRow.Accessibility.AccessibleName = $"Heading {label}";
-                headingRow.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Stretch);
-                headingRow.SetValue(HavenProperties.Margin, HavenThickness.Parse("0px 0px 0px 18px"));
                 var headingId = heading.Id;
                 headingRow.Invoked += (_, _) => OwnOriginalCallback(() => RevealSectionBlock(headingId));
-                SectionsRows.Add(headingRow);
-                var headingMenu = Btn($"Write.Sections.HeadingMenu.{heading.Id:N}", "\u22EF");
-                headingMenu.Accessibility.AccessibleName = $"Heading actions for {label}";
-                headingMenu.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.End);
-                headingMenu.SetValue(HavenProperties.Margin, HavenThickness.Parse("0px 0px 0px 18px"));
+                var headingMenu = Btn($"Write.Sections.HeadingMenu.{heading.Id:N}", "");
+                DocumentOmnibar.ConfigureCommand(headingMenu, "more", $"Heading actions for {label}");
+                headingMenu.SetValue(HavenProperties.Column, 1);
                 headingMenu.Invoked += (_, _) => OwnOriginalCallback(() => OpenHeadingMenu(headingId, headingMenu));
-                SectionsRows.Add(headingMenu);
+                var headingHost = new Container { Name = $"Write.Sections.HeadingHost.{headingId:N}",
+                    Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
+                headingHost.SetValue(HavenProperties.Margin, HavenThickness.Parse("0px 0px 0px 18px"));
+                headingHost.Add(headingRow);
+                headingHost.Add(headingMenu);
+                SectionsRows.Add(headingHost);
             }
         }
 
@@ -445,44 +452,54 @@ internal sealed partial class WordWriteHavenScene
             {
                 var target = candidate;
                 items.Add(new PopupMenuItem(
-                    view == target ? "\u2713 " + target : target.ToString(),
-                    () => OwnOriginalCallback(() => SetDocumentView(target))));
+                    target.ToString(), () => OwnOriginalCallback(() => SetDocumentView(target)),
+                    IconKey: view == target ? "check" : "document"));
             }
         }
 
         items.Add(new PopupMenuItem(
-            _sectionsVisible ? "✓ Sections pane" : "Sections pane",
-            () => OwnOriginalCallback(ToggleSections)));
+            "Sections pane", () => OwnOriginalCallback(ToggleSections),
+            IconKey: SectionsPane.GetValue(HavenProperties.Visibility) == HavenVisibility.Visible ? "check" : "section"));
         items.Add(new PopupMenuItem(
             "Read aloud",
-            () => OwnOriginalCallback(() => ReadAloudRequested?.Invoke(this, EventArgs.Empty))));
-        ShowPopup(ViewsButton, items, "Write.Views.Menu", "Document views");
+            () => OwnOriginalCallback(() => ReadAloudRequested?.Invoke(this, EventArgs.Empty)), IconKey: "volume"));
+        ShowPopup(_windowWidth >= 910 ? ViewsButton : MoreButton, items, "Write.Views.Menu", "Document views");
     }
 
     internal void OpenFileMenu()
     {
         _openPopup?.Dismiss();
         var hasDocument = _editor is not null;
-        var canEdit = hasDocument && _editMode == WriteEditMode.Edit;
+        var canEdit = hasDocument && _editMode == WriteEditMode.Edit && !_hostReadOnly;
         var items = new List<PopupMenuItem>
         {
-            new("New document", () => OwnOriginalCallback(() => NewRequested?.Invoke(this, EventArgs.Empty))),
-            new("Open", () => OwnOriginalCallback(() => LibraryRequested?.Invoke(this, EventArgs.Empty)), Enabled: hasDocument),
-            new("Save", () => OwnOriginalCallback(() => SaveRequested?.Invoke(this, EventArgs.Empty)), Enabled: canEdit),
-            new("Save as…", () => OwnOriginalCallback(ShowSaveAsForm), Enabled: canEdit),
-            new("Save a copy…", () => OwnOriginalCallback(ShowSaveCopyForm), Enabled: hasDocument),
-            new("Rename…", () => OwnOriginalCallback(ShowRenameForm), Enabled: canEdit),
-            new("Import", () => OwnOriginalCallback(() => ImportRequested?.Invoke(this, EventArgs.Empty)), Enabled: hasDocument),
-            new("Export", () => OwnOriginalCallback(() => ExportRequested?.Invoke(this, EventArgs.Empty)), Enabled: hasDocument),
-            new("Print", () => OwnOriginalCallback(() => PrintRequested?.Invoke(this, EventArgs.Empty)), Enabled: hasDocument),
-            new("Version history", () => OwnOriginalCallback(OpenVersionsPane), Enabled: hasDocument),
-            new("Document tools", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Tools)), Enabled: hasDocument),
-            new("Document settings", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Layout)), Enabled: hasDocument),
+            new("New document", () => OwnOriginalCallback(() => NewRequested?.Invoke(this, EventArgs.Empty)), IconKey: "new-document"),
+            new("Document library", () => OwnOriginalCallback(() => LibraryRequested?.Invoke(this, EventArgs.Empty)), IconKey: "library", Enabled: hasDocument),
+            new("Open file…", () => OwnOriginalCallback(() => OpenRequested?.Invoke(this, EventArgs.Empty)), IconKey: "folder-open"),
+            new("Save", () => OwnOriginalCallback(() => SaveRequested?.Invoke(this, EventArgs.Empty)), IconKey: "save", Enabled: canEdit),
+            new("Save as template…", () => OwnOriginalCallback(() => SaveTemplateRequested?.Invoke(this, EventArgs.Empty)), IconKey: "layout", Enabled: hasDocument),
+            new("Save as…", () => OwnOriginalCallback(ShowSaveAsForm), IconKey: "file-pen", Enabled: canEdit),
+            new("Save a copy…", () => OwnOriginalCallback(ShowSaveCopyForm), IconKey: "copy", Enabled: hasDocument),
+            new("Rename…", () => OwnOriginalCallback(ShowRenameForm), IconKey: "rename", Enabled: canEdit),
+            new("Import", () => OwnOriginalCallback(() => ImportRequested?.Invoke(this, EventArgs.Empty)), IconKey: "file-import", Enabled: hasDocument),
+            new("Export", () => OwnOriginalCallback(() => ExportRequested?.Invoke(this, EventArgs.Empty)), IconKey: "file-export", Enabled: hasDocument),
+            new("Print", () => OwnOriginalCallback(() => PrintRequested?.Invoke(this, EventArgs.Empty)), IconKey: "print", Enabled: hasDocument),
+            new("Version history", () => OwnOriginalCallback(OpenVersionsPane), IconKey: "history", Enabled: hasDocument),
+            new("Document tools", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Tools)), IconKey: "tools", Enabled: hasDocument),
+            new("Document settings", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Layout)), IconKey: "settings", Enabled: hasDocument),
         };
         if (hasDocument)
         {
-            items.Add(new PopupMenuItem("Previous document", () => OwnOriginalCallback(() => PreviousRequested?.Invoke(this, EventArgs.Empty))));
-            items.Add(new PopupMenuItem("Next document", () => OwnOriginalCallback(() => NextRequested?.Invoke(this, EventArgs.Empty))));
+            items.Add(new PopupMenuItem("Switch document", () => OwnOriginalCallback(() =>
+            {
+                var choices = new List<PopupMenuItem>
+                {
+                    new("Previous document", () => OwnOriginalCallback(() => PreviousRequested?.Invoke(this, EventArgs.Empty)), IconKey: "arrow-left"),
+                    new("Next document", () => OwnOriginalCallback(() => NextRequested?.Invoke(this, EventArgs.Empty)), IconKey: "arrow-right"),
+                    new("Document library", () => OwnOriginalCallback(() => LibraryRequested?.Invoke(this, EventArgs.Empty)), IconKey: "library")
+                };
+                ShowPopup(HeaderFileButton, choices, "Write.Header.Switch", "Switch document");
+            }), IconKey: "window"));
         }
         ShowPopup(HeaderFileButton, items, "Write.Header.FileMenu", "Document file menu");
     }
@@ -550,20 +567,7 @@ internal sealed class SectionGripElement : HavenElement, IHavenPointerInputTarge
 
     public void Draw(HavenDrawingContext context, double opacity)
     {
-        HavenBrush brush;
-        try
-        {
-            var token = GetValue(HavenProperties.Foreground) as string;
-            if (string.IsNullOrWhiteSpace(token)) token = "TextSecondary";
-            var color = Haven.Desktop.HavenUI.Backend.HavenAvaloniaThemeResolver.ResolveColor(token);
-            brush = new HavenSolidBrush(color.A, color.R, color.G, color.B);
-        }
-        catch (Exception)
-        {
-            brush = new HavenSolidBrush(180, 140, 140, 140);
-        }
-        var rect = new HavenRect(Bounds.X + 3, Bounds.Y + 4, Math.Max(6, Bounds.Width - 6), Math.Max(10, Bounds.Height - 8));
-        context.Add(new HavenTextCommand(rect,
-            new HavenTextLayout("\u283F", "Montserrat", 12d, 700, rect.Width, true), brush, opacity));
+        var rect = new HavenRect(Bounds.X + (Bounds.Width - 16) / 2, Bounds.Y + (Bounds.Height - 16) / 2, 16, 16);
+        context.Add(new HavenIconCommand(rect, "grip", new HavenTokenBrush("TextSecondary"), opacity));
     }
 }
