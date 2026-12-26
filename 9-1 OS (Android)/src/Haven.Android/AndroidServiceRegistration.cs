@@ -11,6 +11,9 @@ public static class AndroidServiceRegistration
     public static IServiceCollection AddHavenAndroidPlatformServices(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        // Android has no desktop Home profile actor; the infrastructure graph still validates
+        // the local Data factory at startup. Resolve it honestly without fabricating a Home actor.
+        services.TryAddSingleton<IAuthenticatedResourceActorSource, AndroidLocalResourceActorSource>();
         services.RemoveAll<IComputerToolService>();
         services.AddSingleton<IComputerToolService, AndroidComputerToolService>();
         for (var index = services.Count - 1; index >= 0; index--)
@@ -56,5 +59,15 @@ public static class AndroidServiceRegistration
             return new AndroidProjectorDisplayService(provider.GetRequiredService<IProjectorDisplayRegistry>());
         });
         return services;
+    }
+}
+
+/// <summary>Android has no desktop Home profile actor; local Data remains honestly unavailable until one exists.</summary>
+public sealed class AndroidLocalResourceActorSource : IAuthenticatedResourceActorSource
+{
+    public ValueTask<AuthenticatedResourceActor?> GetCurrentAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        return ValueTask.FromResult<AuthenticatedResourceActor?>(null);
     }
 }
