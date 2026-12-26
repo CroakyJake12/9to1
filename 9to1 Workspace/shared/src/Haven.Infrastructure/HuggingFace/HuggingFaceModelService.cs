@@ -100,7 +100,11 @@ public sealed partial class HuggingFaceModelService : IHuggingFaceModelService, 
             var value = Text(card, "license");
             if (value.Length is > 0 and <= 128 && !value.Any(char.IsControl)) license = value;
         }
-        return new(repositoryId, sha.ToLowerInvariant(), license, Gated(row), files.AsReadOnly());
+        var task = Text(row, "pipeline_tag");
+        return new(repositoryId, sha.ToLowerInvariant(), license, Gated(row), files.AsReadOnly())
+        {
+            PipelineTag = task.Length is > 0 and <= 80 && !task.Any(char.IsControl) ? task : null
+        };
     }
 
     public Task<HuggingFaceInstallResult> InstallAsync(string profileId, HuggingFaceModelDetails model,

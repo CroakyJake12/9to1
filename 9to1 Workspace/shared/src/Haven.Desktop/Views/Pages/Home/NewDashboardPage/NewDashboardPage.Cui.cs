@@ -21,10 +21,11 @@ public sealed partial class NewDashboardPage
     private readonly Button EditWithHavenButton = new();
     private readonly Button DiscoverModelsButton = new();
     private readonly Button AddWidgetButton = new();
+    private readonly Button _overviewButton = new();
     private readonly Button RefreshWidgetsButton = new();
     private CuiContainerControl? _widgetControls;
     private CuiControlLoader? _dashboardLoader;
-    private CuiContainerControl? _dashboardRoot;
+    private CuiContainerControl? _dashboardRoot, _dashboardScroll;
     private readonly CuiViewModel _dashboardBindings = new();
 
     private void LoadDashboardCui(CuiThemePreferenceContext? interfaceTheme)
@@ -32,12 +33,14 @@ public sealed partial class NewDashboardPage
         var document = DashboardCuiDocument.Fragment("home-dashboard");
         var loader = _dashboardLoader = DashboardCuiDocument.CreateLoader(interfaceTheme);
         _dashboardBindings.Set("IsCustomizing", false);
+        _dashboardBindings.Set("ShowDashboardContent", true);
         _dashboardBindings.Set("CustomiseLabel", "Customise");
         _dashboardBindings.Set("ShowPageTabs", false);
         ConfigureModelBindings();
         loader.SetBindingContext(_dashboardBindings);
         loader.SetActionDispatcher(new DashboardActions(this));
         loader.BindAuthoredControl("dashboard-root", _ => _dashboardRoot = new CuiContainerControl("Grid"));
+        loader.BindAuthoredControl("dashboard-scroll", _ => _dashboardScroll = new CuiContainerControl("Vertical Stack"));
         loader.BindAuthoredControl("dashboard-widget-controls", _ => _widgetControls = new CuiContainerControl("Wrap"));
         loader.BindAuthoredControl("dashboard-model-browser", _ => _modelBrowserHost = new CuiContainerControl("Vertical Stack"));
         // Reuse the same live widget canvas, page state and typed callbacks. CUI owns their
@@ -55,6 +58,7 @@ public sealed partial class NewDashboardPage
         loader.BindAuthoredControl("dashboard-edit-with-ai", _ => EditWithHavenButton);
         loader.BindAuthoredControl("dashboard-discover", _ => DiscoverModelsButton);
         loader.BindAuthoredControl("dashboard-add-widget", _ => AddWidgetButton);
+        loader.BindAuthoredControl("dashboard-overview", _ => _overviewButton);
         loader.BindAuthoredControl("dashboard-refresh-widgets", _ => RefreshWidgetsButton);
         loader.BindAuthoredControl("dashboard-undo-layout", _ => _widgetUndoButton = new Button());
         loader.BindAuthoredControl("dashboard-redo-layout", _ => _widgetRedoButton = new Button());

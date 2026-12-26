@@ -200,14 +200,15 @@ internal static class DashboardWidgetLayoutEngine
     {
         DashboardTileSize.Compact => (2, 1),
         DashboardTileSize.Wide => (6, 2),
-        _ => (3, 2)
+        _ => (2, 2)
     };
 }
 
 internal sealed class DashboardWidgetCanvas : Canvas, IDisposable
 {
     private double Gap => 12 * InterfaceScale;
-    private double RowHeight => 118 * InterfaceScale;
+    private double RowHeight => 84 * InterfaceScale;
+    internal Func<string, bool>? IsHostedActionAvailable { get; set; }
     private readonly CuiThemePreferenceContext? _interfaceTheme;
     internal double InterfaceScale { get; private set; } = 1;
     private readonly Dictionary<string, DashboardWidgetViewState> _views = new(StringComparer.OrdinalIgnoreCase);
@@ -349,23 +350,42 @@ internal sealed class DashboardWidgetCanvas : Canvas, IDisposable
         };
         var secondary = view.State switch
         {
-            DashboardWidgetDataState.Error => view.ErrorMessage ?? "This widget could not refresh.",
+            DashboardWidgetDataState.Error => "Couldn’t refresh this widget.",
             DashboardWidgetDataState.Loading => view.Definition.Description,
             _ => view.Data?.Secondary ?? view.Definition.Description
         };
 
+        var custom = view.Definition.ProviderKey.Equals("custom-local", StringComparison.OrdinalIgnoreCase);
+        var canOpen = custom || IsHostedActionAvailable?.Invoke(view.Definition.ActionKey) != false;
+        var actionTile = view.Definition.ProviderKey == "action";
+        var icon = view.Definition.Key switch
+        {
+            "new-chat" => "new-chat", "call" => "wave", "plan" => "calendar",
+            "browse" => "globe", "studio" => "code", "study" => "study",
+            "groups" => "folder", "automations" => "workflow", _ => "layout-dashboard"
+        };
         var values = new CuiViewModel();
         values.Set("Title", view.Definition.Title);
+        values.Set("Icon", "icon:" + icon);
+        values.Set("CanOpen", canOpen);
+        values.Set("ValueSize", actionTile && view.State == DashboardWidgetDataState.Ready ? 16d : 23d);
+        if (actionTile && view.State == DashboardWidgetDataState.Ready)
+        {
+            primary = view.Definition.Key == "new-chat" ? "Start a conversation" : "Open a private tab";
+            secondary = view.Definition.Key == "new-chat" ? "Chat in Spaces" : "Browsing history stays private";
+        }
         values.Set("Description", view.Definition.Description);
         values.Set("Badge", stateBadge ?? string.Empty);
         values.Set("Primary", primary);
         values.Set("Secondary", secondary);
         values.Set("ShowDetail", _placements.Single(item => item.Key == key).Height > 1);
         values.Set("IsCustomizing", _isCustomizing);
-        values.Set("OpenLabel", view.Definition.ProviderKey.Equals("custom-local", StringComparison.OrdinalIgnoreCase) ? "Edit" : "Open");
+        values.Set("OpenLabel", custom ? "Edit" : canOpen ? "Open" : "Unavailable");
+        values.Set("OpenHint", canOpen ? "Open " + view.Definition.Title :
+            view.Definition.Key == "call" ? "Voice calls are unavailable in this workspace." : "This workspace has no action for this widget.");
         values.Set("OpenName", "Open " + view.Definition.Title);
         values.Set("HideName", "Hide " + view.Definition.Title);
-        values.On("OpenWidget", _ => OpenRequested?.Invoke(view.Definition.ActionKey));
+        values.On("OpenWidget", _ => { if (canOpen) OpenRequested?.Invoke(view.Definition.ActionKey); });
         values.On("HideWidget", _ => HideWidget(key));
         var loader = DashboardCuiDocument.CreateLoader(_interfaceTheme);
         _cardLoaders.Add(loader);

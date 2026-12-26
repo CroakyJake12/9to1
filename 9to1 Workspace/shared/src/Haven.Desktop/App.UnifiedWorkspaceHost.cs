@@ -1093,6 +1093,18 @@ public sealed partial class App
             if (_services.GetService<IProviderModelClient>() is { } routedModels &&
                 _services.GetService<HomeModelSelectionSource>() is { } selection)
                 page.EnableDashboardAssistant(new DashboardEditPlanner(routedModels, selection));
+            page.BindHostedWidgetActions(token =>
+            {
+                DemandCurrent();
+                if (_workspace is not { } workspace ||
+                    workspace.IsActionAvailable("9to1.Browse.NewPrivateTab") != true) return Task.FromResult(false);
+                return OpenPrivateAsync();
+                async Task<bool> OpenPrivateAsync()
+                {
+                    await workspace.DispatchAsync("9to1.Browse.NewPrivateTab", null, token);
+                    return true;
+                }
+            });
             page.EnableDeviceModelRecommendations(new HomeDashboardModelSource(new Haven.Infrastructure.LocalModelHardwareProbe(),
                 _services.GetRequiredService<IHuggingFaceModelService>(), async token => await ObserveActorAsync(token),
                 () => !_services.GetRequiredService<IPrivacyPreferenceStore>().Current.LocalOnlyMode));

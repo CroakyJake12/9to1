@@ -6,24 +6,30 @@
   <Theme Name="user_preference">
     <Page id="home-dashboard" AccessibleName="Home dashboard">
       <Container id="dashboard-root" Type="Grid" RowSizes="Auto 1fr" Background="{Resource CuiBackgroundBrush}">
-        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Margin="20 20 20 12" MaxWidth="1160" HorizontalAlignment="Stretch">
+        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Margin="24 8 24 15" MaxWidth="1080" HorizontalAlignment="Stretch">
           <Container id="dashboard-legacy-heading" Type="Vertical Stack" CellGap="4" IsVisible="{Binding ShowDashboardGreeting, fallback=true}">
-            <Text id="dashboard-welcome" Text="Welcome" FontSize="28" FontWeight="Bold" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
+            <Text id="dashboard-welcome" Text="Welcome" FontSize="24" FontRole="PageTitle" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
             <Text id="dashboard-date" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Container id="dashboard-briefing-heading" Type="Vertical Stack" CellGap="4" IsVisible="{Binding ShowHomeBriefing, fallback=false}">
-            <Text id="dashboard-briefing-title" Text="Dashboard" FontSize="34" FontRole="PageTitle" TextWrapping="Wrap" />
-            <Text Text="Pick up where you left off." FontSize="14" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="dashboard-briefing-title" Text="Dashboard" FontSize="25" FontRole="PageTitle" TextWrapping="Wrap" />
+            <Text Text="{Binding BriefingTodayDate, fallback=Your day and recent work}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
-          <Button id="dashboard-arrange-widgets" Column="1" Content="{Binding CustomiseLabel}" AccessibleName="Customise dashboard" VerticalAlignment="Center" Padding="12 8" CornerRadius="10" />
+          <Button id="dashboard-arrange-widgets" Column="1" AccessibleName="Customise dashboard" VerticalAlignment="Center"
+                  Selected="{Binding IsCustomizing}" Padding="14 7" CornerRadius="18" BorderWidth="0" Background="{Resource CuiPanelBrush}">
+            <Container Type="Horizontal Stack" CellGap="9" IsHitTestVisible="False">
+              <Image Source="icon:sliders" Width="16" Height="16" VerticalAlignment="Center" />
+              <Text Text="{Binding CustomiseLabel}" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
+            </Container>
+          </Button>
         </Container>
         <Container id="dashboard-scroll" Row="1" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False">
-          <Container id="dashboard-content" Type="Vertical Stack" MaxWidth="1160" HorizontalAlignment="Stretch" Margin="20 4 20 24" CellGap="20">
+          <Container id="dashboard-content" Type="Vertical Stack" MaxWidth="1080" HorizontalAlignment="Stretch" Margin="24 4 24 36" CellGap="26">
             <Container Type="Overlay" HorizontalScrolling="True" VerticalScrolling="False" IsVisible="{Binding ShowPageTabs}">
               <Container id="dashboard-page-tabs" Type="Horizontal Stack" CellGap="6" />
             </Container>
-            <Container id="dashboard-customise" Type="Vertical Stack" IsVisible="{Binding IsCustomizing}" CellGap="12" Padding="16" CornerRadius="12" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
-              <Text Text="Make this dashboard yours" FontSize="17" FontWeight="SemiBold" Foreground="{Resource CuiTextBrush}" />
+            <Container id="dashboard-customise" Type="Vertical Stack" IsVisible="{Binding IsCustomizing}" CellGap="12" Padding="16" CornerRadius="12" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}">
+              <Text Text="Customise dashboard" FontSize="17" FontRole="SectionTitle" Foreground="{Resource CuiTextBrush}" />
               <Text Text="Drag a card by its heading, resize from its corner, or hide it. Changes save to the current page." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Container Type="Wrap" CellGap="8">
                 <Button id="dashboard-edit-page" Content="Edit page" AccessibleName="Edit dashboard page" />
@@ -32,6 +38,8 @@
                 <Button id="dashboard-edit-with-ai" Content="Edit with 9to1" AccessibleName="Edit dashboard with 9to1" />
               </Container>
               <Container id="dashboard-widget-controls" Type="Wrap" IsVisible="False" CellGap="8">
+                <Button id="dashboard-overview" Content="{Binding OverviewAction, fallback=Show overview}"
+                        IsVisible="{Binding CanEditOverview, fallback=false}" Tooltip="Recent work, today’s tasks and study progress" />
                 <Button id="dashboard-add-widget" Content="Add widget" AccessibleName="Add a dashboard widget" />
                 <Button id="dashboard-undo-layout" Content="Undo" IsEnabled="False" AccessibleName="Undo dashboard layout change" />
                 <Button id="dashboard-redo-layout" Content="Redo" IsEnabled="False" AccessibleName="Redo dashboard layout change" />
@@ -68,26 +76,27 @@
                 <Button id="dashboard-attention-refresh" Action="RefreshDashboardAttention" Content="Refresh requests"
                         IsEnabled="{Binding CanRefreshDashboardAttention, fallback=false}" HorizontalAlignment="Left" Chromeless="True" />
               </Container>
+              <Container Type="Vertical Stack" CellGap="24" IsVisible="{Binding ShowDashboardContent, fallback=true}">
               <Container id="dashboard-continue-working" Type="Vertical Stack" CellGap="8" IsVisible="{Binding HasBriefingLibrary, fallback=false}">
                 <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
-                  <Text Text="Continue working" FontSize="20" FontRole="SectionTitle" VerticalAlignment="Center" />
-                  <Button id="dashboard-briefing-library" Column="1" Action="OpenBriefingLibrary" Content="View files"
+                  <Text Text="Continue working" FontSize="17" FontRole="SectionTitle" VerticalAlignment="Center" />
+                  <Button id="dashboard-briefing-library" Column="1" Action="OpenBriefingLibrary" Content="Open Library" Background="Transparent" BorderWidth="0"
                           AccessibleName="View files in Home Library" VerticalAlignment="Center" Chromeless="True" />
                 </Container>
-                <Text Text="Recently modified documents from Library. Each opens in its original app."
-                      IsVisible="{Binding HasBriefingLibrarySource, fallback=false}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Container id="dashboard-library-host" Type="Overlay" IsVisible="{Binding HasBriefingLibrarySource, fallback=false}" />
-                <Text Text="Documents are unavailable here. Browse your files and notebooks in Library."
+                <Text Text="View your recent documents in Library."
                       IsVisible="{Binding HasBriefingLibraryFallback, fallback=false}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
               <Container id="dashboard-briefing-agenda" Type="Grid" ColumnSizes="{Binding BriefingColumns, fallback=1fr}" RowSizes="{Binding BriefingRows, fallback=Auto Auto}" CellGap="16">
-                <Container id="dashboard-today" Type="Vertical Stack" CellGap="12" Padding="18" CornerRadius="16"
-                           Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
+                <Container id="dashboard-today" Type="Vertical Stack" CellGap="14" Padding="16" CornerRadius="15"
+                           Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}">
                   <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
                     <Container Type="Vertical Stack" CellGap="3">
-                      <Text Text="Today" FontSize="20" FontRole="SectionTitle" />
-                      <Text Text="Your schedule from Planner" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                      <Text id="dashboard-briefing-date" Text="{Binding BriefingTodayDate}" FontSize="12"
+                      <Container Type="Horizontal Stack" CellGap="9">
+                        <Image Source="icon:calendar" Width="18" Height="18" VerticalAlignment="Center" />
+                        <Text Text="Today" FontSize="17" FontRole="SectionTitle" VerticalAlignment="Center" />
+                      </Container>
+                      <Text id="dashboard-briefing-date" Text="From Planner" FontSize="12" Margin="27 3 0 0"
                             Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                     </Container>
                     <Button id="dashboard-briefing-tasks" Column="1" Action="OpenBriefingTasks" Content="Open Tasks"
@@ -98,7 +107,7 @@
                   <Repeat id="dashboard-today-items" Source="{Binding BriefingTodayItems}" As="agenda" Key="{Binding agenda.Key}">
                     <Container id="dashboard-today-entry" Type="Grid" ColumnSizes="84 1fr" CellGap="9" MinHeight="48"
                                BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
-                      <Text Text="{Binding agenda.Time}" FontSize="13" FontWeight="700" Foreground="{Resource CuiAccentBrush}"
+                      <Text Text="{Binding agenda.Time}" FontSize="13" FontWeight="700" Foreground="{Resource CuiAccentTextForegroundBrush}"
                             TextWrapping="Wrap" VerticalAlignment="Center" />
                       <Container Column="1" Type="Vertical Stack" CellGap="3" VerticalAlignment="Center">
                         <Text Text="{Binding agenda.Title}" FontWeight="700" TextWrapping="Wrap" />
@@ -108,95 +117,109 @@
                   </Repeat>
                 </Container>
                 <Container id="dashboard-study-week" Row="{Binding BriefingStudyRow, fallback=1}" Column="{Binding BriefingStudyColumn, fallback=0}"
-                           Type="Vertical Stack" CellGap="8" Padding="18" CornerRadius="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
-                  <Text Text="Study this week" FontSize="20" FontRole="SectionTitle" TextWrapping="Wrap" />
-                  <Text Text="{Binding BriefingStudyTime}" IsVisible="{Binding HasBriefingStudyTime, fallback=false}"
-                        FontSize="32" FontWeight="800" TextWrapping="Wrap" />
-                  <Text Text="{Binding BriefingStudyStatus}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                  <Text Text="Measured from Study lessons. A weekly target is not provided by this source."
-                        FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding HasBriefingStudyTime, fallback=false}" />
-                  <Button id="dashboard-briefing-study" Action="OpenBriefingStudy" Content="View progress" AccessibleName="View progress in Study Space"
-                          IsVisible="{Binding HasBriefingStudy, fallback=false}" HorizontalAlignment="Left" Chromeless="True" />
-                </Container>
-              </Container>
-            </Container>
-            <Container id="dashboard-device-models" Type="Vertical Stack" IsVisible="{Binding HasModelSource}" CellGap="12">
-              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
-                <Container Type="Vertical Stack" CellGap="4">
-                  <Text Text="Models for your device" FontSize="20" FontWeight="SemiBold" Foreground="{Resource CuiTextBrush}" />
-                  <Text Text="Local models selected against your available RAM and GPU memory." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                </Container>
-                <Button Column="1" action="RefreshRecommendations" Content="Refresh" AccessibleName="Refresh device-based model recommendations" VerticalAlignment="Center" />
-              </Container>
-              <Container Type="Vertical Stack" CellGap="4" Padding="14" CornerRadius="10" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
-                <Text id="dashboard-device-summary" Text="{Binding DeviceSummary}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
-                <Text Text="{Binding DeviceMemory}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-              </Container>
-              <Container id="dashboard-model-cards" Type="Grid" ColumnSizes="{Binding ModelColumns}" RowSizes="Auto Auto Auto" CellGap="12">
-                <Repeat Source="{Binding RecommendedModels}" As="model" Key="{Binding model.Key}" ItemRow="{Binding model.Row}" ItemColumn="{Binding model.Column}">
-                  <Container id="dashboard-model-card" Type="Grid" RowSizes="Auto 1fr Auto" Padding="16" CellGap="14" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
-                    <Container Type="Vertical Stack" CellGap="5">
-                      <Text Text="{Binding model.Publisher}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                      <Text Text="{Binding model.Name}" FontSize="17" FontWeight="SemiBold" Foreground="{Resource CuiTextBrush}" TextWrapping="Wrap" />
-                    </Container>
-                    <Container Row="1" Type="Vertical Stack" CellGap="6">
-                      <Text Text="{Binding model.FitLabel}" FontWeight="SemiBold" Foreground="{Resource CuiAccentBrush}" TextWrapping="Wrap" />
-                      <Text Text="{Binding model.DownloadSize}" FontSize="12" Foreground="{Resource CuiTextBrush}" />
-                      <Text Text="{Binding model.Format}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                      <Text Text="{Binding model.Explanation}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                    </Container>
-                    <Button id="dashboard-model-review" Row="2" action="ReviewModel" Content="Review &amp; install" AccessibleName="Review this recommended model and its verified download" HorizontalAlignment="Left" />
+                           Type="Vertical Stack" CellGap="8" Padding="18" CornerRadius="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}">
+                  <Container Type="Grid" ColumnSizes="18 1fr Auto" CellGap="9">
+                    <Image Source="icon:study" Width="18" Height="18" VerticalAlignment="Center" />
+                    <Text Column="1" Text="Study this week" FontSize="17" FontRole="SectionTitle" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <Button Column="2" id="dashboard-briefing-study" Action="OpenBriefingStudy" Content="View progress" AccessibleName="View progress in Study Space"
+                            IsVisible="{Binding HasBriefingStudy, fallback=false}" Background="Transparent" BorderWidth="0" />
                   </Container>
-                </Repeat>
+                  <Container Type="Wrap" CellGap="12">
+                    <Text Text="{Binding BriefingStudyTime}" IsVisible="{Binding HasBriefingStudyTime, fallback=false}" FontSize="23" FontWeight="750" VerticalAlignment="Center" />
+                    <Text Text="{Binding BriefingStudyStatus}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                  </Container>
+                </Container>
               </Container>
-              <Text id="dashboard-model-status" Text="{Binding ModelStatus}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-              <Container Type="Vertical Stack" IsVisible="{Binding IsReviewingModel}" CellGap="8">
-                <Button action="CloseModelReview" Content="Close model review" HorizontalAlignment="Left" AccessibleName="Close model review" />
-                <Container id="dashboard-model-browser" Type="Vertical Stack" />
               </Container>
             </Container>
-            <Button id="dashboard-discover" Content="Browse all models" AccessibleName="Open Home Discover model catalogue" HorizontalAlignment="Left" />
-            <Container Type="Vertical Stack" CellGap="12">
-              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
-                <Container Type="Vertical Stack" CellGap="3">
-                  <Text Text="Your day, at a glance" FontSize="18" FontWeight="SemiBold" Foreground="{Resource CuiTextBrush}" />
-                  <Text id="dashboard-widget-status" Text="Loading your latest activity…" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container Type="Vertical Stack" CellGap="14">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                <Container Type="Wrap" CellGap="14" VerticalAlignment="Center">
+                  <Text Text="Widgets" FontSize="17" FontRole="SectionTitle" VerticalAlignment="Center" />
+                  <Text id="dashboard-widget-status" Text="Refreshing…" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
                 </Container>
-                <Button id="dashboard-refresh-widgets" Column="1" Content="Refresh" AccessibleName="Refresh dashboard widgets" VerticalAlignment="Center" />
+                <Button id="dashboard-refresh-widgets" Column="1" AccessibleName="Refresh dashboard widgets" Tooltip="Refresh widgets"
+                        Background="Transparent" Padding="7" BorderWidth="0" Width="34" Height="34" VerticalAlignment="Center">
+                  <Image Source="icon:refresh" Width="17" Height="17" />
+                </Button>
               </Container>
               <Container id="dashboard-live-widgets" Type="Vertical Stack" />
+            </Container>
+            <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding ShowDashboardContent, fallback=true}">
+              <Container Type="Wrap" CellGap="12">
+                <Text Text="Local models" FontSize="17" FontRole="SectionTitle" VerticalAlignment="Center" />
+                <Button id="dashboard-discover" Content="Model Hub" AccessibleName="Open Model Hub" Padding="14 7" />
+                <Button action="RefreshRecommendations" Content="{Binding FindModelLabel, fallback=Find suggestions}" IsVisible="{Binding HasModelSource}"
+                        Tooltip="Compare the Hugging Face catalogue with available memory on this device." Padding="14 7" />
+              </Container>
+              <Container id="dashboard-device-models" Type="Vertical Stack" IsVisible="{Binding ShowModelSuggestions, fallback=false}" CellGap="12">
+                <Text id="dashboard-device-memory" Text="{Binding DeviceMemory}" IsVisible="{Binding HasDeviceDetails, fallback=false}"
+                      FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Container id="dashboard-model-cards" Type="Grid" ColumnSizes="{Binding ModelColumns}" RowSizes="{Binding ModelRows, fallback=Auto}"
+                           IsVisible="{Binding HasRecommendations, fallback=false}" CellGap="12">
+                  <Repeat Source="{Binding RecommendedModels}" As="model" Key="{Binding model.Key}" ItemRow="{Binding model.Row}" ItemColumn="{Binding model.Column}">
+                    <Button id="dashboard-model-review" action="ReviewModel" AccessibleName="{Binding model.Name}" Tooltip="{Binding model.Explanation}"
+                            Background="{Resource CuiPanelBrush}" BorderWidth="0" CornerRadius="15" HorizontalContentAlignment="Stretch" Padding="16">
+                      <Container id="dashboard-model-card" Type="Vertical Stack" CellGap="7" IsHitTestVisible="False">
+                        <Text Text="{Binding model.Publisher}" FontSize="12" FontWeight="550" TextTrimming="CharacterEllipsis" />
+                        <Text Text="{Binding model.Name}" FontSize="15" FontWeight="700" TextWrapping="Wrap" />
+                        <Container Type="Wrap" CellGap="12">
+                          <Text Text="{Binding model.DownloadSize}" FontSize="12" />
+                          <Text Text="{Binding model.FitLabel}" FontSize="12" />
+                        </Container>
+                        <Text Text="Review model" FontSize="13" FontWeight="650" Margin="0 7 0 0" />
+                      </Container>
+                    </Button>
+                  </Repeat>
+                </Container>
+                <Text id="dashboard-model-status" Text="{Binding ModelStatus}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Container Type="Vertical Stack" IsVisible="{Binding IsReviewingModel}" CellGap="8">
+                  <Button action="CloseModelReview" Content="Close model review" HorizontalAlignment="Left" AccessibleName="Close model review" />
+                  <Container id="dashboard-model-browser" Type="Vertical Stack" />
+                </Container>
+              </Container>
             </Container>
           </Container>
         </Container>
       </Container>
     </Page>
     <!-- Named authored fragment, mounted by the dashboard's canonical layout adapter. -->
-    <Container id="dashboard-widget-card" Type="Grid" RowSizes="Auto 1fr Auto" Padding="16" CellGap="10" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" ClipToBounds="True">
-      <Container id="widget-drag-handle" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Tooltip="{Binding Description}">
-        <Text Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
-        <Text Column="1" Text="{Binding Badge}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+    <Container id="dashboard-widget-card" Type="Grid" RowSizes="Auto 1fr Auto" Padding="15" CellGap="8" CornerRadius="15"
+               Background="{Resource CuiPanelBrush}" BorderWidth="0" ClipToBounds="True">
+      <Container id="widget-drag-handle" Type="Grid" ColumnSizes="18 1fr Auto" CellGap="9" Tooltip="{Binding Description}" MinHeight="23">
+        <Image Source="{Binding Icon}" Width="18" Height="18" VerticalAlignment="Center" />
+        <Text Column="1" Text="{Binding Title}" FontSize="14" FontWeight="700" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+        <Text Column="2" Text="{Binding Badge}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
       </Container>
-      <Container Row="1" Type="Vertical Stack" CellGap="5">
-        <Text Text="{Binding Primary}" FontSize="28" FontWeight="SemiBold" Foreground="{Resource CuiTextBrush}" TextTrimming="CharacterEllipsis" />
-        <Text Text="{Binding Secondary}" IsVisible="{Binding ShowDetail}" FontSize="12" TextWrapping="Wrap" MaxLines="3" Foreground="{Resource CuiTextSoftBrush}" />
+      <Container Row="1" Type="Vertical Stack" CellGap="5" VerticalAlignment="Center">
+        <Text Text="{Binding Primary}" FontSize="{Binding ValueSize, fallback=22}" FontWeight="700" TextTrimming="CharacterEllipsis" />
+        <Text Text="{Binding Secondary}" IsVisible="{Binding ShowDetail}" FontSize="12.5" FontWeight="500" MaxLines="2"
+              TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Foreground="{Resource CuiTextSoftBrush}" />
       </Container>
-      <Container Row="2" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
-        <Container Type="Wrap" CellGap="6">
-          <Button action="OpenWidget" Content="{Binding OpenLabel}" AccessibleName="{Binding OpenName}" Padding="10 5" MinHeight="28" />
-          <Button action="HideWidget" Content="Hide" IsVisible="{Binding IsCustomizing}" AccessibleName="{Binding HideName}" Padding="10 5" MinHeight="28" />
-        </Container>
-        <Button id="widget-resize-handle" Column="1" Content="↘" IsVisible="{Binding IsCustomizing}" AccessibleName="Resize dashboard widget" Tooltip="Drag to resize" Padding="4" MinWidth="28" MinHeight="28" />
+      <Container Row="2" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="6">
+        <Button action="OpenWidget" Content="{Binding OpenLabel}" AccessibleName="{Binding OpenName}" Interactive="{Binding CanOpen}"
+                ToolTip="{Binding OpenHint}" HorizontalAlignment="Left" Padding="10 5" MinHeight="30" CornerRadius="15" />
+        <Button Column="1" action="HideWidget" Content="Hide" IsVisible="{Binding IsCustomizing}" AccessibleName="{Binding HideName}" Padding="9 5" MinHeight="30" />
+        <Button id="widget-resize-handle" Column="2" IsVisible="{Binding IsCustomizing}" AccessibleName="Resize dashboard widget"
+                Tooltip="Drag to resize" Padding="4" Width="30" Height="30" MinHeight="30" Background="Transparent" BorderWidth="0">
+          <Image Source="icon:expand" Width="15" Height="15" />
+        </Button>
       </Container>
     </Container>
-    <Container id="dashboard-widget-compact" Type="Grid" RowSizes="Auto 1fr" Padding="10" CellGap="6" CornerRadius="12" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" ClipToBounds="True">
-      <Container id="widget-compact-drag-handle" Type="Grid" ColumnSizes="1fr Auto" CellGap="6" Tooltip="{Binding Secondary}">
-        <Text Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{Resource CuiTextBrush}" />
-        <Button Column="1" action="HideWidget" Content="Hide" IsVisible="{Binding IsCustomizing}" AccessibleName="{Binding HideName}" Padding="5 2" MinHeight="24" />
+    <Container id="dashboard-widget-compact" Type="Grid" RowSizes="Auto 1fr" Padding="10 8" CellGap="4" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderWidth="0" ClipToBounds="True">
+      <Container id="widget-compact-drag-handle" Type="Grid" ColumnSizes="16 1fr Auto" CellGap="6" Tooltip="{Binding Secondary}">
+        <Image Source="{Binding Icon}" Width="16" Height="16" VerticalAlignment="Center" />
+        <Text Column="1" Text="{Binding Title}" FontSize="13" FontWeight="650" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+        <Button Column="2" action="HideWidget" Content="Hide" IsVisible="{Binding IsCustomizing}" AccessibleName="{Binding HideName}" Padding="5 2" MinHeight="24" />
       </Container>
       <Container Row="1" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="5" VerticalAlignment="Center">
-        <Text Text="{Binding Primary}" FontSize="22" FontWeight="SemiBold" Foreground="{Resource CuiTextBrush}" TextTrimming="CharacterEllipsis" />
-        <Button Column="1" action="OpenWidget" Content="{Binding OpenLabel}" AccessibleName="{Binding OpenName}" Padding="6 4" MinHeight="28" />
-        <Button id="widget-compact-resize-handle" Column="2" Content="↘" IsVisible="{Binding IsCustomizing}" AccessibleName="Resize dashboard widget" Tooltip="Drag to resize" Padding="3" MinWidth="24" MinHeight="28" />
+        <Text Text="{Binding Primary}" FontSize="16" FontWeight="700" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+        <Button Column="1" action="OpenWidget" Content="{Binding OpenLabel}" AccessibleName="{Binding OpenName}" ToolTip="{Binding OpenHint}"
+                Interactive="{Binding CanOpen}" Padding="6 4" MinHeight="28" />
+        <Button id="widget-compact-resize-handle" Column="2" IsVisible="{Binding IsCustomizing}" AccessibleName="Resize dashboard widget"
+                Tooltip="Drag to resize" Padding="3" Width="26" Height="28" MinWidth="24" MinHeight="28" Background="Transparent" BorderWidth="0">
+          <Image Source="icon:expand" Width="14" Height="14" />
+        </Button>
       </Container>
     </Container>
   </Theme>

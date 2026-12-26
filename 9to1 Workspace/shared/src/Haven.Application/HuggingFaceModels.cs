@@ -15,7 +15,11 @@ public interface IHuggingFaceModelService
 
 public sealed record HuggingFaceModelSummary(string RepositoryId, long Downloads, long Likes, bool Gated);
 public sealed record HuggingFaceModelDetails(string RepositoryId, string CommitSha, string License, bool Gated,
-    IReadOnlyList<HuggingFaceModelFile> Files);
+    IReadOnlyList<HuggingFaceModelFile> Files)
+{
+    /// <summary>Optional upstream task classification, never proof of runtime fit.</summary>
+    public string? PipelineTag { get; init; }
+}
 public sealed record HuggingFaceModelFile(string Path, long Size, string Sha256);
 public enum HuggingFaceInstallPhase { Downloading, Validating, Importing, Installed }
 public sealed record HuggingFaceInstallProgress(HuggingFaceInstallPhase Phase, long ReceivedBytes, long TotalBytes);

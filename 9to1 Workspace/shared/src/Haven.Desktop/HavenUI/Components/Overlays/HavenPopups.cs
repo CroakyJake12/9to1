@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 
@@ -43,7 +44,8 @@ public sealed class HavenMobilePopup : Flyout
     }
 }
 
-/// <summary>Blurred menu flyout using canonical dropdown presenter styling.</summary>
+/// <summary>Menu and editor flyouts follow the theme of the invoking surface, even
+/// when the platform puts their presenter in a detached native window.</summary>
 public sealed class HavenDropdown : Flyout
 {
     public HavenDropdown()
@@ -51,5 +53,28 @@ public sealed class HavenDropdown : Flyout
         Placement = PlacementMode.BottomEdgeAlignedLeft;
         ShowMode = FlyoutShowMode.Transient;
         FlyoutPresenterClasses.Add("havenDropdownPresenter");
+        Opening += (_, _) => ConnectSurface();
+        Closed += (_, _) => DisconnectSurface();
+    }
+
+    private IDisposable? _background;
+    private IDisposable? _edge;
+
+    private void ConnectSurface()
+    {
+        DisconnectSurface();
+        if (Target is not { } anchor || Content is not HavenDropdownCard card) return;
+        if (!anchor.TryFindResource("CuiPopupOpaqueFallbackBrush", out _)) return;
+        _background = card.Bind(Border.BackgroundProperty, anchor.GetResourceObservable("CuiPopupOpaqueFallbackBrush"));
+        _edge = card.Bind(Border.BorderBrushProperty, anchor.GetResourceObservable("CuiPopupBorderBrush"));
+        card.SetCurrentValue(Border.BorderThicknessProperty, new Thickness(1));
+    }
+
+    private void DisconnectSurface()
+    {
+        _edge?.Dispose();
+        _edge = null;
+        _background?.Dispose();
+        _background = null;
     }
 }

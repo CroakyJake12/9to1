@@ -20,7 +20,7 @@ public sealed class HomeDashboardModelSource(ILocalModelHardwareProbe hardware, 
         if (actor is null) throw new UnauthorizedAccessException("The active Home profile is unavailable.");
         var device = await hardware.ReadAsync(token).ConfigureAwait(false);
         if (!Equals(actor, await profile(token))) throw new UnauthorizedAccessException("The active Home profile changed.");
-        if (!networkAllowed()) return new(device, [], "Local-only mode is on. Open Discover to inspect your installed models.", actor);
+        if (!networkAllowed()) return new(device, [], "Local-only mode is on. Open Model Hub to inspect your installed models.", actor);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(25));
         var observed = new List<(HuggingFaceModelSummary, HuggingFaceModelDetails)>();
@@ -47,11 +47,11 @@ public sealed class HomeDashboardModelSource(ILocalModelHardwareProbe hardware, 
         if (!networkAllowed()) return new(device, [], "Local-only mode is on. Online recommendations were cleared.", actor);
         var models = LocalModelMemoryEstimator.Rank(device, observed);
         var status = models.Count == 0
-            ? device.AvailableRamBytes is null ? "Available RAM could not be measured, so hardware fit is unknown. Browse Discover to inspect models."
-                : failures > 0 ? "Model recommendations could not be loaded. Retry or browse Discover." : "No inspected model fits the measured available memory. Browse Discover for smaller models."
-            : $"Memory-fit estimates from {observed.Count} Hugging Face repositories, ordered by fit then downloads. " +
-                "File size × 1.25 + 1 GiB overhead; context needs vary. Compatibility is checked at load time.";
-        if (models.Count > 0 && failures > 0) status += " Some repositories were unavailable.";
+            ? device.AvailableRamBytes is null ? "Couldn’t measure available memory. You can still browse Model Hub."
+                : failures > 0 ? "Couldn’t find a match in the available results. Refresh or browse Model Hub."
+                : "No matching language models in this selection. Try Model Hub."
+            : "Estimates use available memory. Compatibility is checked when a model loads.";
+        if (models.Count > 0 && failures > 0) status += " Some results were unavailable.";
         return new(device, models, status, actor);
     }
 }

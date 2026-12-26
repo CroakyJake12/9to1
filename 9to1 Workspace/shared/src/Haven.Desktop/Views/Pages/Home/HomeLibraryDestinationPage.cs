@@ -229,7 +229,7 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         var scale = Content is Control root ? CuiInterfaceScale.For(root) : _initialInterfaceScale;
         var width = CuiInterfaceScale.LogicalWidth(physicalWidth, scale);
         var wide = width >= 780;
-        var columns = width >= 900 ? 3 : width >= 580 ? 2 : 1;
+        var columns = _dashboardPresentation ? 1 : width >= 900 ? 3 : width >= 580 ? 2 : 1;
         _wideLibrary = wide;
         _bindings.Set("LibraryWide", wide);
         _bindings.Set("LibraryQueryWidth", Math.Clamp(width - (width >= 640 ? 426 : 65), 210, 475));
@@ -740,12 +740,16 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
             ? _rows.Length == 1 ? "1 item" : $"{_rows.Length} items"
             : $"{_query.Offset + 1}–{_query.Offset + _rows.Length}");
         _bindings.Set("HasLibraryResults", _rows.Length > 0);
-        _bindings.Set("HasLibraryEmpty", _selectBoardFolder is null && !HasDocumentOptions && _page is { Succeeded: true, Items.Count: 0 });
+        _bindings.Set("HasLibraryEmpty", _selectBoardFolder is null && (_dashboardPresentation || !HasDocumentOptions) &&
+            _page is { Succeeded: true, Items.Count: 0 });
         _bindings.Set("IsBoardFolderSelection", _selectBoardFolder is not null);
         _bindings.Set("CanOpenBoardFilesSetup", available && _selectBoardFolder is not null && _source is Haven.Desktop.Services.NativeHomeFilesLibrarySource { RequiresWorkspaceSetup: true } && _openFilesSetup is not null);
         _bindings.Set("CanConfirmBoardFolder", available && _selectedBoardFolder is not null && !_folderSelection.Task.IsCompleted);
         _bindings.Set("CanCancelBoardFolder", available && _selectBoardFolder is not null && !_folderSelection.Task.IsCompleted);
-        var notice = !_busy && _selectBoardFolder is null && _page?.Succeeded == true ? _source?.AvailabilityNotice : null;
+        // Dashboard previews the recent items that are available. Provider
+        // setup and per-source notices belong with their controls in Library.
+        var notice = !_dashboardPresentation && !_busy && _selectBoardFolder is null &&
+            _page?.Succeeded == true ? _source?.AvailabilityNotice : null;
         RefreshDocumentSetup(available);
         var status = _page?.Succeeded == true && _status == _page.Message ? null : _status;
         var summary = string.Join(" ", new[] { status, notice, !_busy && _page is not null && !queryMatches
@@ -754,6 +758,8 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
             summary = available ? "Your Boards folder isn’t available. Check your Files workspace and refresh."
                 : "Checking your Boards folder…";
         _bindings.Set("LibrarySummary", summary);
+        _bindings.Set("LibraryEmptyMessage", _dashboardPresentation
+            ? "Recently edited files and conversations will appear here." : "No items match these filters.");
         _bindings.Set("HasLibrarySummary", !string.IsNullOrWhiteSpace(summary));
         _bindings.Set("CanSearchLibrary", available);
         _bindings.Set("CanOpenHomeLibraryArtifact", available && _page?.Succeeded == true);

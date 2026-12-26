@@ -75,6 +75,14 @@ public sealed partial class NewDashboardPage
     }
 
     public event EventHandler<string>? DashboardActionRequested;
+    private Func<CancellationToken, Task<bool>>? _openPrivateTab;
+
+    internal void BindHostedWidgetActions(Func<CancellationToken, Task<bool>> openPrivateTab)
+    {
+        _openPrivateTab = openPrivateTab;
+        _widgetCanvas.IsHostedActionAvailable = key => key is
+            "new-chat" or "chat" or "plan" or "study" or "studio" or "automations" or "browse";
+    }
 
     private void ConfigureWidgetWorkspace()
     {
@@ -83,6 +91,7 @@ public sealed partial class NewDashboardPage
         DynamicRowsPanel.Children.Clear();
 
         SetDashboardValue(_widgetControls!, "IsVisible", true);
+        _overviewButton.Click += async (_, _) => await RunHomeEventAsync(ToggleOverviewAsync);
         AddWidgetButton.Click += (_, _) => ShowCustomWidgetEditor(null, AddWidgetButton);
         RefreshWidgetsButton.Click += async (_, _) => await RunHomeEventAsync(RefreshWidgetSurfaceAsync);
         _widgetUndoButton!.Click += (_, _) => _widgetCanvas.Undo();
@@ -97,7 +106,17 @@ public sealed partial class NewDashboardPage
         _widgetCanvas.LayoutChanged += OnWidgetLayoutChanged;
         _widgetCanvas.OpenRequested += actionKey =>
         {
-            if (!TryOpenCustomWidget(actionKey)) DashboardActionRequested?.Invoke(this, actionKey);
+            if (!_dashboardActive || _disposed || _homeWork.IsRetiring || TryOpenCustomWidget(actionKey)) return;
+            if (actionKey == "browse" && _openPrivateTab is { } open)
+            {
+                _ = RunHomeEventAsync(async token =>
+                {
+                    if (!await open(token) && _dashboardActive && !_disposed && _widgetStatus is not null)
+                        SetDashboardValue(_widgetStatus, "Text", "Finish the current browser action and try again.");
+                });
+                return;
+            }
+            DashboardActionRequested?.Invoke(this, actionKey);
         };
 
         DynamicRowsPanel.Children.Add(_widgetCanvas);
@@ -178,7 +197,7 @@ public sealed partial class NewDashboardPage
             }
             finalStatus = staleSnapshot
                 ? $"Snapshot is older than {WidgetStaleAfter.TotalMinutes:0} minutes; values are marked stale."
-                : $"Updated {DateTimeOffset.Now:t} · {loaded.Count(item => item.View.State == DashboardWidgetDataState.Ready)} live widgets";
+                : $"Updated {DateTimeOffset.Now:t}";
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -196,7 +215,7 @@ public sealed partial class NewDashboardPage
             ReportBriefingSnapshotUnavailable();
             finalStatus = _widgetCache.Count > 0
                 ? "Dashboard refresh failed; last known values are marked stale."
-                : "Dashboard data is unavailable. No values have been invented.";
+                : "Dashboard data is unavailable. Try Refresh.";
         }
         finally
         {
@@ -293,16 +312,21 @@ public sealed partial class NewDashboardPage
         return created;
     }
 
+    private async Task ToggleOverviewAsync(CancellationToken token)
+    {
+        if (!_widgetCustomizing || !_homeBriefingEnabled || _selectedPageId != HomePageId ||
+            _widgetLayoutState is not { } layout || !_dashboardActive) return;
+        _widgetLayoutState = layout with { UsesHomeBriefing = !layout.UsesHomeBriefing };
+        PublishHomeBriefingVisibility();
+        await SaveWidgetLayoutStateAsync(syncLegacyHome: false);
+        if (ShowsHomeBriefing) await RefreshWidgetSurfaceAsync(token);
+    }
+
     private void OnWidgetLayoutChanged(IReadOnlyList<DashboardWidgetPlacement> layout)
     {
         if (_widgetLayoutState is null)
             _widgetLayoutState = new DashboardWidgetLayoutState(1, new Dictionary<string, List<DashboardWidgetPlacement>>(StringComparer.OrdinalIgnoreCase));
         _widgetLayoutState.Pages[_selectedPageId] = layout.ToList();
-        if (_selectedPageId == HomePageId && _widgetLayoutState.UsesHomeBriefing)
-        {
-            _widgetLayoutState = _widgetLayoutState with { UsesHomeBriefing = false };
-            PublishHomeBriefingVisibility();
-        }
         RebuildHiddenWidgetPalette();
         RefreshWidgetToolbar();
         _ = SaveWidgetLayoutStateAsync(_selectedPageId.Equals(HomePageId, StringComparison.OrdinalIgnoreCase));
@@ -501,6 +525,8 @@ public sealed partial class NewDashboardPage
         if (_disposed || _homeWork.IsRetiring) return;
         _widgetCustomizing = value;
         _dashboardBindings.Set("IsCustomizing", value);
+        _dashboardBindings.Set("ShowDashboardContent", !value);
+        if (value && _dashboardScroll?.Child is ScrollViewer scroll) scroll.ScrollToHome();
         _dashboardBindings.Set("CustomiseLabel", value ? "Done" : "Customise");
         _dashboardBindings.Set("ShowPageTabs", value || _pages.Count > 1);
         _widgetCanvas.SetCustomizing(value);

@@ -2618,7 +2618,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         return surface;
     }
 
-    private (Guid Instance, string Before, string After)? _lastChoiceInsertion;
+    private (Guid Instance, long Revision, string Before, string After)? _lastChoiceInsertion;
 
     private void OfferChoiceDraft(Guid instance, string answer)
     {
@@ -2626,12 +2626,13 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         // attachments already in the composer. Replacing a previous choice
         // is allowed only until another edit or conversation intervenes.
         var before = _composerInput.Text;
-        if (_lastChoiceInsertion is { } last && last.Instance == instance && last.After == before)
+        if (_lastChoiceInsertion is { } last && last.Instance == instance && last.After == before &&
+            last.Revision == Volatile.Read(ref _originalComposerRevision))
             before = last.Before;
         var join = before.Length == 0 || char.IsWhiteSpace(before[^1]) ? "" : " ";
         var after = before + join + answer;
         SetDraft(after);
-        _lastChoiceInsertion = (instance, before, after);
+        _lastChoiceInsertion = (instance, Volatile.Read(ref _originalComposerRevision), before, after);
     }
 
     private GenUiDocument CreateGeneratedDocument(GenUiTemplateRequest request, string appKey) =>

@@ -13,7 +13,6 @@ public sealed partial class NewDashboardPage
     private IContainerRepository? _briefingStudy;
 
     internal event EventHandler<DashboardBriefingDestination>? BriefingDestinationRequested;
-    internal event EventHandler? HomeBriefingVisibilityChanged;
 
     internal void EnableHomeBriefing(IPlannerRepository? planner, IContainerRepository? study)
     {
@@ -52,13 +51,14 @@ public sealed partial class NewDashboardPage
     private void PublishHomeBriefingVisibility()
     {
         var show = ShowsHomeBriefing;
+        _dashboardBindings.Set("CanEditOverview", _homeBriefingEnabled && _selectedPageId == HomePageId && _widgetLayoutState is not null);
+        _dashboardBindings.Set("OverviewAction", show ? "Hide overview" : "Show overview");
         if (_publishedBriefingVisibility == show) return;
         _publishedBriefingVisibility = show;
         _dashboardBindings.Set("ShowHomeBriefing", show);
         _dashboardBindings.Set("ShowDashboardGreeting", !show);
         PublishAttentionBindings();
         if (!show) _briefingLibraryPage?.Deactivate();
-        HomeBriefingVisibilityChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private ValueTask OpenBriefingDestination(DashboardBriefingDestination destination)
@@ -138,7 +138,7 @@ public sealed partial class NewDashboardPage
                 time = FormatStudyMinutes(minutes.CurrentWeekMinutes);
                 status = minutes.WeeklyAverageMinutes > 0
                     ? $"Previous weekly average {FormatStudyMinutes(minutes.WeeklyAverageMinutes)}"
-                    : "No previous weekly average yet.";
+                    : minutes.CurrentWeekMinutes == 0 ? "No lessons recorded yet." : "Recorded lesson time";
             }
             catch (Exception error) when (error is UnauthorizedAccessException or IOException or InvalidOperationException)
             { /* Keep the real source failure and publish the unavailable Study state. */ }

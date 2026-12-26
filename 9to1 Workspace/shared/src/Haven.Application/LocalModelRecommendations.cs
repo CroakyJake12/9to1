@@ -58,14 +58,29 @@ public static class LocalModelMemoryEstimator
         : bytes < GiB ? (bytes / (1024d * 1024d)).ToString("0.#", CultureInfo.InvariantCulture) + " MiB"
         : (bytes / (double)GiB).ToString("0.#", CultureInfo.InvariantCulture) + " GiB";
 
+    // Catalogue size is useful for shortlisting a quantisation, never
+    // evidence that the smallest file is a complete language model. Exclude
+    // split weights, draft accelerators, adapters and auxiliary components
+    // from recommendations. They remain discoverable through Model Hub.
+    private static bool IsStandaloneCandidate(string repository, HuggingFaceModelFile file)
+    {
+        if (!file.Path.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase) || file.Size <= 0) return false;
+        var path = repository + "/" + file.Path;
+        return !System.Text.RegularExpressions.Regex.IsMatch(path,
+            @"(?:^|[._/ -])(?:adapter|adapters|lora|qlora|mmproj|projector|projection|draft|draftmodel|dflash|mtp|eagle[0-9]*|tokenizer|vocab|vocoder|encoder|decoder|vae|controlnet|vision|embedding|imatrix|wake[-_ ]?word|\d+-of-\d+)(?:[._/ -]|$)",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase |
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant |
+            System.Text.RegularExpressions.RegexOptions.NonBacktracking);
+    }
+
     public static IReadOnlyList<LocalModelRecommendation> Rank(LocalModelHardware hardware,
         IEnumerable<(HuggingFaceModelSummary Summary, HuggingFaceModelDetails Details)> repositories, int limit = 3)
     {
         if (limit is < 1 or > 12) throw new ArgumentOutOfRangeException(nameof(limit));
-        return repositories.SelectMany(item => item.Details.Files
-                .Where(file => file.Path.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase) &&
-                    !file.Path.Contains("mmproj", StringComparison.OrdinalIgnoreCase) &&
-                    !System.Text.RegularExpressions.Regex.IsMatch(file.Path, @"-\d{5}-of-\d{5}", System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+        return repositories
+            .Where(item => item.Details.PipelineTag is "text-generation" or "image-text-to-text" or "text2text-generation")
+            .SelectMany(item => item.Details.Files
+                .Where(file => IsStandaloneCandidate(item.Details.RepositoryId, file))
                 .Select(file => new LocalModelRecommendation(item.Details, file, Estimate(file.Size, hardware), item.Summary.Downloads))
                 .Where(item => item.Fit.Kind is LocalModelMemoryFit.Gpu or LocalModelMemoryFit.Cpu)
                 .OrderByDescending(item => item.Fit.Kind)

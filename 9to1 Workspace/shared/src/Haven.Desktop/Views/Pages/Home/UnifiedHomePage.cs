@@ -504,7 +504,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         _viewport.IsVisible = section is not ("newtab" or "briefing");
         Set(_newTabCustomise, "IsVisible", section == "newtab" && CanCustomiseNewTab && !IsNewTabCustomising);
         Set(_heading, "Text", HeadingFor(section));
-        UpdateHeaderVisibilityForDashboardBriefing();
+        UpdateSectionHeading();
         Set(_status, "IsVisible", false);
         Set(_status, "Text", string.Empty);
         if (section is "apps" or "hubs" or "hubs-customise")
@@ -578,12 +578,12 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
                 {
                     _dashboard = _createDashboard();
                     _dashboard.ModeRequested += OnDashboardApp;
+                    _dashboard.DashboardActionRequested += OnDashboardWidget;
                     _dashboard.ManageAppsRequested += OnManageApps;
                     _dashboard.DiscoverRequested += OnDiscover;
                     _dashboard.ConversationRequested += OnConversation;
                     _dashboard.ConfigureHomeBriefingLibrary(_createLibrary);
                     _dashboard.BriefingDestinationRequested += OnDashboardBriefingDestination;
-                    _dashboard.HomeBriefingVisibilityChanged += OnDashboardBriefingVisibilityChanged;
                 });
             }
             if (!original.IsAcceptedPublicationCurrent) return;
@@ -771,14 +771,9 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         address = HomeLaunchRouteResolver.Resolve(app.Key);
         return true;
     }
-    private void UpdateHeaderVisibilityForDashboardBriefing() =>
-        Set(_heading, "IsVisible", _section is not ("briefing" or "settings" or "newtab" or "events" or "library" or "apps" or "hubs" or "hubs-customise" or "explore" or "specialists" or "models") &&
-            (_section != "dashboard" || _dashboard?.ShowsHomeBriefing != true));
-
-    private void OnDashboardBriefingVisibilityChanged(object? sender, EventArgs args)
-    {
-        if (ReferenceEquals(sender, _dashboard) && _section == "dashboard") UpdateHeaderVisibilityForDashboardBriefing();
-    }
+    private void UpdateSectionHeading() =>
+        Set(_heading, "IsVisible", _section is not ("dashboard" or "briefing" or "settings" or "newtab" or "events" or
+            "library" or "apps" or "hubs" or "hubs-customise" or "explore" or "specialists" or "models"));
 
     private void OnDashboardBriefingDestination(object? sender, DashboardBriefingDestination destination)
     {
@@ -791,6 +786,24 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
             _ => null
         };
         if (address is not null) StartNavigation(address);
+    }
+
+    private void OnDashboardWidget(object? sender, string key)
+    {
+        if (!IsAlive || _section != "dashboard" || !ReferenceEquals(sender, _dashboard)) return;
+        // Only the established widget actions are destinations. A provider's
+        // label, arbitrary string, or saved note cannot become a URL or command.
+        var destination = key switch
+        {
+            "new-chat" => $"9to1://spaces/selected/{SpaceRegistry.ChatSpaceId:D}",
+            "chat" => $"9to1://spaces/selected/{SpaceRegistry.ChatSpaceId:D}/groups",
+            "plan" => $"9to1://spaces/selected/{SpaceRegistry.TasksSpaceId:D}",
+            "study" => $"9to1://spaces/selected/{SpaceRegistry.StudySpaceId:D}",
+            "studio" => "9to1://dev",
+            "automations" => "9to1://automations",
+            _ => null
+        };
+        if (destination is not null) StartNavigation(AppContentAddress.Parse(destination));
     }
 
     private void OnDashboardApp(object? sender, ModeDefinition mode)
@@ -1178,9 +1191,9 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         if (_dashboard is not null)
         {
             _dashboard.ModeRequested -= OnDashboardApp; _dashboard.ManageAppsRequested -= OnManageApps;
+            _dashboard.DashboardActionRequested -= OnDashboardWidget;
             _dashboard.DiscoverRequested -= OnDiscover; _dashboard.ConversationRequested -= OnConversation;
             _dashboard.BriefingDestinationRequested -= OnDashboardBriefingDestination;
-            _dashboard.HomeBriefingVisibilityChanged -= OnDashboardBriefingVisibilityChanged;
         }
         if (_discover is not null)
         {

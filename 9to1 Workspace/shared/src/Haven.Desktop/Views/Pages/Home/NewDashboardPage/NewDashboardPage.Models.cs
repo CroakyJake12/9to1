@@ -29,8 +29,10 @@ public sealed partial class NewDashboardPage
     private void ConfigureModelBindings()
     {
         _dashboardBindings.Set("HasModelSource", false);
+        _dashboardBindings.Set("ShowModelSuggestions", false);
+        _dashboardBindings.Set("HasDeviceDetails", false);
+        _dashboardBindings.Set("FindModelLabel", "Find suggestions");
         _dashboardBindings.Set("IsReviewingModel", false);
-        _dashboardBindings.Set("DeviceSummary", "Checking this device…");
         _dashboardBindings.Set("DeviceMemory", "Device details stay on this device.");
         _dashboardBindings.Set("ModelStatus", "Loading recommendations…");
         _dashboardBindings.Set("ModelColumns", "1fr");
@@ -61,22 +63,22 @@ public sealed partial class NewDashboardPage
         var generation = _activationGeneration;
         _modelSnapshot = null;
         PublishRecommendedModelRows();
-        _dashboardBindings.Set("ModelStatus", "Checking available memory and Hugging Face model files…");
+        _dashboardBindings.Set("ShowModelSuggestions", true);
+        _dashboardBindings.Set("HasDeviceDetails", false);
+        _dashboardBindings.Set("FindModelLabel", "Checking…");
+        _dashboardBindings.Set("ModelStatus", "Checking your device and the Hugging Face catalogue…");
         try
         {
             var snapshot = await AwaitHomeSourceAsync(_modelSource!.ReadAsync(cancellation.Token));
             if (cancellation.IsCancellationRequested || _disposed || !_dashboardActive || generation != _activationGeneration) return;
             _modelSnapshot = snapshot;
             var hardware = snapshot.Hardware;
-            var gpu = hardware.Gpus.Count == 0 ? "GPU memory unavailable" : string.Join(" · ", hardware.Gpus.Select(item =>
-            {
-                var cleanName = System.Text.RegularExpressions.Regex.Replace(item.Name, @"\s*\([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]\)", string.Empty);
-                return cleanName + (item.TotalBytes is { } bytes ? $" ({LocalModelMemoryEstimator.FormatBytes(bytes)} VRAM)" : " (VRAM unknown)");
-            }));
-            _dashboardBindings.Set("DeviceSummary", $"{hardware.Architecture} · {hardware.LogicalProcessors} threads · {gpu}");
-            var memory = hardware.TotalRamBytes is { } total ? LocalModelMemoryEstimator.FormatBytes(total) + " RAM" : "RAM unknown";
-            memory += hardware.AvailableRamBytes is { } available ? " · " + LocalModelMemoryEstimator.FormatBytes(available) + " available" : " · available RAM unknown";
-            _dashboardBindings.Set("DeviceMemory", memory + $" · measured {hardware.ObservedAt.ToLocalTime():t}. " + hardware.Limitation);
+            var memory = hardware.AvailableRamBytes is { } ram
+                ? $"{LocalModelMemoryEstimator.FormatBytes(ram)} RAM free" : "Available memory unknown";
+            var largest = hardware.Gpus.MaxBy(item => item.AvailableBytes ?? -1)?.AvailableBytes;
+            if (largest is > 0) memory += $"  ·  {LocalModelMemoryEstimator.FormatBytes(largest.Value)} GPU memory free";
+            _dashboardBindings.Set("DeviceMemory", $"{memory}  ·  {hardware.ObservedAt.ToLocalTime():t}");
+            _dashboardBindings.Set("HasDeviceDetails", true);
             _dashboardBindings.Set("ModelStatus", snapshot.Status);
             PublishRecommendedModelRows();
         }
@@ -84,11 +86,16 @@ public sealed partial class NewDashboardPage
         catch (Exception)
         {
             if (!_disposed && _dashboardActive && generation == _activationGeneration)
-                _dashboardBindings.Set("ModelStatus", "Recommendations are unavailable. Retry, or browse all models in Discover.");
+                _dashboardBindings.Set("ModelStatus", "Couldn’t load suggestions. Try again or browse Model Hub.");
         }
         finally
         {
-            if (ReferenceEquals(_modelRefreshCancellation, cancellation)) _modelRefreshCancellation = null;
+            if (ReferenceEquals(_modelRefreshCancellation, cancellation))
+            {
+                _modelRefreshCancellation = null;
+                if (_dashboardActive && !_disposed && generation == _activationGeneration)
+                    _dashboardBindings.Set("FindModelLabel", "Refresh");
+            }
         }
     }
 
@@ -97,12 +104,16 @@ public sealed partial class NewDashboardPage
         var models = _modelSnapshot?.Models ?? [];
         var effectiveColumns = Math.Max(1, Math.Min(_modelColumns, models.Count == 0 ? 1 : models.Count));
         _dashboardBindings.Set("ModelColumns", string.Join(" ", Enumerable.Repeat("1fr", effectiveColumns)));
+        _dashboardBindings.Set("HasRecommendations", models.Count > 0);
+        _dashboardBindings.Set("ModelRows", string.Join(" ", Enumerable.Repeat("Auto",
+            Math.Max(1, (models.Count + effectiveColumns - 1) / effectiveColumns))));
         _dashboardBindings.Set("RecommendedModels", models.Select((model, index) =>
             new Dictionary<string, object?>
             {
                 ["Key"] = model.Key, ["Name"] = model.Name, ["Publisher"] = model.Publisher,
                 ["Format"] = model.Format, ["DownloadSize"] = model.DownloadSize,
-                ["FitLabel"] = model.FitLabel, ["Explanation"] = model.Fit.Explanation,
+                ["FitLabel"] = model.Fit.Kind == LocalModelMemoryFit.Gpu ? "GPU estimate" : "RAM estimate",
+                ["Explanation"] = $"{model.Format} · {model.Fit.Explanation}",
                 ["Row"] = index / effectiveColumns, ["Column"] = index % effectiveColumns
             }).ToArray());
     }

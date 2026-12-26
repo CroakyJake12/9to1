@@ -12,7 +12,7 @@ internal static class DashboardCuiDocument
 
     internal static CuiControlLoader CreateLoader(CuiThemePreferenceContext? interfaceTheme)
     {
-        var loader = new CuiControlLoader(new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = interfaceTheme is not null });
+        var loader = new CuiControlLoader(HomeAppsCuiDocument.CreateControlRegistry());
         if (interfaceTheme is not null) loader.SetThemePreferenceContext(interfaceTheme);
         return loader;
     }

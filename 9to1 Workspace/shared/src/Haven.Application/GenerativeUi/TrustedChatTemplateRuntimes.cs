@@ -172,7 +172,8 @@ public sealed class ChoicePromptTemplateRuntime
             new GenUiComponent("choice-prompt.workspace", "HavenStack", Props(("spacing", 12)), [],
             [
                 new GenUiComponent("choice-prompt.question", "HavenText", Props(("text", question), ("emphasis", true)), [], []),
-                new GenUiComponent("choice-prompt.actions", "HavenStack", Props(("spacing", 6)), [], buttons),
+                new GenUiComponent("choice-prompt.actions", "HavenGrid",
+                    Props(("columns", Math.Min(buttons.Length, 3)), ("responsive", true), ("itemMinWidth", 126), ("spacing", 8)), [], buttons),
                 new GenUiComponent("choice-prompt.status", "HavenText",
                     Props(("text", "Choose a reply to edit, or write your own."), ("fontSize", 12)), [], [])
             ]),

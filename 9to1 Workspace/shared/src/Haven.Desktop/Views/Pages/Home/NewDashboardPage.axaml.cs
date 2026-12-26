@@ -102,10 +102,10 @@ public sealed partial class NewDashboardPage : UserControl, IActivatablePage, ID
         if (_disposed || !_dashboardActive || generation != _activationGeneration) return;
         if (_widgetDashboard is not null)
         {
-            await Task.WhenAll(RefreshWidgetSurfaceAsync(cancellationToken), RefreshDeviceModelsAsync(cancellationToken));
+            await RefreshWidgetSurfaceAsync(cancellationToken);
             return;
         }
-        await Task.WhenAll(RefreshAsync(generation, cancellationToken), RefreshDeviceModelsAsync(cancellationToken));
+        await RefreshAsync(generation, cancellationToken);
     }
 
     public void Deactivate()
@@ -117,6 +117,11 @@ public sealed partial class NewDashboardPage : UserControl, IActivatablePage, ID
         _dashboardAssistantCancellation?.Cancel();
         _modelRefreshCancellation?.Cancel();
         _modelBrowser?.Deactivate();
+        _modelSnapshot = null;
+        _dashboardBindings.Set("ShowModelSuggestions", false);
+        _dashboardBindings.Set("HasDeviceDetails", false);
+        _dashboardBindings.Set("FindModelLabel", "Find suggestions");
+        PublishRecommendedModelRows();
         _briefingLibraryPage?.Deactivate();
         _dashboardBindings.Set("IsReviewingModel", false);
     }

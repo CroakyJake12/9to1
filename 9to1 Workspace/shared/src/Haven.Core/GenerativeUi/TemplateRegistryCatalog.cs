@@ -19,7 +19,7 @@ public static class TemplateRegistryCatalog
         Foundation("choice-prompt", "Choice Prompt", "A short question with up to eight editable answer choices.", "Input",
             ["choice", "clarification", "question"], "haven.template.choice-prompt", GenUiTemplateScale.Pattern,
             ["chat"], ["question", "options"], ["selection"], [GenUiEventType.OptionSelected],
-            ["HavenCard", "HavenText", "HavenButton", "HavenStatus"], deterministic: true, maturity: GenUiTemplateMaturity.Preview),
+            ["HavenStack", "HavenGrid", "HavenText", "HavenButton", "HavenStatus"], deterministic: true, maturity: GenUiTemplateMaturity.Preview),
         Foundation("checklist", "Checklist", "Ordered checklist backed by an owning App or thread state.", "Planning",
             ["checklist", "tasks", "plan"], "haven.template.checklist", GenUiTemplateScale.FullExperience,
             ["plan", "tasks", "chat"], ["items"], ["items", "completion"], [GenUiEventType.ToggleChanged, GenUiEventType.ItemReordered, GenUiEventType.ItemCreated],
