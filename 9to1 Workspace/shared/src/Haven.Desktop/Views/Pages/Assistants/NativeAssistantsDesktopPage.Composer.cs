@@ -1,5 +1,8 @@
 #if !ANDROID
 using Avalonia.Threading;
+using Haven.Desktop.HavenUI.Backend;
+using Haven.Desktop.Services;
+using Microsoft.Extensions.DependencyInjection;
 using Haven.Core;
 using Haven.Desktop.Views.Pages.Chat;
 using HavenOS.Apps.Assistants.NativeUI;
@@ -8,20 +11,45 @@ namespace Haven.Desktop.Views.Pages.Assistants;
 
 internal sealed partial class NativeAssistantsDesktopPage
 {
-    private ChatComposerCuiView? _composer;
+    private ChatHavenScene? _conversation;
+    private AssistantAvatarIcon? _portrait;
 
-    private ChatComposerCuiView AttachConversationComposer(AssistantsNativeCuiSurface surface)
+    private ChatHavenScene AttachConversation(AssistantsNativeCuiSurface surface)
     {
-        var editor = _composer = ChatComposerCuiView.CreateDeferred(new AssistantComposer(this, surface));
-        surface.BindConversationComposer(editor);
-        surface.Bindings.ComposerChanged += RefreshComposer;
-        return editor;
+        var source = new AssistantComposer(this, surface);
+        var binding = surface.Bindings;
+        _portrait = new AssistantAvatarIcon(key => _portraits?.Resolve(key));
+        surface.BindConversationFrame(transcript =>
+        {
+            var resolver = new ChatGenUiNativeControlResolver();
+            var content = new ChatHavenScene.ConversationContent(source, transcript, _portrait,
+                () => binding.DispatchAsync("assistants.workspace.toggle", binding.Snapshot.SelectedAssistant?.Identity, _window.Token),
+                () => binding.CurrentTask is { State: TaskExecutionLifecycle.Running or TaskExecutionLifecycle.Suspended
+                    or TaskExecutionLifecycle.WaitingSafeBoundary or TaskExecutionLifecycle.Blocked });
+            var scene = _conversation = new ChatHavenScene(resolver, content: content);
+            scene.BindScopedTaskSummary(() => binding.CurrentTask);
+            scene.BindTaskWorkspaceNavigation(_ => binding.DispatchAsync("assistants.workspace.toggle",
+                binding.Snapshot.SelectedAssistant?.Identity, _window.Token));
+            return new HavenSceneControl(new HavenAvaloniaImageResolver(), resolver) { Root = scene.Root };
+        });
+        binding.ComposerChanged += RefreshComposer;
+        return _conversation!;
     }
 
     private void RefreshComposer()
     {
-        if (!_work.IsRetiring && _surface is { IsRetiring: false })
-            _composer?.RefreshSurface();
+        if (_work.IsRetiring || _surface is not { IsRetiring: false } surface || _conversation is not { } scene) return;
+        var binding = surface.Bindings;
+        string? Read(string key) => binding.TryGetValue(key, out var value) ? value as string : null;
+        var owner = binding.Snapshot.SelectedAssistant;
+        var conversation = binding.Snapshot.Conversation?.Conversation;
+        if (_portrait is not null) _portrait.Text = Read("SelectedAssistantAvatarKey");
+        var title = owner?.Configuration.Name ?? "Assistant";
+        if (conversation?.Title is { Length: > 0 } name && name != "Main") title += " · " + name;
+        scene.SetConversationHeader((owner?.Identity, conversation?.Id, binding.Snapshot.Conversation?.Draft?.BranchId),
+            title, Read("SelectedModelLabel"));
+        scene.SetStatus(Read("ReplyStopStatus") is { Length: > 0 } stop ? stop : Read("ComposerAvailability"));
+        scene.ComposerView.RefreshSurface();
     }
 
     // The Assistant owns the draft, branch and operations. The shared composer owns
@@ -36,7 +64,8 @@ internal sealed partial class NativeAssistantsDesktopPage
         private bool Flag(string name) => Bindings.TryGetValue(name, out var value) && value is true;
         private bool Can(string command) => Live && Bindings.IsActionAvailable(command) == true;
         private bool IsTask => Flag("ShowTaskComposer");
-        private bool RunningTask => IsTask && Bindings.Snapshot.Work?.Controls is not null;
+        private bool RunningTask => IsTask && Bindings.CurrentTask is { State: TaskExecutionLifecycle.Running or
+            TaskExecutionLifecycle.WaitingSafeBoundary or TaskExecutionLifecycle.Blocked or TaskExecutionLifecycle.Suspended };
         private string SendCommand => IsTask ? "assistants.task.start" : "assistants.send";
         public object? ActionIdentity => Live ? (surface.CurrentConversationBinding?.Conversation.Id,
             surface.PresentationGeneration, Bindings.Snapshot.Conversation?.Draft?.BranchId,
@@ -53,7 +82,8 @@ internal sealed partial class NativeAssistantsDesktopPage
         public bool HasAdd => Can("assistants.attachment.pick");
         public bool HasSettings => false;
         public bool IsEditing => false;
-        public bool HasSendAction => !RunningTask;
+        public bool HasSendAction => !IsTask || Bindings.CurrentTask is null;
+        public bool IsPassPaused => Bindings.CurrentTask?.State == TaskExecutionLifecycle.Suspended;
         public bool CanSend => Can(SendCommand);
         public bool CanStop => Can("assistants.conversation.stop") || Can("assistants.task.stop");
         public bool CanPause => Can("assistants.pause");
@@ -86,12 +116,12 @@ internal sealed partial class NativeAssistantsDesktopPage
         }
         public ValueTask FormatSelection(string command)
         {
-            if (!IsSafetyLocked) page._composer?.Input.Format(command);
+            if (!IsSafetyLocked) page._conversation?.Input.Format(command);
             return ValueTask.CompletedTask;
         }
         public ValueTask InsertEmoji(string emoji)
         {
-            if (!IsSafetyLocked) page._composer?.Input.InsertEmoji(emoji);
+            if (!IsSafetyLocked) page._conversation?.Input.InsertEmoji(emoji);
             return ValueTask.CompletedTask;
         }
         public ValueTask OpenSettings() => Unavailable();

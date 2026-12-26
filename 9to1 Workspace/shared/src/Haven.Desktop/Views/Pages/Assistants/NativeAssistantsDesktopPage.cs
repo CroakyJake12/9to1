@@ -149,12 +149,14 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
             AssistantsNativeCuiSurface? surface = null;
             Acquire(original, () =>
             {
+                _portraits = new AssistantPortraits(this, _provider.GetRequiredService<IAppPaths>().DataDirectory);
                 surface = new(_controller, _readiness, _window.Token,
                     actual => _surface = actual, migration: _migration, migrationUnavailableReason: _migrationUnavailableReason,
                     developmentRoute: _developmentRoute, memoryManagement: _memoryManagement,
                     memoryUnavailableReason: _memoryUnavailableReason, miniComputerManagement: _miniComputerManagement,
                     miniComputerUnavailableReason: _miniComputerUnavailableReason,
                     ucmlFilePicker: new AssistantUcmlFilePicker(() => _originalWindow.StorageProvider),
+                    portraits: _portraits,
                     v10Contract: _provider.GetService(typeof(Haven.Desktop.Services.V10AssistantContractSource))
                         as HavenOS.Apps.Assistants.NativeUI.IAssistantsV10ContractSource); // SAME partial and borrowers precede native callbacks.
                 return true;
@@ -164,8 +166,10 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
             { actualSurface.BindOriginalGeneratedUiHost(generated); return true; });
             if (_attachmentPicker is { } picker) Acquire(original, () =>
             { actualSurface.BindOriginalAttachmentPicker(picker); return true; });
-            var composer = Acquire(original, () => AttachConversationComposer(actualSurface));
-            await original.AwaitAsync(Acquire(original, () => composer.InitializeAsync(token)));
+            var conversation = Acquire(original, () => AttachConversation(actualSurface));
+            await original.AwaitAsync(conversation.ComposerInitialization);
+            await original.AwaitAsync(conversation.HeaderInitialization);
+            await original.AwaitAsync(Acquire(original, () => conversation.RecoveryView.InitializeAsync(token)));
             await original.AwaitAsync(Acquire(original, () => actualSurface.InitializeAsync(token)));
             await RequireReadyAsync(original, token);
             DemandPublication(actualSurface); original.DemandPublication();
@@ -193,8 +197,13 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
                 await start.Task;
                 DemandAlive();
                 var surface = _surface ?? throw new InvalidOperationException("The actual Assistant surface is unavailable.");
-                if (_composer is { } composer)
-                    await original.AwaitAsync(Acquire(original, composer.CaptureOriginalActionSettlement));
+                if (_conversation is { } scene)
+                {
+                    await original.AwaitAsync(Acquire(original, scene.ComposerView.CaptureOriginalActionSettlement));
+                    await original.AwaitAsync(Acquire(original, scene.HeaderView.CaptureOriginalActionSettlement));
+                    await original.AwaitAsync(Acquire(original, scene.ToolsView.CaptureOriginalActionSettlement));
+                    await original.AwaitAsync(Acquire(original, scene.RecoveryView.CaptureOriginalActionSettlement));
+                }
                 if (!await original.AwaitAsync(Acquire(original, () => surface.PrepareToCloseAsync(caller)))) return false;
                 await RequireReadyAsync(original, caller);
                 DemandPublication(surface); original.DemandPublication();
@@ -356,16 +365,19 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
                 CloudflareOriginalExecutionGuard.InvokeOriginal(this, () =>
                 {
                     _spaceChromeBridge?.Dispose(); _spaceChromeBridge = null;
-                    if (_composer is not null && _surface is not null)
+                    if (_conversation is not null && _surface is not null)
                         _surface.Bindings.ComposerChanged -= RefreshComposer;
                     return true;
                 });
             }).GetTask()));
-            if (_composer is { } composer)
+            if (_conversation is { } scene)
             {
                 var close = await sources.AwaitAsync(sources.Invoke(() =>
-                    Dispatcher.UIThread.InvokeAsync<Task>(composer.CloseAsync).GetTask()));
+                    Dispatcher.UIThread.InvokeAsync<Task>(() => Task.WhenAll(
+                        scene.StartComposerClose(), scene.StartRecoveryClose(), scene.StartHeaderClose())).GetTask()));
                 await sources.AwaitAsync(close);
+                await sources.AwaitAsync(sources.Invoke(() => Task.WhenAll(scene.JoinComposerCloseAndReleaseAsync(),
+                    scene.JoinRecoveryCloseAndReleaseAsync(), scene.JoinHeaderCloseAndReleaseAsync())));
             }
             if (_attachmentPicker is { } picker)
                 await sources.AwaitAsync(sources.Invoke(picker.CloseAndDrainOriginalAsync));
@@ -400,6 +412,10 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
                 CloudflareOriginalExecutionGuard.InvokeOriginal(this, () =>
                 {
                     Content = null;
+                    _conversation?.Dispose();
+                    _conversation = null;
+                    _portraits?.Dispose();
+                    _portraits = null;
                     if (_windowSubscribed) { _originalWindow.Closed -= OnOriginalWindowClosed; _windowSubscribed = false; }
                     _window.Dispose(); return true;
                 });

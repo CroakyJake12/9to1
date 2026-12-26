@@ -5,12 +5,14 @@ public sealed partial class AssistantsCuiBindings
     private AssistantConfigurationDraft? _avatarDraft;
     private long _avatarDraftGeneration;
     private bool _avatarChooserVisible;
+    private string? _dotPreview, _imageError;
+    internal bool CanImportPhoto { get; set; }
     private IReadOnlyList<AvatarRow> _avatarRows = [];
     public sealed class AvatarRow
     {
         internal AvatarRow(AssistantAvatarCatalogue.Choice original) => Original = original;
         internal AssistantAvatarCatalogue.Choice Original { get; }
-        public string Id => Original.Key;
+        public string Id => Original.Description + "-" + Original.Key;
         public string IconKey => Original.Key;
         public string Label => Original.Label;
         public string Description => Original.Description;
@@ -23,15 +25,44 @@ public sealed partial class AssistantsCuiBindings
     {
         if (!CanChooseAvatar) return;
         _avatarDraft = _draft; _avatarDraftGeneration = _draft!.OriginalGeneration;
-        _avatarRows = Array.AsReadOnly(AssistantAvatarCatalogue.Choices.Select(choice => new AvatarRow(choice)).ToArray());
+        _dotPreview = AssistantAvatarCatalogue.DisplayKey(_draft.Configuration.IconResourceId, _draft.Configuration.Name);
+        if (!AssistantAvatarCatalogue.TryDot(_dotPreview, out _, out _)) _dotPreview = AssistantAvatarCatalogue.DisplayKey(null, _draft.Configuration.Name);
+        BuildAvatarPalette();
         _avatarChooserVisible = true; Refresh();
     }
     internal void CancelAvatarChooser() { _avatarChooserVisible = false; _avatarRows = []; Refresh(); }
     internal void ChooseOriginalAvatar(object? parameter)
     {
         if (!IsCurrentAvatarRow(parameter) || parameter is not AvatarRow row) return;
-        var draft = _draft!;
-        draft.SetConfiguration(draft.Configuration with { IconResourceId = row.Original.Key });
+        if (AssistantAvatarCatalogue.TryDot(row.Original.Key, out _, out _))
+        {
+            _dotPreview = row.Original.Key;
+            BuildAvatarPalette();
+            RefreshAvatarConfiguration();
+            return;
+        }
+        SetDraftAvatar(row.Original.Key);
+    }
+    private void BuildAvatarPalette()
+    {
+        AssistantAvatarCatalogue.TryDot(_dotPreview, out var colour, out var face);
+        var tones = AssistantAvatarCatalogue.Colours.Select((name, index) => new AvatarRow(
+            new(AssistantAvatarCatalogue.Dot(index, face), name, "Colour")));
+        var faces = AssistantAvatarCatalogue.Faces.Select((name, index) => new AvatarRow(
+            new(AssistantAvatarCatalogue.Dot(colour, index), name, "Expression")));
+        _avatarRows = Array.AsReadOnly(tones.Concat(faces)
+            .Concat(AssistantAvatarCatalogue.Choices.Select(c => new AvatarRow(c))).ToArray());
+    }
+    internal void AcceptDot()
+    {
+        if (HasCurrentAvatarRows && AssistantAvatarCatalogue.TryDot(_dotPreview, out _, out _)) SetDraftAvatar(_dotPreview!);
+    }
+    internal void SetPhotoError(string? message) { _imageError = message; RefreshAvatarConfiguration(); }
+    internal void SetDraftAvatar(string key)
+    {
+        if (!CanChooseAvatar || _draft is not { } draft) return;
+        _imageError = null;
+        draft.SetConfiguration(draft.Configuration with { IconResourceId = key });
         _avatarChooserVisible = false; _avatarRows = []; Refresh();
     }
     private bool IsCurrentAvatarRow(object? value) => HasCurrentAvatarRows && value is AvatarRow row &&
@@ -47,18 +78,29 @@ public sealed partial class AssistantsCuiBindings
     {
         if (_avatarChooserVisible && (_route != "configuration" || !ReferenceEquals(_draft, _avatarDraft) ||
             _draft?.OriginalGeneration != _avatarDraftGeneration)) { _avatarChooserVisible = false; _avatarRows = []; }
-        var saved = _draft?.Configuration.IconResourceId;
+        var key = _avatarChooserVisible && _dotPreview is not null ? _dotPreview :
+            AssistantAvatarCatalogue.DisplayKey(_draft?.Configuration.IconResourceId, _draft?.Configuration.Name);
         Set("CanChooseAvatar", CanChooseAvatar);
-        Set("AvatarChoiceLabel", "Choose icon · " + AssistantAvatarCatalogue.Label(saved));
-        Set("DraftAvatarKey", AssistantAvatarCatalogue.DisplayKey(saved));
-        Set("DraftAvatarLabel", "Assistant icon: " + AssistantAvatarCatalogue.Label(saved));
-        Set("AvatarResourceStatus", AssistantAvatarCatalogue.IsListed(saved)
-            ? "Choose a built-in icon and save your changes."
-            : "Your saved icon reference is preserved. Custom images need an authorised asset source; this view shows a built-in fallback when that reference is unavailable.");
+        Set("CanUploadPhoto", CanImportPhoto);
+        Set("DraftAvatarKey", key);
+        Set("DraftAvatarLabel", AssistantAvatarCatalogue.Label(key));
+        Set("ShowPhotoError", _imageError is not null);
+        Set("AvatarResourceStatus", _imageError ?? "");
         Set("ShowAvatarChooser", _avatarChooserVisible); Set("CanSelectAvatar", HasCurrentAvatarRows);
-        Set("AvatarChoices", HasCurrentAvatarRows ? _avatarRows : Array.Empty<AvatarRow>());
+        if (HasCurrentAvatarRows)
+        {
+            Set("AvatarColours", _avatarRows.Where(row => row.Description == "Colour").ToArray());
+            Set("AvatarFaces", _avatarRows.Where(row => row.Description == "Expression").ToArray());
+            Set("AvatarChoices", _avatarRows.Where(row => !AssistantAvatarCatalogue.TryDot(row.IconKey, out _, out _)).ToArray());
+        }
+        else
+        {
+            Set("AvatarColours", Array.Empty<AvatarRow>()); Set("AvatarFaces", Array.Empty<AvatarRow>());
+            Set("AvatarChoices", Array.Empty<AvatarRow>());
+        }
         var selected = _snapshot.SelectedAssistant?.Configuration.IconResourceId;
-        Set("SelectedAssistantAvatarKey", AssistantAvatarCatalogue.DisplayKey(selected));
-        Set("SelectedAssistantAvatarLabel", "Assistant icon: " + AssistantAvatarCatalogue.Label(selected));
+        var avatar = AssistantAvatarCatalogue.DisplayKey(selected, _snapshot.SelectedAssistant?.Configuration.Name);
+        Set("SelectedAssistantAvatarKey", avatar);
+        Set("SelectedAssistantAvatarLabel", "Assistant icon: " + AssistantAvatarCatalogue.Label(avatar));
     }
 }

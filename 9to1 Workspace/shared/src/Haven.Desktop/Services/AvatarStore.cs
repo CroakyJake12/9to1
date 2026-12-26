@@ -80,6 +80,12 @@ public sealed class AvatarStore
     {
         using var stream = File.OpenRead(sourcePath);
         using var source = new Bitmap(stream);
+        using var file = File.Create(destinationPath);
+        WritePortrait(source, file);
+    }
+
+    internal static void WritePortrait(Bitmap source, Stream file)
+    {
         var side = Math.Min(source.PixelSize.Width, source.PixelSize.Height);
         var x = (source.PixelSize.Width - side) / 2;
         var y = (source.PixelSize.Height - side) / 2;
@@ -89,10 +95,7 @@ public sealed class AvatarStore
             {
                 context.DrawImage(source, new Rect(x, y, side, side), new Rect(0, 0, TargetSize, TargetSize));
             }
-            using (var file = File.Create(destinationPath))
-            {
-                output.Save(file);
-            }
+            output.Save(file);
         }
     }
 

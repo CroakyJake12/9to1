@@ -12,6 +12,7 @@ public sealed partial class AssistantsCuiBindings
         var isTask = _snapshot.Conversation?.Conversation.Kind == ConversationKind.Task;
         Set("CanRefreshConversationModels", usable && CanRefreshConversationModels);
         Set("ShowChatComposer", !isTask);
+        Set("EmptyConversationHint", isTask ? "Describe the result you want your assistant to work towards." : "Send a message to start the conversation.");
         Set("ShowTaskComposer", isTask);
         Set("ShowModelAvailabilityHelp", hasConversation && _selectedModel is null);
         Set("ModelAvailabilityHelp", !hasConversation

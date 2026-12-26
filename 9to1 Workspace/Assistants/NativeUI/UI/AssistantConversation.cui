@@ -7,11 +7,7 @@
   </Actions>
   <Page id="assistant-conversation-page" AccessibleName="Conversation">
     <Container id="assistant-conversation-layout" Type="Grid" RowSizes="1fr" CellGap="0">
-      <Container id="assistant-transcript-scroll" Row="0" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" MinHeight="0" Padding="0,4,8,0" CellGap="12" AccessibleName="Assistant conversation transcript">
-        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
-          <Text Text="{Binding ConversationTitle}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
-          <Button id="conversation-find-open" Column="1" action="assistants.conversation.find.open" AccessibleName="Find in this branch" Interactive="{Binding CanFindConversation}" FontSize="13" FontWeight="SemiBold" Padding="10,7" Chromeless="True">Find</Button>
-        </Container>
+      <Container id="assistant-transcript-scroll" FollowAtEnd="True" Row="0" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" MinHeight="0" MaxWidth="736" HorizontalAlignment="Stretch" Padding="0,10,6,0" CellGap="12" AccessibleName="Assistant conversation transcript">
         <Text Text="{Binding ConversationAvailability}" FontSize="13" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Conversation availability" />
         <Container Type="Vertical Stack" AccessibleName="Find in this conversation branch" CellGap="8" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="14" Active="{Binding ShowConversationSearch}">
           <Input id="conversation-search-query" Type="Text" AccessibleName="Find text in this branch" PlaceholderText="Find text in this branch" Value="{Binding ConversationSearchQuery, Mode=TwoWay}" Interactive="{Binding CanFindConversation}" FontSize="13" FontWeight="SemiBold" />
@@ -61,15 +57,22 @@
         <Container id="assistant-message-history" Type="Vertical Stack" CellGap="10" Active="{Binding HasConversationMessages}">
           <Repeat Source="{Binding Messages}" As="message" Key="{Binding message.Id}">
             <Container Type="Vertical Stack" Margin="0,0,0,20" CellGap="8">
-              <Text Text="{Binding message.RoleLabel}" FontSize="12" FontWeight="Bold" Foreground="{Resource CuiTextSoftBrush}" />
-              <Object Type="AssistantMessage" Text="{Binding message.Content}" AccessibleName="Message content" />
+              <Text Text="{Binding message.RoleLabel}" FontSize="14" FontWeight="650" HorizontalAlignment="{Binding message.ActionAlignment}" />
+              <Container Type="Vertical Stack" MaxWidth="{Binding message.MessageMaximumWidth}" HorizontalAlignment="{Binding message.MessageAlignment}">
+                <Container id="assistant-message-bubble" Type="Overlay">
+                  <Container id="assistant-user-surface" Type="Vertical Stack" Background="{Resource CuiPanelBrush}" CornerRadius="18" IsVisible="{Binding message.IsUser}" />
+                  <Container id="assistant-body" Type="Vertical Stack" Padding="{Binding message.MessagePadding}">
+                    <Object Type="AssistantMessage" Text="{Binding message.Content}" AccessibleName="Message content" />
+                  </Container>
+                </Container>
+              </Container>
               <Text Text="{Binding message.Thinking}" FontSize="13" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Active="{Binding message.HasThinking}" />
               <Text Text="{Binding message.Activity}" FontSize="12" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Active="{Binding message.HasActivity}" />
-              <Button action="ContinueBranch" AccessibleName="Continue conversation from this message" Interactive="{Binding message.CanContinue}" HorizontalAlignment="Left" Padding="6,4" Background="Transparent" BorderWidth="0" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" FontWeight="SemiBold">Continue from here</Button>
+              <Button action="ContinueBranch" AccessibleName="Continue conversation from this message" Interactive="{Binding message.CanContinue}" HorizontalAlignment="{Binding message.ActionAlignment}" Padding="6,4" Background="Transparent" BorderWidth="0" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" FontWeight="SemiBold">Continue from here</Button>
             </Container>
           </Repeat>
         </Container>
-        <Text Text="Send a message to start the conversation." FontSize="14" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Active="{Binding ShowEmptyConversation}" />
+        <Text Text="{Binding EmptyConversationHint}" FontSize="14" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Active="{Binding ShowEmptyConversation}" />
         <Container Type="Vertical Stack" AccessibleName="Current Task progress" CellGap="10" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17" Active="{Binding HasTaskProgress}" id="assistant-task-progress">
           <Text Text="Current Task" FontSize="18" FontWeight="SemiBold" />
           <Text Text="{Binding TaskObjective}" FontWeight="SemiBold" TextWrapping="Wrap" />
@@ -127,12 +130,7 @@
         </Container>
         <Text Text="{Binding AttachmentStatus}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Active="{Binding HasAttachmentStatus}" AccessibleName="Attachment status" />
         <Text Text="{Binding ConversationStatus}" FontSize="12" TextWrapping="Wrap" AccessibleName="Conversation work status" />
-        <Container Type="Vertical Stack" Height="100" IsHitTestVisible="False" />
-      </Container>
-      <Container id="assistant-composer-footer" Row="0" Layer="1" VerticalAlignment="Bottom" Type="Vertical Stack" CellGap="6" AccessibleName="Assistant composer">
-        <Text Text="{Binding ComposerAvailability}" Active="{Binding HasComposerAvailability}" FontSize="12" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Message availability" />
-        <Text Text="{Binding ReplyStopStatus}" FontSize="12" TextWrapping="Wrap" AccessibleName="Reply Stop status" Active="{Binding HasReplyStopStatus}" />
-        <Container id="assistant-composer-mount" Type="Vertical Stack" AccessibleName="Message to your Assistant" />
+        <Container Type="Vertical Stack" Height="142" IsHitTestVisible="False" />
       </Container>
     </Container>
   </Page>

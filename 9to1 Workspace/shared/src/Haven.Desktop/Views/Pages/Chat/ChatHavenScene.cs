@@ -83,11 +83,18 @@ internal sealed partial class ChatHavenScene : IDisposable
     {
     }
 
+    internal sealed record ConversationContent(IChatComposerSource Composer,
+        Avalonia.Controls.Control Transcript, Avalonia.Controls.Control Avatar,
+        Func<ValueTask> OpenDetails, Func<bool> HasTask);
+    private readonly ConversationContent? _content;
+
     public ChatHavenScene(IHavenNativeControlRegistrar nativeResolver,
-        CakeOS.Cui.Themes.CuiThemePreferenceContext? interfaceTheme = null)
+        CakeOS.Cui.Themes.CuiThemePreferenceContext? interfaceTheme = null,
+        ConversationContent? content = null)
     {
         ArgumentNullException.ThrowIfNull(nativeResolver);
         _nativeResolver = nativeResolver;
+        _content = content;
         _prefabs = HavenPrefabCatalog.FromAssembly(typeof(ChatHavenScene).Assembly);
         _templates = HavenDynamicUITemplateCatalog.FromAssembly(typeof(ChatHavenScene).Assembly);
         Root = BuildRoot();
@@ -98,7 +105,7 @@ internal sealed partial class ChatHavenScene : IDisposable
         // all composer structure, styling, layout and state are CUI.
         ComposerHost = Root.DescendantsAndSelf().OfType<global::Haven.UI.Components.NativeHost>().Single(element => element.Name == "ComposerHost");
         _composerSource = new HavenComposerSource(this);
-        ComposerView = new ChatComposerCuiView(_composerSource, themePreference: interfaceTheme);
+        ComposerView = new ChatComposerCuiView(content?.Composer ?? _composerSource, themePreference: interfaceTheme);
         _composerInit = ComposerView.InitializeAsync();
         _nativeResolver.Register(ComposerHost, ComposerView);
         Messages = (DynamicUIRuntime)Root.DescendantsAndSelf().Single(element => element.Name == "Messages");
@@ -150,8 +157,23 @@ internal sealed partial class ChatHavenScene : IDisposable
         _addMenu.CatalogItemSelected += OnSharedCatalogItemSelected;
         _addMenu.AssistantCatalogueRequested += OnSharedAssistantCatalogueRequested;
         SetHasMessages(false);
+        if (content is not null)
+        {
+            // The conversation owner supplies the transcript when it needs
+            // scoped rendering, branch controls and generated message identity.
+            // Header, tools, status, task actions and the floating input stay shared.
+            _nativeResolver.Register(ContentSlot("OwnerTranscript"), content.Transcript);
+            _nativeResolver.Register(ContentSlot("OwnerAvatar"), content.Avatar);
+            ConversationViewport.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+            EmptyState.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+            ComposerHost.Parent!.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.End);
+            UseHostModelPicker();
+        }
         HideAddMenu();
     }
+
+    private global::Haven.UI.Components.NativeHost ContentSlot(string name) => Root.DescendantsAndSelf().OfType<global::Haven.UI.Components.NativeHost>()
+        .Single(element => element.Name == name);
 
     public Page Root { get; }
     internal Container QueuedMessagesPill { get; }
@@ -853,15 +875,19 @@ internal sealed partial class ChatHavenScene : IDisposable
 
     private Page BuildRoot()
     {
-        const string markup = """
+        var markup = $$"""
             <Page Name="ChatRoot" Layout="Overlay" Background="Transparent">
               <Container Name="Workspace" Layout="Grid" Width="100%" Height="100%" Rows="Auto 1fr" Padding="10px 22px 16px 22px" Gap="6px">
                 <Container Name="ConversationTop" Layout="Grid" Width="100%" Columns="1fr Auto Auto" Rows="Auto" Gap="8px">
-                  <NativeHost Name="ConversationHeaderHost" Column="0" MinHeight="40px" VerticalAlignment="Center" />
+                  <Container Name="ConversationIdentity" Column="0" Layout="Grid" Columns="{{(_content is null ? "1fr" : "32px 1fr")}}" VerticalAlignment="Center" Gap="10px">
+                    {{(_content is null ? "" : "<NativeHost Name=\"OwnerAvatar\" Column=\"0\" Width=\"32px\" Height=\"32px\" VerticalAlignment=\"Center\" />")}}
+                    <NativeHost Name="ConversationHeaderHost" Column="{{(_content is null ? 0 : 1)}}" MinHeight="40px" VerticalAlignment="Center" />
+                  </Container>
                   <Button Name="ResolveProblems" Column="1" Variant="Ghost" IconKey="life-ring" Width="36px" Height="36px" MinHeight="36px" Padding="0px" Radius="10px" VerticalAlignment="Center" Visibility="Collapsed" />
                   <NativeHost Name="ConversationToolsHost" Column="2" Width="124px" Height="36px" VerticalAlignment="Center" />
                 </Container>
                 <Container Name="ConversationBody" Row="1" Layout="Overlay" Width="100%" Height="100%">
+                  {{(_content is null ? "" : "<NativeHost Name=\"OwnerTranscript\" Width=\"100%\" Height=\"100%\" />")}}
                   <Container Name="ConversationViewport" Layout="Vertical" Width="100%" Height="100%" Margin="8px 0px 0px 0px" Overflow="Scroll" Clip="true">
                     <DynamicUIRuntime Name="Messages" Width="100%" MaxWidth="736px" HorizontalAlignment="Center" />
                     <Container Name="ReadingInset" Height="108px" PointerEvents="None" />
@@ -1042,6 +1068,11 @@ internal sealed partial class ChatHavenScene : IDisposable
         _activeMessagePopup?.Dismiss();
         _activeMessagePopup = null;
         ToolsView.LayoutObserved -= OnMessageActionLayoutObserved;
+        if (_content is not null)
+        {
+            _nativeResolver.Unregister(ContentSlot("OwnerTranscript"), _content.Transcript);
+            _nativeResolver.Unregister(ContentSlot("OwnerAvatar"), _content.Avatar);
+        }
         _messageItems.Clear();
         _presentedMessages.Clear();
         _activityDisclosures.Clear();

@@ -807,6 +807,14 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _finishedTaskDiscussion = conversation.Mode == HavenMode.Tasks &&
             await AwaitChatOriginalAsync(_sessions.CanDiscussFinishedTaskAsync(conversation, RequireChatOriginal().Token))
                 ? CaptureOriginalConversationTarget() : null;
+        // Restoring an Agent route already has an identity and a draft. Project
+        // its mode without creating a second conversation via ConfigureTaskMode.
+        if (_modeDefinition is null)
+        {
+            _isTaskMode = conversation.Mode == HavenMode.Tasks && _finishedTaskDiscussion is null;
+            _scene.SetTaskMode(_isTaskMode);
+            _scene.SetComposerPlaceholder(_isTaskMode ? "Describe your task" : "Ask anything");
+        }
         RestorePersistedResponseFailureOriginalUi();
         await AwaitChatOriginalAsync(LoadPendingPersistedAttachmentsAsync(conversation));
         RefreshAttachmentStatus();

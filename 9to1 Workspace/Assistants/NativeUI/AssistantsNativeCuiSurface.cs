@@ -72,10 +72,11 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
         IAssistantMemoryManagementController? memoryManagement = null, string? memoryUnavailableReason = null,
         IAssistantMiniComputerController? miniComputerManagement = null, string? miniComputerUnavailableReason = null,
         IAssistantUcmlFilePicker? ucmlFilePicker = null,
-        IAssistantsV10ContractSource? v10Contract = null)
+        IAssistantsV10ContractSource? v10Contract = null, IAssistantPortraitSource? portraits = null)
     {
         _controller = controller ?? throw new ArgumentNullException(nameof(controller));
         _readiness = readiness ?? throw new ArgumentNullException(nameof(readiness));
+        _portraits = portraits;
         _migration = migration; _developmentRoute = developmentRoute;
         _memoryManagement = memoryManagement; _ucmlFilePicker = ucmlFilePicker;
         _miniComputerManagement = miniComputerManagement;
@@ -94,20 +95,20 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
                 throw new InvalidOperationException("Mini Computer must borrow this SAME canonical Assistant bridge.");
             DemandCurrent();
             _bindings = new(DispatchAsync, PublishSynchronous, () => !IsRetiring, _developmentRoute is not null, v10Contract);
+            _bindings.CanImportPhoto = portraits is not null;
             _bindings.HasSecondaryConversationArchiveOwner = _controller.HasSecondaryConversationArchiveOwner;
             _bindings.ConfigureOriginalCapabilityInitializationSource(_controller.HasOriginalConfiguredCapabilityInitializationSource);
             _migrationBindings = new(_migration is not null, _migrationUnavailableReason, DispatchMigrationAsync, PublishSynchronous, () => !IsRetiring);
             _memoryBindings = new(_memoryManagement is not null, _memoryUnavailableReason, DispatchMemoryAsync, PublishSynchronous, () => !IsRetiring);
             _miniComputerBindings = new(_miniComputerManagement is not null, _miniComputerUnavailableReason, DispatchMiniComputerAsync, PublishSynchronous, () => !IsRetiring);
-            _registry = CreateChromeRegistry();
-            var home = OwnScene(new CuiSceneHost(CreateAvatarRegistry())); DemandCurrent();
-            var configuration = OwnScene(new CuiSceneHost(CreateAvatarRegistry())); DemandCurrent();
+            _registry = CreateChromeRegistry(portraits);
+            var home = OwnScene(new CuiSceneHost(CreateAvatarRegistry(portraits))); DemandCurrent();
+            var configuration = OwnScene(new CuiSceneHost(CreateAvatarRegistry(portraits))); DemandCurrent();
             var conversationRegistry = CreateConversationRegistry();
-            _conversationRegistry = conversationRegistry;
             var conversation = OwnScene(new CuiSceneHost(conversationRegistry));
             _richConversationScene = conversation; DemandCurrent();
-            var workRegistry = CreateChromeRegistry();
-            workRegistry.RegisterObjectRenderer("AssistantConversation", _ => conversation);
+            var workRegistry = CreateChromeRegistry(portraits);
+            workRegistry.RegisterObjectRenderer("AssistantConversation", _ => _conversationFrame ?? conversation);
             var work = OwnScene(new CuiSceneHost(workRegistry)); DemandCurrent();
             _registry.RegisterObjectRenderer("AssistantsHome", _ => home);
             _registry.RegisterObjectRenderer("AssistantConfiguration", _ => configuration);
@@ -148,18 +149,15 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
         generation == PresentationGeneration && ReferenceEquals(_binding, actual) &&
         ReferenceEquals(_controller.Snapshot.ConversationBinding, actual);
 
-    private readonly CuiControlRegistry _conversationRegistry;
-
-    // Desktop owns the same composer used by Chat and Tasks. Keep the dependency
-    // pointing into this assembly and hand the editor only its authored mount.
-    public void BindConversationComposer(Control composer)
+    private Control? _conversationFrame;
+    public void BindConversationFrame(Func<CuiSceneHost, Control> create)
     {
         Dispatcher.UIThread.VerifyAccess();
-        ArgumentNullException.ThrowIfNull(composer);
+        ArgumentNullException.ThrowIfNull(create);
         DemandCurrent();
-        if (OriginalInitialization is not null)
-            throw new InvalidOperationException("Attach the composer before opening the conversation.");
-        _conversationRegistry.BindAuthoredControl("assistant-composer-mount", _ => composer);
+        if (OriginalInitialization is not null || _conversationFrame is not null || _richConversationScene is null)
+            throw new InvalidOperationException("Attach one shared conversation view before opening Assistants.");
+        _conversationFrame = create(_richConversationScene);
     }
 
     public Task InitializeAsync(CancellationToken token = default)
@@ -171,6 +169,9 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
             {
                 Dispatcher.UIThread.VerifyAccess();
                 await SourceAsync(() => _controller.InitializeAsync(token));
+                if (_portraits is not null)
+                    await SourceAsync(() => _portraits.PrepareAsync(_controller.Snapshot.Assistants
+                        .Select(row => row.Configuration.IconResourceId).OfType<string>().Distinct().ToArray(), token));
                 var definitions = new[] { AssistantsCuiScene.Home, AssistantsCuiScene.Configuration,
                     AssistantsCuiScene.Conversation, AssistantsCuiScene.Work, AssistantsCuiScene.LegacyMigration, AssistantsCuiScene.Memory, AssistantsCuiScene.MiniComputer, AssistantsCuiScene.Shell };
                 for (var index = 0; index < definitions.Length; index++)
@@ -198,10 +199,10 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
         }
     }
 
-    internal static CuiControlRegistry CreateChromeRegistry()
+    internal static CuiControlRegistry CreateChromeRegistry(IAssistantPortraitSource? portraits = null)
     {
         var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
-        registry.RegisterObjectRenderer("AssistantAvatar", _ => new AssistantAvatarIcon());
+        registry.RegisterObjectRenderer("AssistantAvatar", _ => new AssistantAvatarIcon(key => portraits?.Resolve(key)));
         registry.RegisterObjectRenderer("AssistantChromeIcon", _ => new AssistantChromeIcon());
         return registry;
     }
@@ -541,6 +542,8 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
             case "assistants.configuration.model.choose": await ChooseConfigurationModelAsync(parameter, token); break;
             case "assistants.configuration.effort.choose" when parameter is AssistantsCuiBindings.EffortRow effort:
                 PublishSynchronous(() => Bindings.ChooseConfiguredEffort(effort.Original)); break;
+            case "assistants.avatar.photo": await ImportAvatarAsync(token); break;
+            case "assistants.avatar.apply": PublishSynchronous(Bindings.AcceptDot); break;
             case "assistants.avatar.choose": PublishSynchronous(Bindings.ShowAvatarChooser); break;
             case "assistants.avatar.select": PublishSynchronous(() => Bindings.ChooseOriginalAvatar(parameter)); break;
             case "assistants.avatar.cancel": PublishSynchronous(Bindings.CancelAvatarChooser); break;
@@ -641,6 +644,12 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
     {
         var draft = Bindings.Draft ?? throw new InvalidOperationException("The configuration form is unavailable.");
         var submitted = draft.CaptureSubmission();
+        if (_portraits is not null && submitted.Configuration.IconResourceId is { } key)
+        {
+            await SourceAsync(() => _portraits.PersistAsync(key, token));
+            if (!ReferenceEquals(draft, Bindings.OriginalDraft) || draft.OriginalGeneration != submitted.Generation)
+                throw new AssistantCommandRefusedException("Your changes are newer than this picture. Save again.");
+        }
         var saved = submitted.Identity is { } identity
             ? await SourceAsync(() => _controller.ConfigureAsync(identity, submitted.ExpectedRevision, submitted.Configuration, Guid.NewGuid(), token))
             : await SourceAsync(() => _controller.CreateAsync(submitted.Configuration, Guid.NewGuid(), token));

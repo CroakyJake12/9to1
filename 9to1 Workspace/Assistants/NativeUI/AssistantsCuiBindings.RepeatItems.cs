@@ -160,10 +160,16 @@ public sealed partial class AssistantsCuiBindings
                 value = path switch { "Id" => row.Id, "Label" => row.Label, "CanOpen" => CurrentConversationBranchRow(row) is not null, _ => null };
                 return path is "Id" or "Label" or "CanOpen";
             case AssistantMessagePresentation row when ContainsOriginalRow(row, "Messages"):
+                var layout = new global::Haven.UI.ConversationMessageLayout(row.IsUser);
                 value = path switch
                 {
                     "Id" => row.Id,
                     "RoleLabel" => row.RoleLabel,
+                    "IsUser" => layout.IsUser,
+                    "MessageAlignment" => layout.MessageAlignment,
+                    "ActionAlignment" => layout.ActionAlignment,
+                    "MessageMaximumWidth" => layout.MaximumWidth,
+                    "MessagePadding" => layout.Padding,
                     "Content" => row.Content,
                     "Thinking" => row.Thinking,
                     "Activity" => row.Activity,
@@ -172,7 +178,8 @@ public sealed partial class AssistantsCuiBindings
                     "CanContinue" => CurrentBranchMessage(row) is not null,
                     _ => null
                 };
-                return path is "Id" or "RoleLabel" or "Content" or "Thinking" or "Activity" or "HasThinking" or "HasActivity" or "CanContinue";
+                return path is "Id" or "RoleLabel" or "IsUser" or "MessageAlignment" or "ActionAlignment" or
+                    "MessageMaximumWidth" or "MessagePadding" or "Content" or "Thinking" or "Activity" or "HasThinking" or "HasActivity" or "CanContinue";
             default: return TryGetTaskProgressItemValue(item, path, out value) || TryGetAvatarItemValue(item, path, out value);
         }
     }

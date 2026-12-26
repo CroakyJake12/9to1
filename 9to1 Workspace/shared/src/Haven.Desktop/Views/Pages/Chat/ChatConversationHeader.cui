@@ -10,8 +10,8 @@
     <Action name="EndPass" command="chat.header.task-end-pass" parameter="{Binding Header.TaskTarget}" />
     <Action name="ClosePanel" command="chat.header.close-panel" parameter="{Binding Header.Target}" />
   </Actions>
-  <Container id="chat-conversation-header" Type="Vertical Stack" OwnsBackdrop="True" Background="{Resource CuiTransparentBrush}" CellGap="0">
-    <Container id="chat-conversation-heading" Type="Grid" MinHeight="40" VerticalAlignment="Center" ColumnSizes="{Binding Header.Columns}" RowSizes="{Binding Header.Rows}" CellGap="8">
+  <Container id="chat-conversation-header" Type="Vertical Stack" VerticalAlignment="Center" OwnsBackdrop="True" Background="{Resource CuiTransparentBrush}" CellGap="0">
+    <Container id="chat-conversation-heading" Type="Grid" MinHeight="24" VerticalAlignment="Center" ColumnSizes="{Binding Header.Columns}" RowSizes="{Binding Header.Rows}" CellGap="8">
       <Container id="chat-conversation-identity" Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
         <Text id="chat-conversation-title" Text="{Binding Header.Title}" FontSize="17" FontRole="SectionTitle" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxLines="1" Tooltip="{Binding Header.Title}" AccessibleName="Conversation title" />
         <Text id="chat-conversation-model" IsVisible="{Binding Header.ShowModel}" Text="{Binding Header.Model}" FontSize="12" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Selected model for future messages" />

@@ -312,6 +312,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             case "Composer.Placeholder":
                 value = _source.Placeholder;
                 return true;
+            case "Composer.DismissFormatting": value = _source.IsSending || _source.IsSafetyLocked; return true;
             case "Composer.CanEditDraft": value = !_source.IsSafetyLocked; return true;
             case "Composer.CanAdd": value = !_source.IsSafetyLocked && _source.HasAdd; return true;
             case "Composer.HasChips":

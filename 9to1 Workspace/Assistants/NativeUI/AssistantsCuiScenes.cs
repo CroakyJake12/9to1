@@ -33,8 +33,12 @@ public static class AssistantsCuiScenes
     {
         var parser = new CuiRichParser();
         var document = parser.Parse(ReadSource(scene), $"Assistants.{scene}.cui");
-        if (parser.Diagnostics.Diagnostics.Any(diagnostic => diagnostic.Severity == CuiDiagnosticSeverity.Error))
-            throw new InvalidDataException("The authored Assistants scene is invalid.");
+        if (parser.Diagnostics.Diagnostics.FirstOrDefault(diagnostic => diagnostic.Severity == CuiDiagnosticSeverity.Error) is { } error)
+        {
+            // Only static document identity and position go to the diagnostic log.
+            Console.Error.WriteLine($"[Assistants] {scene} {error.Code} at {error.Span.Start.Line},{error.Span.Start.Column}");
+            throw new InvalidDataException("This version of Assistants could not load its interface.");
+        }
         return document;
     }
 }

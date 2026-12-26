@@ -7,6 +7,7 @@ namespace HavenOS.Apps.Assistants.NativeUI;
 public sealed record AssistantMessagePresentation(Guid Id, string RoleLabel, string Content,
     string Thinking = "", string Activity = "")
 {
+    public bool IsUser { get; init; }
     public bool HasThinking => Thinking.Length != 0;
     public bool HasActivity => Activity.Length != 0;
 }
@@ -92,7 +93,8 @@ public sealed partial class AssistantConversationPresentation
     }
 
     private static AssistantMessagePresentation Project(ChatMessage message) => new(message.Id,
-        message.Role == MessageRole.User ? "You" : message.AgentName ?? message.Role.ToString(), message.Content);
+        message.Role == MessageRole.User ? "You" : message.AgentName ?? message.Role.ToString(), message.Content)
+        { IsUser = message.Role == MessageRole.User };
 
     // Membership belongs to these exact copied rows, never to the mutable current
     // projection or an ID/value match. CUI can resolve every row without rescanning

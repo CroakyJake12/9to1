@@ -788,7 +788,13 @@ public sealed class SpacesHomeController
         var current = State;
         if (!ReferenceEquals(current.Selection, expectedSelection) || expectedSelection.Id != action.Context.Scope.RegisteredSpaceId)
             return false;
-        return TryPublish(current with { StatusMessage = $"The queued Space action failed: {failure.Message}" }, current.Revision);
+        System.Diagnostics.Trace.TraceError("Space action {0} failed ({1}).", action.Kind, failure.GetType().Name);
+        return TryPublish(current with
+        {
+            StatusMessage = failure is UnauthorizedAccessException
+                ? "This Space isn’t available to the current profile."
+                : "Couldn’t open this Space. Check your changes and try again."
+        }, current.Revision);
     }
 
     public async Task EditDetailsAsync(Guid spaceId, CancellationToken cancellationToken = default)

@@ -82,6 +82,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     public event Action? ComposerChanged;
     public IReadOnlyList<AttachmentRow> ComposerAttachments => Current ? _attachmentRows : [];
     public bool IsResponding => Current && _streaming;
+    public TaskExecutionSnapshot? CurrentTask => HasAssistantWorkRoute ? _taskProgressSnapshot : null;
     public AssistantConfigurationDraft? Draft => Current ? _draft : null;
     public string Prompt => Current ? _prompt : "";
     public AssistantModelChoice? SelectedModel => Current ? _selectedModel : null;
@@ -341,6 +342,8 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         "assistants.create.start" => !Busy && !_streaming,
         "assistants.avatar.choose" => CanChooseAvatar,
         "assistants.avatar.select" => HasCurrentAvatarRows,
+        "assistants.avatar.apply" => HasCurrentAvatarRows,
+        "assistants.avatar.photo" => CanChooseAvatar && CanImportPhoto,
         "assistants.avatar.cancel" => _avatarChooserVisible && CanChooseAvatar,
         "assistants.configuration.save" => _draft is not null && _draft.UcmlPreferenceError.Length == 0 && !Busy && _draft.Configuration.Name.Trim().Length != 0,
         "assistants.configuration.discard" => _draft?.IsDirty == true && !Busy,
@@ -625,7 +628,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
             Set("ShowAssistantWorkspace", open);
             Set("ShowAssistantWorkPane", open);
         }
-        Set("AssistantWorkspaceToggleLabel", open ? "Close workspace" : "Workspace");
+        Set("AssistantWorkspaceToggleLabel", open ? "Hide details" : "Details");
         if (closedOldNavigation && _compactWork && CurrentNavigationTarget is { } next)
             WorkDisclosureChanged?.Invoke(next, open ? AssistantWorkFocus.WorkspaceClose : AssistantWorkFocus.NavigationToggle);
     }
@@ -676,7 +679,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
             definition.Configuration.Archived ? "Archived" : definition.Configuration.Enabled ? "Enabled" : "Disabled", usable && !Busy, definition.Configuration.IconResourceId)).ToArray());
         Set("HasAssistants", _snapshot.Assistants.Count != 0);
         Set("RecentConversations", _snapshot.Conversations.Where(conversation => !conversation.IsArchived || conversation.IsMain).OrderByDescending(conversation => conversation.IsMain).ThenByDescending(conversation => conversation.UpdatedAt).Take(8).Select(conversation => new ConversationRow(
-            conversation.ConversationId, conversation.IsMain ? "Main · protected" : conversation.Title, selected?.Configuration.Name ?? "",
+            conversation.ConversationId, conversation.IsMain ? "Main conversation" : conversation.Title, selected?.Configuration.Name ?? "",
             conversation.UpdatedAt.ToLocalTime().ToString("g"), usable && !Busy, conversation.IsMain)).ToArray());
         Set("HasRecentConversations", _snapshot.Conversations.Any(conversation => !conversation.IsArchived || conversation.IsMain));
         Set("SelectedConversations", _snapshot.Conversations.OrderByDescending(conversation => conversation.IsMain)
@@ -738,7 +741,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         Set("ShowDeviceDetails", _showDeviceDetails);
         Set("DeviceDetailsAction", _showDeviceDetails ? "Hide device details" : "Device details");
         Set("ShowIdentityFields", _extraIdentityFields);
-        Set("IdentityAction", _extraIdentityFields ? "Hide details" : "Icon, purpose and role");
+        Set("IdentityAction", _extraIdentityFields ? "Hide details" : "Purpose and role");
         Set("ShowSavedSettings", !creating);
         Set("CreatingAssistant", creating);
         Set("ConfigurationTitle", creating ? "New assistant" : "Assistant settings");
@@ -849,8 +852,8 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     public sealed record AssistantRow(AssistantIdentity Identity, string Id, string Name, string Description, string ActivityLabel, bool CanOpen,
         string? IconResourceId = null)
     {
-        public string AvatarKey => AssistantAvatarCatalogue.DisplayKey(IconResourceId);
-        public string AvatarLabel => "Assistant icon: " + AssistantAvatarCatalogue.Label(IconResourceId);
+        public string AvatarKey => AssistantAvatarCatalogue.DisplayKey(IconResourceId, Name);
+        public string AvatarLabel => "Assistant icon: " + AssistantAvatarCatalogue.Label(AvatarKey);
     }
     public sealed record ConversationRow(Guid Id, string Title, string AssistantName, string UpdatedLabel, bool CanOpen, bool IsMain = false)
     {

@@ -717,8 +717,8 @@ public sealed partial class UserPreferencesService
         return isResearch ? SpaceSubmitMode.Steer : null;
     }
 
-    /// <summary>Persisted presentation scope for Tasks. Unknown future values safely
-    /// display this Space only; the actual task owner still authorizes every global read.</summary>
+    /// <summary>Persisted presentation scope for Tasks. Only the task owner can authorise a read,
+    /// including when the presentation requests all permitted tasks.</summary>
     public TaskShownScope ShownTasks => Enum.IsDefined(_preferences.ShownTasks)
         ? _preferences.ShownTasks : TaskShownScope.AllTasks;
 

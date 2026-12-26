@@ -42,6 +42,7 @@
     <Action name="composer.emoji-next" command="query.next" />
   </Actions>
   <Effects>
+    <Effect name="conversation-closes-formatting" Condition="{Binding Composer.DismissFormatting}" Action="composer.close-formatting" />
     <Effect name="attach-closes-formatting" Condition="{Binding Composer.IsAttachOpen}" Action="composer.close-formatting" />
     <Effect name="formatting-closes-attach" Condition="{Binding FormattingOpen}" Action="composer.close-attach" />
     <Effect name="emoji-closes-formatting" Condition="{Binding Composer.ShowEmoji}" Action="composer.close-formatting" />

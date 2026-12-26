@@ -278,15 +278,16 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
 
         if (item is ChatSpaceMessage message && _messages.Contains(message))
         {
+            var layout = new global::Haven.UI.ConversationMessageLayout(message.Role == MessageRole.User);
             value = path switch
             {
                 "Id" => message.Id,
                 "Role" => message.Role.ToString(),
-                "IsUser" => message.Role == MessageRole.User,
-                "MessageAlignment" => message.Role == MessageRole.User ? "Right" : "Stretch",
-                "ActionAlignment" => message.Role == MessageRole.User ? "Right" : "Left",
-                "MessageMaximumWidth" => message.Role == MessageRole.User ? 675d : 820d,
-                "MessagePadding" => message.Role == MessageRole.User ? "18 13" : "0",
+                "IsUser" => layout.IsUser,
+                "MessageAlignment" => layout.MessageAlignment,
+                "ActionAlignment" => layout.ActionAlignment,
+                "MessageMaximumWidth" => layout.MaximumWidth,
+                "MessagePadding" => layout.Padding,
                 "SpeakerLabel" => message.SpeakerLabel,
                 "CreatedLabel" => message.CreatedLabel,
                 "Content" => message.Content,

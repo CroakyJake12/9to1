@@ -37,7 +37,12 @@ internal sealed partial class ChatHavenScene
         HeaderView = new ChatConversationHeaderCuiView(_headerBindings);
         ToolsView = new ChatConversationToolsCuiView(_headerBindings, ComposerView);
         _headerBindings.ReturnToLatest = ScrollToEnd;
-        _headerBindings.BindTaskControls(_composerSource, () => _composerSource.TaskActions is { IsApplicable: true });
+        if (_content is { } owner)
+        {
+            _headerBindings.BindTaskControls(owner.Composer, owner.HasTask);
+            _headerBindings.OpenOwnerDetails = owner.OpenDetails;
+        }
+        else _headerBindings.BindTaskControls(_composerSource, () => _composerSource.TaskActions is { IsApplicable: true });
         ComposerView.Bindings.SetFloatingOptionsEntryPoint(true);
         ComposerView.Bindings.PropertyChanged += OnComposerTaskPresentationChanged;
         _headerInitialization = Task.WhenAll(HeaderView.InitializeAsync(), ToolsView.InitializeAsync());
@@ -79,7 +84,7 @@ internal sealed partial class ChatHavenScene
     private void OnToolsLayoutObserved(object? sender, EventArgs args)
     {
         if (_headerClose is not null) return;
-        var bounds = ConversationViewport.Bounds;
+        var bounds = _content is null ? ConversationViewport.Bounds : ConversationBody.Bounds;
         // Reserve ordinary expansion once. Only genuinely taller drafts and
         // recovery panels need more scroll range below the last response.
         var footer = ComposerHost.Parent!.Bounds;

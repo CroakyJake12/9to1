@@ -46,6 +46,11 @@
               <Text id="assistant-create-row-label" Column="1" Text="Create Assistant" FontSize="14" FontWeight="700" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
             </Container>
           </Button>
+          <Container Type="Vertical Stack" CellGap="3" Active="{Binding ShowWork}">
+            <Button id="new-conversation" action="assistants.conversation.new" Interactive="{Binding CanNewConversation}" HorizontalContentAlignment="Left" Padding="10,7" Background="Transparent" BorderWidth="0">New conversation</Button>
+            <Button id="assistant-new-task" action="assistants.task.new" Interactive="{Binding CanNewConversation}" HorizontalContentAlignment="Left" Padding="10,7" Background="Transparent" BorderWidth="0">New task</Button>
+            <Button id="assistant-workspace-toggle" action="ToggleAssistantWorkspace" Interactive="{Binding CanToggleAssistantWorkspace}" Text="{Binding AssistantWorkspaceToggleLabel}" HorizontalContentAlignment="Left" Padding="10,7" Background="Transparent" BorderWidth="0" />
+          </Container>
           <Container id="assistant-navigation-divider" Type="Vertical Stack" Height="1" Margin="8,13" Background="{Resource CuiLineBrush}" />
           <Text id="assistant-navigation-label" Text="YOUR ASSISTANTS" FontSize="12" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" Margin="10,10,10,9" />
         </Container>

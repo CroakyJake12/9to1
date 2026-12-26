@@ -234,15 +234,15 @@ public sealed partial class SpacesHomePage
             value = path switch
             {
                 "id" => row.Snapshot.TaskId,
-                "title" => row.Title,
-                "openLabel" => "Open task " + row.Title,
+                "title" => SidebarTaskTitle(row),
+                "openLabel" => "Open task " + SidebarTaskTitle(row),
                 "isCurrent" => SpaceWorkspaceContent is SpaceTaskWidgetPage { OriginalTaskSelection: { } selectedTask } && selectedTask.TaskId == row.Snapshot.TaskId && selectedTask.ExecutionId == row.Snapshot.ExecutionId,
                 "summary" => row.Snapshot.PromptSummary,
                 "status" => SidebarStatus(row),
                 "caption" => SidebarStatus(row) + (row.OriginSpaceName is { Length: > 0 } origin
                     ? "  ·  " + (row.OriginSpaceId == SpaceRegistry.TasksSpaceId ? "Agent" : origin)
                     : ""),
-                "tooltip" => row.Title + "\n" + SpaceTasksDashboardCuiScene.Status(row),
+                "tooltip" => SidebarTaskTitle(row) + "\n" + SpaceTasksDashboardCuiScene.Status(row),
                 "completed" => row.Snapshot.State == TaskExecutionLifecycle.Completed,
                 "permission" => row.PermissionReview?.CanRespond == true,
                 "origin" => row.OriginSpaceName is { Length: > 0 } name ? "From " + name : row.OriginalConversation is null ? "App task" : "Original conversation",
@@ -253,6 +253,10 @@ public sealed partial class SpacesHomePage
             return value is not null;
         }
     }
+    private static string SidebarTaskTitle(AuthorizedTaskContextObservation row) =>
+        (string.IsNullOrWhiteSpace(row.Title) || row.Title.Equals("New task", StringComparison.OrdinalIgnoreCase)) &&
+        !string.IsNullOrWhiteSpace(row.Snapshot.PromptSummary) ? row.Snapshot.PromptSummary : row.Title;
+
     private static string SidebarStatus(AuthorizedTaskContextObservation row)
     {
         if (row.PermissionReview?.CanRespond == true) return "Needs approval";

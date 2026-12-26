@@ -15,6 +15,7 @@ internal sealed partial class ChatConversationHeaderBindings
     internal string? PanelKey => _panel;
     internal string ToolBubble => _panel is "pinned" ? "pinned" : _panel is "options" ? "options" : "advanced";
     internal Func<ValueTask>? OpenConversationOptions { get; set; }
+    internal Func<ValueTask>? OpenOwnerDetails { get; set; }
     internal event EventHandler? ConversationOptionsDismissed;
     internal Func<TaskExecutionSnapshot, ValueTask>? OpenTaskWorkspace { get; set; }
     internal bool CanOpenTaskWorkspace => OpenTaskWorkspace is not null;
@@ -182,6 +183,10 @@ internal sealed partial class ChatConversationHeaderBindings
         switch (command)
         {
             case "chat.tools.pinned": _panel = _panel == "pinned" ? null : "pinned"; break;
+            case "chat.tools.options" when OpenOwnerDetails is { } details:
+                DismissToolPanel(false);
+                await details();
+                return true;
             case "chat.tools.options": _panel = _panel == "options" ? null : "options"; break;
             case "chat.tools.advanced": _panel = _panel == "advanced" ? null : "advanced"; break;
             case "chat.tools.graph": _panel = "graph"; break;
