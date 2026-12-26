@@ -319,38 +319,34 @@
                                 VerticalAlignment="Center" AccentRole="Primary" MinHeight="36" Padding="14 7" FontWeight="700" />
                       </Container>
                       <Container id="home-theme-creator-host" Type="Overlay" IsVisible="{Binding HomeThemeCreatorVisible, fallback=false}" />
-                      <If Condition="{Binding HomeDulchePresent, fallback=false}">
-                        <Container id="home-dulche-lifecycle" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="18" Padding="20" CellGap="8">
-                          <Text Text="Keep Models Loaded" FontSize="18" FontRole="SectionTitle" />
-                          <Text Text="Choose what Dulche does when you close 9to1." Foreground="{Resource CuiTextSoftBrush}" />
-                          <Container Type="Wrap" CellGap="8">
-                            <Button id="home-dulche-always" action="DulchePolicyAlways" Content="Always" Selected="{Binding DulchePolicy_always, fallback=false}" IsEnabled="{Binding HomeDulcheCanEdit, fallback=false}" />
-                            <Button id="home-dulche-resources" action="DulchePolicyResources" Content="While Resources are Free" Selected="{Binding DulchePolicy_resources, fallback=false}" IsEnabled="{Binding HomeDulcheCanEdit, fallback=false}" />
-                            <Button id="home-dulche-active" action="DulchePolicyActive" Content="While Active" Selected="{Binding DulchePolicy_active, fallback=false}" IsEnabled="{Binding HomeDulcheCanEdit, fallback=false}" />
-                            <Button id="home-dulche-never" action="DulchePolicyNever" Content="Never" Selected="{Binding DulchePolicy_never, fallback=false}" IsEnabled="{Binding HomeDulcheCanEdit, fallback=false}" />
-                          </Container>
-                          <Text Text="{Binding DulchePolicyStatus}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                      <Container id="home-dulche-lifecycle" IsVisible="{Binding HomeDulchePresent, fallback=false}" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="18" Padding="20" CellGap="8">
+                        <Text Text="Keep Models Loaded" FontSize="18" FontRole="SectionTitle" />
+                        <Text Text="Choose what Dulche does when you close 9to1." Foreground="{Resource CuiTextSoftBrush}" />
+                        <Container Type="Wrap" CellGap="8">
+                          <Button id="home-dulche-always" action="DulchePolicyAlways" Content="Always" Selected="{Binding DulchePolicy_always, fallback=false}" IsEnabled="{Binding HomeDulcheCanEdit, fallback=false}" />
+                          <Button id="home-dulche-resources" action="DulchePolicyResources" Content="While Resources are Free" Selected="{Binding DulchePolicy_resources, fallback=false}" IsEnabled="{Binding HomeDulcheCanEdit, fallback=false}" />
+                          <Button id="home-dulche-active" action="DulchePolicyActive" Content="While Active" Selected="{Binding DulchePolicy_active, fallback=false}" IsEnabled="{Binding HomeDulcheCanEdit, fallback=false}" />
+                          <Button id="home-dulche-never" action="DulchePolicyNever" Content="Never" Selected="{Binding DulchePolicy_never, fallback=false}" IsEnabled="{Binding HomeDulcheCanEdit, fallback=false}" />
                         </Container>
-                      </If>
+                        <Text Text="{Binding DulchePolicyStatus}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                      </Container>
                       <Container id="home-theme-gallery" IsVisible="{Binding HomeThemeGalleryVisible, fallback=true}" Type="Vertical Stack" Padding="{Binding HomeAppearanceSectionPadding, fallback=0}" CellGap="16">
                         <Container id="home-theme-grid" Type="Wrap" CellGap="{Binding HomeThemeTileGap, fallback=12}">
                           <Repeat id="home-theme-options" Source="{Binding HomeThemeChoices}" As="option" Key="{Binding option.Key}">
                             <Button id="home-theme-option" action="ApplyHomeAppearanceOption" AccessibleName="{Binding option.Name}" Selected="{Binding option.IsSelected}" IsEnabled="{Binding HomeAppearanceAvailable, fallback=false}" Width="{Binding HomeThemeTileWidth, fallback=220}" MinHeight="{Binding HomeThemeTileHeight, fallback=148}" Padding="{Binding HomeThemeTilePadding, fallback=12}" CornerRadius="14" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" Background="{Resource CuiPanelBrush}" BorderWidth="{Binding option.TileBorderWidth, fallback=0}">
-                              <Container Type="Overlay">
-                                <Container Type="Vertical Stack" CellGap="8">
-                                  <If Condition="{Binding option.HasPreview}">
-                                    <Container id="home-theme-preview" Type="Grid" ColumnSizes="1fr 2.7fr 1.3fr" CellGap="8" Height="{Binding HomeThemePreviewHeight, fallback=60}" Padding="12" CornerRadius="{Binding option.PreviewPanelRadius, fallback=14}" Background="{Binding option.PreviewPanel}">
-                                      <Container id="home-theme-secondary-sample" Type="Overlay" Height="{Binding HomeThemePreviewTileHeight, fallback=36}" CornerRadius="{Binding option.PreviewTileRadius, fallback=4}" VerticalAlignment="Center" Background="{Binding option.PreviewTile}" />
-                                      <Text Column="1" Text="Aa" FontSize="20" FontRole="SectionTitle" FontFamily="{Binding option.PreviewFont}" TextAlignment="Center" VerticalAlignment="Center" Foreground="{Binding option.PreviewInk}" />
-                                      <Container id="home-theme-primary-sample" Type="Overlay" Column="2" Height="16" CornerRadius="{Binding option.PreviewAccentRadius, fallback=8}" VerticalAlignment="Center" Background="{Binding option.PreviewAccent}" />
-                                    </Container>
-                                  </If>
-                                  <Text Text="{Binding option.Name}" FontSize="{Binding HomeThemeTitleSize, fallback=15}" FontWeight="{Binding option.TitleWeight, fallback=800}" TextTrimming="CharacterEllipsis" />
-                                  <Text Text="{Binding option.Caption}" FontSize="{Binding HomeThemeCaptionSize, fallback=12}" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                              <Container Type="Vertical Stack" CellGap="8">
+                                <If Condition="{Binding option.HasPreview}">
+                                  <Container id="home-theme-preview" Type="Grid" ColumnSizes="1fr 2.7fr 1.3fr" CellGap="8" Height="{Binding HomeThemePreviewHeight, fallback=60}" Padding="12" CornerRadius="{Binding option.PreviewPanelRadius, fallback=14}" Background="{Binding option.PreviewPanel}">
+                                    <Container id="home-theme-secondary-sample" Type="Overlay" Height="{Binding HomeThemePreviewTileHeight, fallback=36}" CornerRadius="{Binding option.PreviewTileRadius, fallback=4}" VerticalAlignment="Center" Background="{Binding option.PreviewTile}" />
+                                    <Text Column="1" Text="Aa" FontSize="20" FontRole="SectionTitle" FontFamily="{Binding option.PreviewFont}" TextAlignment="Center" VerticalAlignment="Center" Foreground="{Binding option.PreviewInk}" />
+                                    <Container id="home-theme-primary-sample" Type="Overlay" Column="2" Height="16" CornerRadius="{Binding option.PreviewAccentRadius, fallback=8}" VerticalAlignment="Center" Background="{Binding option.PreviewAccent}" />
+                                  </Container>
+                                </If>
+                                <Container id="home-theme-caption-row" Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
+                                  <Text id="home-theme-choice-name" Text="{Binding option.Name}" FontSize="{Binding HomeThemeTitleSize, fallback=15}" FontWeight="{Binding option.TitleWeight, fallback=700}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                  <Image id="home-theme-selected-mark" Column="1" IsVisible="{Binding option.ShowSelectionCheck, fallback=false}" Source="icon:check-circle" Width="18" Height="18" VerticalAlignment="Center" />
                                 </Container>
-                                <Container id="home-theme-selected-check" Type="Overlay" IsVisible="{Binding option.ShowSelectionCheck, fallback=false}" IsHitTestVisible="False" Width="22" Height="22" CornerRadius="11" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0 4 4 0" Background="{Resource CuiAccentPrimaryBrush}">
-                                  <Image id="home-theme-selected-mark" Source="icon:check" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                </Container>
+                                <Text id="home-theme-choice-caption" Text="{Binding option.Caption}" FontSize="{Binding HomeThemeCaptionSize, fallback=12}" FontWeight="550" TextWrapping="Wrap" />
                               </Container>
                             </Button>
                           </Repeat>
