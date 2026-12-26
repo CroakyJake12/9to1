@@ -104,7 +104,7 @@ public sealed partial class App
     {
         var catalogue = _actualAssistantCapabilityCatalogue;
         var contexts = provider.GetService<IAssistantOriginalPreparedProjectCapabilityContextOwner>();
-        if (!ReferenceEquals(provider, _services) || !ReferenceEquals(home, _actualWindowsHome) ||
+        if (!HasOriginalAssistantProvider(provider) || !ReferenceEquals(home, _actualWindowsHome) ||
             !ReferenceEquals(actual, _actualAssistantCapabilityOwner) || actual.OriginalClose is not null ||
             catalogue is null || !ReferenceEquals(catalogue.OriginalStore, _actualAssistantSqliteStore) ||
             !ReferenceEquals(catalogue.OriginalOwnership, home.Ownership) ||
@@ -153,7 +153,7 @@ public sealed partial class App
     {
         var configured = provider.GetServices<IDynamicCapabilityProvider>().Take(65).ToArray();
         var reads = registry.OriginalDynamicReadSources;
-        if (!ReferenceEquals(provider, _services) || !ReferenceEquals(catalogue, _actualAssistantCapabilityCatalogue) ||
+        if (!HasOriginalAssistantProvider(provider) || !ReferenceEquals(catalogue, _actualAssistantCapabilityCatalogue) ||
             !ReferenceEquals(actual, _actualAssistantConnectionCapabilityRead) ||
             !ReferenceEquals(actual.OriginalCatalogue, catalogue) ||
             !ReferenceEquals(catalogue.OriginalRegistry, registry) ||

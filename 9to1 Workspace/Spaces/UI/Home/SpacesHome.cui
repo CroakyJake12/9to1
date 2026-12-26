@@ -170,54 +170,50 @@
             </Repeat>
             <If Condition="{Binding spaces.isTasksSpace}">
               <Container id="space-task-sidebar" Type="Vertical Stack" CellGap="10" MinHeight="48" Background="{Resource CuiTransparentBrush}" accessible-name="Tasks sidebar">
-                <Container Type="Context Menu">
-                  <Button id="space-task-context-scope" Type="Menu Item" content="Shown Tasks" Interactive="{Binding spaces.canReadTasks}">
-                    <Button id="space-task-context-only" Type="Menu Item" content="Task Space Only" action="spaces.tasks.scope-only" ToggleType="Radio" Checked="{Binding spaces.taskSpaceOnly}" />
-                    <Button id="space-task-context-all" Type="Menu Item" content="All Tasks" action="spaces.tasks.scope-all" ToggleType="Radio" Checked="{Binding spaces.taskAll}" />
+                <Container Type="Grid" Height="1" Background="{Resource CuiLineBrush}" Margin="10 10 10 2" />
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="5" Padding="9 0 1 0">
+                  <Text id="space-task-scope" Text="Task history" FontSize="13" FontWeight="700" VerticalAlignment="Center" />
+                  <Button id="space-task-refresh" Column="1" Action="spaces.tasks.refresh" Interactive="{Binding spaces.canReadTasks}"
+                          AccessibleName="Refresh task history" Tooltip="Refresh tasks" Background="Transparent" BorderWidth="0"
+                          Width="30" Height="30" MinWidth="30" MinHeight="30" CornerRadius="15" Padding="7">
+                    <Image Source="icon:refresh" Width="15" Height="15" />
                   </Button>
                 </Container>
-                <Container Type="Horizontal Stack" CellGap="6">
-                  <Text id="space-task-scope" text="{Binding spaces.taskScope}" font-weight="SemiBold" VerticalAlignment="Center" />
-                  <Container Type="Menu" Background="{Resource CuiTransparentBrush}">
-                    <Button id="space-task-options" Type="Menu Item" content="…" accessible-name="Task sidebar options" Tooltip="Task sidebar options">
-                      <Button Type="Menu Item" content="Shown Tasks" Interactive="{Binding spaces.canReadTasks}">
-                        <Button id="space-task-overflow-only" Type="Menu Item" content="Task Space Only" action="spaces.tasks.scope-only" ToggleType="Radio" Checked="{Binding spaces.taskSpaceOnly}" />
-                        <Button id="space-task-overflow-all" Type="Menu Item" content="All Tasks" action="spaces.tasks.scope-all" ToggleType="Radio" Checked="{Binding spaces.taskAll}" />
-                      </Button>
-                    </Button>
-                  </Container>
+                <Container Type="Grid" ColumnSizes="1fr 1fr" Background="{Resource CuiInputSurfaceBrush}" CornerRadius="18" Padding="3" CellGap="2">
+                  <Button id="space-task-all" Action="spaces.tasks.scope-all" Selected="{Binding spaces.taskAll}"
+                          Interactive="{Binding spaces.canReadTasks}" Content="All tasks" AccessibleName="Show all tasks you can access"
+                          Tooltip="Include tasks from other Spaces and apps" SelectionRole="Navigation" MinHeight="30" Padding="4 4" CornerRadius="15"
+                          BorderWidth="0" FontSize="12" FontWeight="650" Background="Transparent" />
+                  <Button id="space-task-only" Action="spaces.tasks.scope-only" Column="1" Selected="{Binding spaces.taskSpaceOnly}"
+                          Interactive="{Binding spaces.canReadTasks}" Content="This Space" AccessibleName="Show tasks started in Agent"
+                          Tooltip="Only show tasks started in Agent" SelectionRole="Navigation" MinHeight="30" Padding="4 4" CornerRadius="15"
+                          BorderWidth="0" FontSize="12" FontWeight="650" Background="Transparent" />
                 </Container>
-                <Button id="space-task-refresh" content="Refresh tasks" action="spaces.tasks.refresh" Interactive="{Binding spaces.canReadTasks}" />
                 <Repeat id="space-task-tiles" Source="{Binding spaces.taskRows}" As="task" Key="{Binding task.id}">
-                  <Container id="space-task-tile" Type="Vertical Stack" Padding="12" CellGap="6" Background="{Resource CuiPanelBrush}" BorderBrush="{Resource CuiLineBrush}" BorderThickness="1" CornerRadius="12" accessible-name="{Binding task.title}">
-                    <Button id="space-task-open" action="OpenSidebarTask" content="{Binding task.title}" Selected="{Binding task.isCurrent}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="40" accessible-name="{Binding task.openLabel}" Tooltip="{Binding task.title}" />
-                    <If Condition="{Binding task.completed}">
-                      <Button action="OpenSidebarTask" content="{Binding task.status}" foreground="{Resource CuiSuccessBrush}" font-weight="SemiBold" Tooltip="{Binding task.detail}" accessible-name="{Binding task.status}" Background="{Resource CuiTransparentBrush}" BorderWidth="0" />
-                    </If>
-                    <If Condition="!{Binding task.completed}">
-                      <If Condition="{Binding task.permission}">
-                        <Container Type="Vertical Stack" CellGap="4">
-                          <Button action="OpenSidebarTask" content="{Binding task.status}" foreground="{Resource CuiInformationBrush}" font-weight="SemiBold" Tooltip="{Binding task.detail}" accessible-name="{Binding task.status}" Background="{Resource CuiTransparentBrush}" BorderWidth="0" />
-                          <Button id="space-task-review" action="ReviewSidebarTask" content="Review permission" accessible-name="Review this task’s actual permission request" />
-                        </Container>
-                      </If>
-                      <If Condition="!{Binding task.permission}">
-                        <Button action="OpenSidebarTask" content="{Binding task.status}" font-weight="SemiBold" Tooltip="{Binding task.detail}" accessible-name="{Binding task.status}" Background="{Resource CuiTransparentBrush}" BorderWidth="0" />
-                      </If>
-                    </If>
-                    <Text text="{Binding task.origin}" foreground="{Resource CuiTextSoftBrush}" font-size="12" TextWrapping="Wrap" />
-                    <Text text="{Binding task.summary}" TextWrapping="Wrap" />
-                    <Text text="{Binding task.progress}" foreground="{Resource CuiTextSoftBrush}" font-size="12" TextWrapping="Wrap" />
+                  <Container id="space-task-tile" Type="Vertical Stack" CellGap="4">
+                    <Button id="space-task-open" Action="OpenSidebarTask" Selected="{Binding task.isCurrent}" AccessibleName="{Binding task.openLabel}"
+                            Tooltip="{Binding task.tooltip}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                            Background="Transparent" BorderWidth="0" CornerRadius="11" Padding="9 7" MinHeight="48">
+                      <Container Type="Vertical Stack" CellGap="4" IsHitTestVisible="False">
+                        <Text Text="{Binding task.title}" FontSize="13" FontWeight="650" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                        <Text Text="{Binding task.caption}" FontSize="12" FontWeight="500" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                      </Container>
+                    </Button>
+                    <Button id="space-task-review" Action="ReviewSidebarTask" IsVisible="{Binding task.permission}"
+                            Content="Review request" AccessibleName="Review this task’s permission request" HorizontalAlignment="Left"
+                            Padding="10 5" MinHeight="30" CornerRadius="15" Margin="8 0" FontSize="12" />
                   </Container>
                 </Repeat>
                 <If Condition="!{Binding spaces.hasTaskRows}">
-                  <Text id="space-task-empty" text="No authorized tasks on this page." foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  <Text id="space-task-empty" Text="{Binding spaces.taskEmpty}" Margin="9 2" FontSize="13"
+                        Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 </If>
-                <Container Type="Horizontal Stack" CellGap="6">
-                  <Button id="space-task-previous" content="Previous" action="spaces.tasks.previous" Interactive="{Binding spaces.taskCanPrevious}" />
-                  <Button id="space-task-next" content="Next" action="spaces.tasks.next" Interactive="{Binding spaces.taskCanNext}" />
+                <Container Type="Wrap" CellGap="6" IsVisible="{Binding spaces.taskHasPages, fallback=false}">
+                  <Button id="space-task-previous" Content="Previous" Action="spaces.tasks.previous" Interactive="{Binding spaces.taskCanPrevious}" />
+                  <Button id="space-task-next" Content="Next" Action="spaces.tasks.next" Interactive="{Binding spaces.taskCanNext}" />
                 </Container>
-                <Text id="space-task-notice" text="{Binding spaces.taskNotice}" foreground="{Resource CuiTextSoftBrush}" font-size="12" TextWrapping="Wrap" role="status" />
+                <Text id="space-task-notice" Text="{Binding spaces.taskNotice}" Foreground="{Resource CuiTextSoftBrush}"
+                      IsVisible="{Binding spaces.taskNoticeVisible, fallback=false}" Margin="9 1" FontSize="12" TextWrapping="Wrap" Role="status" />
                 <If Condition="{Binding spaces.taskReviewOpen}">
                   <Container id="space-task-permission-popout" Type="Floating" Target="space-task-scope" Placement="Under" action="spaces.tasks.close-review">
                     <Container Type="Vertical Stack" Width="400" MaxWidth="480" MaxHeight="500" VerticalScrolling="True" Padding="16" CellGap="8" Background="{Resource CuiPanelBrush}" BorderBrush="{Resource CuiLineBrush}" BorderThickness="1" CornerRadius="12" accessible-name="Review task permission">

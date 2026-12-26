@@ -47,6 +47,12 @@ public sealed partial class App
         return _actualAssistantConversationProcess = new();
     }
 
+    // Singleton factories receive the root service scope, whereas page
+    // acquisition receives the container. Accept only these two objects
+    // from this exact App, never a child scope or another container.
+    private bool HasOriginalAssistantProvider(IServiceProvider actual) => _services is { } root &&
+        (ReferenceEquals(actual, root) || ReferenceEquals(actual, root.GetRequiredService<IServiceProvider>()));
+
     internal Task<OriginalAssistantsAcquisition?> CreateOriginalAssistantsControllerAsync(
         IServiceProvider provider, HomeNativeWindowsComposition home, CancellationToken caller) =>
         _originalAppWork.RunAsync<OriginalAssistantsAcquisition?>(async original =>
@@ -200,6 +206,21 @@ public sealed partial class App
             }
             finally { AcquireOriginalAppSynchronous(original, () => { _assistantControllerAcquisitions.Release(); return true; }); }
         });
+
+    /// <summary>Preflight for one new native Assistant page. A previously issued page
+    /// owns the SAME acquisition controller until its exact original close settles;
+    /// refusing before construction avoids closing that shared controller with a
+    /// rejected partial page.</summary>
+    internal bool CanAcquireOriginalAssistantsPresentation(AssistantsWorkspaceController controller)
+    {
+        ArgumentNullException.ThrowIfNull(controller);
+        lock (_actualStartupAcquisitionGate)
+            return _currentAssistantAcquisition is { } actual &&
+                ReferenceEquals(actual.OriginalController, controller) &&
+                !actual.OriginalController.Snapshot.IsRetiring &&
+                (_currentAssistantPresentation is null ||
+                 _currentAssistantPresentation.OriginalClose?.IsCompletedSuccessfully == true);
+    }
 
     internal void RetainOriginalAssistantsPresentation(AssistantsWorkspaceController controller,
         NativeAssistantsDesktopPage actualPage)

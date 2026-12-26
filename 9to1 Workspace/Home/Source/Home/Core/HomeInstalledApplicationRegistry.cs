@@ -11,6 +11,13 @@ public sealed partial class HomeInstalledApplicationRegistry(IHomeCoreStateStore
     IEnumerable<IInstalledApplicationObservationProvider> providers) : IInstalledApplicationRegistry, IInstalledApplicationOriginalActorRegistry, IInstalledApplicationOriginalScopedActorRegistry
 {
     private readonly IInstalledApplicationObservationProvider[] _providers = providers.ToArray();
+    private string InventoryPrefix { get; init; } = "home.installed-apps.";
+
+    // A standalone desktop observes its own bundled components only. Refreshing
+    // this inventory must never mark entries in the OS package index missing.
+    public static HomeInstalledApplicationRegistry ForDesktopBundle(IHomeCoreStateStore store,
+        HomeLocalProfileIdentity actors, IInstalledApplicationOriginalScopedObservationProvider provider) =>
+        new(store, actors, [provider]) { InventoryPrefix = "home.installed-apps.bundle." };
     private sealed record State(string ProfileId, IReadOnlyList<InstalledApplicationReference> Applications);
     private static readonly AppOperability Unknown = new(AppOperabilityClassification.Unknown, AppOperabilityPath.TypedApi);
 
@@ -56,7 +63,7 @@ public sealed partial class HomeInstalledApplicationRegistry(IHomeCoreStateStore
             }
         }
         if (actor != await ReadOriginalRegistryActorAsync(source, ct).ConfigureAwait(false)) throw new UnauthorizedAccessException("Home profile changed during platform discovery.");
-        var id = "home.installed-apps." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(actor.ProfileId)));
+        var id = InventoryPrefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(actor.ProfileId)));
         for (var attempt = 0; attempt < 4; attempt++)
         {
             var read = await ReadOriginalRegistryStoreAsync(source, ct).ConfigureAwait(false);

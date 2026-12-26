@@ -314,12 +314,18 @@ internal sealed partial class ChatHavenScene : IDisposable
 
     public void SetTaskMode(bool enabled)
     {
-        TaskActions.SetValue(HavenProperties.Visibility, enabled ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        // The hosted Agent sidebar owns New task and Task history. Only
+        // render inline commands when a standalone consumer has bound them.
+        var create = enabled && NewTaskRequested is not null;
+        var history = enabled && TaskHistoryRequested is not null;
+        NewTask.SetValue(HavenProperties.Visibility, create ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        TaskHistory.SetValue(HavenProperties.Visibility, history ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        TaskActions.SetValue(HavenProperties.Visibility, create || history ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         var texts = EmptyState.DescendantsAndSelf().OfType<HavenText>().ToArray();
         if (texts.Length >= 2)
         {
-            texts[0].Content = enabled ? "What task should I work on?" : "How can I help?";
-            texts[1].Content = enabled ? "Describe your goal and attach any relevant files." : string.Empty;
+            texts[0].Content = enabled ? "What should Agent do?" : "How can I help?";
+            texts[1].Content = enabled ? "Describe the result you want. Add files with the attach button." : string.Empty;
             texts[1].SetValue(HavenProperties.Visibility, enabled ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         }
     }

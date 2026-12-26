@@ -27,10 +27,10 @@ public sealed partial class SpacesHomePage
     }
     private IReadOnlyList<AuthorizedTaskContextObservation> _taskRows = [];
     private readonly Dictionary<Guid, TaskOpenIntent> _taskOpenIntents = [];
-    private TaskShownScope _taskScope;
+    private TaskShownScope _taskScope = TaskShownScope.AllTasks;
     private TaskObservationPageCursor? _taskCursor, _taskNext;
     private readonly Stack<TaskObservationPageCursor?> _taskPrevious = new();
-    private string _taskNotice = "The Task observation owner is unavailable in this host.";
+    private string _taskNotice = "Task history is unavailable here.";
     private TaskRunOriginalTaskPermissionReview? _taskReview;
     private TaskRunOriginalTaskPermissionResponse? _taskReviewReply;
     private bool _taskReviewOpen, _taskReviewBusy;
@@ -162,6 +162,7 @@ public sealed partial class SpacesHomePage
         CloseSidebarTaskReview();
         ClearSidebarTasks(); _taskCursor = null; _taskPrevious.Clear();
         if (_taskPreferences is not null) _taskScope = _taskPreferences.ShownTasks;
+        _taskNotice = _taskSource is null ? "Task history is unavailable here." : "";
     }
     internal void RefuseTaskSidebarAccess()
     {
@@ -192,7 +193,11 @@ public sealed partial class SpacesHomePage
                 "spaces.newConversationAccessibleLabel" => IsTasksSelection ? "Start a new explicit task in this Space" : "Start a new chat in this Space",
                 "spaces.taskRows" => _taskRows,
                 "spaces.hasTaskRows" => _taskRows.Count > 0,
-                "spaces.taskScope" => _taskScope == TaskShownScope.AllTasks ? "All Tasks" : "Task Space Only",
+                "spaces.taskScope" => _taskScope == TaskShownScope.AllTasks ? "All tasks" : "This Space",
+                "spaces.taskEmpty" => _taskNext is not null || _taskPrevious.Count > 0 ? "No tasks in this view." :
+                    _taskScope == TaskShownScope.AllTasks ? "No tasks yet." : "No tasks started in Agent yet.",
+                "spaces.taskNoticeVisible" => !string.IsNullOrWhiteSpace(_taskNotice),
+                "spaces.taskHasPages" => _taskNext is not null || _taskPrevious.Count > 0,
                 "spaces.taskSpaceOnly" => _taskScope == TaskShownScope.TaskSpaceOnly,
                 "spaces.taskAll" => _taskScope == TaskShownScope.AllTasks,
                 "spaces.canReadTasks" => IsTasksSelection && CanAdmitHomeMutation() && _taskSource?.HasAuthorizedTaskCensus == true,
@@ -233,7 +238,11 @@ public sealed partial class SpacesHomePage
                 "openLabel" => "Open task " + row.Title,
                 "isCurrent" => SpaceWorkspaceContent is SpaceTaskWidgetPage { OriginalTaskSelection: { } selectedTask } && selectedTask.TaskId == row.Snapshot.TaskId && selectedTask.ExecutionId == row.Snapshot.ExecutionId,
                 "summary" => row.Snapshot.PromptSummary,
-                "status" => SpaceTasksDashboardCuiScene.Status(row),
+                "status" => SidebarStatus(row),
+                "caption" => SidebarStatus(row) + (row.OriginSpaceName is { Length: > 0 } origin
+                    ? "  ·  " + (row.OriginSpaceId == SpaceRegistry.TasksSpaceId ? "Agent" : origin)
+                    : ""),
+                "tooltip" => row.Title + "\n" + SpaceTasksDashboardCuiScene.Status(row),
                 "completed" => row.Snapshot.State == TaskExecutionLifecycle.Completed,
                 "permission" => row.PermissionReview?.CanRespond == true,
                 "origin" => row.OriginSpaceName is { Length: > 0 } name ? "From " + name : row.OriginalConversation is null ? "App task" : "Original conversation",
@@ -244,6 +253,22 @@ public sealed partial class SpacesHomePage
             return value is not null;
         }
     }
+    private static string SidebarStatus(AuthorizedTaskContextObservation row)
+    {
+        if (row.PermissionReview?.CanRespond == true) return "Needs approval";
+        if (row.HasObservedLiveExecution) return "Working";
+        return row.Snapshot.State switch
+        {
+            TaskExecutionLifecycle.Completed => "Finished",
+            TaskExecutionLifecycle.Cancelled => "Stopped",
+            TaskExecutionLifecycle.Blocked => "Blocked",
+            TaskExecutionLifecycle.Failed => "Failed",
+            TaskExecutionLifecycle.Suspended => "Paused",
+            TaskExecutionLifecycle.WaitingSafeBoundary => "Waiting",
+            _ => "Check status"
+        };
+    }
+
     private bool IsTaskSidebarActionAvailable(string command) => IsTasksSelection && CanAdmitHomeMutation() &&
         _taskSource?.HasAuthorizedTaskCensus == true && _taskOwnerCurrent?.Invoke() == true && (command switch
         {
@@ -299,7 +324,7 @@ public sealed partial class SpacesHomePage
                             row.Snapshot.ExecutionId == reviewing.CanonicalTaskContext.ExecutionId)?.PermissionReview;
                         if (_taskReview?.CanRespond != true) _taskReviewStatus = "This permission request has been answered or is no longer available.";
                     }
-                    _taskNotice = "Showing authorized tasks on this page." + (page.HasUnavailableContexts ? " Some tasks could not be shown." : "");
+                    _taskNotice = page.HasUnavailableContexts ? "Some tasks are unavailable." : "";
                     _bindings.Refresh();
                 }
             }, token)).GetTask().Unwrap()).ConfigureAwait(false);

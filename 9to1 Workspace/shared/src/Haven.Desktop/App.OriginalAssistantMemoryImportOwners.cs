@@ -19,7 +19,7 @@ public sealed partial class App
             AcquireOriginalAppSynchronous(original, () =>
             {
                 _ = provider.RequireOriginalWindowsHomeComponents(home);
-                if (!ReferenceEquals(provider, _services) || !ReferenceEquals(home, _actualWindowsHome) ||
+                if (!HasOriginalAssistantProvider(provider) || !ReferenceEquals(home, _actualWindowsHome) ||
                     !ReferenceEquals(memory, _actualAssistantMemorySource) || memory.OriginalClose is not null ||
                     _actualAssistantMemoryEvidence is not { } evidence || _actualAssistantSqliteStore is not { } store ||
                     !evidence.HasOriginalComposition(store, AssistantOriginalMemorySource.ResourceKind))

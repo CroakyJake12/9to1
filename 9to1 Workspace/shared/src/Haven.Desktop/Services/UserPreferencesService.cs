@@ -720,7 +720,7 @@ public sealed partial class UserPreferencesService
     /// <summary>Persisted presentation scope for Tasks. Unknown future values safely
     /// display this Space only; the actual task owner still authorizes every global read.</summary>
     public TaskShownScope ShownTasks => Enum.IsDefined(_preferences.ShownTasks)
-        ? _preferences.ShownTasks : TaskShownScope.TaskSpaceOnly;
+        ? _preferences.ShownTasks : TaskShownScope.AllTasks;
 
     public void SetShownTasks(TaskShownScope scope)
     {
@@ -983,7 +983,7 @@ public sealed partial class UserPreferencesService
         public string DefaultEffort { get; init; } = EffortLevel.Medium.ToString();
         /// <summary>Per-Space active-task submit overrides; missing entries retain the relevant default.</summary>
         public Dictionary<Guid, SpaceSubmitMode> SpaceSubmitModes { get; init; } = [];
-        public TaskShownScope ShownTasks { get; init; } = TaskShownScope.TaskSpaceOnly;
+        public TaskShownScope ShownTasks { get; init; } = TaskShownScope.AllTasks;
         /// <summary>
         /// Gets or updates auto switch compatible models, the bindable or domain state represented by this property.
         /// </summary>

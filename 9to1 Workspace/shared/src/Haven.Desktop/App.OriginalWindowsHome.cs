@@ -37,6 +37,7 @@ public sealed partial class App
             var ordinary = RetainOriginalAssistantConversationProcess();
             var rootClient = RetainOriginalHomeRootClient(original);
             var linuxRootClient = RetainOriginalLinuxRootClient(original);
+            BundledSpacesInstallation? bundledSpaces = null;
             RetainOriginalNativeHomeStartup(original);
             PrepareOriginalInstalledHomeApps(rootClient);
             PrepareOriginalInstalledHomeApps(linuxRootClient);
@@ -69,6 +70,11 @@ public sealed partial class App
                         new SiteNativeAuthoringSession(sites!, owners.Profiles, owners.Resources, owners.Broker))
                         .ToDictionary(pair => pair.Key, pair => pair.Value);
                     CaptureOriginalLinuxRootOwners(owners, linuxRootClient, registered);
+                    if (OperatingSystem.IsLinux() && linuxRootClient is null && rootClient is null)
+                    {
+                        bundledSpaces = new BundledSpacesInstallation(owners);
+                        bundledSpaces.RegisterHome(registered);
+                    }
                     registered.Add(typeof(HomeNotesResourceAdmissionSource), notesAdmission);
                     registered.Add(typeof(BuildStackVirtualReadAdmission), new BuildStackVirtualReadAdmission(
                         stacksBuildReadOwner, owners.StateStore, owners.Profiles, owners.Resources, owners.Permissions, owners.Broker));
@@ -122,6 +128,13 @@ public sealed partial class App
             collection.AddHavenOwnedWindowsHomeDomain(_actualWindowsHome, paths, principal);
             RegisterOriginalHomeRootOwners(collection, _actualWindowsHome, rootClient);
             RegisterOriginalLinuxRootOwners(collection, _actualWindowsHome, linuxRootClient);
+            if (bundledSpaces is not null)
+            {
+                if (collection.Any(service => service.ServiceType == typeof(OriginalAssistantSpacesDependencyOwner)))
+                    throw new InvalidOperationException("Another Spaces installation owner is already active.");
+                collection.AddSingleton(new OriginalAssistantSpacesDependencyOwner(_actualWindowsHome,
+                    bundledSpaces.OriginalRegistry, bundledSpaces, bundledSpaces));
+            }
             collection.AddSingleton(notesAdmission
                 ?? throw new InvalidOperationException("The SAME original Notes admission owner is unavailable."));
             collection.AddSingleton((BuildStackVirtualReadAdmission)(_actualWindowsHome.Services.GetService(typeof(BuildStackVirtualReadAdmission))

@@ -1455,8 +1455,8 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             if (actualApp is null || actualWindow is null)
             {
                 chat?.SetAssistantCatalogue(null, "Assistants is unavailable in this host.");
-                ReportWorkspaceActionRefusal("Assistants is unavailable in this host.");
                 if (chat is null) await RestoreSpacesAfterAssistantRefusalAsync(token);
+                ReportWorkspaceActionRefusal("Assistants needs the desktop workspace.");
                 return;
             }
             if (chat is not null && (!IsPublicationCurrent || !ReferenceEquals(_publishedChatRoute?.Page, chat) || _routeEpoch != routeEpoch))
@@ -1470,17 +1470,21 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             token.ThrowIfCancellationRequested();
             if (acquisition is null)
             {
-                var notReady = OperatingSystem.IsLinux()
-                    ? "Assistants isn't available on this Linux host yet. Local Spaces package support is still pending."
-                    : "Assistants is not ready in this Home profile. Complete setup and retry.";
+                const string notReady = "Couldn’t verify the installed Spaces app. Reopen 9to1 or repair the desktop installation.";
                 chat?.SetAssistantCatalogue(null, notReady);
-                ReportWorkspaceActionRefusal(notReady);
                 if (chat is null) await RestoreSpacesAfterAssistantRefusalAsync(token);
+                ReportWorkspaceActionRefusal(notReady);
                 return;
             }
             var newPage = page is null || page.OriginalClose is not null;
             if (newPage)
             {
+                if (!actualApp.CanAcquireOriginalAssistantsPresentation(acquisition.OriginalController))
+                {
+                    if (chat is null) await RestoreSpacesAfterAssistantRefusalAsync(token);
+                    ReportWorkspaceActionRefusal("Assistants is already open in another tab.");
+                    return;
+                }
                 NativeAssistantsDesktopPage? captured = null;
                 void Capture(NativeAssistantsDesktopPage actual)
                 {

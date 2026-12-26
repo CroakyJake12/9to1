@@ -61,7 +61,7 @@ public sealed partial class App
         HomeNativeWindowsComposition home, CanonicalCapabilityCatalogueReadOwner catalogue,
         CanonicalCapabilityCatalogueInitializationOwner actual)
     {
-        if (!ReferenceEquals(provider, _services) || !ReferenceEquals(home, _actualWindowsHome) ||
+        if (!HasOriginalAssistantProvider(provider) || !ReferenceEquals(home, _actualWindowsHome) ||
             !ReferenceEquals(actual, _actualAssistantCapabilityInitialization) || actual.OriginalClose is not null ||
             !ReferenceEquals(catalogue, _actualAssistantCapabilityCatalogue) ||
             !ReferenceEquals(actual.OriginalCatalogue, catalogue) ||

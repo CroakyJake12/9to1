@@ -204,6 +204,26 @@
   <!-- The WebView compatibility package graph can still contribute the NuGet generator
        analyzer despite the core PackageReference exclusion. Keep only the approved fork's
        source-built generator; the resolved metadata distinguishes it from this package item. -->
+  <!-- Bind the in-process Spaces implementation to this exact desktop build.
+       Use the implementation that ships next to Haven, never a reference assembly
+       or a manifest supplied at launch. -->
+  <Target Name="BindDesktopSpacesAssembly" BeforeTargets="CoreCompile"
+          DependsOnTargets="ResolveReferences" Condition="'$(DesignTimeBuild)' != 'true' and '$(TargetFramework)' == 'net10.0'">
+    <ItemGroup>
+      <_BundledSpacesBinary Include="@(ReferenceCopyLocalPaths)"
+                            Condition="'%(ReferenceCopyLocalPaths.Filename)%(ReferenceCopyLocalPaths.Extension)' == 'HavenOS.Spaces.dll'" />
+    </ItemGroup>
+    <Error Condition="'@(_BundledSpacesBinary->Count())' != '1'" Text="The desktop bundle requires exactly one Spaces implementation." />
+    <GetFileHash Files="@(_BundledSpacesBinary)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_DesktopSpacesHash" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(IntermediateOutputPath)Haven.BundledSpaces.g.cs" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="[assembly: System.Reflection.AssemblyMetadataAttribute(&quot;9to1.Spaces.SHA256&quot;, &quot;$(_DesktopSpacesHash)&quot;)]" />
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)Haven.BundledSpaces.g.cs" />
+      <FileWrites Include="$(IntermediateOutputPath)Haven.BundledSpaces.g.cs" />
+    </ItemGroup>
+  </Target>
   <Target Name="RemoveNuGetAvaloniaNameGenerator" BeforeTargets="CoreCompile">
     <ItemGroup>
       <Analyzer Remove="@(Analyzer)"

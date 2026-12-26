@@ -26,7 +26,7 @@ public sealed partial class App
     private void RetainOriginalAssistantAttachmentEgressOwners(IServiceProvider provider,
         HomeNativeWindowsComposition home, AssistantOriginalAttachmentSource source)
     {
-        if (!HasOriginalAssistantAttachmentProvider(provider) || !ReferenceEquals(home, _actualWindowsHome) ||
+        if (!HasOriginalAssistantProvider(provider) || !ReferenceEquals(home, _actualWindowsHome) ||
             !ReferenceEquals(source, _actualAssistantAttachments) ||
             !source.HasOriginalInputComposition(provider.GetRequiredService<ChatSessionService>(),
                 provider.GetRequiredService<TaskExecutionCoordinator>()))
@@ -55,7 +55,7 @@ public sealed partial class App
     private void DemandOriginalAssistantAttachmentEgressComposition(IServiceProvider provider,
         HomeNativeWindowsComposition home, AssistantOriginalAttachmentSource source)
     {
-        if (!HasOriginalAssistantAttachmentProvider(provider) || !ReferenceEquals(home, _actualWindowsHome) ||
+        if (!HasOriginalAssistantProvider(provider) || !ReferenceEquals(home, _actualWindowsHome) ||
             !ReferenceEquals(source, _actualAssistantAttachments) ||
             _actualAssistantAttachmentEgressCloud is not { } cloud ||
             _actualAssistantAttachmentEgressHome is not { } disclosure ||

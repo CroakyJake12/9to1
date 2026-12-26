@@ -33,8 +33,6 @@ public sealed partial class App
         _actualAssistantAttachmentReadPolicy = new(); _actualAssistantAttachmentImportPolicy = new();
         PrepareOriginalAssistantAttachmentEgressPolicies();
     }
-    private bool HasOriginalAssistantAttachmentProvider(IServiceProvider actual) => _services is { } root &&
-        (ReferenceEquals(actual, root) || ReferenceEquals(actual, root.GetRequiredService<IServiceProvider>()));
     private void ConfigureOriginalAssistantAttachmentOwnerRegistrations(IServiceCollection collection)
     {
         if (_actualWindowsHome is not { } home) return;
@@ -60,7 +58,7 @@ public sealed partial class App
             _originalAppWork.RunSynchronous(original => acquired = AcquireOriginalAppSynchronous(original, () =>
             {
             original.DemandPublication();
-            if (!HasOriginalAssistantAttachmentProvider(provider)) throw new UnauthorizedAccessException("Use the actual configured root provider.");
+            if (!HasOriginalAssistantProvider(provider)) throw new UnauthorizedAccessException("Use the actual configured root provider.");
             _ = provider.RequireOriginalWindowsHomeComponents(home);
             if (_actualAssistantAttachments is not null || _actualAssistantAttachmentContent is not null)
                 throw new InvalidOperationException("The actual attachment acquisition already exists; retain partial owners.");
@@ -101,7 +99,7 @@ public sealed partial class App
     private void DemandOriginalAssistantAttachmentComposition(IServiceProvider provider, HomeNativeWindowsComposition home,
         HomePersonalDenFactory factory, AssistantOriginalAttachmentSource same)
     {
-        if (!HasOriginalAssistantAttachmentProvider(provider) || !ReferenceEquals(home, _actualWindowsHome) ||
+        if (!HasOriginalAssistantProvider(provider) || !ReferenceEquals(home, _actualWindowsHome) ||
             !ReferenceEquals(same, _actualAssistantAttachments) || same.OriginalClose is not null ||
             !same.HasOriginalComposition(factory, provider.GetRequiredService<IConversationRepository>()) ||
             _actualAssistantAttachmentFiles is not { } files || _actualAssistantAttachmentContent is not { } content ||

@@ -143,7 +143,7 @@ public sealed partial class App
     private void DemandOriginalAssistantMiniComputerComposition(IServiceProvider provider,
         HomeNativeWindowsComposition home, HomePersonalDenFactory factory, AssistantMiniComputerSource source)
     {
-        if (!ReferenceEquals(provider, _services) || !ReferenceEquals(home, _actualWindowsHome) ||
+        if (!HasOriginalAssistantProvider(provider) || !ReferenceEquals(home, _actualWindowsHome) ||
             !ReferenceEquals(source, _actualAssistantMiniComputerSource) || source.OriginalClose is not null ||
             _actualAssistantMiniComputerEngine is not { } engine || _actualAssistantMiniComputerStore is not { } store ||
             _actualAssistantMiniComputerCatalog is not { } catalog || catalog.OriginalClose is not null ||
