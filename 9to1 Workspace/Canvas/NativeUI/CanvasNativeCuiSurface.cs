@@ -10,7 +10,8 @@ namespace HavenOS.Apps.Canvas;
 /// <summary>Owning Canvas CUI over a document opened by the host's exact canonical Files proof.
 /// The supplied document transfers ownership to this surface; readiness remains the shared Home policy.</summary>
 public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRnoteDocument>> open,
-    ICuiSceneReadiness readiness, CanvasNativeInkContext? ink = null,CanvasNativeEraserContext? eraser = null) : UserControl, IDisposable
+    ICuiSceneReadiness readiness, CanvasNativeInkContext? ink = null,CanvasNativeEraserContext? eraser = null,
+    CakeOS.Cui.Themes.CuiThemePreferenceContext? theme = null) : UserControl, IDisposable
 {
     private readonly CancellationTokenSource _lifetime = new();
     private readonly CanvasOriginalWorkOwner _originalWork = new();
@@ -95,7 +96,7 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
                 _document.CompatibilityReport);
             var availability = await _originalWork.ObserveOriginalAsync(_scene.ShowAsync(new("canvas", "Canvas", "Canvas", CanvasCuiWorkspace.LoadDocument(),
                 _bindings, _bindings, readiness)
-            { IsPublicationCurrent = () => !_disposed && !_lifetime.IsCancellationRequested }, token));
+            { ThemePreference = theme, IsPublicationCurrent = () => !_disposed && !_lifetime.IsCancellationRequested }, token));
             token.ThrowIfCancellationRequested();
             if (availability.State != CuiSceneAvailabilityState.Ready)
                 throw new UnauthorizedAccessException(availability.Message);

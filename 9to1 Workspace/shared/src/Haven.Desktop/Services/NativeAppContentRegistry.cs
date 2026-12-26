@@ -324,6 +324,15 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
                 catch (Exception failure)
                 {
                     _published = false;
+                    if (Environment.GetEnvironmentVariable("HAVEN_OPERATION_LIVE_SOURCE") is { Length: > 0 })
+                    {
+                        var cause = failure is AggregateException errors ? errors.Flatten().InnerExceptions.FirstOrDefault() ?? failure : failure;
+                        // Only source frame names in local development. No user content or file paths.
+                        var frames = new System.Diagnostics.StackTrace(cause, false).GetFrames()
+                            .Select(frame => frame.GetMethod()).Where(method => method is not null)
+                            .Select(method => method!.DeclaringType?.Name + "." + method.Name).Take(12);
+                        Console.Error.WriteLine("[native mount] {0} {1} {2}", _binding.AppKey, cause.GetType().Name, string.Join(" > ", frames));
+                    }
                     // Keep the failed original task as diagnosis, separate from resource cleanup.
                     // Only a failure before a returned owner, or the exact acknowledged native
                     // initialization task, qualifies. Contract/publication failures stay blocking.

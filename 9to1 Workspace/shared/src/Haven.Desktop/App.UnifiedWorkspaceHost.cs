@@ -412,7 +412,7 @@ public sealed partial class App
                 var approvals = _services.GetRequiredService<HomeNativeApprovalWindowOwner>();
                 if (!approvals.IsBoundToOriginalComposition(_home))
                     throw new UnauthorizedAccessException("The original Home approval surface is unavailable.");
-                return approvals.PresentInlineOriginalAsync(_actualWindow, requestId, token);
+                return approvals.PresentInlineOriginalAsync(_actualWindow, requestId, token, theme: _homeTheme?.Context);
             }
             Task PresentOriginalStackReadReviewAsync(string requestId, Task originalSettlement, CancellationToken token)
             {
@@ -444,7 +444,7 @@ public sealed partial class App
                         var approvals = _services.GetRequiredService<HomeNativeApprovalWindowOwner>();
                         if (!approvals.IsBoundToOriginalComposition(_home))
                             throw new UnauthorizedAccessException("The original Home approval surface is unavailable.");
-                        return approvals.PresentInlineOriginalAsync(_actualWindow, requestId, token);
+                        return approvals.PresentInlineOriginalAsync(_actualWindow, requestId, token, theme: _homeTheme?.Context);
                     }, DispatcherPriority.Normal, token);
                     await pending;
                 }, stackHost: stacks.ForFilesTab, artifactHost: source => new NativeFilesArtifactOpenHost((actor, location, settlement) =>
@@ -488,7 +488,7 @@ public sealed partial class App
                     return (_boardWriteSource ?? throw new UnauthorizedAccessException("The Home Files writer retired."))
                         .TakePrepared(prepared.ReadToken!.Value, prepared.StoreId!.Value, prepared.ParentFolderId!.Value,
                             prepared.FileId!.Value, prepared.RevisionId!.Value);
-                }, openLocalBoard: OpenLocalBoardAsync);
+                }, openLocalBoard: OpenLocalBoardAsync, recentFiles: ReadRecentFilesBoardsAsync);
             var canvas = CanvasBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime, actualTheme.Context);
             var present = PresentBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime);
             var write = WriteBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime);
@@ -1710,7 +1710,7 @@ public sealed partial class App
                         throw new UnauthorizedAccessException("The original Home review is unavailable.");
                     // Only the matching Home request is shown. Files still checks and
                     // claims the broker decision after this presentation settles.
-                    return approvals.PresentInlineOriginalAsync(_actualWindow, authorization.RequestId, token);
+                    return approvals.PresentInlineOriginalAsync(_actualWindow, authorization.RequestId, token, theme: _homeTheme?.Context);
                 }, DispatcherPriority.Normal, token).GetTask());
                 var presentation = await originals.AwaitAsync(dispatch).ConfigureAwait(false);
                 await originals.AwaitAsync(presentation).ConfigureAwait(false);

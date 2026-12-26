@@ -242,10 +242,20 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
                 return host;
             });
         }
-        catch
+        catch (Exception startFailure)
         {
-            loader?.Dispose();
-            await session.DisposeAsync().ConfigureAwait(false);
+            // The scene was acquired on the UI thread. Its failed mount can still
+            // own native bindings, even if the original caller resumed elsewhere.
+            List<Exception> failures = [startFailure];
+            try
+            {
+                if (loader is not null)
+                    await Dispatcher.UIThread.InvokeAsync(loader.Dispose).GetTask().ConfigureAwait(false);
+            }
+            catch (Exception cleanup) { failures.Add(cleanup); }
+            try { await session.DisposeAsync().ConfigureAwait(false); }
+            catch (Exception cleanup) { failures.Add(cleanup); }
+            if (failures.Count > 1) throw new AggregateException("Boards startup and cleanup failed.", failures);
             throw;
         }
     }

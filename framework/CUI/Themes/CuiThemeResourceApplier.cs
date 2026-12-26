@@ -143,6 +143,8 @@ public static class CuiThemeResourceApplier
         SetBrush("CuiOverlaySurfaceBrush", overlay);
         SetBrush("CuiInputSurfaceBrush", input);
         SetBrush("CuiSuccessBrush", success);
+        SetBrush("CuiWarningBrush", Color.Parse(isDark ? "#FFFFC65A" : "#FF945300"));
+        SetBrush("CuiErrorBrush", Color.Parse(isDark ? "#FFFF7E87" : "#FFB12736"));
         SetBrush("CuiInformationBrush", information);
         SetBrush("CuiAttentionBrush", palette.Attention);
         SetBrush("CuiAttentionBorderBrush", palette.AttentionBorder);
@@ -251,6 +253,8 @@ public static class CuiThemeResourceApplier
         resources["CuiOverlaySurfaceBrush"] = new SolidColorBrush(WithAlpha(palette.Panel, isDark ? (byte)0xF2 : (byte)0xF7));
         resources["CuiInputSurfaceBrush"] = new SolidColorBrush(InputSurface(palette));
         resources["CuiSuccessBrush"] = new SolidColorBrush(Color.Parse(isDark ? "#FF76D7A0" : "#FF147A48"));
+        resources["CuiWarningBrush"] = new SolidColorBrush(Color.Parse(isDark ? "#FFFFC65A" : "#FF945300"));
+        resources["CuiErrorBrush"] = new SolidColorBrush(Color.Parse(isDark ? "#FFFF7E87" : "#FFB12736"));
         resources["CuiInformationBrush"] = new SolidColorBrush(palette.AccentSecondary);
         resources["CuiAttentionBrush"] = new SolidColorBrush(palette.Attention);
         resources["CuiAttentionBorderBrush"] = new SolidColorBrush(palette.AttentionBorder);

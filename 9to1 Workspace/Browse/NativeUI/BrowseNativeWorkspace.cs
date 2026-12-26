@@ -397,6 +397,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "Profile" => selected.Privacy == BrowserTabPrivacy.Private ? "Private tab · isolated temporary profile" : "Standard profile",
             "Engine" => selected.Engine == BrowseEngineKind.Gecko ? "Firefox" : "Chromium",
             "Zoom" => _snapshot.ZoomPercent.ToString(CultureInfo.CurrentCulture) + "%",
+            "ShowPopupInfo" => selected.Address.IsWeb && !string.IsNullOrWhiteSpace(_snapshot.PopupStatus),
+            "ShowEngineStatus" => selected.EngineState == BrowseEngineState.Crashed || selected.IsLoading ||
+                !string.IsNullOrWhiteSpace(selected.Status) && !string.Equals(_status, selected.Status, StringComparison.Ordinal),
             "PopupStatus" => _snapshot.PopupStatus,
             "EngineStatus" => selected.EngineState switch
             {

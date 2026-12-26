@@ -135,7 +135,7 @@ public sealed partial class BrowseChrome
         while (failure is AggregateException aggregate && aggregate.InnerExceptions.Count > 0)
             failure = aggregate.InnerExceptions[0];
         var line = failure?.Message ?? "an unknown failure";
-        var first = line.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)[0];
+        var first = line.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? failure?.GetType().Name ?? "Unknown error";
         return SimplifyNestedErrorText(first);
     }
 
@@ -166,14 +166,28 @@ public sealed partial class BrowseChrome
         return current;
     }
 
-    /// <summary>Builds the tab status string for a restore failure. Extracted from
-    /// InitializeRuntimeContentAsync so the status-building logic is testable without
-    /// requiring a full tab runtime. The production code path calls this method directly.</summary>
-    internal static string BuildRestoreFailureStatus(Exception failure)
+    // Native failures can contain personal paths, URIs and provider payloads.
+    // Keep the exception with its owner. Diagnostics show the category and a
+    // bounded component code, never the original provider or document text.
+    private static string DescribeAppFailure(Exception failure)
     {
-        return "The saved native app could not start: " + FirstLine(failure).TrimEnd('.')
-            + ". Its route is retained; reopen it from Home.";
+        var cause = failure.GetBaseException();
+        var line = FirstLine(cause);
+        var code = System.Text.RegularExpressions.Regex.Match(line, @"\bCUI[A-Z]?\d{3,4}\b",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+        if (code.Success) return $"A control in the app couldn’t load ({code.Value}).";
+        return cause switch
+        {
+            FileNotFoundException or DirectoryNotFoundException => "The saved location is no longer available.",
+            UnauthorizedAccessException => "The app couldn’t verify access for the current profile.",
+            OperationCanceledException => "Opening the app was cancelled.",
+            NotSupportedException => "This app cannot open the selected location.",
+            InvalidDataException => "The app couldn’t read its saved data.",
+            _ => $"The app couldn’t start ({cause.GetType().Name})."
+        };
     }
+
+    internal static string BuildRestoreFailureStatus(Exception failure) => DescribeAppFailure(failure);
 
     /// <summary>Appends a cleanup failure reason to the status string, deduplicating
     /// when the cleanup reason matches or already contains the start reason. Extracted from
@@ -184,7 +198,7 @@ public sealed partial class BrowseChrome
         var cleanupLine = FirstLine(cleanupFailure);
         if (cleanupLine != startLine && !cleanupLine.Contains(startLine, StringComparison.Ordinal)
             && !startLine.Contains(cleanupLine, StringComparison.Ordinal))
-            status += " Resource cleanup also failed: " + cleanupLine;
+            status += " The app also had trouble closing.";
         return status;
     }
 

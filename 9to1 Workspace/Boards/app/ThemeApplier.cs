@@ -12,7 +12,7 @@ namespace CakeOS.Apps.Boards.App;
 
 public static class ThemeApplier
 {
-    private static readonly FontFamily ProductFont = new("Inter");
+    private static readonly FontFamily ProductFont = new("Montserrat");
 
     public static void ApplyChrome(Control root, bool applyResources = true)
     {

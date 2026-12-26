@@ -57,7 +57,7 @@ public static class ToolbarBuilder
     }
 
     internal static void AttachInsertMenu(Button button, BoardsViewModel vm,
-        string? insertAfterBlockId = null, string? previewBlockId = null)
+        string? insertAfterBlockId = null, string? previewBlockId = null, bool keepUntilReplaced = false)
     {
         // Overlay hosting with the framework light dismiss replaced by Boards-owned outside-press closing.
         // Measured on this platform: with light dismiss on, presses aimed at a drawn menu row never reached
@@ -108,7 +108,11 @@ public static class ToolbarBuilder
         button.Tag = context;
         InsertMenus.Add(button, context);
         popup.Closed += (_, _) => context.Close();
-        button.DetachedFromVisualTree += (_, _) => { context.Dispose(); ((ISetLogicalParent)popup).SetParent(null); };
+        button.DetachedFromVisualTree += (_, _) =>
+        {
+            if (keepUntilReplaced) context.Close(); else context.Dispose();
+            ((ISetLogicalParent)popup).SetParent(null);
+        };
         panel.Tag = button.Tag;
         Avalonia.Automation.AutomationProperties.SetName(search, "Search insert menu");
         var list = new StackPanel { Orientation = Orientation.Vertical, Tag = button.Tag };

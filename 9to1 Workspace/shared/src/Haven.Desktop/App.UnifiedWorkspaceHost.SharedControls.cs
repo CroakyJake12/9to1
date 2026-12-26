@@ -1406,7 +1406,7 @@ public sealed partial class App
                         modelProfileRepository: new HomeModelProfileRepository(_home.StateStore),
                         presentApproval: _services.GetService<HavenOS.Home.NativeUI.HomeNativeApprovalWindowOwner>() is { } approvals &&
                             approvals.IsBoundToOriginalComposition(_home)
-                            ? (requestId, token) => approvals.PresentInlineOriginalAsync(_actualWindow, requestId, token)
+                            ? (requestId, token) => approvals.PresentInlineOriginalAsync(_actualWindow, requestId, token, theme: _homeTheme?.Context)
                             : null);
                     // Fence publication BEFORE the controller mutates its surface: a retired panel or
                     // actor switch must never publish. Preserves standalone callers (gate null).

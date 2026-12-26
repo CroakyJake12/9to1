@@ -80,7 +80,8 @@ public sealed partial class CanvasHostSurface : ContentControl
         _services = services; _captureHomeFence = captureHomeFence;
         _originalHostCallback = originalHostCallback; _themePreference = themePreference;
         _lifetime = CancellationTokenSource.CreateLinkedTokenSource(originalProcess, originalPresentationLifetime);
-        _approvals = new(Get<HomeCoreRuntime>(), Get<HomeLocalProfileIdentity>(), Get<HomePermissionTrustService>());
+        _approvals = new(Get<HomeCoreRuntime>(), Get<HomeLocalProfileIdentity>(), Get<HomePermissionTrustService>())
+        { ThemePreference = _themePreference };
         _approvals.DemandExternalOriginalRetirementJoin();
         var controls = new CuiControlRegistry();
         NineToOne.Web.BrowserCanonicalIcons.Register(controls);
@@ -511,7 +512,7 @@ public sealed partial class CanvasHostSurface : ContentControl
             if (current.CasRevisionId != captured.CasRevisionId || current.Artifact.ArtifactId != captured.Artifact.ArtifactId ||
                 current.Artifact.RevisionId != captured.Artifact.RevisionId) throw new InvalidOperationException("This Canvas changed. Refresh and reopen it.");
             return CanvasRnoteDocument.Open(CanvasArtifactCodec.Serialize(current.Artifact));
-        }, originalReadiness, ink, eraser);
+        }, originalReadiness, ink, eraser, _themePreference);
         await InitializeOwnedSurfaceAsync(surface, ct);
         Task? publication = null;
         try

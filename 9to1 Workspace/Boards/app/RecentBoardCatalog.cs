@@ -209,6 +209,10 @@ public sealed record RecentBoardCard(string Id, string Path, string Title, strin
     DateTimeOffset ModifiedUtc, bool IsAvailable, string? IconKey = null, string? IconEmoji = null,
     string? IconColor = null)
 {
+    // Supplied only by a live, profile-bound catalogue. Never serialize an open
+    // callback or treat an app-managed board as an arbitrary local file path.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Func<CancellationToken, Task>? OpenRegisteredAsync { get; init; }
     public RecentBoardCard Target => this;
     public string IconLabel => "▤";
 

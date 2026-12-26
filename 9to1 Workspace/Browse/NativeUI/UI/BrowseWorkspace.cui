@@ -609,8 +609,8 @@
             <Text Text="{Binding Security}" FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             <Text Text="{Binding Profile}" FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             <Text Text="{Binding Status}" FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Browse operation status" />
-            <Text Text="{Binding EngineStatus}" FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-            <Text Text="{Binding PopupStatus}" FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Text IsVisible="{Binding ShowEngineStatus}" Text="{Binding EngineStatus}" FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Text IsVisible="{Binding ShowPopupInfo}" Text="{Binding PopupStatus}" FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           </Container>
         </Container>
 

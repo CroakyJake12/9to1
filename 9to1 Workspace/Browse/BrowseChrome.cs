@@ -1064,7 +1064,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             else await InitializeRuntimeContentAsync(tab, restoring, cancellationToken).ConfigureAwait(false);
             return tab;
         }
-        catch
+        catch (Exception failure)
         {
             // A refused factory has produced no renderer to retire. Remove the
             // speculative tab while retaining any actually acquired host on failure.
@@ -1072,7 +1072,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             else
             {
                 tab.EngineState = tab.Address.IsWeb ? BrowseEngineState.Crashed : BrowseEngineState.Unsupported;
-                tab.Status = tab.Address.IsWeb ? "The web page couldn’t start." : "The app couldn’t finish starting.";
+                tab.Status = tab.Address.IsWeb ? "The web page couldn’t start." : DescribeAppFailure(failure);
                 if (!tab.Address.IsWeb)
                     tab.RestoreGuidance = "Try reopening this app from Apps. Details are available in Browser tools under Diagnostics.";
             }

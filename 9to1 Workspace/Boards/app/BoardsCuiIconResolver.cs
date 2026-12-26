@@ -20,11 +20,6 @@ public static class BoardsCuiIconResolver
 {
     private const string BoardsBrandSource = "ownerbrand:boards";
     private const string BoardsBrandResourceRoot = "CakeOS.Apps.Boards.Embedding.Assets.OwnerAppIcons.";
-    private static readonly HashSet<string> FilledSilhouetteKeys = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "more", "grip", "section", "folder", "chat", "study",
-        "target", "bookmark", "shield", "play", "align-left", "align-center", "align-right", "align-justify", "bulleted-list",
-    };
     private static readonly Dictionary<string, Bitmap> BoardsBrandBitmaps = new(StringComparer.Ordinal);
     private static readonly object BoardsBrandBitmapGate = new();
     private static readonly ConditionalWeakTable<Image, BoardsBrandAppearanceObserver> BoardsBrandObservers = new();
@@ -126,73 +121,7 @@ public static class BoardsCuiIconResolver
     public static DrawingImage CreateGeneratedIcon(HavenRichSectionGeneratedIcon icon, IBrush brush)
         => CreateGeneratedIcon(icon, brush, outline: false);
 
-    public static DrawingImage CreateSectionIcon(string key, IBrush brush)
-    {
-        ArgumentNullException.ThrowIfNull(brush);
-        HavenRichSectionGeneratedIcon? geometry = key switch
-        {
-            "boards" => SectionGeometry(
-                new HavenRichSectionIconRoundRect(3, 4, 18, 16, 1.5),
-                CutoutRect(8.5, 5.5, 0.9, 13), CutoutRect(14.6, 5.5, 0.9, 13),
-                CutoutRect(4.5, 8.1, 15, 0.8), CutoutRect(4.5, 12.1, 15, 0.8),
-                CutoutRect(4.5, 16.1, 15, 0.8)),
-            "file" => SectionGeometry(
-                new HavenRichSectionIconRoundRect(5, 3, 14, 18, 1.5),
-                CutoutRect(8, 9, 8, 0.9), CutoutRect(8, 12, 8, 0.9), CutoutRect(8, 15, 7, 0.9)),
-            "calendar" => SectionGeometry(
-                new HavenRichSectionIconRoundRect(4, 5, 16, 15, 2),
-                CutoutRect(4.8, 9.2, 14.4, 0.9), CutoutRect(7.2, 3, 0.9, 3.5),
-                CutoutRect(15.9, 3, 0.9, 3.5), CutoutRect(7, 12, 1.2, 1.2),
-                CutoutRect(11.4, 12, 1.2, 1.2), CutoutRect(15.8, 12, 1.2, 1.2),
-                CutoutRect(7, 15, 1.2, 1.2), CutoutRect(11.4, 15, 1.2, 1.2)),
-            // The rest of the picker's choices are authored in the same filled-silhouette family as
-            // the three above, for two measured reasons. (1) Owner requirement: section marks use
-            // filled, rounded SVG shapes, and the section contract is fill PLUS outline - every
-            // choice must render a GeometryDrawing with both a Brush and a Pen. Falling through to
-            // the shared catalogue left marks whose figures are all closed filled with no outline
-            // (Boards_icon_resolver_fills_only_authored_closed_silhouettes failed exactly there).
-            // (2) The same CreateSectionIcon result is what the picker previews AND the navigation
-            // mark render (NavBuilder and the icon observer both call it), so a mixed path would
-            // show the user one mark in the picker and a different weight of mark on the board.
-            // Each mark below is one visible silhouette with cut-out detail, drawn on the 24x24
-            // grid the generated-icon contract validates.
-            "folder" => SectionGeometry(
-                new HavenRichSectionIconRoundRect(3, 7, 18, 12.5, 2),
-                new HavenRichSectionIconPolygon([new(3, 5), new(9, 5), new(11.2, 7.4), new(3, 7.4)]),
-                CutoutRect(3.6, 10.4, 16.8, 0.9)),
-            "chat" => SectionGeometry(
-                new HavenRichSectionIconRoundRect(3, 4, 18, 13, 3),
-                new HavenRichSectionIconPolygon([new(7, 16.4), new(7, 21.2), new(12.4, 16.4)]),
-                CutoutRect(6, 7.2, 12, 1), CutoutRect(6, 10.2, 12, 1), CutoutRect(6, 13.2, 7, 1)),
-            "study" => SectionGeometry(
-                new HavenRichSectionIconRoundRect(4, 4, 16, 16, 2),
-                CutoutRect(11.5, 4.6, 1, 14.8), CutoutRect(6.5, 7.6, 3.4, 0.9),
-                CutoutRect(14.1, 7.6, 3.4, 0.9), CutoutRect(6.5, 10.6, 3.4, 0.9),
-                CutoutRect(14.1, 10.6, 3.4, 0.9)),
-            "target" => SectionGeometry(
-                new HavenRichSectionIconCircle(12, 12, 8.6),
-                CutoutRect(11.4, 4.2, 1.2, 15.6), CutoutRect(4.2, 11.4, 15.6, 1.2)),
-            "bookmark" => SectionGeometry(
-                new HavenRichSectionIconPolygon([new(6, 3), new(18, 3), new(18, 21), new(12, 16.4), new(6, 21)]),
-                CutoutRect(8.6, 5.6, 6.8, 0.9)),
-            "shield" => SectionGeometry(
-                new HavenRichSectionIconPolygon([new(12, 3), new(19.6, 6), new(19.6, 11.8), new(12, 21),
-                    new(4.4, 11.8), new(4.4, 6)]),
-                CutoutRect(11.3, 6.6, 1.4, 10.4), CutoutRect(6.8, 11.1, 10.4, 1.4)),
-            "play" => SectionGeometry(
-                new HavenRichSectionIconRoundRect(3, 3, 18, 18, 4),
-                new HavenRichSectionIconPolygon([new(9.2, 7.2), new(9.2, 16.8), new(16.4, 12)], IsCutout: true)),
-            _ => null,
-        };
-        if (geometry is null) return CreateIcon(key, brush);
-        return CreateGeneratedIcon(geometry, brush, outline: true);
-    }
-
-    private static HavenRichSectionGeneratedIcon SectionGeometry(params HavenRichSectionIconShape[] shapes) =>
-        new() { Shapes = [.. shapes] };
-
-    private static HavenRichSectionIconPolygon CutoutRect(double x, double y, double width, double height) =>
-        new([new(x, y), new(x + width, y), new(x + width, y + height), new(x, y + height)], IsCutout: true);
+    public static DrawingImage CreateSectionIcon(string key, IBrush brush) => CreateIcon(key, brush);
 
     private static DrawingImage CreateGeneratedIcon(HavenRichSectionGeneratedIcon icon, IBrush brush, bool outline)
     {
@@ -258,20 +187,12 @@ public static class BoardsCuiIconResolver
         if (target is { IsEffectivelyEnabled: false })
             return FindBrush("CuiMutedBrush", target) ?? BoardsTheme.SecondaryTextBrush;
 
+        // The action's selected surface and state indicator carry the accent.
+        // Keep neutral outline icons legible across every panel background.
         var role = normalized switch
         {
-            // "add"/"plus"/"insert" are creation actions, not confirmations, so they take the app accent;
-            // the old green success fill put a green block "+" inside a purple-accent app, which the
-            // carried-forward Boards review item names explicitly. "save"/"check" stay success-green.
-            "plus" or "add" or "insert" => "CuiAccentBrush",
-            "save" or "check" => "CuiSuccessBrush",
-            "pen" or "edit" or "bold" or "italic" or "underline" or "strikethrough" or "text-color" or
-                "undo" or "redo" or "subscript" or "superscript" => "CuiAccentSecondaryBrush",
-            "file" or "notes" or "section" or "paperclip" or "image" or "folder" or "highlighter" => "CuiAccentTertiaryBrush",
-            "lock" or "unlock" => "HavenAttentionBrush",
-            "table" or "chart" or "bulleted-list" or "numbered-list" or "align-left" or
-                "align-center" or "align-right" or "align-justify" or "indent-increase" or "indent-decrease" or
-                "search" or "info" or "chevron-left" or "chevron-right" or "select" => "CuiInformationBrush",
+            "check" => "CuiSuccessBrush",
+            "lock" or "unlock" => "CuiWarningBrush",
             "more" or "ellipsis" or "grip" or "chevron-down" or "chevron-up" => "CuiTextSoftBrush",
             "delete" or "trash" or "remove" => "BoardsDangerIconBrush",
             _ => "CuiTextBrush",
@@ -716,23 +637,6 @@ public static class BoardsCuiIconResolver
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(brush);
-        // These drawing tools need complete, distinct silhouettes at toolbar size.
-        // SVG path geometry keeps the pen barrel/nib, marker chisel, eraser faces
-        // and pointer recognizable without a font or a borrowed navigation glyph.
-        var toolPath = key.Trim().ToLowerInvariant() switch
-        {
-            "pen" => "M4 20 L5.5 14.5 L9.5 18.5 Z M6.5 13.5 L14.5 5.5 L18.5 9.5 L10.5 17.5 Z M15.5 4.5 L16.5 3.5 Q18 2 19.5 3.5 L20.5 4.5 Q22 6 20.5 7.5 L19.5 8.5 Z",
-            "highlighter" => "M4 13 L13 4 Q14 3 15 4 L20 9 Q21 10 20 11 L11 20 Z M3 15 L9 21 L7 23 L2 23 L2 18 Z",
-            "eraser" => "M8 8 L11 5 Q12 4 13 5 L20 12 Q21 13 20 14 L17 17 Z M7 9 L16 18 L14 20 H8 L3 15 Q2 14 3 13 Z",
-            "select" => "M5 3 L20 13 L13 14.5 L17 21 L13.5 23 L9.5 16 L5 20 Z",
-            _ => null,
-        };
-        if (toolPath is not null)
-            return new DrawingImage(new GeometryDrawing { Geometry = Geometry.Parse(toolPath), Brush = brush })
-            {
-                Viewbox = new Rect(0, 0, 24, 24),
-            };
-        var filledSilhouette = FilledSilhouetteKeys.Contains(key.Trim());
         var source = HavenIconCatalog.Resolve(key);
         var geometry = new StreamGeometry();
         using (var writer = geometry.Open())
@@ -740,7 +644,7 @@ public static class BoardsCuiIconResolver
             writer.SetFillRule(source.Path.FillRule == HavenFillRule.NonZero ? FillRule.NonZero : FillRule.EvenOdd);
             foreach (var figure in source.Path.Figures)
             {
-                writer.BeginFigure(new Point(figure.Start.X, figure.Start.Y), filledSilhouette && figure.Closed);
+                writer.BeginFigure(new Point(figure.Start.X, figure.Start.Y), false);
                 foreach (var segment in figure.Segments)
                 {
                     switch (segment)
@@ -773,12 +677,7 @@ public static class BoardsCuiIconResolver
         return new DrawingImage(new GeometryDrawing
         {
             Geometry = geometry,
-            Brush = filledSilhouette ? brush : null,
-            // Keep the authored open details visible on filled silhouettes (for example the
-            // dividers in the Boards mark and the lines in the section glyph).
-            Pen = filledSilhouette && source.Path.Figures.All(figure => figure.Closed)
-                ? null
-                : new Pen(brush, 1.8, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round),
+            Pen = new Pen(brush, HavenIconCatalog.StrokeWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round),
         })
         {
             Viewbox = source.ViewBox is { } viewBox

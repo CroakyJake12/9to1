@@ -27,8 +27,10 @@ internal static class AdaptiveToolbar
             context.Loader = loader;
             Contexts.Add(root, context);
             if (BoardsCuiControlFinder.FindByAutomationId<Button>(root, "AdaptiveAdd") is { } insert)
-                ToolbarBuilder.AttachInsertMenu(insert, owner.ToolbarTarget);
-            root.DetachedFromVisualTree += (_, _) => context.Dispose();
+            {
+                ToolbarBuilder.AttachInsertMenu(insert, owner.ToolbarTarget, keepUntilReplaced: true);
+                context.Insert = ToolbarBuilder.InsertMenuFor(insert);
+            }
             return root;
         }
         catch { context.Dispose(); loader.Dispose(); throw; }
@@ -48,6 +50,7 @@ internal static class AdaptiveToolbar
 
     internal sealed class Context : ICuiWritableBindingContext, ICuiActionDispatcher, INotifyPropertyChanged, IDisposable
     {
+        internal InsertMenuContext? Insert { get; set; }
         private readonly BoardsViewModel _owner;
         private readonly BoardsViewModel _insertTarget;
         private readonly string _insertPage;
@@ -157,6 +160,8 @@ internal static class AdaptiveToolbar
             value = key switch
             {
                 "TextMode" => text,
+                "BoardOmnibarLabels" => _owner.Get("BoardOmnibarLabels"),
+                "ShowTypographyGroup" => capability.Text && capability.Editable && _owner.Get("ShowBoardTypography") is true,
                 // Keep the Format disclosure at idle; expose direct typography only for an actual text target.
                 "ContextTextMode" => capability.Text && capability.Editable,
                 "TableMode" => !target.IsDrawMode && block?.Kind == "table",
@@ -196,8 +201,8 @@ internal static class AdaptiveToolbar
                 "HighlightColorLabel" => colors.BackgroundMixed ? "Mixed highlight colours" : "Highlight colour " + colors.Background,
                 "AlignIcon" => alignment switch { "center" => "icon:align-center", "right" => "icon:align-right", "justify" => "icon:align-justify", _ => "icon:align-left" },
                 "ListIcon" => block?.Kind switch { "numbered" => "icon:numbered-list", "checklist" => "icon:check", _ => "icon:bulleted-list" },
-                "CompactSpacing" => spacingLabel + " ↕",
-                "AlignLabel" => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(alignment) + " ▾",
+                "CompactSpacing" => spacingLabel,
+                "AlignLabel" => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(alignment),
                 "AlignLeftSelected" => alignment == "left",
                 "AlignCenterSelected" => alignment == "center",
                 "AlignRightSelected" => alignment == "right",
@@ -207,13 +212,13 @@ internal static class AdaptiveToolbar
                 "Spacing125Selected" => lineSpacing == 1.25,
                 "Spacing15Selected" => lineSpacing == 1.5,
                 "Spacing2Selected" => lineSpacing == 2,
-                "ListLabel" => (block?.Kind switch { "bulleted" => "Bullets", "numbered" => "Numbered", "checklist" => "Checklist", _ => "List" }) + " ▾",
-                "SpacingLabel" => "Spacing " + spacingLabel + " ▾",
-                "IndentLabel" => "Indent " + indent.ToString(CultureInfo.InvariantCulture) + " ▾",
+                "ListLabel" => (block?.Kind switch { "bulleted" => "Bullets", "numbered" => "Numbered", "checklist" => "Checklist", _ => "List" }),
+                "SpacingLabel" => "Spacing " + spacingLabel,
+                "IndentLabel" => "Indent " + indent.ToString(CultureInfo.InvariantCulture),
                 "ObjectLabel" => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(block?.Kind ?? "Block"),
                 "ImageFitLabel" => "Fit: " + (block?.Image?.FitMode ?? "contain"),
-                "InkLabel" => target.InkTool + " ▾",
-                "InkWidthLabel" => target.InkWidth.ToString("0.#", CultureInfo.InvariantCulture) + " px ▾",
+                "InkLabel" => target.InkTool,
+                "InkWidthLabel" => target.InkWidth.ToString("0.#", CultureInfo.InvariantCulture) + " px",
                 "InkColor" => Brush(target.InkColor),
                 "CanUndo" => target.Session.CanUndo,
                 "CanRedo" => target.Session.CanRedo,
@@ -353,6 +358,7 @@ internal static class AdaptiveToolbar
             _owner.PropertyChanged -= Changed;
             _owner.ToolbarChanged -= QueueRefresh;
             if (!ReferenceEquals(_observed, _owner)) _observed.PropertyChanged -= Changed;
+            Insert?.Dispose();
             Loader?.Dispose();
         }
     }

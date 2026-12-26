@@ -748,6 +748,13 @@ public static class CuiControlTemplates
         // a single alignment and target. Nested buttons do not draw extra boxes.
         Bind(row, Control.MarginProperty, owner, "Padding");
         var header = Presenter(owner, scope, "PART_HeaderPresenter", "Header");
+        // Top-level menus share a bounded row with document controls. An
+        // ellipsis belongs in the label's slot, before the disclosure icon.
+        if (owner.IsTopLevel)
+        {
+            header.TextTrimming = TextTrimming.CharacterEllipsis;
+            header.MaxLines = 1;
+        }
         header.Padding = new Thickness(0);
         Grid.SetColumn(header, owner.IsTopLevel ? 0 : 1); row.Children.Add(header);
         var check = new TextBlock

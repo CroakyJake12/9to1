@@ -37,14 +37,21 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
     private readonly BoardsLocalDocuments? _localDocuments;
     private readonly Func<Guid, CancellationToken, Task>? _openLocalDocument;
     private Guid _localDocumentId;
+    private readonly Func<CancellationToken, Task<IReadOnlyList<RecentBoardCard>>>? _recentFiles;
     private Task? _recentRefresh;
-    private long _recentVersion = -1;
+    internal Func<long>? RegisteredVersion { get; init; }
+    internal Action? RegisteredSave { get; init; }
+    private (long Local, long Registered) _recentVersion = (-1, -1);
+    private (long Local, long Registered) ReadRecentVersion(BoardsLocalDocuments documents) =>
+        (documents.Recent.ChangeVersion, RegisteredVersion?.Invoke() ?? 0);
 
     internal BoardsWritableRichDocumentBrowseAppContentSession(BrowseAppContentRequest request,
         BoardsBrowseAppContentAddress address, BoardsLocalDocuments documents,
         Func<Guid, CancellationToken, Task> open, CancellationTokenSource lifetime, IBoardsEmbeddedArtifactHost? embeddedHost = null,
-        IBoardsHomeBoardCreationHost? homeBoardCreationHost = null)
+        IBoardsHomeBoardCreationHost? homeBoardCreationHost = null,
+        Func<CancellationToken, Task<IReadOnlyList<RecentBoardCard>>>? recentFiles = null)
     {
+        _recentFiles = recentFiles;
         _request = request; _address = address; _localDocuments = documents;
         _homeBoardCreationHost = homeBoardCreationHost;
         _openLocalDocument = open; _lifetime = lifetime; _embeddedHost = embeddedHost;
@@ -209,6 +216,8 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
                 _transientPresentation = new OriginalTabTransientPresentation();
                 _transientPresentation.BindOriginal(presentation.Content);
                 _presentation = presentation;
+                if (splashOnly && _recentFiles is not null)
+                    presentation.Content.AttachedToVisualTree += LandingShown;
                 _published = true;
                 CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { StateChanged?.Invoke(this, EventArgs.Empty); return true; });
             }).GetTask();
@@ -217,12 +226,21 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
         catch { await presentation.DisposeAsync().ConfigureAwait(false); throw; }
     }
 
+    private void LandingShown(object? sender, Avalonia.VisualTreeAttachmentEventArgs args)
+    {
+        // A Files write in a different editor does not change the local draft
+        // catalogue. Refresh when the retained start page actually returns.
+        if (_closing || _localDocuments is not { } documents || _presentation is not { } presentation) return;
+        _recentVersion = (-1, -1);
+        RequestRecentRefresh(documents, presentation);
+    }
+
     private void RequestRecentRefresh(BoardsLocalDocuments documents, BoardsWritablePresentation presentation)
     {
         lock (_gate)
         {
             if (_closing || _prepared is not null || _recentRefresh is { IsCompleted: false }) return;
-            var version = documents.Recent.ChangeVersion;
+            var version = ReadRecentVersion(documents);
             if (_recentVersion == version) return;
             _recentVersion = version;
             _recentRefresh = RefreshRecentAsync(documents, presentation, _lifetime.Token);
@@ -239,21 +257,38 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
             while (!_closing)
             {
                 token.ThrowIfCancellationRequested();
-                var version = documents.Recent.ChangeVersion;
+                var version = ReadRecentVersion(documents);
                 var boards = await documents.Recent.LoadCardsAsync(documents.Store, token).ConfigureAwait(false);
                 var pages = await documents.Recent.LoadRecentPagesAsync(documents.Store, token).ConfigureAwait(false);
+                string? filesStatus = null;
+                if (_recentFiles is not null)
+                {
+                    try
+                    {
+                        var registered = await _recentFiles(token).ConfigureAwait(false);
+                        boards = registered.Concat(boards).OrderByDescending(card => card.ModifiedUtc).Take(48).ToArray();
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                    catch (Exception)
+                    {
+                        // Withdraw the old managed rows as soon as the source is
+                        // unavailable. Local documents still have their own owner.
+                        filesStatus = "Couldn’t refresh boards from Files. Showing local boards.";
+                    }
+                }
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
                     if (_closing || token.IsCancellationRequested || !ReferenceEquals(_presentation, presentation)) return;
+                    if (version != ReadRecentVersion(documents)) return;
                     presentation.ViewModel.SetLandingData(boards, pages);
                     presentation.ViewModel.Set("RecentBoardStatus", documents.Recent.LoadError is { } readError
                         ? "Recent board list could not be read: " + readError
-                        : documents.Recent.SaveError is { } writeError ? "Recent locations could not be saved: " + writeError : string.Empty);
+                        : documents.Recent.SaveError is { } writeError ? "Recent locations could not be saved: " + writeError : filesStatus ?? string.Empty);
                 }).GetTask().ConfigureAwait(false);
                 lock (_gate)
                 {
                     _recentVersion = version;
-                    if (version == documents.Recent.ChangeVersion || _closing) return;
+                    if (version == ReadRecentVersion(documents) || _closing) return;
                 }
             }
         }
@@ -274,6 +309,7 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
     {
         var lease = _lease ?? throw new InvalidOperationException("The current Home Files write lease is missing.");
         var result = await lease.SaveAsync(sourceId, expectedRevision, document, token).ConfigureAwait(false);
+        if (result.Committed) RegisteredSave?.Invoke();
         if (result.Committed && !_closing && _published)
         {
             var dispatch = Dispatcher.UIThread.InvokeAsync(() =>
@@ -565,6 +601,7 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
         var presentation = _presentation;
         if (presentation is not null)
         {
+            await Dispatcher.UIThread.InvokeAsync(() => { presentation.Content.AttachedToVisualTree -= LandingShown; }).GetTask().ConfigureAwait(false);
             presentation.ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
             Task dispose;
             if (Dispatcher.UIThread.CheckAccess()) dispose = presentation.DisposeAsync().AsTask();

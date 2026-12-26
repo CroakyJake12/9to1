@@ -91,10 +91,20 @@ public sealed class BoardsReadOnlyPresentation : IAsyncDisposable
                 return presentation;
             });
         }
-        catch
+        catch (Exception startFailure)
         {
-            loader?.Dispose();
-            await session.DisposeAsync().ConfigureAwait(false);
+            // The scene was acquired on the UI thread. Its failed mount can still
+            // own native bindings, even if the original caller resumed elsewhere.
+            List<Exception> failures = [startFailure];
+            try
+            {
+                if (loader is not null)
+                    await Dispatcher.UIThread.InvokeAsync(loader.Dispose).GetTask().ConfigureAwait(false);
+            }
+            catch (Exception cleanup) { failures.Add(cleanup); }
+            try { await session.DisposeAsync().ConfigureAwait(false); }
+            catch (Exception cleanup) { failures.Add(cleanup); }
+            if (failures.Count > 1) throw new AggregateException("Boards startup and cleanup failed.", failures);
             throw;
         }
     }
@@ -153,7 +163,7 @@ public sealed class BoardsReadOnlyPresentation : IAsyncDisposable
         if (_disposed) return;
         if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(RefreshToolbar); return; }
         using var themeScope = BoardsTheme.UseSurface(Content, _themeContext);
-        if (BoardsCuiControlFinder.FindByAutomationId<StackPanel>(Content, "ToolbarHost") is { } toolbar)
+        if (BoardsCuiControlFinder.FindByAutomationId<Panel>(Content, "ToolbarHost") is { } toolbar)
             ToolbarBuilder.Rebuild(toolbar, ViewModel);
     }
 

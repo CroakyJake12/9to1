@@ -67,8 +67,8 @@ public sealed partial class HomeNativeApprovalWindowOwner
     /// <summary>Presents the exact Home request in the originating Haven window. This method
     /// cannot approve anything; its only decision source is the canonical Home surface.</summary>
     public Task PresentInlineOriginalAsync(Window owner, string requestId, CancellationToken cancellationToken,
-        bool reportReviewExpiry = false) =>
-        StartInlineOriginal(owner, requestId, cancellationToken, reportReviewExpiry, null);
+        bool reportReviewExpiry = false, CakeOS.Cui.Themes.CuiThemePreferenceContext? theme = null) =>
+        StartInlineOriginal(owner, requestId, cancellationToken, reportReviewExpiry, null, theme: theme);
 
     /// <summary>Show the actual pending Git link with only Connect Git, Decline and Cancel.
     /// False is a settled no-effect review; true is only a one-time decision observation,
@@ -85,7 +85,7 @@ public sealed partial class HomeNativeApprovalWindowOwner
 
     private Task<HomeNativeApprovalDecisionObservation?> StartInlineOriginal(Window owner, string requestId,
         CancellationToken cancellationToken, bool reportReviewExpiry, StacksCloseControls? stacksClose,
-        bool gitEnrollment = false)
+        bool gitEnrollment = false, CakeOS.Cui.Themes.CuiThemePreferenceContext? theme = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         ArgumentNullException.ThrowIfNull(owner);
@@ -98,7 +98,7 @@ public sealed partial class HomeNativeApprovalWindowOwner
             ObjectDisposedException.ThrowIf(_retiring || _close is not null, this);
             if (_inlineApproval is { IsCompleted: false })
                 throw new InvalidOperationException("Finish the permission request already open in Haven.");
-            actual = PresentInlineCoreAsync(start.Task, owner, requestId, cancellationToken, reportReviewExpiry, stacksClose, gitEnrollment);
+            actual = PresentInlineCoreAsync(start.Task, owner, requestId, cancellationToken, reportReviewExpiry, stacksClose, gitEnrollment, theme);
             _inlineApproval = actual;
         }
         start.SetResult();
@@ -107,7 +107,7 @@ public sealed partial class HomeNativeApprovalWindowOwner
 
     private async Task<HomeNativeApprovalDecisionObservation?> PresentInlineCoreAsync(Task start, Window owner,
         string requestId, CancellationToken caller, bool reportReviewExpiry, StacksCloseControls? stacksClose,
-        bool gitEnrollment)
+        bool gitEnrollment, CakeOS.Cui.Themes.CuiThemePreferenceContext? theme)
     {
         await start.ConfigureAwait(false);
         using var origin = CancellationTokenSource.CreateLinkedTokenSource(caller, _inlineLifetime.Token);
@@ -186,6 +186,7 @@ public sealed partial class HomeNativeApprovalWindowOwner
                 overlay = actualOverlay;
                 var originalSurface = surface = new HomeApprovalCuiSurface(_runtime, _profiles, _permissions)
                 {
+                    ThemePreference = theme,
                     InlineRequestId = requestId,
                     DismissOriginalGitEnrollment = gitEnrollment ? DismissPending : null,
                     OriginalOwnerAdmissionCurrent = () => !_retiring && !lifetime.IsCancellationRequested,

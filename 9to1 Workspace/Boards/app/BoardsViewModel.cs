@@ -130,6 +130,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiAc
         Set(nameof(IsStandalonePresentation), true);
         Set(nameof(IsEmbeddedPresentation), false);
         Set("ShowEditor", true);
+        UpdateWindowLayout();
         Set("BoardRenameVisible", false);
         Set("AdaptivePropertiesVisible", false);
         if (!CanEdit) _isEditMode = false;
@@ -277,6 +278,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiAc
         if (show) CancelInsertionPreview();
         Set("IsLanding", show);
         Set("ShowEditor", !show);
+        UpdateWindowLayout();
         if (show) Set("LandingSearchQuery", _landingSearchQuery);
     }
 
@@ -324,6 +326,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiAc
         Set("HasRecentBoards", _recentBoardCards.Count > 0);
         Set("HasRecentPages", _recentPageCards.Count > 0);
         Set("HasNoRecentBoards", Get("RecentBoardsLoaded") is true && _recentBoardCards.Count == 0);
+        Set("BoardsEmptyHint", query.Length == 0 ? "Create a new board or open one from a file." : "No boards match your search.");
         Set("HasNoRecentPages", Get("RecentBoardsLoaded") is true && _recentPageCards.Count == 0);
         Set("LandingSearchQuery", _landingSearchQuery);
     }
@@ -408,6 +411,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiAc
         {
             value = path switch
             {
+                "Summary" => board.IsAvailable ? board.Preview : board.AvailabilityLabel,
                 "Id" => board.Id, "Target" => board, "Path" => board.Path, "Title" => board.Title,
                 "Preview" => board.Preview, "ModifiedLabel" => board.ModifiedLabel,
                 "IconLabel" => board.IconLabel, "IsAvailable" => board.IsAvailable,
@@ -529,9 +533,12 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiAc
         HasOpenBoard = false;
         Set("BoardRenameVisible", false);
         Set("AdaptivePropertiesVisible", false);
-        Set("BoardMenuTitle", "Boards ▾");
+        Set("BoardMenuTitle", "Boards");
         Set("CanRenameBoard", false);
         Set("CanSetBoardIcon", false);
+        Set("HasRecoveryActions", _homeBoardCreationHost is { } recovery &&
+            (recovery.CanRetryOpenCreatedBoard || recovery.CanRetryCreationSettlement ||
+             recovery.CanInspectUnknownCreation || recovery.CanOpenRecordedBoard));
         Set("CanOpenBoardMenu", CanOpenBoardMenu);
         Set("CanSaveAs", false);
         Set("CanSaveBoard", false);
@@ -550,7 +557,15 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiAc
     {
         _properties[property] = value;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
-        if (property == "BoardTitle") Set("BoardMenuTitle", HasOpenBoard ? $"{value} ▾" : "Boards ▾");
+        if (property == "BoardTitle") Set("BoardMenuTitle", HasOpenBoard ? value : "Boards");
+        if (property == "SaveStateText") RefreshSaveIndicator(value?.ToString() ?? "");
+        if (property == "RecentBoardStatus") Set("BoardHasRecentIssue", !string.IsNullOrWhiteSpace(value?.ToString()));
+        if (property == "BoardStorageNotice")
+        {
+            var notice = value?.ToString() ?? "";
+            Set("BoardStorageLabel", notice.Contains("local draft", StringComparison.OrdinalIgnoreCase)
+                ? "Local drafts" : "Boards folder");
+        }
         if (property == "TabViewEnabled") Set("TabViewMenuLabel", value is true ? "Hide page tabs" : "Show page tabs");
     }
 
@@ -612,6 +627,12 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiAc
             ToolbarTarget is var toolbarTarget && !ReferenceEquals(toolbarTarget, this))
         {
             await toolbarTarget.DispatchAsync(command, parameter, cancellationToken);
+            return;
+        }
+        if (command == "ToggleBoardNav")
+        {
+            _showNavigation = Get("ShowBoardNav") is not true;
+            UpdateWindowLayout();
             return;
         }
         if (!CanEdit && command is ("ToggleEditView" or "ShowLanding" or "OpenRecentBoard" or "OpenRecentPage" or
@@ -759,8 +780,11 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiAc
                 await OpenBoardDispatchAsync(cancellationToken);
                 break;
             case "OpenRecentBoard":
-                if (parameter is RecentBoardCard board && _allRecentBoards.Any(item => ReferenceEquals(item, board)) && board.IsAvailable && OpenBoardPathAsync is not null)
-                    await OpenBoardPathAsync(board.Path, null);
+                if (parameter is RecentBoardCard board && _recentBoardCards.Any(item => ReferenceEquals(item, board)) && board.IsAvailable)
+                {
+                    if (board.OpenRegisteredAsync is { } open) await open(cancellationToken);
+                    else if (OpenBoardPathAsync is not null) await OpenBoardPathAsync(board.Path, null);
+                }
                 break;
             case "OpenRecentPage":
                 if (parameter is RecentPageCard recentPage && _allRecentPages.Any(item => ReferenceEquals(item, recentPage)) && OpenBoardPathAsync is not null)
@@ -1196,6 +1220,9 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiAc
 
     private void RefreshHomeBoardCreationAvailability()
     {
+        Set("HasRecoveryActions", _homeBoardCreationHost is { } recovery &&
+            (recovery.CanRetryOpenCreatedBoard || recovery.CanRetryCreationSettlement ||
+             recovery.CanInspectUnknownCreation || recovery.CanOpenRecordedBoard));
         Set("CanOpenBoardMenu", CanOpenBoardMenu);
         Set("CanSwitchBoard", CanSwitchBoard);
         Set("CanCreateBoard", CanCreateBoard);
@@ -1565,7 +1592,10 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiAc
     /// </summary>
     public void Attach(Control root)
     {
+        if (_attachedRoot is not null) _attachedRoot.SizeChanged -= OnWindowSizeChanged;
         _attachedRoot = root;
+        root.SizeChanged += OnWindowSizeChanged;
+        UpdateWindowLayout();
         _textRangeDetached = false;
         ApplyAuthoringState(root);
         // Single undo owner for every document text surface on this mount (see BoardsTextUndoOwner). The
@@ -1627,6 +1657,12 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiAc
         ReleaseToolbar();
         Interlocked.Increment(ref _insertionOperationEpoch);
         CancelInsertionPreview();
+        if (_attachedRoot is { } closingRoot)
+        {
+            closingRoot.SizeChanged -= OnWindowSizeChanged;
+            if (BoardsCuiControlFinder.FindByAutomationId<Panel>(closingRoot, "ToolbarHost") is { } toolbar)
+                foreach (var child in toolbar.Children.ToArray()) AdaptiveToolbar.Dispose(child);
+        }
         _attachedRoot = null;
         _textRangeDetached = true;
         Interlocked.Increment(ref _textRangeEpoch);

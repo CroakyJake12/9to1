@@ -17,6 +17,9 @@ namespace Haven.Desktop.Services;
 internal sealed class BoardsBrowseAppContentFactory : IBrowseAppContentFactory
 {
     private readonly Func<BrowseAppContentRequest, Guid, CancellationToken, Task>? _openLocalBoard;
+    private readonly Func<BrowseAppContentRequest, CancellationToken, Task<IReadOnlyList<RecentBoardCard>>>? _recentFiles;
+    private long _registeredBoardsVersion;
+    private void RegisteredBoardsChanged() => Interlocked.Increment(ref _registeredBoardsVersion);
     private readonly IServiceProvider _provider;
     private readonly HomeNativeWindowsComposition _home;
     private readonly CancellationToken _appLifetime, _hostLifetime;
@@ -35,11 +38,20 @@ internal sealed class BoardsBrowseAppContentFactory : IBrowseAppContentFactory
         Func<BrowseAppContentRequest, BoardsHomeBoardCreationRequest, CancellationToken, Task<BoardsHomeBoardCreationResult>>? createAndOpenBoard,
         Func<BrowseAppContentRequest, BoardsBrowseAppContentAddress, CancellationToken, Task<NativeHomeFilesBoardReadLease>>? restoreBoardRead,
         Func<BrowseAppContentRequest, BoardsBrowseAppContentAddress, CancellationToken, Task<NativeHomeFilesBoardWriteLease>>? restoreBoardWrite,
-        Func<BrowseAppContentRequest, Guid, CancellationToken, Task>? openLocalBoard)
+        Func<BrowseAppContentRequest, Guid, CancellationToken, Task>? openLocalBoard,
+        Func<BrowseAppContentRequest, CancellationToken, Task<IReadOnlyList<RecentBoardCard>>>? recentFiles)
     { _provider = provider; _home = home; _appLifetime = appLifetime; _hostLifetime = hostLifetime;
         _reduceMotion = reduceMotion; _theme = theme; _takePreparedBoardRead = takePreparedBoardRead;
-        _takePreparedBoardWrite = takePreparedBoardWrite; _createAndOpenBoard = createAndOpenBoard;
-        _restoreBoardRead = restoreBoardRead; _restoreBoardWrite = restoreBoardWrite; _openLocalBoard = openLocalBoard; }
+        _takePreparedBoardWrite = takePreparedBoardWrite;
+        _createAndOpenBoard = createAndOpenBoard is null ? null : async (request, draft, token) =>
+        {
+            var result = await createAndOpenBoard(request, draft, token);
+            if (result.Outcome is BoardsHomeBoardCreationOutcome.Opened or BoardsHomeBoardCreationOutcome.OpenedWithAuditWarning
+                or BoardsHomeBoardCreationOutcome.CreatedOpenFailed)
+                RegisteredBoardsChanged();
+            return result;
+        };
+        _restoreBoardRead = restoreBoardRead; _restoreBoardWrite = restoreBoardWrite; _openLocalBoard = openLocalBoard; _recentFiles = recentFiles; }
 
     internal static BoardsBrowseAppContentFactory BindOriginalSameProcess(IServiceProvider originalProvider,
         HomeNativeWindowsComposition sameHome, CancellationToken originalAppLifetime,
@@ -50,7 +62,8 @@ internal sealed class BoardsBrowseAppContentFactory : IBrowseAppContentFactory
         Func<BrowseAppContentRequest, BoardsHomeBoardCreationRequest, CancellationToken, Task<BoardsHomeBoardCreationResult>>? createAndOpenBoard = null,
         Func<BrowseAppContentRequest, BoardsBrowseAppContentAddress, CancellationToken, Task<NativeHomeFilesBoardReadLease>>? restoreBoardRead = null,
         Func<BrowseAppContentRequest, BoardsBrowseAppContentAddress, CancellationToken, Task<NativeHomeFilesBoardWriteLease>>? restoreBoardWrite = null,
-        Func<BrowseAppContentRequest, Guid, CancellationToken, Task>? openLocalBoard = null)
+        Func<BrowseAppContentRequest, Guid, CancellationToken, Task>? openLocalBoard = null,
+        Func<BrowseAppContentRequest, CancellationToken, Task<IReadOnlyList<RecentBoardCard>>>? recentFiles = null)
     {
         WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(originalProvider, sameHome);
         ArgumentNullException.ThrowIfNull(actualReduceMotion);
@@ -59,7 +72,7 @@ internal sealed class BoardsBrowseAppContentFactory : IBrowseAppContentFactory
         originalAppLifetime.ThrowIfCancellationRequested(); originalHostLifetime.ThrowIfCancellationRequested();
         return new(originalProvider, sameHome, originalAppLifetime, originalHostLifetime,
             actualReduceMotion, actualThemePreference, takePreparedBoardRead, takePreparedBoardWrite, createAndOpenBoard,
-            restoreBoardRead, restoreBoardWrite, openLocalBoard);
+            restoreBoardRead, restoreBoardWrite, openLocalBoard, recentFiles);
     }
 
     /// <summary>
@@ -109,7 +122,9 @@ internal sealed class BoardsBrowseAppContentFactory : IBrowseAppContentFactory
                     (id, token) => _openLocalBoard is { } open ? open(request, id, token)
                         : Task.FromException(new InvalidOperationException("The Boards navigation owner is unavailable.")),
                     localLifetime, embedded, _createAndOpenBoard is null ? null :
-                        CreateOriginalHomeBoardCreationHost(_createAndOpenBoard, request, localLifetime.Token));
+                        CreateOriginalHomeBoardCreationHost(_createAndOpenBoard, request, localLifetime.Token),
+                    _recentFiles is null ? null : token => _recentFiles(request, token))
+                { RegisteredVersion = () => Interlocked.Read(ref _registeredBoardsVersion) };
             }
             catch
             {
@@ -139,7 +154,8 @@ internal sealed class BoardsBrowseAppContentFactory : IBrowseAppContentFactory
                         new BoardsSectionIconSuggestionService(modelClient, modelSelection, request.ProfileId,
                             _appLifetime, restoredLifetime.Token, () => !restoredLifetime.IsCancellationRequested);
                     return new BoardsWritableRichDocumentBrowseAppContentSession(request, address,
-                        token => _restoreBoardWrite!(request, address, token), restoredLifetime, restoredEmbedded, creation, icons);
+                        token => _restoreBoardWrite!(request, address, token), restoredLifetime, restoredEmbedded, creation, icons)
+                    { RegisteredSave = RegisteredBoardsChanged };
                 }
                 catch
                 {
@@ -178,7 +194,7 @@ internal sealed class BoardsBrowseAppContentFactory : IBrowseAppContentFactory
                             _appLifetime, writeLifetime.Token, () => !writeLifetime.IsCancellationRequested);
                     return new BoardsWritableRichDocumentBrowseAppContentSession(
                         request, address, writeLease, writeLifetime, embeddedOwner, boardCreationHost,
-                        iconGenerationHost);
+                        iconGenerationHost) { RegisteredSave = RegisteredBoardsChanged };
                 }
                 catch
                 {

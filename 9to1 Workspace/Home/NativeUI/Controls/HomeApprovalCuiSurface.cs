@@ -47,6 +47,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
     /// warning audit. This does not create a platform producer or transfer Home authority.</summary>
     public HomeApprovalOriginalWarningPresentationSource? OriginalWarningPresentationSource { get; init; }
     internal Func<bool>? OriginalOwnerAdmissionCurrent { get; init; }
+    public CakeOS.Cui.Themes.CuiThemePreferenceContext? ThemePreference { get; init; }
     internal string? InlineRequestId { get; init; }
     internal Func<bool>? DismissOriginalGitEnrollment { get; init; }
     internal bool IsPendingInlineGitEnrollment(string requestId)
@@ -320,6 +321,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         var availability = await _host.ShowAsync(new("home.permissions", "Permissions", "Home", document,
             _model, new Decisions(this), new Readiness(this))
         {
+            ThemePreference = ThemePreference,
             // One coalesced initialization owns this fresh host. This only refuses retired UI publication.
             IsPublicationCurrent = () => !_disposed && !_lifetime.IsCancellationRequested
         }, cancellationToken);

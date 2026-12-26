@@ -1,4 +1,7 @@
 #if !ANDROID
+using Avalonia.Threading;
+using CakeOS.Apps.Boards.App;
+using HavenOS.Home;
 using Haven.Application;
 using Haven.Browser;
 using Haven.Core;
@@ -16,6 +19,86 @@ public sealed partial class App
 {
     internal sealed partial class UnifiedWorkspaceHost
     {
+        private async Task<IReadOnlyList<RecentBoardCard>> ReadRecentFilesBoardsAsync(
+            BrowseAppContentRequest origin, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var actor = _actor ?? throw new UnauthorizedAccessException("The original Boards profile is unavailable.");
+            if (origin.Privacy != BrowserTabPrivacy.Standard || actor.ProfileId != origin.ProfileId ||
+                origin.Address.Authority != "boards") throw new UnauthorizedAccessException("Use the original Boards tab.");
+            var browser = _services.GetRequiredService<FilesNativeBrowserService>();
+            var reads = _boardReadSource;
+            if (reads is null || !browser.HasOriginalBoardDocumentReadOwner) return [];
+            bool Current() => IsCurrent && !token.IsCancellationRequested && _actor == actor;
+            void Own(Action body) => CloudflareOriginalExecutionGuard.InvokeOriginal(this,
+                () => { DemandCurrent(); body(); return true; });
+            await using var source = new NativeHomeFilesLibrarySource(browser, actor, _home.StateStore,
+                ObserveAppearanceAuthorityAsync, Own, Current, reads);
+            try
+            {
+                var cards = new List<RecentBoardCard>();
+                var library = await source.SearchAsync(new HomeLibraryQuery(OwnerApp: "files"), token).ConfigureAwait(false);
+                foreach (var item in library.Where(item => item.OpenLink.TargetRouteId == "files.board")
+                             .OrderByDescending(item => item.LastModified).Take(24))
+                {
+                    var target = await source.ResolveOriginalOpenTargetAsync(item.OpenLink, token).ConfigureAwait(false);
+                    if (target?.FileId is not { } file || target.RevisionId is not { } revision) continue;
+                    var location = new BoardsBrowseAppContentAddress(null, target.StoreId, target.FolderId, file,
+                        revision, Writable: _boardWriteSource is not null);
+                    var title = item.DisplayName.EndsWith(".9to1board", StringComparison.OrdinalIgnoreCase)
+                        ? item.DisplayName[..^".9to1board".Length] : item.DisplayName;
+                    // Never put managed metadata into the local path catalogue.
+                    cards.Add(new RecentBoardCard("files/" + item.ArtifactId, "", title, "Files  ·  " + item.Location,
+                        item.LastModified, true, "boards")
+                    {
+                        OpenRegisteredAsync = ct => OpenRecentFilesBoardAsync(origin, location, ct)
+                    });
+                }
+                await source.RevalidateAsync(token).ConfigureAwait(false);
+                return cards;
+            }
+            catch (Exception cause) when (source.RequiresWorkspaceSetup && source.IsExpectedRefusal(cause))
+            {
+                // A profile can still open its local drafts before Files is set up.
+                return [];
+            }
+        }
+
+        private async Task OpenRecentFilesBoardAsync(BrowseAppContentRequest origin,
+            BoardsBrowseAppContentAddress location, CancellationToken token)
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            DemandCurrent();
+            var chrome = _chrome ?? throw new InvalidOperationException("The Boards tab is unavailable.");
+            var current = chrome.ObserveOriginalAppContent(origin.TabId);
+            if (current is not { IsPublicationCurrent: true } || origin.ProfileId != _actor?.ProfileId ||
+                current.Address != origin.Address || origin.Privacy != BrowserTabPrivacy.Standard)
+                throw new UnauthorizedAccessException("The original Boards tab has changed.");
+            var admission = AdmitHomeAsync(origin, token);
+            _ = Track(admission);
+            await admission;
+            token.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(current, chrome.ObserveOriginalAppContent(origin.TabId)) || !current.IsPublicationCurrent)
+                throw new UnauthorizedAccessException("Return to the original Boards tab.");
+            // Reuse an already-open revision, including its in-memory edits. Otherwise
+            // request ordinary fresh Home admission, with no stored read/write lease.
+            var address = location.ForRestoration();
+            foreach (var tab in chrome.State.Tabs)
+            {
+                if (tab.ProfileId != origin.ProfileId || tab.Privacy != origin.Privacy ||
+                    tab.Address.Namespace != AppContentNamespace.NativeApp || tab.Address.Authority != "boards") continue;
+                BoardsBrowseAppContentAddress parsed;
+                try { parsed = BoardsBrowseAppContentAddress.Parse(tab.Address); }
+                catch (FormatException) { continue; }
+                if (location.IdentifiesSameFileRevision(parsed)) { address = tab.Address; break; }
+            }
+            if (_workspace is null || !_workspace.TryQueueNavigationOriginal(
+                new(origin.TabId, address, OpenInNewTab: true), admission, out var navigation) || navigation is null)
+                throw new InvalidOperationException("Wait for the current tab to finish opening.");
+            _ = Track(navigation);
+            await navigation;
+        }
+
         private IFilesNativeBoardOpenHost CreateFilesBoardOpenHost(BrowseAppContentRequest request,
             FilesNativeBrowserService browser, AuthenticatedResourceActor actor)
         {
