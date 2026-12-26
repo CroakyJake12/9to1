@@ -111,38 +111,62 @@ internal sealed class CuiSpectrumRail(Slider owner, Thumb thumb) : Control
         {
             if (HighContrast) { context.DrawRectangle(accent, null, filled); return; }
             var theme = baseColor.ToHsl();
-            // Rotate around the selected accent, with the brightest band
-            // centred on the chosen stop. The resting rail schedules no frames.
-            var hue = theme.H - 38 + 58 * _shown;
-            Color Tone(double offset, double light) => new HslColor(1, (hue + offset + 360) % 360,
-                Math.Clamp(theme.S, .52, .79), light).ToRgb();
+            // The three response stops progress from blue to violet. Task
+            // stops deepen from coral to crimson. The last stop is gold.
+            // Interpolate in unwrapped hue space during a transition.
+            ReadOnlySpan<double> hues = [207, 235, 270, 358, 355, 346, 404];
+            ReadOnlySpan<double> lights = [.48, .52, .52, .60, .51, .39, .49];
+            var level = _shown * (hues.Length - 1);
+            var at = Math.Min(hues.Length - 2, (int)level);
+            var blend = level - at;
+            var hue = hues[at] + blend * (hues[at + 1] - hues[at]);
+            var light = lights[at] + blend * (lights[at + 1] - lights[at]);
+            var depth = _shown < .5 ? 17d : 8d;
+            Color Tone(double offset, double delta) => new HslColor(1, (hue + offset * depth + 360) % 360,
+                Math.Min(.94, .64 + theme.S * .16 + .12 * Math.Max(0, level - 5)), light + delta).ToRgb();
             var gradient = new LinearGradientBrush
             {
                 StartPoint = new RelativePoint(vertical ? 0 : reverse ? 1 : 0, vertical && reverse ? 1 : 0, RelativeUnit.Relative),
                 EndPoint = new RelativePoint(vertical ? 0 : reverse ? 0 : 1, vertical && !reverse ? 1 : 0, RelativeUnit.Relative),
                 GradientStops =
                 {
-                    new GradientStop(Tone(-23, .40), 0),
-                    new GradientStop(Tone(4, .60), .22),
-                    new GradientStop(Tone(28, .69 + .06 * _pulse), .56),
-                    new GradientStop(Tone(9, .53), 1)
+                    new GradientStop(Tone(-1, -.12), 0),
+                    new GradientStop(Tone(-.25, .02 + .04 * _pulse), .33),
+                    new GradientStop(Tone(.95, .08), .72),
+                    new GradientStop(Tone(.2, -.02), 1)
                 }
             };
-            using (context.PushOpacity(.40)) context.DrawRectangle(gradient, null, pill);
-            using (context.PushClip(filled))
+            using (context.PushOpacity(.30)) context.DrawRectangle(gradient, null, pill);
+            using (context.PushClip(filled)) context.DrawRectangle(gradient, null, pill);
+
+            // Contours form a continuous relief map. Shift their crests on
+            // selection changes without changing the native pointer geometry.
+            var contours = new StreamGeometry();
+            using (var path = contours.Open())
             {
-                context.DrawRectangle(gradient, null, pill);
-                var count = Math.Clamp((int)(length / size * 2.4), 9, 60);
-                for (var i = 0; i < count; i++)
+                var drift = .10 * _shown + .04 * _pulse;
+                for (var i = -4; i <= 4; i++)
                 {
-                    var along = ((i + .35) / count) * (length - size) + size * .5;
-                    var across = breadth * .5 + Math.Sin(2.4 * i + .8 * _shown) * thickness * .34;
-                    var radius = size * (.021 + .019 * (i % 5) / 4) * (1 + .4 * _pulse);
-                    var point = vertical ? new Point(across, along) : new Point(along, across);
-                    using var opacity = context.PushOpacity(.32 + .54 * (i % 7) / 6);
-                    context.DrawEllipse(foreground, null, point, radius, radius);
+                    var line = i * .19;
+                    Point At(double position, double elevation)
+                    {
+                        var axis = length * (reverse ? 1 - position : position);
+                        var cross = breadth / 2 + thickness * elevation;
+                        return vertical ? new Point(cross, axis) : new Point(axis, cross);
+                    }
+                    path.BeginFigure(At(-.12, line + .14), false);
+                    path.CubicBezierTo(At(.03, line - 1.1), At(.08 + drift, line + .78), At(.24 + drift, line * .65));
+                    path.CubicBezierTo(At(.38 + drift, line * .6 - .76), At(.42, line + .74), At(.60, line + .04));
+                    path.CubicBezierTo(At(.71, line - .48), At(.78 + drift, line * .55 - .27), At(.86 + drift, line * .7 + .08));
+                    path.CubicBezierTo(At(.94 + drift, line + .61), At(1.03, line + .19), At(1.18, line - .55));
+                    path.EndFigure(false);
                 }
             }
+            var pen = new Pen(foreground, size * .035);
+            using (context.PushOpacity(.10)) context.DrawGeometry(null, pen, contours);
+            using (context.PushClip(filled))
+            using (context.PushOpacity(.29 + .14 * _pulse))
+                context.DrawGeometry(null, pen, contours);
         }
         if (owner.IsKeyboardFocusWithin || _pulse > 0)
         {

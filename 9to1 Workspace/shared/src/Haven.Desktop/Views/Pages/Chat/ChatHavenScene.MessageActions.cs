@@ -70,10 +70,20 @@ internal sealed partial class ChatHavenScene
             SetEnabled("MessageRetry", !_safetyLocked && !_isSending && !message.IsStreaming && _modelAvailable);
         }
         else SetEnabled("MessageEdit", !_safetyLocked && !_isSending);
-        var size = (_compactMessageActions ? 44d : 36d) * _messageScale;
-        foreach (var button in item.GetComponent<Container>("MessageActions").Children.OfType<HavenButton>())
+        var size = (_compactMessageActions ? 44d : 30d) * _messageScale;
+        var actions = item.GetComponent<Container>("MessageActions");
+        actions.SetValue(HavenProperties.Gap, HavenLength.Px(_compactMessageActions ? 0 : 2 * _messageScale));
+        // Align the painted edge of the copy glyph with the first letter.
+        // Preserve native pointer targets and the larger touch target.
+        var inset = size * .5 - 6.5 * _messageScale;
+        var edge = HavenLength.Px(-inset);
+        var zero = HavenLength.Px(0);
+        actions.SetValue(HavenProperties.Margin, message.Role == MessageRole.Assistant
+            ? new HavenThickness(edge, zero, zero, zero)
+            : new HavenThickness(zero, zero, edge, zero));
+        foreach (var button in actions.Children.OfType<HavenButton>())
         {
-            button.CommandScale = _messageScale;
+            button.CommandScale = 15d / 18d * _messageScale;
             button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(size / 2)));
             button.SetValue(HavenProperties.Width, HavenLength.Px(size));
             button.SetValue(HavenProperties.Height, HavenLength.Px(size));

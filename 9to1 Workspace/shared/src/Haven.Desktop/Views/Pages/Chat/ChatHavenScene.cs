@@ -579,8 +579,7 @@ internal sealed partial class ChatHavenScene : IDisposable
     {
         _generatedContent.Remove(messageId);
         if (!_messageItems.TryGetValue(messageId, out var item)) return;
-        if (TryGeneratedHost(item, out var host))
-            foreach (var child in host.Children.ToArray()) host.Remove(child);
+        RestoreGeneratedContent(messageId, item);
     }
 
     public void ScrollToEnd()
@@ -797,12 +796,18 @@ internal sealed partial class ChatHavenScene : IDisposable
             ApplyAvatarValues(userValues, MessageRole.User);
             return userValues;
         }
+        var model = message.ModelName?.Trim();
+        var agent = message.AgentName?.Trim();
+        var namedAssistant = !string.IsNullOrWhiteSpace(agent) &&
+            !string.Equals(agent, "Haven", StringComparison.OrdinalIgnoreCase);
+        var byline = namedAssistant && !string.Equals(model, agent, StringComparison.OrdinalIgnoreCase)
+            ? model : null;
         var values = new Dictionary<string, object?>
         {
             ["CONTENT"] = message.Content,
-            ["AGENT"] = string.IsNullOrWhiteSpace(message.AgentName) ? "Haven" : message.AgentName,
-            ["MODEL"] = message.ModelName ?? string.Empty,
-            ["MODELVISIBILITY"] = string.IsNullOrWhiteSpace(message.ModelName) ? "Collapsed" : "Visible",
+            ["AGENT"] = namedAssistant ? agent : string.IsNullOrWhiteSpace(model) ? "Assistant" : model,
+            ["MODEL"] = byline ?? string.Empty,
+            ["MODELVISIBILITY"] = string.IsNullOrWhiteSpace(byline) ? "Collapsed" : "Visible",
             ["THINKING"] = message.Thinking,
             ["THINKINGVISIBILITY"] = string.IsNullOrWhiteSpace(message.Thinking) ? "Collapsed" : "Visible"
         };
@@ -825,6 +830,9 @@ internal sealed partial class ChatHavenScene : IDisposable
     {
         if (!TryGeneratedHost(item, out var host)) return;
         var expected = _generatedContent.TryGetValue(messageId, out var content) ? content : [];
+        // A missing interactive block should not add another stack gap
+        // between the text and the actions.
+        host.SetValue(HavenProperties.Visibility, expected.Count == 0 ? HavenVisibility.Collapsed : HavenVisibility.Visible);
         if (host.Children.SequenceEqual(expected)) return;
         foreach (var child in host.Children.ToArray()) host.Remove(child);
         foreach (var child in expected) host.Add(child);
