@@ -52,6 +52,22 @@ When the user adds a local HTML file, retain a reference to that file. Open it a
 
 Show which models are active and what they are doing. Let the user open the associated session and pause, resume or stop work through that job’s own controls. Show the actual state after the operation. A model preference alone authorises no tool, action or access to another user’s work.
 
+**Reasoning and work modes.** Put the slider immediately below the current model name. Changing it does not require expanding the model list. The selected model is shared across the profile. The requested effort and type of work belong to the current tab or, for one session that spans multiple tabs, to the shared session. Provide a configurable default. Apply the closest level the chosen model actually supports, and indicate when reasoning effort is fixed or unavailable.
+
+| Stop | Label | Behaviour |
+| --- | --- | --- |
+| 0% | Quick Response | Reply |
+| 20% | Careful Response | Reply |
+| 40% | Thorough Response | Reply |
+| 60% | Quick Task | Task |
+| 80% | Complex Task | Task |
+| 100% | Difficult Task | Task |
+| ∞ | Autonomous Work | Work towards the objective until completion, a hard blocker or the user's Stop command |
+
+Keep the admitted model and all user permissions and review requirements through the current job, including a continued objective. Changing effort for another session never retargets that job.
+
+**Agent and Assistants.** Keep the Agent name and pointer. Start with all tasks the current user may see. Let the user limit the list to the current Space. The task service authorises each read and action. Standalone Linux installations can open the verified bundled Spaces app through the original profile and installation checks. A managed installation continues to use its authenticated owner. Use the shared conversation composer in Assistants. Keep a first conversation easy to start and keep configuration, files, saved drafts and task controls accessible.
+
 **In-chat questions.** Selecting a clarification answer puts it in the composer for review and editing. Keep existing draft text. Only a separate Send action submits it.
 
 **Shared panels.** Clicking outside Notifications dismisses it. An interrupted action should produce a notification without adding a full-width error row above the tabs or moving the workspace. A refused request to open a second tab must not prevent the original app from closing. Preserve genuine save decisions and unresolved work. Keep Notifications, the model controller, Dashboard and utilities consistent with the current shared menu and toolbar controls.
@@ -81,10 +97,16 @@ Group related profile actions and disclose advanced tools progressively. The pro
 
 **Closing the app.** Use the current theme and display preferences in recovery. Handle a missing destination at the point of navigation. Only unresolved close work should interrupt shutdown. Keep an ordinary save refusal distinct from a final shutdown failure. Offer only actions that are still available. Preserve the real failure and never claim an unclean exit succeeded.
 
-Direct human actions such as editing and drawing do not require AI approvals. Keep the canonical permission check at execution. Identify genuine user intent through a trusted action path. Keep AI actions bound to their authorised principal, scope and lifetime across delegation, retries and app transitions.
+A deliberate first-party user action is normally sufficient consent for the exact local operation selected. Avoid a second permission prompt for that action. Keep a separate user decision for third-party connections and any change that may expose the user’s data to a third party. Preserve genuine data-loss warnings and save decisions. Keep the canonical permission check at execution. Identify genuine user intent through a trusted action path. Keep AI actions bound to their authorised principal, scope and lifetime across delegation, retries and app transitions.
 
 Use permission-checked resource references, shared events, registered actions, durable work, provenance and inspectable receipts for cross-application work. Preserve context and allow users to recover interruptions without repeating effects. The discussion-to-game example is illustrative and does not define a special integration.
 
+## Application consistency and interaction
+
+Use one shared set of controls across the shell and applications, including Mesh Manager, Build, Games, Settings and drop-down menus. Preserve access to working commands and error recovery. Support context menus for relevant selections, including inserting a row and adjusting its height in Data. Keep equivalent actions reachable with keyboard and touch. Measure latency when opening or switching views. Motion should preserve focus and layout, respond immediately and honour reduced motion.
+
+Verify existing applications through actual work before widening the feature set. The next priorities in order are Voice and Vision, then Train, Connect and Planner, then the Create suite. Android phone and tablet integration with the authenticated desktop mesh runs in parallel.
+
 ## Source record
 
-The starting document is the 18 December V10.1 Platform Specification, SHA-256 `c4d75635d84f2d5fc3ad54ff5eb27a9f6d91aa393ee569255086702fa87d6a9d`. The December 20 ordering and Files donor exception remain in effect. The December 25 decisions come from the three owner briefs and the replies on picker visibility, window lighting, Fonts, Ask and browser engine selection. The 26 December follow-ups cover the Professional reference, icon and button samples, composer states and positioning, interface density, address focus and favourites. The later request to remove the redundant Ask button supersedes the earlier placement, retaining its label in the mode selector. Later decisions on 26 December cover assigned utility icons, updates to the shared menus, a central model controller, task continuity, the next ordinary message, editable clarification answers and browser availability for every user. Review and acceptance evidence belongs separately in the workstream register.
+The starting document is the 18 December V10.1 Platform Specification, SHA-256 `c4d75635d84f2d5fc3ad54ff5eb27a9f6d91aa393ee569255086702fa87d6a9d`. The December 20 ordering and Files donor exception remain in effect. The December 25 decisions come from the three owner briefs and the replies on picker visibility, window lighting, Fonts, Ask and browser engine selection. The 26 December follow-ups cover the Professional reference, icon and button samples, composer states and positioning, interface density, address focus and favourites. The later request to remove the redundant Ask button supersedes the earlier placement, retaining its label in the mode selector. Later decisions on 26 December cover assigned utility icons, updates to the shared menus, a central model controller, task continuity, the next ordinary message, editable clarification answers and browser availability for every user. Later directions cover per-session effort with a configurable default, the local action boundary, Agent, bundled Spaces, the shared Assistant composer, cross-app menus, performance, Android and the application sequence. Review and acceptance evidence belongs separately in the workstream register.
