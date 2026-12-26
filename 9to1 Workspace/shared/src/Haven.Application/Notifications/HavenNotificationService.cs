@@ -26,6 +26,22 @@ public sealed class HavenNotificationService : IDisposable
     public Task<IReadOnlyList<HavenNotification>> GetRecentAsync(int limit, bool includeDismissed, CancellationToken cancellationToken) =>
         _repository.GetRecentAsync(Math.Clamp(limit, 1, 500), includeDismissed, cancellationToken);
 
+    public bool CanSnooze => _repository is INotificationSnoozeStore;
+
+    public Task<IReadOnlyList<HavenNotification>> GetSnoozedAsync(CancellationToken token) =>
+        _repository is INotificationSnoozeStore store ? store.GetSnoozedAsync(token)
+            : Task.FromResult<IReadOnlyList<HavenNotification>>([]);
+
+    public Task<HavenNotification?> SetSnoozeAsync(Guid id, DateTimeOffset expectedRevision, int minutes, CancellationToken token)
+    {
+        if (id == Guid.Empty || minutes is not (0 or 15 or 30 or 60 or 120))
+            throw new ArgumentOutOfRangeException(nameof(minutes));
+        if (_repository is not INotificationSnoozeStore store)
+            throw new NotSupportedException("This notification source cannot snooze alerts.");
+        return store.ChangeSnoozeAsync(id, expectedRevision, minutes == 0 ? null :
+            DateTimeOffset.UtcNow.AddMinutes(minutes).ToUnixTimeMilliseconds(), token);
+    }
+
     public Task MarkReadAsync(Guid id, bool read, CancellationToken cancellationToken) =>
         _repository.SetReadAsync(id, read, cancellationToken);
 
@@ -220,4 +236,12 @@ public sealed class HavenNotificationService : IDisposable
         foreach (var actionId in _pendingFailures.Keys.ToArray()) CancelPendingFailure(actionId);
         _live.Clear();
     }
+}
+
+/// <summary>Optional durable capability. The original notification, actions
+/// and user ownership remain on the same record through snooze and undo.</summary>
+public interface INotificationSnoozeStore
+{
+    Task<IReadOnlyList<HavenNotification>> GetSnoozedAsync(CancellationToken token);
+    Task<HavenNotification?> ChangeSnoozeAsync(Guid id, DateTimeOffset expectedRevision, long? untilMs, CancellationToken token);
 }

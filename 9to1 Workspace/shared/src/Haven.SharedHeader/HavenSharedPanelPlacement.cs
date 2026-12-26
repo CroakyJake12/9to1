@@ -9,20 +9,20 @@ namespace Haven.SharedHeader;
 public readonly record struct HavenSharedPanelPlacement(
     Thickness Margin, VerticalAlignment VerticalAlignment, double MaxWidth, double MaxHeight)
 {
-    public static HavenSharedPanelPlacement Compact(Size viewport, Rect? opener, double scale)
+    public static HavenSharedPanelPlacement Compact(Size viewport, Rect? opener, double scale, bool notifications = false)
     {
+        var preferredWidth = notifications ? 416d : 380d;
         if (!double.IsFinite(scale) || scale <= 0) scale = 1;
         if (!double.IsFinite(viewport.Width) || !double.IsFinite(viewport.Height)
             || viewport.Width <= 0 || viewport.Height <= 0)
-            return new(new Thickness(9, 84, 9, 12), VerticalAlignment.Top, 380, 420);
+            return new(new Thickness(9, 84, 9, 12), VerticalAlignment.Top, preferredWidth, 420);
 
         var width = viewport.Width / scale;
         var height = viewport.Height / scale;
-        // Atlas V7.7.2: cap at 380 logical units, with at least 9-unit side
-        // insets in the viewport. Use the real opener to contain the popup.
+        // Keep a viewport gutter and anchor both popovers to their opener.
         var insetX = Math.Min(9, width / 4);
         var insetY = Math.Min(12, height / 4);
-        var panelWidth = Math.Min(380, width - 2 * insetX);
+        var panelWidth = Math.Min(preferredWidth, width - 2 * insetX);
         var valid = opener is { } anchor && double.IsFinite(anchor.X) && double.IsFinite(anchor.Y)
             && double.IsFinite(anchor.Width) && double.IsFinite(anchor.Height)
             && anchor.Width > 0 && anchor.Height > 0

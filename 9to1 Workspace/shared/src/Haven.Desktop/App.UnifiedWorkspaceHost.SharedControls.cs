@@ -573,6 +573,7 @@ public sealed partial class App
             var page = _mountedAutomationPage;
             var restoreModelFocus = root is not null && _shellBindings?.ModelPicker is not null;
             var restoreBellFocus = root is not null && _shellBindings?.IsNotificationPopover == true;
+            _notificationRows = null;
             _sharedPanelLoader = null;
             _sharedPanelRoot = null;
             _mountedAutomationPage = null;
@@ -707,6 +708,36 @@ public sealed partial class App
         private int _notificationsUnread = -1;
         private long _notificationsUnreadGeneration;
         private bool _notificationsHooked;
+        private DispatcherTimer? _notificationReminder;
+        private HavenNotificationsCuiBindings? _notificationRows;
+
+        private void ScheduleNotificationReminder(long? due)
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            _notificationReminder?.Stop();
+            if (due is null || !IsCurrent) return;
+            _notificationReminder ??= CreateReminderTimer();
+            // Recheck the durable UTC deadline on wake, including after a
+            // laptop sleep or system clock change. Never rely on a live timer
+            // for persistence. A fresh launch also queries the same store.
+            _notificationReminder.Interval = TimeSpan.FromMilliseconds(
+                Math.Clamp(due.Value - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), 100, 60000));
+            _notificationReminder.Start();
+        }
+
+        private DispatcherTimer CreateReminderTimer()
+        {
+            var timer = new DispatcherTimer();
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                if (!IsCurrent) return;
+                RefreshNotificationsUnread();
+                if (_notificationRows is { } rows && _shellBindings?.IsNotificationPopover == true)
+                    rows.RefreshAfterReminder(ModelProjectionToken);
+            };
+            return timer;
+        }
         internal int? NotificationsUnreadSnapshot => Volatile.Read(ref _notificationsUnread) < 0
             ? null : Volatile.Read(ref _notificationsUnread);
 
@@ -725,6 +756,7 @@ public sealed partial class App
                         _notificationsHooked = true;
                         service.Changed += OnNotificationChanged;
                     }
+                    var upcoming = await service.GetSnoozedAsync(ModelProjectionToken).ConfigureAwait(false);
                     var items = await service.GetRecentAsync(500, includeDismissed: false, ModelProjectionToken).ConfigureAwait(false);
                     var count = items.Count(item => !item.IsRead && !item.IsDismissed);
                     if (generation != Volatile.Read(ref _notificationsUnreadGeneration) || !IsCurrent) return true;
@@ -732,7 +764,10 @@ public sealed partial class App
                     var publish = Dispatcher.UIThread.InvokeAsync(() =>
                     {
                         if (generation == Volatile.Read(ref _notificationsUnreadGeneration) && IsCurrent)
+                        {
+                            ScheduleNotificationReminder(upcoming.FirstOrDefault()?.SnoozedUntilMs);
                             _workspace?.PublishModelProjectionChanged();
+                        }
                     }).GetTask();
                     _ = Track(publish);
                     await publish.ConfigureAwait(false);
@@ -985,6 +1020,9 @@ public sealed partial class App
             // typed handlers are unsubscribed so a retired host never re-runs a refresh; pending
             // refreshes already admitted remain tracked and are joined below (failures preserved).
             UnsubscribeModelSource();
+            _notificationReminder?.Stop();
+            _notificationReminder = null;
+            _notificationRows = null;
             if (_notificationsHooked && _services.GetService<HavenNotificationService>() is { } notifications)
             {
                 notifications.Changed -= OnNotificationChanged;
@@ -1291,7 +1329,11 @@ public sealed partial class App
                     : settled;
             }
             var result = await JoinReadAsync(load);
-            if (result.Opened) RefreshNotificationsUnread();
+            if (result.Opened && IsPanelCurrent(generation, actor.ProfileId))
+            {
+                _notificationRows = bindings;
+                RefreshNotificationsUnread();
+            }
             return result;
         }
 
@@ -1681,7 +1723,8 @@ public sealed partial class App
                     "NoticeTitle" => _noticeTitle ?? "",
                     "NoticeDetail" => _noticeDetail ?? "",
                     "PanelHasSurface" => ModelPicker is not { IsSettingsOpen: false },
-                    "PanelPadding" => new Thickness(ModelPicker is { IsSettingsOpen: false } ? 0 : 16),
+                    "PanelPadding" => _isNotificationPopover ? new Thickness(0, 12, 3, 12)
+                        : new Thickness(ModelPicker is { IsSettingsOpen: false } ? 0 : 16),
                     _ => null
                 };
                 return value is not null;
@@ -1727,7 +1770,7 @@ public sealed partial class App
                             && button.IsEffectivelyVisible);
                 Rect? anchor = _modelOpener is { } opener && opener.TranslatePoint(default, root) is { } origin
                     ? new Rect(origin, opener.Bounds.Size) : null;
-                _compactPlacement = HavenSharedPanelPlacement.Compact(root.Bounds.Size, anchor, CuiInterfaceScale.For(root));
+                _compactPlacement = HavenSharedPanelPlacement.Compact(root.Bounds.Size, anchor, CuiInterfaceScale.For(root), _isNotificationPopover);
             }
             public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
             {
@@ -2073,7 +2116,16 @@ public sealed partial class App
             private readonly string? _profile = actor.ProfileId;
             private HavenNotificationRow[] _allRows = [];
             private HavenNotificationRow[] _rows = [];
-            private bool _attentionOnly;
+            private bool _attentionOnly, _showSnoozed, _showDurations;
+            private long _loadGeneration;
+            private HavenNotificationRow[] _deferred = [];
+            private Guid? _latest;
+            private string _error = "";
+            internal void RefreshAfterReminder(CancellationToken token)
+            {
+                if (IsCurrent()) _ = RetainBeforeOwner(LoadCoreAsync, token);
+            }
+
 
             public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -2088,6 +2140,7 @@ public sealed partial class App
 
             public bool TryGetValue(string path, out object? value)
             {
+                var last = _deferred.FirstOrDefault(row => row.Id == _latest);
                 var unreadCount = _allRows.Count(row => row.Unread);
                 var attentionCount = _allRows.Count(row => row.RequiresAttention);
                 value = path switch
@@ -2097,7 +2150,16 @@ public sealed partial class App
                     "HasUnread" => unreadCount > 0,
                     "HasNotifications" => _allRows.Length > 0,
                     "UnreadLabel" => unreadCount == 0 ? "All caught up" : $"{unreadCount} unread",
-                    "FilterIsAll" => !_attentionOnly,
+                    "FilterIsAll" => !_attentionOnly && !_showSnoozed,
+                    "HasSnoozed" => _deferred.Length != 0,
+                    "FilterIsSnoozed" => _showSnoozed,
+                    "SnoozedLabel" => $"Snoozed  {_deferred.Length}",
+                    "HasReminder" => last is not null && !_showSnoozed,
+                    "LastReminder" => last is null ? "" : $"Snoozed until {last.Time}",
+                    "ReminderChevron" => _showDurations ? "icon:chevron-up" : "icon:chevron-down",
+                    "ShowDurations" => _showDurations,
+                    "HasSnoozeError" => _error.Length > 0,
+                    "SnoozeError" => _error,
                     "FilterIsAttention" => _attentionOnly,
                     "AllFilterLabel" => $"All  {_allRows.Length}",
                     "AttentionFilterLabel" => $"Needs attention  {attentionCount}",
@@ -2112,7 +2174,8 @@ public sealed partial class App
 
             private void ApplyFilter()
             {
-                _rows = _attentionOnly
+                if (_deferred.Length == 0) _showSnoozed = false;
+                _rows = _showSnoozed ? _deferred : _attentionOnly
                     ? _allRows.Where(row => row.RequiresAttention).ToArray()
                     : _allRows;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
@@ -2138,6 +2201,9 @@ public sealed partial class App
                 // immediately BEFORE acquisition; a replacement panel mounted during the await
                 // must never be read or published onto.
                 if (!IsCurrent()) { Refuse("StalePanel", "This notifications panel is no longer current."); return; }
+                var read = Interlocked.Increment(ref _loadGeneration);
+                var snoozed = await _service.GetSnoozedAsync(token).ConfigureAwait(false);
+                if (!IsCurrent() || await ReobserveActorAsync(token) != ActorAdmissionStatus.Current) return;
                 var items = await _service.GetRecentAsync(50, includeDismissed: false, token).ConfigureAwait(false);
                 // Marshal the visible row mutation and PropertyChanged publication to the UI
                 // thread (real async service reads resume off-UI). Revalidate the ACTUAL actor
@@ -2147,15 +2213,31 @@ public sealed partial class App
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
                     if (!IsCurrent()) return;
-                    _allRows = items.Where(item => !item.IsDismissed)
-                        .Select(item =>
+                    if (read != Volatile.Read(ref _loadGeneration)) return;
+                    HavenNotificationRow Row(global::Haven.Core.HavenNotification item, bool pending)
+                    {
+                        var timestamp = pending && item.SnoozedUntilMs is { } deadline
+                            ? DateTimeOffset.FromUnixTimeMilliseconds(deadline) : item.CreatedAt;
+                        var time = timestamp.LocalDateTime.ToString(timestamp.LocalDateTime.Date == DateTime.Today ? "t" : "g", CultureInfo.CurrentCulture);
+                        var source = item.SourceName switch
                         {
-                            var time = item.CreatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture);
-                            var rawSource = string.IsNullOrWhiteSpace(item.SourceName) ? "9to1" : item.SourceName.Trim();
-                            var source = char.IsLower(rawSource[0]) ? char.ToUpper(rawSource[0], CultureInfo.CurrentCulture) + rawSource[1..] : rawSource;
-                            return new HavenNotificationRow(item.Id, item.Title, item.Message, time, $"{source} · {time}", !item.IsRead, item.RequiresAttention);
-                        })
-                        .ToArray();
+                            "task-coordination" => "Agent",
+                            "chat" => "Chat",
+                            _ => string.IsNullOrWhiteSpace(item.SourceName) ? "9to1" : item.SourceName.Trim()
+                        };
+                        var title = item.Title switch
+                        {
+                            "Canonical task completed after original runtime settlement" => "Task completed",
+                            "Completed" when source == "Chat" => "Response ready",
+                            _ => item.Title
+                        };
+                        var urgent = item.Priority is HavenNotificationPriority.Error or HavenNotificationPriority.AttentionRequired;
+                        var message = item.Message == item.Title ? "" : item.Message;
+                        return new(item.Id, title, message, time, $"{source} · {(pending ? "Until " : "")}{time}",
+                            !item.IsRead && !pending, item.RequiresAttention, urgent, pending, item.UpdatedAt, _service.CanSnooze);
+                    }
+                    _allRows = items.Where(item => !item.IsDismissed).Select(item => Row(item, false)).ToArray();
+                    _deferred = snoozed.Where(item => !IsMemberRow(item.Id)).Select(item => Row(item, true)).ToArray();
                     ApplyFilter();
                 }).GetTask().ConfigureAwait(false);
             }
@@ -2170,13 +2252,35 @@ public sealed partial class App
                         return;
                     case "9to1.Haven.FilterAll":
                         if (!IsCurrent()) { Refuse("StalePanel", "This notifications panel is no longer current."); return; }
+                        _showSnoozed = false;
                         _attentionOnly = false;
                         ApplyFilter();
                         return;
                     case "9to1.Haven.FilterAttention":
                         if (!IsCurrent()) { Refuse("StalePanel", "This notifications panel is no longer current."); return; }
+                        _showSnoozed = false;
                         _attentionOnly = true;
                         ApplyFilter();
+                        return;
+                    case "9to1.Haven.FilterSnoozed" when IsCurrent():
+                        _attentionOnly = false;
+                        _showSnoozed = true;
+                        ApplyFilter();
+                        return;
+                    case "9to1.Haven.Snooze" when parameter is HavenNotificationRow selected && !selected.Snoozed && _rows.Contains(selected):
+                        await RetainBeforeOwner(ct => SnoozeCoreAsync(selected, 60, ct), token);
+                        return;
+                    case "9to1.Haven.Restore" when parameter is HavenNotificationRow pending && pending.Snoozed && _rows.Contains(pending):
+                        await RetainBeforeOwner(ct => SnoozeCoreAsync(pending, 0, ct), token);
+                        return;
+                    case "9to1.Haven.Durations" when IsCurrent():
+                        _showDurations = !_showDurations;
+                        ApplyFilter();
+                        return;
+                    case "9to1.Haven.AdjustSnooze" when parameter is string minutes &&
+                        int.TryParse(minutes, out var delay) && delay is 0 or 15 or 30 or 60 or 120 &&
+                        _deferred.FirstOrDefault(item => item.Id == _latest) is { } last:
+                        await RetainBeforeOwner(ct => SnoozeCoreAsync(last, delay, ct), token);
                         return;
                     case "9to1.Haven.MarkAllRead":
                         await RetainBeforeOwner(MarkAllReadCoreAsync, token);
@@ -2227,6 +2331,30 @@ public sealed partial class App
                 {
                     await start;
                     await body(ct);
+                }
+            }
+
+            private async Task SnoozeCoreAsync(HavenNotificationRow item, int minutes, CancellationToken token)
+            {
+                if (!IsCurrent() || await ReobserveActorAsync(token) != ActorAdmissionStatus.Current || !IsCurrent()) return;
+                if (!(item.Snoozed ? _deferred : _allRows).Any(row => ReferenceEquals(item, row))) return;
+                _error = "";
+                try
+                {
+                    var updated = await _service.SetSnoozeAsync(item.Id, item.Revision, minutes, token);
+                    if (!IsCurrent() || await ReobserveActorAsync(token) != ActorAdmissionStatus.Current || !IsCurrent()) return;
+                    _latest = updated?.SnoozedUntilMs is null ? null : updated.Id;
+                    _showDurations = false;
+                    if (updated is null) _error = "That notification has changed. Try again.";
+                    await LoadCoreAsync(token);
+                    _host.RefreshNotificationsUnread();
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+                catch (Exception error) when (error is not OutOfMemoryException)
+                {
+                    if (!IsCurrent()) return;
+                    _error = "Couldn’t confirm the reminder. Reopen notifications to check.";
+                    ApplyFilter();
                 }
             }
 
@@ -2326,7 +2454,8 @@ public sealed partial class App
             }
         }
 
-        private sealed record HavenNotificationRow(Guid Id, string Title, string Message, string Time, string Meta, bool Unread, bool RequiresAttention)
+        private sealed record HavenNotificationRow(Guid Id, string Title, string Message, string Time, string Meta, bool Unread, bool RequiresAttention,
+            bool Urgent, bool Snoozed, DateTimeOffset Revision, bool SupportsSnooze)
             : ICuiBindingContext
         {
             public bool TryGetValue(string path, out object? value)
@@ -2340,6 +2469,12 @@ public sealed partial class App
                     "Time" => Time,
                     "Meta" => Meta,
                     "Unread" => Unread,
+                    "UnreadNormal" => Unread && !Urgent,
+                    "UnreadUrgent" => Unread && Urgent,
+                    "Snoozed" => Snoozed,
+                    "CanDismiss" => !Snoozed,
+                    "CanSnooze" => !Snoozed && SupportsSnooze,
+                    "Ticket" => this,
                     "RequiresAttention" => RequiresAttention,
                     _ => null
                 };

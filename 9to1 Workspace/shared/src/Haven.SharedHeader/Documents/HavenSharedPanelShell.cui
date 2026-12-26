@@ -43,7 +43,7 @@
               <Container Type="Grid" ColumnSizes="1fr Auto" Margin="0 0 0 12" IsVisible="{Binding PanelShowHeaderClose, fallback=True}">
                 <Button id="shared-panel-close" Column="1" action="CloseSharedPanel" CancelAction="True" AccessibleName="Close shared panel" Tooltip="Close panel (Esc)" MinHeight="36" Padding="12 6" CornerRadius="8">Close</Button>
               </Container>
-              <Container id="shared-panel-host" Row="1" Type="Grid" ColumnSizes="1fr" RowSizes="Auto" VerticalScrolling="True" HorizontalScrolling="False" AccessibleName="Shared panel content" />
+              <Container id="shared-panel-host" Row="1" Type="Grid" ColumnSizes="1fr" RowSizes="Auto" VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="5" AccessibleName="Shared panel content" />
             </Container>
           </Container>
         </Container>

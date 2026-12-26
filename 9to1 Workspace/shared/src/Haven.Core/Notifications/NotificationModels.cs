@@ -32,4 +32,11 @@ public sealed record HavenNotification(
     IReadOnlyList<HavenNotificationAction> Actions,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    DateTimeOffset? CompletedAt = null);
+    DateTimeOffset? CompletedAt = null)
+{
+    // Absolute UTC deadline, independent of DST, process and display lifetime.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public long? SnoozedUntilMs { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WasReadBeforeSnooze { get; init; }
+}

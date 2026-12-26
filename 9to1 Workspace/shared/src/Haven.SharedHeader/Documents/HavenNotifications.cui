@@ -1,5 +1,14 @@
 <Cui id="haven-notifications" product="9-1" version="1">
   <Actions>
+    <Action name="FilterSnoozed" command="9to1.Haven.FilterSnoozed" />
+    <Action name="Snooze" command="9to1.Haven.Snooze" parameter="{Binding n.Ticket}" />
+    <Action name="Restore" command="9to1.Haven.Restore" parameter="{Binding n.Ticket}" />
+    <Action name="Durations" command="9to1.Haven.Durations" />
+    <Action name="UndoSnooze" command="9to1.Haven.AdjustSnooze" parameter="0" />
+    <Action name="DelayQuarter" command="9to1.Haven.AdjustSnooze" parameter="15" />
+    <Action name="DelayHalf" command="9to1.Haven.AdjustSnooze" parameter="30" />
+    <Action name="DelayHour" command="9to1.Haven.AdjustSnooze" parameter="60" />
+    <Action name="DelayTwo" command="9to1.Haven.AdjustSnooze" parameter="120" />
     <Action name="CloseNotifications" command="9to1.Haven.ClosePanel" />
     <Action name="MarkAllRead" command="9to1.Haven.MarkAllRead" />
     <Action name="FilterAll" command="9to1.Haven.FilterAll" />
@@ -10,7 +19,7 @@
   </Actions>
   <Theme Name="user_preference">
     <Page AccessibleName="Haven notifications">
-      <Container Type="Vertical Stack" CellGap="16" HorizontalAlignment="Stretch">
+      <Container Type="Vertical Stack" CellGap="8" Padding="13 1 10 2" HorizontalAlignment="Stretch">
         <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="6">
           <Container Type="Vertical Stack" CellGap="4" VerticalAlignment="Center" Padding="4 0">
             <Text Text="Notifications" FontRole="SectionTitle" FontSize="18" TextWrapping="Wrap" />
@@ -26,28 +35,62 @@
           </Button>
         </Container>
         <Container Type="Wrap" CellGap="5" HorizontalAlignment="Left" Padding="3" Background="{Resource CuiPanelBrush}" CornerRadius="20">
-          <Button id="notifications-all" action="FilterAll" Selected="{Binding FilterIsAll}" SelectionRole="Navigation" MinHeight="32" Padding="14 6"
+          <Button id="notifications-all" action="FilterAll" Selected="{Binding FilterIsAll}" SelectionRole="Navigation" MinHeight="32" Padding="11 6"
                   FontSize="13" FontWeight="650" CornerRadius="16" BorderWidth="0" Text="{Binding AllFilterLabel}" Background="Transparent" AccessibleName="Show all notifications" />
-          <Button id="notifications-attention" action="FilterAttention" Selected="{Binding FilterIsAttention}" SelectionRole="Navigation" MinHeight="32" Padding="14 6"
+          <Button id="notifications-attention" action="FilterAttention" Selected="{Binding FilterIsAttention}" SelectionRole="Navigation" MinHeight="32" Padding="11 6"
                   FontSize="13" FontWeight="650" CornerRadius="16" BorderWidth="0" Text="{Binding AttentionFilterLabel}" Background="Transparent" AccessibleName="Show notifications needing attention" />
+          <Button Action="FilterSnoozed" Selected="{Binding FilterIsSnoozed}" SelectionRole="Navigation" MinHeight="32" Padding="11 6"
+                  FontSize="13" FontWeight="650" CornerRadius="16" BorderWidth="0" Text="{Binding SnoozedLabel}" Background="Transparent"
+                  IsVisible="{Binding HasSnoozed, fallback=false}" AccessibleName="Show snoozed notifications" />
         </Container>
-        <Repeat id="notification-items" Source="{Binding Notifications}" As="n" Key="{Binding n.Id}">
-          <Container Type="Vertical Stack" CellGap="5" Padding="15 10 11 10" CornerRadius="17"
-                     Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}">
-            <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="6">
-              <Text Text="{Binding n.Title}" FontSize="14" FontWeight="700" TextWrapping="Wrap" VerticalAlignment="Center" />
-              <Container Type="Overlay" Column="1" Width="7" Height="7" CornerRadius="4" VerticalAlignment="Center"
-                         Background="{Resource CuiAccentTextForegroundBrush}" IsVisible="{Binding n.Unread}" />
-              <Button Column="2" action="Dismiss" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="6" CornerRadius="15"
-                      Background="Transparent" BorderWidth="0" AccessibleName="Dismiss this notification" ToolTip="Dismiss notification">
-                <Image Source="icon:close" Width="14" Height="14" />
+        <If condition="{Binding HasReminder, fallback=false}">
+          <Container Type="Vertical Stack" Background="{Resource CuiPanelBrush}" CornerRadius="16" Padding="8" CellGap="6">
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
+              <Button Action="Durations" HorizontalContentAlignment="Stretch" Padding="7 5" MinHeight="32" BorderWidth="0" Background="Transparent" AccessibleName="Change snooze duration">
+                <Container Type="Horizontal Stack" CellGap="8" IsHitTestVisible="False">
+                  <Text Text="{Binding LastReminder}" VerticalAlignment="Center" FontSize="13" FontWeight="600" />
+                  <Image Source="{Binding ReminderChevron}" Width="14" Height="14" VerticalAlignment="Center" />
+                </Container>
               </Button>
+              <Button Column="1" Action="UndoSnooze" Content="Undo" Padding="12 5" MinHeight="32" CornerRadius="16" BorderWidth="0" />
             </Container>
-            <Text Text="{Binding n.Message}" IsVisible="{Binding n.HasMessage, fallback=true}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
-            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
-              <Text Text="{Binding n.Meta}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
-              <Button Column="1" action="MarkRead" Text="Mark as read" IsVisible="{Binding n.Unread}" MinHeight="30" Padding="8 5"
-                      FontSize="12" FontWeight="600" CornerRadius="15" Background="Transparent" BorderWidth="0" AccessibleName="Mark this notification read" />
+            <Container Type="Wrap" CellGap="6" IsVisible="{Binding ShowDurations, fallback=false}">
+              <Button Action="DelayQuarter" Content="15 min" Padding="10 6" MinHeight="32" CornerRadius="16" />
+              <Button Action="DelayHalf" Content="30 min" Padding="10 6" MinHeight="32" CornerRadius="16" />
+              <Button Action="DelayHour" Content="1 hour" Padding="10 6" MinHeight="32" CornerRadius="16" />
+              <Button Action="DelayTwo" Content="2 hours" Padding="10 6" MinHeight="32" CornerRadius="16" />
+            </Container>
+          </Container>
+        </If>
+        <Text Text="{Binding SnoozeError}" IsVisible="{Binding HasSnoozeError, fallback=false}" TextWrapping="Wrap" Foreground="{Resource CuiErrorBrush}" />
+        <Repeat id="notification-items" Source="{Binding Notifications}" As="n" Key="{Binding n.Id}">
+          <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" Padding="14 9 9 9" CornerRadius="17"
+                     Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}">
+            <Container Type="Vertical Stack" CellGap="4" VerticalAlignment="Center">
+              <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="7">
+                <Container Type="Overlay" Width="8" Height="8" CornerRadius="4" VerticalAlignment="Center" IsVisible="{Binding n.Unread}">
+                  <Container Type="Grid" Background="{Resource CuiAccentPrimaryBrush}" CornerRadius="4" IsVisible="{Binding n.UnreadNormal}" />
+                  <Container Type="Grid" Background="{Resource CuiErrorBrush}" CornerRadius="4" IsVisible="{Binding n.UnreadUrgent}" AccessibleName="Urgent" />
+                </Container>
+                <Text Column="1" Text="{Binding n.Title}" FontSize="14" FontWeight="700" TextWrapping="Wrap" VerticalAlignment="Center" />
+              </Container>
+              <Text Text="{Binding n.Message}" IsVisible="{Binding n.HasMessage, fallback=false}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
+              <Text Text="{Binding n.Meta}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            </Container>
+            <Container Column="1" Type="Horizontal Stack" VerticalAlignment="Center" CellGap="1">
+              <Button Action="MarkRead" IsVisible="{Binding n.Unread}" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="6"
+                      CornerRadius="15" Background="Transparent" BorderWidth="0" AccessibleName="Mark as read" Tooltip="Mark as read">
+                <Image Source="icon:check" Width="16" Height="16" IsHitTestVisible="False" />
+              </Button>
+              <Button Action="Snooze" IsVisible="{Binding n.CanSnooze}" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="6"
+                      CornerRadius="15" Background="Transparent" BorderWidth="0" AccessibleName="Snooze for one hour" Tooltip="Snooze for 1 hour">
+                <Image Source="icon:clock" Width="16" Height="16" IsHitTestVisible="False" />
+              </Button>
+              <Button Action="Dismiss" IsVisible="{Binding n.CanDismiss}" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="6"
+                      CornerRadius="15" Background="Transparent" BorderWidth="0" AccessibleName="Dismiss notification" Tooltip="Dismiss notification">
+                <Image Source="icon:close" Width="15" Height="15" IsHitTestVisible="False" />
+              </Button>
+              <Button Action="Restore" IsVisible="{Binding n.Snoozed}" Padding="10 5" MinHeight="30" CornerRadius="15" Content="Undo" AccessibleName="Undo snooze" />
             </Container>
           </Container>
         </Repeat>

@@ -3,7 +3,7 @@ using Haven.Core;
 
 namespace Haven.Infrastructure;
 
-public sealed class HavenNotificationRepository(ISqliteConnectionFactory factory) : IHavenNotificationRepository
+public sealed class HavenNotificationRepository(ISqliteConnectionFactory factory) : IHavenNotificationRepository, INotificationSnoozeStore
 {
     public async Task UpsertAsync(HavenNotification notification, CancellationToken cancellationToken)
     {
@@ -24,13 +24,72 @@ public sealed class HavenNotificationRepository(ISqliteConnectionFactory factory
     {
         await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT payload_json FROM haven_notifications WHERE ($include=1 OR is_dismissed=0) ORDER BY requires_attention DESC,updated_at DESC LIMIT $limit;";
+        // Filter before limiting. A large set of snoozed items must not
+        // push currently visible notifications out of the result.
+        command.CommandText = """
+            SELECT payload_json FROM haven_notifications
+            WHERE ($include=1 OR is_dismissed=0)
+              AND COALESCE(json_extract(payload_json,'$.snoozedUntilMs'),0) <= $now
+            ORDER BY requires_attention DESC,
+              COALESCE(json_extract(payload_json,'$.snoozedUntilMs'),unixepoch(updated_at)*1000) DESC,
+              updated_at DESC LIMIT $limit;
+            """;
+        command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         command.Parameters.AddWithValue("$include", includeDismissed ? 1 : 0);
         command.Parameters.AddWithValue("$limit", limit);
         var result = new List<HavenNotification>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false)) result.Add(UnifiedPersistenceJson.Read<HavenNotification>(reader.GetString(0)));
         return result;
+    }
+
+    public async Task<IReadOnlyList<HavenNotification>> GetSnoozedAsync(CancellationToken token)
+    {
+        await using var connection = await factory.OpenAsync(token).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT payload_json FROM haven_notifications
+            WHERE is_dismissed=0 AND json_extract(payload_json,'$.snoozedUntilMs') > $now
+            ORDER BY json_extract(payload_json,'$.snoozedUntilMs') LIMIT 500;
+            """;
+        command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+        var result = new List<HavenNotification>();
+        while (await reader.ReadAsync(token).ConfigureAwait(false))
+            result.Add(UnifiedPersistenceJson.Read<HavenNotification>(reader.GetString(0)));
+        return result;
+    }
+
+    public async Task<HavenNotification?> ChangeSnoozeAsync(Guid id, DateTimeOffset expectedRevision,
+        long? untilMs, CancellationToken token)
+    {
+        await using var connection = await factory.OpenAsync(token).ConfigureAwait(false);
+        await using var read = connection.CreateCommand();
+        read.CommandText = "SELECT payload_json FROM haven_notifications WHERE id=$id AND is_dismissed=0;";
+        read.Parameters.AddWithValue("$id", id.ToString());
+        if (await read.ExecuteScalarAsync(token).ConfigureAwait(false) is not string raw) return null;
+        var item = UnifiedPersistenceJson.Read<HavenNotification>(raw);
+        var now = DateTimeOffset.UtcNow;
+        var snoozed = item.SnoozedUntilMs > now.ToUnixTimeMilliseconds();
+        if (item.Id != id || item.IsDismissed || item.UpdatedAt != expectedRevision ||
+            (untilMs is null && !snoozed) || untilMs <= now.ToUnixTimeMilliseconds()) return null;
+        var next = item with
+        {
+            SnoozedUntilMs = untilMs, UpdatedAt = now,
+            WasReadBeforeSnooze = untilMs is not null && (snoozed ? item.WasReadBeforeSnooze : item.IsRead),
+            IsRead = untilMs is null && item.WasReadBeforeSnooze
+        };
+        await using var write = connection.CreateCommand();
+        write.CommandText = """
+            UPDATE haven_notifications SET payload_json=$payload, updated_at=$now, is_read=$read
+            WHERE id=$id AND is_dismissed=0 AND payload_json=$expected;
+            """;
+        write.Parameters.AddWithValue("$id", id.ToString());
+        write.Parameters.AddWithValue("$payload", UnifiedPersistenceJson.Write(next));
+        write.Parameters.AddWithValue("$now", now.ToString("O"));
+        write.Parameters.AddWithValue("$read", next.IsRead ? 1 : 0);
+        write.Parameters.AddWithValue("$expected", raw);
+        return await write.ExecuteNonQueryAsync(token).ConfigureAwait(false) == 1 ? next : null;
     }
 
     public Task SetReadAsync(Guid id, bool isRead, CancellationToken cancellationToken) => MutateAsync(id, "is_read", isRead, cancellationToken);
