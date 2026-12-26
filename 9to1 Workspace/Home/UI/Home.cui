@@ -126,7 +126,7 @@
                     <If Condition="{Binding IsLibraryBrowseMode}">
                       <Container Type="Vertical Stack" CellGap="5">
                         <Text Text="Library" FontSize="24" FontRole="PageTitle" />
-                        <Text Text="Find your files, presentations and conversations." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                        <Text Text="Search your files, presentations and conversations." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                       </Container>
                     </If>
                     <If Condition="{Binding IsLibraryBrowseMode}">
@@ -146,7 +146,7 @@
                           <Button id="library-refresh" Action="RefreshLibrary" Content="Refresh" IsEnabled="{Binding CanSearchLibrary, fallback=false}" Padding="14 9" />
                           <Button id="library-more-filters" Action="ToggleLibraryFilters" Content="{Binding LibraryFilterLabel, fallback=More filters}" IsEnabled="{Binding CanSelectLibraryView, fallback=false}" Chromeless="True" />
                         </Container>
-                        <Text Text="Recent shows the latest changes." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                        <Text Text="{Binding LibraryViewDescription}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                         <Container id="library-advanced-filters" Type="Wrap" CellGap="8" IsVisible="{Binding ShowLibraryFilters, fallback=false}">
                           <Input id="library-type-filter" PlaceholderText="Artifact type" AccessibleName="Filter Library by artifact type" Width="160" Type="Text" />
                           <Input id="library-sort" Type="Select" AccessibleName="Sort authorised artifacts" Width="170" />
@@ -174,7 +174,7 @@
                         </Container>
                       </Container>
                     </If>
-                    <Button id="library-open-files" Action="SetUpLibraryFiles" Content="Open Files to finish setup" AccessibleName="Open Files to finish setup" IsVisible="{Binding LibraryNeedsFiles, fallback=false}" IsEnabled="{Binding CanSearchLibrary}" HorizontalAlignment="Left" MinHeight="36" Padding="14 7" />
+                    <Button id="library-open-files" Action="SetUpLibraryFiles" Content="Set up Files" AccessibleName="Open Files to finish setup" IsVisible="{Binding LibraryNeedsFiles, fallback=false}" IsEnabled="{Binding CanSearchLibrary}" HorizontalAlignment="Left" MinHeight="36" Padding="14 7" />
                     <Text id="library-status" Text="{Binding LibrarySummary}" IsVisible="{Binding HasLibrarySummary, fallback=true}" Margin="{Binding LibrarySummaryMargin, fallback=0}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
                     <Container Type="Wrap" CellGap="8">
                       <If Condition="{Binding CanCreateHomeLibraryBoard}">
@@ -195,7 +195,7 @@
                     </Container>
                     <If Condition="{Binding IsLibraryTable, fallback=true}">
                       <Container id="library-table" Type="Vertical Stack" CellGap="12">
-                        <Container id="library-table-heading" IsHitTestVisible="False" Type="Grid" ColumnSizes="1fr 36" CellGap="12" Padding="16 6" IsVisible="{Binding LibraryShowHeaders, fallback=false}">
+                        <Container id="library-table-heading" IsHitTestVisible="False" Type="Grid" ColumnSizes="1fr 36" CellGap="12" Padding="22 6 34 6" IsVisible="{Binding LibraryShowHeaders, fallback=false}">
                           <Container Type="Grid" ColumnSizes="{Binding LibraryCellColumns, fallback=1fr 1fr}" CellGap="14">
                             <Text id="library-heading-name" Text="Name" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
                             <Text id="library-heading-app" Column="1" Text="App" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
@@ -204,17 +204,17 @@
                             <Text id="library-heading-modified" Column="4" Text="Modified" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
                           </Container>
                         </Container>
-                        <Container id="library-results" Type="Vertical Stack" CellGap="4" Role="list" AccessibleName="Library results">
+                        <Container id="library-results" Type="Vertical Stack" CellGap="0" Role="list" AccessibleName="Library results">
                           <Repeat id="home-library-rows" Panel="Vertical Stack" Source="{Binding LibraryRows}" As="artifact" Key="{Binding artifact.Key}">
-                            <Container id="home-library-row" Type="Grid" ColumnSizes="1fr 36" CellGap="12" MinHeight="68" Padding="4 0">
-                              <Button id="home-library-item" Background="{Resource CuiTransparentBrush}" Action="OpenHomeLibraryArtifact" IsEnabled="{Binding CanOpenHomeLibraryArtifact, fallback=false}" AccessibleName="{Binding artifact.DisplayName}" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch" Padding="12 14" BorderWidth="0" CornerRadius="10">
+                            <Container id="home-library-row" Type="Grid" Class="cui-hover-surface" ColumnSizes="1fr 36" CellGap="12" MinHeight="68" Padding="6 0 18 0" CornerRadius="34" Background="{Resource CuiPanelBrush}" Margin="0 0 0 10">
+                              <Button id="home-library-item" Background="{Resource CuiTransparentBrush}" Action="OpenHomeLibraryArtifact" IsEnabled="{Binding CanOpenHomeLibraryArtifact, fallback=false}" AccessibleName="{Binding artifact.DisplayName}" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch" Padding="16 14" BorderWidth="0" CornerRadius="32" Chromeless="True">
                                 <Container Type="Grid" ColumnSizes="{Binding LibraryCellColumns, fallback=1fr 1fr}" RowSizes="{Binding LibraryCellRows, fallback=Auto Auto Auto}" CellGap="14" HorizontalAlignment="Stretch">
                                   <Container id="home-library-name-cell" ColumnSpan="{Binding LibraryNameSpan, fallback=2}" Type="Grid" ColumnSizes="32 1fr" CellGap="10" VerticalAlignment="Center">
                                     <Image Source="{Binding artifact.IconSource, fallback=icon:file}" Width="23" Height="23" VerticalAlignment="Center" />
                                     <Container Column="1" Type="Vertical Stack" CellGap="4" VerticalAlignment="Center">
                                       <Text Text="{Binding artifact.DisplayName}" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
                                       <Container Type="Wrap" CellGap="7">
-                                        <If Condition="{Binding artifact.IsRecent}"><Text id="home-library-recent" Text="Recent" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" /></If>
+                                        <If Condition="{Binding artifact.IsRecent}"><Text id="home-library-recent" Text="{Binding artifact.ArtifactType}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" /></If>
                                         <If Condition="{Binding artifact.IsPinned}"><Text id="home-library-pinned" Text="Favourite" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" /></If>
                                         <If Condition="{Binding artifact.IsGenerated}"><Text id="home-library-generated" Text="Generated" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" /></If>
                                       </Container>
@@ -234,7 +234,7 @@
                                   <Text id="home-library-modified-cell" Column="{Binding LibraryDateColumn, fallback=1}" Row="{Binding LibraryDateRow, fallback=2}" Text="{Binding artifact.LastModified}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
                                 </Container>
                               </Button>
-                              <Button id="home-library-toggle-pin" Column="1" Action="ToggleHomeLibraryPin" Background="Transparent" BorderWidth="0" IsEnabled="{Binding CanToggleHomeLibraryPin, fallback=false}" AccessibleName="{Binding artifact.FavouriteLabel}" Tooltip="{Binding artifact.FavouriteLabel}" Width="36" Height="36" Padding="8" VerticalAlignment="Center">
+                              <Button id="home-library-toggle-pin" Column="1" Action="ToggleHomeLibraryPin" Background="Transparent" BorderWidth="0" IsEnabled="{Binding CanToggleHomeLibraryPin, fallback=false}" AccessibleName="{Binding artifact.FavouriteLabel}" Tooltip="{Binding artifact.FavouriteLabel}" Width="36" Height="36" Padding="8" CornerRadius="18" VerticalAlignment="Center">
                                 <Image id="library-favourite-icon" Source="{Binding artifact.FavouriteGlyph}" Width="18" Height="18" />
                               </Button>
                             </Container>
