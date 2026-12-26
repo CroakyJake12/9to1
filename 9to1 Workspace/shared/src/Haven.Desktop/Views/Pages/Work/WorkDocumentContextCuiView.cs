@@ -133,7 +133,8 @@ internal sealed class WorkDocumentContextCuiView : ContentControl, IBrowseCompan
         if (_disposed) return;
         var next = _captureActiveDocument?.Invoke();
         var docChanged = !string.Equals(_snapshot?.App, next?.App, StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(_snapshot?.DocumentId, next?.DocumentId, StringComparison.Ordinal);
+            || !string.Equals(_snapshot?.DocumentId, next?.DocumentId, StringComparison.Ordinal)
+            || next?.SelectionKind == "slide" && _snapshot != next;
 
         _snapshot = next;
         if (next is null)
@@ -215,7 +216,12 @@ internal sealed class WorkDocumentContextCuiView : ContentControl, IBrowseCompan
 
     private static string DeriveContextId(WorkDocumentSnapshot doc)
     {
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{doc.App}:{doc.DocumentId}"));
+        // Preserve existing document review IDs. Present previously had only
+        // tab metadata. Actual slide reviews belong to the exact text and slide.
+        var key = doc.SelectionKind == "slide"
+            ? $"{doc.App}:{doc.DocumentId}:{doc.SelectionId}:{doc.SelectionExcerpt}"
+            : $"{doc.App}:{doc.DocumentId}";
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(key));
         return $"work-{doc.App}-{Convert.ToHexStringLower(hash)[..12]}";
     }
 
@@ -330,7 +336,7 @@ internal sealed class WorkDocumentContextCuiView : ContentControl, IBrowseCompan
             if (command == "work.start" && _snapshot is { } doc)
             {
                 var content = string.IsNullOrEmpty(doc.DocumentContent) ? doc.DocumentTitle : doc.DocumentContent;
-                var selectionKind = doc.SelectionKind is "text" or "range" ? doc.SelectionKind : "text";
+                var selectionKind = doc.SelectionKind is "text" or "range" or "slide" or "objects" or "cards" ? doc.SelectionKind : "text";
                 var excerpt = string.IsNullOrWhiteSpace(doc.SelectionExcerpt) ? content : doc.SelectionExcerpt;
                 var request = new WorkDocumentContextStartRequest(
                     DeriveContextId(doc),

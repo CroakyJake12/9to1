@@ -196,10 +196,10 @@ internal sealed partial class PresentHavenScene : IDisposable
         StatusText = new HavenText("Opening local presentations...") { Name = "Present.Status", Level = TextLevel.Caption };
         StatusText.SetValue(HavenProperties.Row, 4); StatusText.SetValue(HavenProperties.Foreground, "TextSecondary"); Root.Add(StatusText);
 
-        DeckTitleInput.Invalidated += OnDeckTitleInvalidated;
-        SlideTitleInput.Invalidated += OnSlideTitleInvalidated;
-        BodyInput.Invalidated += OnBodyInvalidated;
-        NotesInput.Invalidated += OnNotesInvalidated;
+        DeckTitleInput.TextChanged += OnDeckTitleInvalidated;
+        SlideTitleInput.TextChanged += OnSlideTitleInvalidated;
+        BodyInput.TextChanged += OnBodyInvalidated;
+        NotesInput.TextChanged += OnNotesInvalidated;
         PreviousDeckButton.Invoked += (_, _) => PreviousDeckRequested?.Invoke(this, EventArgs.Empty);
         NextDeckButton.Invoked += (_, _) => NextDeckRequested?.Invoke(this, EventArgs.Empty);
         NewDeckButton.Invoked += (_, _) => NewDeckRequested?.Invoke(this, EventArgs.Empty);
@@ -259,6 +259,16 @@ internal sealed partial class PresentHavenScene : IDisposable
         finally { _suppressChanges = false; }
     }
 
+    internal void UpdateTextEdit(bool canUndo, bool canRedo)
+    {
+        UndoButton.SetValue(HavenProperties.Enabled, canUndo);
+        RedoButton.SetValue(HavenProperties.Enabled, canRedo);
+        SlideNavigator.RefreshText();
+        SlideCanvas.RefreshText();
+        if (StatisticsPanel.GetValue<HavenVisibility>(HavenProperties.Visibility) == HavenVisibility.Visible)
+            RefreshStatisticsPanel();
+    }
+
     public void SetStatus(string text) => StatusText.Content = text ?? string.Empty;
 
     /// <summary>
@@ -278,9 +288,14 @@ internal sealed partial class PresentHavenScene : IDisposable
             "none" => ("No deck open", "TextMuted", "TextMuted"),
             _ => ("Save state unknown", "TextMuted", "TextMuted")
         };
-        if (!string.IsNullOrWhiteSpace(detail)) label += " · " + detail;
-        SaveStateText.Content = label;
-        SaveStatePill.Accessibility.AccessibleName = "Presentation save state: " + label;
+        var description = string.IsNullOrWhiteSpace(detail) ? label : $"{label} · {detail}";
+        SaveStateText.Content = SaveStateKind switch
+        {
+            "unsaved" => "Unsaved", "failed" => "Failed", "recovered" => "Recovered", "unknown" => "Opening…",
+            _ => label
+        };
+        SaveStatePill.Accessibility.AccessibleName = "Presentation save state: " + description;
+        SaveStateText.Accessibility.Description = description;
         SaveStateDot.SetValue(HavenProperties.Background, dot);
         SaveStateText.SetValue(HavenProperties.Foreground, foreground);
     }

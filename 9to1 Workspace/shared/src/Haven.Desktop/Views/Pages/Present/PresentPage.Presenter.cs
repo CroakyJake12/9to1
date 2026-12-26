@@ -155,6 +155,28 @@ public sealed partial class PresentPage
             e.Handled = true;
             return;
         }
+        if (!e.Handled && _playback is null && !_busy && Document is not null && !_closePreparing &&
+            _route.WorkspaceHost.GetValue<Haven.UI.HavenVisibility>(Haven.UI.HavenProperties.Visibility) == Haven.UI.HavenVisibility.Visible)
+        {
+            if (e.KeyModifiers == KeyModifiers.Control)
+            {
+                switch (e.Key)
+                {
+                    case Key.S: OnSaveRequested(this, EventArgs.Empty); e.Handled = true; return;
+                    case Key.Z: OnUndoRequested(this, EventArgs.Empty); e.Handled = true; return;
+                    case Key.Y: OnRedoRequested(this, EventArgs.Empty); e.Handled = true; return;
+                    case Key.B: OnBoldRequested(this, EventArgs.Empty); e.Handled = true; return;
+                    case Key.I: OnItalicRequested(this, EventArgs.Empty); e.Handled = true; return;
+                    case Key.U: OnUnderlineRequested(this, EventArgs.Empty); e.Handled = true; return;
+                }
+            }
+            if (e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift) && e.Key == Key.Z)
+            {
+                OnRedoRequested(this, EventArgs.Empty);
+                e.Handled = true;
+                return;
+            }
+        }
         base.OnKeyDown(e);
     }
 }

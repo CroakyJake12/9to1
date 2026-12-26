@@ -12,3 +12,10 @@ public interface IBrowseCompanionDrawer
     void OnDrawerOpened();
     void OnActiveContextChanged();
 }
+
+/// <summary>A document page can request the host's shared assistant without
+/// owning another model picker, transcript or permission service.</summary>
+public interface IBrowseDocumentAssistantEntry
+{
+    event EventHandler? AssistantRequested;
+}

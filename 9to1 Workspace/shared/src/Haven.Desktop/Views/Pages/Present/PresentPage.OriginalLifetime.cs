@@ -113,7 +113,7 @@ public sealed partial class PresentPage : IDesktopOriginalRetirementParticipant,
     private void RunOriginalPresentEvent(Action body)
     {
         if (_disposed || _originalPresentWork.IsRetiring || !CanAdmitOriginalPresentation) return;
-        RunOriginalPresentSynchronous(() => { body(); return true; });
+        RunOriginalPresentSynchronous(() => { Scene.UpdateScene(body); return true; });
     }
     private void ObserveOriginalPresentEvent(Func<Task> body)
     {

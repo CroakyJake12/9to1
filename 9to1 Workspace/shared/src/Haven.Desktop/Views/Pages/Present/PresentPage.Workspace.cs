@@ -6,8 +6,28 @@ using Haven.Core;
 
 namespace Haven.Desktop.Views.Pages.Present;
 
-public sealed partial class PresentPage
+public sealed partial class PresentPage : HavenOS.Apps.Browse.IBrowseDocumentAssistantEntry
 {
+    public event EventHandler? AssistantRequested;
+
+    internal Haven.Desktop.Views.Pages.Work.WorkDocumentSnapshot? CaptureActiveSlide()
+    {
+        Avalonia.Threading.Dispatcher.UIThread.VerifyAccess();
+        if (_disposed || Document is not { } deck || CurrentSlide is not { } slide || _playback is not null ||
+            _route.WorkspaceHost.GetValue<Haven.UI.HavenVisibility>(Haven.UI.HavenProperties.Visibility) != Haven.UI.HavenVisibility.Visible)
+            return null;
+        // Only visible slide text is in scope. Notes, hidden layers, linked
+        // media, other slides and file paths never join this default excerpt.
+        var text = string.Join("\n", slide.Elements.Where(item => item.Kind == PresentElementKind.Text &&
+                PresentSlideCanvas.IsEffectivelyVisible(slide, item, forReference: true))
+            .OrderBy(item => item.Order).Select(item => item.Text).Where(value => !string.IsNullOrWhiteSpace(value)));
+        var label = $"Slide {_slideIndex + 1} · {slide.Title}";
+        var excerpt = string.IsNullOrWhiteSpace(text) ? label : text;
+        return new("present", "Present", deck.Id.ToString("N"), deck.Title,
+            $"v{deck.Version}.{_editGeneration}", "presentation", excerpt, "slide", slide.Id.ToString("N"),
+            label, excerpt, true);
+    }
+
     private void InitializeWorkspace()
     {
         _route.OpenDocumentRequested += OnOpenDocumentRequested;
@@ -160,9 +180,12 @@ public sealed partial class PresentPage
     private void OnAiEditRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
         if (_editor is null) return;
-        _ = PresentAiEdits.CaptureSelection(_editor);
-        PublishOriginalPresentSource(() => _bus.Fire("Present.Ai.EditRequested"));
-        PublishOriginalPresentSource(() => _route.SetStatus("AI edit request exposed with the current semantic selection; edits apply only through a returned PresentEditProposal."));
+        if (AssistantRequested is null)
+        {
+            PublishOriginalPresentSource(() => _route.SetStatus("Open this presentation in Haven to use the document assistant."));
+            return;
+        }
+        PublishOriginalPresentSource(() => AssistantRequested?.Invoke(this, EventArgs.Empty));
     });
 
     private void OnShapeFillRequested(string? color) => RunOriginalPresentEvent(() =>
@@ -272,7 +295,8 @@ public sealed partial class PresentPage
 
     private void OnInlineTextChanged(Guid elementId, string text) => RunOriginalPresentEvent(() =>
     {
-        if (_editor is null) return; _editor.SetElementText(_editor.Selection.SlideId, elementId, text);
+        if (_editor is null) return;
+        EditField(() => _editor.SetElementText(_editor.Selection.SlideId, elementId, text));
     });
 
     private void OnTableSizeRequested(int rows, int columns) => RunOriginalPresentEvent(() =>

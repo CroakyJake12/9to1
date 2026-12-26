@@ -91,6 +91,8 @@ internal sealed class PresentThumbnailNavigator : HavenElement, IHavenDrawComman
         return index >= 0 && SelectKeyboardSlide(index);
     }
 
+    internal void RefreshText() => Invalidate(HavenInvalidationKinds.Paint);
+
     public void SetDocument(PresentDocument document, int selectedIndex)
     {
         ArgumentNullException.ThrowIfNull(document);

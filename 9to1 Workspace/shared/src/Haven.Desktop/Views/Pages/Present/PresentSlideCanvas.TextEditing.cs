@@ -20,6 +20,22 @@ internal sealed partial class PresentSlideCanvas
     public event EventHandler? TextEditCommitRequested;
     public event EventHandler? TextEditCancelRequested;
 
+    internal void RefreshText() => InvalidateInteraction();
+
+    internal void EditInsertedText(PresentElement element)
+    {
+        if (_slide is null || !_slide.Elements.Contains(element) || element.Locked ||
+            element.Kind != PresentElementKind.Text) return;
+        _textEditTarget = PresentTextEditTarget.Element;
+        _textEditElementId = element.Id;
+        _editingText = element.Text;
+        _textCaret = _editingText.Length;
+        _textSelectionAnchor = 0;
+        _textPointerSelecting = false;
+        ResetDirectGesture();
+        InvalidateInteraction();
+    }
+
     public bool IsTextEditing => _textEditTarget != PresentTextEditTarget.None;
     internal object TextEditContext => (_textEditTarget, _textEditElementId, _editingText, _textCaret, _textSelectionAnchor);
     public string SelectedText

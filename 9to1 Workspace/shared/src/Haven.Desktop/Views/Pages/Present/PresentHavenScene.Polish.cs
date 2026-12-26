@@ -12,8 +12,6 @@ internal sealed partial class PresentHavenScene
     {
         RebuildPolishedLibrary();
 
-        // Direct Atlas hierarchy: app-header, menu-row, present-toolbar, then
-        // slide-rail + present-centre (fit stage and bounded notes), with fixed status.
         Root.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px"));
         Root.SetValue(HavenProperties.Gap, HavenLength.Px(0));
         // Rail | stage | inspector tracks follow the toggle state (spec
@@ -26,35 +24,19 @@ internal sealed partial class PresentHavenScene
         WorkspaceHost.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
         WorkspaceHost.SetValue(HavenProperties.Background, "Transparent");
 
-        Header.SetValue(HavenProperties.Height, HavenLength.Px(64));
-        Header.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 20px"));
-        Header.SetValue(HavenProperties.Background, "SurfaceRaised");
-        Header.SetValue(HavenProperties.Gap, HavenLength.Px(12));
-        StatusText.SetValue(HavenProperties.Padding, HavenThickness.Parse("7px 12px"));
-        StatusText.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
-        DeckBadge.SetValue(HavenProperties.Width, HavenLength.Px(32));
-        DeckBadge.SetValue(HavenProperties.Height, HavenLength.Px(32));
-        DeckBadge.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(8)));
-        DeckTitleInput.ClearValue(HavenProperties.Width, HavenValueSource.Explicit);
-        DeckTitleInput.SetValue(HavenProperties.Height, HavenLength.Px(36));
-        DeckTitleInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(36));
-        DeckTitleInput.SetValue(HavenProperties.MaxHeight, HavenLength.Px(36));
-        DeckTitleInput.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
-        DeckTitleInput.SetValue(HavenProperties.FontSize, 15d);
-        DeckTitleInput.SetValue(HavenProperties.FontWeight, 550);
-        DeckTitleInput.SetValue(HavenProperties.Background, "Transparent");
-        DeckTitleInput.SetValue(HavenProperties.BorderWidth, HavenLength.Px(0));
-        PresentButton.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+        StatusText.SetValue(HavenProperties.Padding, HavenThickness.Parse("5px 16px"));
+        StatusText.SetValue(HavenProperties.MinHeight, HavenLength.Px(26));
+        StatusText.SetValue(HavenProperties.FontSize, 12d);
 
         SlideRail.SetValue(HavenProperties.Width, HavenLength.Px(216));
         SlideRail.SetValue(HavenProperties.MinWidth, HavenLength.Px(216));
         SlideRail.SetValue(HavenProperties.MaxWidth, HavenLength.Px(216));
         SlideRail.ClearValue(HavenProperties.Height, HavenValueSource.Explicit);
         SlideRail.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Start);
-        SlideRail.SetValue(HavenProperties.Background, "SurfaceRaised");
+        SlideRail.SetValue(HavenProperties.Background, "Transparent");
         SlideRail.SetValue(HavenProperties.BorderWidth, HavenLength.Px(0));
         SlideRail.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(0)));
-        SlideRail.SetValue(HavenProperties.Padding, HavenThickness.Parse("10px 19px"));
+        SlideRail.SetValue(HavenProperties.Padding, HavenThickness.Parse("8px 14px 12px 14px"));
         SlideRail.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         SlideRail.ClearValue(HavenProperties.Shadow, HavenValueSource.Explicit);
 
@@ -62,7 +44,7 @@ internal sealed partial class PresentHavenScene
         StageHost.ClearValue(HavenProperties.Height, HavenValueSource.Explicit);
         StageHost.SetValue(HavenProperties.MinHeight, HavenLength.Px(0));
         StageHost.SetValue(HavenProperties.Responsive, true);
-        StageHost.SetValue(HavenProperties.Background, "SurfaceSubtle");
+        StageHost.SetValue(HavenProperties.Background, "Transparent");
         StageHost.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
         StageHost.SetValue(HavenProperties.Gap, HavenLength.Px(0));
 
@@ -71,9 +53,7 @@ internal sealed partial class PresentHavenScene
         CanvasOverlay.SetValue(HavenProperties.Background, "Transparent");
         CanvasOverlay.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px"));
 
-        ConfigureAtlasRibbon(WorkspacePill);
-        ConfigureAtlasRibbon(ObjectToolbar);
-        ConfigureFloatingPill(ContextPill, 42, 8);
+        ComposeOmnibar();
         // 340px: background-preset and transition-action toolbars are
         // single horizontal rows that overflow/clip at 224px.
         AdvancedPanel.SetValue(HavenProperties.Width, HavenLength.Px(340));
@@ -110,7 +90,7 @@ internal sealed partial class PresentHavenScene
 
         if (StageHost.Children.FirstOrDefault(child => child.Name == "Present.StatusBar") is Container statusBar)
         {
-            statusBar.SetValue(HavenProperties.Background, "SurfaceRaised");
+            statusBar.SetValue(HavenProperties.Background, "Transparent");
             statusBar.SetValue(HavenProperties.BorderWidth, HavenLength.Px(0));
             statusBar.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(0)));
             statusBar.SetValue(HavenProperties.Padding, HavenThickness.Parse("4px 12px"));
@@ -124,47 +104,6 @@ internal sealed partial class PresentHavenScene
             }
         }
 
-        MenuBar.SetValue(HavenProperties.Height, HavenLength.Px(36));
-        MenuBar.SetValue(HavenProperties.MinHeight, HavenLength.Px(36));
-        MenuBar.SetValue(HavenProperties.MaxHeight, HavenLength.Px(36));
-        MenuBar.SetValue(HavenProperties.Background, "Transparent");
-        MenuBar.SetValue(HavenProperties.Gap, HavenLength.Px(8));
-        MenuBar.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 12px"));
-        MenuBar.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
-        foreach (var child in MenuBar.Children.OfType<HavenButton>())
-        {
-            child.SetValue(HavenProperties.Height, HavenLength.Px(28));
-            child.SetValue(HavenProperties.MinHeight, HavenLength.Px(28));
-            child.SetValue(HavenProperties.MaxHeight, HavenLength.Px(28));
-            child.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
-        }
-    }
-
-    private static void ConfigureAtlasRibbon(Container ribbon)
-    {
-        ribbon.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Stretch);
-        ribbon.SetValue(HavenProperties.Width, HavenLength.Percent(100));
-        ribbon.SetValue(HavenProperties.Height, HavenLength.Px(44));
-        ribbon.SetValue(HavenProperties.MinHeight, HavenLength.Px(44));
-        ribbon.SetValue(HavenProperties.MaxHeight, HavenLength.Px(44));
-        ribbon.SetValue(HavenProperties.Margin, HavenThickness.Parse("0px"));
-        ribbon.SetValue(HavenProperties.Padding, HavenThickness.Parse("5px 6px"));
-        ribbon.SetValue(HavenProperties.Gap, HavenLength.Px(2));
-        ribbon.SetValue(HavenProperties.Background, "SurfaceRaised");
-        ribbon.SetValue(HavenProperties.BorderWidth, HavenLength.Px(0));
-        ribbon.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(11)));
-        ribbon.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
-        ribbon.ClearValue(HavenProperties.Shadow, HavenValueSource.Explicit);
-        foreach (var button in ribbon.Children.OfType<HavenButton>())
-        {
-            button.SetValue(HavenProperties.Height, HavenLength.Px(30));
-            button.SetValue(HavenProperties.MinHeight, HavenLength.Px(30));
-            button.SetValue(HavenProperties.MaxHeight, HavenLength.Px(30));
-            button.SetValue(HavenProperties.FontSize, 11.5d);
-            button.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 7px"));
-            button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(7)));
-            button.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
-        }
     }
 
     private void RebuildPolishedLibrary()

@@ -260,6 +260,12 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
         }
 
         var hit = HitElement(input.LocalPosition);
+        // An empty default body covers most of a new slide. Keep double-click
+        // and keyboard editing, but allow a single click on white space to
+        // deselect instead of selecting an invisible rectangle.
+        if (input.ClickCount == 1 && hit is { Kind: PresentElementKind.Text, Role: PresentElementRoles.Body }
+            && string.IsNullOrWhiteSpace(hit.Text) && string.IsNullOrWhiteSpace(hit.Style.FillColor)
+            && string.IsNullOrWhiteSpace(hit.Style.StrokeColor)) hit = null;
         if (hit is not null)
         {
             if (_connectorFromId is { } connectorSource && connectorSource != hit.Id

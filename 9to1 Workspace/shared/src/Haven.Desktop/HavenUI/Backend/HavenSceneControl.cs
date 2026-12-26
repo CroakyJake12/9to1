@@ -37,6 +37,8 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
     private HavenInputRouter? _input;
     private HavenSceneAutomationPeer? _automationPeer;
     private bool _processingMotion;
+    private int _updateDepth;
+    private HavenInvalidationKinds _pendingChanges;
     private TopLevel? _topLevel;
     private FontFamily? _interfaceFontFamily;
 
@@ -1243,12 +1245,38 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         _subscriptions.Clear();
     }
 
+    /// <summary>Project a synchronous change to several controls as one scene
+    /// update. Child events and editor commands still run immediately. Reconcile
+    /// the final tree once, even for nested updates or a partially applied edit.</summary>
+    internal void UpdateScene(Action update)
+    {
+        ArgumentNullException.ThrowIfNull(update);
+        Dispatcher.UIThread.VerifyAccess();
+        _updateDepth++;
+        try { update(); }
+        finally
+        {
+            if (--_updateDepth == 0 && _pendingChanges != HavenInvalidationKinds.None)
+            {
+                var changes = _pendingChanges;
+                _pendingChanges = HavenInvalidationKinds.None;
+                ApplyInvalidation(_root, changes);
+            }
+        }
+    }
+
     private void OnSceneInvalidated(object? sender, EventArgs e)
     {
         // The kinds must be read before any reconciliation work because nested
         // invalidations raised during that work overwrite the element's kinds.
         var element = sender as HavenElement;
         var kinds = element?.LastInvalidationKinds ?? HavenInvalidationKinds.All;
+        if (_updateDepth > 0)
+        {
+            _pendingChanges |= kinds;
+            InvalidateAutomationTree();
+            return;
+        }
         ApplyInvalidation(element, kinds);
     }
 

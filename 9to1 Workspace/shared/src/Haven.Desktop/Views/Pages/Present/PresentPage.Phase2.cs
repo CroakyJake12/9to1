@@ -39,6 +39,7 @@ public sealed partial class PresentPage
         _route.BringFrontRequested += OnBringFrontRequested;
         _route.SendBackRequested += OnSendBackRequested;
         _route.BoldRequested += OnBoldRequested;
+        _route.FormatRequested += OnFormatRequested;
         _route.ItalicRequested += OnItalicRequested;
         _route.MoveObjectLeftRequested += OnMoveObjectLeftRequested;
         _route.MoveObjectRightRequested += OnMoveObjectRightRequested;
@@ -112,6 +113,18 @@ public sealed partial class PresentPage
         RestorePersonalViewState();
     }
 
+    private bool _editingField;
+
+    // A text field already paints the new value. Do not rebuild the slide
+    // canvas, inspector, masters and actions graph for each character.
+    private void EditField(Action edit)
+    {
+        _route.SlideCanvas.CommitTextEdit();
+        _editingField = true;
+        try { edit(); }
+        finally { _editingField = false; }
+    }
+
     private void OnEditorChanged(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
         if (_editor is null) return;
@@ -119,6 +132,11 @@ public sealed partial class PresentPage
         _slideIndex = IndexOfSlide(_editor.Selection.SlideId);
         ++_editGeneration; _dirty = true;
         PublishOriginalPresentSource(() => _route.SetStatus("Unsaved changes · autosave is on"));
+        if (_editingField)
+        {
+            PublishOriginalPresentSource(() => _route.UpdateTextEdit(_editor.CanUndo, _editor.CanRedo));
+            return;
+        }
         RenderCurrent();
     });
 
@@ -286,10 +304,12 @@ public sealed partial class PresentPage
 
     private void OnUndoRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
+        _route.SlideCanvas.CommitTextEdit();
         _editor?.Undo();
     });
     private void OnRedoRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
+        _route.SlideCanvas.CommitTextEdit();
         _editor?.Redo();
     });
 
@@ -322,7 +342,12 @@ public sealed partial class PresentPage
     private void OnAddTextRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
         if (_editor is null) return;
-        _editor.AddText(_editor.Selection.SlideId, "Text box");
+        var inserted = _editor.AddText(_editor.Selection.SlideId, "Text box");
+        PublishOriginalPresentSource(() =>
+        {
+            _route.SlideCanvas.EditInsertedText(inserted);
+            Scene.FocusElement(_route.SlideCanvas);
+        });
         PublishOriginalPresentSource(() => _bus.Fire("Present.Object.Added"));
     });
 
@@ -378,6 +403,25 @@ public sealed partial class PresentPage
 
     // ii.9: with an active text selection in the canvas editor, styling
     // applies to that exact range; otherwise to the whole text object.
+    private void OnFormatRequested(Action<PresentTextStyle> change) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor?.SelectedElements is not { Count: 1 } selected ||
+            selected[0] is not { Kind: PresentElementKind.Text, Locked: false } text) return;
+        var canvas = _route.SlideCanvas;
+        if (canvas.TextEditElementId == text.Id && canvas.SelectedTextRange is { } range)
+        {
+            var style = CloneRangeStyle(StyleAtPosition(text, range.Start));
+            change(style);
+            _editor.SetTextRangeStyle(_editor.Selection.SlideId, text.Id, range.Start, range.Length, style);
+        }
+        else
+        {
+            var style = CloneRangeStyle(text.TextStyle);
+            change(style);
+            _editor.SetSelectedTextStyle(style);
+        }
+    });
+
     private void ToggleSelectedTextStyle(string field)
     {
         if (_editor is null) return;
@@ -736,7 +780,7 @@ public sealed partial class PresentPage
 
     private void OnCanvasSelectionSetRequested(IReadOnlyCollection<Guid> elementIds) => RunOriginalPresentEvent(() =>
     {
-        if (_editor is null) return;
+        if (_editor is null || _editor.Selection.ElementIds.ToHashSet().SetEquals(elementIds)) return;
         _editor.SelectElements(elementIds);
         RenderCurrent();
     });
@@ -769,6 +813,7 @@ public sealed partial class PresentPage
         var alreadyEditing = _editor?.IsLiveTextEditActive == true;
         if (_editor is null || !_editor.PreviewSlideTitle(_editor.Selection.SlideId, value)) return;
         ++_editGeneration; _dirty = true;
+        PublishOriginalPresentSource(() => _route.UpdateTextEdit(true, false));
         if (!alreadyEditing)
             PublishOriginalPresentSource(() => _route.SetStatus("Editing slide title · Ctrl+Enter or Esc to commit"));
     });
@@ -778,6 +823,7 @@ public sealed partial class PresentPage
         var alreadyEditing = _editor?.IsLiveTextEditActive == true;
         if (_editor is null || !_editor.PreviewElementText(_editor.Selection.SlideId, elementId, value)) return;
         ++_editGeneration; _dirty = true;
+        PublishOriginalPresentSource(() => _route.UpdateTextEdit(true, false));
         if (!alreadyEditing)
             PublishOriginalPresentSource(() => _route.SetStatus("Editing text on slide · Ctrl+Enter or Esc to commit"));
     });
@@ -861,7 +907,9 @@ public sealed partial class PresentPage
         _route.CopyRequested -= OnCopyRequested; _route.PasteRequested -= OnPasteRequested; _route.DeleteObjectRequested -= OnDeleteObjectRequested;
         _route.GroupRequested -= OnGroupRequested; _route.UngroupRequested -= OnUngroupRequested;
         _route.BringFrontRequested -= OnBringFrontRequested; _route.SendBackRequested -= OnSendBackRequested;
-        _route.BoldRequested -= OnBoldRequested; _route.ItalicRequested -= OnItalicRequested;
+        _route.BoldRequested -= OnBoldRequested;
+        _route.FormatRequested -= OnFormatRequested;
+        _route.ItalicRequested -= OnItalicRequested;
         _route.MoveObjectLeftRequested -= OnMoveObjectLeftRequested; _route.MoveObjectRightRequested -= OnMoveObjectRightRequested;
         _route.MoveObjectUpRequested -= OnMoveObjectUpRequested; _route.MoveObjectDownRequested -= OnMoveObjectDownRequested;
         _route.GrowObjectRequested -= OnGrowObjectRequested; _route.ShrinkObjectRequested -= OnShrinkObjectRequested;

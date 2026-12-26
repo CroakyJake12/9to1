@@ -168,14 +168,19 @@ internal sealed partial class PresentSlideCanvas
         return element;
     }
 
-    private bool IsEffectivelyVisible(PresentElement element)
+    private bool IsEffectivelyVisible(PresentElement element) => IsEffectivelyVisible(_slide, element);
+
+    internal static bool IsEffectivelyVisible(PresentSlide? slide, PresentElement element, bool forReference = false)
     {
         var seen = new HashSet<Guid>();
         while (true)
         {
-            if (!element.Visible) return false;
-            if (_slide is null || element.ParentGroupId is not { } id || !seen.Add(id)
-                || _slide.Elements.FirstOrDefault(item => item.Id == id) is not { } parent) return true;
+            if (!element.Visible || forReference && !(element.Opacity > 0)) return false;
+            if (element.ParentGroupId is not { } id) return true;
+            // Preserve the renderer’s ability to recover orphaned objects,
+            // but do not include them in a contextual reference.
+            if (slide is null || !seen.Add(id) ||
+                slide.Elements.FirstOrDefault(item => item.Id == id) is not { } parent) return !forReference;
             element = parent;
         }
     }

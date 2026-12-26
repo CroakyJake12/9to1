@@ -70,7 +70,15 @@ public sealed partial class PresentPage : UserControl, IDisposable
             InitializeComponent();
             // s8.B.c.viii.2: responsive narrow layout driven by the actual
             // window size (outside render passes, so reparenting is safe).
-            SizeChanged += (_, args) => _route?.ApplyNarrowLayout(args.NewSize.Width < 760);
+            SizeChanged += (_, args) =>
+            {
+                if (_route is null || Scene is null || _disposed || args.NewSize.Width <= 0) return;
+                Scene.UpdateScene(() =>
+                {
+                    _route.ApplyNarrowLayout(args.NewSize.Width < 760);
+                    _route.ApplyOmnibarWidth(args.NewSize.Width);
+                });
+            };
             _route = new PresentHavenScene();
             _sharedInkEngine = sharedInkEngine;
             Scene = new HavenSceneControl(_sharedInkResources, _sharedInkResources) { Name = "Scene" };
@@ -286,19 +294,19 @@ public sealed partial class PresentPage : UserControl, IDisposable
     private PresentSlide? CurrentSlide => Document is null || Document.Slides.Count == 0 ? null : Document.Slides[Math.Clamp(_slideIndex, 0, Document.Slides.Count - 1)];
     private void OnDeckTitleChanged(string value) => RunOriginalPresentEvent(() =>
     {
-        EditDeckTitle(value);
+        EditField(() => EditDeckTitle(value));
     });
     private void OnSlideTitleChanged(string value) => RunOriginalPresentEvent(() =>
     {
-        EditSlideTitle(value);
+        EditField(() => EditSlideTitle(value));
     });
     private void OnBodyChanged(string value) => RunOriginalPresentEvent(() =>
     {
-        EditBody(value);
+        EditField(() => EditBody(value));
     });
     private void OnNotesChanged(string value) => RunOriginalPresentEvent(() =>
     {
-        EditNotes(value);
+        EditField(() => EditNotes(value));
     });
 
     private void MarkDirty()
@@ -571,7 +579,9 @@ public sealed partial class PresentPage : UserControl, IDisposable
         }
     });
 
-    private void RenderCurrent()
+    private void RenderCurrent() => Scene.UpdateScene(RenderCurrentScene);
+
+    private void RenderCurrentScene()
     {
         if (Document is null) return; Document.Normalize(); _slideIndex = Math.Clamp(_slideIndex, 0, Document.Slides.Count - 1);
         if (_editor is null || !ReferenceEquals(_editor.Document, Document)) AttachEditor(Document);

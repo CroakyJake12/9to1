@@ -900,6 +900,16 @@ internal sealed partial class BrowseEngineViewport : ContentControl
     }
     private (bool Split, Haven.Core.SplitOrientation Orientation, double Ratio)? _renderedPaneLayout;
 
+    private async void OnDocumentAssistantRequested(object? sender, EventArgs args)
+    {
+        if (!_workspace.IsReady || _workspace.State.SelectedTab.Privacy != Haven.Core.BrowserTabPrivacy.Standard ||
+            _workspace.OriginalChrome.ObserveOriginalAppContent(_workspace.State.SelectedTabId) is not
+                IBrowseNativeAppContentSession { IsPublicationCurrent: true } owner ||
+            !ReferenceEquals(sender, owner.OriginalNativeView)) return;
+        try { await _workspace.DispatchAsync("9to1.Browse.ToggleWork", null); }
+        catch (Exception failure) { System.Diagnostics.Trace.TraceError("Could not show document assistant: {0}", failure); }
+    }
+
     private void RefreshOriginalViews()
     {
         if (!_workspace.IsReady) return;
@@ -951,6 +961,8 @@ internal sealed partial class BrowseEngineViewport : ContentControl
                         // The app owns its authored visibility and bindings. The
                         // host owns only this stable tab presentation boundary.
                         mountedApp = new Border { Child = view };
+                        if (view is IBrowseDocumentAssistantEntry entry)
+                            entry.AssistantRequested += OnDocumentAssistantRequested;
                         _originalAppViews.Add(app, mountedApp); _surfaces.Children.Add(mountedApp);
                     }
                     else if (!ReferenceEquals(mountedApp.Child, view)) throw new InvalidOperationException("The app replaced its original native view.");
@@ -988,6 +1000,8 @@ internal sealed partial class BrowseEngineViewport : ContentControl
             if (original.OriginalClose is not { IsCompletedSuccessfully: true } || !original.CanRetireOriginalView)
                 throw new InvalidOperationException("The original app still owns its native view.");
             if (original is IBrowseNativePageCommandSource provider) provider.PageCommandSlot.SetHosted(false);
+            if (_originalAppViews[original].Child is IBrowseDocumentAssistantEntry entry)
+                entry.AssistantRequested -= OnDocumentAssistantRequested;
             _surfaces.Children.Remove(_originalAppViews[original]); _originalAppViews.Remove(original);
         }
         // Inactive views remain mounted: selecting a tab does not destroy its

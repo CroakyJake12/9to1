@@ -313,6 +313,10 @@ public sealed class HavenInputRouter(HavenElement root)
 
     public bool KeyDown(HavenKey key, HavenInputModifiers modifiers = default)
     {
+        if (!modifiers.Control && !modifiers.Alt && !modifiers.Meta &&
+            key is HavenKey.Escape or HavenKey.Tab or HavenKey.Up or HavenKey.Down or HavenKey.Home or HavenKey.End or HavenKey.Enter or HavenKey.Space &&
+            root.Children.OfType<PopupMenu>().LastOrDefault(IsInteractive) is { } popup &&
+            HandleMenuKey(popup, key, modifiers.Shift)) return true;
         var keyInput = new HavenKeyInput(key, ToKeyModifiers(modifiers));
         if (_focused is IHavenKeyboardInputTarget custom && custom.KeyDown(keyInput)) return true;
         if ((modifiers.Control || modifiers.Meta) && _focused is IHavenClipboardInputTarget clipboardTarget)
@@ -415,6 +419,41 @@ public sealed class HavenInputRouter(HavenElement root)
         if (key == HavenKey.Space && _focused is IHavenTextInputTarget) return false;
         if (_focused is null || key is not (HavenKey.Enter or HavenKey.Space)) return false;
         _focused.SetState(HavenElementState.Pressed, true);
+        return true;
+    }
+
+    private bool HandleMenuKey(PopupMenu menu, HavenKey key, bool shift)
+    {
+        if (key == HavenKey.Escape)
+        {
+            menu.Dismiss();
+            Focus(root.DescendantsAndSelf().Contains(menu.Anchor) ? menu.Anchor : null);
+            return true;
+        }
+        var choices = menu.Card.Children.OfType<Button>().Where(IsInteractive).ToArray();
+        if (choices.Length == 0) return true;
+        var current = Array.FindIndex(choices, item => ReferenceEquals(item, _focused));
+        if (key is HavenKey.Enter or HavenKey.Space)
+        {
+            if (current >= 0) return false; // The focussed Button owns press and release.
+            Focus(choices[0]);
+            return true;
+        }
+        var next = key switch
+        {
+            HavenKey.Home => 0,
+            HavenKey.End => choices.Length - 1,
+            HavenKey.Up => current <= 0 ? choices.Length - 1 : current - 1,
+            HavenKey.Tab when shift => current <= 0 ? choices.Length - 1 : current - 1,
+            _ => (current + 1) % choices.Length
+        };
+        var target = choices[next];
+        Focus(target);
+        var viewport = menu.Card.Bounds;
+        if (target.Bounds.Y < viewport.Y + 6)
+            menu.Card.ScrollBy(0, target.Bounds.Y - viewport.Y - 6);
+        else if (target.Bounds.Bottom > viewport.Bottom - 6)
+            menu.Card.ScrollBy(0, target.Bounds.Bottom - viewport.Bottom + 6);
         return true;
     }
 

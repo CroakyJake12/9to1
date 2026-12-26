@@ -22,6 +22,7 @@ public sealed class PopupMenu : Container
         ArgumentNullException.ThrowIfNull(anchor);
         ArgumentNullException.ThrowIfNull(sceneRoot);
         ArgumentNullException.ThrowIfNull(items);
+        Anchor = anchor;
 
         Layout = HavenLayout.Canvas;
         Name = "PopupMenuOverlay";
@@ -33,6 +34,7 @@ public sealed class PopupMenu : Container
 
         var dismiss = new Button { Variant = ButtonVariant.Text, Content = string.Empty, Name = "PopupDismiss" };
         dismiss.Accessibility.AccessibleName = "Dismiss menu";
+        dismiss.Accessibility.Focusable = false;
         dismiss.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         dismiss.SetValue(HavenProperties.Height, HavenLength.Percent(100));
         dismiss.SetValue(HavenProperties.MinHeight, HavenLength.Px(0));
@@ -84,6 +86,7 @@ public sealed class PopupMenu : Container
         Position(anchor, sceneRoot, menuWidth, items.Count);
     }
 
+    internal HavenElement Anchor { get; }
     public Container Card { get; }
     public event EventHandler? Dismissed;
 
@@ -110,7 +113,7 @@ public sealed class PopupMenu : Container
 
         Card.SetValue(HavenProperties.Left, HavenLength.Px(left));
         Card.SetValue(HavenProperties.Top, HavenLength.Px(top));
-        Card.SetValue(HavenProperties.MaxHeight, HavenLength.Px(Math.Max(80d, rootHeight - Edge * 2)));
+        Card.SetValue(HavenProperties.MaxHeight, HavenLength.Px(Math.Max(80d, rootHeight - top - Edge)));
         Card.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
     }
 }

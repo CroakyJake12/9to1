@@ -542,12 +542,32 @@ public sealed partial class PresentEditor
         return !before.SequenceEqual(Document.Slides.Select(slide => slide.Id));
     }
 
-    public PresentElement AddText(Guid slideId, string? text = null) => AddElement(slideId, new PresentElement
+    public PresentElement AddText(Guid slideId, string? text = null)
     {
-        Kind = PresentElementKind.Text,
-        Text = text ?? string.Empty,
-        X = 0.12, Y = 0.18, Width = 0.36, Height = 0.18
-    });
+        var slide = RequireSlide(slideId);
+        var box = new PresentElement { Kind = PresentElementKind.Text, Text = text ?? string.Empty, Width = .36, Height = .18 };
+        // Prefer a clear region. On a dense slide use the least covered slot.
+        // Commit placement with insertion so one Undo removes the new object.
+        var occupied = slide.Elements.Where(item => item.Visible && item.ParentGroupId is null &&
+            !(item.Kind == PresentElementKind.Text && item.Role == PresentElementRoles.Body &&
+              string.IsNullOrWhiteSpace(item.Text) && string.IsNullOrWhiteSpace(item.Style.FillColor) &&
+              string.IsNullOrWhiteSpace(item.Style.StrokeColor))).ToArray();
+        double Overlap(double x, double y, PresentElement item) =>
+            Math.Max(0, Math.Min(x + box.Width, item.X + item.Width) - Math.Max(x, item.X)) *
+            Math.Max(0, Math.Min(y + box.Height, item.Y + item.Height) - Math.Max(y, item.Y));
+        var least = double.PositiveInfinity;
+        foreach (var y in new[] { .18, .39, .60, .80 })
+        foreach (var x in new[] { .12, .52 })
+        {
+            var area = occupied.Sum(item => Overlap(x, y, item));
+            if (area >= least) continue;
+            box.X = x;
+            box.Y = y;
+            least = area;
+            if (area == 0) return AddElement(slideId, box);
+        }
+        return AddElement(slideId, box);
+    }
 
     public PresentElement AddShape(Guid slideId, string shapeType = "rect") => AddElement(slideId, new PresentElement
     {
