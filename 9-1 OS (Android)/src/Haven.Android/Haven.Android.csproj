@@ -38,19 +38,55 @@
     <Using Include="System.Net.Http" />
     <Using Include="System.Threading" />
     <Using Include="System.Threading.Tasks" />
+    <Using Include="HavenOS.Files.NativeHost" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../../9to1 Workspace/shared/src/Haven.Core/Haven.Core.csproj" />
     <ProjectReference Include="../../../9to1 Workspace/shared/src/Haven.Application/Haven.Application.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/Data/RecordsUI/HavenOS.Data.RecordsUI.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/Spaces/HavenOS.Spaces.csproj" />
+    <ProjectReference Include="../../../framework/CUI/Runtime/CakeOS.Cui.Runtime.csproj" />
     <ProjectReference Include="../../../9to1 Workspace/shared/src/Haven.Infrastructure/Haven.Infrastructure.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/shared/src/Haven.SharedHeader/Haven.SharedHeader.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/shared/src/NineToOne.V10/Product/NineToOne.V10.Product.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/Accounts/Remote/NineToOne.Accounts.Remote.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/Home/NativeUI/HavenOS.Home.NativeUI.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/Assistants/HavenOS.Assistants.Core.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/Assistants/Migration/HavenOS.Assistants.Migration.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/Assistants/Memory/HavenOS.Assistants.Memory.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/Assistants/MiniComputer/HavenOS.Assistants.MiniComputer.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/Assistants/Attachments/HavenOS.Assistants.Attachments.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/Assistants/NativeUI/HavenOS.Assistants.NativeUI.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/Files/NativeUI/HavenOS.Files.NativeUI.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/Canvas/NativeUI/HavenOS.Canvas.NativeUI.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/Flow/NativeUI/HavenOS.Flow.NativeUI.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/Cards/HavenOS.Cards.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/Cards/CUI/HavenOS.Cards.CUI.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/Cards/HomeIntegration/HavenOS.Cards.HomeIntegration.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/Boards/app/CakeOS.Apps.Boards.Embedding.csproj" />
     <ProjectReference Include="../../../9to1 Workspace/shared/src/Haven.Browser/Haven.Browser.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/Browse/NativeUI/HavenOS.Apps.Browse.NativeUI.csproj" />
     <!-- The linked desktop source includes the Avalonia backend/host for platform-neutral Haven.UI. -->
     <ProjectReference Include="../../../9to1 Workspace/shared/src/Haven.UI/Haven.UI.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/Sites/HavenOS.Sites.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/Sites/NativeUI/HavenOS.Sites.NativeUI.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/Files/NativeHost/HavenOS.Files.NativeHost.csproj" />
+    <ProjectReference Include="../../../9to1 Workspace/Stacks/NativeUI/HavenOS.Stacks.NativeUI.csproj" />
     <ProjectReference Include="../Haven.Android.Hui/Haven.Android.Hui.csproj" />
-    <!-- Legacy Haven.Automations project retired; scheduled Tasks live in Haven.Application. -->
-    <PackageReference Include="Avalonia" />
+    <!-- Select the approved source fork (framework/CUI/vendor/Avalonia) consistently across the
+         compile/runtime/build graph, as Haven.Desktop does, instead of the NuGet Avalonia core
+         binaries. Avalonia.Android remains the Android platform backend package. -->
+    <ProjectReference Include="../../../framework/CUI/vendor/Avalonia/src/Avalonia.Base/Avalonia.Base.csproj" />
+    <ProjectReference Include="../../../framework/CUI/vendor/Avalonia/src/Avalonia.Controls/Avalonia.Controls.csproj" />
+    <ProjectReference Include="../../../framework/CUI/vendor/Avalonia/src/Skia/Avalonia.Skia/Avalonia.Skia.csproj" />
+    <!-- Keep the approved fork's existing AXAML name/InitializeComponent generation as a
+         build-only analyzer dependency; it supplies no runtime presentation or theme. -->
+    <ProjectReference Include="../../../framework/CUI/vendor/Avalonia/src/tools/Avalonia.Generators/Avalonia.Generators.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <!-- Satisfy Avalonia.Android and Avalonia.Controls.WebView's Avalonia>=12.0.0 package
+         dependency without importing the NuGet core binaries. -->
+    <PackageReference Include="Avalonia" ExcludeAssets="all" />
     <PackageReference Include="Avalonia.Android" />
-    <PackageReference Include="Avalonia.Themes.Fluent" />
     <PackageReference Include="Avalonia.Controls.WebView" />
     <PackageReference Include="AvaloniaUI.DiagnosticsSupport" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
@@ -60,7 +96,75 @@
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../../../9to1 Workspace/shared/src/Haven.Desktop/**/*.cs" Exclude="../../../9to1 Workspace/shared/src/Haven.Desktop/bin/**;../../../9to1 Workspace/shared/src/Haven.Desktop/bin-*/**;../../../9to1 Workspace/shared/src/Haven.Desktop/obj/**;../../../9to1 Workspace/shared/src/Haven.Desktop/obj-*/**;../../../9to1 Workspace/shared/src/Haven.Desktop/Program.cs;../../../9to1 Workspace/shared/src/Haven.Desktop/MainWindow.axaml.cs;../../../9to1 Workspace/shared/src/Haven.Desktop/MainWindow.DeveloperTools.cs;../../../9to1 Workspace/shared/src/Haven.Desktop/Services/WindowsNaturalSpeechOutputService.cs;../../../9to1 Workspace/shared/src/Haven.Desktop/Services/WindowsGraphicsCaptureService.cs;../../../9to1 Workspace/shared/src/Haven.Desktop/Services/ComputerUseOverlayCoordinator.cs;../../../9to1 Workspace/shared/src/Haven.Desktop/Services/DesktopFloatingActivityHost.cs" LinkBase="SharedDesktop" />
+    <Compile Include="../../../9to1 Workspace/shared/src/Haven.Desktop/**/*.cs" Exclude="../../../9to1 Workspace/shared/src/Haven.Desktop/bin/**;../../../9to1 Workspace/shared/src/Haven.Desktop/bin-*/**;../../../9to1 Workspace/shared/src/Haven.Desktop/obj/**;../../../9to1 Workspace/shared/src/Haven.Desktop/obj-*/**;../../../9to1 Workspace/shared/src/Haven.Desktop/Program.cs;../../../9to1 Workspace/shared/src/Haven.Desktop/MainWindow.*.cs;../../../9to1 Workspace/shared/src/Haven.Desktop/Services/WindowsNaturalSpeechOutputService.cs;../../../9to1 Workspace/shared/src/Haven.Desktop/Services/WindowsGraphicsCaptureService.cs;../../../9to1 Workspace/shared/src/Haven.Desktop/Services/ComputerUseOverlayCoordinator.cs;../../../9to1 Workspace/shared/src/Haven.Desktop/Services/ComputerUseOverlayCoordinator.OriginalLifetime.cs;../../../9to1 Workspace/shared/src/Haven.Desktop/Services/DesktopFloatingActivityHost.cs;../../../9to1 Workspace/shared/src/Haven.Desktop/Services/DesktopFloatingActivityHost.OriginalLifetime.cs" LinkBase="SharedDesktop" />
+    <Compile Include="../../../apps/Web/Home/BrowserThemeCreator.cs" Link="Home/BrowserThemeCreator.cs" />
+    <Compile Include="../../../9to1 Workspace/Write/WriteAppSurface.cs" Link="9to1OS Apps/Write/WriteAppSurface.cs" />
+    <Compile Include="../../../apps/Web/Productivity/Boards/BoardsBrowserCore.cs" Link="Boards/Shared/BoardsBrowserCore.cs" />
+    <Compile Include="../../../apps/Web/Productivity/Boards/BoardsBrowserCore.Find.cs" Link="Boards/Shared/BoardsBrowserCore.Find.cs" />
+    <Compile Include="../../../apps/Web/Productivity/Boards/BoardsBrowserCore.History.cs" Link="Boards/Shared/BoardsBrowserCore.History.cs" />
+    <Compile Include="../../../apps/Web/Productivity/Boards/BoardsBrowserCore.RichText.cs" Link="Boards/Shared/BoardsBrowserCore.RichText.cs" />
+    <Compile Include="../../../apps/Web/Productivity/Boards/BoardsBrowserCore.Workspace.cs" Link="Boards/Shared/BoardsBrowserCore.Workspace.cs" />
+    <Compile Include="../../../apps/Web/Productivity/Boards/BoardsCuiWorkspacePresentation.cs" Link="Boards/Shared/BoardsCuiWorkspacePresentation.cs" />
+    <Compile Include="../../../apps/Web/Write/Scene/WriteRetainedSceneControl.cs" Link="Boards/Shared/WriteRetainedSceneControl.cs" />
+    <Compile Include="../../../apps/Web/Accounts/AccountBrowserBindings.cs" Link="Accounts/Shared/AccountBrowserBindings.cs" />
+    <Compile Include="../../../apps/Web/Services/IAccountBrowserTransport.cs" Link="Accounts/Shared/IAccountBrowserTransport.cs" />
+    <Compile Include="../../../apps/Web/BrowserCanonicalIcons.cs" Link="Controls/BrowserCanonicalIcons.cs" />
+
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Prefabs/**/*.hui" Link="Prefabs/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/DynamicUI/**/*.hui" Link="DynamicUI/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Automations/UI/OriginalAutomationLibrary.cui" LogicalName="Haven.Desktop.OriginalAutomationLibrary.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/Dashboard.cui" LogicalName="Haven.Desktop.Home.Dashboard.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/Settings/SettingsShell.cui" LogicalName="Haven.Desktop.Home.SettingsShell.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/Settings/DulcheProvider.cui" LogicalName="Haven.Desktop.Home.DulcheProvider.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/Settings/SettingsCatalogue.json" LogicalName="Haven.Desktop.Home.SettingsCatalogue.json" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/Dulche/DulcheSwarm.cui" LogicalName="Haven.Desktop.Home.DulcheSwarm.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Training/Train.cui" LogicalName="Haven.Desktop.Train.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Games/GamesWorkspace.cui" LogicalName="Haven.Desktop.GamesWorkspace.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Development/StacksSourceReadOnly.cui" LogicalName="Haven.Desktop.Dev.StacksSourceReadOnly.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/Dulche/Dulche.cui" LogicalName="Haven.Desktop.Home.Dulche.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/Discover.cui" LogicalName="Haven.Desktop.Home.Discover.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/HuggingFace/HomeHuggingFace.cui" LogicalName="Haven.Desktop.Home.HuggingFace.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/UnifiedHome.cui" LogicalName="Haven.Desktop.Home.Unified.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/NewTabCustomisation.cui" LogicalName="Haven.Desktop.Home.NewTabCustomisation.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/NewTabShortcutPicker.cui" LogicalName="Haven.Desktop.Home.NewTabShortcutPicker.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/NewTabWidgets.cui" LogicalName="Haven.Desktop.Home.NewTabWidgets.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/HomeSettings.cui" LogicalName="Haven.Desktop.Home.Settings.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Organise/OrganiseConversation.cui" LogicalName="Haven.Desktop.Organise.Conversation.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/TaskEffects/TaskEffectActivity.cui" LogicalName="Haven.Desktop.TaskEffects.Activity.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Blitz/BlitzWorkspace.cui" LogicalName="Haven.Desktop.Blitz.Workspace.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Create/CreateWorkspace.cui" LogicalName="Haven.Desktop.Create.Workspace.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Work/WorkDocumentContext.cui" LogicalName="Haven.Desktop.Work.DocumentContext.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Outputs/EditableOutputs.cui" LogicalName="Haven.Desktop.Outputs.EditableOutputs.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Experiments/Experiments.cui" LogicalName="Haven.Desktop.Experiments.Trials.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/TaskInventory/TaskInventory.cui" LogicalName="Haven.Desktop.TaskInventory.Manage.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/DevelopmentAgent/DevelopmentAgent.cui" LogicalName="Haven.Desktop.Development.Agent.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/ActionsReview/ActionsReview.cui" LogicalName="Haven.Desktop.Actions.Review.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Integrations/Integrations.cui" LogicalName="Haven.Desktop.Integrations.Manage.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/HomeSettingsKeyboard.cui" LogicalName="Haven.Desktop.Home.SettingsKeyboard.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/PreferenceRecovery.cui" LogicalName="Haven.Desktop.PreferenceRecovery.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/UnifiedHomeApps.cui" LogicalName="Haven.Desktop.Home.UnifiedApps.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/UnifiedHomeHubs.cui" LogicalName="Haven.Desktop.Home.UnifiedHubs.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/HomeExplore.cui" LogicalName="Haven.Desktop.Home.Explore.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/HomeSpecialists.cui" LogicalName="Haven.Desktop.Views.Pages.Home.HomeSpecialists.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Spaces/SpacesOrganisation.cui" LogicalName="Haven.Desktop.Views.Pages.Spaces.SpacesOrganisation.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/HavenAppHeader.cui" LogicalName="Haven.Desktop.Home.HavenAppHeader.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Files/FilesWorkspaceSetup.cui" LogicalName="Haven.Desktop.Files.WorkspaceSetup.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Files/FilesWorkspaceRecovery.cui" LogicalName="Haven.Desktop.Files.WorkspaceRecovery.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Data/UI/DataQueryResults.cui" LogicalName="Haven.Desktop.Data.QueryResults.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Data/UI/DataSharedInk.cui" LogicalName="Haven.Desktop.Data.SharedInk.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Present/UI/PresentFreehandTools.cui" LogicalName="Haven.Desktop.Present.PresentFreehandTools.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Present/UI/PresentFreehandInput.cui" LogicalName="Haven.Desktop.Present.PresentFreehandInput.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Study/StudyWorkspace.cui" LogicalName="Haven.Desktop.Study.Workspace.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Research/ResearchWorkspace.cui" LogicalName="Haven.Desktop.Research.Workspace.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Shopping/ShoppingWorkspace.cui" LogicalName="Haven.Desktop.Shopping.Workspace.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Spaces/SpaceDetailsDecision.cui" LogicalName="Haven.Desktop.Spaces.SpaceDetailsDecision.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Chat/ChatRecovery.cui" LogicalName="Haven.Desktop.Chat.Recovery.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Chat/ChatConversationHeader.cui" LogicalName="Haven.Desktop.Chat.ConversationHeader.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Chat/AssistantTeams.cui" LogicalName="Haven.Desktop.Chat.AssistantTeams.cui" />
+    <EmbeddedResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Write/UI/WriteSharedInk.cui" LogicalName="Haven.Desktop.Write.SharedInk.cui" />
+    <EmbeddedResource Include="../../../apps/Web/Productivity/Boards/Boards.cui" LogicalName="Haven.Desktop.Boards.cui" />
+    <EmbeddedResource Include="../../../apps/Web/Accounts/Accounts.cui" LogicalName="Haven.Desktop.NativeCake.Accounts.cui" />
+
     <AvaloniaXaml Include="../../../9to1 Workspace/shared/src/Haven.Desktop/App.axaml" Link="App.axaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -88,4 +192,17 @@
       <SubType>Designer</SubType>
     </AvaloniaXaml>
   </ItemGroup>
+  <!-- Approved source-build resource pipeline (GenerateAvaloniaResourcesTask) and AXAML
+       name/InitializeComponent generator for the linked desktop markup above. -->
+  <Import Project="../../../framework/CUI/vendor/Avalonia/build/BuildTargets.targets" />
+  <Import Project="../../../framework/CUI/vendor/Avalonia/src/tools/Avalonia.Generators/Avalonia.Generators.props" />
+  <Target Name="RemoveNuGetAvaloniaNameGenerator" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <Analyzer Remove="@(Analyzer)"
+                Condition="'%(Analyzer.NuGetPackageId)' == 'Avalonia' and '%(Analyzer.Filename)' == 'Avalonia.Generators'" />
+    </ItemGroup>
+  </Target>
+  <PropertyGroup>
+    <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
 </Project>
