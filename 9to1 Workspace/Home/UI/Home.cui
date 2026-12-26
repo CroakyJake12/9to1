@@ -454,7 +454,17 @@
                         </Repeat>
                       </Container>
                       <Container id="home-accent-settings" IsVisible="{Binding HomeAccentPanelVisible, fallback=true}" Type="Vertical Stack" Padding="{Binding HomeAccentPanelPadding, fallback=0}" CellGap="12">
-                        <Text Text="Accent" FontSize="17" FontWeight="750" />
+                        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" VerticalAlignment="Center">
+                          <Text Text="Accent" FontSize="17" FontRole="SectionTitle" VerticalAlignment="Center" />
+                          <Button id="home-accent-fonts" Column="1" Action="SettingsFonts" AccessibleName="Personalise fonts"
+                                  IsVisible="{Binding HomeFontShortcut, fallback=false}" Background="Transparent" BorderWidth="0"
+                                  Padding="12 6" MinHeight="34" CornerRadius="17" VerticalAlignment="Center">
+                            <Container Type="Horizontal Stack" CellGap="8" IsHitTestVisible="False">
+                              <Image Source="icon:format-text" Width="17" Height="17" VerticalAlignment="Center" />
+                              <Text Text="Fonts" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
+                            </Container>
+                          </Button>
+                        </Container>
                         <Container Type="Grid" ColumnSizes="{Binding HomeDisplayColumns, fallback=1fr 280}" RowSizes="{Binding HomeDisplayRows, fallback=Auto}" CellGap="12" MinHeight="78" Padding="0 16" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
                           <Container Type="Vertical Stack" VerticalAlignment="Center" CellGap="6">
                             <Text Text="Override app accents" FontWeight="700" TextWrapping="Wrap" />
