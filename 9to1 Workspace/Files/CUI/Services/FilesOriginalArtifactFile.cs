@@ -96,6 +96,26 @@ public sealed partial class FilesOriginalArtifactFile : IAsyncDisposable
             Throw(errors); throw;
         }
     }
+    internal async Task<string> HashDeviceFileAsync(long size, CancellationToken token)
+    {
+        if (size is < 0 or > 16 * 1024 * 1024 || _stream is null)
+            throw new InvalidDataException("Choose a local file of at most 16 MiB.");
+        DemandUnchanged(size);
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(
+            System.Security.Cryptography.HashAlgorithmName.SHA256);
+        var buffer = new byte[81920];
+        for (long left = size; left > 0;)
+        {
+            var count = await _stream.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, left)), token)
+                .ConfigureAwait(false);
+            if (count == 0) throw new EndOfStreamException("The file changed while it was being read.");
+            hash.AppendData(buffer, 0, count);
+            left -= count;
+        }
+        DemandUnchanged(size);
+        return "sha256:" + Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+    }
+
     public async Task<byte[]> ReadAsync(long size, CancellationToken token)
     {
         if (OperatingSystem.IsLinux()) token.ThrowIfCancellationRequested();

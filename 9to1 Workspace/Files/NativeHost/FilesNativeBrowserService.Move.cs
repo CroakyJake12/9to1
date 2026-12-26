@@ -76,6 +76,8 @@ public sealed partial class FilesNativeBrowserService
             await RequireMetadataAsync(current, actor, source.StoreID, token).ConfigureAwait(false);
             ancestor = current;
         }
+        var deviceMove = await PrepareDeviceMoveAsync(workspace, row, "Move", row.Name, target.Id, token)
+            .ConfigureAwait(false);
         var now = DateTimeOffset.UtcNow;
         var operation = new FilesOperation(new(Guid.NewGuid()), actor.ActorId, row.Id, row.ParentId, target.Id,
             "Move", row.CurrentRevisionId, null, FilesOperationState.Pending, now, now, null, null);
@@ -92,7 +94,8 @@ public sealed partial class FilesNativeBrowserService
         await RevalidateAsync(destination, actor, token).ConfigureAwait(false);
         if (!lifetime()) throw new ObjectDisposedException("Original Files view");
         var prepared = new PreparedMutation(this, workspace, source, actor, operation, row.Name, scopes,
-            Array.AsReadOnly(parents.ToArray()), arguments, lifetime, approval, destination, target.Name);
+            Array.AsReadOnly(parents.ToArray()), arguments, lifetime, approval, destination, target.Name)
+            { DeviceMove = deviceMove };
         _issuedNativeMutations.Add(prepared, new ActualOperationObservation());
         return prepared;
     }

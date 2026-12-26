@@ -189,6 +189,7 @@ public sealed partial class FilesNativeBrowserService
         internal readonly FilesNativeBrowserPage? DestinationPage;
         internal readonly string? DestinationName;
         internal string? DeviceParent { get; init; }
+        internal FilesOriginalArtifactFile.DeviceMove? DeviceMove { get; init; }
         internal readonly AuthenticatedResourceActor Actor;
         internal readonly FilesOperation OriginalOperation;
         internal readonly string Name;
@@ -800,7 +801,7 @@ public sealed partial class FilesNativeBrowserService
             if (operation == "Copy" && page.ParentID is null)
                 throw new InvalidOperationException("Open a folder before duplicating an item.");
             scopeItem = row;
-            var parent = operation == "Restore" ? row.ParentId?.Value : page.ParentID;
+            var parent = operation == "Copy" ? page.ParentID : row.ParentId?.Value;
             if (parent is { } parentId)
             {
                 var parentResult = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(parentId), token).ConfigureAwait(false);
@@ -824,6 +825,8 @@ public sealed partial class FilesNativeBrowserService
             if (!string.IsNullOrWhiteSpace(blocked))
                 throw new InvalidOperationException(blocked);
         }
+        var deviceMove = row is null ? null : await PrepareDeviceMoveAsync(workspace, row,
+            operation, effectiveName, row.ParentId, token).ConfigureAwait(false);
         var scopeItems = new List<HostedItemMetadata> { scopeItem };
         if (operation == "Copy" && page.ParentID is { } copyDestId)
         {
@@ -836,7 +839,8 @@ public sealed partial class FilesNativeBrowserService
             item.CurrentRevisionId!.Value.ToString(), ResourceAccess.Write)).ToArray());
         var arguments = JsonSerializer.SerializeToElement(new { operationID = intent.Id.Value, storeID = page.StoreID,
             expectedStoreRevision = page.StoreRevision, itemID = itemId.Value,
-            parentID = operation == "Restore" ? scopeItem.ParentId?.Value : page.ParentID,
+            parentID = row is not null && operation is "Rename" or "Restore" or "Delete" or "Purge"
+                ? scopeItem.ParentId?.Value : page.ParentID,
             expectedRevision = intent.BaseRevisionId?.ToString(), operation, name = effectiveName });
         string? deviceParent = null;
         if (operation == "CreateFolder")
@@ -903,7 +907,7 @@ public sealed partial class FilesNativeBrowserService
         await RevalidateAsync(page, actor, token).ConfigureAwait(false);
         if (!lifetime()) throw new ObjectDisposedException("Original Files view");
         var prepared = new PreparedMutation(this, workspace, page, actor, intent, effectiveName, scopes,
-            Array.AsReadOnly(parents.ToArray()), arguments, lifetime, approval) { DeviceParent = deviceParent };
+            Array.AsReadOnly(parents.ToArray()), arguments, lifetime, approval) { DeviceParent = deviceParent, DeviceMove = deviceMove };
         _issuedNativeMutations.Add(prepared, new ActualOperationObservation());
         return prepared;
     }
@@ -941,8 +945,16 @@ public sealed partial class FilesNativeBrowserService
         lock (original.Gate) original.Capability = capability;
         HomeClaimedResourceCommitFence? fence = null;
         FilesOriginalArtifactDirectory? createdFolder = null;
-        async ValueTask CreateDirectory(CancellationToken current)
+        FilesOriginalArtifactFile.MoveLease? moving = null;
+        async ValueTask PublishDeviceChange(CancellationToken current)
         {
+            if (original.DeviceMove is { } move)
+            {
+                if (moving is not null) throw new InvalidOperationException("This move was already attempted.");
+                moving = await FilesOriginalArtifactFile.MoveLease.AcquireAsync(move, current).ConfigureAwait(false);
+                await moving.PublishAsync(current).ConfigureAwait(false);
+                return;
+            }
             if (createdFolder is not null || original.DeviceParent is null)
                 throw new InvalidOperationException("The folder request is no longer current.");
             var actual = FilesOriginalArtifactFile.CreateDirectoryAsync(original.DeviceParent, original.Name, current);
@@ -968,10 +980,11 @@ public sealed partial class FilesNativeBrowserService
             {
                 var valid = await fence.ValidateAsync(current).ConfigureAwait(false);
                 createdFolder?.DemandUnchanged();
+                moving?.DemandCurrent();
                 // Once a directory exists, any lost publication fence is an uncertain
                 // outcome. Preserve it for recovery and never replay the creation.
-                if (!valid && createdFolder is not null)
-                    throw new IOException("The folder was created on this device. Refresh to check it in Files.");
+                if (!valid && (createdFolder is not null || moving?.Moved == true))
+                    throw new IOException("The device location changed. Refresh to check it in Files.");
                 return valid;
             });
             // AddOrganisationSection is metadata-only: it has no provider structure
@@ -1024,7 +1037,8 @@ public sealed partial class FilesNativeBrowserService
                 : original.Workspace.Provider.CommitNativeBrowserStructureAsync(original.OriginalOperation,
                     original.OriginalOperation.Operation is "Delete" or "Restore" or "Move" or "Purge" ? null : original.Name,
                     original.Page.StoreID, original.Page.StoreRevision, original.Parents, guard, token,
-                    original.DeviceParent is null ? null : CreateDirectory);
+                    original.DeviceParent is null && original.DeviceMove is null ? null : PublishDeviceChange,
+                    original.DeviceMove);
             try
             {
                 result = await actual.ConfigureAwait(false);
@@ -1049,6 +1063,9 @@ public sealed partial class FilesNativeBrowserService
         catch (Exception error) { failures.Add(error); }
         finally
         {
+            if (moving is not null)
+                try { await ObserveOriginalAsync(moving.DisposeAsync().AsTask()).ConfigureAwait(false); }
+                catch (Exception error) { failures.Add(error); }
             if (createdFolder is not null)
                 try { await ObserveOriginalAsync(createdFolder.DisposeAsync().AsTask()).ConfigureAwait(false); }
                 catch (Exception error) { failures.Add(error); }

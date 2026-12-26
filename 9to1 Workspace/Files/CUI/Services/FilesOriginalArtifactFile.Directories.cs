@@ -158,6 +158,11 @@ public sealed partial class FilesOriginalArtifactFile
         _originalDirectoryWindows.Add((handle, path));
     }
 
+    internal SafeFileHandle RetainedDirectoryHandle
+    {
+        get { DemandOriginalDirectoryUnchanged(); return _parents[^1]; }
+    }
+
     internal void DemandOriginalDirectoryUnchanged()
     {
         if (!_originalDirectoryOnly || _parents.Count == 0 || _close is not null)
@@ -185,6 +190,11 @@ public sealed class FilesOriginalArtifactDirectory : IAsyncDisposable
         custody.DemandOriginalDirectoryUnchanged();
     }
     public string DirectoryPath { get; }
+
+    internal SafeFileHandle RetainedHandle
+    {
+        get { DemandUnchanged(); return _custody.RetainedDirectoryHandle; }
+    }
     public void DemandUnchanged()
     {
         lock (_gate)

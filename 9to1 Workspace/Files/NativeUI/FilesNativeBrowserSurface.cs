@@ -1235,12 +1235,15 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 _items.SelectedItem = page.Items.FirstOrDefault(item => item.Id == stashSelection.Id);
             _status = completedMessage ?? ItemCount(page.Items.Count);
         }
-        catch (FilesNameException error) when (_pendingMutation is null && OriginalAlive() &&
-            (command == RequestedCreation || command == "9to1.Files.Rename"))
+        catch (FilesNameException error) when (_pendingMutation is null && OriginalAlive())
         {
-            _status = _nameWarning = error.Message;
-            _nameEditorVisible = true;
-            FocusNameEditor();
+            _status = error.Message;
+            if (command == RequestedCreation || command == "9to1.Files.Rename")
+            {
+                _nameWarning = error.Message;
+                _nameEditorVisible = true;
+                FocusNameEditor();
+            }
         }
         catch (Exception error)
         {
@@ -1606,7 +1609,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 new Avalonia.Media.ImageDrawing { ImageSource = _folderIcon, Rect = new Avalonia.Rect(0, 0, 24, 24) },
                 new Avalonia.Media.DrawingGroup
                 {
-                    Transform = new Avalonia.Media.MatrixTransform(new Avalonia.Matrix(.51, 0, 0, .51, 5.88, 8.28)),
+                    Transform = new Avalonia.Media.MatrixTransform(new Avalonia.Matrix(.42, 0, 0, .42, 6.96, 7.56)),
                     Children = { new Avalonia.Media.ImageDrawing { ImageSource = mark, Rect = new Avalonia.Rect(0, 0, 24, 24) } }
                 }
             }

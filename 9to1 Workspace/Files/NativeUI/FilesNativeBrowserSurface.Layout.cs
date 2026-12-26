@@ -1104,7 +1104,7 @@ public sealed partial class FilesNativeBrowserSurface
     {
         var button = this.GetVisualDescendants().OfType<Button>().FirstOrDefault(item => item.Name == buttonName);
         if (button?.ContextMenu is not { } menu || !button.IsEffectivelyVisible || !button.IsEffectivelyEnabled) return;
-        menu.Placement = PlacementMode.Bottom;
+        menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
         button.Focus(NavigationMethod.Tab);
         menu.Open(button);
     }

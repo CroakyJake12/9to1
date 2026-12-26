@@ -462,8 +462,9 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             (request.Caller.IdentityVersion is { } version ? " — identity version: " + version : ""));
         SetOriginalModel("Target", request is null ? "" : "Target app: " + request.Scope.TargetAppId);
         var connectGit = request?.Scope is { TargetAppId: "dev", ActionName: HomeDeveloperGitEnrollmentReview.ActionId };
-        SetOriginalModel("Action", request is null ? "" : connectGit ? "Connect Git to this Build project?"
-            : "Action: " + request.Scope.ActionName);
+        var fileAction = request?.Scope is { TargetAppId: "files" } files ? FilesReviewLabel(files.ActionName) : null;
+        SetOriginalModel("Action", request is null ? "" : fileAction ?? (connectGit ? "Connect Git to this Build project?"
+            : "Action: " + request.Scope.ActionName));
         SetOriginalModel("Scope", request is null ? "" : "Scope: " + (request.Scope.IncludesAllObjects
             ? "All objects." : request.Scope.Objects.Count == 0 ? "No objects are listed." :
               string.Join(", ", request.Scope.Objects.Select(item => item.ObjectType + ":" + item.ObjectId))));
@@ -487,14 +488,16 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             : canvasSave ? "Save this change?"
             : boardCreate ? "Create this board?"
             : boardSave ? "Save these changes?"
-            : createFilesFolder ? "Allow Files to create this folder?" : AccessTitleFor(request?.Scope.TargetAppId));
+            : createFilesFolder ? "Allow Files to create this folder?"
+            : fileAction is not null ? fileAction + "?" : AccessTitleFor(request?.Scope.TargetAppId));
         SetOriginalModel("InlineRegisteredRead", registeredRead);
         var scopedGit = connectGit && DismissOriginalGitEnrollment is not null;
         SetOriginalModel("InlineGitEnrollment", scopedGit);
         SetOriginalModel("InlineOrdinaryChoicesReady", !scopedGit);
         SetOriginalModel("InlineAcceptLabel", connectGit && DismissOriginalGitEnrollment is not null ? "Connect Git" : "Accept once");
         SetOriginalModel("InlineOrdinary", !registeredRead);
-        SetOriginalModel("InlineAction", request?.Scope.ActionName switch
+        SetOriginalModel("InlineAction", fileAction is not null && !createFilesFolder
+            ? "Files" : request?.Scope.ActionName switch
         {
             "dev.project.source.read" or "dev.project.registered.source.read" => "Read project files",
             "dev.project.selected-file.read" => "Open this source file",
@@ -749,6 +752,27 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
     /// <summary>Fallback approval title naming the exact target app. Approval prompts must
     /// never attribute one app's action to another (previously every non-special-cased
     /// request, including Files rename, read "Allow Build access?").</summary>
+    private static string? FilesReviewLabel(string action) => action switch
+    {
+        "9to1.Files.CreateFolder" => "Create a folder",
+        "9to1.Files.CreateProject" => "Create a project",
+        "9to1.Files.CreateTree" => "Create a tree",
+        "9to1.Files.CreateSmart" => "Create a smart folder",
+        "9to1.Files.CreateTimeline" => "Create a timeline",
+        "9to1.Files.CreatePipeline" => "Create a pipeline",
+        "9to1.Files.CreateCatalogue" => "Create a catalogue",
+        "9to1.Files.CreateStash" => "Create a stash",
+        "9to1.Files.CreateMatrix" => "Create a matrix",
+        "9to1.Files.CreateSheet" => "Create a sheet",
+        "9to1.Files.Rename" => "Rename this item",
+        "9to1.Files.Delete" => "Move this item to Trash",
+        "9to1.Files.Restore" => "Restore this item",
+        "9to1.Files.Purge" => "Permanently delete this item",
+        "9to1.Files.Move" => "Move this item",
+        "9to1.Files.Copy" => "Duplicate this item",
+        _ => null
+    };
+
     public static string AccessTitleFor(string? targetAppId) => targetAppId switch
     {
         "files" => "Allow Files access?",

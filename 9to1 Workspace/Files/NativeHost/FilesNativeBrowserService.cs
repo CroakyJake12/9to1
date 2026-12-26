@@ -324,8 +324,7 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
         if (physical is null) return 0;
         try
         {
-            if (!Directory.Exists(physical)
-                || (File.GetAttributes(physical) & FileAttributes.ReparsePoint) != 0) return 0;
+            if (!FilesPhysicalDirectory.IsDirectDirectory(physical)) return 0;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return 0; }
         var known = listed.Select(item => item.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -417,16 +416,13 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
         {
             var info = new FileInfo(path);
             if (info.LinkTarget is not null || info.Length < 0 || info.Length > 16 * 1024 * 1024) return null;
-            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
-            if (stream.Length != info.Length) return null;
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            var buffer = new byte[81920];
-            int read;
-            while ((read = await stream.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
-                hash.AppendData(buffer, 0, read);
-            return (info.Length, "sha256:" + Convert.ToHexString(hash.GetCurrentHash()).ToLowerInvariant());
+            token.ThrowIfCancellationRequested();
+            await using var file = FilesOriginalArtifactFile.OpenRead(info.DirectoryName!, info.Name);
+            var hash = await file.HashDeviceFileAsync(info.Length, token).ConfigureAwait(false);
+            return (info.Length, hash);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or OperationCanceledException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+            System.ComponentModel.Win32Exception or PlatformNotSupportedException)
         {
             return null;
         }

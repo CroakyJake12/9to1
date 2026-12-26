@@ -7,7 +7,13 @@ namespace HavenOS.Files;
 /// <summary>Hosted hierarchy authority. Structural operations, journal and resumable events commit atomically.</summary>
 public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningAppRevisionSink
 {
-    public sealed record Entry(HostedItemMetadata Metadata, bool Deleted = false, DateTimeOffset? DeletedAt = null);
+    public sealed record Entry(HostedItemMetadata Metadata, bool Deleted = false, DateTimeOffset? DeletedAt = null)
+    {
+        // Optional on pre-existing and purely virtual records. A trashed device item
+        // must be restored from the exact same file, never a replacement at its path.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? DeviceLocationKey { get; init; }
+    }
     public sealed record State(IReadOnlyList<Entry> Items, IReadOnlyList<FilesOperation> Operations, IReadOnlyList<FilesChangeEvent> Events)
     {
         public Guid? StoreId { get; init; }
@@ -117,12 +123,15 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
     internal Task<FilesResult<FilesOperation>> CommitNativeBrowserStructureAsync(FilesOperation operation,
         string? newName, Guid originalStoreId, string originalStoreRevision,
         IReadOnlyList<FilesItemRevisionPrecondition> originalParents, FilesCommitAuthorityGuard originalAuthority,
-        CancellationToken cancellationToken, Func<CancellationToken, ValueTask>? createDirectory)
+        CancellationToken cancellationToken, Func<CancellationToken, ValueTask>? publishDeviceChange,
+        FilesOriginalArtifactFile.DeviceMove? deviceMove = null)
     {
         ArgumentNullException.ThrowIfNull(operation); ArgumentNullException.ThrowIfNull(originalParents);
         ArgumentNullException.ThrowIfNull(originalAuthority);
         var parents = originalParents.ToArray();
-        if (createDirectory is not null && operation.Operation != "CreateFolder" ||
+        if (deviceMove is not null && (publishDeviceChange is null ||
+                operation.Operation is not ("Move" or "Rename" or "Delete" or "Restore")) ||
+            deviceMove is null && publishDeviceChange is not null && operation.Operation != "CreateFolder" ||
             originalStoreId == Guid.Empty || string.IsNullOrWhiteSpace(originalStoreRevision)
             || operation.State != FilesOperationState.Pending || operation.Id.Value == Guid.Empty
             || operation.ItemId.Value == Guid.Empty || operation.ActorId != _owner || originalAuthority.ActorId != _owner
@@ -143,14 +152,14 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
             return Task.FromResult(Fail<FilesOperation>(FilesErrorCode.PermissionDenied,
                 "Retain the exact native browser operation, original store/parents and held Home commit guard.", operation.Operation, operation.ItemId));
         return MutateCoreAsync(operation, newName, originalStoreId, parents, originalAuthority,
-            cancellationToken, originalStoreRevision, createDirectory: createDirectory);
+            cancellationToken, originalStoreRevision, publishDeviceChange: publishDeviceChange, deviceMove: deviceMove);
     }
 
     private async Task<FilesResult<FilesOperation>> MutateCoreAsync(FilesOperation operation, string? newName,
         Guid? originalStoreId, IReadOnlyList<FilesItemRevisionPrecondition> originalParents,
         FilesCommitAuthorityGuard? originalAuthority, CancellationToken cancellationToken,
         string? expectedStoreRevision = null, FilesShareId? sharedAccess = null, Guid? sharedStoreId = null,
-        Func<CancellationToken, ValueTask>? createDirectory = null)
+        Func<CancellationToken, ValueTask>? publishDeviceChange = null, FilesOriginalArtifactFile.DeviceMove? deviceMove = null)
     {
         FilesResult<FilesOperation>? result = null;
         try
@@ -164,9 +173,9 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
                 throw new FilesCommitAuthorityChangedException();
         }
         Task<State> actual;
-        ValueTask PublishFolderAsync(CancellationToken token) =>
+        ValueTask PublishDeviceAsync(CancellationToken token) =>
             result is { IsSuccess: true, Value.State: FilesOperationState.Committed }
-                ? createDirectory!(token) : ValueTask.CompletedTask;
+                ? publishDeviceChange!(token) : ValueTask.CompletedTask;
         try { actual = _store.UpdateWithPublicationAsync(state =>
         {
             if (originalStoreId is { } store && state.StoreId != store) throw new OriginalFilesStoreChangedException();
@@ -350,7 +359,22 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
                 existing!.Metadata with { Name = name!, ParentId = parent, CurrentRevisionId = revision, ModifiedAt = now, IsShared = false };
             if (operation.Operation == "Move")
                 metadata = ProjectSharingMetadata(state with { Shares = shares }, metadata);
-            var entry = new Entry(metadata, operation.Operation == "Delete", operation.Operation == "Delete" ? now : null);
+            if (deviceMove is not null && (existing is null ||
+                deviceMove.Folder != (metadata.Kind == HostedItemKind.Folder) ||
+                existing.DeviceLocationKey is { } expectedKey && expectedKey != deviceMove.Original.Key ||
+                operation.Operation != "Restore" && existing.Metadata.Name != deviceMove.OldName ||
+                operation.Operation != "Delete" && metadata.Name != deviceMove.Name))
+            {
+                result = Fail<FilesOperation>(FilesErrorCode.RevisionConflict,
+                    "The selected item changed. Refresh its folder and try again.", operation.Operation, operation.ItemId);
+                return state;
+            }
+            var entry = new Entry(metadata, operation.Operation == "Delete", operation.Operation == "Delete" ? now : null)
+            {
+                DeviceLocationKey = deviceMove?.Original.Key ?? existing?.DeviceLocationKey
+            };
+            if (!create && expectedStoreRevision is not null)
+                state = PreserveFileContents(state, existing!.Metadata, metadata, deviceMove);
             var committed = operation with { State = FilesOperationState.Committed, ResultRevisionId = revision, UpdatedAt = now,
                 Payload = (operation.Payload ?? new FilesOperationPayload()) with { NewName = newName }, Sequence = state.Events.Count + 1 };
             var change = new FilesChangeEvent(Guid.NewGuid().ToString("N"), new(state.Events.Count + 1), operation.Id, operation.ItemId, operation.ActorId, operation.Operation, operation.BaseRevisionId, revision, now, metadata);
@@ -358,7 +382,7 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
             return state with { Items = [.. state.Items.Where(item => item.Metadata.Id != operation.ItemId), entry],
                 Shares = shares, Operations = [.. state.Operations, committed], Events = [.. state.Events, change] };
         }, originalAuthority is null ? null : ValidateAuthorityAsync,
-            createDirectory is null ? null : PublishFolderAsync, cancellationToken); }
+            publishDeviceChange is null ? null : PublishDeviceAsync, cancellationToken); }
         catch (OperationCanceledException original) when (originalAuthority is not null)
         { throw new AggregateException("The original folder commit source returned no canceled original Task; outcome may be unknown.", original); }
         try { await actual.ConfigureAwait(false); }
@@ -368,7 +392,7 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
             actual.Exception!.InnerException is not (OriginalFilesStoreChangedException or FilesCommitAuthorityChangedException or FilesDirectoryCollisionException))
         { throw actual.Exception!; }
         }
-        catch (FilesDirectoryCollisionException) when (createDirectory is not null)
+        catch (FilesDirectoryCollisionException) when (publishDeviceChange is not null)
         { return Fail<FilesOperation>(FilesErrorCode.NameConflict, "A file or folder already has that name. Choose another.", operation.Operation, operation.ItemId); }
         catch (OriginalFilesStoreChangedException)
         { return Fail<FilesOperation>(FilesErrorCode.RevisionConflict, "The destination changed. Refresh the folder and try again.", operation.Operation, operation.ItemId); }
