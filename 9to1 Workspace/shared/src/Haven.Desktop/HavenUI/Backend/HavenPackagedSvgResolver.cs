@@ -16,8 +16,8 @@ namespace Haven.Desktop.HavenUI.Backend;
 /// <see cref="StreamGeometry"/> / <see cref="RectangleGeometry"/> primitives. The decoder is
 /// truthful: unsupported or unrendered SVG features (scripts, external entities/hrefs, gradients,
 /// embedded images, transforms, stroke, opacity, fill-rule, unknown attributes, nested non-white
-/// content, anything else) are rejected loudly rather than partially rendered. Foreground is
-/// resolved from the scoped CUI text brush at each resolve so live theme changes retheme the icon.
+/// content, anything else) are rejected. Monochrome paths track the owning control’s
+/// foreground and scoped text colour without decoding the asset again.
 /// </summary>
 public sealed class HavenPackagedSvgResolver
 {
@@ -93,7 +93,7 @@ public sealed class HavenPackagedSvgResolver
                 throw new InvalidOperationException("A packaged CUI SVG asset contains unsupported text content.");
         }
 
-        // Scoped theme foreground, resolved live at each resolve so theme changes retheme the icon.
+        // Supply an initial colour before the element attaches to its button.
         if (!target.TryFindResource("CuiTextBrush", out var resource) || resource is not IBrush brush)
             throw new InvalidOperationException("The packaged SVG's scoped CUI text brush is unavailable.");
 
@@ -104,10 +104,12 @@ public sealed class HavenPackagedSvgResolver
         foreach (var geometry in geometries)
             group.Children.Add(new GeometryDrawing { Geometry = geometry, Brush = brush });
 
-        return new DrawingImage(group)
+        NineToOne.Web.BrowserCanonicalIcons.TrackInk(target, brush, ink =>
         {
-            Viewbox = viewBox
-        };
+            foreach (var child in group.Children)
+                if (child is GeometryDrawing drawing) drawing.Brush = ink;
+        });
+        return new DrawingImage(group) { Viewbox = viewBox };
     }
 
     /// <summary>

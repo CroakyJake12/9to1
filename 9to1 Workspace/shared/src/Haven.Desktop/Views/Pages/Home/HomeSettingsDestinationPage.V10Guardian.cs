@@ -471,7 +471,6 @@ internal sealed partial class HomeSettingsDestinationPage
         ["Title"] = Haven.Application.ConversationApprovalPolicyService.Label(level),
         ["Explanation"] = explanation,
         ["Scope"] = scope,
-        ["Chosen"] = current == level ? "✓" : string.Empty,
         ["Selected"] = current == level
     };
 

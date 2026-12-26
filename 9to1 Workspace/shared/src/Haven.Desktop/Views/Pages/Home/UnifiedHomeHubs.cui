@@ -25,7 +25,7 @@
           <Container Type="Grid" ColumnSizes="{Binding hubs.headerColumns}" RowSizes="{Binding hubs.headerRows}" CellGap="16">
             <Container Type="Vertical Stack" CellGap="7">
               <Text Text="9TO1 APPS" FontSize="12" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text Text="Hubs" FontSize="36" FontRole="PageTitle" />
+              <Text Text="Hubs" FontSize="24" FontRole="PageTitle" />
               <Text Text="Browse apps by hub." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
             <Container Type="Wrap" Row="{Binding hubs.actionsRow}" Column="{Binding hubs.actionsColumn}" CellGap="9" VerticalAlignment="Center">

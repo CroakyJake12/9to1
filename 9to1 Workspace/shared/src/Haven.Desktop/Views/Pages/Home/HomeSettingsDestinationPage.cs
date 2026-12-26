@@ -9,7 +9,6 @@ using CakeOS.Cui;
 using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
 using Haven.Application.Haven;
-using Haven.Browser;
 using Haven.Core;
 using Haven.Desktop.Services;
 using HavenOS.Apps.Browse;
@@ -103,7 +102,6 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _loader.BindAuthoredControl("home-settings-search", _ => _search);
         RegisterV10GuardianControls();
         RegisterV10ScheduledWorkControls();
-        RegisterV10HavenBrowserControls();
         RegisterInterfaceScale();
         RegisterAccessibilitySwitches();
         _loader.BindAuthoredControl("home-settings-directory-item", _ =>
@@ -157,7 +155,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     {
         "theme" when _themePage == ThemePage.Palette => "Accent palette",
         "theme" when _themePage == ThemePage.Current && CreatorOpen => "Create theme",
-        "theme" => "Theme and accent preferences",
+        "theme" => "Theme",
         _ => HomeSettingsCatalog.Get(_category).Label
     };
 
@@ -350,9 +348,6 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         "SettingsNarrowClose" => _active && IsAlive && _narrowNavOpen,
         _ when IsLocalGeneralCommand(command) => LocalGeneralActionAvailable(command),
         _ when IsV10SandboxCommand(command) => V10SandboxActionAvailable(command),
-        "SettingsOpenBrowseGeneral" => NavigateContentAsync is not null && _category == "haven-general",
-        "SettingsOpenBrowseBookmarks" => NavigateContentAsync is not null && _category == "haven-bookmarks",
-        "SettingsOpenBrowseHistory" => NavigateContentAsync is not null && _category == "haven-history",
         "SettingsReviewPermissions" => _category == "security-permissions" && OpenPermissionReviewAsync is not null,
         _ when IsSpacesStoreCommand(command) => SpacesStoreActionAvailable(command),
         _ when IsV10GuardianCommand(command) => V10GuardianActionAvailable(command),
@@ -360,7 +355,6 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _ when IsV10ActiveWorkCommand(command) => V10ActiveWorkActionAvailable(command),
         _ when IsV10ScheduledWorkCommand(command) => V10ScheduledWorkActionAvailable(command),
         _ when IsV10AgentCommand(command) => V10AgentActionAvailable(command),
-        _ when IsV10HavenBrowserCommand(command) => V10HavenBrowserActionAvailable(command),
         "ApplyHomeAppearance" or "RefreshHomeAppearance" or "HomeCreateTheme" => !IsBusy && !_unavailable,
         _ when PolicyFor(command) is not null => _dulche is not null && IsDulcheLifecyclePage && !IsBusy && !_unavailable,
         _ => false
@@ -377,7 +371,6 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         if (IsV10ActiveWorkCommand(command)) return new(RunV10ActiveWorkActionAsync(command, parameter, cancellationToken));
         if (IsV10ScheduledWorkCommand(command)) return new(RunV10ScheduledWorkActionAsync(command, parameter, cancellationToken));
         if (IsV10AgentCommand(command)) return new(RunV10AgentActionAsync(command, parameter, cancellationToken));
-        if (IsV10HavenBrowserCommand(command)) return new(RunV10HavenBrowserActionAsync(command, parameter, cancellationToken));
         if (IsLocalGeneralCommand(command)) return new(RunLocalGeneralActionAsync(command, cancellationToken));
         if (IsV10SandboxCommand(command)) return new(RunV10SandboxActionAsync(command, parameter, cancellationToken));
         if (command == "SettingsReviewPermissions")
@@ -436,7 +429,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
                 }
                 return ValueTask.CompletedTask;
             case "SettingsDirectoryLink":
-                return parameter is HomeSettingsCatalog.Link link && _links.Contains(link) && LinkIsAvailable(link)
+                return parameter is HomeSettingsCatalog.Link link && _links.Any(current => ReferenceEquals(current, link)) && LinkIsAvailable(link)
                     ? OpenDirectoryLinkAsync(link, cancellationToken) : ValueTask.CompletedTask;
             case "SettingsTheme":
             case "SettingsLayout":
@@ -467,12 +460,6 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             case "HomeCreateTheme":
                 OpenThemeCreator();
                 return ValueTask.CompletedTask;
-            case "SettingsOpenBrowseGeneral":
-                return OpenDirectoryLinkAsync(BrowseLink(BrowserNativePage.Settings), cancellationToken);
-            case "SettingsOpenBrowseBookmarks":
-                return OpenDirectoryLinkAsync(BrowseLink(BrowserNativePage.Bookmarks), cancellationToken);
-            case "SettingsOpenBrowseHistory":
-                return OpenDirectoryLinkAsync(BrowseLink(BrowserNativePage.History), cancellationToken);
         }
         parameter = NativeHomeThemePreferences.CaptureDisplayDraft(parameter, _bindings);
         return new(_work.RunAsync(async original =>
@@ -558,9 +545,6 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     private static readonly HomeSettingsCatalog.Link LayoutNewTabLink = new("New Tab", string.Empty, "Customise",
         Address: AppContentAddress.Parse("browse://newtab/customise"));
 
-    private static HomeSettingsCatalog.Link BrowseLink(BrowserNativePage page) =>
-        new(string.Empty, string.Empty, string.Empty, Address: AppContentAddress.Parse(BrowserNativePages.Address(page).AbsoluteUri));
-
     private bool LinkIsAvailable(HomeSettingsCatalog.Link link) =>
         link.Category is not null
         || link.Owner.HasValue && OpenOwnerAsync is not null
@@ -624,7 +608,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         var document = parser.Parse(reader.ReadToEnd(), "HomeSettings.cui");
         if (parser.Diagnostics.Diagnostics.Any(item => item.Severity == CuiDiagnosticSeverity.Error))
             throw new InvalidDataException("The Home Settings document is invalid: " + string.Join("; ",
-                parser.Diagnostics.Diagnostics.Select(item => item.Code + " " + item.Message)));
+                parser.Diagnostics.Diagnostics.Select(item => item.ToString())));
         var home = HavenOS.Home.HomeCuiSurface.LoadDefault().Document;
         var appearance = home.Components
             .SelectMany(component => component.DescendantsAndSelf())
@@ -662,23 +646,23 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsNarrowLayout", narrow);
         _bindings.Set("SettingsNarrowDrawerOpen", narrow && _narrowNavOpen);
         _bindings.Set("SettingsCategoriesVisible", !narrow);
-        _bindings.Set("SettingsColumns", narrow ? "1fr" : width >= 1120 ? "276 1fr" : "232 1fr");
+        _bindings.Set("SettingsColumns", narrow ? "1fr" : width >= 1120 ? "260 1fr" : "226 1fr");
         _bindings.Set("SettingsRows", narrow ? "Auto 1fr" : "1fr");
         _bindings.Set("SettingsContentRow", narrow ? 1 : 0);
         _bindings.Set("SettingsContentColumn", narrow ? 0 : 1);
         _bindings.Set("SettingsNavHeight", shallow ? Math.Min(116d, logicalHeight * .46) : narrow ? double.PositiveInfinity : double.PositiveInfinity);
-        _bindings.Set("SettingsNavPadding", shallow ? "8 5" : narrow ? "13 6" : "13 0 13 12");
-        _bindings.Set("SettingsNavGap", shallow ? 5d : 8d);
-        _bindings.Set("SettingsNavTitleHeight", shallow ? 30d : narrow ? 36d : 64d);
+        _bindings.Set("SettingsNavPadding", shallow ? "8 5" : narrow ? "12 6" : "12 4 12 12");
+        _bindings.Set("SettingsNavGap", shallow ? 5d : 12d);
+        _bindings.Set("SettingsNavTitleHeight", shallow ? 30d : narrow ? 36d : 46d);
         _bindings.Set("SettingsNavHeaderColumns", shallow ? "Auto 1fr" : "1fr");
         _bindings.Set("SettingsNavHeaderRows", shallow ? "Auto" : "Auto Auto");
         _bindings.Set("SettingsNavShowTitle", !shallow || width >= 300);
         _bindings.Set("SettingsNavSearchRow", shallow ? 0 : 1);
         _bindings.Set("SettingsNavSearchColumn", shallow ? 1 : 0);
         _bindings.Set("SettingsInterfaceScaleWidth", Math.Clamp(width - 44, 64, 300));
-        _bindings.Set("SettingsAccessibilityPadding", shallow ? "12 6 12 8" : narrow ? "14 12 14 16" : "30 22 30 92");
-        _bindings.Set("SettingsOptionsPadding", shallow ? "12 8 12 10" : narrow ? "14 20 14 24" : "30 22 30 92");
-        _bindings.Set("SettingsLayoutPadding", shallow ? "12 8 12 10" : narrow ? "14 16 14 24" : "30 22 30 92");
+        _bindings.Set("SettingsAccessibilityPadding", shallow ? "12 6 12 8" : narrow ? "14 12 14 16" : "28 28 36 48");
+        _bindings.Set("SettingsOptionsPadding", shallow ? "12 8 12 10" : narrow ? "14 20 14 24" : "28 28 36 48");
+        _bindings.Set("SettingsLayoutPadding", shallow ? "12 8 12 10" : narrow ? "14 16 14 24" : "28 28 36 48");
         _bindings.Set("SettingsOptionsRows", narrow ? "Auto Auto" : "Auto");
         _bindings.Set("SettingsOptionsColumns", narrow ? "1fr" : "1fr Auto");
         _bindings.Set("SettingsOptionsControlRow", narrow ? 1 : 0);
@@ -752,13 +736,12 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             ["Key"] = row.Key, ["Label"] = row.Label, ["Subtitle"] = row.Subtitle, ["Icon"] = row.Icon,
             ["HasIcon"] = row.Icon is not null, ["IsGroup"] = row.Parent is null, ["Selected"] = row.Selected,
             ["AccessibleName"] = row.Parent is null ? $"{row.Label}, {row.Subtitle}" : row.Label,
-            ["Height"] = row.Parent is null ? 48d : row.Icon is null ? 35d : 40d,
-            ["FontSize"] = row.Parent is not null && row.Icon is null ? 12d : 13d,
-            ["Padding"] = row.Parent is null ? "10 9" : row.Icon is null ? "10 8" : "11 9",
-            ["Radius"] = row.Parent is null ? 7d : row.Icon is null ? 8d : 10d,
-            ["Weight"] = row.Parent is null ? 750 : row.Selected ? 850 : row.Icon is null ? 750 : 650,
-            ["Indent"] = row.Parent is not null && row.Icon is null ? "36 0 0 0" : "0 0 0 0",
-            ["Connector"] = row.Parent is not null && row.Icon is null ? "1 0 0 0" : "0",
+            ["Height"] = row.Parent is null ? 48d : row.Icon is null ? 39d : 43d,
+            ["FontSize"] = row.Parent is null ? 14d : row.Icon is null ? 13d : 13.5d,
+            ["Padding"] = row.Parent is null ? "10 7" : "10 5",
+            ["Radius"] = 9d,
+            ["Weight"] = row.Parent is null ? 750 : row.Selected ? 700 : 600,
+            ["Indent"] = row.Parent is not null && row.Icon is null ? "25 0 0 0" : "0",
             ["Chevron"] = row.Expanded ? "icon:chevron-down" : "icon:chevron-right"
         }).ToArray());
         _bindings.Set("SettingsHasQuery", _query.Length != 0);
@@ -772,9 +755,6 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsLayoutCustomiseAvailable", LinkIsAvailable(LayoutNewTabLink));
         _bindings.Set("SettingsAppearanceSelected", _category == "appearance");
         _bindings.Set("SettingsThemeOptionsSelected", _category == "theme-options");
-        _bindings.Set("SettingsHavenGeneralSelected", _category == "haven-general" && NavigateContentAsync is not null);
-        _bindings.Set("SettingsHavenBookmarksSelected", _category == "haven-bookmarks" && NavigateContentAsync is not null);
-        _bindings.Set("SettingsHavenHistorySelected", _category == "haven-history" && NavigateContentAsync is not null);
         _bindings.Set("SettingsCatalogSelected", _category is not ("appearance" or "theme" or "theme-options" or "layout" or "accessibility"));
 
         var item = HomeSettingsCatalog.Get(_category);
@@ -785,15 +765,14 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsCatalogDescription", item.Description);
         PublishKeyboardReference();
         var globalGeneral = item.Key == "global-general";
-        _bindings.Set("SettingsGlobalGeneralSelected", globalGeneral);
+        _bindings.Set("SettingsShowScope", scope != "Global");
         _bindings.Set("SettingsShowCatalogDescription", true);
-        _bindings.Set("SettingsCatalogRowHeight", globalGeneral ? 76d : 64d);
+        _bindings.Set("SettingsCatalogRowHeight", globalGeneral ? 76d : 72d);
         _bindings.Set("SettingsCatalogAvailability", item.Availability);
         _bindings.Set("SettingsDulcheLifecycleVisible", _dulche is not null && IsDulcheLifecyclePage);
         _bindings.Set("SettingsDulcheProviderVisible", _external is not null && _category == "ai-providers");
         _bindings.Set("SettingsLegacyOwnerVisible", _legacyFactory is not null && LegacySection(_category) is not null &&
-            !(_category == "security-permissions" && V10Guardian is not null) &&
-            !(_category == "haven-tabs-address" && V10HavenBrowser is not null));
+            !(_category == "security-permissions" && V10Guardian is not null));
         _bindings.Set("SettingsPermissionReviewAvailable", _category == "security-permissions" && OpenPermissionReviewAsync is not null);
         RefreshSpacesStoreBindings();
         _bindings.Set("SettingsNarrowLayout", _narrowLayout == true);
@@ -813,8 +792,6 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         MaybeScheduleV10ScheduledWorkLoad();
         RefreshV10AgentBindings();
         MaybeScheduleV10AgentLoad();
-        RefreshV10HavenBrowserBindings();
-        MaybeScheduleV10HavenBrowserLoad();
         _bindings.Set("SettingsHasCatalogAvailability", item.Availability is not null &&
             !(_dulche is not null && IsDulcheLifecyclePage) &&
             !(_external is not null && _category == "ai-providers") &&
@@ -822,9 +799,9 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             !(V10Compaction is not null && _category == "context-compaction") &&
             !(V10ActiveWork is not null && _category == "active-work") &&
             !(V10ScheduledWork is not null && _category == "scheduled-work") &&
-            !(V10ContextualAgents is not null && _category == "contextual-agents") &&
-            !(V10HavenBrowser is not null && _category == "haven-tabs-address"));
-        _links = HomeSettingsCatalog.Children(item.Key).Select(child => HomeSettingsCatalog.Related(child.Key))
+            !(V10ContextualAgents is not null && _category == "contextual-agents"));
+        _links = BrowserDestinations(item.Key)
+            .Concat(HomeSettingsCatalog.Children(item.Key).Select(child => HomeSettingsCatalog.Related(child.Key)))
             .Concat(item.Actions ?? []).ToArray();
         _bindings.Set("SettingsCatalogLinks", _links.Select((link, index) =>
         {
@@ -835,6 +812,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             {
                 ["Key"] = $"{_category}-{index}", ["Target"] = link, ["Label"] = label, ["Action"] = link.Action,
                 ["Description"] = link.Description.Length > 0 ? link.Description : related?.Description,
+                ["Icon"] = "icon:" + (related?.Icon ?? LinkIcon(link)),
+                ["Arrow"] = related is null ? "icon:arrow-up-right" : "icon:chevron-right",
                 ["AccessibleName"] = $"{link.Action} {label}", ["Available"] = available, ["Unavailable"] = !available
             };
         }).ToArray());
@@ -1189,8 +1168,6 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         MaybeScheduleV10ScheduledWorkLoad();
         RefreshV10AgentBindings();
         MaybeScheduleV10AgentLoad();
-        RefreshV10HavenBrowserBindings();
-        MaybeScheduleV10HavenBrowserLoad();
         _loader.RefreshBindings();
     }
 

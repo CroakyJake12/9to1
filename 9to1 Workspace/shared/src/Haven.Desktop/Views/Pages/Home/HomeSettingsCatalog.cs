@@ -20,7 +20,7 @@ internal static class HomeSettingsCatalog
         new("apps", "Apps", "Shared and individual app settings", "App", false)
     ];
 
-    // Navigation follows the dated Atlas directory. Links delegate to existing owners and
+    // Links delegate to existing owners and
     // deliberately distinguish account storage, device storage, model discovery and market routes.
     internal static readonly Destination[] Destinations =
     [
@@ -30,7 +30,7 @@ internal static class HomeSettingsCatalog
                 Related("security", "Account access and data boundaries."), Related("account", "Profile, resources and Mesh.")]),
         new("appearance", "global", "Appearance", "palette", "Theme, layout and accessibility across your workspace."),
         new("theme", "appearance", "Theme", "palette", "Theme and accent preferences.", "brightness colour contrast override app accents high contrast"),
-        new("theme-options", "appearance", "Theme Options", "palette", "Adjust the display mode and shared accent palette.", "light dark follow system custom theme"),
+        new("theme-options", "appearance", "Theme options", "sliders", "Adjust the display mode and shared accent palette.", "light dark follow system custom theme"),
         new("layout", "appearance", "Layout", "layout", "Arrange your workspace.", "dashboard recover saved appearance"),
         new("accessibility", "appearance", "Accessibility", "settings", "Accessibility across your workspace.", "interface scale display size reading high contrast reduced motion keyboard shortcuts"),
         new("ai", "global", "AI", "sparkles", "Model routes and shared AI preferences.",
@@ -69,8 +69,8 @@ internal static class HomeSettingsCatalog
         new("security-privacy", "security", "Privacy", "shield", "Review how information is stored and processed.",
             "processing memory storage", "Account-wide processing and memory controls are unavailable here.",
             Actions: [Related("haven-history", "Manage this profile’s browsing history.")]),
-        new("account", "global", "Account", "agents", "Profile, plan, storage and connected devices."),
-        new("account-profile", "account", "Profile", "agents", "Your 9to1 account identity.", "name username pronouns job profile picture",
+        new("account", "global", "Account", "user", "Profile, plan, storage and connected devices."),
+        new("account-profile", "account", "Profile", "user", "Your 9to1 account identity.", "name username pronouns job profile picture",
             Actions: [Panel("Profile", "Open the account owner to review your profile.", HomeSettingsOwner.Profile)]),
         new("account-subscriptions", "account", "Subscriptions", "file", "Your plan and available resources.",
             "billing entitlement payment", "Plan selection and billing management are unavailable here.",
@@ -116,14 +116,17 @@ internal static class HomeSettingsCatalog
             Actions: [Panel("Notifications", "Open your current notifications.", HomeSettingsOwner.Notifications)]),
         new("haven-general", "haven", "General", "layout", "New Tab and the shared tab workspace.", "browse engine history startup restore tabs",
             Actions: [Related("haven-bookmarks"), Related("haven-history"), Related("haven-shortcuts"), Related("haven-performance")]),
-        new("haven-newtab", "haven-general", "New Tab", "window", "The starting page for the next tab you open.",
-            "new tab background widgets shortcuts layout",
-            Actions: [Open("New Tab layout", "Choose the layout, background and available widgets in the New Tab editor.", "browse://newtab/customise", "Customise"),
-                Open("New Tab", "Open the current New Tab page.", "browse://newtab")]),
+        new("haven-newtab", "haven-general", "New Tab", "window", "Explore and your Home destinations.",
+            "new tab background sidebar shortcuts layout",
+            Actions: [Open("Customise New Tab", "Choose your shortcuts, sidebar and background.", "browse://newtab/customise", "Customise"),
+                Open("Explore", "Open your start page in a new tab.", "browse://newtab"),
+                Open("Dashboard", "View your work and arrange widgets.", "browse://home/dashboard")]),
         new("haven-tabs-address", "haven-general", "Tabs & address", "layout", "Controls for the active tab and address bar.",
-            "tab search address mode switcher", Actions: [Related("haven-key-navigation", "View navigation keys."),
-                Open("Browse settings", "Change the default engine or tab restoration for this profile.", "browse://settings")]),
-        new("haven-bookmarks", "haven", "Bookmarks", "bookmark", "Saved Browse bookmarks and New Tab destinations.",
+            "tab search address mode switcher toolbar restore startup", Actions: [
+                Related("layout", "Arrange the controls on your toolbar."),
+                Related("haven-newtab", "Shortcuts, background and sidebar."),
+                Related("haven-key-navigation", "View keyboard shortcuts for navigation.")]),
+        new("haven-bookmarks", "haven", "Bookmarks", "bookmark", "Saved pages, app locations and shortcuts.",
             "bookmarks saved destinations"),
         new("haven-pinned", "haven-bookmarks", "Pinned destinations", "bookmark", "Shortcuts available on the New Tab page.",
             Actions: [Open("New Tab shortcuts", "Add a destination, edit its name or remove its shortcut.", "browse://newtab/customise", "Edit shortcuts")]),

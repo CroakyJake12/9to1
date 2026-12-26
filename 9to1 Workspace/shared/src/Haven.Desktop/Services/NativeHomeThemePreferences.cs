@@ -347,21 +347,20 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
         CuiCustomTheme? custom = null)
     {
         var palette = CuiAccessibilityPalette.Resolve(source, accessibility);
-        var dark = palette.TideBase.ToHsl().L < .5;
         var panel = PreviewSurface(palette.TideBase, palette.Panel2);
         var tile = PreviewSurface(palette.TideBase, palette.PanelHover);
         var ink = palette.Text;
         var accent = palette.Accent;
         var (caption, panelRadius, tileRadius) = palette.Theme switch
         {
-            CuiTheme.Professional => ("Quiet, confident surfaces", 9, 4),
-            CuiTheme.Glow => ("One ambient field of light", 9, 4),
-            CuiTheme.Playful => ("Soft expressive tonal tiles", 19, 12),
+            CuiTheme.Professional => ("Flat colour and clear layers", 9, 4),
+            CuiTheme.Glow => ("Continuous ambient light", 9, 4),
+            CuiTheme.Playful => ("Tonal shapes and spring motion", 19, 12),
             CuiTheme.FrostedGlass => ("Translucent milk glass", 19, 12),
             CuiTheme.Bubble => ("Soft raised surfaces", 15, 8),
-            CuiTheme.Metallic => ("Titanium", 4, 4),
-            CuiTheme.Retro => ("Amber Console", 3, 4),
-            CuiTheme.Western => ("Leather & Copper", 9, 4),
+            CuiTheme.Metallic => ("Brushed titanium", 4, 4),
+            CuiTheme.Retro => ("Crisp lines and cool neutrals", 3, 4),
+            CuiTheme.Western => ("Leather and copper", 9, 4),
             _ => ("Bold ink and colour", 9, 4)
         };
         IBrush background = new SolidColorBrush(panel);
@@ -406,9 +405,8 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
                     tile = palette.PanelHover;
                     break;
                 case CuiTheme.Retro:
-                    background = new SolidColorBrush(Color.Parse(dark ? "#241A0B" : "#EBD7AD"));
-                    tile = Color.Parse(dark ? "#3F3526" : "#D4B77A");
-                    ink = Color.Parse(dark ? "#FFD685" : "#482E0D");
+                    background = new SolidColorBrush(palette.TideBase);
+                    tile = palette.Panel2;
                     break;
                 case CuiTheme.Western:
                     background = (IBrush)resources["CuiPanel2Brush"]!;
@@ -424,17 +422,14 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
         option["PreviewTile"] = customTile ?? new SolidColorBrush(tile);
         option["PreviewInk"] = new SolidColorBrush(ink);
         option["PreviewAccent"] = accentBrush;
-        option["PreviewAccentRadius"] = custom is null ? 8d : 8d * custom.ButtonRoundnessPercent / 100;
-        option["PreviewPanelRadius"] = custom is null ? 14 : panelRadius;
+        option["PreviewAccentRadius"] = custom is null
+            ? palette.Theme == CuiTheme.Retro ? 3d : 8d
+            : 8d * custom.ButtonRoundnessPercent / 100;
+        option["PreviewPanelRadius"] = panelRadius;
         option["PreviewTileRadius"] = tileRadius;
-        option["PreviewFont"] = (custom, palette.Theme) switch
-        {
-            (not null, _) when string.IsNullOrWhiteSpace(accessibility.InterfaceFontFamilyOverride) =>
-                CuiCustomThemeFonts.ResourceFamily(custom.Fonts.Main.Family),
-            (null, CuiTheme.Retro) => "monospace",
-            (null, CuiTheme.Western) => "serif",
-            _ => CuiTypography.ResolveInterfaceFontFamily(accessibility.InterfaceFontFamilyOverride)
-        };
+        option["PreviewFont"] = custom is not null && string.IsNullOrWhiteSpace(accessibility.InterfaceFontFamilyOverride)
+            ? CuiCustomThemeFonts.ResourceFamily(custom.Fonts.Main.Family)
+            : CuiTypography.ResolveInterfaceFontFamily(accessibility.InterfaceFontFamilyOverride);
     }
 
     internal static void BindAppearanceLayout(CuiControlLoader loader, CuiViewModel model)
@@ -453,30 +448,26 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
                 Math.Abs(width - previousWidth) < .1 && Math.Abs(gridWidth - previousGridWidth) < .1 && previousGallery == gallery) return;
             previousWidth = width; previousGridWidth = gridWidth; previousGallery = gallery;
             var compact = width < 640;
-            var gutter = gallery ? compact ? 16d : 36d : 12d;
-            var section = compact ? 18d : 24d;
-            var gap = compact ? 8d : 16d;
-            // The actual Wrap width already excludes the scroll rail and both
-            // levels of padding. Outer bounds overestimate it when scrolling.
-            var available = gridWidth > 0 ? gridWidth : Math.Max(1, width - 2 * (gutter + section));
-            var columns = compact ? Math.Clamp((int)Math.Floor((available + gap) / (140 + gap)), 1, 2)
-                : Math.Max(1, (int)Math.Floor((available + gap) / (220 + gap)));
-            model.Set("HomeAppearancePadding", gallery
-                ? compact ? "16 20 16 32" : "36 32 36 48"
-                : compact ? "12 12 12 24" : "12 32 12 24");
-            model.Set("HomeAppearanceSectionPadding", section);
+            var gutter = compact ? 16d : 28d;
+            var gap = compact ? 12d : 16d;
+            // Use the actual wrap width after scrollbar and page padding. Nine
+            // presets form three equal rows even on a large display.
+            var available = gridWidth > 0 ? gridWidth : Math.Max(1, width - 2 * gutter);
+            var columns = Math.Clamp((int)Math.Floor((available + gap) / (192 + gap)), 1, 3);
+            model.Set("HomeAppearancePadding", compact ? "16 22 20 32" : "28 28 36 48");
+            model.Set("HomeAppearanceSectionPadding", 0d);
             // Round down in displayed units: rounding three fractional card
             // widths up must not push the last card onto a new row.
             model.Set("HomeThemeTileWidth", Math.Max(1, Math.Floor((available - gap * (columns - 1)) / columns * scale) / scale));
-            model.Set("HomeThemeTileHeight", compact ? 166d : 184d);
-            model.Set("HomeThemeTilePadding", compact ? 12d : 16d);
+            model.Set("HomeThemeTileHeight", compact ? 150d : 156d);
+            model.Set("HomeThemeTilePadding", compact ? 12d : 14d);
             model.Set("HomeThemeTileGap", gap);
-            model.Set("HomeThemePreviewHeight", compact ? 60d : 76d);
-            model.Set("HomeThemePreviewTileHeight", compact ? 36d : 52d);
-            model.Set("HomeThemeTitleSize", compact ? 15d : 17d);
-            model.Set("HomeThemeCaptionSize", compact ? 12d : 13d);
+            model.Set("HomeThemePreviewHeight", compact ? 56d : 60d);
+            model.Set("HomeThemePreviewTileHeight", compact ? 32d : 36d);
+            model.Set("HomeThemeTitleSize", 15d);
+            model.Set("HomeThemeCaptionSize", 12d);
             model.Set("HomeDisplayRows", compact ? "Auto Auto" : "Auto");
-            model.Set("HomeDisplayColumns", compact ? "1fr" : "1fr 340");
+            model.Set("HomeDisplayColumns", compact ? "1fr" : "1fr 330");
             model.Set("HomeDisplayControlRow", compact ? 1 : 0);
             model.Set("HomeDisplayControlColumn", compact ? 0 : 1);
             model.Set("HomeDisplayControlAlignment", compact ? "Stretch" : "Right");
@@ -575,22 +566,19 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
             try { savedThemes = CuiCustomThemeContract.DeserializeLibrary(library); }
             catch (ArgumentException) { }
         var requestedName = value?.ThemeName;
-        // Every built-in (Specification V8 s2.C.a.ii.1) uses the checkmark
-        // selected state; custom themes and high-contrast mode keep the border.
-        var modernGallery = !Current.Accessibility.HighContrast &&
-            !savedThemes.Any(theme => string.Equals(theme.Name, requestedName, StringComparison.OrdinalIgnoreCase));
+        var selectedCustom = savedThemes.FirstOrDefault(theme =>
+            string.Equals(theme.Name, requestedName, StringComparison.OrdinalIgnoreCase));
+        var selectedPreset = selectedCustom is null ? CuiThemeCatalog.FindBuiltIn(requestedName) : null;
+        var modernGallery = !Current.Accessibility.HighContrast && selectedCustom is null;
         var comicKey = CuiThemeCatalog.ComicSelectionKey(savedThemes.Select(theme => theme.Name));
-        var comicSelected = CuiThemeCatalog.FindBuiltIn(requestedName)?.Theme == CuiTheme.Cinematic &&
-            !savedThemes.Any(theme => string.Equals(theme.Name, requestedName, StringComparison.OrdinalIgnoreCase));
         Dictionary<string, object?> ThemeOption(string name, string key, CuiTheme theme, CuiCustomTheme? custom = null)
         {
-            var selected = custom is null && theme == CuiTheme.Cinematic
-                ? comicSelected : !comicSelected && string.Equals(key, requestedName, StringComparison.OrdinalIgnoreCase);
+            var selected = custom is null ? selectedPreset?.Theme == theme : selectedCustom?.Id == custom.Id;
             var option = Option(name, "theme", key, selected);
             option["HasPreview"] = true;
             option["ShowSelectionCheck"] = modernGallery && selected;
             option["TileBorderWidth"] = Current.Accessibility.HighContrast ? 2d : !modernGallery && selected ? 3d : 0d;
-            option["TitleWeight"] = selected ? 850 : 800;
+            option["TitleWeight"] = selected ? 750 : 700;
             var appearance = Current.Appearance ?? CuiThemeScopeApplier.DetectAppearance();
             var accent = Current.EffectiveAccent.ResolveColour("app.home");
             var palette = CuiSurfacePaletteCatalog.For("Home", appearance, theme, accent);
@@ -600,9 +588,14 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
         }
         var themeChoices = available
             ? themes.Select(theme => ThemeOption(theme.DisplayName,
-                theme.Theme == CuiTheme.Cinematic ? comicKey : theme.DisplayName, theme.Theme))
+                theme.Theme switch
+                {
+                    CuiTheme.Cinematic => comicKey,
+                    CuiTheme.Playful => CuiThemeCatalog.ExpressiveId,
+                    _ => theme.DisplayName
+                }, theme.Theme))
                 .Concat(savedThemes.Select(theme => ThemeOption(
-                    string.Equals(theme.Name, CuiThemeCatalog.ComicName, StringComparison.OrdinalIgnoreCase)
+                    CuiThemeCatalog.FindBuiltIn(theme.Name) is not null
                         ? theme.Name + " (custom)" : theme.Name, theme.Name, theme.BaseTheme, theme))).ToArray()
             : Array.Empty<Dictionary<string, object?>>();
         var savedAccent = value?.Accent ?? HomeThemeAccentPreference.Default;
@@ -664,7 +657,7 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
                 .Select(mode => Option(mode == HomeDisplayMode.FollowSystem ? "Follow system" : mode.ToString(),
                     "mode", mode.ToString(), mode == display.Mode)).ToArray() : Array.Empty<Dictionary<string, object?>>(),
             ["HomeAppearanceScope"] = "Applies to this device profile.",
-            ["HomeAppearanceStatus"] = Diagnostic ?? (value is null ? "Appearance has not been loaded." : "Saved theme: " + (comicSelected ? CuiThemeCatalog.ComicName : requestedName)),
+            ["HomeAppearanceStatus"] = Diagnostic ?? (value is null ? "Appearance has not been loaded." : "Saved theme: " + (selectedPreset?.DisplayName ?? requestedName)),
             ["HomeThemeChoices"] = themeChoices,
             ["HomeAppearanceChoices"] = available ? new[] { "SuperBright", "Bright", "Dark", "SuperDark" }
                 .Select(name => Option(name is "SuperBright" ? "Super bright" : name is "SuperDark" ? "Super dark" : name, "appearance", name, name == value!.Appearance)).ToArray() : Array.Empty<Dictionary<string, object?>>(),
@@ -958,7 +951,9 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
         public bool TryResolve(string name, out string canonical)
         {
             var match = CuiThemeCatalog.FindBuiltIn(name);
-            canonical = CuiThemeCatalog.IsQualifiedComicKey(name.Trim()) ? name.Trim() : match?.DisplayName ?? "Professional";
+            canonical = CuiThemeCatalog.IsQualifiedComicKey(name.Trim()) ? name.Trim()
+                : match?.Theme == CuiTheme.Playful ? CuiThemeCatalog.ExpressiveId
+                : match?.DisplayName ?? "Professional";
             return match is not null;
         }
         public bool TryResolve(string name, string library, out string canonical)

@@ -203,7 +203,10 @@ public static class CuiSurfacePaletteCatalog
                 appearance, accentOverride is not null);
         if (theme is CuiTheme.Playful or CuiTheme.FrostedGlass)
             return ReferenceMaterial(palette, appearance, accent);
-        if (professionalGames && accentOverride is null) palette = palette with { Accent = accent };
+        // The general dark palette swaps in a lightened secondary tint.
+        // Professional derives its own solid action tones from the actual
+        // chosen colour. A lightened blend loses chroma before that step.
+        if (theme == CuiTheme.Professional) palette = palette with { Accent = accent };
         if (theme != CuiTheme.Glow) return Express(palette, appearance);
         if (appearance is CuiAppearance.Bright or CuiAppearance.Dark)
             return CuiAtlasGlowMaterial.Resolve(palette, appearance, accent);
@@ -468,34 +471,30 @@ public static class CuiSurfacePaletteCatalog
         });
     }
 
-    // Atlas v5.2's final appearance material table selects Amber Console for
-    // Retro. Material and reading colours stay independent of the app accent;
-    // the Light appearance is warm cream, not a forced dark-mode setting.
+    // Cool, compact surfaces. Keep the user’s accent for actions and selection.
     private static CuiPalette Retro(CuiPalette palette, CuiAppearance appearance)
     {
         var dark = appearance is CuiAppearance.Dark or CuiAppearance.SuperDark;
-        var canvas = Color.Parse(dark ? "#18120B" : "#F2DFB8");
-        if (appearance == CuiAppearance.SuperDark) canvas = Blend(canvas, Colors.Black, .16);
-        if (appearance == CuiAppearance.SuperBright) canvas = Blend(canvas, Colors.White, .35);
-        var panel = Color.Parse(dark ? "#271D0F" : "#FFEDC8");
-        var raised = Color.Parse(dark ? "#382B17" : "#E7CC96");
-        var text = Color.Parse(dark ? "#FFDC94" : "#4A2D0B");
-        // The reference's light muted ink is fractionally below 4.5:1 over
-        // its raised panel after byte rounding. Keep its hue, with the minimum
-        // tonal correction needed for the actually rendered supporting text.
-        var muted = CuiContrast.EnsureForegroundContrast(
-            Color.Parse(dark ? "#CAA763" : "#76521F"), raised, 4.5);
-        var inset = Blend(canvas, dark ? Colors.Black : Colors.White, dark ? .20 : .15);
+        var canvas = Color.Parse(appearance switch
+        {
+            CuiAppearance.SuperDark => "#0D0E11",
+            CuiAppearance.Dark => "#16171A",
+            CuiAppearance.SuperBright => "#FFFFFF",
+            _ => "#F7F8FA"
+        });
+        var panel = Color.Parse(dark ? "#1D1E22" : "#EFF0F3");
+        var raised = Color.Parse(dark ? "#26272C" : "#E6E8EC");
+        var inset = Blend(canvas, dark ? Colors.Black : Colors.White, dark ? .16 : .45);
+        var ink = Color.Parse(dark ? "#ECECF0" : "#202127");
+        var hover = Blend(raised, ink, .05);
+        var muted = CuiContrast.EnsureForegroundContrast(Color.Parse(dark ? "#A6A8B1" : "#565966"), hover, 4.5);
         return FinishPreset(palette with
         {
             TideBase = canvas, TideColour = inset,
-            Panel = panel, Panel2 = raised, Panel3 = inset,
-            PanelHover = Blend(raised, Colors.White, .06),
-            Text = text, TextSoft = muted, Muted = muted, Muted2 = muted,
-            Line = Blend(panel, muted, .24), LineStrong = Blend(panel, muted, .56),
-            Button = raised,
-            ButtonHover = Blend(raised, Colors.White, .06),
-            ButtonPressed = Blend(raised, Colors.Black, dark ? .13 : .07),
+            Panel = panel, Panel2 = raised, Panel3 = inset, PanelHover = hover,
+            Text = ink, TextSoft = muted, Muted = muted, Muted2 = muted,
+            Line = Blend(panel, muted, .22), LineStrong = Blend(panel, muted, .48),
+            Button = raised, ButtonHover = hover, ButtonPressed = Blend(raised, ink, .10),
             AccentSoft = Blend(panel, palette.Accent, dark ? .18 : .12)
         });
     }

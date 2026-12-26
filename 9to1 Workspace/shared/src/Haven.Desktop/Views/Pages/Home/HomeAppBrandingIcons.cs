@@ -6,7 +6,7 @@ using Avalonia.Media;
 using CakeOS.Cui.Themes;
 using Haven.Core;
 using Haven.Desktop.HavenUI.Backend;
-using Haven.UI;
+using Avalonia.Media.Imaging;
 
 namespace Haven.Desktop.Views.Pages.Home;
 
@@ -31,11 +31,8 @@ internal interface IHomeBrandObservationCoordinator
 /// <c>avares://Haven/Assets/OwnerAppIcons/{light,dark}/&lt;stem&gt;.png</c>; the binary blobs are
 /// integrated later by Home's private assembler, never here.
 ///
-/// The adapter composes ahead of the existing filled-rounded SVG Home rail and the shared canonical
-/// catalog inside the single CUI image-source registration. A known brand makes one bounded packaged
-/// PNG decode attempt; if the asset is not yet integrated or cannot be decoded, it honestly falls
-/// back to the app's existing catalog icon (rail SVG first, then the shared canonical vector), so the
-/// launcher keeps its current look until the binaries are present.
+/// App marks retain their distinct artwork. A missing asset uses the same
+/// live vector icon resolver as the navigation controls.
 /// </summary>
 public static class HomeAppBrandingIcons
 {
@@ -140,7 +137,11 @@ public static class HomeAppBrandingIcons
     {
         if (!TryParseBrandSource(source, out var stem, out var fallbackKey)) return null;
         var folder = AppearanceFolder(DetectAppearance(target));
-        if (PackagedBitmap.TryResolve(ResourceUri(stem, folder), out var image)) return image;
+        if (PackagedBitmap.TryResolve(ResourceUri(stem, folder), out var image))
+        {
+            RenderOptions.SetBitmapInterpolationMode(target, BitmapInterpolationMode.HighQuality);
+            return image;
+        }
         return FallbackFor(fallbackKey, target);
     }
 
@@ -221,59 +222,8 @@ public static class HomeAppBrandingIcons
         return CuiThemeScopeApplier.DetectAppearance();
     }
 
-    /// <summary>Honest existing fallback: the app's current catalog icon, rail filled-rounded SVG first
-    /// (so folder-keyed apps keep the rail folder), then the shared canonical vector catalog.</summary>
     private static IImage? FallbackFor(string key, Control target) =>
-        HomeRailPackagedIcons.Resolve("icon:" + key, target) ?? ResolveCanonical(key, target);
-
-    /// <summary>Shared canonical vector rendering (HavenIconCatalog), mirroring the browser/Spaces
-    /// canonical resolver so a missing/unintegrated brand asset keeps the exact generic icon.</summary>
-    private static IImage? ResolveCanonical(string key, Control target)
-    {
-        if (string.IsNullOrWhiteSpace(key) || key.Length > 64) return null;
-        if (!target.TryFindResource("CuiTextBrush", out var brushResource) || brushResource is not IBrush brush)
-            return null;
-        var sourceGeometry = HavenIconCatalog.Resolve(key);
-        var geometry = new StreamGeometry();
-        using (var writer = geometry.Open())
-        {
-            writer.SetFillRule(sourceGeometry.Path.FillRule == HavenFillRule.NonZero ? FillRule.NonZero : FillRule.EvenOdd);
-            foreach (var figure in sourceGeometry.Path.Figures)
-            {
-                writer.BeginFigure(new Point(figure.Start.X, figure.Start.Y), false);
-                foreach (var segment in figure.Segments)
-                {
-                    switch (segment)
-                    {
-                        case HavenLineSegment line:
-                            writer.LineTo(new Point(line.End.X, line.End.Y), true); break;
-                        case HavenQuadraticBezierSegment quadratic:
-                            writer.QuadraticBezierTo(new Point(quadratic.Control.X, quadratic.Control.Y),
-                                new Point(quadratic.End.X, quadratic.End.Y), true); break;
-                        case HavenCubicBezierSegment cubic:
-                            writer.CubicBezierTo(new Point(cubic.Control1.X, cubic.Control1.Y),
-                                new Point(cubic.Control2.X, cubic.Control2.Y),
-                                new Point(cubic.End.X, cubic.End.Y), true); break;
-                        case HavenArcSegment arc:
-                            writer.ArcTo(new Point(arc.End.X, arc.End.Y),
-                                new Size(arc.Radius.Width, arc.Radius.Height), arc.RotationDegrees, arc.IsLargeArc,
-                                arc.SweepDirection == HavenSweepDirection.Clockwise
-                                    ? SweepDirection.Clockwise : SweepDirection.CounterClockwise, true); break;
-                        default: return null;
-                    }
-                }
-                writer.EndFigure(figure.Closed);
-            }
-        }
-        var image = new DrawingImage(new GeometryDrawing
-        {
-            Geometry = geometry,
-            Pen = new Pen(brush, 1.8, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round)
-        });
-        if (sourceGeometry.ViewBox is { } viewBox)
-            image.Viewbox = new Rect(viewBox.X, viewBox.Y, viewBox.Width, viewBox.Height);
-        return image;
-    }
+        NineToOne.Web.BrowserCanonicalIcons.ResolveCatalogIcon(key, target);
 
     /// <summary>Bounded icon-key sanitisation, identical to the launcher's existing rule.</summary>
     private static string SafeIconKey(string? key)

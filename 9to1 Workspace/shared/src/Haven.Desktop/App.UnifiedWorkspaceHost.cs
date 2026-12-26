@@ -556,9 +556,6 @@ public sealed partial class App
                     V10ActiveWork = _services.GetRequiredService<V10HavenActiveWorkService>(),
                     V10ScheduledWork = _services.GetRequiredService<V10ScheduledWorkService>(),
                     V10ContextualAgents = _services.GetRequiredService<V10ContextualAgentService>(),
-                    V10HavenBrowser = _services.GetRequiredService<V10HavenBrowserService>(),
-                    V10Assistant = _services.GetRequiredService<V10AssistantService>(),
-                    V10TeamVisibility = _services.GetRequiredService<V10TeamVisibilityService>(),
                     OpenPermissionReviewAsync = async token =>
                     {
                         await AdmitHomeSettingsAsync(request, token);
@@ -684,7 +681,7 @@ public sealed partial class App
             _workspace.PropertyChanged += OnSelectedAppPresentationChanged;
             var controlRegistry = scene.ControlRegistry
                 ?? throw new InvalidOperationException("The original Browse CUI control registry is unavailable.");
-            controlRegistry.RegisterImageSourceResolver((source, target) =>
+            NineToOne.Web.BrowserCanonicalIcons.Register(controlRegistry, (source, target) =>
                 source == HavenTabLogo && HomeAppBrandingIcons.PackagedBitmap.TryResolve(source, out var logo)
                     ? logo : HomeAppBrandingIcons.Resolve(source, target) ?? HavenPackagedSvgResolver.Resolve(source, target));
             ReleaseStartupHarness();
@@ -793,19 +790,20 @@ public sealed partial class App
                 return LocationIcons + (address.Authority switch
                 {
                     "newtab" or "private-newtab" => "newtab",
-                    "bookmarks" or "history" or "downloads" => "utility",
+                    "bookmarks" => "bookmark",
+                    "history" or "downloads" => "utility",
                     "settings" => "settings",
                     _ => address.ResourceSegments.FirstOrDefault() switch
                     {
-                        "settings" => "settings", "library" => "library", "models" => "apps",
-                        "dashboard" => "home", _ => "apps"
+                        "settings" => "settings", "library" => "library", "models" => "layers",
+                        "dashboard" => "dashboard", "assistants" => "assistant",
+                        "explore" => "home", "briefing" => "page", _ => "apps"
                     }
                 }) + ".svg";
             if (address.Namespace != AppContentNamespace.NativeApp) return null;
-            if (address.Authority == "mesh") return "avares://Haven/Assets/HomeRail/home-rail-mesh.svg";
+            if (address.Authority == "mesh") return "icon:devices-network";
             var mode = BuiltInModeSeed.Modes.FirstOrDefault(item => item.Key == address.Authority);
-            return mode is not null && HomeAppBrandingIcons.TryGetBrandStem(mode.Id, mode.Source, out _)
-                ? HomeAppBrandingIcons.SourceFor(mode.IconKey, mode.Id, mode.Source) : null;
+            return mode is null ? null : HomeAppBrandingIcons.SourceFor(mode.IconKey, mode.Id, mode.Source);
         }
 
         /// <summary>

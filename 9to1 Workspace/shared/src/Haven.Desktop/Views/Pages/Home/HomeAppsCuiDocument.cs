@@ -24,7 +24,7 @@ internal static class HomeAppsCuiDocument
     public static CuiControlRegistry CreateControlRegistry(IHomeBrandObservationCoordinator? coordinator = null)
     {
         var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
-        // Keep one resolver registration: only the Home navigation opts out of filled artwork.
+        // All interface icons share the same vector catalogue. Owner app artwork keeps its own resolver.
         BrowserCanonicalIcons.Register(registry, (source, target) =>
         {
             // Reconcile the actual rendered target before EVERY resolver branch (rail SVG, brand PNG,
@@ -35,6 +35,8 @@ internal static class HomeAppsCuiDocument
             const string navigationPrefix = "home-nav:";
             if (source.StartsWith(navigationPrefix, StringComparison.Ordinal))
                 return BrowserCanonicalIcons.ResolveCatalogIcon(source[navigationPrefix.Length..], target);
+            if (source.StartsWith("icon:", StringComparison.Ordinal))
+                return BrowserCanonicalIcons.ResolveCatalogIcon(source[5..], target);
             if (string.Equals(source, "avares://Haven/Assets/repeat-loop.svg", StringComparison.Ordinal) ||
                 string.Equals(source, "avares://Haven/Assets/ping-pong.svg", StringComparison.Ordinal))
                 return Haven.Desktop.HavenUI.Backend.HavenPackagedSvgResolver.Resolve(source, target);

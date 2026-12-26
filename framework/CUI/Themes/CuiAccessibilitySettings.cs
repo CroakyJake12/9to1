@@ -62,8 +62,7 @@ public static class CuiTypography
     /// <summary>Preset chrome typography. An explicit accessibility choice retains
     /// its existing fallback chain; authored control/document fonts remain separate.</summary>
     public static string ResolveThemeInterfaceFontFamily(CuiTheme theme, string? preferredFamily = null) =>
-        theme == CuiTheme.Retro && string.IsNullOrWhiteSpace(preferredFamily)
-            ? RetroInterfaceFontFamily : ResolveInterfaceFontFamily(preferredFamily);
+        ResolveInterfaceFontFamily(preferredFamily);
 
     public static string ResolveCodeFontFamily(string? preferredFamily = null) =>
         ResolveFamily(preferredFamily, CodeFontFamily);

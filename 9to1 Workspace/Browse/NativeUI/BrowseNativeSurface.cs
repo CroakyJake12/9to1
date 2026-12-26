@@ -1077,8 +1077,10 @@ internal sealed partial class BrowseEngineViewport : ContentControl
             : !selected.Address.IsWeb
                 ? (string.IsNullOrWhiteSpace(selected.Title) ? "Couldn’t open app" : $"Couldn’t open {selected.Title}")
                 : "Browser renderer unavailable";
-        _unavailable.Text = !selected.Address.IsWeb || selected.EngineState == BrowseEngineState.Crashed ? selected.Status :
-            "The native " + (selected.Engine == BrowseEngineKind.Gecko ? "Firefox" : "Chromium") + " renderer is not connected. Tab identity, bookmarks and browser settings are retained.";
+        _unavailable.Text = selected.RestoreGuidance ?? (selected.EngineState == BrowseEngineState.Crashed
+            ? "Open Browser tools and select Recover this tab. Your address and bookmarks are still available."
+            : !selected.Address.IsWeb ? selected.Status
+            : "The page can’t load at the moment. Your address and bookmarks are still available.");
         PlaceInPane(_unavailableCard, state.PaneTabIds, selected.Id, state.SplitOrientation);
     }
 

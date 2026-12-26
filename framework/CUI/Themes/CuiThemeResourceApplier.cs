@@ -393,7 +393,8 @@ public static class CuiThemeResourceApplier
         resources["CuiSwitchHoverBrush"] = new SolidColorBrush(WithAlpha(palette.LineStrong, dark ? (byte)0x73 : (byte)0x61));
         resources["CuiSwitchThumbBrush"] = new SolidColorBrush(Color.Parse("#FFFFFFFF"));
         // Slider rail: a fixed-height decorative rail, fully rounded at half its own height.
-        var railHeight = 24d * settings.DisplayScale;
+        // The visual rail is independent of the thumb and draggable hit area.
+        var railHeight = (professional && !settings.HighContrast ? 8d : 24d) * settings.DisplayScale;
         var unusedRail = Blend(palette.Panel, palette.Text, settings.HighContrast ? .45 : .23);
         // Use a clean white circular thumb framed by the accent edge in standard modes;
         // reserve pure-black contrast switching for high-contrast accessibility mode.
@@ -673,14 +674,14 @@ public static class CuiThemeResourceApplier
     {
         var hue = palette.Accent.ToHsl();
         var dark = Luminance(palette.Panel) < .35;
-        var saturation = Math.Min(1, hue.S * 1.12);
-        var level = dark ? .37 : .34;
+        var saturation = Math.Min(1, hue.S * 1.18);
+        var level = dark ? .39 : .36;
         Color Tone(double lightness, double contrast) =>
             CuiContrast.EnsureForegroundContrast(new HslColor(1, hue.H, saturation, lightness).ToRgb(), Colors.White, contrast);
 
         // Bold flat tiers. Each step gets brighter on hover while retaining
         // white ink, including pale, yellow and custom accent choices.
-        var primary = Tone(level, 6);
+        var primary = Tone(level, dark ? 5.6 : 6);
         var secondary = Tone(level * .75, 8.8);
         var tertiary = Tone(level * .48, 12);
         var hover = Tone(level * 1.2, 4.75);
@@ -708,7 +709,11 @@ public static class CuiThemeResourceApplier
         resources["CuiAccentTextHoverForegroundBrush"] = new SolidColorBrush(bright);
         resources["CuiAccentTextPressedForegroundBrush"] = new SolidColorBrush(bright);
         resources["CuiAccentTextPressedBrush"] = new SolidColorBrush(WithAlpha(ink, 28));
-        resources["CuiAccentBrush"] = new SolidColorBrush(palette.Accent);
+        resources["CuiAccentBrush"] = resources["CuiAccentPrimaryBrush"];
+        resources["CuiAccentPrimaryColor"] = primary;
+        resources["CuiAccentSecondaryColor"] = secondary;
+        resources["CuiAccentTertiaryColor"] = tertiary;
+        resources["CuiSelectionIndicatorBrush"] = resources["CuiAccentPrimaryBrush"];
         resources["CuiAccentPressedBrush"] = resources["CuiAccentPrimaryPressedBrush"];
         resources["PrimaryBrush"] = resources["CuiAccentPrimaryBrush"];
         resources["CuiAccentForegroundBrush"] = Brushes.White;

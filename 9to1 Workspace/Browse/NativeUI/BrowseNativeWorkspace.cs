@@ -52,13 +52,16 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     private BrowseChromeSnapshot _snapshot;
     private TabRow[] _tabRows = [];
     private TabGroupRow[] _tabGroupRows = [];
+    private Guid? _reviewHistoryTab;
+    private bool ReviewingHistory => _snapshot.SelectedTab is { NativePage: BrowserNativePage.History } tab &&
+        tab.Id == _reviewHistoryTab && _snapshot.History.Count > 0;
     private SavedEntryRow[] _bookmarkRows = [], _historyRows = [], _downloadRows = [];
     private long _savedEpoch;
     private long _rowEpoch;
     private long _groupRowEpoch;
     private int _pendingTabSelections;
     private string _groupName = "Research";
-    private string _address, _find = string.Empty, _historyQuery = string.Empty, _status;
+    private string _address, _find = string.Empty, _historyQuery = string.Empty, _bookmarkQuery = string.Empty, _status;
     private bool _addressDraft, _busy, _ready, _disposed, _toolsOpen, _managePageOpen, _storagePanelOpen, _workspaceToolsOpen, _engineOptionsOpen, _diagnosticsOpen, _findPageOpen, _tabLayoutOpen, _splitOptionsOpen, _tabActionsOpen, _profileMenuOpen, _manageUsersOpen;
     private HavenHostMenusProjection? _hostMenus;
     private string _hostMenusOutcome = "Open the profile menu to load the canonical V10 host-menus state.";
@@ -334,6 +337,24 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "IsNotLoading" => !selected.IsLoading,
             "IsWebPage" => selected.Address.IsWeb,
             "IsNativePage" => selected.NativePage != BrowserNativePage.None,
+            "UtilityNavigation" => IsUtility,
+            "UtilityColumns" => !IsUtility ? "0 1fr" : _searchViewportWidth < 790 ? "60 1fr" : _searchViewportWidth < 1120 ? "226 1fr" : "260 1fr",
+            "UtilityLabels" => _searchViewportWidth >= 790,
+            "UtilityBookmarksTip" => _searchViewportWidth >= 790 ? string.Empty : "Bookmarks",
+            "UtilityHistoryTip" => _searchViewportWidth >= 790 ? string.Empty : "History",
+            "UtilityDownloadsTip" => _searchViewportWidth >= 790 ? string.Empty : "Downloads",
+            "UtilitySettingsTip" => _searchViewportWidth >= 790 ? string.Empty : "Browser settings",
+            "UtilityPadding" => _searchViewportWidth < 790 ? "16 18 16 24" : "28 28 36 48",
+            "HasBookmarkQuery" => _bookmarkQuery.Length > 0,
+            "BookmarkQuery" => _bookmarkQuery,
+            "HasBookmarks" => _snapshot.Bookmarks.Count > 0,
+            "HasHistory" => _snapshot.History.Count > 0,
+            "HistoryClearReview" => ReviewingHistory,
+            "HistoryClearIdle" => !ReviewingHistory,
+            "ShowDownloadReview" => !string.IsNullOrWhiteSpace(_snapshot.Downloads.ReviewStatus),
+            "ShowDownloadPrompt" => _selectedDownloadId is not null && _downloadDestinations.Length > 0,
+            "ShowDownloadOpenStatus" => _downloadRows.Length > 0 && !string.IsNullOrWhiteSpace(_downloadFilesStatus),
+            "ShowRegistrationRetry" => CanRetryOriginalDownloadRegistration,
             "IsHistory" => selected.NativePage == BrowserNativePage.History,
             "IsBookmarks" => selected.NativePage == BrowserNativePage.Bookmarks,
             "IsDownloads" => selected.NativePage == BrowserNativePage.Downloads,
@@ -346,7 +367,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 ? "Older browser storage has no verified profile owner. It is preserved and isolated until reviewed; no account data was imported."
                 : string.Empty,
             "NativeTitle" => selected.Title,
-            "EmptyBookmarks" => _bookmarkRows.Length == 0,
+            "EmptyBookmarks" => _snapshot.Bookmarks.Count == 0,
+            "EmptyBookmarkResults" => _snapshot.Bookmarks.Count > 0 && _bookmarkRows.Length == 0,
+            "BookmarkResultSummary" => CountLabel(_bookmarkRows.Length, _snapshot.Bookmarks.Count, "bookmark"),
             "EmptyHistory" => _snapshot.History.Count == 0,
             "EmptyHistoryResults" => _snapshot.History.Count > 0 && _historyRows.Length == 0,
             "EmptyDownloads" => _downloadRows.Length == 0,
@@ -400,7 +423,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "History" => _historyRows,
             "HistoryQuery" => _historyQuery,
             "HasHistoryQuery" => _historyQuery.Length > 0,
-            "HistoryResultSummary" => $"Showing {_historyRows.Length.ToString("N0", CultureInfo.CurrentCulture)} of {_snapshot.History.Count.ToString("N0", CultureInfo.CurrentCulture)} visits",
+            "HistoryResultSummary" => CountLabel(_historyRows.Length, _snapshot.History.Count, "visit"),
             "Downloads" => _downloadRows,
             "Haven.Embedded" => IsEmbeddedHost,
             "Haven.ModelDetailsVisible" => _searchViewportWidth >= 940,
@@ -455,7 +478,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "ProfileMenuMaxHeight" => Math.Clamp(_searchViewportHeight - 112, 0, 720),
             "MonitorAvailable" => _hostContext is IHavenResourceMonitorContext,
             "MonitorOpen" => _monitorOpen,
-            "MonitorChevron" => _monitorOpen ? "▾" : "›",
+            "MonitorChevron" => _monitorOpen ? "icon:chevron-down" : "icon:chevron-right",
             "MonitorModel" => MonitorModel(),
             "MonitorHasLoaded" => _monitor is { LoadedModels.Count: > 0 },
             "MonitorLoaded" => _monitor is { LoadedModels.Count: > 0 } loaded
@@ -512,18 +535,20 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "V10HostMenusOutcome" => _hostMenusOutcome,
             "V10HostMenusRefreshAvailable" => _hostContext is IHavenHostMenusContext && IsReady && !_busy,
             "AllowPopups" => SelectedWebPopupsAllowed(_snapshot),
-            "WebToolsChevron" => _toolsOpen ? "▾" : "›",
-            "ManagePageChevron" => _managePageOpen ? "▾" : "›",
-            "StorageChevron" => _storagePanelOpen ? "▾" : "›",
-            "WorkspaceToolsChevron" => _workspaceToolsOpen ? "▾" : "›",
-            "EngineOptionsChevron" => _engineOptionsOpen ? "▾" : "›",
-            "DiagnosticsChevron" => _diagnosticsOpen ? "▾" : "›",
-            "FindPageChevron" => _findPageOpen ? "▾" : "›",
-            "TabLayoutChevron" => _tabLayoutOpen ? "▾" : "›",
-            "SplitOptionsChevron" => _splitOptionsOpen ? "▾" : "›",
-            "TabActionsChevron" => _tabActionsOpen ? "▾" : "›",
+            "WebToolsChevron" => _toolsOpen ? "icon:chevron-down" : "icon:chevron-right",
+            "ManagePageChevron" => _managePageOpen ? "icon:chevron-down" : "icon:chevron-right",
+            "StorageChevron" => _storagePanelOpen ? "icon:chevron-down" : "icon:chevron-right",
+            "WorkspaceToolsChevron" => _workspaceToolsOpen ? "icon:chevron-down" : "icon:chevron-right",
+            "EngineOptionsChevron" => _engineOptionsOpen ? "icon:chevron-down" : "icon:chevron-right",
+            "DiagnosticsChevron" => _diagnosticsOpen ? "icon:chevron-down" : "icon:chevron-right",
+            "FindPageChevron" => _findPageOpen ? "icon:chevron-down" : "icon:chevron-right",
+            "TabLayoutChevron" => _tabLayoutOpen ? "icon:chevron-down" : "icon:chevron-right",
+            "SplitOptionsChevron" => _splitOptionsOpen ? "icon:chevron-down" : "icon:chevron-right",
+            "TabActionsChevron" => _tabActionsOpen ? "icon:chevron-down" : "icon:chevron-right",
             "DownloadOpenStatus" => _downloadFilesStatus,
-            "DownloadStatus" => _snapshot.Downloads.Status,
+            "DownloadStatus" => _snapshot.Downloads.IsSupported
+                ? "Review requests and open completed downloads in Files."
+                : "Downloads aren’t available for this profile.",
             "CanBack" => IsActionAvailable("9to1.Browse.Back") == true,
             "CanForward" => IsActionAvailable("9to1.Browse.Forward") == true,
             "CanEdit" => _ready && !_busy && !_retiring && !_disposed,
@@ -550,8 +575,14 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 _tabSearchQuery = searchText;
                 IssueTabSearchRows();
                 break;
+            case "BookmarkQuery":
+                if (value is not string bookmarkText || bookmarkText.Length > 2048) return false;
+                _bookmarkQuery = bookmarkText;
+                IssueSavedEntryRows();
+                break;
             case "HistoryQuery":
                 if (value is not string historyText || historyText.Length > 2048) return false;
+                _reviewHistoryTab = null;
                 _historyQuery = historyText;
                 IssueSavedEntryRows();
                 break;
@@ -657,7 +688,14 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "9to1.Browse.NextTab" or "9to1.Browse.PreviousTab" => _snapshot.Tabs.Count > 1,
             "9to1.Browse.RemoveBookmark" => _snapshot.Bookmarks.Count > 0,
             "9to1.Browse.RemoveHistoryEntry" => _snapshot.History.Count > 0,
+            "9to1.Browse.SwitchBookmarks" => IsUtility && _originalActionAvailability("9to1.Browse.OpenBookmarksPage"),
+            "9to1.Browse.SwitchHistory" => IsUtility && _originalActionAvailability("9to1.Browse.OpenHistoryPage"),
+            "9to1.Browse.SwitchDownloads" => IsUtility && _originalActionAvailability("9to1.Browse.OpenDownloadsPage"),
+            "9to1.Browse.SwitchSettings" => IsUtility && _originalActionAvailability("9to1.Browse.OpenSettingsPage"),
+            "9to1.Browse.ClearHistory" => tab.NativePage == BrowserNativePage.History && _snapshot.History.Count > 0 && !ReviewingHistory,
+            "9to1.Browse.ConfirmClearHistory" or "9to1.Browse.CancelClearHistory" => ReviewingHistory,
             "9to1.Browse.ResetHistoryQuery" => _historyQuery.Length > 0,
+            "9to1.Browse.ResetBookmarkQuery" => _bookmarkQuery.Length > 0,
             "9to1.Browse.ToggleTabPinned" => !tab.IsHome,
             "9to1.Browse.MoveTabLeft" => _chrome.CanMoveTab(tab.Id, -1),
             "9to1.Browse.MoveTabRight" => _chrome.CanMoveTab(tab.Id, 1),
@@ -684,7 +722,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "9to1.Browse.ApprovePendingDownload" => _pendingDownloadRows.Any(row => IsCurrentPendingDownloadTarget(row.Target, approving: true)),
             "9to1.Browse.RejectPendingDownload" => _pendingDownloadRows.Any(row => IsCurrentPendingDownloadTarget(row.Target, approving: false)),
             "9to1.Browse.NewTab" or "9to1.Browse.NewPrivateTab" or "9to1.Browse.SelectTab" or
-                "9to1.Browse.ClearHistory" or "9to1.Browse.OpenHistoryPage" or "9to1.Browse.OpenBookmarksPage" or
+                "9to1.Browse.OpenHistoryPage" or "9to1.Browse.OpenBookmarksPage" or
                 "9to1.Browse.OpenDownloadsPage" or "9to1.Browse.OpenSettingsPage" or
                 "9to1.Browse.EnableHistory" or "9to1.Browse.DisableHistory" or
                 "9to1.Browse.EnableTabRestore" or "9to1.Browse.DisableTabRestore" => true,
@@ -967,6 +1005,24 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             {
                 case "9to1.Browse.DismissExploreBrief": DismissNavigationBrief(parameter); break;
                 case "9to1.Browse.BackToExplore": presentationStatus = await ReturnToNavigationBriefAsync(parameter, token); break;
+                case "9to1.Browse.SwitchBookmarks":
+                case "9to1.Browse.SwitchHistory":
+                case "9to1.Browse.SwitchDownloads":
+                case "9to1.Browse.SwitchSettings":
+                    var targetPage = command switch
+                    {
+                        "9to1.Browse.SwitchBookmarks" => BrowserNativePage.Bookmarks,
+                        "9to1.Browse.SwitchHistory" => BrowserNativePage.History,
+                        "9to1.Browse.SwitchDownloads" => BrowserNativePage.Downloads,
+                        _ => BrowserNativePage.Settings
+                    };
+                    if (!IsUtility || _chrome.State.SelectedTabId != tabId || targetPage == _snapshot.SelectedTab.NativePage) break;
+                    var utility = AppContentAddress.Parse(BrowserNativePages.Address(targetPage).AbsoluteUri);
+                    await Operation(() => _chrome.OpenContentAsync(utility, false, tabId, token));
+                    _addressDraft = false;
+                    if (targetPage == BrowserNativePage.Downloads && _snapshot.Downloads.IsSupported)
+                        await Operation(() => _chrome.RefreshDownloadsAsync(token));
+                    break;
                 case "9to1.Browse.OpenHistoryPage": await Operation(() => _chrome.OpenNativePageAsync(BrowserNativePage.History, token)); _addressDraft = false; break;
                 case "9to1.Browse.OpenBookmarksPage": await Operation(() => _chrome.OpenNativePageAsync(BrowserNativePage.Bookmarks, token)); _addressDraft = false; break;
                 case "9to1.Browse.OpenDownloadsPage":
@@ -1009,6 +1065,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     var destination = AppContentAddress.Parse(settings);
                     if (!_chrome.RecognizesLocation(destination))
                     {
+                        _addressDraft = true;
                         _addressError = "This Settings page is unavailable. Open Settings from Apps to continue.";
                         break;
                     }
@@ -1142,10 +1199,18 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     var removedVisit = (SavedEntrySelection)parameter!;
                     await Operation(() => _chrome.RemoveHistoryEntryAsync(removedVisit.Id, token));
                     break;
-                case "9to1.Browse.ResetHistoryQuery": _historyQuery = string.Empty; break;
+                case "9to1.Browse.ResetHistoryQuery": _reviewHistoryTab = null; _historyQuery = string.Empty; break;
+                case "9to1.Browse.ResetBookmarkQuery": _bookmarkQuery = string.Empty; break;
                 case "9to1.Browse.ResetSiteEngine": await Operation(() => _chrome.ResetSiteEngineAsync(token)); break;
                 case "9to1.Browse.Bookmark": await Operation(() => _chrome.ToggleBookmarkAsync(token)); break;
-                case "9to1.Browse.ClearHistory": await Operation(() => _chrome.ClearHistoryAsync(token)); break;
+                case "9to1.Browse.ClearHistory": _reviewHistoryTab = tabId; break;
+                case "9to1.Browse.CancelClearHistory": _reviewHistoryTab = null; break;
+                case "9to1.Browse.ConfirmClearHistory":
+                    if (!ReviewingHistory || _chrome.State.SelectedTabId != _reviewHistoryTab) break;
+                    _reviewHistoryTab = null;
+                    await Operation(() => _chrome.ClearHistoryAsync(token));
+                    _historyQuery = string.Empty;
+                    break;
                 case "9to1.Browse.ShowDownloadInFiles": await ShowOriginalDownloadInFilesAsync(parameter!, token); break;
                 case "9to1.Browse.RegisterDownloadDestination": await RegisterOriginalDownloadDestinationAsync(parameter!, token); break;
                 case "9to1.Browse.RetryDownloadRegistration": await RetryOriginalDownloadRegistrationAsync(token); break;
@@ -1351,6 +1416,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         {
             if (_profileMenuOpen || _manageUsersOpen) DismissTransientMenus();
         }
+        if (snapshot.SelectedTabId != _reviewHistoryTab || snapshot.SelectedTab.NativePage != BrowserNativePage.History ||
+            snapshot.History.Count == 0) _reviewHistoryTab = null;
         OnAskTabChanged(snapshot);
         _snapshot = snapshot; RefreshNavigationBriefs(); ObservePageCommand(); IssueCurrentRows(); IssueGroupRows(); IssueSavedEntryRows(); IssuePendingDownloadRows();
         if (!_addressDraft) ApplyOmniboxLocation(snapshot.SelectedTab);
@@ -1705,6 +1772,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 "DropEdgeBrush" => row.DropEdgeBrush, "DropInvalidBrush" => row.DropInvalidBrush, _ => TabContextValue(row, path) };
         else if (item is SavedEntryRow saved && _bookmarkRows.Concat(_historyRows).Concat(_downloadRows).Any(current => ReferenceEquals(current, saved)))
             value = path switch { "Key" => saved.Key, "Label" => saved.Label, "Detail" => saved.Detail, "Target" => saved.Target,
+                "Icon" => saved.Icon,
+                "OpenLabel" => saved.Label + " · " + saved.Detail,
                 "RemoveLabel" => saved.Target is SavedEntrySelection { Kind: SavedEntryKind.History }
                     ? "Remove history visit " + saved.Label + " · " + saved.Detail
                     : "Remove bookmark " + saved.Label, _ => null };
@@ -1712,24 +1781,35 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     }
     private enum SavedEntryKind { Bookmark, History, Download }
     private sealed record SavedEntrySelection(BrowseNativeWorkspace Owner, SavedEntryKind Kind, Guid Id, long Epoch);
+    private static string CountLabel(int shown, int total, string singular) =>
+        (shown == total ? $"{total:N0}" : $"{shown:N0} of {total:N0}") + $" {singular}{(total == 1 ? "" : "s")}";
+
     private void IssueSavedEntryRows()
     {
-        var bookmarks = _snapshot.Bookmarks.Select(entry => (entry.Id, Label: entry.Title,
-            Detail: entry.AppProfileId is null ? entry.Address : AppLocationLabel(AppContentAddress.Parse(entry.Address)))).ToArray();
+        var filter = _bookmarkQuery.Trim();
+        var bookmarks = _snapshot.Bookmarks.Select(entry =>
+        {
+            var app = entry.AppProfileId is null ? null : AppContentAddress.Parse(entry.Address);
+            var detail = app is null ? entry.Address : AppLocationLabel(app);
+            var icon = app is null ? ChromeIcon("web") : _tabIconSource?.Invoke(app) ?? ChromeIcon("apps");
+            return (entry.Id, Label: entry.Title, Detail: detail, Icon: icon);
+        }).Where(entry => filter.Length == 0 || entry.Label.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+            entry.Detail.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToArray();
         var query = _historyQuery.Trim();
         var history = _snapshot.History.Where(entry => query.Length == 0 ||
                 entry.Title.Contains(query, StringComparison.OrdinalIgnoreCase) || entry.Address.Contains(query, StringComparison.OrdinalIgnoreCase))
             .Select(entry => (entry.Id, Label: entry.Title,
-                Detail: entry.VisitedAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) + " · " + entry.Address)).ToArray();
+                Detail: entry.VisitedAt.ToLocalTime().ToString("d MMM yyyy, HH:mm", CultureInfo.CurrentCulture) + " · " + entry.Address, Icon: ChromeIcon("web"))).ToArray();
         var downloads = _snapshot.Downloads.Items.Select(entry => (entry.Id, Label: entry.FileName,
-            Detail: entry.SizeBytes.ToString("N0", CultureInfo.CurrentCulture) + " bytes · " + entry.Address)).ToArray();
-        static bool Same(SavedEntryRow[] rows, (Guid Id, string Label, string Detail)[] actual) =>
+            Detail: entry.SizeBytes.ToString("N0", CultureInfo.CurrentCulture) + " bytes · " + entry.Address, Icon: ChromeIcon("download"))).ToArray();
+        static bool Same(SavedEntryRow[] rows, (Guid Id, string Label, string Detail, string Icon)[] actual) =>
             rows.Length == actual.Length && rows.Zip(actual).All(pair => pair.First.Key == pair.Second.Id.ToString("D") &&
-                pair.First.Label == pair.Second.Label && pair.First.Detail == pair.Second.Detail);
+                pair.First.Label == pair.Second.Label && pair.First.Detail == pair.Second.Detail && pair.First.Icon == pair.Second.Icon);
         if (Same(_bookmarkRows, bookmarks) && Same(_historyRows, history) && Same(_downloadRows, downloads)) return;
         var epoch = checked(++_savedEpoch);
-        SavedEntryRow[] Issue((Guid Id, string Label, string Detail)[] actual, SavedEntryKind kind) => actual
-            .Select(entry => new SavedEntryRow(new SavedEntrySelection(this, kind, entry.Id, epoch), entry.Id.ToString("D"), entry.Label, entry.Detail)).ToArray();
+        SavedEntryRow[] Issue((Guid Id, string Label, string Detail, string Icon)[] actual, SavedEntryKind kind) => actual
+            .Select(entry => new SavedEntryRow(new SavedEntrySelection(this, kind, entry.Id, epoch), entry.Id.ToString("D"), entry.Label, entry.Detail)
+                { Icon = entry.Icon }).ToArray();
         _bookmarkRows = Issue(bookmarks, SavedEntryKind.Bookmark); _historyRows = Issue(history, SavedEntryKind.History);
         _downloadRows = Issue(downloads, SavedEntryKind.Download);
     }
@@ -1747,7 +1827,10 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             _ => false
         };
     }
-    public sealed record SavedEntryRow(object Target, string Key, string Label, string Detail);
+    public sealed record SavedEntryRow(object Target, string Key, string Label, string Detail)
+    {
+        public string Icon { get; init; } = ChromeIcon("page");
+    }
 
     public sealed record UsageWindowRow(string Key, string Label, double UsedUnits, double LimitUnits);
     public bool TrySetItemValue(object item, string path, object? value) => false;

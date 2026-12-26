@@ -105,12 +105,12 @@ internal sealed class NativeHomeThemeCreator : IDisposable
         _showInCategory = show;
         _showPalette = palette;
         var editing = _open && show;
-        _host.Set("HomeAppearanceMaxWidth", palette ? 682d : editing ? 1080d : 1220d);
+        _host.Set("HomeAppearanceMaxWidth", editing ? 1080d : 1040d);
         _host.Set("HomeThemeCreatorVisible", editing);
         _host.Set("HomeThemeGalleryVisible", !editing && !palette);
         _host.Set("HomePaletteVisible", palette);
         _host.Set("HomeAccentPanelVisible", !editing);
-        _host.Set("HomeAccentPanelPadding", palette ? "24" : "20");
+        _host.Set("HomeAccentPanelPadding", "0");
     }
 
     private void SyncOpen(object? sender, PropertyChangedEventArgs args)

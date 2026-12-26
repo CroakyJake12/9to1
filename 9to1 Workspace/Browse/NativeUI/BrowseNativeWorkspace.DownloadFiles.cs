@@ -9,7 +9,7 @@ public sealed partial class BrowseNativeWorkspace : IBrowserOriginalDownloadReco
 {
     private readonly IBrowserOriginalDownloadFilesService? _originalDownloadFilesService;
     private readonly ConditionalWeakTable<IBrowserOriginalDownloadRecordObservation, DownloadRecordObservation> _issuedDownloadRecords = new();
-    private string _downloadFilesStatus = "Connect Files to locate or keep completed downloads.";
+    private string _downloadFilesStatus = string.Empty;
     private Guid? _selectedDownloadId;
     private IBrowserOriginalDownloadContent? _selectedOriginalContent;
     private DownloadDestinationRow[] _downloadDestinations = [];

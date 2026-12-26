@@ -36,7 +36,7 @@ public static class BrowserNativePages
         BrowserNativePage.History => "History",
         BrowserNativePage.Bookmarks => "Bookmarks",
         BrowserNativePage.Downloads => "Downloads",
-        BrowserNativePage.Settings => "Browse settings",
+        BrowserNativePage.Settings => "Browser settings",
         BrowserNativePage.PrivateNewTab => "Private tab",
         _ => throw new ArgumentOutOfRangeException(nameof(page))
     };

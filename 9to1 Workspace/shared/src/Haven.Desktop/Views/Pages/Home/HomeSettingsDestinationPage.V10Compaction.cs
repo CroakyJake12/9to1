@@ -141,7 +141,7 @@ internal sealed partial class HomeSettingsDestinationPage
             ["Explanation"] = row.Explanation,
             ["Selected"] = row.SelectedDraft,
             ["DefaultLabel"] = row.IsDefault ? "Default" : string.Empty,
-            ["Mark"] = row.SelectedDraft ? "●" : "○"
+            ["Mark"] = row.SelectedDraft ? "icon:check-circle" : "icon:ellipse"
         }).ToArray() ?? Array.Empty<object>());
         _bindings.Set("SettingsV10CompactionSaveAvailable",
             view is { SaveAvailable: true } && !_v10CompactionBusy);
@@ -157,7 +157,7 @@ internal sealed partial class HomeSettingsDestinationPage
         {
             ["Key"] = group.GroupId,
             ["Label"] = group.Label,
-            ["Mark"] = group.Retained ? "✓" : "○"
+            ["Mark"] = group.Retained ? "icon:check" : "icon:ellipse"
         }).ToArray() ?? Array.Empty<object>());
         _bindings.Set("SettingsV10CompactionBoundaryNote", view?.BoundaryNote.Message ??
             "Compaction changes the model-facing context. History, plans, logs and checkpoints remain independently available under their existing permissions.");

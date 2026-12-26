@@ -217,113 +217,200 @@
           <Text id="BrowseContextAgentStatus" Text="{Binding Haven.ContextAgentStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           <Object Type="contextual.agent" id="BrowseContextAgentComposer" MinHeight="180" AccessibleName="Haven contextual agent shared composer" />
         </Container>
-        <Container id="BrowseNativePagePanel" Type="Overlay" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding IsNativePage}">
-          <Container Type="Vertical Stack" CellGap="10" Margin="32 24" MaxWidth="760" HorizontalAlignment="Left">
-            <Text Text="{Binding NativeTitle}" FontSize="26" FontWeight="Bold" Margin="0 0 0 6" AccessibleName="Native Browse page title" />
-            <Container id="BrowsePrivateNewTabPage" Type="Vertical Stack" CellGap="10" IsVisible="{Binding IsPrivateNewTab}">
-              <Text Text="You are browsing privately" FontWeight="Bold" FontSize="18" />
-              <Text Text="This is a private tab. Your personal Home, shortcuts, recent work and suggestions are not shown here." TextWrapping="Wrap" />
-              <Text Text="History, permissions, downloads and tab state for this tab are not saved by Browse. Type an address above, or open a new standard tab when you are ready to return to your saved work." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        <Container id="BrowseNativePagePanel" Type="Grid" ColumnSizes="{Binding UtilityColumns}" Background="{Resource CuiShellMaterial}" IsVisible="{Binding IsNativePage}">
+          <Container id="BrowseUtilityNavigation" Type="Vertical Stack" Role="navigation" AccessibleName="Haven utilities" Padding="12 4 12 12" CellGap="3" VerticalScrolling="True" HorizontalScrolling="False" Background="{Resource CuiChromeMaterial}" IsVisible="{Binding UtilityNavigation}">
+            <Container id="BrowseUtilityHeader" Type="Grid" ColumnSizes="Auto 1fr" MinHeight="46" Padding="8 0" CellGap="10" Margin="0 0 0 14">
+              <Image id="BrowseUtilityMark" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-utility.svg" Width="20" Height="20" VerticalAlignment="Center" />
+              <Text id="BrowseUtilityHeading" Column="1" Text="Haven" FontSize="19" FontRole="SectionTitle" VerticalAlignment="Center" IsVisible="{Binding UtilityLabels}" />
             </Container>
-            <Container id="BrowseBookmarksPage" Type="Vertical Stack" CellGap="6" IsVisible="{Binding IsBookmarks}">
-              <Repeat Source="{Binding Bookmarks}" As="bookmark" Key="{Binding bookmark.Key}">
-                <Container Type="Vertical Stack">
-                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
-                    <Button id="BrowseBookmarkRowButton" Column="0" HorizontalContentAlignment="Left" action="OpenBookmark" Text="{Binding bookmark.Label}" AccessibleName="{Binding bookmark.Label}" Interactive="{Binding Can.OpenBookmark}" />
-                    <Button id="BrowseRemoveBookmarkButton" Column="1" action="RemoveBookmark" AccessibleName="{Binding bookmark.RemoveLabel}" Tooltip="{Binding bookmark.RemoveLabel}" Interactive="{Binding Can.RemoveBookmark}" MinHeight="32" Padding="8 4">Remove</Button>
-                  </Container>
-                  <Text Text="{Binding bookmark.Detail}" TextWrapping="Wrap" />
-                </Container>
-              </Repeat>
-              <Text IsVisible="{Binding EmptyBookmarks}">No saved bookmarks.</Text>
-            </Container>
-            <Container id="BrowseHistoryPage" Type="Vertical Stack" CellGap="6" IsVisible="{Binding IsHistory}">
-              <Text Text="Search history by title or address" FontWeight="Bold" />
-              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
-                <Input Type="Text" id="BrowseHistorySearchBox" Column="0" Value="{Binding HistoryQuery, Mode=TwoWay}" Interactive="{Binding CanEdit}" AccessibleName="Search browsing history by title or address" />
-                <Button id="BrowseResetHistoryQueryButton" Column="1" action="9to1.Browse.ResetHistoryQuery" Interactive="{Binding Can.ResetHistoryQuery}">Clear search</Button>
+            <Button id="BrowseUtilityBookmarks" action="9to1.Browse.SwitchBookmarks" AccessibleName="Bookmarks" Tooltip="{Binding UtilityBookmarksTip}" Interactive="{Binding Can.SwitchBookmarks}"
+                    SelectionRole="Navigation" Selected="{Binding IsBookmarks}" HorizontalContentAlignment="Stretch" MinHeight="43" Padding="9 6" BorderWidth="0" CornerRadius="9" Background="Transparent">
+              <Container id="BrowseUtilityBookmarksRow" Type="Grid" ColumnSizes="18 1fr" CellGap="10" VerticalAlignment="Center" IsHitTestVisible="False">
+                <Image id="BrowseUtilityBookmarksIcon" Source="icon:bookmark" Width="18" Height="18" VerticalAlignment="Center" />
+                <Text id="BrowseUtilityBookmarksLabel" Column="1" Text="Bookmarks" FontSize="13" FontWeight="650" VerticalAlignment="Center" TextWrapping="Wrap" IsVisible="{Binding UtilityLabels}" />
               </Container>
-              <Text id="BrowseHistoryResultSummary" Text="{Binding HistoryResultSummary}" FontSize="12" Color="{Resource CuiTextSoftBrush}" />
-              <Repeat Source="{Binding History}" As="visit" Key="{Binding visit.Key}">
-                <Container Type="Vertical Stack">
-                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
-                    <Button id="BrowseHistoryRowButton" Column="0" HorizontalContentAlignment="Left" action="OpenHistory" Text="{Binding visit.Label}" AccessibleName="{Binding visit.Label}" Interactive="{Binding Can.OpenHistory}" />
-                    <Button id="BrowseRemoveHistoryEntryButton" Column="1" action="RemoveHistoryEntry" AccessibleName="{Binding visit.RemoveLabel}" Tooltip="{Binding visit.RemoveLabel}" Interactive="{Binding Can.RemoveHistoryEntry}" MinHeight="32" Padding="8 4">Remove visit</Button>
-                  </Container>
-                  <Text Text="{Binding visit.Detail}" TextWrapping="Wrap" />
-                </Container>
-              </Repeat>
-              <Text IsVisible="{Binding EmptyHistory}">No recorded web visits.</Text>
-              <Text IsVisible="{Binding EmptyHistoryResults}">No visits match this search.</Text>
-              <Text FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap">Removing a visit keeps other visits, bookmarks and open tabs. Clearing all history also removes visits outside this search.</Text>
-              <Button id="BrowseClearHistoryButton" action="9to1.Browse.ClearHistory" Interactive="{Binding Can.ClearHistory}">Clear all local history</Button>
-            </Container>
-            <Container id="BrowseDownloadsPage" Type="Vertical Stack" CellGap="6" IsVisible="{Binding IsDownloads}">
-              <Button id="BrowseDownloadsButton" action="9to1.Browse.Downloads" Interactive="{Binding Can.Downloads}">Refresh downloads</Button>
-              <Text Text="{Binding DownloadStatus}" TextWrapping="Wrap" />
-              <Text Text="{Binding DownloadReviewStatus}" TextWrapping="Wrap" />
-              <Text FontWeight="Bold" Margin="0 8 0 0">Waiting for approval</Text>
-              <Text Text="{Binding PendingDownloadSummary}" TextWrapping="Wrap" />
-              <Repeat Source="{Binding PendingDownloads}" As="pending" Key="{Binding pending.Key}">
-                <Container id="BrowsePendingDownloadCard" Type="Vertical Stack" CellGap="6" Padding="12" CornerRadius="16" Background="{Resource CuiInputSurfaceBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
-                  <Text Text="{Binding pending.Label}" FontWeight="Bold" TextWrapping="Wrap" />
-                  <Text Text="{Binding pending.Origin}" TextWrapping="Wrap" />
-                  <Text Text="{Binding pending.Summary}" TextWrapping="Wrap" />
-                  <Text Text="{Binding pending.Context}" FontSize="12" Color="{Resource CuiTextSoftBrush}" />
-                  <Text Text="{Binding pending.Expiry}" FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                  <Container Type="Horizontal Stack" CellGap="8">
-                    <Button id="BrowseApprovePendingDownloadButton" action="ApprovePendingDownload" Interactive="{Binding pending.CanApprove}" AccessibleName="{Binding pending.ApproveLabel}" MinHeight="36" Padding="12 6" CornerRadius="18">Approve download</Button>
-                    <Button id="BrowseRejectPendingDownloadButton" action="RejectPendingDownload" Interactive="{Binding pending.CanReject}" AccessibleName="{Binding pending.RejectLabel}" MinHeight="36" Padding="12 6" CornerRadius="18">Reject</Button>
-                  </Container>
-                </Container>
-              </Repeat>
-              <Text FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap">Approval starts this download. Keeping the completed file in Files uses its separate permissions.</Text>
-              <Text FontWeight="Bold" Margin="0 10 0 0">Completed downloads</Text>
-              <Text Text="{Binding DownloadOpenStatus}" TextWrapping="Wrap" />
-              <Repeat Source="{Binding Downloads}" As="download" Key="{Binding download.Key}">
-                <Container Type="Vertical Stack">
-                  <Text Text="{Binding download.Label}" />
-                  <Text Text="{Binding download.Detail}" TextWrapping="Wrap" />
-                  <Button id="BrowseDownloadFilesButton" action="ShowDownloadInFiles" Interactive="{Binding Can.ShowDownloadInFiles}">Show in Files</Button>
-                </Container>
-              </Repeat>
-              <Text Text="{Binding DownloadDestinationPrompt}" TextWrapping="Wrap" />
-              <Repeat Source="{Binding DownloadDestinations}" As="folder" Key="{Binding folder.Key}">
-                <Button id="BrowseDownloadDestinationButton" HorizontalContentAlignment="Left" action="RegisterDownloadDestination" Text="{Binding folder.Label}" Interactive="{Binding Can.RegisterDownloadDestination}" />
-              </Repeat>
-              <Button id="BrowseRetryDownloadRegistrationButton" action="9to1.Browse.RetryDownloadRegistration" Interactive="{Binding Can.RetryDownloadRegistration}">Continue Files approval</Button>
-              <Text IsVisible="{Binding EmptyDownloads}">No completed approved downloads.</Text>
-            </Container>
-            <Container id="BrowseSettingsPage" Type="Vertical Stack" CellGap="14" IsVisible="{Binding IsSettings}">
-              <Container Type="Vertical Stack" CellGap="10" Padding="18" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
-                <Text FontSize="15" FontWeight="SemiBold" Text="{Binding DefaultEngineLabel}" />
-                <Container Type="Wrap" CellGap="8">
-                  <Button id="BrowseDefaultFirefoxButton" Selected="{Binding DefaultIsFirefox}" action="9to1.Browse.DefaultFirefox" Interactive="{Binding Can.DefaultFirefox}" MinHeight="36" Padding="14 8" CornerRadius="10">Firefox</Button>
-                  <Button id="BrowseDefaultChromiumButton" Selected="{Binding DefaultIsChromium}" action="9to1.Browse.DefaultChromium" Interactive="{Binding Can.DefaultChromium}" MinHeight="36" Padding="14 8" CornerRadius="10">Chromium</Button>
-                </Container>
-                <Text FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap">Site and explicit tab engine choices take precedence. Native Browse pages do not use a web renderer.</Text>
+            </Button>
+            <Button id="BrowseUtilityHistory" action="9to1.Browse.SwitchHistory" AccessibleName="History" Tooltip="{Binding UtilityHistoryTip}" Interactive="{Binding Can.SwitchHistory}"
+                    SelectionRole="Navigation" Selected="{Binding IsHistory}" HorizontalContentAlignment="Stretch" MinHeight="43" Padding="9 6" BorderWidth="0" CornerRadius="9" Background="Transparent">
+              <Container id="BrowseUtilityHistoryRow" Type="Grid" ColumnSizes="18 1fr" CellGap="10" VerticalAlignment="Center" IsHitTestVisible="False">
+                <Image id="BrowseUtilityHistoryIcon" Source="icon:history" Width="18" Height="18" VerticalAlignment="Center" />
+                <Text id="BrowseUtilityHistoryLabel" Column="1" Text="History" FontSize="13" FontWeight="650" VerticalAlignment="Center" TextWrapping="Wrap" IsVisible="{Binding UtilityLabels}" />
               </Container>
-              <Container Type="Vertical Stack" CellGap="10" Padding="18" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
-                <Text FontSize="15" FontWeight="SemiBold">Privacy</Text>
-                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
-                  <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
-                    <Text Text="Record browsing history" FontSize="14" FontWeight="Medium" />
-                    <Text FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap">Turning this off keeps existing history. Private tabs never record browsing history.</Text>
+            </Button>
+            <Button id="BrowseUtilityDownloads" action="9to1.Browse.SwitchDownloads" AccessibleName="Downloads" Tooltip="{Binding UtilityDownloadsTip}" Interactive="{Binding Can.SwitchDownloads}"
+                    SelectionRole="Navigation" Selected="{Binding IsDownloads}" HorizontalContentAlignment="Stretch" MinHeight="43" Padding="9 6" BorderWidth="0" CornerRadius="9" Background="Transparent">
+              <Container id="BrowseUtilityDownloadsRow" Type="Grid" ColumnSizes="18 1fr" CellGap="10" VerticalAlignment="Center" IsHitTestVisible="False">
+                <Image id="BrowseUtilityDownloadsIcon" Source="icon:download" Width="18" Height="18" VerticalAlignment="Center" />
+                <Text id="BrowseUtilityDownloadsLabel" Column="1" Text="Downloads" FontSize="13" FontWeight="650" VerticalAlignment="Center" TextWrapping="Wrap" IsVisible="{Binding UtilityLabels}" />
+              </Container>
+            </Button>
+            <Button id="BrowseUtilitySettings" action="9to1.Browse.SwitchSettings" AccessibleName="Browser settings" Tooltip="{Binding UtilitySettingsTip}" Interactive="{Binding Can.SwitchSettings}"
+                    SelectionRole="Navigation" Selected="{Binding IsSettings}" HorizontalContentAlignment="Stretch" MinHeight="43" Padding="9 6" BorderWidth="0" CornerRadius="9" Background="Transparent">
+              <Container id="BrowseUtilitySettingsRow" Type="Grid" ColumnSizes="18 1fr" CellGap="10" VerticalAlignment="Center" IsHitTestVisible="False">
+                <Image id="BrowseUtilitySettingsIcon" Source="icon:settings" Width="18" Height="18" VerticalAlignment="Center" />
+                <Text id="BrowseUtilitySettingsLabel" Column="1" Text="Browser settings" FontSize="13" FontWeight="650" VerticalAlignment="Center" TextWrapping="Wrap" IsVisible="{Binding UtilityLabels}" />
+              </Container>
+            </Button>
+          </Container>
+          <Container id="BrowseUtilityContent" Column="1" Type="Overlay" Background="{Resource CuiWorkspaceMaterial}">
+            <Container id="BrowseUtilityBody" Type="Vertical Stack" CellGap="28" VerticalScrolling="True" HorizontalScrolling="False" MaxWidth="1040" Padding="{Binding UtilityPadding}">
+              <Text id="BrowseUtilityTitle" Text="{Binding NativeTitle}" FontSize="24" FontRole="PageTitle" TextWrapping="Wrap" />
+              <Container id="BrowsePrivateNewTabPage" Type="Vertical Stack" CellGap="10" IsVisible="{Binding IsPrivateNewTab}">
+                <Text Text="You are browsing privately" FontWeight="Bold" FontSize="18" />
+                <Text Text="This is a private tab. Your personal Home, shortcuts, recent work and suggestions are not shown here." TextWrapping="Wrap" />
+                <Text Text="History, permissions, downloads and tab state for this tab are not saved by Browse. Type an address above, or open a new standard tab when you are ready to return to your saved work." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
+              <Container id="BrowseBookmarksPage" Type="Vertical Stack" CellGap="8" IsVisible="{Binding IsBookmarks}">
+                <Container id="BrowseBookmarkSearch" Type="Grid" ColumnSizes="Auto 1fr Auto" CompoundFocus="True" Class="cui-tint-focus" CellGap="8" Padding="11 0" CornerRadius="10"
+                           Background="{Resource CuiInputSurfaceBrush}" IsVisible="{Binding HasBookmarks}">
+                  <Image id="BrowseBookmarkSearchIcon" Source="icon:search" Width="16" Height="16" VerticalAlignment="Center" />
+                  <Input id="BrowseBookmarkSearchBox" Column="1" Type="Text" EmbeddedInput="True" Value="{Binding BookmarkQuery, Mode=TwoWay}" Interactive="{Binding CanEdit}" AccessibleName="Search bookmarks by title, app or address" PlaceholderText="Search bookmarks by title, app or address"
+                         Height="40" FontSize="13" FontWeight="600" MinWidth="0" Padding="0" VerticalContentAlignment="Center" Background="Transparent" BorderWidth="0" />
+                  <Button id="BrowseResetBookmarkQueryButton" Column="2" action="9to1.Browse.ResetBookmarkQuery" Interactive="{Binding Can.ResetBookmarkQuery}" IsVisible="{Binding HasBookmarkQuery}"
+                          AccessibleName="Clear bookmark search" Tooltip="Clear search" VerticalAlignment="Center" Width="28" Height="28" Padding="4" Background="Transparent" BorderWidth="0">
+                    <Image id="BrowseClearBookmarkIcon" Source="icon:close" Width="14" Height="14" />
+                  </Button>
+                </Container>
+                <Text id="BrowseBookmarkResultSummary" Text="{Binding BookmarkResultSummary}" IsVisible="{Binding HasBookmarks}" FontSize="12" FontWeight="600" Margin="0 8 0 2" Foreground="{Resource CuiTextSoftBrush}" />
+                <Repeat id="BrowseBookmarkRows" Source="{Binding Bookmarks}" As="bookmark" Key="{Binding bookmark.Key}">
+                  <Container id="BrowseBookmarkRow" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                    <Button id="BrowseBookmarkRowButton" HorizontalContentAlignment="Stretch" action="OpenBookmark" AccessibleName="{Binding bookmark.OpenLabel}" Tooltip="{Binding bookmark.OpenLabel}" Interactive="{Binding Can.OpenBookmark}"
+                            Background="Transparent" BorderWidth="0" CornerRadius="10" MinHeight="72" Padding="12 14">
+                      <Container id="BrowseBookmarkLink" Type="Grid" ColumnSizes="20 1fr" CellGap="14" IsHitTestVisible="False" VerticalAlignment="Center">
+                        <Image id="BrowseBookmarkIcon" Source="{Binding bookmark.Icon}" Width="19" Height="19" VerticalAlignment="Center" />
+                        <Container id="BrowseBookmarkLabels" Column="1" Type="Vertical Stack" CellGap="6">
+                          <Text id="BrowseBookmarkTitle" Text="{Binding bookmark.Label}" FontSize="14" FontWeight="700" TextTrimming="CharacterEllipsis" />
+                          <Text id="BrowseBookmarkDetail" Text="{Binding bookmark.Detail}" FontSize="13" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextTrimming="CharacterEllipsis" />
+                        </Container>
+                      </Container>
+                    </Button>
+                    <Button id="BrowseRemoveBookmarkButton" Column="1" action="RemoveBookmark" AccessibleName="{Binding bookmark.RemoveLabel}" Tooltip="{Binding bookmark.RemoveLabel}" Interactive="{Binding Can.RemoveBookmark}"
+                            VerticalAlignment="Center" Width="36" Height="36" Padding="9" CornerRadius="10" Background="Transparent" BorderWidth="0">
+                      <Image id="BrowseRemoveBookmarkIcon" Source="icon:delete" Width="17" Height="17" />
+                    </Button>
                   </Container>
-                  <Input Type="Switch" Column="1" id="BrowseRecordHistorySwitch" Checked="{Binding RecordHistory, Mode=TwoWay}" Interactive="{Binding Can.EnableHistory}" VerticalAlignment="Center" AccessibleName="Record browsing history" />
+                </Repeat>
+                <Text id="BrowseBookmarkEmpty" IsVisible="{Binding EmptyBookmarks}" Foreground="{Resource CuiTextSoftBrush}" FontSize="14" TextWrapping="Wrap">No bookmarks yet. Use the heart in the address bar to save a page or app.</Text>
+                <Text id="BrowseBookmarkNoResults" IsVisible="{Binding EmptyBookmarkResults}" Foreground="{Resource CuiTextSoftBrush}" FontSize="14" TextWrapping="Wrap">No matching bookmarks.</Text>
+              </Container>
+              <Container id="BrowseHistoryPage" Type="Vertical Stack" CellGap="8" IsVisible="{Binding IsHistory}">
+                <Container id="BrowseHistorySearch" Type="Grid" ColumnSizes="Auto 1fr Auto" CompoundFocus="True" Class="cui-tint-focus" CellGap="8" Padding="11 0" CornerRadius="10"
+                           Background="{Resource CuiInputSurfaceBrush}" IsVisible="{Binding HasHistory}">
+                  <Image id="BrowseHistorySearchIcon" Source="icon:search" Width="16" Height="16" VerticalAlignment="Center" />
+                  <Input id="BrowseHistorySearchBox" Column="1" Type="Text" EmbeddedInput="True" Value="{Binding HistoryQuery, Mode=TwoWay}" Interactive="{Binding CanEdit}" AccessibleName="Search history by title or address" PlaceholderText="Search history by title or address"
+                         Height="40" FontSize="13" FontWeight="600" MinWidth="0" Padding="0" VerticalContentAlignment="Center" Background="Transparent" BorderWidth="0" />
+                  <Button id="BrowseResetHistoryQueryButton" Column="2" action="9to1.Browse.ResetHistoryQuery" Interactive="{Binding Can.ResetHistoryQuery}" IsVisible="{Binding HasHistoryQuery}"
+                          AccessibleName="Clear history search" Tooltip="Clear search" VerticalAlignment="Center" Width="28" Height="28" Padding="4" Background="Transparent" BorderWidth="0">
+                    <Image id="BrowseClearHistoryIcon" Source="icon:close" Width="14" Height="14" />
+                  </Button>
+                </Container>
+                <Text id="BrowseHistoryResultSummary" Text="{Binding HistoryResultSummary}" IsVisible="{Binding HasHistory}" FontSize="12" FontWeight="600" Margin="0 8 0 2" Foreground="{Resource CuiTextSoftBrush}" />
+                <Repeat id="BrowseHistoryRows" Source="{Binding History}" As="visit" Key="{Binding visit.Key}">
+                  <Container id="BrowseHistoryRow" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                    <Button id="BrowseHistoryRowButton" HorizontalContentAlignment="Stretch" action="OpenHistory" AccessibleName="{Binding visit.OpenLabel}" Tooltip="{Binding visit.OpenLabel}" Interactive="{Binding Can.OpenHistory}"
+                            Background="Transparent" BorderWidth="0" CornerRadius="10" MinHeight="72" Padding="12 14">
+                      <Container id="BrowseHistoryLink" Type="Grid" ColumnSizes="20 1fr" CellGap="14" IsHitTestVisible="False" VerticalAlignment="Center">
+                        <Image id="BrowseHistoryIcon" Source="{Binding visit.Icon}" Width="19" Height="19" VerticalAlignment="Center" />
+                        <Container id="BrowseHistoryLabels" Column="1" Type="Vertical Stack" CellGap="6">
+                          <Text id="BrowseHistoryTitle" Text="{Binding visit.Label}" FontSize="14" FontWeight="700" TextTrimming="CharacterEllipsis" />
+                          <Text id="BrowseHistoryDetail" Text="{Binding visit.Detail}" FontSize="13" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextTrimming="CharacterEllipsis" />
+                        </Container>
+                      </Container>
+                    </Button>
+                    <Button id="BrowseRemoveHistoryEntryButton" Column="1" action="RemoveHistoryEntry" AccessibleName="{Binding visit.RemoveLabel}" Tooltip="{Binding visit.RemoveLabel}" Interactive="{Binding Can.RemoveHistoryEntry}"
+                            VerticalAlignment="Center" Width="36" Height="36" Padding="9" CornerRadius="10" Background="Transparent" BorderWidth="0">
+                      <Image id="BrowseRemoveHistoryIcon" Source="icon:delete" Width="17" Height="17" />
+                    </Button>
+                  </Container>
+                </Repeat>
+                <Text id="BrowseHistoryEmpty" IsVisible="{Binding EmptyHistory}" Foreground="{Resource CuiTextSoftBrush}" FontSize="14" TextWrapping="Wrap">No browsing history yet.</Text>
+                <Text id="BrowseHistoryNoResults" IsVisible="{Binding EmptyHistoryResults}" Foreground="{Resource CuiTextSoftBrush}" FontSize="14" TextWrapping="Wrap">No matching visits.</Text>
+                <Container id="BrowseHistoryClearSection" Type="Vertical Stack" CellGap="8" Margin="0 16 0 0" IsVisible="{Binding HasHistory}">
+                  <Button id="BrowseClearHistoryButton" action="9to1.Browse.ClearHistory" Interactive="{Binding Can.ClearHistory}" IsVisible="{Binding HistoryClearIdle}" HorizontalAlignment="Left" MinHeight="36" Padding="14 7">Clear history…</Button>
+                  <Container id="BrowseHistoryClearReview" Type="Vertical Stack" IsVisible="{Binding HistoryClearReview}" CellGap="12">
+                    <Text id="BrowseHistoryClearHeading" FontSize="16" FontWeight="750">Clear all local history?</Text>
+                    <Text id="BrowseHistoryClearNote" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap">This removes every visit in this profile on this device, including visits outside this search. Your bookmarks and open tabs stay where they are.</Text>
+                    <Container id="BrowseHistoryClearActions" Type="Wrap" CellGap="10">
+                      <Button id="BrowseCancelClearHistory" action="9to1.Browse.CancelClearHistory" Interactive="{Binding Can.CancelClearHistory}" MinHeight="36" Padding="14 7">Cancel</Button>
+                      <Button id="BrowseConfirmClearHistory" action="9to1.Browse.ConfirmClearHistory" Interactive="{Binding Can.ConfirmClearHistory}" MinHeight="36" Padding="14 7" AccentRole="Negative">Clear all local history</Button>
+                    </Container>
+                  </Container>
                 </Container>
               </Container>
-              <Container Type="Vertical Stack" CellGap="10" Padding="18" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
-                <Text FontSize="15" FontWeight="SemiBold">Startup</Text>
-                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
-                  <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
-                    <Text Text="Restore tabs on startup" FontSize="14" FontWeight="Medium" />
-                    <Text FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap">Applies the next time Haven starts. Your current tabs stay open.</Text>
-                  </Container>
-                  <Input Type="Switch" Column="1" id="BrowseRestoreTabsSwitch" Checked="{Binding RestoreTabs, Mode=TwoWay}" Interactive="{Binding Can.EnableTabRestore}" VerticalAlignment="Center" AccessibleName="Restore tabs on startup" />
+              <Container id="BrowseDownloadsPage" Type="Vertical Stack" CellGap="12" IsVisible="{Binding IsDownloads}">
+                <Container id="BrowseDownloadsHeader" Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                  <Text id="BrowseDownloadsCaption" Text="{Binding DownloadStatus}" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="13" />
+                  <Button id="BrowseDownloadsButton" Column="1" action="9to1.Browse.Downloads" Interactive="{Binding Can.Downloads}" AccessibleName="Refresh downloads" Tooltip="Refresh downloads" Background="Transparent" BorderWidth="0" Width="36" Height="36" Padding="9">
+                    <Image id="BrowseDownloadsRefresh" Source="icon:refresh" Width="18" Height="18" />
+                  </Button>
                 </Container>
+                <Text id="BrowseDownloadsReview" Text="{Binding DownloadReviewStatus}" IsVisible="{Binding ShowDownloadReview}" TextWrapping="Wrap" />
+                <Text id="BrowseDownloadsPendingTitle" FontSize="17" FontWeight="750" Margin="0 8 0 0">Waiting for approval</Text>
+                <Text id="BrowseDownloadsPendingCount" Text="{Binding PendingDownloadSummary}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Repeat Source="{Binding PendingDownloads}" As="pending" Key="{Binding pending.Key}">
+                  <Container id="BrowsePendingDownloadCard" Type="Vertical Stack" CellGap="8" Padding="16" CornerRadius="12" Background="{Resource CuiInputSurfaceBrush}">
+                    <Text Text="{Binding pending.Label}" FontWeight="Bold" TextWrapping="Wrap" />
+                    <Text Text="{Binding pending.Origin}" TextWrapping="Wrap" />
+                    <Text Text="{Binding pending.Summary}" TextWrapping="Wrap" />
+                    <Text Text="{Binding pending.Context}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text Text="{Binding pending.Expiry}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    <Container id="BrowseDownloadReviewActions" Type="Wrap" CellGap="8">
+                      <Button id="BrowseApprovePendingDownloadButton" action="ApprovePendingDownload" AccentRole="Primary" Interactive="{Binding pending.CanApprove}" AccessibleName="{Binding pending.ApproveLabel}" MinHeight="36" Padding="12 6" CornerRadius="18">Approve download</Button>
+                      <Button id="BrowseRejectPendingDownloadButton" action="RejectPendingDownload" AccentRole="Negative" Interactive="{Binding pending.CanReject}" AccessibleName="{Binding pending.RejectLabel}" MinHeight="36" Padding="12 6" CornerRadius="18">Reject</Button>
+                    </Container>
+                  </Container>
+                </Repeat>
+                <Text id="BrowseDownloadApprovalNote" IsVisible="{Binding HasPendingDownloads}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap">Approving starts the download. Saving it in Files requires separate permission.</Text>
+                <Text id="BrowseDownloadsCompleteTitle" FontSize="17" FontWeight="750" Margin="0 18 0 0">Completed</Text>
+                <Text id="BrowseDownloadsOpenStatus" Text="{Binding DownloadOpenStatus}" IsVisible="{Binding ShowDownloadOpenStatus}" TextWrapping="Wrap" />
+                <Repeat Source="{Binding Downloads}" As="download" Key="{Binding download.Key}">
+                  <Container id="BrowseDownloadRow" Type="Grid" ColumnSizes="20 1fr Auto" CellGap="14" MinHeight="72" Padding="12 14">
+                    <Image id="BrowseDownloadIcon" Source="icon:file" Width="19" Height="19" VerticalAlignment="Center" />
+                    <Container id="BrowseDownloadCopy" Column="1" Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
+                      <Text id="BrowseDownloadTitle" Text="{Binding download.Label}" FontSize="14" FontWeight="700" TextTrimming="CharacterEllipsis" />
+                      <Text id="BrowseDownloadDetail" Text="{Binding download.Detail}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextTrimming="CharacterEllipsis" />
+                    </Container>
+                    <Button id="BrowseDownloadFilesButton" Column="2" action="ShowDownloadInFiles" VerticalAlignment="Center" Interactive="{Binding Can.ShowDownloadInFiles}" Tooltip="{Binding download.OpenLabel}" Background="Transparent" BorderWidth="0">Show in Files</Button>
+                  </Container>
+                </Repeat>
+                <Text IsVisible="{Binding ShowDownloadPrompt}" Text="{Binding DownloadDestinationPrompt}" TextWrapping="Wrap" />
+                <Repeat Source="{Binding DownloadDestinations}" As="folder" Key="{Binding folder.Key}">
+                  <Button id="BrowseDownloadDestinationButton" HorizontalContentAlignment="Left" action="RegisterDownloadDestination" Text="{Binding folder.Label}" Interactive="{Binding Can.RegisterDownloadDestination}" />
+                </Repeat>
+                <Button id="BrowseRetryDownloadRegistrationButton" action="9to1.Browse.RetryDownloadRegistration" IsVisible="{Binding ShowRegistrationRetry}" Interactive="{Binding Can.RetryDownloadRegistration}">Continue Files approval</Button>
+                <Text id="BrowseDownloadsEmpty" IsVisible="{Binding EmptyDownloads}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}">No completed downloads yet.</Text>
               </Container>
-              <Text id="BrowseUnassignedLegacyProfileData" IsVisible="{Binding HasUnassignedLegacyProfileData}" Text="{Binding LegacyProfileDataStatus}" FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              <Container id="BrowseSettingsPage" Type="Vertical Stack" CellGap="32" IsVisible="{Binding IsSettings}">
+                <Container Type="Vertical Stack" CellGap="16" Padding="0">
+                  <Text FontSize="17" FontWeight="750" Text="{Binding DefaultEngineLabel}" />
+                  <Container Type="Wrap" CellGap="8">
+                    <Button id="BrowseDefaultFirefoxButton" Selected="{Binding DefaultIsFirefox}" action="9to1.Browse.DefaultFirefox" Interactive="{Binding Can.DefaultFirefox}" MinHeight="36" Padding="14 8" CornerRadius="10">Firefox</Button>
+                    <Button id="BrowseDefaultChromiumButton" Selected="{Binding DefaultIsChromium}" action="9to1.Browse.DefaultChromium" Interactive="{Binding Can.DefaultChromium}" MinHeight="36" Padding="14 8" CornerRadius="10">Chromium</Button>
+                  </Container>
+                  <Text FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap">Choices for a website or an individual tab take priority over this setting.</Text>
+                </Container>
+                <Container Type="Vertical Stack" CellGap="16" Padding="0">
+                  <Text FontSize="17" FontWeight="750">Privacy</Text>
+                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                    <Container Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
+                      <Text Text="Record browsing history" FontSize="14" FontWeight="700" />
+                      <Text FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap">Turning this off keeps existing history. Private tabs never record browsing history.</Text>
+                    </Container>
+                    <Input Type="Switch" Column="1" id="BrowseRecordHistorySwitch" Checked="{Binding RecordHistory, Mode=TwoWay}" Interactive="{Binding Can.EnableHistory}" VerticalAlignment="Center" AccessibleName="Record browsing history" />
+                  </Container>
+                </Container>
+                <Container Type="Vertical Stack" CellGap="16" Padding="0">
+                  <Text FontSize="17" FontWeight="750">Startup</Text>
+                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                    <Container Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
+                      <Text Text="Restore tabs on startup" FontSize="14" FontWeight="700" />
+                      <Text FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap">Applies the next time Haven starts. Your current tabs stay open.</Text>
+                    </Container>
+                    <Input Type="Switch" Column="1" id="BrowseRestoreTabsSwitch" Checked="{Binding RestoreTabs, Mode=TwoWay}" Interactive="{Binding Can.EnableTabRestore}" VerticalAlignment="Center" AccessibleName="Restore tabs on startup" />
+                  </Container>
+                </Container>
+                <Text id="BrowseUnassignedLegacyProfileData" IsVisible="{Binding HasUnassignedLegacyProfileData}" Text="{Binding LegacyProfileDataStatus}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              </Container>
             </Container>
           </Container>
         </Container>
@@ -435,7 +522,7 @@
           <Button id="BrowseProfileAccountButton" action="9to1.Haven.OpenProfile" Interactive="{Binding Haven.ProfileAvailable}" AccessibleName="{Binding ProfileAccountHint}" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch" Padding="8" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
             <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
               <Container Type="Overlay" Width="36" Height="36" CornerRadius="18" Background="{Resource CuiAccentSoftBrush}" VerticalAlignment="Center">
-                <Text Text="{Binding ProfileInitial}" FontSize="15" FontWeight="Bold" Foreground="{Resource CuiAccentPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <Text Text="{Binding ProfileInitial}" FontSize="15" FontWeight="Bold" Foreground="{Resource CuiAccentTextForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Container>
               <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
                 <Text Text="{Binding ProfilePrincipalLabel}" FontWeight="Bold" FontSize="15" />
@@ -460,7 +547,7 @@
           <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
             <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/menu-tools.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
             <Text Column="1" Text="Browser tools" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
-            <Text Column="2" Text="{Binding WebToolsChevron}" FontSize="14" Color="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+            <Image id="BrowseWebToolsChevronIcon" Column="2" Source="{Binding WebToolsChevron}" Width="16" Height="16" VerticalAlignment="Center" />
           </Container>
         </Button>
         <Container id="BrowseWebToolsGroup" Type="Vertical Stack" CellGap="2" IsVisible="{Binding ToolsOpen}" Padding="8 2 6 6">
@@ -476,7 +563,7 @@
           <Button id="BrowseEngineOptionsHeader" action="9to1.Browse.ToggleEngineOptions" Selected="{Binding EngineOptionsOpen}" HorizontalContentAlignment="Stretch" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
             <Container Type="Grid" ColumnSizes="1fr Auto" VerticalAlignment="Center">
               <Text Text="Engine &amp; site settings" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
-              <Text Column="1" Text="{Binding EngineOptionsChevron}" FontSize="14" Color="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+              <Image id="BrowseEngineOptionsChevronIcon" Column="1" Source="{Binding EngineOptionsChevron}" Width="16" Height="16" VerticalAlignment="Center" />
             </Container>
           </Button>
           <Container id="BrowseEngineOptionsSection" Type="Vertical Stack" CellGap="6" Padding="8 2 4 6" IsVisible="{Binding EngineOptionsOpen}">
@@ -501,7 +588,7 @@
           <Button id="BrowseDiagnosticsHeader" action="9to1.Browse.ToggleDiagnostics" Selected="{Binding DiagnosticsOpen}" HorizontalContentAlignment="Stretch" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
             <Container Type="Grid" ColumnSizes="1fr Auto" VerticalAlignment="Center">
               <Text Text="Diagnostics" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
-              <Text Column="1" Text="{Binding DiagnosticsChevron}" FontSize="14" Color="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+              <Image id="BrowseDiagnosticsChevronIcon" Column="1" Source="{Binding DiagnosticsChevron}" Width="16" Height="16" VerticalAlignment="Center" />
             </Container>
           </Button>
           <Container id="BrowseDiagnosticsSection" Type="Vertical Stack" CellGap="4" Padding="8 2 4 6" IsVisible="{Binding DiagnosticsOpen}">
@@ -520,7 +607,7 @@
           <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
             <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/menu-page.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
             <Text Column="1" Text="Page &amp; tabs" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
-            <Text Column="2" Text="{Binding ManagePageChevron}" FontSize="14" Color="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+            <Image id="BrowseManagePageChevronIcon" Column="2" Source="{Binding ManagePageChevron}" Width="16" Height="16" VerticalAlignment="Center" />
           </Container>
         </Button>
         <Container id="BrowseManagePageGroup" Type="Vertical Stack" CellGap="2" IsVisible="{Binding ManagePageOpen}" Padding="8 2 6 6">
@@ -538,7 +625,7 @@
           <Button id="BrowseFindPageHeader" action="9to1.Browse.ToggleFindPage" Selected="{Binding FindPageOpen}" HorizontalContentAlignment="Stretch" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
             <Container Type="Grid" ColumnSizes="1fr Auto" VerticalAlignment="Center">
               <Text Text="Find on page" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
-              <Text Column="1" Text="{Binding FindPageChevron}" FontSize="14" Color="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+              <Image id="BrowseFindPageChevronIcon" Column="1" Source="{Binding FindPageChevron}" Width="16" Height="16" VerticalAlignment="Center" />
             </Container>
           </Button>
           <Container id="BrowseFindPageSection" Type="Vertical Stack" CellGap="4" Padding="6 2 4 6" IsVisible="{Binding FindPageOpen}">
@@ -551,7 +638,7 @@
           <Button id="BrowseTabLayoutHeader" action="9to1.Browse.ToggleTabLayout" Selected="{Binding TabLayoutOpen}" HorizontalContentAlignment="Stretch" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
             <Container Type="Grid" ColumnSizes="1fr Auto" VerticalAlignment="Center">
               <Text Text="Tabs &amp; groups" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
-              <Text Column="1" Text="{Binding TabLayoutChevron}" FontSize="14" Color="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+              <Image id="BrowseTabLayoutChevronIcon" Column="1" Source="{Binding TabLayoutChevron}" Width="16" Height="16" VerticalAlignment="Center" />
             </Container>
           </Button>
           <Container id="BrowseTabLayoutSection" Type="Vertical Stack" CellGap="6" Padding="6 2 4 6" IsVisible="{Binding TabLayoutOpen}">
@@ -584,7 +671,7 @@
           <Button id="BrowseSplitOptionsHeader" action="9to1.Browse.ToggleSplitOptions" Selected="{Binding SplitOptionsOpen}" HorizontalContentAlignment="Stretch" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
             <Container Type="Grid" ColumnSizes="1fr Auto" VerticalAlignment="Center">
               <Text Text="Split view" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
-              <Text Column="1" Text="{Binding SplitOptionsChevron}" FontSize="14" Color="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+              <Image id="BrowseSplitOptionsChevronIcon" Column="1" Source="{Binding SplitOptionsChevron}" Width="16" Height="16" VerticalAlignment="Center" />
             </Container>
           </Button>
           <Container id="BrowseSplitOptionsSection" Type="Vertical Stack" CellGap="4" Padding="6 2 4 6" IsVisible="{Binding SplitOptionsOpen}">
@@ -605,7 +692,7 @@
           <Button id="BrowseTabActionsHeader" action="9to1.Browse.ToggleTabActions" Selected="{Binding TabActionsOpen}" HorizontalContentAlignment="Stretch" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
             <Container Type="Grid" ColumnSizes="1fr Auto" VerticalAlignment="Center">
               <Text Text="Tab actions" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
-              <Text Column="1" Text="{Binding TabActionsChevron}" FontSize="14" Color="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+              <Image id="BrowseTabActionsChevronIcon" Column="1" Source="{Binding TabActionsChevron}" Width="16" Height="16" VerticalAlignment="Center" />
             </Container>
           </Button>
           <Container id="BrowseTabActionsSection" Type="Wrap" CellGap="4" Padding="6 2 4 6" IsVisible="{Binding TabActionsOpen}">
@@ -622,7 +709,7 @@
           <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
             <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/mode-explore.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
             <Text Column="1" Text="Workspace tools" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
-            <Text Column="2" Text="{Binding WorkspaceToolsChevron}" FontSize="14" Color="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+            <Image id="BrowseWorkspaceToolsChevronIcon" Column="2" Source="{Binding WorkspaceToolsChevron}" Width="16" Height="16" VerticalAlignment="Center" />
           </Container>
         </Button>
         <Container id="BrowseWorkspaceToolsSection" Type="Vertical Stack" CellGap="2" Padding="6 2 4 4" IsVisible="{Binding WorkspaceToolsOpen}">
@@ -642,7 +729,7 @@
           <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
             <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/menu-monitor.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
             <Text Column="1" Text="Resource monitor" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
-            <Text Column="2" Text="{Binding MonitorChevron}" FontSize="15" Color="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+            <Image id="BrowseMonitorChevronIcon" Column="2" Source="{Binding MonitorChevron}" Width="16" Height="16" VerticalAlignment="Center" />
           </Container>
         </Button>
 
@@ -687,7 +774,7 @@
           <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
             <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/mode-files.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
             <Text Column="1" Text="Storage" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
-            <Text Column="2" Text="{Binding StorageChevron}" FontSize="14" Color="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+            <Image id="BrowseStorageChevronIcon" Column="2" Source="{Binding StorageChevron}" Width="16" Height="16" VerticalAlignment="Center" />
           </Container>
         </Button>
         <Container id="BrowseStorageSection" Type="Vertical Stack" CellGap="6" IsVisible="{Binding StoragePanelOpen}" Padding="10 4 10 8">

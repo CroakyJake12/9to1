@@ -14,30 +14,19 @@
     <Action name="SettingsV10ActiveWorkSelect" command="SettingsV10ActiveWorkSelect" parameter="{Binding work.Key}" />
     <Action name="SettingsV10AgentSelect" command="SettingsV10AgentSelect" parameter="{Binding agent.Key}" />
     <Action name="ToggleScheduledWorkForm"><Toggle Target="ScheduledWorkFormOpen" /></Action>
-    <Action name="SettingsV10HavenModeExplore" command="SettingsV10HavenMode" parameter="Explore" />
-    <Action name="SettingsV10HavenModeWeb" command="SettingsV10HavenMode" parameter="Web" />
-    <Action name="SettingsV10HavenModeFiles" command="SettingsV10HavenMode" parameter="Files" />
-    <Action name="SettingsV10HavenModeAsk" command="SettingsV10HavenMode" parameter="Ask" />
-    <Action name="SettingsV10ExploreSearchModeWeb" command="SettingsV10ExploreSearchMode" parameter="Web Search" />
-    <Action name="SettingsV10ExploreSearchModeAsk" command="SettingsV10ExploreSearchMode" parameter="Ask AI" />
-    <Action name="SettingsV10ExploreSearchModeContent" command="SettingsV10ExploreSearchMode" parameter="Search Your Content" />
-    <Action name="SettingsV10AppsFilterInstalled" command="SettingsV10AppsFilter" parameter="Installed" />
-    <Action name="SettingsV10AppsFilterAll" command="SettingsV10AppsFilter" parameter="All apps" />
-    <Action name="SettingsV10AppsFilterPinned" command="SettingsV10AppsFilter" parameter="Pinned" />
-    <Action name="SettingsV10AppsHubDevelop" command="SettingsV10AppsHubSwitch" parameter="Develop" />
     <Action name="SettingsV10SandboxOpen" command="SettingsV10SandboxOpen" parameter="{Binding sandboxLink.Key}" />
   </Actions>
   <Variable Type="bool" ID="ScheduledWorkFormOpen">False</Variable>
   <Theme Name="user_preference">
     <Page AccessibleName="Home Settings">
-      <Container Type="Grid" ColumnSizes="{Binding SettingsColumns}" RowSizes="{Binding SettingsRows}" Background="{Resource CuiWorkspaceBrush}">
+      <Container Type="Grid" ColumnSizes="{Binding SettingsColumns}" RowSizes="{Binding SettingsRows}" Background="{Resource CuiShellMaterial}">
         <Container id="home-settings-nav" Type="Grid" RowSizes="Auto 1fr" Role="navigation" AccessibleName="Settings categories"
-                   MaxHeight="{Binding SettingsNavHeight}" Padding="{Binding SettingsNavPadding, fallback=13 10}" CellGap="{Binding SettingsNavGap, fallback=10}" Background="{Resource CuiWorkspaceBrush}">
+                   MaxHeight="{Binding SettingsNavHeight}" Padding="{Binding SettingsNavPadding, fallback=13 10}" CellGap="{Binding SettingsNavGap, fallback=10}" Background="{Resource CuiChromeMaterial}">
           <Container id="home-settings-nav-header" Type="Grid" ColumnSizes="{Binding SettingsNavHeaderColumns, fallback=1fr}"
                      RowSizes="{Binding SettingsNavHeaderRows, fallback=Auto Auto}" CellGap="{Binding SettingsNavGap, fallback=10}">
             <Container id="home-settings-nav-heading" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="10" Padding="10 0" MinHeight="{Binding SettingsNavTitleHeight}" VerticalAlignment="Center">
               <Image Source="icon:settings" Width="20" Height="20" VerticalAlignment="Center" />
-              <Text id="home-settings-nav-title" Column="1" Text="Settings" FontSize="21" FontRole="SectionTitle" VerticalAlignment="Center"
+              <Text id="home-settings-nav-title" Column="1" Text="Settings" FontSize="19" FontRole="SectionTitle" VerticalAlignment="Center"
                     IsVisible="{Binding SettingsNavShowTitle, fallback=true}" />
               <Container id="home-settings-narrow-actions" Column="2" Type="Horizontal Stack" CellGap="6" VerticalAlignment="Center">
                 <Button id="home-settings-narrow-navigation" Action="SettingsNarrowNavigation" Content="Navigation"
@@ -49,11 +38,11 @@
                 </Button>
               </Container>
             </Container>
-            <Container id="home-settings-nav-search-row" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="8" Padding="11 0" CornerRadius="10"
+            <Container id="home-settings-nav-search-row" Type="Grid" CompoundFocus="True" Class="cui-tint-focus" ColumnSizes="Auto 1fr Auto" CellGap="8" Padding="11 0" CornerRadius="10"
                        Background="{Resource CuiInputSurfaceBrush}" Row="{Binding SettingsNavSearchRow, fallback=1}"
                        Column="{Binding SettingsNavSearchColumn, fallback=0}" VerticalAlignment="Center">
               <Image Source="icon:search" Width="16" Height="16" VerticalAlignment="Center" />
-              <Input id="home-settings-search" Column="1" Type="Text" AccessibleName="Search settings" PlaceholderText="Search settings"
+              <Input id="home-settings-search" EmbeddedInput="True" Column="1" Type="Text" AccessibleName="Search settings" PlaceholderText="Search settings"
                      Height="40" FontSize="13" FontWeight="600" MinWidth="0" Padding="0" VerticalContentAlignment="Center" Background="Transparent" BorderWidth="0" />
               <Button id="home-settings-clear-search" Column="2" Action="SettingsClearSearch" AccessibleName="Clear settings search"
                       Tooltip="Clear settings search" IsVisible="{Binding SettingsHasQuery}" Background="Transparent" BorderWidth="0"
@@ -62,20 +51,18 @@
               </Button>
             </Container>
           </Container>
-          <Container id="home-settings-categories" Row="1" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="2" Padding="0 5 0 18"
+          <Container id="home-settings-categories" Row="1" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="3" Padding="0 8 0 18"
                      IsVisible="{Binding SettingsCategoriesVisible, fallback=true}">
             <Repeat id="home-settings-directory" Source="{Binding SettingsDirectoryRows}" As="entry" Key="{Binding entry.Key}">
-              <Container Type="Overlay" Margin="{Binding entry.Indent}" BorderColor="{Resource CuiLineBrush}" BorderThickness="{Binding entry.Connector}">
+              <Container Type="Overlay" Margin="{Binding entry.Indent}">
                 <Button id="home-settings-directory-item" Action="SelectSettingsDirectoryItem"
-                        AccessibleName="{Binding entry.AccessibleName}" Selected="{Binding entry.Selected}"
+                        AccessibleName="{Binding entry.AccessibleName}" Tooltip="{Binding entry.AccessibleName}" SelectionRole="Navigation" Selected="{Binding entry.Selected}"
                         Background="Transparent" BorderWidth="0" MinHeight="{Binding entry.Height}" Padding="{Binding entry.Padding}"
                         HorizontalContentAlignment="Stretch" CornerRadius="{Binding entry.Radius}">
                   <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="8">
                     <Image Source="{Binding entry.Icon}" IsVisible="{Binding entry.HasIcon}" Width="18" Height="18" VerticalAlignment="Center" />
                     <Container Column="1" Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
                       <Text Text="{Binding entry.Label}" FontSize="{Binding entry.FontSize}" FontWeight="{Binding entry.Weight}" TextWrapping="Wrap" />
-                      <Text Text="{Binding entry.Subtitle}" IsVisible="{Binding entry.IsGroup}" FontSize="12" FontWeight="650"
-                            Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                     </Container>
                     <Image Column="2" Source="{Binding entry.Chevron}" IsVisible="{Binding entry.IsGroup}" Width="14" Height="14" VerticalAlignment="Center" />
                   </Container>
@@ -85,230 +72,22 @@
             <Text Text="No matching settings" IsVisible="{Binding SettingsNoMatches}" Margin="10 6" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           </Container>
         </Container>
-        <Container Type="Overlay" Row="{Binding SettingsContentRow}" Column="{Binding SettingsContentColumn}">
+        <Container Type="Overlay" Row="{Binding SettingsContentRow}" Column="{Binding SettingsContentColumn}" Background="{Resource CuiWorkspaceMaterial}">
           <Container id="home-settings-catalog-page" Type="Vertical Stack" IsVisible="{Binding SettingsCatalogSelected}"
-                     MaxWidth="1120" Padding="{Binding SettingsOptionsPadding}" VerticalScrolling="True" HorizontalScrolling="False" CellGap="24">
-            <Container Type="Vertical Stack" CellGap="6" Margin="0 0 0 10">
-              <Text id="home-settings-catalog-scope" Text="{Binding SettingsCatalogScope}" FontSize="13" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text id="home-settings-haven-page-title" Text="{Binding SettingsCatalogTitle}" FontSize="32" FontRole="PageTitle" TextWrapping="Wrap" />
+                     MaxWidth="1040" Padding="{Binding SettingsOptionsPadding}" VerticalScrolling="True" HorizontalScrolling="False" CellGap="30">
+            <Container Type="Vertical Stack" CellGap="8">
+              <Text id="home-settings-catalog-scope" IsVisible="{Binding SettingsShowScope}" Text="{Binding SettingsCatalogScope}" FontSize="13" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="home-settings-haven-page-title" Text="{Binding SettingsCatalogTitle}" FontSize="24" FontRole="PageTitle" TextWrapping="Wrap" />
               <Text Text="{Binding SettingsCatalogDescription}" IsVisible="{Binding SettingsShowCatalogDescription}"
                     FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
             <Button id="home-settings-review-permissions" Action="SettingsReviewPermissions"
                     Content="Review pending requests" HorizontalAlignment="Left"
                     IsVisible="{Binding SettingsPermissionReviewAvailable, fallback=false}" />
-            <Container id="home-settings-v10-haven-browser" Type="Vertical Stack" CellGap="14"
-                       IsVisible="{Binding SettingsV10HavenBrowserVisible, fallback=false}">
-              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
-                <Container Type="Vertical Stack" CellGap="4">
-                  <Text Text="Haven browser controls" FontSize="22" FontRole="SectionTitle" TextWrapping="Wrap" />
-                  <Text Text="Real shared-runtime controls for the universal address bar, per-tab history, browser tools, inspection and the shared New Tab sidebar." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                  <Text id="home-settings-v10-haven-status" Text="{Binding SettingsV10HavenStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                </Container>
-                <Button id="home-settings-v10-haven-refresh" Column="1" Action="SettingsV10HavenRefresh" Content="Refresh" VerticalAlignment="Center" />
-              </Container>
-              <Container Type="Vertical Stack" CellGap="10" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">
-                <Text Text="Universal address modes" FontSize="16" FontRole="SectionTitle" />
-                <Text Text="Mode changes preserve typed text and do not navigate or submit. Explore is the first-time default." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Container id="home-settings-v10-haven-modes" Type="Wrap" CellGap="8">
-                  <Button id="home-settings-v10-haven-mode-explore" Action="SettingsV10HavenModeExplore" Content="Explore"
-                          Selected="{Binding SettingsV10HavenModeExploreSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
-                  <Button id="home-settings-v10-haven-mode-web" Action="SettingsV10HavenModeWeb" Content="Web"
-                          Selected="{Binding SettingsV10HavenModeWebSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
-                  <Button id="home-settings-v10-haven-mode-files" Action="SettingsV10HavenModeFiles" Content="Files"
-                          Selected="{Binding SettingsV10HavenModeFilesSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
-                  <Button id="home-settings-v10-haven-mode-ask" Action="SettingsV10HavenModeAsk" Content="Ask"
-                          Selected="{Binding SettingsV10HavenModeAskSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
-                </Container>
-                <Input id="home-settings-v10-haven-address" Type="Text" AccessibleName="Haven address draft" PlaceholderText="Search or enter address" MinHeight="38" />
-                <Container id="home-settings-v10-haven-actions" Type="Wrap" CellGap="8">
-                  <Button id="home-settings-v10-haven-submit" Action="SettingsV10HavenSubmit" Content="Submit draft" />
-                  <Button id="home-settings-v10-haven-back" Action="SettingsV10HavenBack" Content="Back" />
-                  <Button id="home-settings-v10-haven-forward" Action="SettingsV10HavenForward" Content="Forward" />
-                  <Button id="home-settings-v10-haven-reload" Action="SettingsV10HavenReload" Content="Reload" />
-                  <Button id="home-settings-v10-haven-bookmark" Action="SettingsV10HavenBookmark" Content="{Binding SettingsV10HavenBookmarkLabel}" />
-                </Container>
-                <Text id="home-settings-v10-haven-draft-status" Text="{Binding SettingsV10HavenDraftStatus}" FontSize="13" TextWrapping="Wrap" />
-                <Text id="home-settings-v10-haven-location" Text="{Binding SettingsV10HavenLocation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="home-settings-v10-haven-document" Text="{Binding SettingsV10HavenDocument}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-              </Container>
-              <Container id="home-settings-v10-explore" Type="Vertical Stack" CellGap="10" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">
-                <Text Text="Explore and New Tab" FontSize="16" FontRole="SectionTitle" />
-                <Text Text="Unified Explore replaces the old New Tab and Explore pages; the clock and greeting are fixed page identity, not Dashboard widgets." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Container Type="Vertical Stack" CellGap="2">
-                  <Text id="home-settings-v10-explore-greeting" Text="{Binding SettingsV10ExploreGreeting}" FontSize="17" FontWeight="650" TextWrapping="Wrap" />
-                  <Text id="home-settings-v10-explore-clock" Text="{Binding SettingsV10ExploreClock}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                </Container>
-                <Text Text="Page-level search modes above the central search field (distinct from the four-mode address bar):" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Container id="home-settings-v10-explore-modes" Type="Wrap" CellGap="8">
-                  <Button id="home-settings-v10-explore-mode-web" Action="SettingsV10ExploreSearchModeWeb" Content="Web Search"
-                          Selected="{Binding SettingsV10ExploreWebSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
-                  <Button id="home-settings-v10-explore-mode-ask" Action="SettingsV10ExploreSearchModeAsk" Content="Ask AI"
-                          Selected="{Binding SettingsV10ExploreAskSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
-                  <Button id="home-settings-v10-explore-mode-content" Action="SettingsV10ExploreSearchModeContent" Content="Search Your Content"
-                          Selected="{Binding SettingsV10ExploreContentSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
-                </Container>
-                <Input id="home-settings-v10-explore-search" Type="Text" AccessibleName="Explore search draft" PlaceholderText="Search or describe what you need" MinHeight="38" />
-                <Button id="home-settings-v10-explore-submit" Action="SettingsV10ExploreSubmit" Content="Submit search" HorizontalAlignment="Left" />
-                <Text id="home-settings-v10-explore-status" Text="{Binding SettingsV10ExploreStatus}" FontSize="13" TextWrapping="Wrap" />
-                <Text id="home-settings-v10-explore-suggestions" Text="{Binding SettingsV10ExploreSuggestions}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="home-settings-v10-explore-shortcuts" Text="{Binding SettingsV10ExploreShortcuts}" FontSize="12" TextWrapping="Wrap" />
-                <Text id="home-settings-v10-explore-background" Text="{Binding SettingsV10ExploreBackgroundSummary}" FontSize="12" TextWrapping="Wrap" />
-                <Container id="home-settings-v10-explore-actions" Type="Wrap" CellGap="8">
-                  <Button id="home-settings-v10-explore-background-change" Action="SettingsV10ExploreBackground" Content="Change background" />
-                  <Button id="home-settings-v10-explore-background-unavailable" Action="SettingsV10ExploreUnavailableImage" Content="Try unavailable image" />
-                  <Button id="home-settings-v10-explore-use-prompt" Action="SettingsV10ExploreUseSuggestedPrompt" Content="Use suggested prompt" />
-                  <Button id="home-settings-v10-explore-shortcuts-edit" Action="SettingsV10ExploreEditShortcuts" Content="{Binding SettingsV10ExploreEditShortcutLabel}" />
-                </Container>
-                <Text id="home-settings-v10-explore-customisation" Text="{Binding SettingsV10ExploreCustomisation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="home-settings-v10-explore-migration" Text="{Binding SettingsV10ExploreMigration}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-              </Container>
-              <Container id="home-settings-v10-dashboard" Type="Vertical Stack" CellGap="10" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">
-                <Text Text="Dashboard" FontSize="16" FontRole="SectionTitle" />
-                <Text id="home-settings-v10-dashboard-heading" Text="{Binding SettingsV10DashboardHeading}" FontSize="13" TextWrapping="Wrap" />
-                <Text id="home-settings-v10-dashboard-sections" Text="{Binding SettingsV10DashboardSections}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Container id="home-settings-v10-dashboard-actions" Type="Wrap" CellGap="8">
-                  <Button id="home-settings-v10-dashboard-customise" Action="SettingsV10DashboardCustomise" Content="{Binding SettingsV10DashboardCustomiseLabel}" />
-                  <Button id="home-settings-v10-dashboard-review" Action="SettingsV10DashboardReviewAttention" Content="Review task" />
-                  <Button id="home-settings-v10-dashboard-dismiss" Action="SettingsV10DashboardDismissAttention" Content="Dismiss notification" />
-                  <Button id="home-settings-v10-dashboard-repair" Action="SettingsV10DashboardRepairMissing" Content="Repair missing source" />
-                  <Button id="home-settings-v10-dashboard-access" Action="SettingsV10DashboardRequestAccess" Content="Request access" />
-                  <Button id="home-settings-v10-dashboard-planner" Action="SettingsV10DashboardOpenPlanner" Content="Open Planner" />
-                  <Button id="home-settings-v10-dashboard-study" Action="SettingsV10DashboardOpenStudy" Content="Open study progress" />
-                  <Button id="home-settings-v10-dashboard-task" Action="SettingsV10DashboardOpenTask" Content="Open task progress" />
-                </Container>
-                <Text id="home-settings-v10-dashboard-status" Text="{Binding SettingsV10DashboardStatus}" FontSize="13" TextWrapping="Wrap" />
-                <Text id="home-settings-v10-dashboard-attention" Text="{Binding SettingsV10DashboardAttention}" FontSize="12" TextWrapping="Wrap" />
-                <Text id="home-settings-v10-dashboard-continue" Text="{Binding SettingsV10DashboardContinue}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="home-settings-v10-dashboard-planner-line" Text="{Binding SettingsV10DashboardPlanner}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="home-settings-v10-dashboard-progress" Text="{Binding SettingsV10DashboardProgress}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Container id="home-settings-v10-dashboard-customisation" Type="Vertical Stack" CellGap="8" Background="{Resource CuiInputSurfaceBrush}" CornerRadius="12" Padding="12">
-                  <Text Text="Customisation, live tile recovery and generative independence" FontSize="14" FontWeight="650" TextWrapping="Wrap" />
-                  <Container id="home-settings-v10-dashboard-customisation-actions" Type="Wrap" CellGap="8">
-                    <Button id="home-settings-v10-dashboard-widgets" Action="SettingsV10DashCustomiseWidgets" Content="Customise widgets" />
-                    <Button id="home-settings-v10-dashboard-generated-content" Action="SettingsV10DashToggleGeneratedContent" Content="{Binding SettingsV10DashGenContentLabel}" />
-                    <Button id="home-settings-v10-dashboard-generated-layout" Action="SettingsV10DashToggleGeneratedLayout" Content="{Binding SettingsV10DashGenLayoutLabel}" />
-                    <Button id="home-settings-v10-dashboard-refresh-tiles" Action="SettingsV10DashRefreshTiles" Content="Refresh live tiles" />
-                    <Button id="home-settings-v10-dashboard-retry-stale" Action="SettingsV10DashRetryStale" Content="Retry stale tile" />
-                    <Button id="home-settings-v10-dashboard-preview-layout" Action="SettingsV10DashPreviewLayout" Content="Preview generated layout" />
-                    <Button id="home-settings-v10-dashboard-revert-layout" Action="SettingsV10DashRevertLayout" Content="Revert layout proposal" />
-                    <Button id="home-settings-v10-dashboard-move-locked" Action="SettingsV10DashAttemptMoveLocked" Content="Try move locked widget" />
-                  </Container>
-                  <Text id="home-settings-v10-dashboard-custom-controls" Text="{Binding SettingsV10DashCustomControls}" FontSize="12" TextWrapping="Wrap" />
-                  <Text id="home-settings-v10-dashboard-custom-tiles" Text="{Binding SettingsV10DashCustomTiles}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                  <Text id="home-settings-v10-dashboard-custom-generative" Text="{Binding SettingsV10DashCustomGenerative}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                  <Text id="home-settings-v10-dashboard-custom-preview" Text="{Binding SettingsV10DashCustomPreview}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                  <Text id="home-settings-v10-dashboard-custom-status" Text="{Binding SettingsV10DashCustomStatus}" FontSize="13" TextWrapping="Wrap" />
-                </Container>
-              </Container>
-              <Container id="home-settings-v10-briefing" Type="Vertical Stack" CellGap="10" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">
-                <Text Text="Briefing" FontSize="16" FontRole="SectionTitle" />
-                <Text Text="Dedicated New Tab destination for unread emails, AI messages, Connect updates and calendar events; separate from Dashboard configurable widgets and Explore search suggestions." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="home-settings-v10-briefing-destination" Text="{Binding SettingsV10BriefingDestination}" FontSize="13" TextWrapping="Wrap" />
-                <Text id="home-settings-v10-briefing-sections" Text="{Binding SettingsV10BriefingSections}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Container id="home-settings-v10-briefing-actions" Type="Wrap" CellGap="8">
-                  <Button id="home-settings-v10-briefing-visit" Action="SettingsV10BriefingVisit" Content="Visit Briefing" />
-                  <Button id="home-settings-v10-briefing-open-email" Action="SettingsV10BriefingOpenEmail" Content="Open unread email" />
-                  <Button id="home-settings-v10-briefing-open-ai" Action="SettingsV10BriefingOpenAi" Content="Open AI message" />
-                  <Button id="home-settings-v10-briefing-reconnect" Action="SettingsV10BriefingReconnectConnect" Content="Reconnect Connect" />
-                  <Button id="home-settings-v10-briefing-planner" Action="SettingsV10BriefingConnectPlanner" Content="Connect Planner" />
-                </Container>
-                <Text id="home-settings-v10-briefing-status" Text="{Binding SettingsV10BriefingStatus}" FontSize="13" TextWrapping="Wrap" />
-                <Text id="home-settings-v10-briefing-sources" Text="{Binding SettingsV10BriefingSources}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="home-settings-v10-briefing-unread" Text="{Binding SettingsV10BriefingUnread}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="home-settings-v10-briefing-availability" Text="{Binding SettingsV10BriefingAvailability}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="home-settings-v10-briefing-scope" Text="{Binding SettingsV10BriefingScope}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-              </Container>
-              <Container id="home-settings-v10-apps-hubs" Type="Vertical Stack" CellGap="10" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">
-                <Text Text="Apps and hubs" FontSize="16" FontRole="SectionTitle" />
-                <Text id="home-settings-v10-apps-header" Text="{Binding SettingsV10AppsHeader}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
-                  <Input id="home-settings-v10-apps-search" Type="Text" AccessibleName="Search apps" PlaceholderText="Search apps by name or description" MinHeight="36" />
-                  <Button id="home-settings-v10-apps-search-button" Column="1" Action="SettingsV10AppsSearch" Content="Search apps" />
-                </Container>
-                <Container id="home-settings-v10-apps-filters" Type="Wrap" CellGap="8">
-                  <Button id="home-settings-v10-apps-filter-installed" Action="SettingsV10AppsFilterInstalled" Content="Installed"
-                          Selected="{Binding SettingsV10AppsFilterInstalledSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
-                  <Button id="home-settings-v10-apps-filter-all" Action="SettingsV10AppsFilterAll" Content="All apps"
-                          Selected="{Binding SettingsV10AppsFilterAllSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
-                  <Button id="home-settings-v10-apps-filter-pinned" Action="SettingsV10AppsFilterPinned" Content="Pinned"
-                          Selected="{Binding SettingsV10AppsFilterPinnedSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
-                  <Button id="home-settings-v10-apps-manage" Action="SettingsV10AppsManage" Content="Manage apps" />
-                </Container>
-                <Text id="home-settings-v10-apps-status" Text="{Binding SettingsV10AppsStatus}" FontSize="13" TextWrapping="Wrap" />
-                <Text id="home-settings-v10-apps-catalogue" Text="{Binding SettingsV10AppsCatalogue}" FontSize="12" TextWrapping="Wrap" />
-                <Text id="home-settings-v10-apps-search-summary" Text="{Binding SettingsV10AppsSearchSummary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="home-settings-v10-apps-pinned" Text="{Binding SettingsV10AppsPinned}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Container id="home-settings-v10-apps-pinned-actions" Type="Wrap" CellGap="8">
-                  <Button id="home-settings-v10-apps-move-earlier" Action="SettingsV10AppsMoveEarlier" Content="Move earlier" />
-                  <Button id="home-settings-v10-apps-move-later" Action="SettingsV10AppsMoveLater" Content="Move later" />
-                  <Button id="home-settings-v10-apps-unpin" Action="SettingsV10AppsUnpin" Content="Unpin Frame" />
-                </Container>
-                <Container id="home-settings-v10-apps-launcher-actions" Type="Wrap" CellGap="8">
-                  <Button id="home-settings-v10-apps-launcher-open" Action="SettingsV10AppsLauncherOpen" Content="Open 9to1 Apps launcher" />
-                  <Button id="home-settings-v10-apps-launcher-dismiss" Action="SettingsV10AppsLauncherDismiss" Content="Dismiss launcher" />
-                </Container>
-                <Text id="home-settings-v10-apps-launcher" Text="{Binding SettingsV10AppsLauncher}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Container id="home-settings-v10-apps-hubs-actions" Type="Wrap" CellGap="8">
-                  <Button id="home-settings-v10-apps-hub-develop" Action="SettingsV10AppsHubDevelop" Content="Switch to Develop hub" />
-                  <Button id="home-settings-v10-apps-custom-hubs-toggle" Action="SettingsV10AppsCustomHubsToggle" Content="{Binding SettingsV10AppsCustomHubsLabel}" />
-                  <Button id="home-settings-v10-apps-customise-hubs" Action="SettingsV10AppsCustomiseHubs" Content="Customise hubs" />
-                </Container>
-                <Text id="home-settings-v10-apps-hubs-summary" Text="{Binding SettingsV10AppsHubs}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="home-settings-v10-apps-custom-hubs" Text="{Binding SettingsV10AppsCustomHubs}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="home-settings-v10-apps-packages" Text="{Binding SettingsV10AppsPackages}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Container id="home-settings-v10-apps-package-actions" Type="Wrap" CellGap="8">
-                  <Button id="home-settings-v10-apps-install" Action="SettingsV10AppsInstall" Content="Install app" />
-                  <Button id="home-settings-v10-apps-install-retry" Action="SettingsV10AppsInstallRetry" Content="Retry install" />
-                  <Button id="home-settings-v10-apps-uninstall" Action="SettingsV10AppsUninstall" Content="Uninstall app" />
-                </Container>
-              </Container>
-              <Container id="home-settings-v10-assistant" Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">
-                <Text Text="Assistant contract integrity (V10)" FontSize="16" FontRole="SectionTitle" />
-                <Text id="home-settings-v10-assistant-status" Text="{Binding SettingsV10AssistantStatus}" FontSize="13" TextWrapping="Wrap" />
-                <Text id="home-settings-v10-assistant-catalogue" Text="{Binding SettingsV10AssistantCatalogue}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="home-settings-v10-assistant-conversation" Text="{Binding SettingsV10AssistantConversation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="home-settings-v10-assistant-configuration" Text="{Binding SettingsV10AssistantConfiguration}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="home-settings-v10-assistant-proactivity" Text="{Binding SettingsV10AssistantProactivity}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="home-settings-v10-assistant-lifecycle" Text="{Binding SettingsV10AssistantLifecycle}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="home-settings-v10-assistant-secondary" Text="{Binding SettingsV10AssistantSecondary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="home-settings-v10-assistant-outcome" Text="{Binding SettingsV10AssistantOutcome}" FontSize="12" TextWrapping="Wrap" />
-                <Button id="home-settings-v10-assistant-refresh" Action="SettingsV10AssistantRefresh" Content="Refresh assistant contract" HorizontalAlignment="Left" />
-                <Text Text="Team message visibility" FontSize="14" FontWeight="SemiBold" />
-                <Text id="home-settings-v10-team-status" Text="{Binding SettingsV10TeamVisibilityStatus}" FontSize="12" TextWrapping="Wrap" />
-                <Container Type="Wrap" CellGap="8">
-                  <Button id="home-settings-v10-team-all" Action="SettingsV10TeamVisibilityAll" Content="All" Selected="{Binding SettingsV10TeamVisibilityAllSelected, fallback=false}" />
-                  <Button id="home-settings-v10-team-relevant" Action="SettingsV10TeamVisibilityRelevant" Content="Relevant" Selected="{Binding SettingsV10TeamVisibilityRelevantSelected, fallback=false}" />
-                  <Button id="home-settings-v10-team-none" Action="SettingsV10TeamVisibilityNone" Content="None" Selected="{Binding SettingsV10TeamVisibilityNoneSelected, fallback=false}" />
-                </Container>
-                <Text id="home-settings-v10-team-options" Text="{Binding SettingsV10TeamVisibilityOptions}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="home-settings-v10-team-sentence" Text="{Binding SettingsV10TeamVisibilitySentence}" FontSize="12" TextWrapping="Wrap" />
-                <Text id="home-settings-v10-team-semantics" Text="{Binding SettingsV10TeamVisibilitySemantics}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-              </Container>
-              <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="16">
-                <Container Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">
-                  <Text Text="Browser content and page controls" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
-                  <Text id="home-settings-v10-haven-browser-summary" Text="{Binding SettingsV10HavenBrowserSummary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                  <Button id="home-settings-v10-haven-tools" Action="SettingsV10HavenTools" Content="Load Browser tools" HorizontalAlignment="Left" />
-                  <Text id="home-settings-v10-haven-tools-summary" Text="{Binding SettingsV10HavenToolsSummary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                </Container>
-                <Container Column="1" Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">
-                  <Text Text="Inspection and shared New Tab sidebar" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
-                  <Button id="home-settings-v10-haven-inspect" Action="SettingsV10HavenInspect" Content="Inspect current page" HorizontalAlignment="Left" />
-                  <Text id="home-settings-v10-haven-inspector-summary" Text="{Binding SettingsV10HavenInspectorSummary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                  <Container Type="Wrap" CellGap="8">
-                    <Button id="home-settings-v10-haven-sidebar" Action="SettingsV10HavenSidebar" Content="Load New Tab sidebar" />
-                    <Button id="home-settings-v10-haven-sidebar-remove" Action="SettingsV10HavenSidebarRemove" Content="Remove Dashboard" />
-                    <Button id="home-settings-v10-haven-sidebar-restore" Action="SettingsV10HavenSidebarRestore" Content="Restore defaults" />
-                  </Container>
-                  <Text id="home-settings-v10-haven-sidebar-summary" Text="{Binding SettingsV10HavenSidebarSummary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                </Container>
-              </Container>
-            </Container>
             <Container id="home-settings-v10-sandbox" Type="Vertical Stack" CellGap="8" Padding="16"
                        Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" BorderColor="{Resource CuiLineBrush}" BorderWidth="1"
                        IsVisible="{Binding SettingsV10SandboxVisible, fallback=false}">
-              <Text Text="Sandbox destinations" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
+              <Text Text="Sandbox destinations" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
               <Text id="home-settings-v10-sandbox-message" Text="{Binding SettingsV10SandboxMessage}" FontSize="13"
                     TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Text id="home-settings-v10-sandbox-boundaries" Text="{Binding SettingsV10SandboxBoundarySummary}" FontSize="12"
@@ -344,7 +123,7 @@
                          IsVisible="{Binding SettingsV10GuardianHistoryOpen, fallback=false}">
                 <Container Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16"
                            BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
-                  <Text Text="Review history" FontSize="18" FontRole="SectionTitle" />
+                  <Text Text="Review history" FontSize="16" FontRole="SectionTitle" />
                   <Text Text="Approval decisions, grant issuance and revocations recorded by Guardian. Opening an entry shows the concrete request and receipt as recorded at that time; an already consumed approval never becomes reusable by reopening it."
                         FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                   <Container id="home-settings-v10-history-filters" Type="Vertical Stack" CellGap="6" Margin="0 4 0 0">
@@ -482,7 +261,7 @@
                              IsVisible="{Binding SettingsV10NarrowVisible, fallback=false}"
                              Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16"
                              BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
-                    <Text Text="Narrow access" FontSize="18" FontRole="SectionTitle" />
+                    <Text Text="Narrow access" FontSize="16" FontRole="SectionTitle" />
                     <Text id="home-settings-v10-narrow-caller" Text="{Binding SettingsV10NarrowCaller}" FontSize="12"
                           TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                     <Text Text="Resources this caller can reach" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
@@ -512,13 +291,13 @@
               <Container id="home-settings-v10-approval-defaults" Type="Vertical Stack" CellGap="10"
                          IsVisible="{Binding SettingsV10DefaultsVisible, fallback=false}">
                 <Container Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">
-                  <Text Text="Shared approval levels" FontSize="18" FontRole="SectionTitle" />
+                  <Text Text="Shared approval levels" FontSize="16" FontRole="SectionTitle" />
                   <Text Text="These are the shared permission levels used by the composer. New conversations start at Ask for approval. A conversation can narrow its level from the composer; protected-action review and file, app, internet, device and sandbox authority are never widened by an approval level."
                         FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                   <Repeat id="home-settings-v10-approval-levels" Source="{Binding SettingsV10ApprovalLevels}" As="level" Key="{Binding level.Key}">
                     <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="10" Padding="10 8"
                                Background="{Resource CuiInputSurfaceBrush}" CornerRadius="10">
-                      <Text Text="{Binding level.Chosen}" FontSize="15" FontWeight="700" VerticalAlignment="Top" />
+                      <Image id="home-settings-level-selected" Source="icon:check-circle" Width="18" Height="18" VerticalAlignment="Top" IsVisible="{Binding level.Selected}" />
                       <Container Column="1" Type="Vertical Stack" CellGap="3">
                         <Text Text="{Binding level.Title}" FontSize="14" FontWeight="650" TextWrapping="Wrap" />
                         <Text Text="{Binding level.Explanation}" FontSize="13" TextWrapping="Wrap" />
@@ -544,7 +323,7 @@
               <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding SettingsV10CompactionAvailable, fallback=false}">
                 <Container Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">
                   <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
-                    <Text Text="Strategy" FontSize="18" FontRole="SectionTitle" />
+                    <Text Text="Strategy" FontSize="16" FontRole="SectionTitle" />
                     <Button id="home-settings-v10-compaction-refresh" Column="1" Action="SettingsV10CompactionRefresh" Content="Refresh" />
                   </Container>
                   <Repeat id="home-settings-v10-compaction-strategies" Source="{Binding SettingsV10CompactionRows}" As="strategy" Key="{Binding strategy.Key}">
@@ -552,7 +331,7 @@
                             Selected="{Binding strategy.Selected, fallback=false}" Background="Transparent" BorderWidth="1"
                             BorderColor="{Resource CuiLineBrush}" HorizontalContentAlignment="Stretch" Padding="14 10" CornerRadius="12">
                       <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="10">
-                        <Text Text="{Binding strategy.Mark}" FontSize="15" FontWeight="700" VerticalAlignment="Top" />
+                        <Image id="home-settings-strategy-mark" Source="{Binding strategy.Mark}" Width="18" Height="18" VerticalAlignment="Top" />
                         <Container Column="1" Type="Vertical Stack" CellGap="3">
                           <Text Text="{Binding strategy.Name}" FontSize="14" FontWeight="650" TextWrapping="Wrap" />
                           <Text Text="{Binding strategy.Explanation}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
@@ -581,14 +360,14 @@
                     <Text Text="{Binding SettingsV10CompactionRetainedTitle}" FontSize="17" FontRole="SectionTitle" TextWrapping="Wrap" />
                     <Repeat id="home-settings-v10-compaction-retained" Source="{Binding SettingsV10CompactionRetainedGroups}" As="retained" Key="{Binding retained.Key}">
                       <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="8" Padding="0 3">
-                        <Text Text="{Binding retained.Mark}" FontSize="13" FontWeight="700" />
+                        <Image id="home-settings-retained-mark" Source="{Binding retained.Mark}" Width="16" Height="16" />
                         <Text Column="1" Text="{Binding retained.Label}" FontSize="13" TextWrapping="Wrap" />
                       </Container>
                     </Repeat>
                   </Container>
                 </Container>
                 <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="10" Padding="14" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
-                  <Text Text="✓" FontSize="15" FontWeight="700" VerticalAlignment="Top" />
+                  <Image id="home-settings-context-info" Source="icon:info" Width="18" Height="18" VerticalAlignment="Top" />
                   <Text Column="1" Text="{Binding SettingsV10CompactionBoundaryNote}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
               </Container>
@@ -620,17 +399,17 @@
                           <Text Column="1" Text="{Binding work.StateBadge}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
                         </Container>
                         <Text Text="{Binding work.Latest}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                        <Text Text="{Binding work.Interrupted}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiAccentPrimaryBrush}" />
+                        <Text Text="{Binding work.Interrupted}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiAccentTextForegroundBrush}" />
                       </Container>
                     </Button>
                   </Repeat>
                 </Container>
                 <Container Column="1" Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16"
                            IsVisible="{Binding SettingsV10ActiveWorkDetailVisible, fallback=false}">
-                  <Text Text="{Binding SettingsV10ActiveWorkDetailTitle}" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
+                  <Text Text="{Binding SettingsV10ActiveWorkDetailTitle}" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
                   <Text Text="{Binding SettingsV10ActiveWorkDetailState}" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
                   <Text Text="{Binding SettingsV10ActiveWorkDetailLatest}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                  <Text Text="{Binding SettingsV10ActiveWorkDetailInterruption}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiAccentPrimaryBrush}" />
+                  <Text Text="{Binding SettingsV10ActiveWorkDetailInterruption}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiAccentTextForegroundBrush}" />
                   <Text Text="{Binding SettingsV10ActiveWorkDetailWorkspace}" FontSize="12" TextWrapping="Wrap" />
                   <Text Text="{Binding SettingsV10ActiveWorkDetailDraft}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                   <Text Text="{Binding SettingsV10ActiveWorkDetailPending}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
@@ -670,21 +449,21 @@
                           <Text Column="1" Text="{Binding agent.StateBadge}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
                         </Container>
                         <Text Text="{Binding agent.Latest}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                        <Text Text="{Binding agent.Failure}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiAccentPrimaryBrush}" />
+                        <Text Text="{Binding agent.Failure}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiAccentTextForegroundBrush}" />
                       </Container>
                     </Button>
                   </Repeat>
                 </Container>
                 <Container Column="1" Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16"
                            IsVisible="{Binding SettingsV10AgentDetailVisible, fallback=false}">
-                  <Text Text="{Binding SettingsV10AgentDetailTitle}" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
+                  <Text Text="{Binding SettingsV10AgentDetailTitle}" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
                   <Text Text="{Binding SettingsV10AgentDetailState}" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
                   <Text Text="{Binding SettingsV10AgentDetailEntry}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                   <Text Text="{Binding SettingsV10AgentDetailWorkspace}" FontSize="12" TextWrapping="Wrap" />
                   <Text Text="{Binding SettingsV10AgentDetailCapabilities}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                   <Text Text="{Binding SettingsV10AgentDetailLease}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                   <Text Text="{Binding SettingsV10AgentDetailWork}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                  <Text Text="{Binding SettingsV10AgentDetailFailure}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiAccentPrimaryBrush}" />
+                  <Text Text="{Binding SettingsV10AgentDetailFailure}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiAccentTextForegroundBrush}" />
                   <Container Type="Horizontal Stack" CellGap="8">
                     <Button id="home-settings-v10-agent-activate" Action="SettingsV10AgentActivate" Content="Activate"
                             IsEnabled="{Binding SettingsV10AgentCanActivate, fallback=false}" />
@@ -725,7 +504,7 @@
               <Container id="home-settings-v10-scheduled-work-record" Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16"
                          IsVisible="{Binding SettingsV10ScheduledWorkDetailVisible, fallback=false}">
                 <Container id="home-settings-v10-scheduled-work-record-header" Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
-                  <Text id="home-settings-v10-scheduled-work-record-title" Text="{Binding SettingsV10ScheduledWorkDetailTitle}" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
+                  <Text id="home-settings-v10-scheduled-work-record-title" Text="{Binding SettingsV10ScheduledWorkDetailTitle}" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
                   <Text id="home-settings-v10-scheduled-work-record-state" Column="1" Text="{Binding SettingsV10ScheduledWorkDetailState}" FontSize="13" FontWeight="650" />
                 </Container>
                 <Text id="home-settings-v10-scheduled-work-record-identity" Text="{Binding SettingsV10ScheduledWorkDetailIdentity}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
@@ -738,7 +517,7 @@
                   <Text id="home-settings-v10-scheduled-work-record-last-outcome" Row="2" Column="0" Text="{Binding SettingsV10ScheduledWorkDetailLastOutcome}" FontSize="12" TextWrapping="Wrap" />
                   <Text id="home-settings-v10-scheduled-work-record-flags" Row="2" Column="1" Text="{Binding SettingsV10ScheduledWorkDetailFlags}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
-                <Text id="home-settings-v10-scheduled-work-record-scheduler" Text="{Binding SettingsV10ScheduledWorkDetailScheduler}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiAccentPrimaryBrush}" />
+                <Text id="home-settings-v10-scheduled-work-record-scheduler" Text="{Binding SettingsV10ScheduledWorkDetailScheduler}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiAccentTextForegroundBrush}" />
                 <Repeat id="home-settings-v10-scheduled-work-results" Source="{Binding SettingsV10ScheduledWorkResultRows}" As="result" Key="{Binding result.Key}">
                   <Container id="home-settings-v10-scheduled-work-result-row" Type="Vertical Stack" CellGap="1">
                     <Text id="home-settings-v10-scheduled-work-result-outcome" Text="{Binding result.Outcome}" FontSize="12" FontWeight="650" />
@@ -758,7 +537,7 @@
                          IsVisible="{Binding SettingsV10RepeatVisible, fallback=false}">
                 <Container id="home-settings-v10-repeat-header" Type="Horizontal Stack" CellGap="8">
                   <Image id="home-settings-v10-repeat-icon" Source="avares://Haven/Assets/repeat-loop.svg" Width="22" Height="22" VerticalAlignment="Center" />
-                  <Text id="home-settings-v10-repeat-title" Text="Repeat" FontSize="18" FontRole="SectionTitle" VerticalAlignment="Center" />
+                  <Text id="home-settings-v10-repeat-title" Text="Repeat" FontSize="16" FontRole="SectionTitle" VerticalAlignment="Center" />
                   <Text id="home-settings-v10-repeat-target-line" Text="{Binding SettingsV10RepeatTarget}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
                 </Container>
                 <Text id="home-settings-v10-repeat-interval-line" Text="{Binding SettingsV10RepeatIntervalLabel}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
@@ -774,7 +553,12 @@
                   <Input id="home-settings-v10-repeat-action" Column="1" Type="Text" AccessibleName="Check now applicable action" PlaceholderText="Applicable action (optional)" MinHeight="34" />
                 </Container>
                 <Container id="home-settings-v10-repeat-actions" Type="Horizontal Stack" CellGap="8">
-                  <Button id="home-settings-v10-repeat-start" Action="SettingsV10ScheduledWorkRepeatStart" Content="▶ Start schedule" IsEnabled="{Binding SettingsV10RepeatCanStart, fallback=false}" />
+                  <Button id="home-settings-v10-repeat-start" Action="SettingsV10ScheduledWorkRepeatStart" AccessibleName="Start schedule" IsEnabled="{Binding SettingsV10RepeatCanStart, fallback=false}">
+                    <Container id="home-settings-schedule-command" Type="Horizontal Stack" CellGap="8" IsHitTestVisible="False">
+                      <Image id="home-settings-schedule-icon" Source="icon:play" Width="16" Height="16" VerticalAlignment="Center" />
+                      <Text id="home-settings-schedule-label" Text="Start schedule" VerticalAlignment="Center" />
+                    </Container>
+                  </Button>
                   <Button id="home-settings-v10-repeat-check" Action="SettingsV10ScheduledWorkRepeatCheck" Content="Check now" IsEnabled="{Binding SettingsV10RepeatCanCheck, fallback=false}" />
                   <Button id="home-settings-v10-repeat-stop" Action="SettingsV10ScheduledWorkRepeatStop" Content="Stop schedule" IsEnabled="{Binding SettingsV10RepeatCanStop, fallback=false}" />
                 </Container>
@@ -814,7 +598,7 @@
             <Container id="home-settings-legacy-owner-host" Type="Overlay" IsVisible="{Binding SettingsLegacyOwnerVisible, fallback=false}" />
                       <If Condition="{Binding SettingsDulcheLifecycleVisible, fallback=false}">
                         <Container id="home-settings-dulche-lifecycle" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="18" Padding="20" CellGap="8">
-                          <Text Text="Keep Models Loaded" FontSize="18" FontRole="SectionTitle" />
+                          <Text Text="Keep Models Loaded" FontSize="16" FontRole="SectionTitle" />
                           <Text Text="Choose what Dulche does when you close 9to1." Foreground="{Resource CuiTextSoftBrush}" />
                           <Container Type="Wrap" CellGap="8">
                             <Button id="home-settings-dulche-always" action="DulchePolicyAlways" Content="Always" Selected="{Binding DulchePolicy_always, fallback=false}" IsEnabled="{Binding HomeDulcheCanEdit, fallback=false}" />
@@ -828,7 +612,7 @@
             <Container id="home-settings-local-general" Type="Vertical Stack" CellGap="8" Padding="18"
                        Background="{Resource CuiSurfaceMaterial}" CornerRadius="14"
                        IsVisible="{Binding SettingsLocalGeneralVisible, fallback=false}">
-              <Text id="home-settings-local-general-title" Text="Device storage &amp; runtime" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
+              <Text id="home-settings-local-general-title" Text="Device storage &amp; runtime" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
               <Text id="home-settings-local-general-storage" Text="{Binding SettingsLocalGeneralStorage}" FontSize="13" TextWrapping="Wrap" />
               <Text id="home-settings-local-general-runtime" Text="{Binding SettingsLocalGeneralRuntime}" FontSize="13" TextWrapping="Wrap" />
               <Text id="home-settings-local-general-diagnostics" Text="{Binding SettingsLocalGeneralDiagnostics}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
@@ -838,30 +622,23 @@
               </Container>
               <Text id="home-settings-local-general-status" Text="{Binding SettingsLocalGeneralStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
-            <Container id="home-settings-catalog-section" Type="Vertical Stack" CellGap="0" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="17 0">
-              <Text id="home-settings-global-general-section" Text="Across 9to1" IsVisible="{Binding SettingsGlobalGeneralSelected}"
-                    FontSize="18" FontRole="SectionTitle" Margin="0 12 0 12" />
-              <Button id="home-settings-open-browse-general" Action="SettingsOpenBrowseGeneral" Content="Open Browse settings"
-                      AccessibleName="Open Browse settings in a new tab" IsVisible="{Binding SettingsHavenGeneralSelected}" HorizontalAlignment="Left" />
-              <Button id="home-settings-open-browse-bookmarks" Action="SettingsOpenBrowseBookmarks" Content="Open Bookmarks"
-                      AccessibleName="Open Browse bookmarks in a new tab" IsVisible="{Binding SettingsHavenBookmarksSelected}" HorizontalAlignment="Left" />
-              <Button id="home-settings-open-browse-history" Action="SettingsOpenBrowseHistory" Content="Open History"
-                      AccessibleName="Open Browse history in a new tab" IsVisible="{Binding SettingsHavenHistorySelected}" HorizontalAlignment="Left" />
+            <Container id="home-settings-catalog-section" Type="Vertical Stack" CellGap="2">
               <Repeat id="home-settings-catalog-links" Source="{Binding SettingsCatalogLinks}" As="link" Key="{Binding link.Key}">
-                <Container Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
-                           MinHeight="{Binding SettingsCatalogRowHeight}" CellGap="18" Padding="0 12"
-                           BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
-                  <Container Type="Vertical Stack" CellGap="4" VerticalAlignment="Center">
-                    <Text Text="{Binding link.Label}" FontSize="14" FontWeight="650" TextWrapping="Wrap" />
-                    <Text Text="{Binding link.Description}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Button id="home-settings-catalog-link" Action="OpenSettingsDirectoryLink" AccessibleName="{Binding link.AccessibleName}"
+                        Interactive="{Binding link.Available}" HorizontalContentAlignment="Stretch" Background="Transparent"
+                        MinHeight="{Binding SettingsCatalogRowHeight}" Padding="12 14" BorderWidth="0" CornerRadius="10">
+                  <Container Type="Grid" ColumnSizes="20 1fr Auto" CellGap="14" VerticalAlignment="Center" IsHitTestVisible="False">
+                    <Image Source="{Binding link.Icon}" Width="19" Height="19" VerticalAlignment="Center" />
+                    <Container Column="1" Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
+                      <Text Text="{Binding link.Label}" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
+                      <Text Text="{Binding link.Description}" FontSize="13" FontWeight="500" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    </Container>
+                    <Container Column="2" Type="Horizontal Stack" CellGap="5" VerticalAlignment="Center">
+                      <Image Source="{Binding link.Arrow}" Width="18" Height="18" IsVisible="{Binding link.Available}" />
+                      <Text Text="Unavailable" IsVisible="{Binding link.Unavailable}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+                    </Container>
                   </Container>
-                  <Button id="home-settings-catalog-link" Action="OpenSettingsDirectoryLink" Content="{Binding link.Action}"
-                          AccessibleName="{Binding link.AccessibleName}" IsVisible="{Binding link.Available}"
-                          Row="{Binding SettingsOptionsControlRow}" Column="{Binding SettingsOptionsControlColumn}"
-                          HorizontalAlignment="Right" VerticalAlignment="Center" Background="{Resource CuiInputSurfaceBrush}" BorderWidth="0" MinHeight="36" CornerRadius="8" Padding="12 8" FontWeight="650" />
-                  <Text Text="Unavailable" IsVisible="{Binding link.Unavailable}" Row="{Binding SettingsOptionsControlRow}"
-                        Column="{Binding SettingsOptionsControlColumn}" FontSize="13" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" />
-                </Container>
+                </Button>
               </Repeat>
               <Text id="home-settings-catalog-availability" Text="{Binding SettingsCatalogAvailability}" Margin="10 8"
                     IsVisible="{Binding SettingsHasCatalogAvailability}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
@@ -870,29 +647,62 @@
             </Container>
           </Container>
           <Container id="home-settings-appearance-overview" Type="Vertical Stack" IsVisible="{Binding SettingsAppearanceSelected}" VerticalScrolling="True" HorizontalScrolling="False"
-                     MaxWidth="1000" Padding="14 28" CellGap="20">
+                     MaxWidth="1040" Padding="{Binding SettingsOptionsPadding}" CellGap="30">
             <Container Type="Vertical Stack" CellGap="4">
-              <Text id="home-settings-overview-eyebrow" Text="GLOBAL SETTINGS" FontSize="12" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text id="home-settings-overview-title" Text="Appearance" FontSize="32" FontRole="PageTitle" />
+              <Text id="home-settings-overview-title" Text="Appearance" FontSize="24" FontRole="PageTitle" />
             </Container>
-            <Container id="home-settings-overview-links" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="18" Padding="18" CellGap="4">
-              <Button id="home-settings-overview-theme" Action="SettingsTheme" Content="Theme and accent preferences" HorizontalContentAlignment="Left" />
-              <Button id="home-settings-overview-theme-options" Action="SettingsThemeOptions" Content="Theme Options" HorizontalContentAlignment="Left" />
-              <Button id="home-settings-overview-layout" Action="SettingsLayout" Content="Layout" HorizontalContentAlignment="Left" />
-              <Button id="home-settings-overview-accessibility" Action="SettingsAccessibility" Content="Accessibility" HorizontalContentAlignment="Left" />
+            <Container id="home-settings-overview-links" Type="Vertical Stack" CellGap="2">
+              <Button id="home-settings-overview-theme" Action="SettingsTheme" AccessibleName="Theme" HorizontalContentAlignment="Stretch" Background="Transparent" CornerRadius="10" BorderWidth="0" MinHeight="72" Padding="12 14">
+                <Container id="home-settings-overview-theme-row" Type="Grid" ColumnSizes="20 1fr 18" CellGap="14" VerticalAlignment="Center" IsHitTestVisible="False">
+                  <Image id="home-settings-overview-theme-icon" Source="icon:palette" Width="19" Height="19" VerticalAlignment="Center" />
+                  <Container id="home-settings-overview-theme-copy" Column="1" Type="Vertical Stack" CellGap="6">
+                    <Text id="home-settings-overview-theme-label" Text="Theme" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
+                    <Text id="home-settings-overview-theme-description" Text="Choose a theme, appearance and accent colour." FontSize="13" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  </Container>
+                  <Image id="home-settings-overview-theme-chevron" Column="2" Source="icon:chevron-right" Width="16" Height="16" VerticalAlignment="Center" />
+                </Container>
+              </Button>
+              <Button id="home-settings-overview-theme-options" Action="SettingsThemeOptions" AccessibleName="Theme options" HorizontalContentAlignment="Stretch" Background="Transparent" CornerRadius="10" BorderWidth="0" MinHeight="72" Padding="12 14">
+                <Container id="home-settings-overview-theme-options-row" Type="Grid" ColumnSizes="20 1fr 18" CellGap="14" VerticalAlignment="Center" IsHitTestVisible="False">
+                  <Image id="home-settings-overview-theme-options-icon" Source="icon:sliders" Width="19" Height="19" VerticalAlignment="Center" />
+                  <Container id="home-settings-overview-theme-options-copy" Column="1" Type="Vertical Stack" CellGap="6">
+                    <Text id="home-settings-overview-theme-options-label" Text="Theme options" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
+                    <Text id="home-settings-overview-theme-options-description" Text="Personalise motion and app accents." FontSize="13" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  </Container>
+                  <Image id="home-settings-overview-theme-options-chevron" Column="2" Source="icon:chevron-right" Width="16" Height="16" VerticalAlignment="Center" />
+                </Container>
+              </Button>
+              <Button id="home-settings-overview-layout" Action="SettingsLayout" AccessibleName="Layout" HorizontalContentAlignment="Stretch" Background="Transparent" CornerRadius="10" BorderWidth="0" MinHeight="72" Padding="12 14">
+                <Container id="home-settings-overview-layout-row" Type="Grid" ColumnSizes="20 1fr 18" CellGap="14" VerticalAlignment="Center" IsHitTestVisible="False">
+                  <Image id="home-settings-overview-layout-icon" Source="icon:layout" Width="19" Height="19" VerticalAlignment="Center" />
+                  <Container id="home-settings-overview-layout-copy" Column="1" Type="Vertical Stack" CellGap="6">
+                    <Text id="home-settings-overview-layout-label" Text="Layout" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
+                    <Text id="home-settings-overview-layout-description" Text="Arrange the toolbar, Dashboard and New Tab." FontSize="13" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  </Container>
+                  <Image id="home-settings-overview-layout-chevron" Column="2" Source="icon:chevron-right" Width="16" Height="16" VerticalAlignment="Center" />
+                </Container>
+              </Button>
+              <Button id="home-settings-overview-accessibility" Action="SettingsAccessibility" AccessibleName="Accessibility" HorizontalContentAlignment="Stretch" Background="Transparent" CornerRadius="10" BorderWidth="0" MinHeight="72" Padding="12 14">
+                <Container id="home-settings-overview-accessibility-row" Type="Grid" ColumnSizes="20 1fr 18" CellGap="14" VerticalAlignment="Center" IsHitTestVisible="False">
+                  <Image id="home-settings-overview-accessibility-icon" Source="icon:user" Width="19" Height="19" VerticalAlignment="Center" />
+                  <Container id="home-settings-overview-accessibility-copy" Column="1" Type="Vertical Stack" CellGap="6">
+                    <Text id="home-settings-overview-accessibility-label" Text="Accessibility" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
+                    <Text id="home-settings-overview-accessibility-description" Text="Adjust display size, contrast and motion." FontSize="13" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  </Container>
+                  <Image id="home-settings-overview-accessibility-chevron" Column="2" Source="icon:chevron-right" Width="16" Height="16" VerticalAlignment="Center" />
+                </Container>
+              </Button>
             </Container>
           </Container>
           <Container id="home-settings-theme-options-page" Type="Vertical Stack" IsVisible="{Binding SettingsThemeOptionsSelected}"
-                     MaxWidth="1120" Padding="{Binding SettingsOptionsPadding}" VerticalScrolling="True" HorizontalScrolling="False" CellGap="24">
+                     MaxWidth="1040" Padding="{Binding SettingsOptionsPadding}" VerticalScrolling="True" HorizontalScrolling="False" CellGap="30">
             <Container Type="Vertical Stack" CellGap="6" Margin="0 0 0 10">
-              <Text Text="Global" FontSize="13" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text id="home-settings-theme-options-title" Text="Theme Options" FontSize="32" FontRole="PageTitle" />
+              <Text id="home-settings-theme-options-title" Text="Theme options" FontSize="24" FontRole="PageTitle" />
             </Container>
-            <Container Type="Vertical Stack" CellGap="0" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="17 12">
-              <Text Text="Theme options" FontSize="18" FontRole="SectionTitle" Margin="0 0 0 10" />
+            <Container Type="Vertical Stack" CellGap="0" Padding="0">
               <Container Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
-                         MinHeight="64" CellGap="18" Padding="0 12" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
-                <Text Text="Light / dark" FontSize="14" FontWeight="650" VerticalAlignment="Center" />
+                         MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                <Text Text="Light / dark" FontSize="14" FontWeight="700" VerticalAlignment="Center" />
                 <Container Type="Overlay" Row="{Binding SettingsOptionsControlRow}" Column="{Binding SettingsOptionsControlColumn}"
                            HorizontalAlignment="Right" VerticalAlignment="Center" Role="group" AccessibleName="Appearance mode"
                            Background="{Resource CuiInputSurfaceBrush}" CornerRadius="10" Padding="4">
@@ -904,15 +714,15 @@
                 </Container>
               </Container>
               <Container Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
-                         MinHeight="64" CellGap="18" Padding="0 12" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
-                <Container Type="Vertical Stack" CellGap="4" VerticalAlignment="Center">
-                  <Text Text="Accent palette" FontSize="14" FontWeight="650" />
+                         MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                <Container Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
+                  <Text Text="Accent palette" FontSize="14" FontWeight="700" />
                   <Text Text="Choose how app accents are applied across 9to1." FontSize="12" FontWeight="550" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
                 <Button id="home-theme-options-palette" Action="SettingsOptionsAccent" AccessibleName="Open accent palette"
                         Row="{Binding SettingsOptionsControlRow}" Column="{Binding SettingsOptionsControlColumn}"
                         HorizontalAlignment="Right" VerticalAlignment="Center" Padding="12 8" CornerRadius="20"
-                        BorderWidth="0" Background="{Resource CuiAccentSoftBrush}">
+                        BorderWidth="0" AccentRole="Primary">
                   <Container Type="Horizontal Stack" CellGap="8">
                     <Text Text="Open palette" FontSize="13" FontWeight="700" VerticalAlignment="Center" />
                     <Image id="home-theme-options-palette-chevron" Source="icon:chevron-right" Width="14" Height="14" VerticalAlignment="Center" />
@@ -920,9 +730,9 @@
                 </Button>
               </Container>
               <Container Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
-                         MinHeight="64" CellGap="18" Padding="0 12" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
-                <Container Type="Vertical Stack" CellGap="4" VerticalAlignment="Center">
-                  <Text Text="Custom themes" FontSize="14" FontWeight="650" />
+                         MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                <Container Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
+                  <Text Text="Custom themes" FontSize="14" FontWeight="700" />
                   <Text Text="Create a theme from the active appearance." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
                 <Button id="home-theme-options-create" Action="SettingsOptionsCreateTheme" Content="Create theme"
@@ -935,12 +745,12 @@
               <Text Text="{Binding HomeAppearanceStatus}" IsVisible="{Binding SettingsHasAppearanceStatus, fallback=false}"
                     FontSize="13" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             </Container>
-            <Container Type="Vertical Stack" CellGap="0" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="17 12">
-              <Text Text="Related settings" FontSize="18" FontRole="SectionTitle" Margin="0 0 0 10" />
+            <Container Type="Vertical Stack" CellGap="0" Padding="0">
+              <Text Text="Related settings" FontSize="17" FontRole="SectionTitle" Margin="0 0 0 8" />
               <Container Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
-                         MinHeight="64" CellGap="18" Padding="0 12" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
-                <Container Type="Vertical Stack" CellGap="4" VerticalAlignment="Center">
-                  <Text Text="Accessibility" FontSize="14" FontWeight="650" />
+                         MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                <Container Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
+                  <Text Text="Accessibility" FontSize="14" FontWeight="700" />
                   <Text Text="Manage interface scale, high contrast and reduced motion." FontSize="12" FontWeight="550" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
                 <Button id="home-theme-options-accessibility" Action="SettingsOptionsAccessibility" AccessibleName="Open Accessibility settings"
@@ -955,18 +765,17 @@
             </Container>
           </Container>
           <Container id="home-settings-accessibility-page" Type="Vertical Stack" IsVisible="{Binding SettingsAccessibilitySelected}"
-                     MaxWidth="1120" Padding="{Binding SettingsAccessibilityPadding}" VerticalScrolling="True" HorizontalScrolling="False" CellGap="26">
+                     MaxWidth="1040" Padding="{Binding SettingsAccessibilityPadding}" VerticalScrolling="True" HorizontalScrolling="False" CellGap="30">
             <Container id="home-accessibility-heading" Type="Vertical Stack" CellGap="6" Margin="0 0 0 16">
-              <Text id="home-accessibility-scope" Text="Global" FontSize="13" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text id="home-accessibility-title" Text="Accessibility" FontSize="32" FontRole="PageTitle" TextWrapping="Wrap" />
+              <Text id="home-accessibility-title" Text="Accessibility" FontSize="24" FontRole="PageTitle" TextWrapping="Wrap" />
             </Container>
-            <Container id="home-accessibility-display" Type="Vertical Stack" CellGap="0" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="17 12">
-              <Text id="home-accessibility-display-heading" Text="Display and reading" FontSize="18" FontRole="SectionTitle" Margin="0 0 0 10" />
+            <Container id="home-accessibility-display" Type="Vertical Stack" CellGap="0" Padding="0">
+              <Text id="home-accessibility-display-heading" Text="Display and reading" FontSize="17" FontRole="SectionTitle" Margin="0 0 0 8" />
               <Container id="home-accessibility-scale-row" Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
-                         MinHeight="64" CellGap="18" Padding="0 12" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
-                <Container id="home-accessibility-scale-labels" Type="Vertical Stack" CellGap="4" VerticalAlignment="Center">
-                  <Text id="home-accessibility-scale-label" Text="Interface scale" FontSize="14" FontWeight="650" />
-                  <Text id="home-accessibility-scale-description" Text="Change the interface size. Saved documents keep their own typography." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                         MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                <Container id="home-accessibility-scale-labels" Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
+                  <Text id="home-accessibility-scale-label" Text="Interface scale" FontSize="14" FontWeight="700" />
+                  <Text id="home-accessibility-scale-description" FontSize="13" Text="Change the interface size. Saved documents keep their own typography." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
                 <Input id="home-settings-interface-scale" Type="Select" AccessibleName="Interface scale" Width="{Binding SettingsInterfaceScaleWidth}" Height="36"
                        Row="{Binding SettingsOptionsControlRow}" Column="{Binding SettingsOptionsControlColumn}" HorizontalAlignment="Right" VerticalAlignment="Center"
@@ -982,10 +791,10 @@
                 </Container>
               </Container>
               <Container id="home-accessibility-contrast-row" Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
-                         MinHeight="64" CellGap="18" Padding="0 12" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
-                <Container id="home-accessibility-contrast-labels" Type="Vertical Stack" CellGap="4" VerticalAlignment="Center">
-                  <Text id="home-accessibility-contrast-label" Text="High contrast" FontSize="14" FontWeight="650" />
-                  <Text id="home-accessibility-contrast-description" Text="Increase separation and preserve visible control states." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                         MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                <Container id="home-accessibility-contrast-labels" Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
+                  <Text id="home-accessibility-contrast-label" Text="High contrast" FontSize="14" FontWeight="700" />
+                  <Text id="home-accessibility-contrast-description" FontSize="13" Text="Increase separation and preserve visible control states." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
                 <Input id="home-settings-high-contrast" Type="Switch" AccessibleName="High contrast"
                        IsVisible="{Binding SettingsAccessibilitySwitchesAvailable, fallback=false}"
@@ -995,22 +804,22 @@
                       Row="{Binding SettingsOptionsControlRow}" Column="{Binding SettingsOptionsControlColumn}" HorizontalAlignment="Right" VerticalAlignment="Center" />
               </Container>
               <Container id="home-accessibility-text-contrast-row" Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
-                         MinHeight="64" CellGap="18" Padding="0 12" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
-                <Container id="home-accessibility-text-contrast-labels" Type="Vertical Stack" CellGap="4" VerticalAlignment="Center">
-                  <Text id="home-accessibility-text-contrast-label" Text="Text contrast" FontSize="14" FontWeight="650" />
-                  <Text id="home-accessibility-text-contrast-description" Text="Uses the current theme’s accessible foreground treatment." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                         MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                <Container id="home-accessibility-text-contrast-labels" Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
+                  <Text id="home-accessibility-text-contrast-label" Text="Text contrast" FontSize="14" FontWeight="700" />
+                  <Text id="home-accessibility-text-contrast-description" FontSize="13" Text="Uses the current theme’s accessible foreground treatment." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
                 <Text id="home-accessibility-text-contrast-state" Text="Automatic" Row="{Binding SettingsOptionsControlRow}" Column="{Binding SettingsOptionsControlColumn}"
                       HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="700" />
               </Container>
             </Container>
-            <Container id="home-accessibility-motion" Type="Vertical Stack" CellGap="0" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="17 12">
-              <Text id="home-accessibility-motion-heading" Text="Motion and focus" FontSize="18" FontRole="SectionTitle" Margin="0 0 0 10" />
+            <Container id="home-accessibility-motion" Type="Vertical Stack" CellGap="0" Padding="0">
+              <Text id="home-accessibility-motion-heading" Text="Motion and focus" FontSize="17" FontRole="SectionTitle" Margin="0 0 0 8" />
               <Container id="home-accessibility-motion-row" Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
-                         MinHeight="64" CellGap="18" Padding="0 12" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
-                <Container id="home-accessibility-motion-labels" Type="Vertical Stack" CellGap="4" VerticalAlignment="Center">
-                  <Text id="home-accessibility-motion-label" Text="Reduced motion" FontSize="14" FontWeight="650" />
-                  <Text id="home-accessibility-motion-description" Text="Use minimal movement and stable transitions." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                         MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                <Container id="home-accessibility-motion-labels" Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
+                  <Text id="home-accessibility-motion-label" Text="Reduced motion" FontSize="14" FontWeight="700" />
+                  <Text id="home-accessibility-motion-description" FontSize="13" Text="Use minimal movement and stable transitions." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
                 <Input id="home-settings-reduced-motion" Type="Switch" AccessibleName="Reduced motion"
                        IsVisible="{Binding SettingsAccessibilitySwitchesAvailable, fallback=false}"
@@ -1020,21 +829,21 @@
                       Row="{Binding SettingsOptionsControlRow}" Column="{Binding SettingsOptionsControlColumn}" HorizontalAlignment="Right" VerticalAlignment="Center" />
               </Container>
             </Container>
-            <Container id="home-accessibility-input" Type="Vertical Stack" CellGap="0" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="17 12">
-              <Text id="home-accessibility-input-heading" Text="Input" FontSize="18" FontRole="SectionTitle" Margin="0 0 0 10" />
+            <Container id="home-accessibility-input" Type="Vertical Stack" CellGap="0" Padding="0">
+              <Text id="home-accessibility-input-heading" Text="Input" FontSize="17" FontRole="SectionTitle" Margin="0 0 0 8" />
               <Container id="home-accessibility-pointer-row" Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
-                         MinHeight="64" CellGap="18" Padding="0 12" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
-                <Container id="home-accessibility-pointer-labels" Type="Vertical Stack" CellGap="4" VerticalAlignment="Center">
-                  <Text id="home-accessibility-pointer-label" Text="Pointer size" FontSize="14" FontWeight="650" />
-                  <Text id="home-accessibility-pointer-description" Text="Change the system pointer size in your device’s accessibility settings." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                         MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                <Container id="home-accessibility-pointer-labels" Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
+                  <Text id="home-accessibility-pointer-label" Text="Pointer size" FontSize="14" FontWeight="700" />
+                  <Text id="home-accessibility-pointer-description" FontSize="13" Text="Change the system pointer size in your device’s accessibility settings." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
                 <Text id="home-accessibility-pointer-state" Text="Device controlled" Row="{Binding SettingsOptionsControlRow}" Column="{Binding SettingsOptionsControlColumn}"
                       HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="700" />
               </Container>
-              <Container id="home-accessibility-keyboard-row" Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}" MinHeight="64" CellGap="18" Padding="0 12">
-                <Container id="home-accessibility-keyboard-labels" Type="Vertical Stack" CellGap="4" VerticalAlignment="Center">
-                  <Text id="home-accessibility-keyboard-label" Text="Keyboard navigation" FontSize="14" FontWeight="650" />
-                  <Text id="home-accessibility-keyboard-description" Text="Tab order follows the semantic reading order." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Container id="home-accessibility-keyboard-row" Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}" MinHeight="78" CellGap="16" Padding="0 18">
+                <Container id="home-accessibility-keyboard-labels" Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
+                  <Text id="home-accessibility-keyboard-label" Text="Keyboard navigation" FontSize="14" FontWeight="700" />
+                  <Text id="home-accessibility-keyboard-description" FontSize="13" Text="Tab order follows the semantic reading order." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
                 <Button id="home-settings-accessibility-shortcuts" Action="SettingsAccessibilityShortcuts" Content="View shortcuts"
                         Row="{Binding SettingsOptionsControlRow}" Column="{Binding SettingsOptionsControlColumn}" HorizontalAlignment="Right" VerticalAlignment="Center" />
@@ -1044,18 +853,17 @@
           </Container>
           <Container id="home-settings-appearance-host" Type="Overlay" IsVisible="{Binding SettingsShowsAppearance}" />
           <Container id="home-settings-layout-page" Type="Vertical Stack" IsVisible="{Binding SettingsLayoutSelected}"
-                     VerticalScrolling="True" HorizontalScrolling="False" MaxWidth="1120" Padding="{Binding SettingsLayoutPadding}" CellGap="26">
+                     VerticalScrolling="True" HorizontalScrolling="False" MaxWidth="1040" Padding="{Binding SettingsLayoutPadding}" CellGap="30">
             <Container id="home-settings-layout-heading" Type="Vertical Stack" CellGap="6" Margin="0 0 0 8">
-              <Text id="home-settings-layout-eyebrow" Text="Global" FontSize="13" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text id="home-settings-layout-title" Text="Layout" FontSize="32" FontRole="PageTitle" />
+              <Text id="home-settings-layout-title" Text="Layout" FontSize="24" FontRole="PageTitle" />
             </Container>
-            <Container id="home-settings-layout-workspace" Type="Vertical Stack" CellGap="0" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="17 12">
-              <Text id="home-settings-layout-workspace-title" Text="Workspace" FontSize="18" FontRole="SectionTitle" Margin="0 0 0 10" />
+            <Container id="home-settings-layout-workspace" Type="Vertical Stack" CellGap="0" Padding="0 4">
+              <Text id="home-settings-layout-workspace-title" Text="Workspace" FontSize="17" FontRole="SectionTitle" Margin="0 0 0 8" />
               <Container id="home-settings-layout-dashboard-row" Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
-                         MinHeight="64" CellGap="18" Padding="0 12" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
-                <Container id="home-settings-layout-dashboard-details" Type="Vertical Stack" CellGap="4" VerticalAlignment="Center">
-                  <Text id="home-settings-layout-dashboard-title" Text="Dashboard layout" FontSize="14" FontWeight="650" />
-                  <Text id="home-settings-layout-dashboard-description" Text="Arrange Dashboard widgets in its Customise view."
+                         MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                <Container id="home-settings-layout-dashboard-details" Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
+                  <Text id="home-settings-layout-dashboard-title" Text="Dashboard layout" FontSize="14" FontWeight="700" />
+                  <Text id="home-settings-layout-dashboard-description" FontSize="13" Text="Arrange Dashboard widgets in its Customise view."
                         TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
                 <Button id="home-settings-open-dashboard" Action="SettingsOpenDashboard" Content="Open Dashboard"
@@ -1063,13 +871,13 @@
                         HorizontalAlignment="Right" VerticalAlignment="Center" Chromeless="True" Padding="12 8" />
               </Container>
             </Container>
-            <Container id="home-settings-layout-related" Type="Vertical Stack" CellGap="0" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="17 12">
-              <Text id="home-settings-layout-related-title" Text="Related layouts" FontSize="18" FontRole="SectionTitle" Margin="0 0 0 10" />
+            <Container id="home-settings-layout-related" Type="Vertical Stack" CellGap="0" Padding="0 4">
+              <Text id="home-settings-layout-related-title" Text="Related layouts" FontSize="17" FontRole="SectionTitle" Margin="0 0 0 8" />
               <Container id="home-settings-layout-newtab-row" Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
-                         MinHeight="64" CellGap="18" Padding="0 12" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
-                <Container id="home-settings-layout-newtab-details" Type="Vertical Stack" CellGap="4" VerticalAlignment="Center">
-                  <Text id="home-settings-layout-newtab-title" Text="New Tab" FontSize="14" FontWeight="650" />
-                  <Text id="home-settings-layout-newtab-description" Text="Manage widgets, shortcuts and the New Tab layout."
+                         MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                <Container id="home-settings-layout-newtab-details" Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
+                  <Text id="home-settings-layout-newtab-title" Text="New Tab" FontSize="14" FontWeight="700" />
+                  <Text id="home-settings-layout-newtab-description" FontSize="13" Text="Choose your shortcuts, sidebar and background."
                         TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
                 <Button id="home-settings-layout-newtab" Action="SettingsLayoutOpenNewTab" AccessibleName="Customise New Tab"
@@ -1083,10 +891,10 @@
                 </Button>
               </Container>
               <Container id="home-settings-layout-accessibility-row" Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
-                         MinHeight="64" CellGap="18" Padding="0 12" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
-                <Container id="home-settings-layout-accessibility-details" Type="Vertical Stack" CellGap="4" VerticalAlignment="Center">
-                  <Text id="home-settings-layout-accessibility-title" Text="Interface scale" FontSize="14" FontWeight="650" />
-                  <Text id="home-settings-layout-accessibility-description" Text="Display size and reading preferences."
+                         MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                <Container id="home-settings-layout-accessibility-details" Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
+                  <Text id="home-settings-layout-accessibility-title" Text="Interface scale" FontSize="14" FontWeight="700" />
+                  <Text id="home-settings-layout-accessibility-description" FontSize="13" Text="Display size and reading preferences."
                         TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
                 <Button id="home-settings-layout-accessibility" Action="SettingsLayoutAccessibility" AccessibleName="Open interface scale in Accessibility"
@@ -1101,11 +909,11 @@
               <Text id="home-settings-layout-navigation-status" Text="{Binding SettingsBrowseStatus}" IsVisible="{Binding SettingsHasBrowseStatus}" Margin="0 8"
                     TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
-            <Container id="home-settings-layout-recovery" Type="Vertical Stack" CellGap="0" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="17 12">
-              <Text id="home-settings-layout-recovery-title" Text="Recover saved appearance" FontSize="18" FontRole="SectionTitle" Margin="0 0 0 10" />
+            <Container id="home-settings-layout-recovery" Type="Vertical Stack" CellGap="0" Padding="0 4">
+              <Text id="home-settings-layout-recovery-title" Text="Recover saved appearance" FontSize="17" FontRole="SectionTitle" Margin="0 0 0 8" />
               <Container id="home-settings-layout-recovery-row" Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
-                         MinHeight="64" CellGap="18" Padding="0 12" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
-                <Text id="home-settings-layout-recovery-description" Text="Reload the saved display preferences for this device. Unapplied adjustments are discarded." TextWrapping="Wrap"
+                         MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                <Text id="home-settings-layout-recovery-description" FontSize="13" Text="Reload the saved display preferences for this device. Unapplied adjustments are discarded." TextWrapping="Wrap"
                       Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
                 <Button id="home-settings-reload-appearance" Action="RefreshHomeAppearance" Content="Reload saved appearance"
                         IsEnabled="{Binding HomeAppearanceCanRefresh, fallback=false}"
@@ -1120,22 +928,20 @@
                        Margin="8" Padding="14" CellGap="8" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1"
                        CornerRadius="14" VerticalScrolling="True" HorizontalScrolling="False" AccessibleName="Settings destinations">
               <Container id="home-settings-narrow-drawer-header" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
-                <Text id="home-settings-narrow-drawer-title" Text="Settings" FontSize="21" FontRole="SectionTitle" VerticalAlignment="Center" />
+                <Text id="home-settings-narrow-drawer-title" Text="Settings" FontSize="19" FontRole="SectionTitle" VerticalAlignment="Center" />
                 <Button id="home-settings-narrow-close" Column="1" Action="SettingsNarrowClose" Content="Close" AccessibleName="Close navigation" HorizontalAlignment="Right" />
               </Container>
-              <Container id="home-settings-narrow-categories" Type="Vertical Stack" CellGap="2">
+              <Container id="home-settings-narrow-categories" Type="Vertical Stack" CellGap="3">
                 <Repeat id="home-settings-narrow-directory" Source="{Binding SettingsDirectoryRows}" As="entry" Key="{Binding entry.Key}">
-                  <Container id="home-settings-narrow-entry-frame" Type="Overlay" Margin="{Binding entry.Indent}" BorderColor="{Resource CuiLineBrush}" BorderThickness="{Binding entry.Connector}">
+                  <Container id="home-settings-narrow-entry-frame" Type="Overlay" Margin="{Binding entry.Indent}">
                     <Button id="home-settings-narrow-directory-item" Action="SelectSettingsDirectoryItem"
-                            AccessibleName="{Binding entry.AccessibleName}" Selected="{Binding entry.Selected}"
+                            AccessibleName="{Binding entry.AccessibleName}" Tooltip="{Binding entry.AccessibleName}" SelectionRole="Navigation" Selected="{Binding entry.Selected}"
                             Background="Transparent" BorderWidth="0" MinHeight="{Binding entry.Height}" Padding="{Binding entry.Padding}"
                             HorizontalContentAlignment="Stretch" CornerRadius="{Binding entry.Radius}">
                       <Container id="home-settings-narrow-entry-grid" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="8">
                         <Image id="home-settings-narrow-entry-icon" Source="{Binding entry.Icon}" IsVisible="{Binding entry.HasIcon}" Width="18" Height="18" VerticalAlignment="Center" />
                         <Container id="home-settings-narrow-entry-labels" Column="1" Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
                           <Text id="home-settings-narrow-entry-label" Text="{Binding entry.Label}" FontSize="{Binding entry.FontSize}" FontWeight="{Binding entry.Weight}" TextWrapping="Wrap" />
-                          <Text id="home-settings-narrow-entry-subtitle" Text="{Binding entry.Subtitle}" IsVisible="{Binding entry.IsGroup}" FontSize="12" FontWeight="650"
-                                Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                         </Container>
                         <Image id="home-settings-narrow-entry-chevron" Column="2" Source="{Binding entry.Chevron}" IsVisible="{Binding entry.IsGroup}" Width="14" Height="14" VerticalAlignment="Center" />
                       </Container>

@@ -42,6 +42,6 @@ public sealed partial class BrowseChrome
         tab.EngineState = BrowseEngineState.NativePage;
         tab.CanGoBack = false; tab.CanGoForward = false; tab.IsLoading = false;
         tab.FindQuery = string.Empty; tab.ZoomPercent = 100; tab.HasOriginalCommittedPage = false;
-        tab.Status = tab.Title + " · native Browse page";
+        tab.Status = tab.Title;
     }
 }

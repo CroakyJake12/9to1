@@ -200,7 +200,7 @@ public sealed class CuiThemeResourceInspector
     public const string PrecedenceStyleOverlay = "active style overlay";
 
     private static readonly string[] SpecBuiltInThemes =
-        ["Professional", "Glow", "Playful", "Frosted Glass", "Bubble", "Metallic", "Retro", "Western", CuiThemeCatalog.ComicName];
+        ["Professional", "Glow", CuiThemeCatalog.ExpressiveName, "Frosted Glass", "Bubble", "Metallic", "Retro", "Western", CuiThemeCatalog.ComicName];
 
     private static readonly CuiThemeResourceRule ThemeNameResolution = new(
         "CUIT001", "A theme scope name must resolve to a built-in, declared custom theme or the reserved user_preference reference",

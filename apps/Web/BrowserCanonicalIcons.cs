@@ -1,6 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
+using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using CakeOS.Cui.Runtime;
@@ -79,7 +79,7 @@ internal static class BrowserCanonicalIcons
             Geometry = geometry,
             Pen = pen
         });
-        Inks.GetValue(target, static control => new CanonicalIconInk(control)).Set(pen, brush);
+        TrackInk(target, brush, ink => pen.Brush = ink);
         if (sourceGeometry.ViewBox is { } viewBox)
             image.Viewbox = new Rect(viewBox.X, viewBox.Y, viewBox.Width, viewBox.Height);
         return image;
@@ -87,31 +87,65 @@ internal static class BrowserCanonicalIcons
 
     private static Point Point(HavenPoint point) => new(point.X, point.Y);
 
-    /// <summary>Monochrome action glyphs share their actual button's ink. The observer
-    /// is attached only to the target itself; it never retains a parent button or a page.
-    /// Branded app images do not enter this path and keep their own artwork.</summary>
+    // A decoded currentColor path and a catalogue stroke follow the same
+    // foreground. Rebinding an Image replaces the previous paint callback.
+    internal static void TrackInk(Control target, IBrush fallback, Action<IBrush> paint) =>
+        Inks.GetValue(target, static control => new CanonicalIconInk(control)).Set(paint, fallback);
+
     private sealed class CanonicalIconInk
     {
         private readonly Control _target;
-        private Pen? _pen;
+        private TemplatedControl? _owner;
+        private Action<IBrush>? _paint;
         private IBrush? _fallback;
+        private IBrush? _last;
+
         internal CanonicalIconInk(Control target)
         {
             _target = target;
-            target.PropertyChanged += Changed;
-            target.AttachedToVisualTree += (_, _) => Apply();
-            target.DetachedFromVisualTree += (_, _) => Apply();
+            target.AttachedToVisualTree += (_, _) => Attach();
+            target.DetachedFromVisualTree += (_, _) => Detach();
+            target.ResourcesChanged += (_, _) => Apply();
+            if (target.IsAttachedToVisualTree()) Attach();
         }
-        internal void Set(Pen pen, IBrush fallback) { _pen = pen; _fallback = fallback; Apply(); }
+
+        internal void Set(Action<IBrush> paint, IBrush fallback)
+        {
+            _paint = paint;
+            _fallback = fallback;
+            _last = null;
+            Apply();
+        }
+
+        private void Attach()
+        {
+            Detach();
+            _owner = _target is Button or MenuItem ? (TemplatedControl)_target
+                : _target.GetVisualAncestors().OfType<TemplatedControl>().FirstOrDefault(item => item is Button or MenuItem);
+            if (_owner is not null) _owner.PropertyChanged += Changed;
+            Apply();
+        }
+
+        private void Detach()
+        {
+            if (_owner is not null) _owner.PropertyChanged -= Changed;
+            _owner = null;
+        }
+
         private void Changed(object? sender, AvaloniaPropertyChangedEventArgs args)
         {
-            if (args.Property == TextElement.ForegroundProperty) Apply();
+            if (args.Property == TemplatedControl.ForegroundProperty) Apply();
         }
+
         private void Apply()
         {
-            if (_pen is null) return;
-            var button = _target as Button ?? _target.GetVisualAncestors().OfType<Button>().FirstOrDefault();
-            _pen.Brush = button?.Foreground ?? (_target as MenuItem)?.Foreground ?? _fallback;
+            if (_paint is null) return;
+            var ink = _owner?.Foreground ??
+                (_target.TryFindResource("CuiTextBrush", out var value) ? value as IBrush : null) ?? _fallback;
+            if (ink is null || ReferenceEquals(ink, _last)) return;
+            _last = ink;
+            _paint(ink);
+            _target.InvalidateVisual();
         }
     }
 }

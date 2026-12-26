@@ -48,6 +48,7 @@ public sealed record BrowseTabSnapshot(
 {
     public BrowseEngineKind Engine { get; init; } = BrowseEngineKind.Gecko;
     public BrowserNativePage NativePage { get; init; }
+    public string? RestoreGuidance { get; init; }
     public string ProfileId { get; init; } = string.Empty;
     public string IconKey { get; init; } = "web";
     public bool IsHome { get; init; }
@@ -1081,6 +1082,16 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                         "Reopen this Stacks project from Files.",
                     _ => BuildRestoreFailureStatus(failure)
                 };
+                // Keep the actual fault for Diagnostics and the close ledger. Do
+                // not expose parser messages, file paths or provider errors here.
+                tab.RestoreGuidance = failure switch
+                {
+                    BrowseStacksRouteReopenRequired { IsSourceFile: true } when address.Authority == "dev" => "Reopen this file from Stacks.",
+                    BrowseStacksRouteReopenRequired when address.Authority == "dev" => "Reopen this Stacks project from Files.",
+                    UnauthorizedAccessException => "Access is no longer available. Check your profile and reopen the app from Apps.",
+                    FileNotFoundException => "The saved item couldn’t be found. Check its location in Files.",
+                    _ => "The saved location is still here. Try reopening it from Apps. You can find details in Browser tools under Diagnostics."
+                };
                 try { await ReleaseContentAsync(tab, preservePendingHosts: true).ConfigureAwait(false); }
                 catch (Exception cleanup)
                 {
@@ -1305,6 +1316,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             tab.Id, tab.Title, tab.Address, tab.Privacy, tab.EngineState,
             tab.CanGoBack, tab.CanGoForward, tab.IsLoading, tab.Status)
             { Engine = tab.Engine, NativePage = tab.NativePage, ProfileId = tab.ProfileId, IconKey = tab.IconKey,
+                RestoreGuidance = tab.EngineState == BrowseEngineState.Unsupported && !tab.Address.IsWeb ? tab.RestoreGuidance : null,
                 IsHome = tab.IsHome, CanSaveLocation = tab.Address.IsWeb || CanBookmarkApp(tab), IsPinned = tab.IsPinned, IsCloseable = !tab.IsHome,
                 GroupId = TryGetGroupId(tab.Group, out var groupId) ? groupId : null,
                 GroupName = GroupFor(tab.Group)?.Name ?? string.Empty,
@@ -1542,6 +1554,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         public bool IsPinned { get; set; }
         public bool IsDeferredRestore { get; set; }
         public bool ExpiredRestoredStacksFile { get; set; }
+        public string? RestoreGuidance { get; set; }
         public Task? OriginalDeferredInitialization { get; set; }
         public string IconKey { get; set; } = "web";
         public AppContentOwner? AppOwner { get; set; }

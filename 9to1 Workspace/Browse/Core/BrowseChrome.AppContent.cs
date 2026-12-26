@@ -234,6 +234,7 @@ public sealed partial class BrowseChrome
             if (address.Namespace != tab.Address.Namespace || address.Authority != tab.Address.Authority) return;
             tab.Address = address; tab.Title = session.Title; tab.IconKey = session.IconKey;
             tab.EngineState = BrowseEngineState.NativeApp; tab.Status = session.Title;
+            tab.RestoreGuidance = null;
         }
         // Native presentation (for example a Chat model change) still publishes,
         // but must not rewrite the saved tab session when its persisted fields

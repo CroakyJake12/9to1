@@ -15,7 +15,7 @@
       <Container id="home-apps-body" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False"
                  Padding="{Binding apps.pagePadding}" Background="{Resource CuiWorkspaceBrush}">
         <Container id="home-apps-heading" Type="Grid" ColumnSizes="{Binding apps.headingColumns}"
-                   RowSizes="{Binding apps.headingRows}" CellGap="20" MinHeight="54" Margin="0 0 0 28">
+                   RowSizes="{Binding apps.headingRows}" CellGap="16" MinHeight="44" Margin="0 0 0 12">
           <Text Text="Apps" FontSize="{Binding apps.headingSize}" FontRole="PageTitle" VerticalAlignment="Center" />
           <Container id="home-apps-controls" Type="Grid" Row="{Binding apps.controlsRow}" Column="{Binding apps.controlsColumn}"
                      ColumnSizes="{Binding apps.controlsColumns}" RowSizes="{Binding apps.controlsRows}" CellGap="12">

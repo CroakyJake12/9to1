@@ -11,6 +11,10 @@ namespace CakeOS.Cui.Themes;
 /// </summary>
 public static class CuiThemeCatalog
 {
+    public const string ExpressiveName = "Expressive";
+    // Retain the original ID so old preferences and custom libraries containing
+    // an "Expressive" theme still have an unambiguous built-in selection.
+    public const string ExpressiveId = nameof(CuiTheme.Playful);
     public const string ComicId = "comic";
     public const string ComicName = "Comic";
     private const string ComicQualifiedPrefix = "builtin:comic:";
@@ -48,10 +52,10 @@ public static class CuiThemeCatalog
             1.4, 1.25, 1.0, 1.15, 1.35, 0.8, 1.08, 1.02, 1.08, 1.3),
         new(
             CuiTheme.Retro, "Retro",
-            "Amber Console surfaces, warm lettering and monospace chrome.",
+            "Compact controls, crisp separators and cool neutral surfaces.",
             0.45, 0.55, 0.6, 0.7, 0.75, 1.25, 0.9, 0.96, 0.92, 0.75),
         new(
-            CuiTheme.Playful, "Playful",
+            CuiTheme.Playful, ExpressiveName,
             "Tactile tonal shapes with springy, friendly feedback.",
             2.4, 1.625, 1.3, 0.9, 0.9, 1.1, 1.05, 1.04, 1.08, 0.9),
         new(
@@ -96,10 +100,18 @@ public static class CuiThemeCatalog
     public static CuiThemeExpression? FindBuiltIn(string? value, bool acceptLegacyAlias = true)
     {
         var name = value?.Trim();
+        if (string.Equals(name, ExpressiveId, StringComparison.OrdinalIgnoreCase))
+            return Resolve(CuiTheme.Playful);
         if (IsQualifiedComicKey(name) || acceptLegacyAlias && IsLegacyComicName(name))
             return Resolve(CuiTheme.Cinematic);
         return All.FirstOrDefault(theme => string.Equals(theme.DisplayName, name, StringComparison.OrdinalIgnoreCase));
     }
+
+    // These display names were introduced after custom themes. Resolve
+    // unqualified matching custom entries first, just as with Comic.
+    internal static bool ReservesName(string name) =>
+        !string.Equals(name, ExpressiveName, StringComparison.OrdinalIgnoreCase) &&
+        FindBuiltIn(name, acceptLegacyAlias: false) is { Theme: not CuiTheme.Cinematic };
 
     /// <summary>Parses a persisted theme name safely, falling back to Professional.</summary>
     public static CuiTheme Parse(string? value)

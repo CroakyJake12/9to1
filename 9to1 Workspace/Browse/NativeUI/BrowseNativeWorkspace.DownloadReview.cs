@@ -13,15 +13,16 @@ public sealed partial class BrowseNativeWorkspace
 
     private bool TryGetPendingDownloadBinding(string path, out object? value)
     {
-        if (path is not ("PendingDownloads" or "EmptyPendingDownloads" or "PendingDownloadSummary" or "DownloadReviewStatus"))
+        if (path is not ("PendingDownloads" or "HasPendingDownloads" or "EmptyPendingDownloads" or "PendingDownloadSummary" or "DownloadReviewStatus"))
         { value = null; return false; }
         var current = _pendingDownloadRows.Where(row => IsCurrentPendingDownloadTarget(row.Target, approving: false)).ToArray();
         value = path switch
         {
             "PendingDownloads" => current,
             "EmptyPendingDownloads" => current.Length == 0,
+            "HasPendingDownloads" => current.Length > 0,
             "PendingDownloadSummary" => current.Length == 0
-                ? "No active download requests awaiting review in this profile."
+                ? "No downloads are waiting for approval."
                 : $"{current.Length} download request{(current.Length == 1 ? string.Empty : "s")} awaiting review.",
             "DownloadReviewStatus" => _chrome.State.Downloads.ReviewStatus,
             _ => null
