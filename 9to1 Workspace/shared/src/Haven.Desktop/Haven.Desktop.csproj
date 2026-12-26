@@ -273,11 +273,13 @@
        overrides; keep the packaged set limited to these two scaffolded inputs. -->
   <ItemGroup>
     <Content Include="../../../Games/Source/Unreal/GamesEditorBridge/**/*"
+             Exclude="../../../Games/Source/Unreal/GamesEditorBridge/**/__pycache__/**;../../../Games/Source/Unreal/GamesEditorBridge/**/*.pyc"
              Link="Games/Unreal/GamesEditorBridge/%(RecursiveDir)%(Filename)%(Extension)">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
     <Content Include="../../../Games/Source/Unreal/GamesProjectExtension/**/*"
+             Exclude="../../../Games/Source/Unreal/GamesProjectExtension/**/__pycache__/**;../../../Games/Source/Unreal/GamesProjectExtension/**/*.pyc"
              Link="Games/Unreal/GamesProjectExtension/%(RecursiveDir)%(Filename)%(Extension)">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
