@@ -622,12 +622,61 @@ internal sealed partial class GamesWorkspacePage
         var name = ValidateNewProjectName(request.Name);
         if (request.View is not ("2d" or "3d"))
             throw new InvalidDataException("Choose a 2D or 3D main scene for the canonical UE6 project.");
+        // Validate all packaged bridge/extension sources before creating any folder or file.
+        // A package missing its bundled Unreal content fails in the New game dialog with no partial project.
+        await GamesUe6ProjectScaffold.PreflightSourcesAsync(null, token);
         var parent = ResolveNewProjectParent(request.Parent);
-        var project = await _canonicalStore.CreateAsync(parent, name, request.View,
-            GameEngineFoundation.PinnedUe6Revision, token);
         var root = Path.Combine(parent, name);
-        var ue6Project = await GamesUe6ProjectScaffold.EnsureAsync(root, null, token);
-        var stage = await _canonicalStore.StageAsync(root, token);
+        var recovered = false;
+        GamesCanonicalProject project;
+        if (Directory.Exists(root))
+        {
+            if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0)
+                throw new GamesCanonicalException("A folder named " + name + " already exists in the destination and is a link. Choose another folder or name; no files were changed.");
+            GamesCanonicalProject existing;
+            try { existing = await _canonicalStore.OpenProjectAsync(root, token); }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or GamesCanonicalException or System.Text.Json.JsonException)
+            {
+                throw new GamesCanonicalException("A folder named " + name + " already exists in " + parent +
+                    " and is not an unfinished 9to1 project Games can safely complete. Choose another name or destination; no files were changed. " + error.Message, error);
+            }
+            if (!string.Equals(existing.Name, name, StringComparison.Ordinal))
+                throw new GamesCanonicalException("The folder " + root + " already contains a different 9to1 project named " + existing.Name +
+                    ". Choose another name or destination; no files were changed.");
+            var existingMain = existing.Scenes.FirstOrDefault(scene => scene.Id == existing.MainScene) ?? existing.Scenes.FirstOrDefault();
+            if (existingMain is null)
+                throw new GamesCanonicalException("The unfinished project " + root + " has no main scene to complete. Choose another name or destination; no files were changed.");
+            if (!string.Equals(existingMain.Dimension, request.View, StringComparison.Ordinal))
+                throw new GamesCanonicalException("An unfinished project named " + name + " already contains a " + existingMain.Dimension +
+                    " main scene. Choose the same Main scene type to finish it, or choose another name; no files were changed.");
+            if (!GamesUe6ProjectScaffold.NeedsScaffoldRecovery(root, existing))
+                throw new GamesCanonicalException("A game project named " + name + " already exists in " + root +
+                    ". Open it from Saved projects instead of creating it again, or choose another name; no files were changed.");
+            project = existing;
+            recovered = true;
+        }
+        else
+        {
+            if (File.Exists(root))
+                throw new GamesCanonicalException(root + " already exists as a file. Choose another name or destination; no files were changed.");
+            project = await _canonicalStore.CreateAsync(parent, name, request.View,
+                GameEngineFoundation.PinnedUe6Revision, token);
+        }
+        GamesUe6ProjectLayout ue6Project;
+        GamesCanonicalStageDocument stage;
+        try
+        {
+            ue6Project = await GamesUe6ProjectScaffold.EnsureAsync(root, null, token);
+            stage = await _canonicalStore.StageAsync(root, token);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or GamesCanonicalException or System.Text.Json.JsonException or NotSupportedException)
+        {
+            var retained = recovered
+                ? "The existing unfinished project at " + root + " was left in place; existing files were not replaced."
+                : "The unfinished project folder remains at " + root + "; existing files were not replaced.";
+            throw new GamesCanonicalException("Could not finish the UE6 project scaffold: " + error.Message + " " + retained +
+                " Fix the cause and choose Create game with the same name to complete it.", error);
+        }
         _canonicalProjectRoot = root;
         _canonicalProject = project;
         _canonicalStage = stage;
@@ -647,20 +696,25 @@ internal sealed partial class GamesWorkspacePage
         _canonicalSelectedProperty = null;
         _canonicalPropertyShown = null;
         Input("canonical-asset-path").Text = "";
-        _canonicalNotice = "Created the canonical .9to1game project, its UE6 project skeleton (" +
-            Path.GetFileName(ue6Project.ProjectFile) + " + /" + ue6Project.ContentPluginName + "/) and staged " +
-            stage.Map.Length + " items. Editor launch and Play are not verified from this panel yet.";
+        var skeleton = Path.GetFileName(ue6Project.ProjectFile) + " + /" + ue6Project.ContentPluginName + "/";
+        _canonicalNotice = (recovered
+            ? "Completed the unfinished canonical .9to1game project at " + root + " without replacing existing files. "
+            : "Created the canonical .9to1game project, its UE6 project skeleton (" + skeleton + ") and staged ") +
+            (recovered ? "Its UE6 project skeleton (" + skeleton + ") and staging now contain " : "") +
+            stage.Map.Length + " items.";
         AddCanonicalListing(_canonicalListings, new GamesCanonicalProjectListing(root, project.Name, project.Id, true, null));
         _canonicalListings = _canonicalListings.OrderBy(listing => listing.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(listing => listing.Root, StringComparer.Ordinal).ToList();
         await RememberCanonicalAsync(root, token);
+        _newProjectError = "";
         _showNewProject = false;
         Input("new-project-name").Text = "";
         _activeView = "projects";
         Present();
-        Label("status", "Created the UE6 canonical project " + name + " in " + root +
-            " with its UE6 project skeleton " + Path.GetFileName(ue6Project.ProjectFile) +
-            ". Canonical files are staged as derived data; editor launch and Play are not verified yet.");
+        Label("status", (recovered
+            ? "Recovered unfinished UE6 canonical project " + name + " in " + root + " without replacing existing files."
+            : "Created UE6 canonical project " + name + " in " + root + ".") +
+            " Canonical files are staged as derived data.");
         return project;
     }
 

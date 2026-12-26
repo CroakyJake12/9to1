@@ -31,71 +31,176 @@ public static class GamesUe6ProjectScaffold
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
     private static readonly string[] PluginTextExtensions = [".uplugin", ".py", ".md", ".json", ".txt", ".verse"];
+    private static readonly string[] RequiredEditorBridgeFiles =
+    [
+        "GamesEditorBridge.uplugin",
+        "Content/Python/init_unreal.py",
+        "Content/Python/ninetoone_ue6_bridge/__init__.py",
+        "Content/Python/ninetoone_ue6_bridge/protocol.py",
+        "Content/Python/ninetoone_ue6_bridge/server.py",
+        "Content/Python/ninetoone_ue6_bridge/editor_adapter.py"
+    ];
+    private static readonly string[] RequiredProjectExtensionFiles = ["NineToOneExtension.verse"];
 
-    public static string DiscoverEditorBridgeSource(string? explicitDirectory = null)
+    private sealed record ScaffoldSourceFile(string RelativePath, byte[] Bytes);
+    private sealed record ScaffoldSources(
+        string BridgeDirectory,
+        ScaffoldSourceFile[] BridgeFiles,
+        string ExtensionDirectory,
+        ScaffoldSourceFile[] ExtensionFiles);
+
+    private static string DiscoverCompleteSource(string? explicitDirectory, string environmentVariable,
+        string leafFolder, string[] requiredFiles, string missingMessage, string incompletePrefix)
     {
         var candidates = new List<string>();
         if (!string.IsNullOrWhiteSpace(explicitDirectory)) candidates.Add(explicitDirectory);
-        var environment = Environment.GetEnvironmentVariable("NINE_TO_ONE_GAMES_EDITOR_BRIDGE");
+        var environment = Environment.GetEnvironmentVariable(environmentVariable);
         if (!string.IsNullOrWhiteSpace(environment)) candidates.Add(environment);
-        candidates.Add(Path.Combine(AppContext.BaseDirectory, "Games", "Unreal", "GamesEditorBridge"));
+        candidates.Add(Path.Combine(AppContext.BaseDirectory, "Games", "Unreal", leafFolder));
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         for (var depth = 0; depth < 12 && directory is not null; depth++, directory = directory.Parent)
         {
-            candidates.Add(Path.Combine(directory.FullName, "9to1 Workspace", "Games", "Source", "Unreal", "GamesEditorBridge"));
-            candidates.Add(Path.Combine(directory.FullName, "Games", "Source", "Unreal", "GamesEditorBridge"));
+            candidates.Add(Path.Combine(directory.FullName, "9to1 Workspace", "Games", "Source", "Unreal", leafFolder));
+            candidates.Add(Path.Combine(directory.FullName, "Games", "Source", "Unreal", leafFolder));
         }
         var current = new DirectoryInfo(Directory.GetCurrentDirectory());
         for (var depth = 0; depth < 6 && current is not null; depth++, current = current.Parent)
         {
-            candidates.Add(Path.Combine(current.FullName, "9to1 Workspace", "Games", "Source", "Unreal", "GamesEditorBridge"));
-            candidates.Add(Path.Combine(current.FullName, "Games", "Source", "Unreal", "GamesEditorBridge"));
+            candidates.Add(Path.Combine(current.FullName, "9to1 Workspace", "Games", "Source", "Unreal", leafFolder));
+            candidates.Add(Path.Combine(current.FullName, "Games", "Source", "Unreal", leafFolder));
         }
+        string? incomplete = null;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var candidate in candidates)
         {
             if (string.IsNullOrWhiteSpace(candidate) || candidate.Contains('\0')) continue;
+            string full;
+            try { full = Path.GetFullPath(candidate); }
+            catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException)
+            { continue; }
+            if (!seen.Add(full)) continue;
+            if (!Directory.Exists(full)) continue;
             try
             {
-                var full = Path.GetFullPath(candidate);
-                if (File.Exists(Path.Combine(full, "GamesEditorBridge.uplugin"))) return full;
+                if ((File.GetAttributes(full) & FileAttributes.ReparsePoint) != 0)
+                {
+                    incomplete ??= "the source folder is a link at " + full;
+                    continue;
+                }
+                var missing = requiredFiles.FirstOrDefault(relative =>
+                    !File.Exists(Path.Combine(full, relative.Replace('/', Path.DirectorySeparatorChar))));
+                if (missing is null) return full;
+                incomplete ??= full + " is missing " + missing.Replace('/', Path.DirectorySeparatorChar);
             }
-            catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException)
-            { }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                incomplete ??= "the source folder cannot be read at " + full + " (" + error.Message + ")";
+            }
         }
-        throw new GamesCanonicalException("The 9to1 Games Editor Bridge plugin source was not found. Set NINE_TO_ONE_GAMES_EDITOR_BRIDGE or build from the Games repository.");
+        if (incomplete is not null) throw new GamesCanonicalException(incompletePrefix + " " + incomplete);
+        throw new GamesCanonicalException(missingMessage);
     }
 
-    public static string DiscoverProjectExtensionSource(string? explicitDirectory = null)
+    public static string DiscoverEditorBridgeSource(string? explicitDirectory = null) =>
+        DiscoverCompleteSource(explicitDirectory, "NINE_TO_ONE_GAMES_EDITOR_BRIDGE", "GamesEditorBridge",
+            RequiredEditorBridgeFiles,
+            "The 9to1 Unreal Engine 6 editor bridge is missing from this Games package. Expected Games/Unreal/GamesEditorBridge/GamesEditorBridge.uplugin and Content/Python bridge files next to the Games application. Reinstall or use a complete 9to1 package.",
+            "The 9to1 Unreal Engine 6 editor bridge is incomplete:");
+
+    public static string DiscoverProjectExtensionSource(string? explicitDirectory = null) =>
+        DiscoverCompleteSource(explicitDirectory, "NINE_TO_ONE_GAMES_PROJECT_EXTENSION", "GamesProjectExtension",
+            RequiredProjectExtensionFiles,
+            "The 9to1 Unreal Engine 6 project extension is missing from this Games package. Expected Games/Unreal/GamesProjectExtension/NineToOneExtension.verse next to the Games application. Reinstall or use a complete 9to1 package.",
+            "The 9to1 Unreal Engine 6 project extension is incomplete:");
+
+    /// <summary>Reads and validates every required packaged scaffold source before a caller writes a project.
+    /// Missing or incomplete package assets fail here rather than after a partial project folder exists.</summary>
+    public static async Task PreflightSourcesAsync(string? editorBridgeSourceDirectory, CancellationToken token) =>
+        _ = await LoadScaffoldSourcesAsync(editorBridgeSourceDirectory, token).ConfigureAwait(false);
+
+    private static async Task<ScaffoldSources> LoadScaffoldSourcesAsync(string? editorBridgeSourceDirectory, CancellationToken token)
     {
-        var candidates = new List<string>();
-        if (!string.IsNullOrWhiteSpace(explicitDirectory)) candidates.Add(explicitDirectory);
-        var environment = Environment.GetEnvironmentVariable("NINE_TO_ONE_GAMES_PROJECT_EXTENSION");
-        if (!string.IsNullOrWhiteSpace(environment)) candidates.Add(environment);
-        candidates.Add(Path.Combine(AppContext.BaseDirectory, "Games", "Unreal", "GamesProjectExtension"));
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        for (var depth = 0; depth < 12 && directory is not null; depth++, directory = directory.Parent)
+        var bridgeDirectory = DiscoverEditorBridgeSource(editorBridgeSourceDirectory);
+        var extensionDirectory = DiscoverProjectExtensionSource();
+        var bridgeFiles = await ReadSourceFilesAsync(bridgeDirectory, RequiredEditorBridgeFiles, token).ConfigureAwait(false);
+        var extensionFiles = await ReadSourceFilesAsync(extensionDirectory, RequiredProjectExtensionFiles, token).ConfigureAwait(false);
+        var pluginFile = bridgeFiles.FirstOrDefault(file =>
+            string.Equals(file.RelativePath.Replace('\\', '/'), "GamesEditorBridge.uplugin", StringComparison.Ordinal));
+        if (pluginFile is null)
+            throw new GamesCanonicalException("The 9to1 Unreal Engine 6 editor bridge is incomplete: GamesEditorBridge.uplugin is missing.");
+        try
         {
-            candidates.Add(Path.Combine(directory.FullName, "9to1 Workspace", "Games", "Source", "Unreal", "GamesProjectExtension"));
-            candidates.Add(Path.Combine(directory.FullName, "Games", "Source", "Unreal", "GamesProjectExtension"));
+            if (JsonNode.Parse(Encoding.UTF8.GetString(pluginFile.Bytes)) is not JsonObject)
+                throw new GamesCanonicalException("The 9to1 Unreal Engine 6 editor bridge is incomplete: GamesEditorBridge.uplugin must contain a JSON object.");
         }
-        var current = new DirectoryInfo(Directory.GetCurrentDirectory());
-        for (var depth = 0; depth < 6 && current is not null; depth++, current = current.Parent)
+        catch (JsonException error)
         {
-            candidates.Add(Path.Combine(current.FullName, "9to1 Workspace", "Games", "Source", "Unreal", "GamesProjectExtension"));
-            candidates.Add(Path.Combine(current.FullName, "Games", "Source", "Unreal", "GamesProjectExtension"));
+            throw new GamesCanonicalException("The 9to1 Unreal Engine 6 editor bridge is incomplete: GamesEditorBridge.uplugin is not valid JSON. " + error.Message, error);
         }
-        foreach (var candidate in candidates)
+        return new ScaffoldSources(bridgeDirectory, bridgeFiles, extensionDirectory, extensionFiles);
+    }
+
+    private static async Task<ScaffoldSourceFile[]> ReadSourceFilesAsync(string source, string[] requiredFiles, CancellationToken token)
+    {
+        if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0)
+            throw new GamesCanonicalException("The scaffold source folder is a link: " + source + ". Games does not copy a linked source.");
+        var files = new List<ScaffoldSourceFile>();
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
         {
-            if (string.IsNullOrWhiteSpace(candidate) || candidate.Contains('\0')) continue;
+            token.ThrowIfCancellationRequested();
+            var relative = Path.GetRelativePath(source, file);
+            var parts = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (parts.Any(part => part.StartsWith(".", StringComparison.Ordinal) || part == "__pycache__")) continue;
+            var extension = Path.GetExtension(file);
+            if (!PluginTextExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase)) continue;
+            if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0)
+                throw new GamesCanonicalException("The scaffold source contains a linked file: " + relative);
             try
             {
-                var full = Path.GetFullPath(candidate);
-                if (File.Exists(Path.Combine(full, "NineToOneExtension.verse"))) return full;
+                var bytes = await File.ReadAllBytesAsync(file, token).ConfigureAwait(false);
+                files.Add(new ScaffoldSourceFile(relative, bytes));
             }
-            catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException)
-            { }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                throw new GamesCanonicalException("The scaffold source file could not be read: " + relative + " (" + error.Message + ")", error);
+            }
         }
-        throw new GamesCanonicalException("The 9to1 Games project extension Verse source was not found. Set NINE_TO_ONE_GAMES_PROJECT_EXTENSION or build from the Games repository.");
+        foreach (var required in requiredFiles)
+        {
+            var match = files.FirstOrDefault(file =>
+                string.Equals(file.RelativePath.Replace('\\', '/'), required, StringComparison.Ordinal));
+            if (match is null)
+                throw new GamesCanonicalException("The scaffold source is incomplete: missing " + required.Replace('/', Path.DirectorySeparatorChar) + " in " + source + ".");
+            if (match.Bytes.Length == 0)
+                throw new GamesCanonicalException("The scaffold source file is empty: " + match.RelativePath.Replace('/', Path.DirectorySeparatorChar) + " in " + source + ".");
+        }
+        return files.OrderBy(file => file.RelativePath, StringComparer.Ordinal).ToArray();
+    }
+
+    /// <summary>True when an existing canonical project folder still lacks required UE6 scaffold or derived staging files.
+    /// Only such folders are eligible for additive completion; complete projects are not overwritten.</summary>
+    public static bool NeedsScaffoldRecovery(string projectRoot, GamesCanonicalProject project)
+    {
+        string root;
+        try { root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectRoot)); }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        { return true; }
+        var identifier = SafeProjectIdentifier(project.Name);
+        var contentPlugin = identifier + "Game";
+        var expected = new List<string>
+        {
+            Path.Combine(root, identifier + ".uproject"),
+            Path.Combine(root, "Config", "DefaultEngine.ini"),
+            Path.Combine(root, "Config", "DefaultEditor.ini"),
+            Path.Combine(root, "Plugins", "GamesEditorBridge", "GamesEditorBridge.uplugin"),
+            Path.Combine(root, "Plugins", contentPlugin, contentPlugin + ".uplugin"),
+            Path.Combine(root, "Plugins", contentPlugin, "Content", "NineToOneExtension.verse"),
+            Path.Combine(root, ".9to1", "staging", "ue6", "mapping.json"),
+            Path.Combine(root, ".9to1", "staging", "ue6", "stage.json")
+        };
+        foreach (var relative in RequiredEditorBridgeFiles)
+            expected.Add(Path.Combine(root, "Plugins", "GamesEditorBridge", relative.Replace('/', Path.DirectorySeparatorChar)));
+        return expected.Any(path => !File.Exists(path));
     }
 
     public static string SafeProjectIdentifier(string projectName)
@@ -201,6 +306,9 @@ public static class GamesUe6ProjectScaffold
             "ProjectID=" + Guid.ParseExact(project.Id, "N").ToString() + "\n";
         var editorIni = "[/Script/UnrealEd.EditorLoadingSavingSettings]\n" +
             "bRestoreOpenAssetTabsOnRestart=False\n";
+        // Read and validate every packaged source before the first scaffold write, so a
+        // missing bridge/extension content cannot leave a half-written scaffold behind.
+        var sources = await LoadScaffoldSourcesAsync(editorBridgeSourceDirectory, token).ConfigureAwait(false);
 
         await WriteIfMissingAsync(projectFile, JsonSerializer.Serialize(uproject, JsonOptions) + "\n", token).ConfigureAwait(false);
         var pluginFile = Path.Combine(pluginFolder, contentPlugin + ".uplugin");
@@ -242,10 +350,9 @@ public static class GamesUe6ProjectScaffold
             return changed;
         }, token).ConfigureAwait(false);
 
-        var bridgeSource = DiscoverEditorBridgeSource(editorBridgeSourceDirectory);
-        await CopyBridgeAsync(bridgeSource, bridgeFolder, token).ConfigureAwait(false);
-        var extensionSource = DiscoverProjectExtensionSource();
-        await CopyBridgeAsync(extensionSource, Path.Combine(pluginFolder, "Content"), token).ConfigureAwait(false);
+        await CopyScaffoldFilesAsync(sources.BridgeFiles, bridgeFolder, "GamesEditorBridge file", token).ConfigureAwait(false);
+        await CopyScaffoldFilesAsync(sources.ExtensionFiles, Path.Combine(pluginFolder, "Content"),
+            "games project extension file", token).ConfigureAwait(false);
         return new GamesUe6ProjectLayout(root, projectFile, contentPlugin, pluginFolder, defaultMap);
     }
 
@@ -276,7 +383,10 @@ public static class GamesUe6ProjectScaffold
         }
     }
 
-    private static async Task WriteIfMissingAsync(string path, string text, CancellationToken token)
+    private static Task WriteIfMissingAsync(string path, string text, CancellationToken token) =>
+        WriteIfMissingBytesAsync(path, Utf8.GetBytes(text), token);
+
+    private static async Task WriteIfMissingBytesAsync(string path, byte[] bytes, CancellationToken token)
     {
         if (File.Exists(path))
         {
@@ -292,7 +402,6 @@ public static class GamesUe6ProjectScaffold
             await using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                              65536, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
-                var bytes = Utf8.GetBytes(text);
                 await stream.WriteAsync(bytes, token).ConfigureAwait(false);
                 await stream.FlushAsync(token).ConfigureAwait(false);
             }
@@ -304,36 +413,24 @@ public static class GamesUe6ProjectScaffold
         }
     }
 
-    private static async Task CopyBridgeAsync(string source, string destination, CancellationToken token)
+    private static async Task CopyScaffoldFilesAsync(ScaffoldSourceFile[] files, string destination, string kind, CancellationToken token)
     {
-        if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0)
-            throw new GamesCanonicalException("The 9to1 Games Editor Bridge plugin source is a link; Games does not copy a linked plugin.");
         Directory.CreateDirectory(destination);
-        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        foreach (var file in files)
         {
             token.ThrowIfCancellationRequested();
-            var relative = Path.GetRelativePath(source, file);
-            if (relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(part =>
-                    part.StartsWith(".", StringComparison.Ordinal) || part == "__pycache__")) continue;
-            var extension = Path.GetExtension(file);
-            if (!PluginTextExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase)) continue;
-            var attributes = File.GetAttributes(file);
-            if ((attributes & FileAttributes.ReparsePoint) != 0)
-                throw new GamesCanonicalException("The plugin source contains a linked file: " + relative);
-            var target = Path.Combine(destination, relative);
+            var target = Path.Combine(destination, file.RelativePath);
             var directory = Path.GetDirectoryName(target);
             if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
             if (File.Exists(target))
             {
                 var existing = await File.ReadAllBytesAsync(target, token).ConfigureAwait(false);
-                var incoming = await File.ReadAllBytesAsync(file, token).ConfigureAwait(false);
-                if (!existing.AsSpan().SequenceEqual(incoming))
-                    throw new GamesCanonicalException("The project already has an edited GamesEditorBridge file at " + relative +
+                if (!existing.AsSpan().SequenceEqual(file.Bytes))
+                    throw new GamesCanonicalException("The project already has an edited " + kind + " at " + file.RelativePath +
                         ". Games did not overwrite it.");
                 continue;
             }
-            var bytes = await File.ReadAllBytesAsync(file, token).ConfigureAwait(false);
-            await WriteIfMissingAsync(target, Utf8.GetString(bytes), token).ConfigureAwait(false);
+            await WriteIfMissingBytesAsync(target, file.Bytes, token).ConfigureAwait(false);
         }
     }
 }

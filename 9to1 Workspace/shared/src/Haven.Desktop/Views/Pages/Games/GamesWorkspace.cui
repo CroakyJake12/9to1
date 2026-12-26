@@ -1035,7 +1035,7 @@
             <Input id="games-new-project-engine" Type="Select" AccessibleName="Game engine for the new project" HorizontalAlignment="Stretch" MinWidth="180" MinHeight="30" FontSize="12" />
             <Text Text="Main scene" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-new-project-dimension-label" />
             <Input id="games-new-project-dimension" Type="Select" AccessibleName="New game main scene dimension" HorizontalAlignment="Stretch" MinWidth="180" MinHeight="30" FontSize="12" />
-            <Text id="games-new-project-notice" TextWrapping="Wrap" MinHeight="30" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" AccessibleName="New game status" />
+            <Text id="games-new-project-notice" IsVisible="{Binding Games.NewProjectNoticeVisible}" TextWrapping="Wrap" Foreground="{Resource CuiAccentTextForegroundBrush}" FontSize="11" FontWeight="600" AccessibleName="New game status" />
             <Text id="games-new-project-help" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" />
             <Container Type="Horizontal Stack" CellGap="8" HorizontalAlignment="Right" Margin="0 6 0 0" id="games-new-project-actions">
               <Button id="games-project-create-cancel" Content="Cancel" FontWeight="600" Padding="13 6" MinHeight="32" AccessibleName="Cancel creating a new game" />

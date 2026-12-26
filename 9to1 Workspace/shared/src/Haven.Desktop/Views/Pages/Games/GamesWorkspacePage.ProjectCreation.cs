@@ -40,6 +40,7 @@ internal sealed partial class GamesWorkspacePage
     private string? _managedProjectsParentCache;
     private NewProjectEngineChoice[] _newProjectEngines = [];
     private bool _presentingNewProject;
+    private string _newProjectError = "";
     internal bool IsNewProjectOpen => _showNewProject;
 
     private NewProjectEngineChoice[] BuildNewProjectEngines()
@@ -76,7 +77,11 @@ internal sealed partial class GamesWorkspacePage
         Mount("new-project-engine", new ComboBox { ItemsSource = _newProjectEngines, SelectedIndex = 0 });
         Select("new-project-engine").SelectionChanged += (_, _) =>
         {
-            if (_showNewProject && !_disposed) PresentNewProject();
+            if (_showNewProject && !_disposed)
+            {
+                _newProjectError = "";
+                PresentNewProject();
+            }
         };
         Mount("new-project-notice", new TextBlock());
         Mount("new-project-help", new TextBlock());
@@ -92,8 +97,23 @@ internal sealed partial class GamesWorkspacePage
         };
         Input("new-project-name").TextChanged += (_, _) =>
         {
-            if (_showNewProject && !_busy && !_disposed) PresentNewProject();
+            if (_showNewProject && !_busy && !_disposed)
+            {
+                _newProjectError = "";
+                PresentNewProject();
+            }
         };
+    }
+
+    private void RefreshNewProjectEngines()
+    {
+        var combo = Select("new-project-engine");
+        var previousKind = (combo.SelectedItem as NewProjectEngineChoice)?.Kind;
+        _newProjectEngines = BuildNewProjectEngines();
+        combo.ItemsSource = _newProjectEngines;
+        combo.SelectedItem = previousKind is { } kind
+            ? _newProjectEngines.FirstOrDefault(engine => engine.Kind == kind) ?? _newProjectEngines.FirstOrDefault()
+            : _newProjectEngines.FirstOrDefault();
     }
 
     /// <summary>The managed parent every new game defaults to: the Games folder
@@ -148,6 +168,8 @@ internal sealed partial class GamesWorkspacePage
     {
         if (_disposed || _retiring) return;
         _newProjectParent ??= ManagedProjectsParent();
+        _newProjectError = "";
+        RefreshNewProjectEngines();
         NewProjectNotice("");
         _showNewProject = true;
         Present();
@@ -160,13 +182,32 @@ internal sealed partial class GamesWorkspacePage
     private void CloseNewProjectDialog(bool created = false)
     {
         _showNewProject = false;
+        _newProjectError = "";
+        NewProjectNotice("");
         if (created) Input("new-project-name").Text = "";
         Present();
         if (!created) Label("status", "New game cancelled. No project was created.");
         FocusWhenAvailable("new-project", () => !_showNewProject);
     }
 
-    private void NewProjectNotice(string message) => Label("new-project-notice", message);
+    private void NewProjectNotice(string message)
+    {
+        Label("new-project-notice", message);
+        _bindings.Set("Games.NewProjectNoticeVisible", !string.IsNullOrWhiteSpace(message));
+    }
+
+    private void SetNewProjectError(string message)
+    {
+        _newProjectError = message ?? "";
+        NewProjectNotice(_newProjectError);
+    }
+
+    private static string NewProjectNameProblem(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "";
+        try { ValidateNewProjectName(raw); return ""; }
+        catch (InvalidDataException error) { return error.Message; }
+    }
 
     private void FocusNewProjectName()
     {
@@ -200,20 +241,22 @@ internal sealed partial class GamesWorkspacePage
             Enabled("new-project-close", ready);
             var parent = _newProjectParent ?? ManagedProjectsParent();
             Label("new-project-destination", parent);
-            Label("new-project-notice", canonicalUe6
+            var availability = canonicalUe6
                 ? "Canonical project only. No UE6 editor binary is built, so it cannot open in the editor or Play yet."
-                : canCreate ? "" : engine.Detail);
+                : canCreate ? "" : engine.Detail;
+            if (_newProjectError.Length > 0) NewProjectNotice(_newProjectError);
+            else NewProjectNotice(availability);
             var typed = Input("new-project-name").Text?.Trim() ?? "";
+            var nameProblem = NewProjectNameProblem(typed);
             Label("new-project-help", HasDirtySource
                 ? "Save the current draft before creating a new game."
+                : nameProblem.Length > 0 ? nameProblem
                 : engine.Kind == GameEngineKind.Unreal
-                    ? "New games target Unreal Engine 6. " + (canCreate
-                        ? "This creates the canonical .9to1game/.scene project and stages it. No UE6 editor binary is built, so it cannot open in the editor or Play yet."
-                        : "Creating and opening a project needs a qualified built UE6 editor and the 9to1 UE6 authoring bridge; they are not available in this build, so Create game is off. The Godot entry is the legacy compatibility route, not a new-work target.")
-                    : typed.Length == 0
-                        ? "Godot 4.7 is the legacy compatibility route, not the new-work target. It creates a folder inside the destination with its main scene, a starter C# script and a starter CUI HUD."
-                        : "Godot 4.7 is the legacy compatibility route. It creates " + parent + Path.DirectorySeparatorChar + typed +
-                          " with its main scene, a starter C# script (scripts/Main.cs) and a starter CUI HUD (Hud/main.cui).");
+                    ? (canCreate
+                        ? "This creates the canonical .9to1game/.scene project and stages it. Canonical files remain editable here."
+                        : "Choose the legacy compatibility engine or retry when UE6 is qualified.")
+                    : "Legacy compatibility: creates " + parent + Path.DirectorySeparatorChar + typed +
+                      " with its main scene, a starter C# script and a starter CUI HUD.");
         }
         finally { _presentingNewProject = false; }
     }
@@ -237,6 +280,7 @@ internal sealed partial class GamesWorkspacePage
             if (folders.Count != 1) throw new InvalidOperationException("Choose one destination folder.");
             _newProjectParent = folders[0].TryGetLocalPath()
                 ?? throw new NotSupportedException("Games project creation needs a local folder selected by the native picker.");
+            _newProjectError = "";
             NewProjectNotice("");
             Present();
         }

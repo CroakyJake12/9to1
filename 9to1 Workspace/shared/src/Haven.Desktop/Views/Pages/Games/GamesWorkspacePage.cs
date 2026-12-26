@@ -839,7 +839,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     _showOutput = true;
                     Label("diagnostic-summary", e.Message);
                 }
-                if (_showNewProject) { NewProjectNotice(e.Message); FocusNewProjectName(); }
+                if (_showNewProject) { SetNewProjectError(e.Message); FocusNewProjectName(); }
                 else if (_showContentsCreate) { ContentsNotice(e.Message); FocusContentsPath(); }
                 else if (_showSceneCreation) { SceneCreateNotice(e.Message); FocusSceneCreatePath(); }
             }
@@ -1464,7 +1464,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         // The engine status row belongs to an open project. A refusal while choosing a
         // project (no folder picked, no native picker, no open project) is reported
         // beside the project actions instead, so the click is never a silent no-op.
-        var notice = destination == "projects" && !string.IsNullOrWhiteSpace(_statusMessage)
+        var notice = destination == "projects" && !_showNewProject && !string.IsNullOrWhiteSpace(_statusMessage)
             && !_statusMessage.StartsWith("Opening a project reads its files.", StringComparison.Ordinal);
         _bindings.Set("Games.ProjectNotice", notice ? _statusMessage : "");
         _bindings.Set("Games.ProjectNoticeVisible", notice);
