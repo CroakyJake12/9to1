@@ -37,7 +37,8 @@ internal static class HomeAppsCuiDocument
                 return BrowserCanonicalIcons.ResolveCatalogIcon(source[navigationPrefix.Length..], target);
             if (source.StartsWith("icon:", StringComparison.Ordinal))
                 return BrowserCanonicalIcons.ResolveCatalogIcon(source[5..], target);
-            if (string.Equals(source, "avares://Haven/Assets/repeat-loop.svg", StringComparison.Ordinal) ||
+            if (string.Equals(source, "avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-favourite.svg", StringComparison.Ordinal) ||
+                string.Equals(source, "avares://Haven/Assets/repeat-loop.svg", StringComparison.Ordinal) ||
                 string.Equals(source, "avares://Haven/Assets/ping-pong.svg", StringComparison.Ordinal))
                 return Haven.Desktop.HavenUI.Backend.HavenPackagedSvgResolver.Resolve(source, target);
             return HomeRailPackagedIcons.Resolve(source, target) ?? HomeAppBrandingIcons.Resolve(source, target);

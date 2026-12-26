@@ -80,12 +80,10 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         Func<CancellationToken, Task> admit, Func<HomeDeepLink, Task, bool> queue,
         IHomeOriginalLibrarySource? ownedSource = null, CuiThemePreferenceContext? theme = null,
         Func<HomeDeepLink, CancellationToken, Task>? prepareNavigation = null,
-        Func<HomeArtifactReference, CancellationToken, Task<BoardEmbeddedArtifactReference?>>? selectArtifact = null,
-        V10LibraryService? v10Library = null)
+        Func<HomeArtifactReference, CancellationToken, Task<BoardEmbeddedArtifactReference?>>? selectArtifact = null)
     {
         Dispatcher.UIThread.VerifyAccess(); _admit = admit; _queue = queue; _source = ownedSource;
         _prepareNavigation = prepareNavigation; _selectArtifact = selectArtifact;
-        _v10Library = v10Library;
         _initialInterfaceScale = theme?.Current.Accessibility.DisplayScale ?? 1;
         _loader = new(HomeAppsCuiDocument.CreateControlRegistry());
         _ownerFilter.ItemsSource = new[] { _allApps }; _ownerFilter.SelectedItem = _allApps;
@@ -109,6 +107,7 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         _loader.BindAuthoredControl("library-shared-filter", _ => _sharedFilter);
         _loader.BindAuthoredControl("library-generated-filter", _ => _generatedFilter);
         _search.TextChanged += (_, _) => RefreshBindings();
+        _search.KeyDown += OnLibrarySearchKey;
         _ownerFilter.SelectionChanged += (_, _) => { if (!_updatingFilters) RefreshBindings(); };
         _typeFilter.TextChanged += (_, _) => RefreshBindings();
         _sort.SelectionChanged += (_, _) => RefreshBindings(); _pinnedFilter.SelectionChanged += (_, _) => RefreshBindings();
@@ -185,7 +184,8 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
     private static string AppIcon(string app) => app switch
     {
         "boards" => "ownerbrand:boards|boards", "files" => "ownerbrand:files|folder",
-        "write" => "ownerbrand:write|file", _ => "icon:file"
+        "write" => "ownerbrand:write|file", "present" => "ownerbrand:present|slides",
+        "spaces" => "ownerbrand:spaces|chat", _ => "icon:file"
     };
 
     private void ApplyLibraryWidth(double physicalWidth)
@@ -195,7 +195,12 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         var width = CuiInterfaceScale.LogicalWidth(physicalWidth, scale);
         var wide = width >= 780;
         var columns = width >= 900 ? 3 : width >= 580 ? 2 : 1;
+        _wideLibrary = wide;
         _bindings.Set("LibraryWide", wide);
+        _bindings.Set("LibraryShowHeaders", wide && _rows.Length > 0);
+        _bindings.Set("LibraryPadding", _dashboardPresentation || IsSelectionMode ? "0" :
+            width < 780 ? "16 22 20 32" : "28 28 36 48");
+        _bindings.Set("LibraryWidth", _dashboardPresentation || IsSelectionMode ? Math.Max(480, width) : 1040d);
         _bindings.Set("LibraryCellColumns", wide ? "2.4fr 1fr 1.8fr 1.3fr 1.4fr" : "1fr 1fr");
         _bindings.Set("LibraryCellRows", wide ? "Auto" : "Auto Auto Auto");
         _bindings.Set("LibraryNameSpan", wide ? 1 : 2);
@@ -297,6 +302,7 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
             "iconsource" => row.IconSource,
             "favouritelabel" => row.FavouriteLabel,
             "favouriteglyph" => row.FavouriteGlyph,
+            "availability" => row.OwnerApp is "present" or "spaces" ? "Saved locally" : "Check on open",
             "cardrow" => row.CardRow,
             "cardcolumn" => row.CardColumn,
             _ => null
@@ -310,6 +316,7 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
     public bool? IsActionAvailable(string command) => IsAlive && _active && !_busy && (command switch
     {
         "SearchLibrary" or "RefreshLibrary" => true,
+        "SetUpLibraryFiles" => CanSetUpLibraryFiles,
         "ShowRecentLibrary" or "ShowFavouriteLibrary" or "ShowSharedLibrary" or "ToggleLibraryFilters" => !IsSelectionMode && !_dashboardPresentation,
         "OpenBoardFilesSetup" => _selectBoardFolder is not null && _source is Haven.Desktop.Services.NativeHomeFilesLibrarySource { RequiresWorkspaceSetup: true } && _openFilesSetup is not null,
         "ConfirmBoardFolder" => _selectBoardFolder is not null && _selectedBoardFolder is not null && !_folderSelection.Task.IsCompleted,
@@ -338,6 +345,17 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (command == "SetUpLibraryFiles")
+                {
+                    await original.AwaitAsync(_admit(original.Token));
+                    if (original.IsAcceptedPublicationCurrent && CanSetUpLibraryFiles)
+                        original.RunAcceptedPublicationCallback(() =>
+                        {
+                            var accepted = QueueFilesSetup!(Task.WhenAll(original.Task, _loader.WhenActionsIdleAsync()));
+                            _status = accepted ? "Finish setup in Files, then return here and refresh." : "Files couldn’t open. Try again.";
+                        });
+                    return;
+                }
                 if (command == "OpenBoardFilesSetup")
                 {
                     _busy = true; RefreshBindings();
@@ -470,7 +488,7 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
                                 "files.preview" => "Opening the original text/code preview in Files.",
                                 _ => "Opening the canonical folder in Files."
                             }
-                            : "Opening the canonical notebook in Boards." : opened.Message;
+                            : $"Opening in {AppName(selected.OwnerApp)}…" : opened.Message;
                     });
             }
             catch (Exception cause) when (IsBoardCreationAction(command))
@@ -502,14 +520,12 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
             if (!original.IsAcceptedPublicationCurrent) return;
             var query = CurrentQuery(offset);
             var page = await original.AwaitAsync(_library.SearchAsync(query, original.Token));
-            var v10LibraryView = await ProjectV10LibraryAsync(original, query, page, original.Token);
             await original.AwaitAsync(_admit(original.Token));
             caller.ThrowIfCancellationRequested();
             if (!original.IsAcceptedPublicationCurrent) return;
             original.RunAcceptedPublicationCallback(() =>
             {
                 _query = query; _page = page.Succeeded ? page : null; _status = page.Message;
-                _v10LibraryView = v10LibraryView;
                 if (page.Succeeded) RefreshOwnerChoices(page.Items.Select(item => item.OwnerApp));
             });
         }
@@ -540,11 +556,11 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         var available = _active && IsAlive && !_busy;
         var queryMatches = QueryInputsMatchCurrentPage();
         _rows = _page?.Items.Select((item, index) => new LibraryRow(item.OwnerApp + "/" + item.ArtifactId,
-            item.DisplayName, item.OwnerApp, item.ArtifactType, item.LastModified.ToLocalTime().ToString("g"),
+            item.DisplayName, item.OwnerApp, item.ArtifactType, item.LastModified.ToLocalTime().ToString("d MMM yyyy, HH:mm"),
             item.Location, item.Owner, item.SharedBy, item.IsRecent, item.IsPinned, item.IsShared, item.IsGenerated,
             item.OpenLink, AppName(item.OwnerApp), AppIcon(item.OwnerApp),
             (item.IsPinned ? "Remove " : "Add ") + item.DisplayName + (item.IsPinned ? " from favourites" : " to favourites"),
-            item.IsPinned ? "★" : "☆", index / _cardColumns, index % _cardColumns)).ToArray() ?? [];
+            item.IsPinned ? "avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-favourite.svg" : "icon:heart", index / _cardColumns, index % _cardColumns)).ToArray() ?? [];
         _bindings.Set("LibraryRows", _rows);
         _bindings.Set("LibraryCardRows", string.Join(" ", Enumerable.Repeat("Auto", Math.Max(1, (_rows.Length + _cardColumns - 1) / _cardColumns))));
         _bindings.Set("IsLibraryBrowseMode", !IsSelectionMode && !_dashboardPresentation);
@@ -569,10 +585,11 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         _bindings.Set("CanConfirmBoardFolder", available && _selectedBoardFolder is not null && !_folderSelection.Task.IsCompleted);
         _bindings.Set("CanCancelBoardFolder", available && _selectBoardFolder is not null && !_folderSelection.Task.IsCompleted);
         var notice = _page?.Succeeded == true ? _source?.AvailabilityNotice : null;
-        var summary = string.IsNullOrWhiteSpace(notice) ? _status : _status + " " + notice;
-        if (_page is not null && !queryMatches) summary += " Search to apply the changed filters.";
+        var status = _page?.Succeeded == true && _status == _page.Message ? null : _status;
+        var summary = string.Join(" ", new[] { status, notice, _page is not null && !queryMatches
+            ? "Search to apply your changes." : null }.Where(value => !string.IsNullOrWhiteSpace(value)));
         _bindings.Set("LibrarySummary", summary);
-        _bindings.Set("HasLibrarySummary", !_dashboardPresentation || _page is null || !string.IsNullOrWhiteSpace(notice) || _status != _page.Message);
+        _bindings.Set("HasLibrarySummary", !string.IsNullOrWhiteSpace(summary));
         _bindings.Set("CanSearchLibrary", available);
         _bindings.Set("CanOpenHomeLibraryArtifact", available && _page?.Succeeded == true);
         _bindings.Set("CanToggleHomeLibraryPin", _selectArtifact is null && _selectBoardFolder is null && available && _page?.Succeeded == true);
@@ -585,7 +602,7 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         _bindings.Set("CanRetryOpenHomeLibraryBoard", available && CanShowBoardCreationActions && _boardCreationHost?.CanRetryOpenCreatedBoard == true);
         _bindings.Set("LibraryPageSummary", _page is { Items.Count: > 0 } page
             ? $"{_query.Offset + 1}–{_query.Offset + page.Items.Count}" : "No matching authorised artifacts.");
-        RefreshV10LibraryBindings();
+        RefreshResultPresentation(available);
         _loader.RefreshBindings();
     }
     private bool IsBoardsLibraryQuery() => StringComparer.Ordinal.Equals((_ownerFilter.SelectedItem as AppChoice)?.Id, "files") &&
@@ -701,6 +718,8 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
     private async Task CleanupAsync()
     {
         if (!_stopped) throw new InvalidOperationException("Join the original Library loader before detachment.");
+        _search.KeyDown -= OnLibrarySearchKey;
+        QueueFilesSetup = null;
         // DesktopOriginalWorkLifetime invokes cleanup AFTER all admitted page originals,
         // including first activation, settle. Only then seal/join their private index adapter.
         // Sealing it in Stop would fault a delayed query's already-admitted authorization.

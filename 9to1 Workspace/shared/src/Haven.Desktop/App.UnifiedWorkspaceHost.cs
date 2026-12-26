@@ -1527,7 +1527,13 @@ public sealed partial class App
                 ObserveAppearanceAuthorityAsync, Parent, Alive, boardRead, _boardWriteSource,
                 (authorization, token) => PresentHomeLibraryReviewAsync(approvals, authorization, token),
                 WriteScope, WriteRetain);
-            source = new(_home.StateStore, new("boards", "Boards", boardsSource), new("files", "Files", filesSource));
+            var presentations = new NativeHomeLocalLibrarySource(_home.StateStore, actor, ObserveAppearanceAuthorityAsync,
+                present: _services.GetRequiredService<IPresentRepository>());
+            var conversations = new NativeHomeLocalLibrarySource(_home.StateStore, actor, ObserveAppearanceAuthorityAsync,
+                conversations: _services.GetRequiredService<IConversationRepository>(),
+                spaces: _services.GetRequiredService<SpacesOriginalStoreSetupBackend>());
+            source = new(_home.StateStore, new("boards", "Boards", boardsSource), new("files", "Files", filesSource),
+                new("present", "Present", presentations), new("spaces", "Spaces", conversations));
             var preparedFiles = new System.Runtime.CompilerServices.ConditionalWeakTable<HomeDeepLink, AppContentAddress>();
             var preparedBoards = new System.Runtime.CompilerServices.ConditionalWeakTable<HomeDeepLink, PreparedBoardRead>();
             async Task PrepareFilesNavigation(HomeDeepLink link, CancellationToken token)
@@ -1580,7 +1586,9 @@ public sealed partial class App
             {
                 AppContentAddress address;
                 PreparedBoardRead? queuedBoard = null;
-                if (link.OwnerApp == "boards" && link.TargetRouteId == "boards.notebook" &&
+                if (presentations.TryGetLocation(link, out var presentation)) address = presentation;
+                else if (conversations.TryGetLocation(link, out var chat)) address = chat;
+                else if (link.OwnerApp == "boards" && link.TargetRouteId == "boards.notebook" &&
                     Guid.TryParseExact(link.ObjectId, "D", out var id) && id != Guid.Empty && link.ObjectId == id.ToString("D"))
                     address = AppContentAddress.Parse("9to1://boards/notebooks/" + id.ToString("D"));
                 else if (link.OwnerApp == "files" && link.TargetRouteId == "files.board")
@@ -1604,8 +1612,11 @@ public sealed partial class App
                     ? (_boardWriteSource?.DiscardPreparedAsync(queuedBoard.Token) ?? Task.CompletedTask)
                     : boardRead.DiscardPreparedAsync(queuedBoard.Token));
                 return accepted;
-            }, source, theme, PrepareFilesNavigation,
-                v10Library: _services.GetRequiredService<V10LibraryService>());
+            }, source, theme, PrepareFilesNavigation)
+            {
+                QueueFilesSetup = settlement => IsCurrent && _workspace is { } workspace &&
+                    workspace.QueueNavigation(new(request.TabId, AppContentAddress.Parse("9to1://files"), true), settlement)
+            };
             if (request.Address.ResourceSegments.SequenceEqual(new[] { "library", "boards" }, StringComparer.Ordinal))
             {
                 page.SetInitialQuery("files", "9to1 board document");

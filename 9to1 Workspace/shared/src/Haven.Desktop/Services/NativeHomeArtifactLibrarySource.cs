@@ -446,6 +446,9 @@ internal sealed class NativeCompositeHomeLibrarySource : IHomeOriginalLibrarySou
     }
     public string? AvailabilityNotice { get { lock (_sync) return _notice; } }
     public HomeLibraryService CreateService(IHomeDeepLinkRouter router) => new(this, this, router, new HomeCoreLibraryPreferences(_home));
+    internal bool RequiresFilesSetup => _members.Any(member =>
+        member.Source is NativeHomeFilesLibrarySource { RequiresWorkspaceSetup: true });
+
     private void Demand() { lock (_sync) ObjectDisposedException.ThrowIf(_retiring, this); }
     public async Task<IReadOnlyList<HomeArtifactReference>> SearchAsync(HomeLibraryQuery query, CancellationToken token)
     {
