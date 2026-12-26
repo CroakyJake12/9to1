@@ -267,6 +267,22 @@
       <CopyToPublishDirectory>Always</CopyToPublishDirectory>
     </Content>
   </ItemGroup>
+  <!-- Games project scaffolding ships its Unreal Editor bridge and Verse extension as
+       standalone content under the app's Games/Unreal directory. These are required
+       to create a canonical project outside the source checkout without environment
+       overrides; keep the packaged set limited to these two scaffolded inputs. -->
+  <ItemGroup>
+    <Content Include="../../../Games/Source/Unreal/GamesEditorBridge/**/*"
+             Link="Games/Unreal/GamesEditorBridge/%(RecursiveDir)%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="../../../Games/Source/Unreal/GamesProjectExtension/**/*"
+             Link="Games/Unreal/GamesProjectExtension/%(RecursiveDir)%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
   <!-- A managed-only build can still be used to work on other applications.
        An x64 Linux package must include the bridge built from the current sources. -->
   <Target Name="AdmitCanvasLinuxX64" BeforeTargets="PrepareForPublish" Condition="'$(CanvasLinuxX64Library)' != ''">
