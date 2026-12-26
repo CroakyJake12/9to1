@@ -110,6 +110,7 @@ public sealed partial class DataPage
         [
             new("New workbook", () => _ = RunBusyAsync(() => CreateWorkbookAsync(CancellationToken.None), "create a workbook"), IconKey: "new-document"),
             new("Open workbook…", OpenWorkbookList, IconKey: "library"),
+            new("Rename workbook", RenameWorkbook, IconKey: "rename"),
             new("Previous workbook", () => OpenWorkbookOffset(-1), IconKey: "arrow-left"),
             new("Next workbook", () => OpenWorkbookOffset(1), IconKey: "arrow-right"),
             new("Save workbook", () => OnSaveRequested(this, EventArgs.Empty), IconKey: "save"),
@@ -128,6 +129,7 @@ public sealed partial class DataPage
         AddMenuButton("Data.Menu.Insert", "Insert",
         [
             new("Chart from selection", CreateChartFromSelection, IconKey: "chart"),
+            new("View charts on this sheet", OpenSavedCharts, IconKey: "chart"),
             new("Table from selection", CreateSpreadsheetTable, IconKey: "table"),
             new("New sheet", AddSheet, IconKey: "plus"),
             new("Drawings", () => ShowTool(_route.DrawingsCard, "Drawings"), IconKey: "pen"),

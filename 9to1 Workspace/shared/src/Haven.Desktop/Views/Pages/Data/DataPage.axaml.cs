@@ -304,6 +304,15 @@ public sealed partial class DataPage : UserControl, IDisposable
             OnSaveRequested(this, EventArgs.Empty);
             return;
         }
+        if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && _openMenu is null &&
+            Workbook is not null && _route.WorkbookTitleInput.State.HasFlag(Haven.UI.HavenElementState.Focused))
+        {
+            e.Handled = true;
+            var title = _route.WorkbookTitleInput;
+            title.Text = string.IsNullOrWhiteSpace(title.Text) ? "Untitled workbook" : title.Text.Trim();
+            if (SpreadsheetSurface() is { } target) _dataScene.FocusElement(target);
+            return;
+        }
         if (e.Key == Key.F2 && Workbook is not null && _cellEditSession?.IsEditing != true && CommitEntry())
         {
             e.Handled = true;

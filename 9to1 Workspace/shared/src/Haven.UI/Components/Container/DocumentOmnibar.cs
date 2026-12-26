@@ -43,6 +43,8 @@ public static class DocumentOmnibar
 
     public static void ConfigureTitle(Input title)
     {
+        title.HoverFill = "SurfaceSecondary";
+        title.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(14)));
         title.SetValue(HavenProperties.Column, 1);
         title.SetValue(HavenProperties.MinWidth, HavenLength.Px(0));
         title.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 6px"));

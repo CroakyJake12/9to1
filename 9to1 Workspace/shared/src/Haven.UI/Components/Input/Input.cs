@@ -33,6 +33,9 @@ public sealed class Input : HavenElement
         SetValue(HavenProperties.Transition, InputDefaults.FocusTransition, HavenValueSource.Default);
     }
 
+    /// <summary>A flat hover fill for inline fields such as document names.</summary>
+    public string? HoverFill { get; set; }
+
     public event EventHandler? TextChanged;
 
     public string Text
@@ -275,6 +278,7 @@ public sealed class Input : HavenElement
 
     protected override void OnStateChanged()
     {
+        if (HoverFill is not null) ClearValue(HavenProperties.Background, HavenValueSource.State);
         ClearValue(HavenProperties.BorderColor, HavenValueSource.State);
         ClearValue(HavenProperties.BorderWidth, HavenValueSource.State);
         ClearValue(HavenProperties.Glow, HavenValueSource.State);
@@ -298,6 +302,12 @@ public sealed class Input : HavenElement
 
         if (State.HasFlag(HavenElementState.Hover))
         {
+            if (HoverFill is { } fill)
+            {
+                SetValue(HavenProperties.Background, fill, HavenValueSource.State);
+                SetValue(HavenProperties.Transition, InputDefaults.FocusTransition, HavenValueSource.State);
+                return;
+            }
             SetValue(HavenProperties.BorderColor, "AccentSecondary", HavenValueSource.State);
             SetValue(HavenProperties.BorderWidth, HavenLength.Px(1), HavenValueSource.State);
             SetValue(HavenProperties.Transition, InputDefaults.FocusTransition, HavenValueSource.State);

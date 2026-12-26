@@ -49,9 +49,11 @@ internal sealed partial class UnifiedHomePage
 
     private void RegisterNewTabCustomisation(NewTabLayoutPreferences? preferences)
     {
+        // Every Home page mounts the narrow navigation row. Bind its
+        // Explore button even when this particular page has no clock.
+        _loader.BindAuthoredControl("home-newtab-customise-open", _ => _newTabCustomise);
         if (_newTabClock is null) return;
         _newTabLayoutPreferences = preferences;
-        _loader.BindAuthoredControl("home-newtab-customise-open", _ => _newTabCustomise);
         _loader.BindAuthoredControl("home-newtab-customise-mount", _ => _newTabCustomiseMount);
         _loader.BindAuthoredControl("home-main", _ => _newTabBackdrop = new("Grid"));
         _loader.BindAuthoredControl("home-newtab-hero", _ => _newTabHero = new("Grid"));

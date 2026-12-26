@@ -22,6 +22,7 @@ public sealed partial class DataPage
     private HavenText? _chartContext, _chartReviewStatus;
     private DataChartSurface? _chartSurface;
     private int _chartIndex;
+    private HavenButton? _chartTrigger;
     private bool _syncingChartUi;
     // An insertion preview has no workbook membership, dirty state or undo entry.
     private DataChartDefinition? _chartDraft, _chartInputsFor;
@@ -33,7 +34,11 @@ public sealed partial class DataPage
     private void InitializeCharting()
     {
         var toolbar = _route.Root.DescendantsAndSelf().OfType<Container>().FirstOrDefault(element => element.Name == "Data.Grid.Toolbar");
-        if (toolbar is not null && !toolbar.Children.Any(child => child.Name == "Data.Chart.Create")) toolbar.Add(RecoveredButton("Data.Chart.Create", "Chart", CreateChartFromSelection));
+        if (toolbar is not null && !toolbar.Children.Any(child => child.Name == "Data.Chart.Create"))
+        {
+            _chartTrigger = RecoveredButton("Data.Chart.Create", "Charts", OpenChartMenu);
+            toolbar.Add(_chartTrigger);
+        }
         if (_chartCard is not null) return;
 
         _chartCard = RecoveredCard("Data.Chart.Editor");
@@ -94,6 +99,29 @@ public sealed partial class DataPage
         _chartCard.SetValue(HavenProperties.MaxWidth, HavenLength.Px(380));
         if (_chartCard.Parent is null) _route.ChartHost.Add(_chartCard);
         SyncChartUi();
+    }
+
+    private void OpenChartMenu()
+    {
+        if (_disposed || _busy || !BrowseAllowsWork || Workbook is null ||
+            CurrentSheet is null || _chartTrigger is null) return;
+        var saved = CurrentSheetCharts();
+        if (saved.Count == 0 || IsCurrentChartDraft()) { CreateChartFromSelection(); return; }
+        var items = new List<PopupMenuItem> { new("Chart from selection", CreateChartFromSelection, IconKey: "plus") };
+        foreach (var chart in saved)
+        {
+            var label = string.IsNullOrWhiteSpace(chart.Title) ? "Chart" : chart.Title;
+            items.Add(new($"{label} · {chart.SourceRange}", () =>
+            {
+                if (_disposed || _busy || !BrowseAllowsWork || IsCurrentChartDraft()) return;
+                var current = CurrentSheetCharts();
+                var index = current.ToList().FindIndex(candidate => ReferenceEquals(candidate, chart));
+                if (index < 0) { _route.SetStatus("The sheet changed. Reopen Charts to choose a chart."); return; }
+                _chartIndex = index;
+                OpenSavedCharts();
+            }, IconKey: "chart"));
+        }
+        OpenMenu(_chartTrigger, "Charts", items);
     }
 
     private void CreateChartFromSelection()

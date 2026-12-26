@@ -87,7 +87,7 @@ public sealed partial class DataPage
         Tool("Functions", "functions", "Functions and formula help", 4, _ => OpenFormulaEditor());
         var chart = _route.Root.DescendantsAndSelf().OfType<HavenButton>().Single(element => element.Name == "Data.Chart.Create");
         chart.Parent!.Remove(chart);
-        ConfigureCommand(chart, "chart", "Create chart from selection");
+        ConfigureCommand(chart, "chart", "Charts · Create or view charts on this sheet");
         tools.Add(chart);
         _compactTools.Add((chart, 5));
         Tool("Filter", "filter", "Sort and filter", 9, _ => ToggleGridToolbar());
@@ -169,6 +169,14 @@ public sealed partial class DataPage
                      ("Data", "table"), ("Tools", "tools"), ("View", "vision"), ("Help", "help-circle") })
             items.Add(new(name, () => Menu(name, button), IconKey: icon));
         OpenMenu(button, "More commands", items);
+    }
+
+    private void RenameWorkbook()
+    {
+        if (_disposed || _busy || !BrowseAllowsWork || Workbook is null || !CommitEntry()) return;
+        var title = _route.WorkbookTitleInput;
+        _dataScene.FocusElement(title);
+        title.SelectAll();
     }
 
     private void OpenWorkbookList()
