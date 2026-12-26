@@ -1,5 +1,6 @@
 <Cui id="home.settings" version="1">
   <Actions>
+    <Action name="ChooseToolbarItem" command="Toolbar.Select" parameter="{Binding tool.Key}" />
     <Action name="SelectSettingsDirectoryItem" command="SettingsDirectory" parameter="{Binding entry.Key}" />
     <Action name="OpenSettingsDirectoryLink" command="SettingsDirectoryLink" parameter="{Binding link.Target}" />
     <Action name="SettingsV10GuardianTabGranted" command="SettingsV10GuardianTab" parameter="granted" />
@@ -857,6 +858,78 @@
             <Container id="home-settings-layout-heading" Type="Vertical Stack" CellGap="6" Margin="0 0 0 8">
               <Text id="home-settings-layout-title" Text="Layout" FontSize="24" FontRole="PageTitle" />
             </Container>
+            <Container ID="settings-toolbar-editor" Type="Vertical Stack" CellGap="16" IsVisible="{Binding ToolbarPresent}" AccessibleName="Customise toolbar">
+              <Container ID="settings-toolbar-top" Type="Grid" ColumnSizes="1fr Auto Auto Auto Auto" CellGap="6">
+                <Text ID="settings-toolbar-title" Text="Navigation toolbar" FontSize="17" FontRole="SectionTitle" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <Button ID="settings-toolbar-undo" Column="1" Action="Toolbar.Undo" AccessibleName="Undo toolbar change" ToolTip="Undo · Ctrl+Z" Interactive="{Binding ToolbarCanUndo}" Width="34" Height="34" Padding="6" Chromeless="True" Background="Transparent" BorderWidth="0">
+                  <Image Source="icon:undo" Width="17" Height="17" />
+                </Button>
+                <Button ID="settings-toolbar-redo" Column="2" Action="Toolbar.Redo" AccessibleName="Redo toolbar change" ToolTip="Redo · Ctrl+Y" Interactive="{Binding ToolbarCanRedo}" Width="34" Height="34" Padding="6" Chromeless="True" Background="Transparent" BorderWidth="0">
+                  <Image Source="icon:redo" Width="17" Height="17" />
+                </Button>
+                <Button ID="settings-toolbar-reset" Column="3" Action="Toolbar.Reset" Content="Restore defaults" Interactive="{Binding ToolbarCanReset}" HorizontalAlignment="Right" Background="{Resource CuiTransparentBrush}" Chromeless="True" Padding="10 6" />
+                <Button ID="settings-toolbar-save" Column="4" Action="Toolbar.Save" Content="Save" AccessibleName="Save toolbar" Interactive="{Binding ToolbarCanSave}" AccentRole="Primary" MinWidth="78" Padding="18 7" />
+              </Container>
+              <Container ID="settings-bar-strip" Type="Wrap" HorizontalAlignment="Stretch" MinHeight="60" Padding="12 10" CornerRadius="16" Background="{Resource CuiPanelBrush}" CellGap="4" AccessibleName="Toolbar preview">
+                <Repeat ID="settings-bar-items" Source="{Binding ToolbarBar}" As="tool" Key="{Binding tool.Key}">
+                  <Button ID="settings-bar-button" Action="ChooseToolbarItem" AccessibleName="{Binding tool.OpenName}" ToolTip="{Binding tool.Label}" Selected="{Binding tool.Selected}" Interactive="{Binding ToolbarCanSelect}" Width="{Binding tool.Width}" MinWidth="38" Height="39" MinHeight="39" HorizontalContentAlignment="Stretch" Padding="0" CornerRadius="20" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+                    <Container ID="settings-bar-face" Type="Grid" Height="39" IsHitTestVisible="False">
+                      <Container ID="settings-bar-backdrop" Type="Overlay" Background="{Resource CuiPanel2Brush}" CornerRadius="18" Margin="0 2" IsVisible="{Binding tool.Field}" />
+                      <Container ID="settings-bar-label" Type="Horizontal Stack" CellGap="8" VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <Image ID="settings-bar-icon" Source="{Binding tool.Icon}" Width="19" Height="19" VerticalAlignment="Center" />
+                        <Text ID="settings-bar-text" Text="Address bar" IsVisible="{Binding tool.Address}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                      </Container>
+                    </Container>
+                  </Button>
+                </Repeat>
+              </Container>
+              <Container ID="settings-toolbar-actions" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="8" MinHeight="36">
+                <Text ID="settings-toolbar-guide" Text="Drag an icon to place it, or select one and choose where it goes." IsVisible="{Binding ToolbarHint}" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container ID="settings-toolbar-arrange" Type="Wrap" IsVisible="{Binding ToolbarChoose}" MinHeight="34" CellGap="6" AccessibleName="Change selected button">
+                  <Text ID="settings-toolbar-selection" Text="{Binding ToolbarSelection}" FontSize="13" FontWeight="SemiBold" MinWidth="110" MaxWidth="180" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  <Button ID="settings-tool-left" Action="Toolbar.Left" AccessibleName="Move left" ToolTip="Move left · Ctrl+Left" Interactive="{Binding ToolbarCanLeft}" IsVisible="{Binding ToolbarCanMove}" Width="34" MinWidth="34" Height="34" MinHeight="34" CornerRadius="17" Padding="0">
+                    <Image Source="icon:arrow-left" Width="17" Height="17" />
+                  </Button>
+                  <Button ID="settings-tool-right" Action="Toolbar.Right" AccessibleName="Move right" ToolTip="Move right · Ctrl+Right" Interactive="{Binding ToolbarCanRight}" IsVisible="{Binding ToolbarCanMove}" Width="34" MinWidth="34" Height="34" MinHeight="34" CornerRadius="17" Padding="0">
+                    <Image Source="icon:arrow-right" Width="17" Height="17" />
+                  </Button>
+                  <Button ID="settings-tool-pin" Action="Toolbar.Pin" Content="Add to toolbar" Interactive="{Binding ToolbarCanPin}" IsVisible="{Binding ToolbarCanPin}" MinHeight="34" Padding="12 5" />
+                  <Button ID="settings-tool-add-overflow" Action="Toolbar.Overflow" Content="Move to overflow" Interactive="{Binding ToolbarCanOverflow}" IsVisible="{Binding ToolbarCanOverflow}" MinHeight="34" Padding="12 5" />
+                  <Button ID="settings-tool-remove" Action="Toolbar.Remove" Content="Remove" Interactive="{Binding ToolbarCanRemove}" IsVisible="{Binding ToolbarCanRemove}" MinHeight="34" Padding="12 5" />
+                </Container>
+                <Button ID="settings-toolbar-cancel" Column="1" Action="Toolbar.Cancel" Content="Cancel" Interactive="{Binding ToolbarCanCancel}" IsVisible="{Binding ToolbarCanCancel}" MinHeight="32" Padding="12 4" />
+                <Button ID="settings-toolbar-reload" Column="2" Action="Toolbar.Reload" Content="Reload saved layout" Interactive="{Binding ToolbarCanReload}" IsVisible="{Binding ToolbarNeedsReload}" MinHeight="32" Padding="12 4" />
+              </Container>
+              <Container ID="settings-overflow-header" Type="Grid" ColumnSizes="Auto 1fr" MinHeight="22" CellGap="14" Margin="0 6 0 0">
+                <Text ID="settings-overflow-heading" Text="Overflow menu" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" />
+                <Text ID="settings-toolbar-status" Column="1" Text="{Binding ToolbarSaveStatus}" HorizontalAlignment="Right" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
+              <Container ID="settings-overflow-strip" Type="Wrap" HorizontalAlignment="Stretch" MinHeight="62" CornerRadius="14" Padding="12 8" Background="{Resource CuiPanelBrush}" CellGap="4" AccessibleName="Overflow menu">
+                <Container Type="Horizontal Stack" CellGap="9" IsVisible="{Binding ToolbarEmpty}" VerticalAlignment="Center" Margin="6 12">
+                  <Image Source="icon:toolbar-overflow" Width="19" Height="19" VerticalAlignment="Center" />
+                  <Text Text="Drop controls here to keep them one click away." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                </Container>
+                <Repeat ID="settings-overflow-items" Source="{Binding ToolbarExtra}" As="tool" Key="{Binding tool.Key}">
+                  <Button ID="settings-overflow-button" Action="ChooseToolbarItem" AccessibleName="{Binding tool.OpenName}" ToolTip="{Binding tool.Label}" Selected="{Binding tool.Selected}" Interactive="{Binding ToolbarCanSelect}" Width="{Binding tool.Width}" Height="69" MinHeight="69" Padding="5" CornerRadius="12" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}">
+                    <Container ID="settings-overflow-face" Type="Vertical Stack" CellGap="7" IsHitTestVisible="False" HorizontalAlignment="Center">
+                      <Image ID="settings-overflow-icon" Source="{Binding tool.Icon}" Width="21" Height="21" HorizontalAlignment="Center" />
+                      <Text ID="settings-overflow-text" Text="{Binding tool.Label}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" FontSize="12" FontWeight="SemiBold" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                    </Container>
+                  </Button>
+                </Repeat>
+              </Container>
+              <Text Text="Available controls" FontSize="15" FontWeight="Bold" Margin="0 8 0 0" />
+              <Container ID="settings-available-strip" Type="Wrap" HorizontalAlignment="Stretch" CellGap="5" MinHeight="72" Padding="0 4" AccessibleName="Available controls">
+                <Repeat ID="settings-available-items" Source="{Binding ToolbarUnused}" As="tool" Key="{Binding tool.Key}">
+                  <Button ID="settings-available-button" Action="ChooseToolbarItem" AccessibleName="{Binding tool.OpenName}" ToolTip="{Binding tool.Label}" Selected="{Binding tool.Selected}" Interactive="{Binding ToolbarCanSelect}" Width="{Binding tool.Width}" Height="69" MinHeight="69" Padding="5" CornerRadius="12" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}">
+                    <Container ID="settings-available-face" Type="Vertical Stack" CellGap="7" IsHitTestVisible="False" HorizontalAlignment="Center">
+                      <Image ID="settings-available-icon" Source="{Binding tool.Icon}" Width="21" Height="21" HorizontalAlignment="Center" />
+                      <Text ID="settings-available-text" Text="{Binding tool.Label}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" FontSize="12" FontWeight="SemiBold" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                    </Container>
+                  </Button>
+                </Repeat>
+              </Container>
+            </Container>
             <Container id="home-settings-layout-workspace" Type="Vertical Stack" CellGap="0" Padding="0 4">
               <Text id="home-settings-layout-workspace-title" Text="Workspace" FontSize="17" FontRole="SectionTitle" Margin="0 0 0 8" />
               <Container id="home-settings-layout-dashboard-row" Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
@@ -921,6 +994,12 @@
                         HorizontalAlignment="Right" VerticalAlignment="Center" Chromeless="True" Padding="12 8" />
               </Container>
               <Text id="home-settings-layout-appearance-status" Text="{Binding HomeAppearanceStatus}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+          </Container>
+          <Container ID="settings-drag-plane" Type="Overlay" Layer="12" IsHitTestVisible="False">
+            <Container ID="settings-drag-copy" IsVisible="{Binding LayoutDragging}" Type="Horizontal Stack" HorizontalAlignment="Left" VerticalAlignment="Top" CellGap="9" Padding="13 9" CornerRadius="20" Background="{Resource CuiPanel2Brush}">
+              <Image ID="settings-drag-marker" Source="{Binding LayoutDragIcon}" Width="19" Height="19" VerticalAlignment="Center" />
+              <Text ID="settings-drag-name" Text="{Binding LayoutDragName}" FontSize="13" FontWeight="SemiBold" MaxWidth="180" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
             </Container>
           </Container>
           <Container id="home-settings-narrow-drawer" Type="Overlay" IsVisible="{Binding SettingsNarrowDrawerOpen, fallback=false}" Background="#66000000" AccessibleName="Settings navigation">

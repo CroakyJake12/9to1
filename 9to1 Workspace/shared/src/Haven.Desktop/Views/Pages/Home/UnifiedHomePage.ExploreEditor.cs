@@ -15,7 +15,7 @@ namespace Haven.Desktop.Views.Pages.Home;
 internal sealed partial class UnifiedHomePage
 {
     private NewTabLayoutPreference? _exploreDraft;
-    private readonly List<NewTabLayoutPreference> _exploreUndo = [], _exploreRedo = [];
+    private readonly LayoutDraftHistory<NewTabLayoutPreference> _exploreHistory = new();
     private bool _exploreConflict, _publishingExplore;
     private readonly Image _clockDrawing = new();
     private readonly Dictionary<string, NewTabBackgroundImageCandidate> _draftImages = new(StringComparer.Ordinal);
@@ -45,8 +45,7 @@ internal sealed partial class UnifiedHomePage
     private void StartExplorePreview()
     {
         _exploreDraft = _newTabSavedLayout!.Layout;
-        _exploreUndo.Clear();
-        _exploreRedo.Clear();
+        _exploreHistory.Reset();
         _exploreConflict = false;
         _newTabEditorStatus = null;
         _railBindings.ShowEditor(true);
@@ -150,28 +149,20 @@ internal sealed partial class UnifiedHomePage
         return new DrawingImage(drawing) { Viewbox = new Rect(0, 0, 120, 120) };
     }
 
-    private static void RememberPreview(List<NewTabLayoutPreference> history, NewTabLayoutPreference value)
-    {
-        if (history.Count == 48) history.RemoveAt(0);
-        history.Add(value);
-    }
-
     private void PreviewExplore(NewTabLayoutPreference next)
     {
         if (_exploreDraft is not { } previous || _exploreConflict || next == previous) return;
-        RememberPreview(_exploreUndo, previous);
-        _exploreRedo.Clear();
-        _exploreDraft = next.Validate();
+        next = next.Validate();
+        _exploreHistory.Record(previous);
+        _exploreDraft = next;
         _newTabEditorStatus = null;
         PublishNewTabLayout();
     }
 
-    private void StepExploreHistory(List<NewTabLayoutPreference> from, List<NewTabLayoutPreference> to)
+    private void StepExploreHistory(bool redo)
     {
-        if (from.Count == 0 || _exploreDraft is not { } current || _exploreConflict) return;
-        RememberPreview(to, current);
-        _exploreDraft = from[^1];
-        from.RemoveAt(from.Count - 1);
+        if (_exploreDraft is not { } current || _exploreConflict) return;
+        _exploreDraft = _exploreHistory.Step(current, redo);
         _newTabEditorStatus = null;
         PublishNewTabLayout();
     }
@@ -247,8 +238,8 @@ internal sealed partial class UnifiedHomePage
             _newTabEditor.Set("FormatVisible", layout.ClockStyle != ExploreClock.Analogue);
             _newTabEditor.Set("Twelve", layout.TwelveHour);
             _newTabEditor.Set("TwentyFour", !layout.TwelveHour);
-            _newTabEditor.Set("CanUndo", CanChangeNewTabLayout && _exploreUndo.Count > 0 && !_exploreConflict);
-            _newTabEditor.Set("CanRedo", CanChangeNewTabLayout && _exploreRedo.Count > 0 && !_exploreConflict);
+            _newTabEditor.Set("CanUndo", CanChangeNewTabLayout && _exploreHistory.CanUndo && !_exploreConflict);
+            _newTabEditor.Set("CanRedo", CanChangeNewTabLayout && _exploreHistory.CanRedo && !_exploreConflict);
             _newTabEditor.Set("HasConflict", _exploreConflict);
             _newTabEditor.Set("CanCancel", !NewTabLayoutBusy && !ShortcutSurfaceOpen);
             _newTabEditor.Set("SaveAllowed", CanChangeNewTabLayout && !_exploreConflict && !ShortcutSurfaceOpen);

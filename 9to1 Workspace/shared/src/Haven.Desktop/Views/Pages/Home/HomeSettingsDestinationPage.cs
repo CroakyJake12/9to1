@@ -104,6 +104,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         RegisterV10ScheduledWorkControls();
         RegisterInterfaceScale();
         RegisterAccessibilitySwitches();
+        RegisterToolbarEditor();
         _loader.BindAuthoredControl("home-settings-directory-item", _ =>
         {
             var button = new Button();
@@ -241,11 +242,12 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             SelectCategory(_initialCategory, _initialThemePage, scroll: false);
         }
         _active = true;
+        if (_category == "layout") RefreshToolbarEditor();
         UpdateAdditionalOwners();
         return _work.RunAsync(original => RefreshAsync(original, token), actual => _initialization ??= actual);
     }
     internal void Deactivate()
-    { Dispatcher.UIThread.VerifyAccess(); _active = false; ++_generation; _source.EndDisplayPreview(this); DeactivateAdditionalOwners(); RefreshInterfaceScale(); UpdatePageCommand(); }
+    { Dispatcher.UIThread.VerifyAccess(); _active = false; ++_generation; EndToolbarDrag(); _source.EndDisplayPreview(this); DeactivateAdditionalOwners(); RefreshInterfaceScale(); UpdatePageCommand(); }
 
     private Task RunAuthorizedAsync(Func<CancellationToken, Task> body, CancellationToken token) => _work.RunAsync(async original =>
     {
@@ -342,6 +344,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         "SettingsOptionsAccent" or "SettingsOptionsAccessibility" => _category == "theme-options",
         "SettingsPaletteBack" => _category == "theme" && _themePage == ThemePage.Palette,
         "SettingsOptionsCreateTheme" => _category == "theme-options" && !IsBusy && !_unavailable,
+        _ when command.StartsWith("Toolbar.", StringComparison.Ordinal) => ToolbarAvailable(command),
         "SettingsLayoutOpenNewTab" => _category == "layout" && LinkIsAvailable(LayoutNewTabLink),
         "SettingsLayoutAccessibility" => _category == "layout",
         "SettingsAccessibilityShortcuts" => _category == "accessibility",
@@ -368,6 +371,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         Dispatcher.UIThread.VerifyAccess();
         if (_work.IsRetiring) return ValueTask.CompletedTask; // Already queued presentation acquires no new business work.
         if (IsActionAvailable(command) != true) throw new InvalidOperationException("This Home Settings action is unavailable.");
+        if (command.StartsWith("Toolbar.", StringComparison.Ordinal)) return DispatchToolbar(command, parameter, cancellationToken);
         if (IsSpacesStoreCommand(command)) return new(RunSpacesStoreActionAsync(command, cancellationToken));
         if (IsV10GuardianCommand(command)) return new(RunV10GuardianActionAsync(command, parameter, cancellationToken));
         if (IsV10CompactionCommand(command)) return new(RunV10CompactionActionAsync(command, parameter, cancellationToken));
@@ -755,6 +759,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsShowsAppearance", _category == "theme");
         _bindings.Set("SettingsAccessibilitySelected", _category == "accessibility");
         _bindings.Set("SettingsLayoutSelected", _category == "layout");
+        if (_category == "layout") RefreshToolbarEditor();
+        else EndToolbarDrag();
         _bindings.Set("SettingsLayoutCustomiseAvailable", LinkIsAvailable(LayoutNewTabLink));
         _bindings.Set("SettingsAppearanceSelected", _category == "appearance");
         _bindings.Set("SettingsThemeOptionsSelected", _category == "theme-options");
@@ -1212,6 +1218,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     private async Task StopAsync()
     {
         Dispatcher.UIThread.VerifyAccess(); _active = false; ++_generation;
+        EndToolbarDrag();
         DeactivateAdditionalOwners();
         RetireInterfaceScale();
         RetireLiveDisplay();

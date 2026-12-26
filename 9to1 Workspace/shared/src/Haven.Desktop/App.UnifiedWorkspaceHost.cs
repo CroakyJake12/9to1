@@ -509,6 +509,11 @@ public sealed partial class App
                     .Append(AutomationsBrowseAppContentFactory.Registration(automations)), () => IsCurrent);
             var catalogue = _app.RetainOriginalModelCatalogueRegistry(_services.GetRequiredService<IServiceProvider>());
             var privacy = _services.GetRequiredService<IPrivacyPreferenceStore>();
+            var toolbar = new HavenLayoutPreferences<BrowseToolbarLayout>(
+                _services.GetRequiredService<IVersionedSettingsStore>(), _actor.ProfileId, "toolbar",
+                ObserveAppearanceAuthorityAsync, EnsureLayoutStoreAsync, BrowseToolbarLayout.Default, value => value.IsValid());
+            await toolbar.RestoreAsync(currentToken);
+            DemandCurrent();
             var home = new UnifiedHomeContentFactory(modes, CreateDashboard,
                 () => new Haven.Desktop.Views.Pages.Home.HomeDiscoverPage(new HomeDiscoverCatalog(catalogue.Providers.Select(provider =>
                     new HomeRegisteredModelCatalogueSource(catalogue, provider.Id, () => !privacy.Current.LocalOnlyMode, new HomeDulchePackagedModelEvidenceSource()))),
@@ -557,6 +562,7 @@ public sealed partial class App
                     token => AdmitHomeSettingsAsync(request, token), _services.GetRequiredService<DulcheLocalClient>(),
                     () => ActivatorUtilities.CreateInstance<Haven.Desktop.Views.Pages.Settings.SettingsHavenPage>(_services))
                 {
+                    ToolbarPreferences = toolbar,
                     AppPaths = _services.GetRequiredService<IAppPaths>(),
                     V10Sandbox = _services.GetRequiredService<V10SandboxSettingsService>(),
                     NativeAppAvailable = apps.HasImplementation,
@@ -703,6 +709,8 @@ public sealed partial class App
                     _services.GetService<V10OrganisationActionService>()),
                 integrationsView: new Haven.Desktop.Views.Pages.Integrations.IntegrationsCuiView(
                     _services.GetService<V10IntegrationService>()));
+            if (toolbar.Current is { } loaded) _workspace.ApplyToolbar(loaded.Value);
+            toolbar.Committed += saved => { if (IsCurrent) _workspace?.ApplyToolbar(saved.Value); };
             var theme = _homeTheme?.Context
                 ?? throw new InvalidOperationException("The original Home theme owner is unavailable.");
             var scene = BrowseNativeSurface.CreateScene(_workspace, this, appearance: null, theme)

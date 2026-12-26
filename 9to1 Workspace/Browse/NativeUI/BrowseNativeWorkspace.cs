@@ -255,6 +255,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     {
         if (path.StartsWith("Can.", StringComparison.Ordinal))
         { value = IsActionAvailable("9to1.Browse." + path[4..]) == true; return true; }
+        if (TryGetToolbarValue(path, out value)) return true;
         if (TryGetCaptionSearchBinding(path, out value)) return true;
         if (TryGetAskBinding(path, out value) || TryGetLocationBinding(path, out value)) return true;
         if (TryGetNavigationBriefBinding(path, out value)) return true;
@@ -296,8 +297,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "Browse.TabMaximumWidth" => Math.Clamp(Math.Floor((_searchViewportWidth - 300) /
                 Math.Max(1, _tabRows.Length)) - 6, _wideHostChrome ? 126d : 108d, 244d),
             "Browse.HistoryControlsVisible" => _wideHostChrome,
-            "Browse.ReloadVisible" => _wideHostChrome && !selected.IsLoading,
-            "Browse.StopVisible" => _wideHostChrome && selected.IsLoading,
+            "Browse.ReloadVisible" => !selected.IsLoading,
+            "Browse.StopVisible" => selected.IsLoading,
             "Browse.HeaderExtrasVisible" => _headerExtrasVisible,
             "Browse.ModelPadding" => _searchViewportWidth >= 940 ? "12 0" : "8 0",
             "Browse.ModelMaximumWidth" => _searchViewportWidth >= 940 ? 265d : 35d,
@@ -742,6 +743,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "9to1.Browse.CloseTools" => _toolsOpen,
             "9to1.Browse.DismissExploreBrief" => CurrentNavigationBrief is not null,
             "9to1.Browse.BackToExplore" => CurrentNavigationBrief is { } brief && CanReturnToBrief(brief),
+            "9to1.Browse.ToolbarItem" or "9to1.Browse.ToggleToolbarOverflow" => true,
             "9to1.Browse.ToggleProfileMenu" => true,
             "9to1.Browse.ToggleResourceMonitor" => _profileMenuOpen && _hostContext is IHavenResourceMonitorContext,
             "9to1.Browse.RefreshResourceMonitor" => _monitorOpen && _monitorError is not null,
@@ -759,6 +761,16 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     {
         Dispatcher.UIThread.VerifyAccess(); token.ThrowIfCancellationRequested();
         if (IsActionAvailable(command) != true) return ValueTask.CompletedTask;
+        if (command == "9to1.Browse.ToolbarItem") return RunToolbarItem(parameter, token);
+        if (command == "9to1.Browse.ToggleToolbarOverflow")
+        {
+            ArrangeToolbar();
+            var open = !_toolbarOpen && _toolbarOverflow.Length > 0;
+            DismissTransientMenus();
+            _toolbarOpen = open;
+            Changed();
+            return ValueTask.CompletedTask;
+        }
         if (command == "9to1.Browse.SiteInformation")
         {
             _siteInformation = !_siteInformation;
@@ -1427,7 +1439,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             _snapshot.SelectedTab.Address != snapshot.SelectedTab.Address ||
             _snapshot.SelectedTab.NativePage != snapshot.SelectedTab.NativePage)
         {
-            if (_profileMenuOpen || _manageUsersOpen) DismissTransientMenus();
+            if (_profileMenuOpen || _manageUsersOpen || _toolbarOpen) DismissTransientMenus();
         }
         if (snapshot.SelectedTabId != _reviewHistoryTab || snapshot.SelectedTab.NativePage != BrowserNativePage.History ||
             snapshot.History.Count == 0) _reviewHistoryTab = null;
@@ -1477,7 +1489,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         return original;
     }
 
-    internal bool HasOpenTransientMenu => _siteInformation || _profileMenuOpen || _manageUsersOpen || _tabSearchOpen || _windowMenuOpen || TabNameOpen || TabGroupMoveOpen;
+    internal bool HasOpenTransientMenu => _toolbarOpen || _siteInformation || _profileMenuOpen || _manageUsersOpen || _tabSearchOpen || _windowMenuOpen || TabNameOpen || TabGroupMoveOpen;
 
     // Presentation-only dismissal is also available while an original command is busy.
     // It neither cancels that command nor acquires/discards document or account authority.
@@ -1485,6 +1497,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     {
         Dispatcher.UIThread.VerifyAccess();
         if (!HasOpenTransientMenu) return;
+        _toolbarOpen = false;
         _siteInformation = false;
         var backToProfile = returnFromSubmenu && _manageUsersOpen;
         _manageUsersOpen = false; _profileMenuOpen = backToProfile; _windowMenuOpen = false; _tabNameEdit = null; _tabGroupMoveTabId = null;
@@ -1759,6 +1772,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     }
     public bool TryGetItemValue(object item, string path, out object? value)
     {
+        if (TryGetToolbarItem(item, path, out value)) return true;
         if (AskItemValue(item, path, out value)) return true;
         if (TryGetDownloadDestinationItem(item, path, out value)) return true;
         if (TryGetPendingDownloadItem(item, path, out value)) return true;

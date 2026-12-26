@@ -144,8 +144,8 @@ internal sealed partial class UnifiedHomePage
             "cancel" => !ShortcutSurfaceOpen,
             "done" => CanChangeNewTabLayout && !_exploreConflict && !ShortcutSurfaceOpen,
             "reload" => _exploreConflict && !ShortcutSurfaceOpen,
-            "undo" => CanChangeNewTabLayout && _exploreUndo.Count != 0,
-            "redo" => CanChangeNewTabLayout && _exploreRedo.Count != 0,
+            "undo" => CanChangeNewTabLayout && _exploreHistory.CanUndo,
+            "redo" => CanChangeNewTabLayout && _exploreHistory.CanRedo,
             "earlier" or "later" => CanChangeNewTabLayout,
             "upload" => CanAcceptNewTabImage && TopLevel.GetTopLevel(this)?.StorageProvider.CanOpen == true,
             "use-image" or "cancel-image" => _newTabImageCandidate is not null,
@@ -168,8 +168,8 @@ internal sealed partial class UnifiedHomePage
             case "open": OpenNewTabCustomisation(); return;
             case "done": await SaveExploreAsync(original, token); return;
             case "cancel": CloseNewTabCustomisation(); return;
-            case "undo": StepExploreHistory(_exploreUndo, _exploreRedo); return;
-            case "redo": StepExploreHistory(_exploreRedo, _exploreUndo); return;
+            case "undo": StepExploreHistory(redo: false); return;
+            case "redo": StepExploreHistory(redo: true); return;
             case "earlier": case "later":
                 if (parameter is string section) MoveExploreSection(section, command.EndsWith("earlier", StringComparison.Ordinal) ? -1 : 1);
                 return;
@@ -355,8 +355,7 @@ internal sealed partial class UnifiedHomePage
     {
         _exploreDraft = null;
         _exploreConflict = false;
-        _exploreUndo.Clear();
-        _exploreRedo.Clear();
+        _exploreHistory.Reset();
         EndClockResize();
         EndSectionDrag();
         _railBindings.ShowEditor(false);
@@ -388,8 +387,8 @@ internal sealed partial class UnifiedHomePage
         if (args.KeyModifiers == KeyModifiers.Control && _section == "newtab" && IsNewTabCustomising &&
             !ShortcutSurfaceOpen && CanChangeNewTabLayout && args.Key is Key.Z or Key.Y)
         {
-            if (args.Key == Key.Z) StepExploreHistory(_exploreUndo, _exploreRedo);
-            else StepExploreHistory(_exploreRedo, _exploreUndo);
+            if (args.Key == Key.Z) StepExploreHistory(redo: false);
+            else StepExploreHistory(redo: true);
             args.Handled = true;
             return;
         }
