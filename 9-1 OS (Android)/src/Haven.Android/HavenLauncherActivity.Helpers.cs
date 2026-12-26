@@ -69,7 +69,7 @@ public sealed partial class HavenLauncherActivity
                 _top + bars.Top,
                 _right + bars.Right,
                 _bottom + bars.Bottom);
-            return ViewCompat.OnApplyWindowInsets(view, insets);
+            return ViewCompat.OnApplyWindowInsets(_view, insets);
         }
     }
 
