@@ -1,5 +1,7 @@
 <Cui id="home.settings" version="1">
   <Actions>
+    <Action name="FontChooseRole" command="Fonts.Role" parameter="{Binding slot.Key}" />
+    <Action name="FontChooseFamily" command="Fonts.Family" parameter="{Binding face.Id}" />
     <Action name="SideEditItem" command="Sidebar.Select" parameter="{Binding item.Key}" />
     <Action name="SideAddChoice" command="Sidebar.Choose" parameter="{Binding item.Key}" />
     <Action name="SideChangeIcon" command="Sidebar.Icon" parameter="{Binding symbol.Key}" />
@@ -666,6 +668,16 @@
                   <Image id="home-settings-overview-theme-chevron" Column="2" Source="icon:chevron-right" Width="16" Height="16" VerticalAlignment="Center" />
                 </Container>
               </Button>
+              <Button id="home-settings-overview-fonts" Action="SettingsFonts" AccessibleName="Fonts" HorizontalContentAlignment="Stretch" Background="{Resource CuiPanelBrush}" CornerRadius="36" BorderWidth="0" MinHeight="72" Padding="22 14">
+                <Container id="home-settings-overview-fonts-row" Type="Grid" ColumnSizes="20 1fr 18" CellGap="14" VerticalAlignment="Center" IsHitTestVisible="False">
+                  <Image id="home-settings-overview-fonts-icon" Source="icon:format-text" Width="19" Height="19" VerticalAlignment="Center" />
+                  <Container id="home-settings-overview-fonts-copy" Column="1" Type="Vertical Stack" CellGap="6">
+                    <Text id="home-settings-overview-fonts-label" Text="Fonts" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
+                    <Text id="home-settings-overview-fonts-description" Text="Choose your heading, body and code fonts or add a font to 9to1." FontSize="13" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  </Container>
+                  <Image id="home-settings-overview-fonts-chevron" Column="2" Source="icon:chevron-right" Width="16" Height="16" VerticalAlignment="Center" />
+                </Container>
+              </Button>
               <Button id="home-settings-overview-theme-options" Action="SettingsThemeOptions" AccessibleName="Theme options" HorizontalContentAlignment="Stretch" Background="{Resource CuiPanelBrush}" CornerRadius="36" BorderWidth="0" MinHeight="72" Padding="22 14">
                 <Container id="home-settings-overview-theme-options-row" Type="Grid" ColumnSizes="20 1fr 18" CellGap="14" VerticalAlignment="Center" IsHitTestVisible="False">
                   <Image id="home-settings-overview-theme-options-icon" Source="icon:sliders" Width="19" Height="19" VerticalAlignment="Center" />
@@ -696,6 +708,79 @@
                   <Image id="home-settings-overview-accessibility-chevron" Column="2" Source="icon:chevron-right" Width="16" Height="16" VerticalAlignment="Center" />
                 </Container>
               </Button>
+            </Container>
+          </Container>
+          <Container id="home-settings-fonts" Type="Vertical Stack" IsVisible="{Binding SettingsFontsSelected, fallback=false}"
+                     VerticalScrolling="True" HorizontalScrolling="False" MaxWidth="1040" Padding="{Binding SettingsOptionsPadding}" CellGap="26">
+            <Container Type="Vertical Stack" CellGap="9">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                <Text Text="Fonts" FontSize="24" FontRole="PageTitle" VerticalAlignment="Center" />
+                <Button id="font-import" Column="1" Action="Fonts.Import" Interactive="{Binding FontCanImport, fallback=false}" AccessibleName="Add a font to 9to1"
+                        AccentRole="Primary" CornerRadius="20" MinHeight="38" Padding="16 8" HorizontalAlignment="Right">
+                  <Container Type="Horizontal Stack" CellGap="8" VerticalAlignment="Center" IsHitTestVisible="False">
+                    <Image Source="icon:plus" Width="16" Height="16" VerticalAlignment="Center" />
+                    <Text Text="Add font" FontSize="13" FontWeight="700" VerticalAlignment="Center" />
+                  </Container>
+                </Button>
+              </Container>
+              <Text Text="{Binding FontsNotice}" FontSize="13" TextWrapping="Wrap" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+            <Container Type="Vertical Stack" CellGap="10">
+              <Text Text="Interface" FontRole="SectionTitle" FontSize="17" />
+              <Repeat id="font-role-list" Source="{Binding FontRoles}" As="slot" Key="{Binding slot.Key}">
+                <Button id="font-role" Action="FontChooseRole" AccessibleName="{Binding slot.Accessible}" Selected="{Binding slot.Active}"
+                        Interactive="{Binding slot.CanChoose}" Background="Transparent" HorizontalContentAlignment="Stretch"
+                        Padding="16 10" CornerRadius="14" MinHeight="58" BorderWidth="0" Margin="0 2">
+                  <Container Type="Grid" ColumnSizes="{Binding FontsRoleColumns, fallback=120 1fr 196}" CellGap="8" IsHitTestVisible="False">
+                    <Text Text="{Binding slot.Label}" FontWeight="700" FontSize="14" VerticalAlignment="Center" />
+                    <Text Column="1" IsVisible="{Binding FontsShowPreview, fallback=false}" Text="{Binding slot.Sample}" FontFamily="{Binding slot.Preview}"
+                          FontSize="{Binding slot.Size}" FontWeight="{Binding slot.Weight}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <Text Column="2" Text="{Binding slot.Name}" FontSize="13" FontWeight="600" VerticalAlignment="Center" TextAlignment="Right" TextWrapping="Wrap" />
+                  </Container>
+                </Button>
+              </Repeat>
+              <Container Type="Wrap" CellGap="8" HorizontalAlignment="Right">
+                <Button id="font-defaults" Action="Fonts.Default" Content="Restore defaults" Interactive="{Binding FontCanReset, fallback=false}" Chromeless="True" Background="Transparent" Padding="12 7" />
+                <Button id="font-cancel" Action="Fonts.Revert" Content="{Binding FontRevertLabel, fallback=Cancel}" IsVisible="{Binding FontCanRevert, fallback=false}" Padding="14 7" />
+                <Button id="font-save" Action="Fonts.Save" Content="Apply fonts" Interactive="{Binding FontCanSave, fallback=false}" AccentRole="Primary" Padding="18 8" />
+              </Container>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="14">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                <Text Text="{Binding FontSelectLabel}" FontSize="17" FontRole="SectionTitle" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <Button id="font-reload" Column="1" Action="Fonts.Refresh" ToolTip="Refresh font list" AccessibleName="Refresh font list"
+                        Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="6" Chromeless="True" Background="Transparent" BorderWidth="0">
+                  <Image Source="icon:refresh" Width="17" Height="17" />
+                </Button>
+              </Container>
+              <Input id="font-search" Type="Text" PlaceholderText="Search fonts" AccessibleName="Search fonts by name"
+                     MinHeight="40" Padding="14 8" Background="{Resource CuiInputSurfaceBrush}" CornerRadius="18" BorderWidth="0" />
+              <Container Type="Wrap" CellGap="6">
+                <Button id="font-all" Action="Fonts.All" Content="All" Selected="{Binding FontsAll}" Padding="14 6" MinHeight="32" Background="Transparent" />
+                <Button id="font-installed" Action="Fonts.Installed" Content="Installed" Selected="{Binding FontsInstalled}" MinHeight="32" Padding="14 6" Background="Transparent" />
+                <Button id="font-added" Action="Fonts.Added" Content="Added to 9to1" Selected="{Binding FontsAdded}" MinHeight="32" Padding="14 6" Background="Transparent" />
+              </Container>
+              <Text Text="{Binding FontListEmpty}" IsVisible="{Binding FontsEmpty, fallback=false}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              <Repeat id="font-library" Source="{Binding FontFamilies}" As="face" Key="{Binding face.Id}">
+                <Button id="font-family" Action="FontChooseFamily" AccessibleName="{Binding face.Accessible}" ToolTip="{Binding face.Hint}"
+                        Selected="{Binding face.Active}" Interactive="{Binding face.CanChoose}" HorizontalContentAlignment="Stretch"
+                        Background="Transparent" Padding="14 10" MinHeight="48" CornerRadius="12" BorderWidth="0" Margin="0 1">
+                  <Container Type="Grid" ColumnSizes="1fr 1fr Auto" CellGap="12" IsHitTestVisible="False">
+                    <Text Text="{Binding face.Name}" FontSize="14" FontWeight="600" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <Text Column="1" Text="Aa Bb Cc  123" FontFamily="{Binding face.Name}" FontSize="17" FontWeight="500" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <Text Column="2" Text="{Binding face.Source}" FontSize="12" FontWeight="550" VerticalAlignment="Center" IsVisible="{Binding FontsWide, fallback=true}" />
+                  </Container>
+                </Button>
+              </Repeat>
+              <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="8" IsVisible="{Binding FontHasPages, fallback=false}">
+                <Text Text="{Binding FontRange}" FontSize="13" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" />
+                <Button id="font-previous" Column="1" Action="Fonts.Previous" AccessibleName="Previous fonts" Interactive="{Binding FontHasPrevious}" Width="36" Height="36" Padding="8">
+                  <Image Source="icon:chevron-left" Width="16" Height="16" />
+                </Button>
+                <Button id="font-next" Column="2" Action="Fonts.Next" AccessibleName="Next fonts" Interactive="{Binding FontHasNext}" Width="36" Height="36" Padding="8">
+                  <Image Source="icon:chevron-right" Width="16" Height="16" />
+                </Button>
+              </Container>
             </Container>
           </Container>
           <Container id="home-settings-theme-options-page" Type="Vertical Stack" IsVisible="{Binding SettingsThemeOptionsSelected}"
@@ -732,6 +817,16 @@
                     <Image id="home-theme-options-palette-chevron" Source="icon:chevron-right" Width="14" Height="14" VerticalAlignment="Center" />
                   </Container>
                 </Button>
+              </Container>
+              <Container Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
+                         MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                <Container Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
+                  <Text Text="Fonts" FontSize="14" FontWeight="700" />
+                  <Text Text="Personalise heading, body and code text." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+                <Button id="home-theme-options-fonts" Action="SettingsFonts" Content="Choose fonts"
+                        Row="{Binding SettingsOptionsControlRow}" Column="{Binding SettingsOptionsControlColumn}"
+                        HorizontalAlignment="Right" VerticalAlignment="Center" MinHeight="36" Padding="14 8" FontWeight="650" />
               </Container>
               <Container Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
                          MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">

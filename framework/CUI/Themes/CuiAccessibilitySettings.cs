@@ -21,6 +21,7 @@ public sealed record CuiAccessibilitySettings
     public int Brightness { get; init; } = 50;
     public int ColourContrast { get; init; } = 50;
     public string? InterfaceFontFamilyOverride { get; init; }
+    public string? HeadingFontFamilyOverride { get; init; }
     public string? CodeFontFamilyOverride { get; init; }
 
     public CuiAccessibilitySettings Validate()
@@ -31,6 +32,7 @@ public sealed record CuiAccessibilitySettings
         if (Brightness is < 0 or > 100 || ColourContrast is < 0 or > 100)
             throw new ArgumentOutOfRangeException(nameof(Brightness), "Display percentages must be between 0 and 100.");
         _ = CuiTypography.ResolveInterfaceFontFamily(InterfaceFontFamilyOverride);
+        _ = CuiTypography.ResolveInterfaceFontFamily(HeadingFontFamilyOverride);
         _ = CuiTypography.ResolveCodeFontFamily(CodeFontFamilyOverride);
         return this;
     }
@@ -44,17 +46,29 @@ public sealed record CuiAccessibilitySettings
     }
 }
 
+/// <summary>Concrete faces shared by the native renderer and semantic text roles.</summary>
+public sealed record CuiRoleFontFamilies(FontFamily Body, FontFamily Heading, FontFamily Code, bool BodyOverride);
+
 /// <summary>Shared font families, weights and sizes used by CUI roles.</summary>
 public static class CuiTypography
 {
     public const string InterfaceFontFamily = "Montserrat, Segoe UI, Arial, sans-serif";
     public const string RetroInterfaceFontFamily = "Cascadia Code, SFMono-Regular, Consolas, Liberation Mono, monospace";
-    public const string CodeFontFamily = "Cascadia Mono, Consolas, monospace";
+    public const string CodeFontFamily = "DejaVu Sans Mono, Cascadia Mono, Consolas, monospace";
     public const FontWeight BodyWeight = FontWeight.Medium;
     public const double BodySize = 14d;
     public const double CaptionSize = 12d;
     public const double HeadingSize = 24d;
     public const double CodeSize = 13d;
+
+    /// <summary>Resolve a saved local name through the current profile's
+    /// authenticated catalogue. Never parse a preference as an asset URI.</summary>
+    internal static FontFamily ResolveFace(string? requested, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(requested)) return new FontFamily(fallback);
+        if (Fonts.CuiFontLibrary.TryResolve(requested, out var family)) return family!;
+        return new FontFamily(fallback);
+    }
 
     public static string ResolveInterfaceFontFamily(string? preferredFamily = null) =>
         ResolveFamily(preferredFamily, InterfaceFontFamily);
@@ -75,7 +89,8 @@ public static class CuiTypography
         var preferred = preferredFamily.Trim();
         if (preferred.Contains(','))
             throw new ArgumentException("A font override must be one family name; fallbacks are supplied by CUI.", nameof(preferredFamily));
-        return string.Equals(preferred, "Montserrat", StringComparison.OrdinalIgnoreCase)
+        if (preferred.IndexOfAny(['#', '/', ':', '\\']) >= 0 || preferred.Any(char.IsControl)) return fallbacks;
+        return string.Equals(preferred, "Montserrat", StringComparison.OrdinalIgnoreCase) && fallbacks == InterfaceFontFamily
             ? fallbacks
             : $"{preferred}, {fallbacks}";
     }

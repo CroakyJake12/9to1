@@ -73,7 +73,8 @@ public static class CuiPropertyPresentation
             sourceSpan ?? CakeOS.Cui.Language.CuiSourceSpan.At("runtime.cui", 1, 1));
         else if (type == typeof(Thickness)) parsed = Thickness.Parse(value);
         else if (type == typeof(CornerRadius)) parsed = CornerRadius.Parse(value);
-        else if (type == typeof(FontFamily)) parsed = new FontFamily(value);
+        else if (type == typeof(FontFamily)) parsed = Themes.Fonts.CuiFontLibrary.TryResolve(value, out var face)
+            ? face : new FontFamily(value);
         else if (type == typeof(FontWeight)) parsed = Enum.Parse<FontWeight>(value,true);
         else if (type == typeof(double)) parsed = value.Equals("Auto", StringComparison.OrdinalIgnoreCase) ? double.NaN : double.Parse(value, CultureInfo.InvariantCulture);
         else if (type == typeof(bool)) parsed = bool.Parse(value);
@@ -176,6 +177,7 @@ public static class CuiPropertyPresentation
                 WatchCustom(CuiAtlasDensityRoles.ResourceKey(densityRole), _ => RefreshFontRole());
             Register("FontRole", typeof(CuiFontRole), CuiFontRole.Main, value =>
             { _fontRole = (CuiFontRole)value!; RefreshFontRole(); });
+            WatchCustom("CuiRoleFontFamilies", _ => RefreshFontRole());
             WatchCustom("CuiCustomTypography", value => { _customFonts = value as CuiCustomFonts; RefreshFontRole(); });
             WatchCustom("CuiCustomFontScale", value => { _customFontScale = value is double scale ? scale : 1; RefreshFontRole(); });
             if (control is Button)
@@ -360,7 +362,7 @@ public static class CuiPropertyPresentation
             // Scrollbar/slider rail buttons are compact template parts. Their inherited
             // Button metric watches fire after this configuration and must not restore
             // ordinary button padding or minimum height.
-            if (part == TemplatePart.RailButton)
+            if (part is TemplatePart.RailButton or TemplatePart.DisclosureButton)
             {
                 Set("Padding",new Thickness(0),CuiPropertyLevel.Theme,source,2);
                 Set("MinHeight",0d,CuiPropertyLevel.Theme,source,2);
@@ -467,9 +469,19 @@ public static class CuiPropertyPresentation
                 _ => _fontRole
             } : _fontRole;
             if (!Enum.IsDefined(role)) throw new ArgumentOutOfRangeException(nameof(role));
+            var families = _resources.GetValueOrDefault("CuiRoleFontFamilies") as CuiRoleFontFamilies;
+            var selected = role switch
+            {
+                CuiFontRole.PageTitle or CuiFontRole.SectionTitle or CuiFontRole.DialogHeading or CuiFontRole.Heading
+                    => families?.Heading,
+                CuiFontRole.Code => families?.Code,
+                _ when families?.BodyOverride == true => families.Body,
+                _ => null
+            };
             if (_customFonts is null)
             {
                 Store.RemoveSource(CuiPropertyLevel.Theme, source);
+                if (selected is not null) Set("FontFamily", selected, CuiPropertyLevel.Theme, source, 2);
                 // Atlas v5.2 owner density: the shared shell carries the
                 // semantic weight for page, section, navigation, field and
                 // dialog roles. It sits at theme level (priority 2) so a
@@ -495,7 +507,7 @@ public static class CuiPropertyPresentation
                 CuiFontRole.SectionLabel or CuiFontRole.FieldLabel => _customFonts.Body,
                 _ => _customFonts.Main
             };
-            Set("FontFamily", new FontFamily(CuiCustomThemeFonts.ResourceFamily(font.Family)), CuiPropertyLevel.Theme, source, 2);
+            Set("FontFamily", selected ?? new FontFamily(CuiCustomThemeFonts.ResourceFamily(font.Family)), CuiPropertyLevel.Theme, source, 2);
             Set("FontWeight", (FontWeight)font.Weight, CuiPropertyLevel.Theme, source, 2);
             Set("FontSize", font.Size * _customFontScale, CuiPropertyLevel.Theme, source, 2);
         }

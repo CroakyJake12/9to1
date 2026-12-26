@@ -14,9 +14,13 @@ public sealed record HomeThemeScope(HomeDataScope Scope, string OwnerId, string?
 public sealed record HomeThemeAccessibility(bool ReduceMotion = false, bool HighContrast = false, double DisplayScale = 1,
     string? InterfaceFontFamily = null, string? CodeFontFamily = null)
 {
+    // A null must be written explicitly. The native preference file merges
+    // additive accessibility fields and would otherwise keep a stale heading.
+    public string? HeadingFontFamily { get; init; }
+
     public HomeThemeAccessibility Validate()
     {
-        if (!double.IsFinite(DisplayScale) || DisplayScale is < .5 or > 5 || InvalidFont(InterfaceFontFamily) || InvalidFont(CodeFontFamily))
+        if (!double.IsFinite(DisplayScale) || DisplayScale is < .5 or > 5 || InvalidFont(InterfaceFontFamily) || InvalidFont(HeadingFontFamily) || InvalidFont(CodeFontFamily))
             throw new ArgumentException("Theme accessibility settings have an invalid scale or font family.");
         return this;
     }

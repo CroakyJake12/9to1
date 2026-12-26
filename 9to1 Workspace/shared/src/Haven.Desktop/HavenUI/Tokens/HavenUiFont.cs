@@ -1,5 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Media;
+using CakeOS.Cui.Themes;
+using CakeOS.Cui.Themes.Fonts;
 
 namespace Haven.Desktop.HavenUI.Tokens;
 
@@ -34,26 +36,28 @@ internal static class HavenUiFont
     /// Default chrome follows its CUI scope; an authored Montserrat declaration
     /// retains the bundled face instead of being mistaken for that default.
     /// </summary>
-    internal static FontFamily Resolve(string requested, Control? scope = null, bool useInterfaceFont = true)
+    internal static CuiRoleFontFamilies? Roles(Control scope) =>
+        scope.TryFindResource("CuiRoleFontFamilies", out var value) ? value as CuiRoleFontFamilies : null;
+
+    internal static FontFamily Resolve(string requested, Control? scope = null, bool useInterfaceFont = true,
+        bool useHeadingFont = false)
     {
+        if (useInterfaceFont && requested is "Code" or "monospace")
+            return (scope is null ? null : Roles(scope)?.Code) ?? CuiFontLibrary.Resolve(CuiFontLibrary.DefaultCodeName);
         if (!requested.Equals(DefaultFamily, StringComparison.OrdinalIgnoreCase))
-            return new FontFamily(requested);
+            return CuiFontLibrary.TryResolve(requested, out var authored) ? authored! : new FontFamily(requested);
         if (!useInterfaceFont) return new FontFamily(BundledMontserrat);
-        // Retained Haven scenes are specialised content inside the owning CUI
-        // scope. Their canonical chrome font follows that scope just like their
-        // semantic brushes; never publish a local theme into the global choice.
-        // Explicit authored families and HavenDocumentFont remain independent.
         if (scope is not null)
         {
+            if (Roles(scope) is { } roles) return useHeadingFont ? roles.Heading : roles.Body;
             if (scope.TryFindResource("CuiInterfaceFontFamily", out var family) && family is FontFamily resolved)
                 return resolved;
             if (scope.TryFindResource("CuiFontFamilyInterface", out var value) && value is string name
                 && !string.IsNullOrWhiteSpace(name))
                 return new FontFamily(name);
         }
-        return _userFamily is null
-            ? new FontFamily(BundledMontserrat)
-            : new FontFamily($"{_userFamily}, {BundledMontserrat}");
+        return _userFamily is null || useHeadingFont
+            ? new FontFamily(BundledMontserrat) : CuiFontLibrary.Resolve(_userFamily);
     }
 
     /// <summary>Reports whether a family is available through the OS/application font collection.</summary>
@@ -61,7 +65,7 @@ internal static class HavenUiFont
     {
         try
         {
-            return FontManager.Current.SystemFonts.Any(font => font.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+            return CuiFontLibrary.TryGetFamily(name, out _);
         }
         catch (InvalidOperationException)
         {

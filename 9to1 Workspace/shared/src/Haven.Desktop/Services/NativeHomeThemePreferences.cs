@@ -7,6 +7,7 @@ using Avalonia.Media;
 using Avalonia.Platform;
 using CakeOS.Cui.Runtime;
 using CakeOS.Cui.Themes;
+using CakeOS.Cui.Themes.Fonts;
 using HavenOS.Home.Core;
 
 namespace Haven.Desktop.Services;
@@ -45,6 +46,10 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
     private static readonly string[] AccentAppNames = CuiAppAccentCatalog.Defaults.Select(app => app.Surface).ToArray();
     private HomeThemePreference? _preference;
     private sealed record SettingTarget(NativeHomeThemePreferences Owner, long Revision, string Key, string Value, string? AppId = null);
+    private sealed record FontChange(SettingTarget Target, string? Heading, string? Body, string? Code)
+    {
+        internal HomeThemeOperationResult? Receipt { get; set; }
+    }
     private sealed record AccentChange(SettingTarget Target, string Colour)
     {
         internal HomeThemeOperationResult? Receipt { get; set; }
@@ -427,7 +432,8 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
             : 8d * custom.ButtonRoundnessPercent / 100;
         option["PreviewPanelRadius"] = panelRadius;
         option["PreviewTileRadius"] = tileRadius;
-        option["PreviewFont"] = custom is not null && string.IsNullOrWhiteSpace(accessibility.InterfaceFontFamilyOverride)
+        option["PreviewFont"] = CuiFontLibrary.TryGetFamily(accessibility.InterfaceFontFamilyOverride, out var chosen)
+            ? chosen!.Name : custom is not null && string.IsNullOrWhiteSpace(accessibility.InterfaceFontFamilyOverride)
             ? CuiCustomThemeFonts.ResourceFamily(custom.Fonts.Main.Family)
             : CuiTypography.ResolveInterfaceFontFamily(accessibility.InterfaceFontFamilyOverride);
     }
@@ -700,12 +706,38 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
         issuedTarget switch
         {
             ThemeCreation creation => ApplyCreationAsync(creation, token),
+            FontChange fonts => ApplyFontChangeAsync(fonts, token),
             AccentChange accent => ApplyAccentChangeAsync(accent, token),
             _ => ApplySettingsCoreAsync(issuedTarget, token)
         };
 
     private async Task<HomeThemeOperationResult> ApplyCreationAsync(ThemeCreation creation, CancellationToken token) =>
         creation.Receipt = await ApplySettingsCoreAsync(creation, token);
+
+    internal async Task<HomeThemeOperationResult> SaveFontsAsync(CuiThemePreferenceSnapshot opening,
+        string? heading, string? body, string? code, Func<object, CancellationToken, Task> dispatch, CancellationToken token)
+    {
+        // A temporarily missing family in another role is preserved. New picks
+        // must be real names in this profile, never an asset URI or a path.
+        static bool Valid(string? name, string? prior) => name is null || name == prior ||
+            name.Length <= 128 && CuiFontLibrary.TryGetFamily(name, out var face) && face?.Name == name;
+        FontChange change;
+        lock (_operationsGate)
+        {
+            if (_closing || _preference is null || opening.ScopeId != "device:" + _scope.OwnerId ||
+                opening.Revision != _preference.Revision || Current.Revision != opening.Revision)
+                return new(false, "RevisionConflict", Diagnostic: "Appearance changed. Reload the saved fonts and try again.");
+            var saved = _preference.Accessibility;
+            if (!Valid(heading, saved.HeadingFontFamily) || !Valid(body, saved.InterfaceFontFamily) || !Valid(code, saved.CodeFontFamily))
+                return new(false, "FontUnavailable", Diagnostic: "That font is unavailable. Choose another family.");
+            change = new(IssueTarget(opening.Revision, "font-draft", "roles"), heading, body, code);
+        }
+        await dispatch(change, token);
+        return change.Receipt ?? new(false, "SettingsUnavailable", Diagnostic: "Reopen Settings to save fonts for this profile.");
+    }
+
+    private async Task<HomeThemeOperationResult> ApplyFontChangeAsync(FontChange change, CancellationToken token) =>
+        change.Receipt = await ApplySettingsCoreAsync(change, token);
 
     internal async Task<HomeThemeOperationResult> SaveAccentDraftAsync(object? openingTarget, string colour,
         Func<object, CancellationToken, Task> dispatch, CancellationToken token)
@@ -727,6 +759,8 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
 
     private Task<HomeThemeOperationResult> ApplySettingsCoreAsync(object? issuedTarget, CancellationToken token)
     {
+        var fonts = issuedTarget as FontChange;
+        if (fonts is not null) issuedTarget = fonts.Target;
         var creation = issuedTarget as ThemeCreation;
         if (creation is not null) issuedTarget = creation.Target;
         var displayChange = issuedTarget as DisplayChange;
@@ -741,6 +775,7 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
             if (issuedTarget is not SettingTarget observed || !ReferenceEquals(observed.Owner, this) ||
                 !_targets.Values.Any(current => ReferenceEquals(current, observed)) || _preference is null ||
                 observed.Revision != _preference.Revision || (observed.Key == "display") != (displayChange is not null) ||
+                (observed.Key == "font-draft") != (fonts is not null) ||
                 (observed.Key == "create-theme") != (creation is not null) ||
                 (observed.Key == "accent-draft") != (accentChange is not null) ||
                 (observed.Key == "interface-scale") != (scaleChange is not null) ||
@@ -756,6 +791,12 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
                 return new(false, "RevisionConflict", Diagnostic: "Appearance changed. Refresh before choosing again.");
             var accessibility = target.Key switch
             {
+                "font-draft" => prior.Accessibility with
+                {
+                    HeadingFontFamily = fonts!.Heading,
+                    InterfaceFontFamily = fonts.Body,
+                    CodeFontFamily = fonts.Code
+                },
                 "interface-scale" => prior.Accessibility with { DisplayScale = InterfaceScale(target) },
                 "reduce-motion" => prior.Accessibility with { ReduceMotion = bool.Parse(target.Value) },
                 "high-contrast" => prior.Accessibility with { HighContrast = bool.Parse(target.Value) },
@@ -845,7 +886,7 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
                 new() { ReduceMotion = access.ReduceMotion, HighContrast = access.HighContrast,
                     Brightness = value.EffectiveDisplay().Brightness, ColourContrast = value.EffectiveDisplay().ColourContrast,
                     DisplayScale = access.DisplayScale, InterfaceFontFamilyOverride = access.InterfaceFontFamily,
-                    CodeFontFamilyOverride = access.CodeFontFamily },
+                    HeadingFontFamilyOverride = access.HeadingFontFamily, CodeFontFamilyOverride = access.CodeFontFamily },
                 EffectiveAppearance(value),
                 value.Accent is { } accent ? new((CuiAccentOverrideMode)accent.Mode, accent.AllAppsColour, accent.IndividualApps) : null,
                 resolved.UsedFallback ? null : value.CustomThemesJson)

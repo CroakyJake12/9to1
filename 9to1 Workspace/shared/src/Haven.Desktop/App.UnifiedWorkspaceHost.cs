@@ -138,6 +138,7 @@ public sealed partial class App
         private readonly HashSet<Task> _sources = new(ReferenceEqualityComparer.Instance);
         private CuiSceneHost? _scene;
         private NativeHomeThemePreferences? _homeTheme;
+        private LocalFontLibrary? _fontLibrary;
         internal CuiThemePreferenceContext? RecoveryTheme => _homeTheme?.Context;
         private CuiControlLoader? _startupLoadingLoader;
         private Task? _initialization, _close, _pendingClose, _workspaceClose, _sceneClose, _sessionClose;
@@ -371,6 +372,14 @@ public sealed partial class App
             if (availability.State != CuiSceneAvailabilityState.Ready) throw new InvalidOperationException(availability.Message);
             DemandCurrent();
             var userPreferences = _services.GetRequiredService<UserPreferencesService>();
+            Stage("fonts", "Loading your fonts…");
+            var fontScope = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(_actor.ProfileId));
+            _fontLibrary = new LocalFontLibrary(_actor.ProfileId,
+                Path.Combine(_services.GetRequiredService<IAppPaths>().DataDirectory, "Fonts", Convert.ToHexStringLower(fontScope)),
+                ObserveAppearanceAuthorityAsync);
+            await Track(LoadProfileFontsAsync(_fontLibrary, currentToken));
+            if (IsAcceptedStartupRetirement(currentToken)) return;
+            currentToken.ThrowIfCancellationRequested(); DemandCurrent();
             _homeTheme = new NativeHomeThemePreferences(userPreferences.HomeThemePreferencePath,
                 new HomeThemeScope(HomeDataScope.DeviceLocal, _actor.ProfileId), UserPreferencesService.ProjectLegacyHomeTheme,
                 lifetime => new ValueTask<bool>(ObserveAppearanceAuthorityAsync(lifetime)),
@@ -567,6 +576,7 @@ public sealed partial class App
                     token => AdmitHomeSettingsAsync(request, token), _services.GetRequiredService<DulcheLocalClient>(),
                     () => ActivatorUtilities.CreateInstance<Haven.Desktop.Views.Pages.Settings.SettingsHavenPage>(_services))
                 {
+                    FontLibrary = _fontLibrary,
                     ToolbarPreferences = toolbar,
                     SidebarPreferences = sidebar,
                     SidebarLocations = bookmarks => SidebarLocations(request, bookmarks),
@@ -840,7 +850,8 @@ public sealed partial class App
                 {
                     "newtab" or "private-newtab" => "newtab",
                     "bookmarks" => "bookmark",
-                    "history" or "downloads" => "utility",
+                    "history" => "clock",
+                    "downloads" => "download",
                     "settings" => "settings",
                     _ => address.ResourceSegments.FirstOrDefault() switch
                     {
@@ -1928,6 +1939,18 @@ public sealed partial class App
             WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(_services, _home);
         }
 
+        private static async Task LoadProfileFontsAsync(LocalFontLibrary library, CancellationToken token)
+        {
+            // Unreadable private storage must not prevent the profile from opening.
+            // A failed registration cannot accept new files. Settings reports this
+            // explicitly and the original catalogue remains intact.
+            try { await library.LoadAsync(token); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                WriteStartupStageDiagnostic("workspace/fonts: private fonts unavailable (" + error.GetType().Name + ")");
+            }
+        }
+
         private Task<bool> ObserveAppearanceAuthorityAsync(CancellationToken token)
         {
             var actor = _actor ?? throw new UnauthorizedAccessException("The original Home appearance actor is unavailable.");
@@ -2131,8 +2154,12 @@ public sealed partial class App
                     try { _sceneClose ??= _scene?.CloseOriginalAsync(); } catch (Exception error) { AddAppCause(failures, error); }
                     await Join(_sceneClose);
                     if (_sceneClose is null or { IsCompletedSuccessfully: true })
+                    {
                         try { if (_homeTheme is not null) await _homeTheme.DisposeAsync(); }
                         catch (Exception error) { AddAppCause(failures, error); }
+                        try { if (_fontLibrary is not null) await _fontLibrary.DisposeAsync(); }
+                        catch (Exception error) { AddAppCause(failures, error); }
+                    }
                     try { if (_session is not null) _sessionClose = _session.SealAndDrainAsync(); }
                     catch (Exception error) { AddAppCause(failures, error); }
                     await Join(_sessionClose);

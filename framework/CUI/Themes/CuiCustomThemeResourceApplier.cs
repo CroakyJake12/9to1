@@ -64,11 +64,15 @@ public static class CuiCustomThemeResourceApplier
         resources["CuiCustomTypography"] = value.Fonts;
         resources["CuiCustomFontScale"] = settings.DisplayScale;
         resources["CuiButtonRoundnessPercent"] = value.ButtonRoundnessPercent;
-        resources["CuiInterfaceFontFamily"] = new FontFamily(CuiCustomThemeFonts.ResourceFamily(value.Fonts.Main.Family));
+        CuiThemeResourceApplier.ApplyFontFamilies(resources, settings, value.Fonts);
         resources["CuiFontWeightBody"] = (FontWeight)value.Fonts.Main.Weight;
         resources["CuiFontSizeBody"] = value.Fonts.Main.Size * settings.DisplayScale;
-        resources["CuiFontFamilyInterface"] = CuiCustomThemeFonts.ResourceFamily(value.Fonts.Main.Family);
-        resources["CuiFontFamilyCode"] = CuiCustomThemeFonts.ResourceFamily(value.Fonts.Code.Family);
+        resources["CuiFontFamilyInterface"] = string.IsNullOrWhiteSpace(settings.InterfaceFontFamilyOverride)
+            ? CuiCustomThemeFonts.ResourceFamily(value.Fonts.Main.Family)
+            : CuiTypography.ResolveInterfaceFontFamily(settings.InterfaceFontFamilyOverride);
+        resources["CuiFontFamilyCode"] = string.IsNullOrWhiteSpace(settings.CodeFontFamilyOverride)
+            ? CuiCustomThemeFonts.ResourceFamily(value.Fonts.Code.Family)
+            : CuiTypography.ResolveCodeFontFamily(settings.CodeFontFamilyOverride);
         resources["CuiFontSizeHeading"] = value.Fonts.Heading.Size * settings.DisplayScale;
         resources["CuiFontSizeCode"] = value.Fonts.Code.Size * settings.DisplayScale;
         if (!settings.HighContrast)

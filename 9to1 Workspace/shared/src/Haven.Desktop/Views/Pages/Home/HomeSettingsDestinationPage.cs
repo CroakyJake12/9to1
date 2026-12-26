@@ -106,6 +106,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         RegisterAccessibilitySwitches();
         RegisterToolbarEditor();
         RegisterSidebarEditor();
+        RegisterFontSettings();
         _loader.BindAuthoredControl("home-settings-directory-item", _ =>
         {
             var button = new Button();
@@ -343,6 +344,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     {
         "SettingsBack" or "SettingsOpenDashboard" => NavigateHomeAsync is not null,
         "SettingsDirectory" or "SettingsDirectoryLink" or "SettingsTheme" or "SettingsThemeOptions" or "SettingsLayout" or "SettingsAccessibility" => true,
+        "SettingsFonts" => true,
+        _ when command.StartsWith("Fonts.", StringComparison.Ordinal) => FontActionAvailable(command),
         "SettingsClearSearch" => _query.Length != 0,
         "SettingsOptionsAccent" or "SettingsOptionsAccessibility" => _category == "theme-options",
         "SettingsPaletteBack" => _category == "theme" && _themePage == ThemePage.Palette,
@@ -375,6 +378,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         Dispatcher.UIThread.VerifyAccess();
         if (_work.IsRetiring) return ValueTask.CompletedTask; // Already queued presentation acquires no new business work.
         if (IsActionAvailable(command) != true) throw new InvalidOperationException("This Home Settings action is unavailable.");
+        if (command.StartsWith("Fonts.", StringComparison.Ordinal)) return DispatchFonts(command, parameter, cancellationToken);
         if (command.StartsWith("Sidebar.", StringComparison.Ordinal)) return DispatchSidebar(command, parameter, cancellationToken);
         if (command.StartsWith("Toolbar.", StringComparison.Ordinal)) return DispatchToolbar(command, parameter, cancellationToken);
         if (IsSpacesStoreCommand(command)) return new(RunSpacesStoreActionAsync(command, cancellationToken));
@@ -447,6 +451,9 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             case "SettingsLayout":
             case "SettingsAccessibility":
                 SelectCategory(command["Settings".Length..].ToLowerInvariant());
+                return ValueTask.CompletedTask;
+            case "SettingsFonts":
+                OpenRelatedCategory("fonts");
                 return ValueTask.CompletedTask;
             case "SettingsThemeOptions":
                 SelectCategory("theme-options");
@@ -680,6 +687,9 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SideToolsRow", width < 620 ? 1 : 0);
         _bindings.Set("SidePreviewHeight", width < 620 ? 290d : Math.Clamp(logicalHeight - 310, 320d, 580d));
         _bindings.Set("SettingsLayoutPadding", shallow ? "12 8 12 10" : narrow ? "14 16 14 24" : "28 28 36 48");
+        _bindings.Set("FontsShowPreview", width >= 856 || narrow && width >= 590);
+        _bindings.Set("FontsRoleColumns", width >= 856 || narrow && width >= 590 ? "120 1fr 196" : "86 0 1fr");
+        _bindings.Set("FontsWide", width >= 516);
         _bindings.Set("SettingsOptionsRows", narrow ? "Auto Auto" : "Auto");
         _bindings.Set("SettingsOptionsColumns", narrow ? "1fr" : "1fr Auto");
         _bindings.Set("SettingsOptionsControlRow", narrow ? 1 : 0);
@@ -774,7 +784,10 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsLayoutCustomiseAvailable", LinkIsAvailable(LayoutNewTabLink));
         _bindings.Set("SettingsAppearanceSelected", _category == "appearance");
         _bindings.Set("SettingsThemeOptionsSelected", _category == "theme-options");
-        _bindings.Set("SettingsCatalogSelected", _category is not ("appearance" or "theme" or "theme-options" or "layout" or "accessibility"));
+        _bindings.Set("SettingsCatalogSelected", _category is not ("appearance" or "theme" or "theme-options" or "fonts" or "layout" or "accessibility"));
+        _bindings.Set("HomeFontShortcut", true);
+        _bindings.Set("SettingsFontsSelected", _category == "fonts");
+        RefreshFontSettings();
 
         var item = HomeSettingsCatalog.Get(_category);
         var scope = HomeSettingsCatalog.GroupFor(item).Scope;
@@ -1151,6 +1164,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         }
         var available = _active && IsAlive && !IsBusy && !_unavailable;
         _bindings.Set("HomeAppearanceAvailable", available);
+        RefreshFontSettings();
         _bindings.Set("HomeDisplayLevelsAvailable", available && _bindings.Get("HomeHighContrastActive") is not true);
         _bindings.Set("HomeAppearanceCanRefresh", available);
         // The original standalone fragment remains available to its own owner. The

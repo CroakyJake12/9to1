@@ -71,6 +71,13 @@ public sealed class CuiThemePreferenceContext : IDisposable
         _accountCustomIds = themes.Select(item => item.Id).ToArray();
         _accountCustomJson = snapshot.CustomThemesJson;
     }
+    /// <summary>Re-resolve newly available faces for live controls, retaining the
+    /// same authorised appearance revision and every existing user choice.</summary>
+    public void RefreshFontResources()
+    {
+        if (!_disposed) Publish(_source.Current, force: true);
+    }
+
     private void CatalogChanged(object? sender, EventArgs args)
     {
         if (!_disposed && !_synchronizingCatalog) Publish(_source.Current, force: true);

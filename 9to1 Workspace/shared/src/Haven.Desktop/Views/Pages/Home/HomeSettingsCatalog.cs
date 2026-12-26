@@ -30,6 +30,8 @@ internal static class HomeSettingsCatalog
                 Related("security", "Account access and data boundaries."), Related("account", "Profile, resources and Mesh.")]),
         new("appearance", "global", "Appearance", "palette", "Theme, layout and accessibility across your workspace."),
         new("theme", "appearance", "Theme", "palette", "Theme and accent preferences.", "brightness colour contrast override app accents high contrast"),
+        new("fonts", "appearance", "Fonts", "format-text", "Choose heading, body and code fonts, or add a font to 9to1.",
+            "personalisation typography family text style typeface mono install upload ttf otf local"),
         new("theme-options", "appearance", "Theme options", "sliders", "Adjust the display mode and shared accent palette.", "light dark follow system custom theme"),
         new("layout", "appearance", "Layout", "layout", "Arrange the toolbar, Home sidebar and workspace.", "toolbar navigation buttons controls customise overflow dashboard recover saved appearance sidebar shortcuts links"),
         new("accessibility", "appearance", "Accessibility", "settings", "Accessibility across your workspace.", "interface scale display size reading high contrast reduced motion keyboard shortcuts"),

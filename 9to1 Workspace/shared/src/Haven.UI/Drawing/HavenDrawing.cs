@@ -47,6 +47,7 @@ public sealed record HavenTextLayout(string Text, string FontFamily, double Font
     /// <summary>Only default/system chrome opts into the host's scoped interface
     /// family. Existing authored/custom drawing layouts retain their own font.</summary>
     public bool UseInterfaceFont { get; init; }
+    public bool UseHeadingFont { get; init; }
     public bool SingleLineEllipsis { get; init; }
     public HavenParagraphAlignment Alignment { get; init; }
     public bool Underline { get; init; }
@@ -70,6 +71,8 @@ public sealed record HavenTextLayout(string Text, string FontFamily, double Font
             maxWidth, centerVertically)
         {
             UseInterfaceFont = fontOwner is null,
+            UseHeadingFont = fontOwner is null && element is Components.Text
+                { Level: Components.TextLevel.H1 or Components.TextLevel.H2 or Components.TextLevel.H3 or Components.TextLevel.H4 },
             SingleLineEllipsis = element is Components.Input { Multiline: false }
                 || element is Components.Button && element.GetValue(HavenProperties.MaxHeight) is { Unit: HavenLengthUnit.Pixel, Value: <= 38 },
             EditingCaret = element is Components.Input { Multiline: false } field &&

@@ -101,7 +101,7 @@ public static class CuiControlTemplates
     }
     private static ContentPresenter Presenter(TemplatedControl owner, INameScope scope, string name = "PART_ContentPresenter", string property = "Content")
     {
-        var presenter = Name(owner is Avalonia.Controls.Button and not (CheckBox or RadioButton or ToggleSwitch)
+        var presenter = Name(owner is Avalonia.Controls.Button or ListBoxItem or Avalonia.Controls.MenuItem or TabItem
             ? new CommandPresenter() : new ContentPresenter(), name, scope);
         // A retiring template must release its visual content when its templated
         // parent is removed. A Binding with Source=owner survives that removal
@@ -113,7 +113,7 @@ public static class CuiControlTemplates
         presenter.Bind(ContentPresenter.ContentProperty, new TemplateBinding(content));
         presenter.Bind(ContentPresenter.ContentTemplateProperty, new TemplateBinding(contentTemplate));
         Bind(presenter, ContentPresenter.PaddingProperty, owner, "Padding");
-        if (owner is ComboBoxItem) AlignDropdownContent(owner, presenter);
+        if (owner is ListBoxItem or TabItem) AlignDropdownContent(owner, presenter);
         else
         {
             Bind(presenter, ContentPresenter.HorizontalContentAlignmentProperty, owner, "HorizontalContentAlignment");
@@ -159,7 +159,9 @@ public static class CuiControlTemplates
 
         protected override Size ArrangeOverride(Size finalSize)
         {
-            if (Child is not (TextBlock or Image) || _inset == Padding) return base.ArrangeOverride(finalSize);
+            if (Child is not (TextBlock or Image)) return base.ArrangeOverride(finalSize);
+            // A presenter's desired height can include its own margin. Align
+            // the measured label in the actual inner control rectangle.
             var area = new Rect(finalSize).Deflate(_inset);
             var width = HorizontalContentAlignment == HorizontalAlignment.Stretch ? area.Width : Math.Min(area.Width, Child.DesiredSize.Width);
             var height = VerticalContentAlignment == VerticalAlignment.Stretch ? area.Height : Math.Min(area.Height, Child.DesiredSize.Height);
@@ -664,7 +666,7 @@ public static class CuiControlTemplates
     private static void AlignDropdownContent(TemplatedControl owner, ContentPresenter presenter,
         TextBlock? placeholder = null, TextBox? editable = null)
     {
-        // These are shared registered properties on ComboBox and ComboBoxItem.
+        // Selects, selectable rows and tab headers share the content alignment properties.
         // Use defaults only when no authored or styled value owns the property.
         var horizontal = ContentControl.HorizontalContentAlignmentProperty;
         var vertical = ContentControl.VerticalContentAlignmentProperty;
@@ -700,9 +702,14 @@ public static class CuiControlTemplates
     private static Control Select(ComboBox owner, INameScope scope)
     {
         var row = new Grid { ColumnDefinitions = new("*,Auto") };
-        var selected = Name(new ContentPresenter(), "PART_CuiSelectionDisplay", scope); Bind(selected, ContentPresenter.ContentProperty, owner, "SelectionBoxItem");
+        var selected = Name(new CommandPresenter { TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 },
+            "PART_CuiSelectionDisplay", scope);
+        Bind(selected, ContentPresenter.ContentProperty, owner, "SelectionBoxItem");
         Bind(selected, ContentPresenter.ContentTemplateProperty, owner, "SelectionBoxItemTemplate");
-        Bind(selected, Control.MarginProperty, owner, "Padding"); row.Children.Add(selected);
+        // Padding is interior to the selection slot. A vertical margin here
+        // counted the inset a second time during ContentPresenter layout.
+        Bind(selected, ContentPresenter.PaddingProperty, owner, "Padding");
+        row.Children.Add(selected);
         var placeholder=Name(new TextBlock(), "PART_CuiSelectionPlaceholder", scope);Bind(placeholder,TextBlock.TextProperty,owner,"PlaceholderText");
         Resource(placeholder,TextBlock.ForegroundProperty,"CuiTextSoftBrush");Bind(placeholder,Control.MarginProperty,owner,"Padding");row.Children.Add(placeholder);
         var editable=Name(new TextBox(),"PART_EditableTextBox",scope);Bind(editable,TextBox.TextProperty,owner,"Text",true);
@@ -712,7 +719,7 @@ public static class CuiControlTemplates
         owner.PropertyChanged+=(_,change)=> { if(change.Property.Name is "IsEditable" or "SelectedIndex") SelectMode(); };SelectMode();
         var chevron = new Avalonia.Controls.Shapes.Path
         {
-            Data = Geometry.Parse("M 1,3 L 6,8 L 11,3"), Width = 12, Height = 12,
+            Data = Geometry.Parse("M 1,3.5 L 6,8.5 L 11,3.5"), Width = 12, Height = 12,
             StrokeThickness = 1.5, VerticalAlignment = VerticalAlignment.Center
         };
         Resource(chevron, Avalonia.Controls.Shapes.Shape.StrokeProperty, "CuiTextBrush");

@@ -245,7 +245,7 @@
             <Button id="BrowseUtilityHistory" action="9to1.Browse.SwitchHistory" AccessibleName="History" Tooltip="{Binding UtilityHistoryTip}" Interactive="{Binding Can.SwitchHistory}"
                     SelectionRole="Navigation" Selected="{Binding IsHistory}" HorizontalContentAlignment="Stretch" MinHeight="43" Padding="9 6" BorderWidth="0" CornerRadius="9" Background="Transparent">
               <Container id="BrowseUtilityHistoryRow" Type="Grid" ColumnSizes="18 1fr" CellGap="10" VerticalAlignment="Center" IsHitTestVisible="False">
-                <Image id="BrowseUtilityHistoryIcon" Source="icon:history" Width="18" Height="18" VerticalAlignment="Center" />
+                <Image id="BrowseUtilityHistoryIcon" Source="icon:clock" Width="18" Height="18" VerticalAlignment="Center" />
                 <Text id="BrowseUtilityHistoryLabel" Column="1" Text="History" FontSize="13" FontWeight="650" VerticalAlignment="Center" TextWrapping="Wrap" IsVisible="{Binding UtilityLabels}" />
               </Container>
             </Button>
@@ -268,7 +268,7 @@
             <Container id="BrowseUtilityBody" Type="Vertical Stack" CellGap="28" VerticalScrolling="True" HorizontalScrolling="False" MaxWidth="1040" Padding="{Binding UtilityPadding}">
               <Text id="BrowseUtilityTitle" Text="{Binding NativeTitle}" FontSize="24" FontRole="PageTitle" TextWrapping="Wrap" />
               <Container id="BrowsePrivateNewTabPage" Type="Vertical Stack" CellGap="10" IsVisible="{Binding IsPrivateNewTab}">
-                <Text Text="You are browsing privately" FontWeight="Bold" FontSize="18" />
+                <Text Text="You are browsing privately" FontRole="SectionTitle" FontWeight="Bold" FontSize="18" />
                 <Text Text="This is a private tab. Your personal Home, shortcuts, recent work and suggestions are not shown here." TextWrapping="Wrap" />
                 <Text Text="History, permissions, downloads and tab state for this tab are not saved by Browse. Type an address above, or open a new standard tab when you are ready to return to your saved work." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
@@ -645,9 +645,27 @@
           </Container>
         </Button>
         <Container id="BrowseManagePageGroup" Type="Vertical Stack" CellGap="2" IsVisible="{Binding ManagePageOpen}" Padding="8 2 6 6">
-          <Button id="BrowseOpenHistoryButton" action="9to1.Browse.OpenHistoryPage" Interactive="{Binding Can.OpenHistoryPage}" HorizontalContentAlignment="Left" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">History</Button>
-          <Button id="BrowseOpenBookmarksButton" action="9to1.Browse.OpenBookmarksPage" Interactive="{Binding Can.OpenBookmarksPage}" HorizontalContentAlignment="Left" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">Bookmarks</Button>
-          <Button id="BrowseOpenDownloadsButton" action="9to1.Browse.OpenDownloadsPage" Interactive="{Binding Can.OpenDownloadsPage}" HorizontalContentAlignment="Left" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">Downloads</Button>
+          <Button id="BrowseOpenHistoryButton" action="9to1.Browse.OpenHistoryPage" Interactive="{Binding Can.OpenHistoryPage}" AccessibleName="History"
+                  HorizontalContentAlignment="Stretch" Padding="8 6" MinHeight="36" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+            <Container Type="Grid" ColumnSizes="17 1fr" CellGap="10" VerticalAlignment="Center" IsHitTestVisible="False">
+              <Image Source="icon:clock" Width="17" Height="17" VerticalAlignment="Center" />
+              <Text Column="1" Text="History" FontSize="13" FontWeight="600" VerticalAlignment="Center" />
+            </Container>
+          </Button>
+          <Button id="BrowseOpenBookmarksButton" action="9to1.Browse.OpenBookmarksPage" Interactive="{Binding Can.OpenBookmarksPage}" AccessibleName="Bookmarks"
+                  HorizontalContentAlignment="Stretch" Padding="8 6" MinHeight="36" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+            <Container Type="Grid" ColumnSizes="17 1fr" CellGap="10" VerticalAlignment="Center" IsHitTestVisible="False">
+              <Image Source="icon:bookmark" Width="17" Height="17" VerticalAlignment="Center" />
+              <Text Column="1" Text="Bookmarks" FontSize="13" FontWeight="600" VerticalAlignment="Center" />
+            </Container>
+          </Button>
+          <Button id="BrowseOpenDownloadsButton" action="9to1.Browse.OpenDownloadsPage" Interactive="{Binding Can.OpenDownloadsPage}" AccessibleName="Downloads"
+                  HorizontalContentAlignment="Stretch" Padding="8 6" MinHeight="36" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+            <Container Type="Grid" ColumnSizes="17 1fr" CellGap="10" VerticalAlignment="Center" IsHitTestVisible="False">
+              <Image Source="icon:download" Width="17" Height="17" VerticalAlignment="Center" />
+              <Text Column="1" Text="Downloads" FontSize="13" FontWeight="600" VerticalAlignment="Center" />
+            </Container>
+          </Button>
           <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" Padding="8 4">
             <Text Text="{Binding Zoom}" VerticalAlignment="Center" FontSize="12" AccessibleName="Page zoom" />
             <Container Type="Horizontal Stack" Column="1" CellGap="4">

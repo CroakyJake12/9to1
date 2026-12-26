@@ -399,21 +399,9 @@ public sealed partial class SettingsHavenPage : UserControl, IDisposable
         _refreshingFonts = true;
         try
         {
-            var families = new List<string> { HavenUiFont.DefaultFamily };
-            try
-            {
-                families.AddRange(Avalonia.Media.FontManager.Current.SystemFonts
-                    .Select(font => font.Name)
-                    .Where(name => !name.Equals(HavenUiFont.DefaultFamily, StringComparison.OrdinalIgnoreCase))
-                    .OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase)
-                    .Take(80));
-            }
-            catch (InvalidOperationException)
-            {
-                // Font enumeration unavailable; Montserrat remains the safe default.
-            }
+            var families = CakeOS.Cui.Themes.Fonts.CuiFontLibrary.GetFamilies().Select(item => item.Name).ToList();
             _route.FontSelect.Items = families;
-            var selected = _preferences.FontPreference;
+            var selected = HavenUiFont.UserFamily;
             var index = selected is null ? 0 : families.FindIndex(name => name.Equals(selected, StringComparison.OrdinalIgnoreCase));
             _route.FontSelect.SelectedIndex = index;
         }

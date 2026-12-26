@@ -21,13 +21,13 @@ public static class CuiNativeHost
     }
 
     public const string BundledInterfaceFontFamily =
-        "avares://CakeOS.Cui.Runtime/Assets/Fonts/MontserratStatic#Montserrat";
+        CakeOS.Cui.Themes.Fonts.CuiFontLibrary.BundledInterfaceFamily;
     public const string BundledEmojiFontFamily =
         "avares://CakeOS.Cui.Runtime/Assets/Fonts/NotoEmoji#Noto Emoji";
     public const string BundledSymbolFontFamily =
         "avares://CakeOS.Cui.Runtime/Assets/Fonts/DejaVuSans#DejaVu Sans";
     public const string BundledMonospaceFontFamily =
-        "avares://CakeOS.Cui.Runtime/Assets/Fonts/DejaVuSansMono#DejaVu Sans Mono";
+        CakeOS.Cui.Themes.Fonts.CuiFontLibrary.BundledCodeFamily;
 
     public static AppBuilder ConfigureFonts(AppBuilder builder)
     {

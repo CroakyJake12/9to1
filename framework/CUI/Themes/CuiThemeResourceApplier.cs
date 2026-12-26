@@ -276,8 +276,7 @@ public static class CuiThemeResourceApplier
     private static void ApplyComponentResources(IResourceDictionary resources, CuiPalette palette, CuiThemeExpression expression, CuiAccessibilitySettings settings)
     {
         var professional = palette.Theme == CuiTheme.Professional;
-        resources["CuiInterfaceFontFamily"] = new FontFamily(CuiTypography.ResolveThemeInterfaceFontFamily(
-            settings.HighContrast ? CuiTheme.Professional : palette.Theme, settings.InterfaceFontFamilyOverride));
+        ApplyFontFamilies(resources, settings, null);
         var spacing = expression.SpacingScale * settings.DisplayScale;
         resources["CuiControlPadding"] = new Avalonia.Thickness((professional ? 12 : 14) * spacing, (professional ? 7 : 10) * spacing);
         resources["CuiControlMinHeight"] = (professional ? 34d : 40d * expression.ControlHeightScale) * settings.DisplayScale;
@@ -887,6 +886,21 @@ public static class CuiThemeResourceApplier
             resources[$"HavenModelReasoning{level}Brush"] = resources[$"CuiAccent{role}Brush"];
             resources[$"HavenModelReasoning{level}ForegroundBrush"] = resources[$"CuiAccent{role}ForegroundBrush"];
         }
+    }
+
+    internal static void ApplyFontFamilies(IResourceDictionary resources, CuiAccessibilitySettings settings, CuiCustomFonts? custom)
+    {
+        var body = CuiTypography.ResolveFace(settings.InterfaceFontFamilyOverride,
+            custom is null ? Fonts.CuiFontLibrary.BundledInterfaceFamily : CuiCustomThemeFonts.ResourceFamily(custom.Main.Family));
+        var heading = CuiTypography.ResolveFace(settings.HeadingFontFamilyOverride,
+            custom is null ? Fonts.CuiFontLibrary.BundledInterfaceFamily : CuiCustomThemeFonts.ResourceFamily(custom.Heading.Family));
+        var code = CuiTypography.ResolveFace(settings.CodeFontFamilyOverride,
+            custom is null ? Fonts.CuiFontLibrary.BundledCodeFamily : CuiCustomThemeFonts.ResourceFamily(custom.Code.Family));
+        resources["CuiInterfaceFontFamily"] = body;
+        resources["CuiHeadingFontFamily"] = heading;
+        resources["CuiCodeFontFamily"] = code;
+        resources["CuiRoleFontFamilies"] = new CuiRoleFontFamilies(body, heading, code,
+            !string.IsNullOrWhiteSpace(settings.InterfaceFontFamilyOverride));
     }
 
     private static void ApplyAccessibilityResources(

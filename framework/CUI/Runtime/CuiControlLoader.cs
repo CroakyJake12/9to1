@@ -3881,10 +3881,12 @@ public sealed partial class CuiControlLoader : IDisposable
                     break;
                 // TextBlock properties
                 case "fontfamily":
+                    var resolvedFamily = CakeOS.Cui.Themes.Fonts.CuiFontLibrary.TryResolve(resolved, out var registeredFace)
+                        ? registeredFace! : new Avalonia.Media.FontFamily(resolved);
                     if (control is TextBlock fttb)
-                        fttb.FontFamily = new Avalonia.Media.FontFamily(resolved);
+                        fttb.FontFamily = resolvedFamily;
                     else if (control is Avalonia.Controls.Primitives.TemplatedControl fttc)
-                        fttc.FontFamily = new Avalonia.Media.FontFamily(resolved);
+                        fttc.FontFamily = resolvedFamily;
                     break;
                 case "fontsize":
                     if (control is TextBlock fstb && double.TryParse(resolved, out var fs))

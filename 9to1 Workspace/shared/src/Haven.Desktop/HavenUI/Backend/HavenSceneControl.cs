@@ -42,6 +42,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
     private HavenInvalidationKinds _pendingChanges;
     private TopLevel? _topLevel;
     private FontFamily? _interfaceFontFamily;
+    private CuiRoleFontFamilies? _fontRoles;
 
     public HavenSceneControl() : this(new HavenDesktopImageResolver(), new HavenAvaloniaNativeControlResolver()) { }
 
@@ -62,9 +63,11 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         ResourcesChanged += (_, _) =>
         {
             var family = HavenUiFont.Resolve(HavenUiFont.DefaultFamily, this);
-            if (!Equals(_interfaceFontFamily, family))
+            var roles = HavenUiFont.Roles(this);
+            if (!Equals(_interfaceFontFamily, family) || !Equals(_fontRoles, roles))
             {
                 _interfaceFontFamily = family;
+                _fontRoles = roles;
                 _lastLayoutViewport = new Size(double.NaN, double.NaN);
                 InvalidateMeasure();
             }
@@ -180,6 +183,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         DiagMeasurePasses++;
         if (_root is null) return default;
         _interfaceFontFamily = HavenUiFont.Resolve(HavenUiFont.DefaultFamily, this);
+        _fontRoles = HavenUiFont.Roles(this);
 
         // Avalonia uses +Infinity on an Auto/unconstrained axis. Preserve that
         // for Haven's intrinsic measure pass instead of substituting the
@@ -712,7 +716,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
     private static TextLayout CreateEditableTextLayout(HavenTextLayout layout, Control? scope, IBrush? foreground = null)
     {
         var family = layout.FontFamily;
-        var fontFamily = HavenUiFont.Resolve(family, scope, layout.UseInterfaceFont);
+        var fontFamily = HavenUiFont.Resolve(family, scope, layout.UseInterfaceFont, layout.UseHeadingFont);
         var typeface = new Typeface(fontFamily, layout.Italic ? FontStyle.Italic : FontStyle.Normal, Weight(layout.FontWeight), FontStretch.Normal);
         return new Avalonia.Media.TextFormatting.TextLayout(
             layout.Text,
@@ -1298,7 +1302,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         CreateText(HavenTextLayout.FromElement(text, element, maxWidth), HavenAvaloniaThemeResolver.Resolve(element.GetValue(HavenProperties.Foreground), this));
     private FormattedText CreateText(HavenTextLayout layout, IBrush foreground)
     {
-        var fontFamily = HavenUiFont.Resolve(layout.FontFamily, this, layout.UseInterfaceFont);
+        var fontFamily = HavenUiFont.Resolve(layout.FontFamily, this, layout.UseInterfaceFont, layout.UseHeadingFont);
         return new FormattedText(layout.Text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
             new Typeface(fontFamily, layout.Italic ? FontStyle.Italic : FontStyle.Normal, Weight(layout.FontWeight), FontStretch.Normal),
             layout.FontSize, foreground) { MaxTextWidth = Math.Max(1, layout.MaxWidth) };

@@ -48,8 +48,9 @@ public sealed partial class BrowseNativeWorkspace
         return tab.NativePage switch
         {
             BrowserNativePage.Bookmarks => ChromeIcon("bookmark"),
-            BrowserNativePage.History or BrowserNativePage.Settings
-                or BrowserNativePage.Downloads => ChromeIcon("utility"),
+            BrowserNativePage.History => ChromeIcon("clock"),
+            BrowserNativePage.Downloads => ChromeIcon("download"),
+            BrowserNativePage.Settings => ChromeIcon("settings"),
             _ => _tabIconSource?.Invoke(tab.Address) ?? ChromeIcon("apps")
         };
     }
