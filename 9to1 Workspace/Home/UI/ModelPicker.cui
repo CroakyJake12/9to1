@@ -12,6 +12,7 @@
     <Action name="CompactMainRole" command="SelectCompactRole" parameter="chat" />
     <Action name="CompactVoiceRole" command="SelectCompactRole" parameter="voice" />
     <Action name="CompactVisionRole" command="SelectCompactRole" parameter="vision" />
+    <Action name="ToggleModelSetup" command="ToggleCompactSection" parameter="setup" />
     <Action name="ToggleCompactContext" command="ToggleCompactSection" parameter="context" />
     <Action name="ToggleCompactModel" command="ToggleCompactSection" parameter="model" />
     <Action name="ToggleCompactParticipant" command="ToggleCompactSection" parameter="participant" />
@@ -53,32 +54,272 @@
   <Theme Name="user_preference">
     <Page>
       <Container id="model-picker-root" Type="Vertical Stack">
-        <Container id="compact-model-picker" Type="Vertical Stack" IsVisible="{Binding IsPickerOpen, fallback=true}" CellGap="0">
-          <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="3" Margin="0 0 0 8">
-            <Text Text="Models" FontSize="18" FontRole="SectionTitle" VerticalAlignment="Center" Margin="6 0 0 0" />
-            <Button id="compact-model-refresh" Column="1" Action="RefreshCatalogue" Tooltip="Refresh models"
-                    AccessibleName="Refresh models" Background="Transparent" BorderWidth="0" Width="32" Height="32" MinHeight="32" Padding="7">
-              <Image Source="icon:refresh" Width="17" Height="17" />
-            </Button>
-            <Button id="compact-model-picker-edit" Column="2" Action="ShowModelSettings" Tooltip="Model settings and routes"
-                    AccessibleName="Model settings and routes" Background="Transparent" BorderWidth="0" Width="32" Height="32" MinHeight="32" Padding="7">
-              <Image Source="icon:settings" Width="17" Height="17" />
-            </Button>
+        <Container id="compact-model-picker" Type="Vertical Stack" IsVisible="{Binding IsPickerOpen, fallback=true}" CellGap="10">
+          <Container id="compact-inference-panel" Type="Vertical Stack" Padding="14" CornerRadius="{Resource CuiMenuRadius}"
+                     Background="{Resource CuiPopupSurfaceBrush}" BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}">
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="9">
+              <Container id="compact-model-picker-roles" Type="Grid" ColumnSizes="1fr 1fr 1fr"
+                         CellGap="2" Padding="3" CornerRadius="20"
+                         Background="{Resource CuiPanelBrush}" AccessibleName="Model role">
+                <Button id="compact-model-main-role" Column="0" Action="CompactMainRole" Content="Inference" Selected="{Binding IsMainRole}"
+                        Height="32" MinHeight="32" Padding="8 5" CornerRadius="16" BorderWidth="0"
+                        Background="Transparent" FontSize="13" FontWeight="650" />
+                <Button id="compact-model-voice-role" Column="2" Action="CompactVoiceRole" Content="Voice" Selected="{Binding IsVoiceRole}"
+                        Height="32" MinHeight="32" Padding="8 5" CornerRadius="16" BorderWidth="0"
+                        Background="Transparent" FontSize="13" FontWeight="650" />
+                <Button id="compact-model-vision-role" Column="1" Action="CompactVisionRole" Content="Vision" Selected="{Binding IsVisionRole}"
+                        Height="32" MinHeight="32" Padding="8 5" CornerRadius="16" BorderWidth="0"
+                        Background="Transparent" FontSize="13" FontWeight="650" />
+              </Container>
+              <Button id="compact-model-picker-edit" Column="1" VerticalAlignment="Center" Action="ShowModelSettings" Tooltip="Model settings and routes"
+                      AccessibleName="Model settings and routes" Background="Transparent" BorderWidth="0" Width="32" Height="32" MinHeight="32" Padding="7">
+                <Image Source="icon:settings" Width="17" Height="17" />
+              </Button>
+            </Container>
+            <Container id="compact-model-role-panel" Type="Vertical Stack" CellGap="0" Margin="0 8 0 0">
+              <Button id="compact-model-collection" Action="ToggleCompactModel" Tooltip="Choose a model for new messages and tasks" AccessibleName="{Binding CompactModelDisclosureName}" HorizontalContentAlignment="Stretch"
+                      Background="Transparent" Padding="7 6" MinHeight="36" CornerRadius="9" BorderWidth="0">
+                <Container Type="Grid" ColumnSizes="19 1fr 16" CellGap="11" VerticalAlignment="Center" IsHitTestVisible="False">
+                  <Image Source="icon:cpu" Width="19" Height="19" VerticalAlignment="Center" />
+                  <Container Column="1" Type="Vertical Stack" CellGap="3">
+                    <Text id="compact-model-picker-selection" Text="{Binding CompactModelName}" FontWeight="700" FontSize="15" TextWrapping="Wrap" />
+                    <Text Text="{Binding ModelByline}" IsVisible="{Binding HasModelByline, fallback=false}" FontSize="12"
+                          Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  </Container>
+                  <Image Column="2" Source="{Binding CompactModelChevron}" Width="16" Height="16" VerticalAlignment="Center" />
+                </Container>
+              </Button>
+              <If condition="{Binding CompactModelOpen}">
+                <Container id="compact-model-discovery" Type="Vertical Stack" CellGap="6" Margin="0 5 0 0">
+                  <Text IsVisible="{Binding HasCompactRouteMessage, fallback=false}" Text="{Binding CompactRouteMessage}"
+                        Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  <Text Margin="7 0 7 3" FontSize="13" IsVisible="{Binding HasCompactCatalogueMessage, fallback=false}" Text="{Binding CompactCatalogueMessage}"
+                        Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  <Input id="compact-model-search" IsVisible="{Binding ShowModelSearch, fallback=false}" Type="Text" Value="{Binding CompactModelQuery, Mode=TwoWay}"
+                         PlaceholderText="Search models" AccessibleName="Search models" />
+                  <Container id="compact-model-choices" Type="Vertical Stack" MaxHeight="208" IsVisible="{Binding HasModelRows, fallback=false}"
+                             VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="5"
+                             AccessibleName="Available models">
+                    <Repeat Source="{Binding CompactCatalogue}" As="model" Key="{Binding model.Identity}">
+                      <Button Action="ChooseCompactModel" AccessibleName="{Binding model.CompactChooseName}"
+                              Selected="{Binding model.IsSelected}" IsEnabled="{Binding model.CanChoose, fallback=false}"
+                              HorizontalContentAlignment="Stretch" MinHeight="45" Padding="9 7" BorderWidth="0" Margin="0 1" Background="Transparent" CornerRadius="11">
+                        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsHitTestVisible="false">
+                          <Container Type="Vertical Stack" CellGap="3">
+                            <Text Text="{Binding model.DisplayName}" FontWeight="750" FontSize="13" TextWrapping="Wrap" />
+                            <Text Text="{Binding model.CompactDetails}" FontWeight="550" FontSize="12" TextWrapping="Wrap" />
+                          </Container>
+                          <Image Column="1" Source="icon:check" Width="17" Height="17" IsVisible="{Binding model.IsSelected}" VerticalAlignment="Center" />
+                        </Container>
+                      </Button>
+                    </Repeat>
+                  </Container>
+                  <Text IsVisible="{Binding CompactModelsEmpty, fallback=false}" Text="{Binding CompactModelsEmptyMessage}"
+                        Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                    <Button id="compact-model-get-more" Action="GetMoreModels" Padding="8 6" AccessibleName="Open Model Hub"
+                            HorizontalAlignment="Left" Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="34"
+                            AccessibleDescription="Find and set up models.">
+                      <Container Type="Horizontal Stack" CellGap="9" IsHitTestVisible="False">
+                        <Image Source="icon:plus" Width="15" Height="15" VerticalAlignment="Center" />
+                        <Text Text="Model Hub" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
+                      </Container>
+                    </Button>
+                    <Button id="compact-model-refresh" Column="1" Action="RefreshCatalogue" Tooltip="Refresh models"
+                            AccessibleName="Refresh models" Background="Transparent" BorderWidth="0" Width="32" Height="32" MinHeight="32" Padding="7">
+                      <Image Source="icon:refresh" Width="17" Height="17" />
+                    </Button>
+                  </Container>
+                  <Container id="compact-model-list-options" Type="Vertical Stack" CellGap="2" IsVisible="{Binding ShowModelOptions, fallback=false}">
+                    <Button id="compact-model-context" IsVisible="{Binding CanInspectContext, fallback=false}" Action="ToggleCompactContext" AccessibleName="{Binding CompactContextDisclosureName}" HorizontalContentAlignment="Stretch"
+                            Background="Transparent" Padding="8 6" MinHeight="34" CornerRadius="10" BorderWidth="0">
+                      <Container Type="Grid" ColumnSizes="1fr 1fr 17" CellGap="10" VerticalAlignment="Center" IsHitTestVisible="False">
+                        <Text Text="Context" FontWeight="650" FontSize="14" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        <Text id="compact-model-picker-capacity" Column="1" Text="{Binding CompactContextCapacity}" Foreground="{Resource CuiTextSoftBrush}" FontWeight="650" FontSize="14" TextAlignment="Right" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        <Image Column="2" Source="{Binding CompactContextChevron}" Width="16" Height="16" VerticalAlignment="Center" />
+                      </Container>
+                    </Button>
+                    <If condition="{Binding InspectingContext}">
+                      <Container Type="Vertical Stack" Padding="8 4" CellGap="4">
+                        <Text Text="{Binding CompactContextDetails}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                        <Text id="compact-model-configured-context" Text="{Binding CompactConversationContext}" TextWrapping="Wrap" />
+                        <Text id="compact-model-context-availability" Text="{Binding CompactContextChangeMessage}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                        <Text id="compact-model-context-policy" IsVisible="{Binding HasCompactContextPolicy, fallback=false}" Text="{Binding CompactContextPolicy}" TextWrapping="Wrap" />
+                        <Text id="compact-model-context-policy-status" IsVisible="{Binding HasContextPolicyStatus, fallback=false}" Text="{Binding ContextPolicyStatus}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                        <Button id="compact-model-context-edit" Action="BeginContextPolicyEdit" Content="Edit context policy"
+                                IsVisible="{Binding HasSavedContextPolicyEdit, fallback=false}" HorizontalAlignment="Left" MinHeight="32" Padding="10 6"
+                                Background="{Resource CuiTransparentBrush}" BorderWidth="0" />
+                      </Container>
+                    </If>
+                    <If condition="{Binding HasCompactConversation}">
+                      <Button id="compact-model-participant" Action="ToggleCompactParticipant" AccessibleName="{Binding CompactParticipantDisclosureName}" HorizontalContentAlignment="Stretch"
+                              Background="Transparent" Padding="8 6" MinHeight="34" CornerRadius="10" BorderWidth="0">
+                        <Container Type="Grid" ColumnSizes="1fr 1fr 17" CellGap="10" VerticalAlignment="Center" IsHitTestVisible="False">
+                          <Text Text="Default assistant" FontWeight="650" FontSize="14" TextWrapping="Wrap" VerticalAlignment="Center" />
+                          <Text id="compact-model-participant-selection" Column="1" Text="{Binding CompactParticipantName}" Foreground="{Resource CuiTextSoftBrush}" FontWeight="650" FontSize="14" TextAlignment="Right" TextWrapping="Wrap" VerticalAlignment="Center" />
+                          <Image Column="2" Source="{Binding CompactParticipantChevron}" Width="16" Height="16" VerticalAlignment="Center" />
+                        </Container>
+                      </Button>
+                      <If condition="{Binding CompactParticipantOpen}">
+                        <Container Type="Vertical Stack" Padding="8 4" CellGap="6">
+                          <Text id="compact-model-participant-status" Text="{Binding CompactParticipantMessage}"
+                                Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                          <Button id="compact-model-participant-refresh" Action="RefreshPickerConversation" Content="Refresh Chat selection"
+                                  HorizontalAlignment="Left" />
+                          <If condition="{Binding HasCompactConversation}">
+                            <Input id="compact-model-specialist-search" Type="Text" Value="{Binding CompactSpecialistQuery, Mode=TwoWay}"
+                                   PlaceholderText="Find a Specialist" AccessibleName="Find a Specialist" />
+                            <Button id="compact-model-specialist-none" Action="ChooseNoCompactSpecialist" Content="None"
+                                    AccentRole="{Binding CompactSpecialistNoneAccent}" IsEnabled="{Binding CanChooseCompactSpecialist, fallback=false}"
+                                    HorizontalAlignment="Left" AccessibleName="Remove the Specialist from this Chat" />
+                            <Text IsVisible="{Binding CompactSpecialistsEmpty, fallback=false}" Text="{Binding CompactSpecialistEmptyMessage}"
+                                  Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                            <Repeat Source="{Binding CompactSpecialists}" As="specialist" Key="{Binding specialist.Identity}">
+                              <Button Action="ChooseCompactSpecialist" AccessibleName="{Binding specialist.Name}"
+                                      IsEnabled="{Binding CanChooseCompactSpecialist, fallback=false}" AccentRole="{Binding specialist.Accent}"
+                                      HorizontalContentAlignment="Stretch" Padding="9 6">
+                                <Container Type="Vertical Stack" CellGap="3">
+                                  <Text Text="{Binding specialist.Name}" FontWeight="600" TextWrapping="Wrap" />
+                                  <!-- Compound button labels follow the owning accent/interaction ink, including descriptions. -->
+                                  <Text Text="{Binding specialist.Description}" TextWrapping="Wrap" />
+                                </Container>
+                              </Button>
+                            </Repeat>
+                          </If>
+                        </Container>
+                      </If>
+                    </If>
+                  </Container>
+                </Container>
+              </If>
+              <Button id="compact-setup-launch" Action="ToggleModelSetup"
+                      IsVisible="{Binding HasFirstTimeContextSetup, fallback=false}" HorizontalContentAlignment="Stretch"
+                      AccessibleName="{Binding FirstTimeContextHeading}" Background="Transparent" BorderWidth="0" Padding="8 5" MinHeight="32">
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" IsHitTestVisible="False">
+                  <Text Text="{Binding FirstTimeContextHeading}" VerticalAlignment="Center" FontSize="13" FontWeight="650" />
+                  <Image Column="1" Source="{Binding SetupChevron}" Width="15" Height="15" VerticalAlignment="Center" />
+                </Container>
+              </Button>
+              <If condition="{Binding ShowContextSetup}">
+                <Container id="compact-model-context-setup" Type="Vertical Stack" Padding="8 10 8 4" CellGap="8">
+                  <Text Text="{Binding FirstTimeContextCapacity}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  <Text Text="{Binding FirstTimeContextChoiceMessage}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="8">
+                    <Button id="compact-model-context-auto" Action="SelectFirstTimeContextAuto" Content="Auto"
+                            AccentRole="{Binding FirstTimeContextAutoAccent}" IsEnabled="{Binding CanChooseFirstTimeContextPolicy, fallback=false}"
+                            HorizontalAlignment="Stretch" MinHeight="40" />
+                    <Button id="compact-model-context-manual" Column="1" Action="SelectFirstTimeContextManual" Content="Manual"
+                            AccentRole="{Binding FirstTimeContextManualAccent}" IsEnabled="{Binding CanChooseFirstTimeContextPolicy, fallback=false}"
+                            HorizontalAlignment="Stretch" MinHeight="40" />
+                  </Container>
+                  <If condition="{Binding IsFirstTimeContextManual}">
+                    <Container Type="Grid" ColumnSizes="Auto 1fr Auto Auto" CellGap="6">
+                      <Input id="compact-model-context-tokens" Type="Number" Width="120"
+                             Value="{Binding FirstTimeContextTokens, Mode=TwoWay, type=int}"
+                             IsEnabled="{Binding CanEditFirstTimeContextTokens, fallback=false}"
+                             AccessibleName="Context tokens" AccessibleDescription="Exact positive whole-token context allocation supported by this model." />
+                      <Button Column="2" Action="StepFirstTimeContextDown" IsEnabled="{Binding CanStepFirstTimeContextDown, fallback=false}" AccessibleName="Lower context level" MinWidth="44" MinHeight="40" Padding="7"><Image Source="icon:minus" Width="16" Height="16" /></Button>
+                      <Button Column="3" Action="StepFirstTimeContextUp" IsEnabled="{Binding CanStepFirstTimeContextUp, fallback=false}" AccessibleName="Higher context level" MinWidth="44" MinHeight="40" Padding="7"><Image Source="icon:plus" Width="16" Height="16" /></Button>
+                    </Container>
+                  </If>
+                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                    <Text Text="Effective context" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                    <Text id="compact-model-context-effective" Column="1" Text="{Binding FirstTimeContextEffective}" FontSize="12" FontWeight="650" TextAlignment="Right" />
+                  </Container>
+                  <If condition="{Binding HasFirstTimeContextExplanation}">
+                    <Text id="compact-model-context-explanation" Text="{Binding FirstTimeContextExplanation}" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  </If>
+                  <Container Type="Wrap" CellGap="8">
+                    <Button id="compact-model-context-save" Action="SaveFirstTimeContextPolicy" Content="{Binding FirstTimeContextSaveLabel, fallback=Save context policy}"
+                            IsVisible="{Binding CanSaveFirstTimeContextPolicy, fallback=false}" HorizontalAlignment="Left" MinHeight="38" />
+                    <Button id="compact-model-context-cancel" Action="CancelContextPolicyEdit" Content="Cancel"
+                            IsVisible="{Binding CanCancelFirstTimeContextPolicy, fallback=false}" HorizontalAlignment="Left" MinHeight="38"
+                            Background="{Resource CuiTransparentBrush}" BorderWidth="0" />
+                  </Container>
+                </Container>
+              </If>
+              <Container id="compact-model-picker-effort" Type="Vertical Stack" CellGap="4" Padding="8 8" IsVisible="{Binding HasCompactReasoningControl, fallback=false}">
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="16" MinHeight="22">
+                  <Text Text="Reasoning" FontSize="14" FontWeight="750" VerticalAlignment="Center" />
+                  <Text id="compact-model-picker-reasoning" Column="1" Text="{Binding CompactRequestedReasoning}" FontSize="13" FontWeight="750" Foreground="{Resource CuiAccentTextForegroundBrush}" VerticalAlignment="Center" TextAlignment="Right" />
+                </Container>
+                <If condition="{Binding HasCompactReasoningSlider}">
+                  <Input id="compact-model-reasoning-slider" Type="Slider" Minimum="0" Maximum="100"
+                         TickFrequency="10" IsSnapToTickEnabled="true" SmallChange="10" LargeChange="10"
+                         Value="{Binding CompactRequestedReasoningPercentage, Mode=TwoWay}"
+                         AccessibleName="Requested reasoning effort" AccessibleDescription="Requested reasoning from Quick at zero to Deep at one hundred, in steps of ten. The effective supported level is shown separately."
+                         IsEnabled="{Binding CanSetCompactRequestedReasoning, fallback=false}" MinHeight="44" Height="44" HorizontalAlignment="Stretch" />
+                  <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="8">
+                    <Text id="compact-model-reasoning-quick" Text="Quick" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text id="compact-model-reasoning-deep" Column="1" Text="Deep" TextAlignment="Right" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
+                  </Container>
+                </If>
+                <If condition="{Binding IsCompactReasoningFixed}">
+                  <Text id="compact-model-reasoning-fixed" Text="{Binding CompactReasoningExplanation}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </If>
+                <If condition="{Binding HasCompactReasoningUnavailable}">
+                  <Text id="compact-model-reasoning-unavailable" Text="{Binding CompactReasoningExplanation}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </If>
+                <If condition="{Binding HasCompactEffectiveReasoning}">
+                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="16" MinHeight="20">
+                    <Text Text="Effective reasoning" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <Text id="compact-model-reasoning-effective" Column="1" Text="{Binding CompactEffectiveReasoning}" FontSize="12" FontWeight="650" TextAlignment="Right" VerticalAlignment="Center" TextWrapping="Wrap" />
+                  </Container>
+                </If>
+                <If condition="{Binding HasCompactReasoningSlider}">
+                  <Text id="compact-model-reasoning-mapping" Text="{Binding CompactReasoningExplanation}" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </If>
+              </Container>
+            </Container>
+            <If condition="{Binding RouteRefreshRequired}">
+              <Container Type="Vertical Stack" CellGap="4">
+                <Text id="compact-model-reasoning-refresh-status" Text="Reasoning level saved. Refresh the route to continue editing." Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Button id="compact-model-refresh-route" Action="Refresh" Content="Refresh route" HorizontalAlignment="Left" />
+              </Container>
+            </If>
+            <Container id="compact-model-runtime" Type="Vertical Stack" CellGap="6" Padding="8 6"
+                       IsVisible="{Binding NeedsRuntimeAction, fallback=false}">
+              <Text id="compact-model-runtime-status" Text="{Binding CompactRuntimeStatus}"
+                    TextWrapping="Wrap" FontWeight="550" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+              <Input id="compact-model-loading-progress" Type="Progress" IsIndeterminate="true" Height="4"
+                     IsVisible="{Binding CompactRuntimeBusy, fallback=false}"
+                     AccessibleName="Model loading activity" AccessibleDescription="The service reports an operation in progress; completion percentage is not available." />
+              <Button id="compact-model-stop-waiting" Action="StopModelPreparationWait" Content="Stop waiting"
+                      IsVisible="{Binding CompactCanStopWaiting, fallback=false}" HorizontalAlignment="Left"
+                      AccessibleDescription="Stop observing this load. Loading continues in the background." BorderWidth="0" />
+              <Button id="compact-model-retry" Action="RetryModelPreparation" Content="{Binding CompactRuntimeActionLabel}"
+                      IsVisible="{Binding CanRetryCompactModel, fallback=false}" HorizontalAlignment="Left" BorderWidth="0" />
+            </Container>
+            <If condition="{Binding HasCompactStatus}">
+              <Text id="compact-model-status" Text="{Binding CompactStatus}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            </If>
+            <If condition="{Binding HasCompactPendingApproval}">
+              <Text Text="Review this change in Home to finish." Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            </If>
+            <Container Type="Wrap" CellGap="6" IsVisible="{Binding HasCompactRouteActions, fallback=false}">
+              <Button id="compact-model-save" Action="SaveRoute" Content="Save route" IsVisible="{Binding CanSaveCompactRoute, fallback=false}" />
+              <Button id="compact-model-discard" Action="DiscardRoute" Content="Discard" IsVisible="{Binding CanDiscardRoute, fallback=false}"
+                      AccessibleName="Discard unsaved model route changes" />
+              <Button id="compact-model-finish-audit" Action="FinishAudit" Content="Finish route audit"
+                      IsVisible="{Binding HasCompactPendingAudit, fallback=false}" />
+            </Container>
           </Container>
-          <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding SupportsActivity, fallback=false}">
+          <Container id="compact-activity-panel" Type="Vertical Stack" CellGap="8" Padding="14 14" CornerRadius="{Resource CuiMenuRadius}"
+                     Background="{Resource CuiPopupSurfaceBrush}" BorderColor="{Resource CuiPopupBorderBrush}"
+                     BorderWidth="{Resource CuiControlBorderWidth}" IsVisible="{Binding SupportsActivity, fallback=false}">
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" Margin="6 0">
-              <Text Text="Activity" FontSize="13" FontWeight="700" VerticalAlignment="Center" />
+              <Text Text="Activity" FontSize="14" FontRole="SectionTitle" VerticalAlignment="Center" />
               <Text Column="1" Text="{Binding WorkCount}" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" VerticalAlignment="Center" />
             </Container>
-            <Container id="active-model-work" Type="Vertical Stack" MaxHeight="168" VerticalScrolling="True"
+            <Container id="active-model-work" Type="Vertical Stack" MaxHeight="200" VerticalScrolling="True"
                        HorizontalScrolling="False" ScrollBarThickness="5" IsVisible="{Binding HasWork, fallback=false}">
               <Repeat Source="{Binding WorkItems}" As="work" Key="{Binding work.Key}">
-                <Container Type="Grid" ColumnSizes="1fr Auto Auto Auto" CellGap="3" Margin="0 2">
+                <Container Type="Grid" ColumnSizes="1fr Auto Auto Auto" CellGap="3">
                   <Button action="OpenModelWork" AccessibleName="{Binding work.OpenName}" Tooltip="{Binding work.OpenName}"
                           HorizontalContentAlignment="Stretch" Padding="6 6" Background="Transparent" BorderWidth="0">
                     <Container Type="Grid" ColumnSizes="1fr 15" CellGap="6" IsHitTestVisible="False">
                       <Container Type="Vertical Stack" CellGap="4">
-                        <Text Text="{Binding work.Title}" FontWeight="650" FontSize="13" TextTrimming="CharacterEllipsis" />
+                        <Text Text="{Binding work.Title}" FontWeight="650" FontSize="13" MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
                         <Text Text="{Binding work.Detail}" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
                       </Container>
                       <Image Column="1" Source="icon:arrow-up-right" Width="15" Height="15" VerticalAlignment="Center" />
@@ -100,232 +341,6 @@
               </Repeat>
             </Container>
             <Text IsVisible="{Binding HasWorkNotice, fallback=false}" Text="{Binding WorkNotice}" FontSize="12" TextWrapping="Wrap" />
-            <Container Type="Grid" Height="1" Background="{Resource CuiLineBrush}" Margin="4 5 4 12" />
-          </Container>
-          <Container id="compact-model-picker-roles" Type="Grid" ColumnSizes="1fr 1fr 1fr"
-                     CellGap="2" Padding="3" CornerRadius="20"
-                     Background="{Resource CuiPanelBrush}" AccessibleName="Model role">
-            <Button id="compact-model-main-role" Column="0" Action="CompactMainRole" Content="Inference" Selected="{Binding IsMainRole}"
-                    Height="32" MinHeight="32" Padding="8 5" CornerRadius="16" BorderWidth="0"
-                    Background="Transparent" FontSize="13" FontWeight="650" />
-            <Button id="compact-model-voice-role" Column="2" Action="CompactVoiceRole" Content="Voice" Selected="{Binding IsVoiceRole}"
-                    Height="32" MinHeight="32" Padding="8 5" CornerRadius="16" BorderWidth="0"
-                    Background="Transparent" FontSize="13" FontWeight="650" />
-            <Button id="compact-model-vision-role" Column="1" Action="CompactVisionRole" Content="Vision" Selected="{Binding IsVisionRole}"
-                    Height="32" MinHeight="32" Padding="8 5" CornerRadius="16" BorderWidth="0"
-                    Background="Transparent" FontSize="13" FontWeight="650" />
-          </Container>
-          <Container id="compact-model-role-panel" Type="Vertical Stack" CellGap="0" Margin="0 7 0 0">
-            <Button id="compact-model-collection" Action="ToggleCompactModel" AccessibleName="{Binding CompactModelDisclosureName}" HorizontalContentAlignment="Stretch"
-                    Background="Transparent" Padding="7 6" MinHeight="36" CornerRadius="9" BorderWidth="0">
-              <Container Type="Grid" ColumnSizes="1fr 17" CellGap="10" VerticalAlignment="Center" IsHitTestVisible="False">
-                <Text id="compact-model-picker-selection" Text="{Binding CompactModelName}" FontWeight="700" FontSize="14" TextWrapping="Wrap" VerticalAlignment="Center" />
-                <Image Column="1" Source="{Binding CompactModelChevron}" Width="16" Height="16" VerticalAlignment="Center" />
-              </Container>
-            </Button>
-            <If condition="{Binding CompactModelOpen}">
-              <Container id="compact-model-discovery" Type="Vertical Stack" CellGap="6">
-                <Text IsVisible="{Binding HasWork, fallback=false}" Margin="7 0 7 4" FontSize="12" TextWrapping="Wrap"
-                      Text="Switching applies to your next message or task." Foreground="{Resource CuiTextSoftBrush}" />
-                <Text IsVisible="{Binding HasCompactRouteMessage, fallback=false}" Text="{Binding CompactRouteMessage}"
-                      Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Text Margin="7 0 7 3" FontSize="13" IsVisible="{Binding HasCompactCatalogueMessage, fallback=false}" Text="{Binding CompactCatalogueMessage}"
-                      Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Input id="compact-model-search" IsVisible="{Binding ShowModelSearch, fallback=false}" Type="Text" Value="{Binding CompactModelQuery, Mode=TwoWay}"
-                       PlaceholderText="Search models" AccessibleName="Search models" />
-                <Container id="compact-model-choices" Type="Vertical Stack" MaxHeight="208" IsVisible="{Binding HasModelRows, fallback=false}"
-                           VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="5"
-                           AccessibleName="Available models">
-                  <Repeat Source="{Binding CompactCatalogue}" As="model" Key="{Binding model.Identity}">
-                    <Button Action="ChooseCompactModel" AccessibleName="{Binding model.CompactChooseName}"
-                            Selected="{Binding model.IsSelected}" IsEnabled="{Binding model.CanChoose, fallback=false}"
-                            HorizontalContentAlignment="Stretch" MinHeight="45" Padding="9 7" BorderWidth="0" Margin="0 1" Background="Transparent" CornerRadius="11">
-                      <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsHitTestVisible="false">
-                        <Container Type="Vertical Stack" CellGap="3">
-                          <Text Text="{Binding model.DisplayName}" FontWeight="750" FontSize="13" TextWrapping="Wrap" />
-                          <Text Text="{Binding model.CompactDetails}" FontWeight="550" FontSize="12" TextWrapping="Wrap" />
-                        </Container>
-                        <Image Column="1" Source="icon:check" Width="17" Height="17" IsVisible="{Binding model.IsSelected}" VerticalAlignment="Center" />
-                      </Container>
-                    </Button>
-                  </Repeat>
-                </Container>
-                <Text IsVisible="{Binding CompactModelsEmpty, fallback=false}" Text="{Binding CompactModelsEmptyMessage}"
-                      Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Button id="compact-model-get-more" Action="GetMoreModels" Padding="8 6" AccessibleName="Open Model Hub"
-                        HorizontalAlignment="Left" Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="34"
-                        AccessibleDescription="Find and set up models.">
-                  <Container Type="Horizontal Stack" CellGap="9" IsHitTestVisible="False">
-                    <Image Source="icon:plus" Width="15" Height="15" VerticalAlignment="Center" />
-                    <Text Text="Model Hub" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
-                  </Container>
-                </Button>
-                <Container id="compact-model-list-options" Type="Vertical Stack" CellGap="2" IsVisible="{Binding ShowModelOptions, fallback=false}">
-                  <Button id="compact-model-context" Action="ToggleCompactContext" AccessibleName="{Binding CompactContextDisclosureName}" HorizontalContentAlignment="Stretch"
-                          Background="Transparent" Padding="8 6" MinHeight="34" CornerRadius="10" BorderWidth="0">
-                    <Container Type="Grid" ColumnSizes="1fr 1fr 17" CellGap="10" VerticalAlignment="Center" IsHitTestVisible="False">
-                      <Text Text="Context" FontWeight="650" FontSize="14" TextWrapping="Wrap" VerticalAlignment="Center" />
-                      <Text id="compact-model-picker-capacity" Column="1" Text="{Binding CompactContextCapacity}" Foreground="{Resource CuiTextSoftBrush}" FontWeight="650" FontSize="14" TextAlignment="Right" TextWrapping="Wrap" VerticalAlignment="Center" />
-                      <Image Column="2" Source="{Binding CompactContextChevron}" Width="16" Height="16" VerticalAlignment="Center" />
-                    </Container>
-                  </Button>
-                  <If condition="{Binding CompactContextOpen}">
-                    <Container Type="Vertical Stack" Padding="8 4" CellGap="4">
-                      <Text Text="{Binding CompactContextDetails}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                      <Text id="compact-model-configured-context" Text="{Binding CompactConversationContext}" TextWrapping="Wrap" />
-                      <Text id="compact-model-context-availability" Text="{Binding CompactContextChangeMessage}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                      <Text id="compact-model-context-policy" IsVisible="{Binding HasCompactContextPolicy, fallback=false}" Text="{Binding CompactContextPolicy}" TextWrapping="Wrap" />
-                      <Text id="compact-model-context-policy-status" IsVisible="{Binding HasContextPolicyStatus, fallback=false}" Text="{Binding ContextPolicyStatus}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                      <Button id="compact-model-context-edit" Action="BeginContextPolicyEdit" Content="Edit context policy"
-                              IsVisible="{Binding HasSavedContextPolicyEdit, fallback=false}" HorizontalAlignment="Left" MinHeight="32" Padding="10 6"
-                              Background="{Resource CuiTransparentBrush}" BorderWidth="0" />
-                    </Container>
-                  </If>
-                  <If condition="{Binding HasCompactConversation}">
-                    <Button id="compact-model-participant" Action="ToggleCompactParticipant" AccessibleName="{Binding CompactParticipantDisclosureName}" HorizontalContentAlignment="Stretch"
-                            Background="Transparent" Padding="8 6" MinHeight="34" CornerRadius="10" BorderWidth="0">
-                      <Container Type="Grid" ColumnSizes="1fr 1fr 17" CellGap="10" VerticalAlignment="Center" IsHitTestVisible="False">
-                        <Text Text="Default assistant" FontWeight="650" FontSize="14" TextWrapping="Wrap" VerticalAlignment="Center" />
-                        <Text id="compact-model-participant-selection" Column="1" Text="{Binding CompactParticipantName}" Foreground="{Resource CuiTextSoftBrush}" FontWeight="650" FontSize="14" TextAlignment="Right" TextWrapping="Wrap" VerticalAlignment="Center" />
-                        <Image Column="2" Source="{Binding CompactParticipantChevron}" Width="16" Height="16" VerticalAlignment="Center" />
-                      </Container>
-                    </Button>
-                    <If condition="{Binding CompactParticipantOpen}">
-                      <Container Type="Vertical Stack" Padding="8 4" CellGap="6">
-                        <Text id="compact-model-participant-status" Text="{Binding CompactParticipantMessage}"
-                              Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                        <Button id="compact-model-participant-refresh" Action="RefreshPickerConversation" Content="Refresh Chat selection"
-                                HorizontalAlignment="Left" />
-                        <If condition="{Binding HasCompactConversation}">
-                          <Input id="compact-model-specialist-search" Type="Text" Value="{Binding CompactSpecialistQuery, Mode=TwoWay}"
-                                 PlaceholderText="Find a Specialist" AccessibleName="Find a Specialist" />
-                          <Button id="compact-model-specialist-none" Action="ChooseNoCompactSpecialist" Content="None"
-                                  AccentRole="{Binding CompactSpecialistNoneAccent}" IsEnabled="{Binding CanChooseCompactSpecialist, fallback=false}"
-                                  HorizontalAlignment="Left" AccessibleName="Remove the Specialist from this Chat" />
-                          <Text IsVisible="{Binding CompactSpecialistsEmpty, fallback=false}" Text="{Binding CompactSpecialistEmptyMessage}"
-                                Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                          <Repeat Source="{Binding CompactSpecialists}" As="specialist" Key="{Binding specialist.Identity}">
-                            <Button Action="ChooseCompactSpecialist" AccessibleName="{Binding specialist.Name}"
-                                    IsEnabled="{Binding CanChooseCompactSpecialist, fallback=false}" AccentRole="{Binding specialist.Accent}"
-                                    HorizontalContentAlignment="Stretch" Padding="9 6">
-                              <Container Type="Vertical Stack" CellGap="3">
-                                <Text Text="{Binding specialist.Name}" FontWeight="600" TextWrapping="Wrap" />
-                                <!-- Compound button labels follow the owning accent/interaction ink, including descriptions. -->
-                                <Text Text="{Binding specialist.Description}" TextWrapping="Wrap" />
-                              </Container>
-                            </Button>
-                          </Repeat>
-                        </If>
-                      </Container>
-                    </If>
-                  </If>
-                </Container>
-              </Container>
-            </If>
-            <If condition="{Binding HasFirstTimeContextSetup}">
-              <Container id="compact-model-context-setup" Type="Vertical Stack" Padding="8 10 8 4" CellGap="8">
-                <Text id="compact-model-context-heading" Text="{Binding FirstTimeContextHeading, fallback=Set up context}" FontSize="14" FontWeight="750" />
-                <Text Text="{Binding FirstTimeContextName}" FontWeight="650" TextWrapping="Wrap" />
-                <Text Text="{Binding FirstTimeContextCapacity}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Text Text="{Binding FirstTimeContextChoiceMessage}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="8">
-                  <Button id="compact-model-context-auto" Action="SelectFirstTimeContextAuto" Content="Auto"
-                          AccentRole="{Binding FirstTimeContextAutoAccent}" IsEnabled="{Binding CanChooseFirstTimeContextPolicy, fallback=false}"
-                          HorizontalAlignment="Stretch" MinHeight="40" />
-                  <Button id="compact-model-context-manual" Column="1" Action="SelectFirstTimeContextManual" Content="Manual"
-                          AccentRole="{Binding FirstTimeContextManualAccent}" IsEnabled="{Binding CanChooseFirstTimeContextPolicy, fallback=false}"
-                          HorizontalAlignment="Stretch" MinHeight="40" />
-                </Container>
-                <If condition="{Binding IsFirstTimeContextManual}">
-                  <Container Type="Grid" ColumnSizes="Auto 1fr Auto Auto" CellGap="6">
-                    <Input id="compact-model-context-tokens" Type="Number" Width="120"
-                           Value="{Binding FirstTimeContextTokens, Mode=TwoWay, type=int}"
-                           IsEnabled="{Binding CanEditFirstTimeContextTokens, fallback=false}"
-                           AccessibleName="Context tokens" AccessibleDescription="Exact positive whole-token context allocation supported by this model." />
-                    <Button Column="2" Action="StepFirstTimeContextDown" Content="−" IsEnabled="{Binding CanStepFirstTimeContextDown, fallback=false}" AccessibleName="Lower context level" MinWidth="44" MinHeight="40" />
-                    <Button Column="3" Action="StepFirstTimeContextUp" Content="+" IsEnabled="{Binding CanStepFirstTimeContextUp, fallback=false}" AccessibleName="Higher context level" MinWidth="44" MinHeight="40" />
-                  </Container>
-                </If>
-                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
-                  <Text Text="Effective context" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
-                  <Text id="compact-model-context-effective" Column="1" Text="{Binding FirstTimeContextEffective}" FontSize="12" FontWeight="650" TextAlignment="Right" />
-                </Container>
-                <If condition="{Binding HasFirstTimeContextExplanation}">
-                  <Text id="compact-model-context-explanation" Text="{Binding FirstTimeContextExplanation}" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                </If>
-                <Container Type="Wrap" CellGap="8">
-                  <Button id="compact-model-context-save" Action="SaveFirstTimeContextPolicy" Content="{Binding FirstTimeContextSaveLabel, fallback=Save context policy}"
-                          IsVisible="{Binding CanSaveFirstTimeContextPolicy, fallback=false}" HorizontalAlignment="Left" MinHeight="38" />
-                  <Button id="compact-model-context-cancel" Action="CancelContextPolicyEdit" Content="Cancel"
-                          IsVisible="{Binding CanCancelFirstTimeContextPolicy, fallback=false}" HorizontalAlignment="Left" MinHeight="38"
-                          Background="{Resource CuiTransparentBrush}" BorderWidth="0" />
-                </Container>
-              </Container>
-            </If>
-            <Container id="compact-model-picker-effort" Type="Vertical Stack" CellGap="4" Padding="8 8" IsVisible="{Binding HasCompactReasoningControl, fallback=false}">
-              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="16" MinHeight="22">
-                <Text Text="Reasoning" FontSize="14" FontWeight="750" VerticalAlignment="Center" />
-                <Text id="compact-model-picker-reasoning" Column="1" Text="{Binding CompactRequestedReasoning}" FontSize="13" FontWeight="750" Foreground="{Resource CuiAccentTextForegroundBrush}" VerticalAlignment="Center" TextAlignment="Right" />
-              </Container>
-              <If condition="{Binding HasCompactReasoningSlider}">
-                <Input id="compact-model-reasoning-slider" Type="Slider" Minimum="0" Maximum="100"
-                       TickFrequency="10" IsSnapToTickEnabled="true" SmallChange="10" LargeChange="10"
-                       Value="{Binding CompactRequestedReasoningPercentage, Mode=TwoWay}"
-                       AccessibleName="Requested reasoning effort" AccessibleDescription="Requested reasoning from Quick at zero to Deep at one hundred, in steps of ten. The effective supported level is shown separately."
-                       IsEnabled="{Binding CanSetCompactRequestedReasoning, fallback=false}" MinHeight="44" Height="44" HorizontalAlignment="Stretch" />
-                <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="8">
-                  <Text id="compact-model-reasoning-quick" Text="Quick" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
-                  <Text id="compact-model-reasoning-deep" Column="1" Text="Deep" TextAlignment="Right" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
-                </Container>
-              </If>
-              <If condition="{Binding IsCompactReasoningFixed}">
-                <Text id="compact-model-reasoning-fixed" Text="{Binding CompactReasoningExplanation}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-              </If>
-              <If condition="{Binding HasCompactReasoningUnavailable}">
-                <Text id="compact-model-reasoning-unavailable" Text="{Binding CompactReasoningExplanation}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-              </If>
-              <If condition="{Binding HasCompactEffectiveReasoning}">
-                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="16" MinHeight="20">
-                  <Text Text="Effective reasoning" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
-                  <Text id="compact-model-reasoning-effective" Column="1" Text="{Binding CompactEffectiveReasoning}" FontSize="12" FontWeight="650" TextAlignment="Right" VerticalAlignment="Center" TextWrapping="Wrap" />
-                </Container>
-              </If>
-              <If condition="{Binding HasCompactReasoningSlider}">
-                <Text id="compact-model-reasoning-mapping" Text="{Binding CompactReasoningExplanation}" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-              </If>
-            </Container>
-          </Container>
-          <If condition="{Binding RouteRefreshRequired}">
-            <Container Type="Vertical Stack" CellGap="4">
-              <Text id="compact-model-reasoning-refresh-status" Text="Reasoning level saved. Refresh the route to continue editing." Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-              <Button id="compact-model-refresh-route" Action="Refresh" Content="Refresh route" HorizontalAlignment="Left" />
-            </Container>
-          </If>
-          <Container id="compact-model-runtime" Type="Vertical Stack" CellGap="6" Padding="8 6"
-                     IsVisible="{Binding HasCompactRuntimeStatus, fallback=false}">
-            <Text id="compact-model-runtime-status" Text="{Binding CompactRuntimeStatus}"
-                  TextWrapping="Wrap" FontWeight="550" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
-            <Input id="compact-model-loading-progress" Type="Progress" IsIndeterminate="true" Height="4"
-                   IsVisible="{Binding CompactRuntimeBusy, fallback=false}"
-                   AccessibleName="Model loading activity" AccessibleDescription="The service reports an operation in progress; completion percentage is not available." />
-            <Button id="compact-model-stop-waiting" Action="StopModelPreparationWait" Content="Stop waiting"
-                    IsVisible="{Binding CompactCanStopWaiting, fallback=false}" HorizontalAlignment="Left"
-                    AccessibleDescription="Stop observing this load. Loading continues in the background." BorderWidth="0" />
-            <Button id="compact-model-retry" Action="RetryModelPreparation" Content="{Binding CompactRuntimeActionLabel}"
-                    IsVisible="{Binding CanRetryCompactModel, fallback=false}" HorizontalAlignment="Left" BorderWidth="0" />
-          </Container>
-          <If condition="{Binding HasCompactStatus}">
-            <Text id="compact-model-status" Text="{Binding CompactStatus}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-          </If>
-          <If condition="{Binding HasCompactPendingApproval}">
-            <Text Text="Review this change in Home to finish." Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-          </If>
-          <Container Type="Wrap" CellGap="6" IsVisible="{Binding HasCompactRouteActions, fallback=false}">
-            <Button id="compact-model-save" Action="SaveRoute" Content="Save route" IsVisible="{Binding CanSaveCompactRoute, fallback=false}" />
-            <Button id="compact-model-discard" Action="DiscardRoute" Content="Discard" IsVisible="{Binding CanDiscardRoute, fallback=false}"
-                    AccessibleName="Discard unsaved model route changes" />
-            <Button id="compact-model-finish-audit" Action="FinishAudit" Content="Finish route audit"
-                    IsVisible="{Binding HasCompactPendingAudit, fallback=false}" />
           </Container>
         </Container>
         <Container id="expanded-model-settings" Type="Vertical Stack" IsVisible="{Binding IsSettingsOpen, fallback=false}" Padding="0" CellGap="0">
