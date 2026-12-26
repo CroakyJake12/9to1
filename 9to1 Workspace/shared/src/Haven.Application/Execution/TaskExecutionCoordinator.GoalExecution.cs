@@ -10,6 +10,8 @@ internal sealed partial class TaskRunInvocationCustody
 {
     /// <summary>Prevents a Goal turn from being reported as the task's verified completion.</summary>
     internal bool PreventCanonicalCompletion;
+    internal string? ObjectiveEvidence;
+    internal GoalBlockerReview? IndependentBlocker;
 }
 
 /// <summary>Recognizes an explicit leading Goal marker on canonical Tasks input.</summary>

@@ -423,9 +423,14 @@ public sealed partial class TaskExecutionCoordinator
                 SensitiveTextRedactor.Redact(error.GetType().Name, 128), SensitiveTextRedactor.Redact(error.Message, 2000),
                 AffectedComponent: "task-orchestration")).ToArray()));
 
+        var review = custody.ReachedEnd && custody.Causes.Count == 0 && acknowledgedCompletion is null &&
+            custody.PreventCanonicalCompletion && !custody.OriginalProcessRetirementRequested
+            ? custody.IndependentBlocker : null;
         current = await AwaitOriginalInvocationObservationSourceAsync(custody, "terminal.publication", () => PersistAsync(current with
         {
-            State = acknowledgedCompletion is not null ? TaskExecutionLifecycle.Completed : TaskExecutionLifecycle.Suspended,
+            State = acknowledgedCompletion is not null ? TaskExecutionLifecycle.Completed :
+                review is not null ? TaskExecutionLifecycle.Blocked : TaskExecutionLifecycle.Suspended,
+            GoalBlockerReview = review ?? current.GoalBlockerReview,
             Attempts = current.Attempts.Select(value => value.Id == attempt?.Id
                 && value.State is TaskRunAttemptState.Admitted or TaskRunAttemptState.Running
                 ? value with { State = TaskRunAttemptState.Suspended, UpdatedAt = _time.GetUtcNow() } : value).ToArray(),

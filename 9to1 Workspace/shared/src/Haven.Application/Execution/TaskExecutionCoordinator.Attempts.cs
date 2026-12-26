@@ -320,6 +320,7 @@ public sealed partial class TaskExecutionCoordinator
         {
             Attempts = snapshot.Attempts.Select(item => item.Id == expectedAttemptId ? completed : item).ToArray(),
             State = TaskExecutionLifecycle.Completed,
+            GoalCompletionEvidence = invocation?.ObjectiveEvidence ?? snapshot.GoalCompletionEvidence,
             UpdatedAt = now
         }, cancellationToken));
         stage.RetainSource(originalCompletionWrite);
