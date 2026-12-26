@@ -473,7 +473,24 @@ public sealed partial class UserPreferencesService
     /// <summary>
     /// Gets or updates default model, the bindable or domain state represented by this property.
     /// </summary>
-    public string? DefaultModel => _preferences.DefaultModel;
+    public string? DefaultModel => Volatile.Read(ref _homeSelection) is { } active
+        ? active.Name : _preferences.DefaultModel;
+
+    // The authenticated Home route has its own durable owner. Legacy consumers
+    // read that same choice while its host is alive. Never copy a personal
+    // model or its identity into the shared device preferences on every tab.
+    private sealed record HomeSelection(object Owner, string? Name);
+    private HomeSelection? _homeSelection;
+
+    internal void ProjectHomeSelection(object owner, string? name) =>
+        Volatile.Write(ref _homeSelection, new HomeSelection(owner, name));
+
+    internal void WithdrawHomeSelection(object owner)
+    {
+        var current = Volatile.Read(ref _homeSelection);
+        if (current is not null && ReferenceEquals(current.Owner, owner))
+            Interlocked.CompareExchange(ref _homeSelection, null, current);
+    }
     /// <summary>
     /// Gets or updates default effort, the bindable or domain state represented by this property.
     /// </summary>

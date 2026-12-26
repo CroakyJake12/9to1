@@ -87,7 +87,8 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
     private HavenModelProjectionSnapshot? _compactModel;
     private HomeModelRouteContract? _mainRoute;
     private HomeModelRouteContract? _voiceRoute;
-    private readonly HashSet<(string Role, string Section)> _compactSections = new();
+    private readonly HashSet<(string Role, string Section)> _compactSections =
+        [(MainRole, "model"), (VisionRole, "model"), (VoiceRole, "model")];
     private readonly Dictionary<string, int> _requestedReasoningPercentages = new(StringComparer.Ordinal);
     private string? _compactStatus;
     private HomeModelPickerFirstTimeContext? _firstTimeContext;
@@ -166,8 +167,11 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
                     : "Not checked";
                 return true;
             case "CanCommitReasoningLevel": value = CanCommitCompactReasoningLevel; return true;
+            case "IsMainRole": value = CompactRole == MainRole; return true;
             case "CompactMainAccent": value = CompactRole == MainRole ? "Secondary" : "None"; return true;
+            case "IsVoiceRole": value = CompactRole == VoiceRole; return true;
             case "CompactVoiceAccent": value = CompactRole == VoiceRole ? "Secondary" : "None"; return true;
+            case "IsVisionRole": value = CompactRole == VisionRole; return true;
             case "CompactVisionAccent": value = CompactRole == VisionRole ? "Secondary" : "None"; return true;
             case "CompactContextOpen": value = IsSectionOpen("context"); return true;
             case "CompactModelOpen": value = IsSectionOpen("model"); return true;
@@ -176,10 +180,10 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             case "CompactModelChevron": value = SectionChevron("model"); return true;
             case "CompactParticipantChevron": value = SectionChevron("participant"); return true;
             case "CompactContextDisclosureName": value = SectionName("context", "Context"); return true;
-            case "CompactModelDisclosureName": value = SectionName("model", (CompactRouteIsDraft ? "Pending: " : "") + (CompactCatalogueModel?.DisplayName ?? CompactIdentity?.ModelId ?? "Choose a model")); return true;
+            case "CompactModelDisclosureName": value = SectionName("model", (CompactRouteIsDraft ? "Pending: " : "") + CompactDisplayName); return true;
             case "CompactParticipantDisclosureName": value = SectionName("participant", "Default assistant"); return true;
             case "CompactModelName":
-                value = (CompactRouteIsDraft ? "Pending: " : "") + (CompactCatalogueModel?.DisplayName ?? CompactIdentity?.ModelId ?? "Choose a model");
+                value = (CompactRouteIsDraft ? "Pending: " : "") + CompactDisplayName;
                 return true;
             case "CompactModelSource":
                 value = CompactCatalogueModel is { IsLocal: true } || IsCompactModelResolved && _compactModel is { LocalityKnown: true, IsLocal: true }
@@ -272,6 +276,9 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             case "HasCompactRouteMessage": value = CompactRouteMessage.Length > 0; return true;
             case "CompactRouteMessage": value = CompactRouteMessage; return true;
             case "CanChooseCompactModel": value = CanEditCompactRoute && !_preparationWaiting; return true;
+            case "HasCompactRouteActions":
+                value = State.HasUnsavedChanges || State.PendingAuditRequestId is not null || PendingAuditRequestId is not null;
+                return true;
             case "CanSaveCompactRoute":
                 value = CanEditCompactRoute && State.HasUnsavedChanges && State.PendingAuditRequestId is null;
                 return true;
@@ -299,9 +306,10 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
 
     private string CompactCatalogueMessage => _catalogueReadFailed ? CatalogueStatus : !_catalogueObserved
         ? "Refresh to discover models."
-        : Catalogue.Any(entry => MatchesCompactCapability(entry, CompactRole)) ? ""
-        : CompactRole == VoiceRole ? "No catalogue models advertise conversational voice."
-        : "No models are available for this role.";
+        : Catalogue.Any(entry => MatchesCompactCapability(entry, CompactRole) && IsPickerVisible(entry)) ? ""
+        : CompactRole == VoiceRole ? "No voice models available."
+        : CompactRole == VisionRole ? "No vision models available."
+        : "Add a model in Model Hub to get started.";
 
     private string CompactRouteMessage => CompactRole == VisionRole ? "A separate Vision route is unavailable."
         : CanEditCompactRoute || State.RouteRefreshRequired ? "" : "Select this role again to open its route.";
@@ -328,6 +336,12 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             StringComparer.Ordinal.Equals(entry.ModelId, identity.ModelId) &&
             StringComparer.Ordinal.Equals(entry.ArtifactRevision, identity.ArtifactRevision))
         : null;
+
+    // A chat may already have an admitted model before the first profile
+    // selection. Showing it here does not create a route or enable execution.
+    private string CompactDisplayName => CompactCatalogueModel?.DisplayName ??
+        (CompactIdentity is null ? ConversationModel?.DisplayName ?? "Choose a model" :
+            CompactIdentity.ProviderId == "dulche-local" ? "Saved local model" : CompactIdentity.ModelId);
 
     private string SettingsModelSourceValue =>
         CompactCatalogueModel is { IsLocal: true } || IsCompactModelResolved && _compactModel is { LocalityKnown: true, IsLocal: true }
@@ -447,7 +461,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
     }
 
     private bool IsSectionOpen(string section) => _compactSections.Contains((CompactRole, section));
-    private string SectionChevron(string section) => IsSectionOpen(section) ? "⌃" : "⌄";
+    private string SectionChevron(string section) => IsSectionOpen(section) ? "icon:chevron-up" : "icon:chevron-down";
     private string SectionName(string section, string label) => $"{(IsSectionOpen(section) ? "Collapse" : "Expand")} {label}";
 
     internal bool ToggleCompactSection(string? section)
@@ -785,6 +799,9 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
     IHomeModelProfileRepository? modelProfileRepository = null,
     Func<string, CancellationToken, Task>? presentApproval = null)
 {
+    // Resume controller continuations on the caller's UI context. The route
+    // editor and providers own their off-thread I/O. A surface notification
+    // here can synchronously create controls or present the review window.
     private readonly HomeModelPickerRouteEditor _editor = editor ?? throw new ArgumentNullException(nameof(editor));
     private readonly HomeModelSelectionSource? _source = source;
     private readonly AuthenticatedResourceActor? _actor = actor;
@@ -810,16 +827,16 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
         string category = "chat",
         CancellationToken cancellationToken = default)
     {
-        var result = await _editor.RefreshAsync(scope, category, cancellationToken: cancellationToken).ConfigureAwait(false);
+        var result = await _editor.RefreshAsync(scope, category, cancellationToken: cancellationToken);
         if (CanPublish())
         {
             Surface.ApplyState(_editor.Current);
-            await ApplyEffectiveReasoningAsync(cancellationToken).ConfigureAwait(false);
-            if (result.Succeeded && CanPublish()) await LoadCatalogueAsync(cancellationToken).ConfigureAwait(false);
-            if (result.Succeeded && CanPublish()) await RefreshContextPolicyAsync(cancellationToken).ConfigureAwait(false);
+            await ApplyEffectiveReasoningAsync(cancellationToken);
+            if (result.Succeeded && CanPublish()) await LoadCatalogueAsync(cancellationToken);
+            if (result.Succeeded && CanPublish()) await RefreshContextPolicyAsync(cancellationToken);
             if (result.Succeeded && CanPublish() && _conversationSource is not null)
-                await RefreshConversationAsync(cancellationToken).ConfigureAwait(false);
-            if (result.Succeeded && CanPublish()) await ObserveRuntimeAsync(cancellationToken).ConfigureAwait(false);
+                await RefreshConversationAsync(cancellationToken);
+            if (result.Succeeded && CanPublish()) await ObserveRuntimeAsync(cancellationToken);
         }
         return result;
     }
@@ -836,13 +853,13 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
             catch (ObjectDisposedException) { /* The observed operation just settled. */ }
             return new(true, "ObservationStopped", "Stopped waiting; no model was unloaded.");
         }
-        await _actionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _actionGate.WaitAsync(cancellationToken);
         try
         {
             if (!CanPublish()) return Failure<object>("PickerUnavailable", "The model picker is no longer current.");
             if (_editor.Current.RouteRefreshRequired && ChangesRoute(action.Action))
                 return Failure<object>("RouteRefreshRequired", "Refresh the saved route before editing.");
-            return await ExecuteCurrentAsync(action, cancellationToken).ConfigureAwait(false);
+            return await ExecuteCurrentAsync(action, cancellationToken);
         }
         finally { _actionGate.Release(); }
     }
@@ -866,37 +883,37 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
                 or HomeModelPickerAction.BeginContextPolicyEdit
                 or HomeModelPickerAction.CancelContextPolicyEdit)
             {
-                result = await ExecuteFirstTimeContextAsync(action, cancellationToken).ConfigureAwait(false);
+                result = await ExecuteFirstTimeContextAsync(action, cancellationToken);
             }
             else if (action.Action == HomeModelPickerAction.CommitReasoningLevel)
             {
-                result = await CommitReasoningLevelAsync(action, cancellationToken).ConfigureAwait(false);
+                result = await CommitReasoningLevelAsync(action, cancellationToken);
             }
             else
             {
                 result = action.Action switch
                 {
-                    HomeModelPickerAction.RefreshConversation => await RefreshConversationAsync(cancellationToken).ConfigureAwait(false),
-                    HomeModelPickerAction.ChooseCompactSpecialist => await ChooseSpecialistAsync(action.SpecialistSelection, cancellationToken).ConfigureAwait(false),
-                    HomeModelPickerAction.RefreshCatalogue => Box(await LoadCatalogueAsync(cancellationToken).ConfigureAwait(false)),
-                    HomeModelPickerAction.RetryModelPreparation => await PrepareSelectedModelAsync(cancellationToken).ConfigureAwait(false),
-                    HomeModelPickerAction.SelectCompactRole => await SelectCompactRoleAsync(action.Category, cancellationToken).ConfigureAwait(false),
+                    HomeModelPickerAction.RefreshConversation => await RefreshConversationAsync(cancellationToken),
+                    HomeModelPickerAction.ChooseCompactSpecialist => await ChooseSpecialistAsync(action.SpecialistSelection, cancellationToken),
+                    HomeModelPickerAction.RefreshCatalogue => Box(await LoadCatalogueAsync(cancellationToken)),
+                    HomeModelPickerAction.RetryModelPreparation => await PrepareSelectedModelAsync(cancellationToken),
+                    HomeModelPickerAction.SelectCompactRole => await SelectCompactRoleAsync(action.Category, cancellationToken),
                     HomeModelPickerAction.ToggleCompactSection => CanPublish() && Surface.ToggleCompactSection(action.FamilyKey)
                         ? new(true, "SectionToggled", "Picker section updated.")
                         : Failure<object>("SectionUnavailable", "Choose a compact picker section."),
                     HomeModelPickerAction.AddCatalogueCandidate => Box(AddCatalogueCandidate(action)),
-                    HomeModelPickerAction.ChooseCompactModel => await ChooseCompactModelAsync(action, cancellationToken).ConfigureAwait(false),
+                    HomeModelPickerAction.ChooseCompactModel => await ChooseCompactModelAsync(action, cancellationToken),
                     HomeModelPickerAction.ToggleFamily => CanPublish() && Surface.ToggleFamily(action.FamilyKey ?? "")
                         ? new(true, "FamilyToggled", "Catalogue family expansion updated.")
                         : Failure<object>("FamilyNotFound", "Choose a current catalogue family."),
                     HomeModelPickerAction.Refresh => Box(await _editor.RefreshAsync(
                         action.Scope ?? Surface.Scope,
                         action.Category ?? Surface.Category,
-                        cancellationToken: cancellationToken).ConfigureAwait(false)),
+                        cancellationToken: cancellationToken)),
                     HomeModelPickerAction.SelectCategory => Box(await _editor.RefreshAsync(
                         action.Scope ?? Surface.Scope,
                         Required(action.Category, "capability category"),
-                        cancellationToken: cancellationToken).ConfigureAwait(false)),
+                        cancellationToken: cancellationToken)),
                     HomeModelPickerAction.SelectRoute => Box(_editor.SelectRoute(Required(action.RouteId, "route ID"))),
                     HomeModelPickerAction.SetCandidateEnabled => Box(_editor.SetCandidateEnabled(
                         Required(action.ProviderId, "provider ID"), Required(action.ModelId, "model ID"),
@@ -907,15 +924,15 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
                         action.ArtifactRevision, action.ReasoningLevelId)),
                     HomeModelPickerAction.MoveCandidateUp => Box(Move(action, -1)),
                     HomeModelPickerAction.MoveCandidateDown => Box(Move(action, 1)),
-                    HomeModelPickerAction.FinishAudit => await FinishAuditAsync(cancellationToken).ConfigureAwait(false),
-                    HomeModelPickerAction.SaveRoute => await SaveRouteAsync(cancellationToken).ConfigureAwait(false),
+                    HomeModelPickerAction.FinishAudit => await FinishAuditAsync(cancellationToken),
+                    HomeModelPickerAction.SaveRoute => await SaveRouteAsync(cancellationToken),
                     HomeModelPickerAction.DiscardRoute => HomeModelPickerCuiSurface.CanDiscardRoute(_editor.Current)
                         ? Box(await _editor.RefreshAsync(Surface.Scope, Surface.Category, discardUnsavedChanges: true,
-                            cancellationToken: cancellationToken).ConfigureAwait(false))
+                            cancellationToken: cancellationToken))
                         : Failure<object>("DiscardUnavailable", "There are no editable route changes to discard."),
                     HomeModelPickerAction.PreviewResolution => Box(await _editor.PreviewAsync(
                         Required(action.Capability, "required capability"), action.AppId, action.AgentId, action.Context,
-                        cancellationToken).ConfigureAwait(false)),
+                        cancellationToken)),
                     _ => Failure<object>("UnsupportedAction", "This model-picker action is not supported."),
                 };
             }
@@ -931,7 +948,7 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
             if (!Surface.IsSettingsOpen)
                 Surface.SetCompactStatus(result.Code == "ObservationStopped" ? result.Message
                     : result.Succeeded || action.Action == HomeModelPickerAction.RefreshCatalogue ? null : result.Message);
-            await ApplyEffectiveReasoningAsync(cancellationToken).ConfigureAwait(false);
+            await ApplyEffectiveReasoningAsync(cancellationToken);
             // A model change revalidates the retained requested percentage against the new
             // model's actual levels. When that maps to a different supported level, persist the
             // mapped level through the same guarded reasoning commit so the effective row and the
@@ -942,17 +959,17 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
                 var aligned = await CommitReasoningLevelAsync(new HomeModelPickerActionRequest(
                     HomeModelPickerAction.CommitReasoningLevel, ProviderId: alignment.ProviderId, ModelId: alignment.ModelId,
                     ArtifactRevision: alignment.ArtifactRevision, ReasoningLevelId: alignment.ReasoningLevelId),
-                    cancellationToken).ConfigureAwait(false);
-                if (CanPublish()) await ApplyEffectiveReasoningAsync(cancellationToken).ConfigureAwait(false);
+                    cancellationToken);
+                if (CanPublish()) await ApplyEffectiveReasoningAsync(cancellationToken);
                 if (CanPublish() && !aligned.Succeeded) Surface.SetCompactStatus(aligned.Message);
             }
             if (result.Succeeded && _conversationSource is not null && CanPublish() && action.Action is
                 (HomeModelPickerAction.ChooseCompactModel or HomeModelPickerAction.SaveRoute or
                  HomeModelPickerAction.CommitReasoningLevel or HomeModelPickerAction.Refresh or HomeModelPickerAction.RefreshCatalogue))
-                await RefreshConversationAsync(cancellationToken).ConfigureAwait(false);
+                await RefreshConversationAsync(cancellationToken);
         }
         if (!result.Succeeded)
-            await PublishFailureAsync(action, result, cancellationToken).ConfigureAwait(false);
+            await PublishFailureAsync(action, result, cancellationToken);
         return result;
     }
 
@@ -964,7 +981,7 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
     {
         if (_failureSink is null || !CanPublish()) return;
         if (HomeModelPickerFailureBridge.TryCreate(request, result, Surface.Scope, Surface.Category) is not { } failure) return;
-        try { await _failureSink.PublishAsync(failure, cancellationToken).ConfigureAwait(false); }
+        try { await _failureSink.PublishAsync(failure, cancellationToken); }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch { /* A notification delivery must never fail or replace the owning operation. */ }
     }
@@ -990,7 +1007,7 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
                     ? new(true, "ContextTokensStepped", "Context allocation moved to the next supported level.")
                     : Failure<object>("ContextTokensUnavailable", "No supported common context level exists in that direction.");
             case HomeModelPickerAction.SaveFirstTimeContextPolicy:
-                return await SaveFirstTimeContextPolicyAsync(cancellationToken).ConfigureAwait(false);
+                return await SaveFirstTimeContextPolicyAsync(cancellationToken);
             case HomeModelPickerAction.BeginContextPolicyEdit:
                 return CanPublish() && Surface.BeginContextPolicyEdit()
                     ? new(true, "ContextPolicyEditStarted", "Saved context policy is ready to edit.")
@@ -1019,7 +1036,7 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
         var capacity = model.ContextWindow is > 0 ? (long)model.ContextWindow.Value : 0;
         try
         {
-            var existing = await _contextPolicyRepository.GetAsync(stableKey, cancellationToken).ConfigureAwait(false);
+            var existing = await _contextPolicyRepository.GetAsync(stableKey, cancellationToken);
             if (!CanPublish()) return;
             // Revalidate the exact model after the awaited read: a role/model switch during the read
             // must not publish a policy for the previous selection.
@@ -1061,7 +1078,7 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
         try
         {
             saved = await _contextPolicyRepository.SaveAsync(record, expectedRevision: setup.ExpectedRevision ?? 0,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken);
         }
         catch (OperationCanceledException) { throw; }
         catch (InvalidDataException)
@@ -1083,9 +1100,9 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
         // profile after setup. The context policy is the setup step; an existing profile is
         // never overwritten. Failure to create the profile does not undo the saved policy.
         if (model is not null &&
-            (await EnsureDefaultModelProfileAsync(model, cancellationToken).ConfigureAwait(false)) is
+            (await EnsureDefaultModelProfileAsync(model, cancellationToken)) is
                 HomeDefaultProfileOutcome.Created)
-            await LoadModelProfilesAsync(cancellationToken).ConfigureAwait(false);
+            await LoadModelProfilesAsync(cancellationToken);
         return new(true, "ContextPolicySaved", "Context policy saved to this model profile.");
     }
 
@@ -1104,12 +1121,12 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
         var stableKey = HomeModelProfileRepository.ProfileKey(profileId, modelKey);
         try
         {
-            if (await _modelProfileRepository.GetAsync(stableKey, cancellationToken).ConfigureAwait(false) is not null)
+            if (await _modelProfileRepository.GetAsync(stableKey, cancellationToken) is not null)
                 return HomeDefaultProfileOutcome.AlreadyConfigured;
             var displayName = string.IsNullOrWhiteSpace(model.DisplayName) ? model.ModelId : model.DisplayName;
             var saved = await _modelProfileRepository.SaveAsync(new(stableKey, profileId, modelKey,
                 displayName, string.Empty, string.Empty, ShowInPicker: true, Revision: 1),
-                expectedRevision: 0, cancellationToken).ConfigureAwait(false);
+                expectedRevision: 0, cancellationToken);
             return saved is null ? HomeDefaultProfileOutcome.Unavailable : HomeDefaultProfileOutcome.Created;
         }
         catch (OperationCanceledException) { throw; }
@@ -1130,20 +1147,20 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
 
         var result = role == HomeModelPickerCuiSurface.VisionRole || Surface.CompactRole == role && Surface.CanEditCompactRoute
             ? new HomeCoreOperationResult<object>(true, "RoleSelected", "Picker role updated.")
-            : Box(await _editor.RefreshAsync(Surface.Scope, role, cancellationToken: cancellationToken).ConfigureAwait(false));
+            : Box(await _editor.RefreshAsync(Surface.Scope, role, cancellationToken: cancellationToken));
         if (result.Succeeded && CanPublish())
         {
             Surface.SetCompactRole(role);
-            await RefreshContextPolicyAsync(cancellationToken).ConfigureAwait(false);
+            await RefreshContextPolicyAsync(cancellationToken);
         }
         return result;
     }
 
     private async Task<HomeCoreOperationResult<HomeModelCataloguePage>> LoadCatalogueAsync(CancellationToken cancellationToken)
     {
-        var result = await _editor.GetCatalogueAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+        var result = await _editor.GetCatalogueAsync(cancellationToken: cancellationToken);
         if (CanPublish()) Surface.ApplyCatalogue(result.Value, result.Message);
-        if (CanPublish()) await LoadModelProfilesAsync(cancellationToken).ConfigureAwait(false);
+        if (CanPublish()) await LoadModelProfilesAsync(cancellationToken);
         return result;
     }
 
@@ -1159,7 +1176,7 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
         }
         try
         {
-            var profiles = await _modelProfileRepository.ListAsync(profileId, cancellationToken).ConfigureAwait(false);
+            var profiles = await _modelProfileRepository.ListAsync(profileId, cancellationToken);
             if (CanPublish()) Surface.ApplyModelProfiles(profiles);
         }
         catch (OperationCanceledException) { throw; }
@@ -1198,15 +1215,18 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
             if (!choice.Succeeded) return Box(choice);
             if (_editor.Current.HasUnsavedChanges)
             {
-                var saved = await _editor.SaveAsync(cancellationToken).ConfigureAwait(false);
-                if (!saved.Succeeded) return Box(saved);
+                var saved = await SaveRouteAsync(cancellationToken);
+                if (!saved.Succeeded) return saved;
             }
             if (CanPublish()) Surface.ApplyState(_editor.Current);
         }
         finally { if (CanPublish()) Surface.SetPreparationWaiting(false); }
-        var prepared = await PrepareSelectedModelAsync(cancellationToken).ConfigureAwait(false);
-        if (CanPublish()) await RefreshContextPolicyAsync(cancellationToken).ConfigureAwait(false);
-        return prepared;
+        // Preference and residency are distinct. Only the explicit Load
+        // command may ask the runtime for resources. Selecting the next
+        // model must not displace one serving another task.
+        if (CanPublish()) await ObserveRuntimeAsync(cancellationToken);
+        if (CanPublish()) await RefreshContextPolicyAsync(cancellationToken);
+        return new(true, "ModelSelected", "Model selected for new work.");
     }
 
     private HomeModelPickerCatalogueEntry? FindCatalogueEntry(HomeModelPickerActionRequest action) =>
@@ -1236,7 +1256,7 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
         var surfaceScope = $"{Surface.Scope}:{Surface.ScopeId}";
         var stableKey = new ModelIdentity(providerId, modelId).StableKey;
         var result = await _source.CommitSelectionAsync(
-            _actor, modelId, stableKey, surfaceScope, Required(action.ReasoningLevelId, "reasoning level ID"), cancellationToken).ConfigureAwait(false);
+            _actor, modelId, stableKey, surfaceScope, Required(action.ReasoningLevelId, "reasoning level ID"), cancellationToken);
         if (CanPublish())
         {
             // Reflect the retained review (or its clearance) on the surface, gated by currentness. A
@@ -1255,7 +1275,7 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
                 _editor.RequireRouteRefresh();
                 Surface.ApplyState(_editor.Current);
                 var refreshed = await _editor.RefreshAsync(routeSnapshot.Scope, routeSnapshot.Category,
-                    cancellationToken: cancellationToken).ConfigureAwait(false);
+                    cancellationToken: cancellationToken);
                 if (!refreshed.Succeeded)
                     return new(true, "ReasoningSavedRouteRefreshRequired",
                         "Reasoning level saved. Refresh the route to continue editing.", result.Value);
@@ -1284,7 +1304,7 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
             Surface.PendingAuditRequestId = null;
             return;
         }
-        var snapshot = await _source.ResolveAsync(Interlocked.Increment(ref _generation), cancellationToken).ConfigureAwait(false);
+        var snapshot = await _source.ResolveAsync(Interlocked.Increment(ref _generation), cancellationToken);
         // Recheck currentness after the awaited projection: a retired panel or actor switch must not
         // publish a stale selected tier or stale pending review.
         if (!CanPublish()) return;
@@ -1311,7 +1331,7 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
     {
         if (_source is not null && _actor is not null && !string.IsNullOrWhiteSpace(Surface.PendingAuditRequestId))
         {
-            var result = await _source.FinishAuditAsync(Surface.PendingAuditRequestId, cancellationToken).ConfigureAwait(false);
+            var result = await _source.FinishAuditAsync(Surface.PendingAuditRequestId, cancellationToken);
             if (CanPublish())
             {
                 var scope = $"{Surface.Scope}:{Surface.ScopeId}";
@@ -1320,7 +1340,7 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
             }
             return Box(result);
         }
-        return Box(await _editor.FinishAuditAsync(cancellationToken).ConfigureAwait(false));
+        return Box(await _editor.FinishAuditAsync(cancellationToken));
     }
 
     /// <summary>Saves the current route edit. A protected Home route change requires the
@@ -1336,18 +1356,18 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
         if (_presentApproval is { } pendingPresenter &&
             _editor.Current.PendingApprovalRequestId is { Length: > 0 } pendingRequestId)
         {
-            await pendingPresenter(pendingRequestId, cancellationToken).ConfigureAwait(false);
-            if (!CanPublish()) return Box(await _editor.SaveAsync(cancellationToken).ConfigureAwait(false));
+            await pendingPresenter(pendingRequestId, cancellationToken);
+            if (!CanPublish()) return Failure<object>("PickerUnavailable", "Reopen the model menu to finish this change.");
         }
-        var result = await _editor.SaveAsync(cancellationToken).ConfigureAwait(false);
+        var result = await _editor.SaveAsync(cancellationToken);
         for (var attempt = 0; attempt < 2 && !result.Succeeded && result.Code == "ApprovalRequired" &&
             _presentApproval is { } present && _editor.Current.PendingApprovalRequestId is { Length: > 0 } requestId; attempt++)
         {
-            await present(requestId, cancellationToken).ConfigureAwait(false);
+            await present(requestId, cancellationToken);
             if (!CanPublish()) return Box(result);
             // Resume the SAME reviewed edit with its retained approval identity. The provider
             // revalidates the current actor, route revision and exact approval state before CAS.
-            result = await _editor.SaveAsync(cancellationToken).ConfigureAwait(false);
+            result = await _editor.SaveAsync(cancellationToken);
         }
         return Box(result);
     }

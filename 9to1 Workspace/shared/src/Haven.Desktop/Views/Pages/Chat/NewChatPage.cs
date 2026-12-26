@@ -471,7 +471,13 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             else if (_selectedModel is null && homeDefault is not null)
             {
                 var admittedHome = models.FirstOrDefault(model => string.Equals(model.Name, homeDefault, StringComparison.Ordinal));
-                if (admittedHome is not null) _selectedModel = admittedHome;
+                if (admittedHome is not null)
+                {
+                    _selectedModel = admittedHome;
+                    _hasCommittedHomeRoute = true;
+                    _appliedHomeModelProjection = configuredHome;
+                    _committedHomeModelName = homeDefault;
+                }
                 else if (configuredHome is not null)
                     ApplyConfiguredHomeFallbackOriginalUi(configuredHome, homeDefault);
             }
@@ -1771,6 +1777,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             DemandOriginalChatPublication();
             _bus.Fire("Chat.Composer.Send.Click");
             DemandOriginalChatPublication();
+            CaptureModelWork(admittedModel);
             _isSending = true;
             _sendStartTick = Environment.TickCount64;
             DemandOriginalChatPublication();
@@ -2144,6 +2151,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         DemandOriginalChatPublication();
         _bus.Fire("Chat.Composer.Send.Click");
         DemandOriginalChatPublication();
+        CaptureModelWork(admittedModel, controller.SecondModelKey);
         _isSending = true;
         _sendStartTick = Environment.TickCount64;
         DemandOriginalChatPublication();

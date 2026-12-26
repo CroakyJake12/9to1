@@ -79,19 +79,24 @@ public sealed partial class NewChatPage
              !string.Equals(snapshot.ScopeId, actor.ProfileId, StringComparison.Ordinal)))
             return false;
 
-        var provider = snapshot?.ProviderId;
-        var model = snapshot?.ModelId;
-        var name = string.IsNullOrWhiteSpace(provider) || string.IsNullOrWhiteSpace(model)
-            ? null
-            : string.Equals(provider, "ollama", StringComparison.OrdinalIgnoreCase) ? model : $"{provider}:{model}";
+        if (snapshot is not null && (snapshot.AuthenticationRevision != actor.AuthenticationRevision ||
+            snapshot.RouteRevision <= 0 || string.IsNullOrWhiteSpace(snapshot.RouteId))) return false;
+        var name = HomeRequestName(snapshot);
+        if (snapshot is not null && name is null) return false;
+        if (_hasCommittedHomeRoute && _committedHomeModelName == name &&
+            _appliedHomeModelProjection is { } previous && snapshot is not null &&
+            previous.Actor == actor && previous.RouteId == snapshot.RouteId &&
+            previous.RouteRevision == snapshot.RouteRevision &&
+            previous.SelectedReasoningId == snapshot.SelectedReasoningId &&
+            previous.AdvertisedReasoningIds.SequenceEqual(snapshot.AdvertisedReasoningIds, StringComparer.Ordinal))
+            return true;
         _modelSelectionRevision++;
         _hasCommittedHomeRoute = true;
         _appliedHomeModelProjection = snapshot is null ? null : snapshot with
         { AdvertisedReasoningIds = Array.AsReadOnly((snapshot.AdvertisedReasoningIds ?? []).ToArray()) };
         _committedHomeModelName = name;
-        // A canonical picker choice is also the user's retained configuration. New
-        // screens still admit it against their own fresh catalogue before enabling Send.
-        _preferences.SetModelDefaults(name, _preferences.DefaultEffort);
+        // Route persistence belongs to Home. The compatibility preference is
+        // projected once by the authenticated workspace, never by each chat.
         var admitted = name is null || !_modelCatalogueCurrent ? null : _admittedCatalogue.FirstOrDefault(
             entry => string.Equals(entry.Name, name, StringComparison.Ordinal));
         _selectedModel = admitted ?? (name is not null && _appliedHomeModelProjection is not null
@@ -99,9 +104,12 @@ public sealed partial class NewChatPage
             : null);
         _modelAvailability = admitted is null ? ChatModelAvailability.Unavailable : ChatModelAvailability.Available;
         _modelAvailabilityCause = null;
-        SetProjectionStatus(_modelAvailability == ChatModelAvailability.Unavailable
-            ? "The selected model is unavailable in this conversation. Refresh the model list or choose another model."
-            : null);
+        // A change of default must not erase a running job's permission,
+        // progress, or pause message. It affects the next ordinary send.
+        if (!IsSending && CanonicalPermissionWaiting is null && !new NativeTaskComposerActions(this).IsPassPaused)
+            SetProjectionStatus(_modelAvailability == ChatModelAvailability.Unavailable
+                ? "The selected model is unavailable. Refresh the model list or choose another model."
+                : null);
         _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel);
         ModelChanged?.Invoke(this, EventArgs.Empty);
         PublishOriginalModelGateVisual();
@@ -127,6 +135,9 @@ public sealed partial class NewChatPage
             ProviderIdentity = identity
         };
     }
+
+    internal static string? HomeRequestName(HavenModelProjectionSnapshot? snapshot) =>
+        TryHomeModelName(snapshot, out var name) ? name : null;
 
     private static bool TryHomeModelName(HavenModelProjectionSnapshot? snapshot, out string? name)
     {

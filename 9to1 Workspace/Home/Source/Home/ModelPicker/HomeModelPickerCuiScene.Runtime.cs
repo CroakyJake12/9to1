@@ -161,7 +161,7 @@ public sealed partial class HomeModelPickerCuiSurface
     // provider catalogue cannot admit it. It is never treated as a selectable entry.
     internal HomeModelPickerCatalogueEntry? SelectedRuntimeModel => CompactCatalogueModel ??
         (CompactIdentity is { } saved ? new(saved.ProviderId, saved.ModelId, saved.ArtifactRevision,
-            saved.ModelId, saved.ProviderId, null, null, null, null, null, null) : null);
+            CompactDisplayName, saved.ProviderId, null, null, null, null, null, null) : null);
 
     private HomeModelPickerCatalogueRow[] CompactCatalogueRows()
     {
@@ -195,6 +195,11 @@ public sealed partial class HomeModelPickerCuiSurface
         switch (path)
         {
             case "CompactModelQuery": value = _modelQuery; return true;
+            case "HasModelRows": value = CompactCatalogueRows().Length > 0; return true;
+            case "ShowModelSearch": value = !string.IsNullOrWhiteSpace(_modelQuery) ||
+                Catalogue.Count(entry => MatchesCompactCapability(entry, CompactRole) && IsPickerVisible(entry)) > 4; return true;
+            case "ShowModelOptions": value = CompactIdentity is not null ||
+                CompactRole == MainRole && _conversation is not null; return true;
             case "CompactReasoningMaximum":
                 value = CompactReasoningChoices.Count > 0 ? ReasoningScale.RequestedMaximumPercentage : 0; return true;
             case "CompactReasoningOrdinal":
@@ -232,14 +237,14 @@ public sealed partial class HomeModelPickerCuiController
         if (_runtimeSource is null || !CanPublish() || Surface.SelectedRuntimeModel is not { } model) return;
         try
         {
-            var state = await _runtimeSource.ObserveAsync(model, token).ConfigureAwait(false);
+            var state = await _runtimeSource.ObserveAsync(model, token);
             if (CanPublish()) Surface.ApplyRuntime(state);
         }
         catch (OperationCanceledException) { throw; }
-        catch (Exception error)
+        catch (Exception)
         {
             if (CanPublish()) Surface.ApplyRuntime(new(model.ProviderId, model.ModelId, "unavailable",
-                "Runtime status unavailable: " + error.Message, false, true));
+                "Couldn’t check model readiness. Refresh models to try again.", false, false));
         }
     }
 
@@ -259,24 +264,24 @@ public sealed partial class HomeModelPickerCuiController
         {
             while (Current() && Surface.HasBusyRuntime)
             {
-                await Task.Delay(TimeSpan.FromSeconds(1), observation.Token).ConfigureAwait(false);
+                await Task.Delay(TimeSpan.FromSeconds(1), observation.Token);
                 if (!Current()) return;
-                var state = await _runtimeSource.ObserveAsync(model, observation.Token).ConfigureAwait(false);
+                var state = await _runtimeSource.ObserveAsync(model, observation.Token);
                 if (!Current()) return;
                 Surface.ApplyRuntime(state);
                 if (state?.IsBusy != true) return;
             }
         }
         catch (OperationCanceledException) when (observation.IsCancellationRequested) { }
-        catch (Exception error)
+        catch (Exception)
         {
             if (Current()) Surface.ApplyRuntime(new(model.ProviderId, model.ModelId, "unavailable",
-                "Runtime status unavailable: " + error.Message, false, true));
+                "Couldn’t check model readiness. Refresh models to try again.", false, false));
         }
         finally
         {
             observation.Cancel();
-            await retirement.ConfigureAwait(false);
+            await retirement;
         }
     }
 
@@ -287,7 +292,7 @@ public sealed partial class HomeModelPickerCuiController
             while (!observation.IsCancellationRequested)
             {
                 if (!current()) { observation.Cancel(); return; }
-                await Task.Delay(TimeSpan.FromMilliseconds(100), observation.Token).ConfigureAwait(false);
+                await Task.Delay(TimeSpan.FromMilliseconds(100), observation.Token);
             }
         }
         catch (OperationCanceledException) when (observation.IsCancellationRequested) { }
@@ -310,7 +315,7 @@ public sealed partial class HomeModelPickerCuiController
                 if (!CanPublish()) { observation.Cancel(); return; }
                 Surface.SetPreparationWaiting(true, canStopWaiting: true);
                 Surface.ApplyRuntime(state);
-            }, observation.Token).ConfigureAwait(false);
+            }, observation.Token);
             if (CanPublish()) Surface.ApplyRuntime(result);
             return result.IsReady || result.State == "on-demand"
                 ? new(true, "ModelReady", result.Message)
@@ -322,9 +327,9 @@ public sealed partial class HomeModelPickerCuiController
             return new(true, "ObservationStopped", "Stopped waiting. Any admitted model loading continues in the background.");
         }
         catch (OperationCanceledException) { throw; }
-        catch (Exception error)
+        catch (Exception)
         {
-            var message = "Could not load " + model.DisplayName + ": " + error.Message;
+            var message = "Couldn’t load " + model.DisplayName + ". Check the model in Model Hub.";
             if (CanPublish()) Surface.ApplyRuntime(new(model.ProviderId, model.ModelId, "failed", message, false, true));
             return Failure<object>("ModelLoadFailed", message);
         }
@@ -333,7 +338,7 @@ public sealed partial class HomeModelPickerCuiController
             if (ReferenceEquals(_preparationObservation, observation)) _preparationObservation = null;
             if (CanPublish()) Surface.SetPreparationWaiting(false);
             observation.Cancel();
-            await retirement.ConfigureAwait(false);
+            await retirement;
         }
     }
 }

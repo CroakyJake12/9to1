@@ -21,6 +21,7 @@ using Haven.Application.Haven;
 using Haven.Desktop.Accounts;
 using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Automations;
+using Haven.Desktop.Views.Pages.Chat;
 using Haven.Desktop.Views.Pages.Home;
 using Haven.Desktop.Views.Shell;
 using Haven.Core;
@@ -828,8 +829,24 @@ public sealed partial class App
                         _homeModelSelectionSource = source;
                     }
                 }
-                var snapshot = await _homeModelSelectionSource.ResolveAsync(generation, token);
-                return new(snapshot?.ToPresentation(), snapshot?.Actor, snapshot);
+                var snapshot = await _homeModelSelectionSource.ResolveAsync(generation, token)
+                    ?? await _homeModelSelectionSource.ResolveConfiguredAsync(generation, token);
+                var info = snapshot?.ToPresentation();
+                if (snapshot is { ProviderId: DulcheSocketModelProvider.ProviderId, ModelId: { } id } && info is not null)
+                {
+                    // Runtime IDs are opaque. Only the matching local catalogue
+                    // entry can name one in the toolbar, even outside Spaces.
+                    string? label = null;
+                    try
+                    {
+                        var status = await _services.GetRequiredService<DulcheLocalClient>().GetStructuredStatusAsync(token);
+                        label = status.Models.SingleOrDefault(row => row.Id == id)?.Name;
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                    catch (Exception) { /* The saved route survives an unavailable local runtime. */ }
+                    info = info with { Name = string.IsNullOrWhiteSpace(label) ? "Local model" : label };
+                }
+                return new(info, snapshot?.Actor, snapshot);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception) { return new(null, null, null); }
@@ -857,6 +874,7 @@ public sealed partial class App
         /// vetoed host stays live. Pending refreshes remain tracked and are joined by close.</summary>
         private void UnsubscribeModelSource()
         {
+            _services.GetService<UserPreferencesService>()?.WithdrawHomeSelection(_homeSelectionOwner);
             if (_homeModelSelectionSource is { } source)
             {
                 source.SelectionChanged -= OnSharedSelectionCommitted;
@@ -916,6 +934,8 @@ public sealed partial class App
                 if (generation != Volatile.Read(ref _modelProjectionGeneration) || !IsCurrent) return;
                 _modelInfo = read.Info;
                 _modelProjectionSnapshot = read.Snapshot;
+                if (read.Snapshot is { } snapshot && read.Actor is { } actor && _actor == actor)
+                    ApplyProfileSelection(snapshot, actor);
                 _workspace?.PublishModelProjectionChanged();
             }).GetTask();
             Track(publish);
@@ -1324,9 +1344,8 @@ public sealed partial class App
             var theme = _homeTheme?.Context;
             if (theme is null) return Task.FromResult(new ModelPickerPanelOutcome(HavenSharedOpenResult.Refused("ThemeUnavailable", "The genuine Home theme is not ready.")));
             var generation = checked(++_sharedPanelGeneration);
-            // Preserve the actual originating tab before the first asynchronous actor
-            // read. A Home details-page choice changes the shared preference only; it
-            // must never acquire a different conversation merely because focus moved.
+            // Conversation tools belong only to the originating tab. The model
+            // preference is profile-wide, including a selection from Model Hub.
             var originalChrome = _chrome;
             var originalTab = originalChrome?.State.SelectedTabId;
             var originalSession = originalChrome is not null && originalTab is { } originatingTab
@@ -1341,9 +1360,8 @@ public sealed partial class App
                 var actor = await ObserveActorAsync(cancellationToken);
                 if (actor is null || !IsPanelCurrent(generation, actor.ProfileId))
                     return new(HavenSharedOpenResult.Denied);
-                // Capture the exact originating tab and Chat before awaiting picker setup.
-                // A later route commit must never be redirected to whichever tab happens
-                // to be selected when its asynchronous model resolution completes.
+                // Capture conversation-specific controls before awaiting picker setup.
+                // Moving focus cannot transfer their authority to a different chat.
                 NativeAppContentRegistry.IOriginalChatModelTarget? originalChat = null;
                 if (modelToUse is null && originalChrome is not null && originalTab is { } tabId && originalSession is not null &&
                     originalChrome.State.SelectedTabId == tabId &&
@@ -1378,12 +1396,12 @@ public sealed partial class App
                             var source = _homeModelSelectionSource ?? _services.GetService<HomeModelSelectionSource>();
                             source?.NotifyRouteCommitted();
                             if (string.Equals(savedRoute.Category, "chat", StringComparison.OrdinalIgnoreCase) &&
-                                source is not null && originalChrome is not null && originalTab is { } tab &&
-                                originalChat is not null)
+                                string.Equals(savedRoute.Scope, "User", StringComparison.OrdinalIgnoreCase) &&
+                                source is not null && originalChrome is not null)
                             {
                                 var commit = Interlocked.Increment(ref _chatRouteCommitGeneration);
-                                var applied = ApplyCommittedRouteToOriginalChatAsync(source, originalChrome, tab,
-                                    originalChat, actor, commit, savedRoute.Candidates.Any(candidate => candidate.Enabled), ModelProjectionToken);
+                                var applied = ApplyCommittedProfileRouteAsync(source, originalChrome,
+                                    actor, commit, savedRoute.Candidates.Any(candidate => candidate.Enabled), ModelProjectionToken);
                                 await Track(applied).ConfigureAwait(false);
                             }
                         });
@@ -1426,10 +1444,15 @@ public sealed partial class App
                     var loader = new CuiControlLoader(pickerRegistry);
                     incomingLoader = loader;
                     loader.SetThemePreferenceContext(theme);
-                    var pickerDispatcher = new HomeModelPickerDispatcher(controller, this, generation, actor);
+                    bool ActivityCurrent() => IsPanelCurrent(generation, actor.ProfileId) && _actor == actor &&
+                        originalChrome is not null && ReferenceEquals(originalChrome, _chrome);
+                    var activity = new HomeModelActivity(() => ActivityCurrent()
+                        ? NativeAppContentRegistry.ObserveModelWork(originalChrome!, actor) : [], ActivityCurrent);
+                    activity.Refresh();
+                    var pickerDispatcher = new HomeModelPickerDispatcher(controller, this, generation, actor, activity);
                     loader.SetBindingContext(new HomeModelPickerConversationBindings(controller.Surface,
                         () => IsPanelCurrent(generation, actor.ProfileId),
-                        choice => { Track(pickerDispatcher.DispatchAsync("SelectReasoningLevel", choice, ModelProjectionToken).AsTask()); }));
+                        choice => { Track(pickerDispatcher.DispatchAsync("SelectReasoningLevel", choice, ModelProjectionToken).AsTask()); }, activity));
                     loader.SetActionDispatcher(pickerDispatcher);
                     var loaded = loader.TryLoad(controller.Surface.Document);
                     if (loaded.Root is null || loaded.Diagnostics.Any(diagnostic => diagnostic.Severity == CuiDiagnosticSeverity.Error))
@@ -1445,6 +1468,7 @@ public sealed partial class App
                         return new(opened.Succeeded ? HavenSharedOpenResult.Denied
                             : HavenSharedOpenResult.Refused(opened.Code ?? "ModelOpenFailed", opened.Message));
                     }
+                    activity.Attach(loaded.Root);
                     var shown = ShowSharedPanel(loader, loaded.Root, controller.Surface);
                     loaderTransferred = true; // Show either mounted or retired the exact incoming loader.
                     if (!shown)
@@ -1456,7 +1480,7 @@ public sealed partial class App
                     if (modelToUse is not null)
                         selection = await HomeDiscoverModelSelection.UseAsync(controller, modelToUse, cancellationToken);
                     if (IsPanelCurrent(generation, actor.ProfileId))
-                        FocusModelPickerControl(loaded.Root, "compact-model-picker-edit");
+                        FocusModelPickerControl(loaded.Root, "compact-model-main-role");
                     return new(HavenSharedOpenResult.Succeeded(), selection);
                 }
                 catch (Exception error) { openingFailure = error; throw; }
@@ -1483,9 +1507,8 @@ public sealed partial class App
             });
         }
 
-        private async Task ApplyCommittedRouteToOriginalChatAsync(HomeModelSelectionSource source,
-            HavenOS.Apps.Browse.BrowseChrome chrome, Guid tab,
-            NativeAppContentRegistry.IOriginalChatModelTarget target, AuthenticatedResourceActor actor,
+        private async Task ApplyCommittedProfileRouteAsync(HomeModelSelectionSource source,
+            HavenOS.Apps.Browse.BrowseChrome chrome, AuthenticatedResourceActor actor,
             long commit, bool hasConfiguredModel, CancellationToken token)
         {
             try
@@ -1505,9 +1528,9 @@ public sealed partial class App
                 {
                     if (!IsCurrent || token.IsCancellationRequested || _actor != actor ||
                         commit != Volatile.Read(ref _chatRouteCommitGeneration) ||
-                        !ReferenceEquals(_chrome, chrome) ||
-                        !ReferenceEquals(chrome.ObserveOriginalAppContent(tab), target.OriginalSession)) return;
-                    target.Apply(snapshot, actor);
+                        !ReferenceEquals(_chrome, chrome)) return;
+                    ApplyProfileSelection(snapshot, actor);
+                    _workspace?.PublishModelProjectionChanged();
                 });
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -1685,7 +1708,7 @@ public sealed partial class App
         /// retired panel refuses and never reaches the service. Missing/malformed parameters refuse
         /// structurally rather than silently succeeding.</summary>
         private sealed class HomeModelPickerDispatcher(HomeModelPickerCuiController controller, UnifiedWorkspaceHost host,
-            long generation, AuthenticatedResourceActor actor)
+            long generation, AuthenticatedResourceActor actor, HomeModelActivity activity)
             : ICuiActionDispatcher
         {
             private readonly HomeModelPickerCuiController _controller = controller;
@@ -1731,6 +1754,24 @@ public sealed partial class App
                     _host.PublishSharedRefusal(ActorAdmissionCode(admission), admission == ActorAdmissionStatus.Cancelled
                         ? "The model-picker admission was cancelled."
                         : "This model-picker panel is no longer current for the authenticated profile.");
+                    return;
+                }
+                if (command is "OpenModelWork" or "PauseModelWork" or "ResumeModelWork" or "StopModelWork")
+                {
+                    if (parameter is not HomeModelActivity.Row row || !activity.Issued(row))
+                    {
+                        activity.Report("That activity has changed. Check the list again.");
+                        return;
+                    }
+                    var control = command switch
+                    {
+                        "OpenModelWork" => ModelWorkCommand.Open,
+                        "PauseModelWork" => ModelWorkCommand.Pause,
+                        "ResumeModelWork" => ModelWorkCommand.Resume,
+                        "StopModelWork" => ModelWorkCommand.Stop,
+                        _ => throw new ArgumentOutOfRangeException(nameof(command))
+                    };
+                    await Dispatch(() => _host.ControlModelWorkAsync(activity, row, control, _actor, cancellationToken));
                     return;
                 }
                 switch (command)

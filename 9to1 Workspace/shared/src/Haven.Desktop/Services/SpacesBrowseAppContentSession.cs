@@ -894,11 +894,13 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         }
     }
 
-    private async Task<bool> TryRestoreRetainedSpaceChatAsync(SpaceDefinition space, CancellationToken token)
+    private async Task<bool> TryRestoreRetainedSpaceChatAsync(SpaceDefinition space, CancellationToken token,
+        NewChatPage? requested = null, Func<bool>? activityCurrent = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         var cacheKey = space.Id;
-        if (!_chatsBySpace.TryGetValue(cacheKey, out var page))
+        var page = requested;
+        if (page is null && !_chatsBySpace.TryGetValue(cacheKey, out page))
         {
             // Legacy saved general chats have no SpaceId, but remain the same Chat workspace.
             if (space.Id != SpaceRegistry.ChatSpaceId || !_chatsBySpace.TryGetValue(Guid.Empty, out page)) return false;
@@ -911,7 +913,8 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                 ? row.Mode == HavenMode.Tasks && row.Kind == ConversationKind.Task
                 : row.Mode == HavenMode.Chat && row.Kind == ConversationKind.Chat);
         bool IsRetainedPageCurrent() => conversation.Id != Guid.Empty && _ownedChats.Contains(page) && page.CanRestoreWorkspace &&
-            _chatsBySpace.TryGetValue(cacheKey, out var retained) && ReferenceEquals(retained, page) &&
+            (requested is not null ? ReferenceEquals(requested, page) && activityCurrent?.Invoke() == true :
+                _chatsBySpace.TryGetValue(cacheKey, out var retained) && ReferenceEquals(retained, page)) &&
             page.ConversationId == conversation.Id && page.CurrentConversation.SpaceId == conversation.SpaceId &&
             page.CurrentConversation.IsTemporary == conversation.IsTemporary && BelongsToSpace(page.CurrentConversation);
         var homePage = _spacesPage;
@@ -2156,6 +2159,8 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                         if (_studyPage?.HasDraft == true)
                             throw new SpacesWorkspaceActionRefusal("Save or clear the Study draft before leaving this view.");
                         if (command == "spaces.new-chat") await NewConversationOnUiAsync((Guid)target, linked.Token);
+                        else if (command == "spaces.return-to-activity" && target is ReturnToModelWork work)
+                            await WithCurrentEditorPreparationAsync(() => OpenModelWorkAsync(work, linked.Token), linked.Token);
                         else if (command is "spaces.open-groups" or "spaces.open-specialists")
                             await WithCurrentEditorPreparationAsync(() => OpenOrganisationOnUiAsync((Guid)target,
                                 command == "spaces.open-groups" ? SpacesOrganisationKind.Groups : SpacesOrganisationKind.Specialists, linked.Token), linked.Token);

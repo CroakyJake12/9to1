@@ -8,16 +8,28 @@ namespace Haven.Desktop.Services;
 /// <summary>Native input adapter for the Home-owned projection. Only its presentation search
 /// is writable; model routes and participant changes still use the existing typed dispatcher.</summary>
 internal sealed class HomeModelPickerConversationBindings(HomeModelPickerCuiSurface surface, Func<bool> isCurrent,
-    Action<HomeModelPickerReasoningLevelSelection>? selectReasoning = null)
+    Action<HomeModelPickerReasoningLevelSelection>? selectReasoning = null, HomeModelActivity? activity = null)
     : ICuiWritableBindingContext, ICuiRepeatItemBindingContext, INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged
     {
-        add => surface.PropertyChanged += value;
-        remove => surface.PropertyChanged -= value;
+        add
+        {
+            surface.PropertyChanged += value;
+            if (activity is not null) activity.PropertyChanged += value;
+        }
+        remove
+        {
+            surface.PropertyChanged -= value;
+            if (activity is not null) activity.PropertyChanged -= value;
+        }
     }
 
-    public bool TryGetValue(string path, out object? value) => surface.TryGetValue(path, out value);
+    public bool TryGetValue(string path, out object? value)
+    {
+        if (activity is not null && activity.TryGetValue(path, out value)) return true;
+        return surface.TryGetValue(path, out value);
+    }
 
     public bool TrySetValue(string path, object? value)
     {

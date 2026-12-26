@@ -54,7 +54,7 @@ public sealed class HomeModelPickerCuiProjection : ICuiBindingContext
             .Select(route => new HomeModelPickerRouteRow(
                 route.RouteId == state.SelectedRouteId && state.DraftRoute is { } draft ? draft : route,
                 _advertisedReasoningIds, _effectiveProviderId, _effectiveModelId, _effectiveArtifactRevision,
-                _effectiveSelectedReasoningId))
+                _effectiveSelectedReasoningId, _catalogue))
             .ToArray());
 
         var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -67,7 +67,7 @@ public sealed class HomeModelPickerCuiProjection : ICuiBindingContext
         Catalogue = Array.AsReadOnly(_catalogue.Select(entry => new HomeModelPickerCatalogueRow(entry)).ToArray());
         var planned = (familyRelease ?? new()).Phase == ModelFamilyCataloguePhase.PlannedLocalRelease;
         var fallback = planned ? _catalogue.Where(HomeModelPickerFamilyRow.IsExactFallback).ToArray() : [];
-        Families = planned ? Array.AsReadOnly(new[] { new HomeModelPickerFamilyRow(fallback,
+        Families = fallback.Length > 0 ? Array.AsReadOnly(new[] { new HomeModelPickerFamilyRow(fallback,
             expandedFamilies?.Contains(HomeModelPickerFamilyRow.PlannedQwen4Key) == true,
             catalogueObserved ?? catalogue is not null, catalogueReadFailed) }) : [];
         UngroupedCatalogue = Array.AsReadOnly(_catalogue.Where(entry => !planned || !HomeModelPickerFamilyRow.IsExactFallback(entry))
@@ -231,7 +231,7 @@ public sealed class HomeModelPickerCatalogueRow : ICuiBindingContext
             case "CompactChooseLabel": value = "Use model"; return true;
             case "CanChoose": value = _canChoose; return true;
             case "CompactAccent": value = _selected ? "Secondary" : "None"; return true;
-            case "SelectedMark": value = _selected ? "✓" : ""; return true;
+            case "IsSelected": value = _selected; return true;
             case "CompactDetails":
                 value = !_available ? "Saved selection · unavailable in the current catalogue" :
                     (_entry.IsLocal == true ? "This device" : _entry.ProviderName) +
@@ -289,13 +289,16 @@ public sealed class HomeModelPickerRouteRow : ICuiBindingContext
         string? effectiveProviderId = null,
         string? effectiveModelId = null,
         string? effectiveArtifactRevision = null,
-        string? effectiveSelectedReasoningId = null)
+        string? effectiveSelectedReasoningId = null,
+        IReadOnlyList<HomeModelPickerCatalogueEntry>? catalogue = null)
     {
         _route = route;
         Candidates = Array.AsReadOnly(route.Candidates.OrderBy(candidate => candidate.Order)
-            .Select(candidate => new HomeModelPickerCandidateRow(candidate,
+            .Select((candidate, index) => new HomeModelPickerCandidateRow(candidate,
                 advertisedReasoningIds, effectiveProviderId, effectiveModelId, effectiveArtifactRevision,
-                effectiveSelectedReasoningId)).ToArray());
+                effectiveSelectedReasoningId, catalogue?.FirstOrDefault(entry =>
+                    entry.ProviderId == candidate.ProviderId && entry.ModelId == candidate.ModelId &&
+                    entry.ArtifactRevision == candidate.ArtifactRevision), index + 1)).ToArray());
     }
 
     public IReadOnlyList<HomeModelPickerCandidateRow> Candidates { get; }
@@ -305,6 +308,11 @@ public sealed class HomeModelPickerRouteRow : ICuiBindingContext
         switch (path)
         {
             case "RouteId": value = _route.RouteId; return true;
+            case "Title": value = _route.Category.ToLowerInvariant() switch
+            {
+                "chat" => "Chat and tasks", "voice" => "Voice", "image" => "Images",
+                "video" => "Video", "audio" => "Audio", "vision" => "Vision", _ => "Model route"
+            }; return true;
             case "Scope": value = _route.Scope; return true;
             case "Category": value = _route.Category; return true;
             case "Candidates": value = Candidates; return true;
@@ -320,6 +328,8 @@ public sealed class HomeModelPickerCandidateRow : ICuiBindingContext
     private readonly HomeModelRouteCandidate _candidate;
     private readonly IReadOnlyList<string>? _advertisedReasoningIds;
     private readonly bool _isEffective;
+    private readonly HomeModelPickerCatalogueEntry? _entry;
+    private readonly int _position;
 
     internal HomeModelPickerCandidateRow(
         HomeModelRouteCandidate candidate,
@@ -327,9 +337,11 @@ public sealed class HomeModelPickerCandidateRow : ICuiBindingContext
         string? effectiveProviderId = null,
         string? effectiveModelId = null,
         string? effectiveArtifactRevision = null,
-        string? effectiveSelectedReasoningId = null)
+        string? effectiveSelectedReasoningId = null, HomeModelPickerCatalogueEntry? entry = null, int position = 1)
     {
         _candidate = candidate;
+        _entry = entry;
+        _position = position;
         _advertisedReasoningIds = advertisedReasoningIds;
         // View identity excludes mutable order/enabled state and keeps provider/revision boundaries unambiguous.
         Identity = JsonSerializer.Serialize(new[] { candidate.ProviderId, candidate.ModelId, candidate.ArtifactRevision });
@@ -370,6 +382,12 @@ public sealed class HomeModelPickerCandidateRow : ICuiBindingContext
         {
             case "Identity": value = Identity; return true;
             case "ProviderId": value = _candidate.ProviderId; return true;
+            case "Name": value = _entry?.DisplayName ?? (_candidate.ProviderId == "dulche-local"
+                ? "Saved local model" : _candidate.ModelId); return true;
+            case "Position": value = _position; return true;
+            case "ProviderName": value = _entry?.ProviderName ?? (_candidate.ProviderId == "dulche-local"
+                ? "This device" : "Provider unavailable"); return true;
+            case "Availability": value = _candidate.Enabled ? "Enabled" : "Disabled"; return true;
             case "ModelId": value = _candidate.ModelId; return true;
             case "ArtifactRevision": value = _candidate.ArtifactRevision; return true;
             case "Enabled": value = _candidate.Enabled; return true;

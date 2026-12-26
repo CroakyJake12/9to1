@@ -132,7 +132,7 @@ public sealed partial class HomeModelPickerCuiController
     {
         if (_conversationSource is null)
             return Failure<object>("ConversationUnavailable", "Open this picker from a Chat to choose its Specialist.");
-        return await ReadConversationAsync(() => _conversationSource.ReadAsync(token)).ConfigureAwait(false);
+        return await ReadConversationAsync(() => _conversationSource.ReadAsync(token));
     }
 
     private async Task<HomeCoreOperationResult<object>> ChooseSpecialistAsync(
@@ -140,7 +140,7 @@ public sealed partial class HomeModelPickerCuiController
     {
         if (_conversationSource is null || Surface.CompactRole != HomeModelPickerCuiSurface.MainRole || selection is null)
             return Failure<object>("ConversationUnavailable", "Choose a current Specialist row in the Main Chat role.");
-        return await ReadConversationAsync(() => _conversationSource.SelectSpecialistAsync(selection, token)).ConfigureAwait(false);
+        return await ReadConversationAsync(() => _conversationSource.SelectSpecialistAsync(selection, token));
     }
 
     private async Task<HomeCoreOperationResult<object>> ReadConversationAsync(
@@ -150,7 +150,7 @@ public sealed partial class HomeModelPickerCuiController
         Surface.SetConversationBusy(true);
         try
         {
-            var result = await operation().ConfigureAwait(false);
+            var result = await operation();
             if (CanPublish()) Surface.ApplyConversation(result);
             return Box(result);
         }

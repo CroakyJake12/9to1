@@ -25,7 +25,9 @@ internal sealed class HomeDulcheModelPickerRuntime(DulcheLocalClient client,
     public async Task<HomeModelPickerRuntimeSnapshot> PrepareAsync(HomeModelPickerCatalogueEntry model,
         Action<HomeModelPickerRuntimeSnapshot> progress, CancellationToken observationToken)
     {
-        var state = await ObserveAsync(model, observationToken).ConfigureAwait(false)
+        // This observer calls the live picker. Capture its caller's context
+        // across the asynchronous service reads before reporting progress.
+        var state = await ObserveAsync(model, observationToken)
             ?? throw new IOException("The service returned no model state.");
         progress(state);
         if (state.IsReady || state.State == "on-demand") return state;
@@ -33,20 +35,20 @@ internal sealed class HomeDulcheModelPickerRuntime(DulcheLocalClient client,
         {
             if (!state.CanPrepare) return state;
             observationToken.ThrowIfCancellationRequested();
-            if (!await canStart(observationToken).ConfigureAwait(false))
+            if (!await canStart(observationToken))
                 return new(model.ProviderId, model.ModelId, "unavailable",
                     "The original model picker or signed-in profile changed before loading.", false, false);
             // Keep the short admission request owned by the host. Once admitted, the
             // daemon owns loading independently of this panel's observation token.
             var admitted = await client.PostAsync("models/" + Uri.EscapeDataString(model.ModelId) +
-                (state.State == "suspended" ? "/resume" : "/load"), new { }, ownerToken).ConfigureAwait(false);
+                (state.State == "suspended" ? "/resume" : "/load"), new { }, ownerToken);
             state = Project(model, admitted);
             progress(state);
         }
         while (state.IsBusy)
         {
-            await Task.Delay(PollInterval, observationToken).ConfigureAwait(false);
-            state = await ObserveAsync(model, observationToken).ConfigureAwait(false)
+            await Task.Delay(PollInterval, observationToken);
+            state = await ObserveAsync(model, observationToken)
                 ?? throw new IOException("The service returned no model state.");
             progress(state);
         }
@@ -64,7 +66,6 @@ internal sealed class HomeDulcheModelPickerRuntime(DulcheLocalClient client,
         var canStart = row["can_start"] is JsonValue start && start.TryGetValue<bool>(out var allowed) && allowed;
         var busy = state is "loading" or "resuming" or "recovering" or "waiting_for_resources";
         var ready = supported && !reserved && state is ("loaded" or "ready");
-        var detail = row["error"]?.ToString() ?? row["detail"]?.ToString();
         var message = state switch
         {
             "loaded" or "ready" => "Ready · model loaded on this device",
@@ -79,7 +80,6 @@ internal sealed class HomeDulcheModelPickerRuntime(DulcheLocalClient client,
             _ => "The service has not reported a ready model."
         };
         if (reserved) message = "A training or worker operation currently owns this model.";
-        if (!string.IsNullOrWhiteSpace(detail)) message += " " + detail;
         if (!supported) message = "This installed model has no supported serving runtime.";
         return new(model.ProviderId, model.ModelId, state, message, busy,
             supported && !reserved && (canStart || state is "failed" or "suspended"), ready);
