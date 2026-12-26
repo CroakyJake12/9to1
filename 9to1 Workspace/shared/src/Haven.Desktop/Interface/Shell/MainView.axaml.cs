@@ -352,7 +352,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         SelectTabCommand = new RelayCommand<WorkspaceTabViewModel>(item => SelectedTab = item);
         CloseTabCommand = new RelayCommand<WorkspaceTabViewModel>(CloseTab);
         AddNewTabCommand = new RelayCommand(AddNewTab);
-        NavigateBackCommand = new RelayCommand(NavigateBack, () => SelectedTab?.CanGoBack == true);
+        NavigateBackCommand = new RelayCommand(NavigateBack, () => SelectedTab?.CanGoBack == true || CurrentPage is Haven.Desktop.Views.Pages.Mesh.MeshPage);
         NavigateForwardCommand = new RelayCommand(NavigateForward, () => SelectedTab?.CanGoForward == true);
         BranchCurrentCommand = new AsyncRelayCommand(BranchActiveConversationAsync);
         CompactCurrentCommand = new AsyncRelayCommand(CompactActiveConversationAsync);
@@ -2907,8 +2907,13 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
 
     private void NavigateBack()
     {
-        if (SelectedTab is null || !SelectedTab.TryGoBack()) return;
-        ApplySelectedTab(SelectedTab);
+        if (SelectedTab is null) return;
+        if (SelectedTab.TryGoBack())
+        {
+            ApplySelectedTab(SelectedTab);
+            return;
+        }
+        if (CurrentPage is Haven.Desktop.Views.Pages.Mesh.MeshPage) BackFromMesh();
     }
 
     private void NavigateForward()
@@ -3030,6 +3035,14 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
                 new("Print page", "file", () => Invoke(browserPage.PrintCommand), Category: "Browser", Description: "Print the current page."),
                 new("Developer tools", "commands", () => Invoke(browserPage.InspectCommand), Category: "Browser", Description: "Inspect the active page using WebView developer tools."),
                 new("Page assistant", "chat", () => Invoke(browserPage.ToggleAssistantCommand), Category: "Browser", Description: "Open the page-aware assistant.")
+            ]);
+        }
+        else if (CurrentPage is Haven.Desktop.Views.Pages.Mesh.MeshPage meshPage)
+        {
+            contextual.AddRange(
+            [
+                new("Reload Mesh", "refresh", () => _ = meshPage.RefreshAsync(), Category: "Recommended", Description: "Refresh devices, pairing offers and transfer state."),
+                new("Back", "chevron-left", () => Invoke(NavigateBackCommand), Category: "Recommended", Description: "Return to the previous tab or view.")
             ]);
         }
         else if (CurrentSurface == HavenSurface.Studio && ActiveProjectPage is { } project)
@@ -3903,11 +3916,12 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
             tab.GroupName,
             tab.IsGroupCollapsed,
             tab.IsPinned,
-            tab.Page is Haven.Desktop.Views.Pages.Browser.BrowserPage)).ToArray());
+            tab.Page is Haven.Desktop.Views.Pages.Browser.BrowserPage or Haven.Desktop.Views.Pages.Mesh.MeshPage)).ToArray());
         CheckPendingOriginalFilesPublication();
         TopRail.SetNavigationAvailability(
-            SelectedTab?.CanGoBack == true,
+            SelectedTab?.CanGoBack == true || CurrentPage is Haven.Desktop.Views.Pages.Mesh.MeshPage,
             SelectedTab?.CanGoForward == true);
+        NavigateBackCommand?.RaiseCanExecuteChanged();
         CheckPendingOriginalFilesPublication();
         if (_focusTopRailTabAfterRefresh)
         {
@@ -3927,6 +3941,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         HavenSurface.Plan => "plan",
         HavenSurface.Browse => "browse",
         HavenSurface.Training => "training",
+        HavenSurface.Mesh => "devices-network",
         _ => "window"
     };
 

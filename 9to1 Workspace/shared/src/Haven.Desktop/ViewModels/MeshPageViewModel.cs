@@ -6,7 +6,7 @@ using Haven.Core;
 
 namespace Haven.Desktop.ViewModels;
 
-/// <summary>Presentation model for trusted Mesh devices and the multi-device Work Mode team room.</summary>
+/// <summary>Presentation model for trusted Mesh devices, pairing, sharing and remote assistants.</summary>
 public sealed class MeshPageViewModel : ObservableObject, IDisposable
 {
     private static readonly JsonSerializerOptions PairingJson = new(JsonSerializerDefaults.Web) { WriteIndented = true };
@@ -107,7 +107,6 @@ public sealed class MeshPageViewModel : ObservableObject, IDisposable
         try
         {
             var dashboard = await _mesh.GetDashboardAsync(cancellationToken);
-            var work = await _mesh.GetWorkModeAsync(cancellationToken);
             var transfers = await _mesh.GetTransferSnapshotAsync(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (sequence < Interlocked.Read(ref _appliedRefreshSequence)) return;
@@ -116,15 +115,11 @@ public sealed class MeshPageViewModel : ObservableObject, IDisposable
             _transportRunning = dashboard.TransportRunning;
             Replace(Devices, dashboard.TrustedPeers);
             Replace(NearbyDevices, dashboard.NearbyDevices ?? []);
-            Replace(Workers, work.Members);
-            Replace(TeamMessages, work.RecentMessages);
-            Replace(WorkItems, work.RecentWork);
             Replace(ReceivedClipboards, transfers.RecentClipboards);
             Replace(ReceivedFiles, transfers.RecentFiles);
             Replace(SyncDeliveries, _mesh.GetSyncDeliveries());
             Replace(PendingSyncs, _mesh.GetPendingSyncIntents());
             Replace(SyncConflicts, dashboard.Conflicts);
-            if (DirectWorkerId is { } direct && !Workers.Any(worker => worker.Member.WorkerId == direct)) DirectWorkerId = null;
             var summary = BuildSummary();
             if (keepFailure && !string.IsNullOrWhiteSpace(completionStatus))
             {
@@ -168,7 +163,7 @@ public sealed class MeshPageViewModel : ObservableObject, IDisposable
         var synchronization = $"{SyncDeliveries.Count} synchronization result{(SyncDeliveries.Count == 1 ? string.Empty : "s")}";
         if (PendingSyncs.Count > 0) synchronization += $" · {PendingSyncs.Count} still waiting";
         if (SyncConflicts.Count > 0) synchronization += $" · {SyncConflicts.Count} unresolved conflict{(SyncConflicts.Count == 1 ? string.Empty : "s")}";
-        return $"{Devices.Count} trusted device{(Devices.Count == 1 ? string.Empty : "s")} · {Workers.Count} Work Mode member{(Workers.Count == 1 ? string.Empty : "s")} · {ReceivedFiles.Count} recent file{(ReceivedFiles.Count == 1 ? string.Empty : "s")} · {synchronization}";
+        return $"{Devices.Count} trusted device{(Devices.Count == 1 ? string.Empty : "s")} · {ReceivedFiles.Count} recent file{(ReceivedFiles.Count == 1 ? string.Empty : "s")} · {synchronization}";
     }
 
     public async Task RefreshRuntimeChoicesAsync(CancellationToken cancellationToken)
@@ -310,7 +305,7 @@ public sealed class MeshPageViewModel : ObservableObject, IDisposable
     private static string CapabilityLabel(string capability) => capability switch
     {
         MeshCoordinator.RemoteModelCapability => "Models",
-        MeshCoordinator.RemoteAgentCapability => "Agents",
+        MeshCoordinator.RemoteAgentCapability => "Assistants",
         MeshCoordinator.RemoteTaskCapability => "Tasks",
         "computer-device-use" => "Device actions",
         MeshCoordinator.RemoteClipboardCapability => "Clipboard receive",

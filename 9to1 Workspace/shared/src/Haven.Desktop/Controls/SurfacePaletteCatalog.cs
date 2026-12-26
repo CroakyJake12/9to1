@@ -25,7 +25,8 @@ internal static class SurfacePaletteCatalog
     [
         HavenSurface.Chat,
         HavenSurface.Go,
-        HavenSurface.Spaces
+        HavenSurface.Spaces,
+        HavenSurface.Mesh
     ];
     private sealed record SurfaceHue(
         string Tide,

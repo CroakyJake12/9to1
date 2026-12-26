@@ -12,6 +12,7 @@ using Haven.Desktop.Views.Pages.Chat;
 using Haven.Desktop.Views.Pages.Canvas;
 using Haven.Desktop.Views.Pages.Data;
 using Haven.Desktop.Views.Pages.Go;
+using Haven.Desktop.Views.Pages.Mesh;
 using Haven.Desktop.Views.Pages.Notes;
 using Haven.Desktop.Views.Pages.Present;
 using Haven.Desktop.Views.Pages.Terminal;
@@ -75,7 +76,10 @@ public sealed partial class MainView
                 case "close-left": await original.AwaitAsync(CloseTabsAsync(OpenTabs.Take(OpenTabs.IndexOf(tab)).ToArray())); break;
                 case "close-right": await original.AwaitAsync(CloseTabsAsync(OpenTabs.Skip(OpenTabs.IndexOf(tab) + 1).ToArray())); break;
                 case "new-tab": AddNewTab(); break;
-                case "reload": if (tab.Page is Views.Pages.Browser.BrowserPage browserPage) browserPage.ReloadCommand.Execute(null); break;
+                case "reload":
+                    if (tab.Page is Views.Pages.Browser.BrowserPage browserPage) browserPage.ReloadCommand.Execute(null);
+                    else if (tab.Page is MeshPage meshPage) await original.AwaitAsync(meshPage.RefreshAsync());
+                    break;
                 case "pin":
                     // CTX-01 Pin/Unpin: a pinned tab stays put and cannot be closed until unpinned.
                     tab.IsPinned = !tab.IsPinned;

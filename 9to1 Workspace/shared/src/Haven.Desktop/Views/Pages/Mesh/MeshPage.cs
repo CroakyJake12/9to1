@@ -42,9 +42,9 @@ public sealed class MeshPage : UserControl, IDisposable, IAsyncDisposable, IDesk
         _scene.PastePairingOfferRequested += OnPastePairingOfferRequested;
         Scene = new HavenSceneControl { Root = _scene.Root };
         AutomationProperties.SetAutomationId(this, "HavenNativeMeshPage");
-        AutomationProperties.SetName(this, "9to1 Mesh and Work Mode");
+        AutomationProperties.SetName(this, "9to1 Mesh");
         AutomationProperties.SetAutomationId(Scene, "HavenNativeMeshScene");
-        AutomationProperties.SetName(Scene, "Mesh device and AI team management");
+        AutomationProperties.SetName(Scene, "Mesh trusted devices, pairing and sharing");
         Content = Scene;
         Loaded += OnLoaded;
         _work.DemandAdmission();
@@ -215,6 +215,13 @@ public sealed class MeshPage : UserControl, IDisposable, IAsyncDisposable, IDesk
         linked.Token.ThrowIfCancellationRequested();
         _work.Executing!.DemandPublication();
         _scene.RenderCurrent(); _initialized = true;
+    });
+    internal Task RefreshAsync() => RunOriginalAsync(async token =>
+    {
+        await _viewModel.RefreshAsync(token);
+        token.ThrowIfCancellationRequested();
+        _work.Executing?.DemandPublication();
+        _scene.RenderCurrent();
     });
     internal void DemandOriginalInitializedDocument()
     {
