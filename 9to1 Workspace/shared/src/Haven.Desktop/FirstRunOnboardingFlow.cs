@@ -57,9 +57,9 @@ public sealed class FirstRunOnboardingSession
 }
 
 /// <summary>Thin typed production mount/gate helper. It is the SINGLE helper used by the actual
-/// <see cref="App.UnifiedWorkspaceHost"/> first-run gate and by the normal portable Desktop owning
+/// <c>App.UnifiedWorkspaceHost</c> first-run gate and by the normal portable Desktop owning
 /// tests, so the tested path is the production path. It only mounts the authored flow and exposes
-/// the session; the caller owns publishing/clearing Content and awaits <see cref="CompletionTask"/>
+/// the session; the caller owns publishing/clearing Content and awaits <c>CompletionTask</c>
 /// before publication. Must be invoked on the UI thread.</summary>
 public static class FirstRunOnboardingFlow
 {

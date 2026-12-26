@@ -336,9 +336,9 @@ public sealed partial class App
 
     /// <summary>Applies the pinned a390 primary-native closing policy to the actual configured PRIMARY window:
     /// <see cref="Avalonia.Controls.WindowClosingBehavior.OwnerWindowOnly"/>. With the default
-    /// OwnerAndChildWindows behavior, Avalonia <see cref="Avalonia.Controls.Window.ShouldCancelClose"/> first asks
+    /// OwnerAndChildWindows behavior, Avalonia <c>Avalonia.Controls.Window.ShouldCancelClose</c> first asks
     /// every owned child; when an owned Account child cancels/defers its own closure (as
-    /// <see cref="NativeCakeAccountWindow.OnClosing"/> does), the parent's <c>OnClosing</c> is skipped entirely, so
+    /// <c>NativeCakeAccountWindow.OnClosing</c> does), the parent's <c>OnClosing</c> is skipped entirely, so
     /// the FIRST native main close would retire the child without ever reaching the App-owned canonical
     /// document/cohort preflight. OwnerWindowOnly makes the primary's OWN close reach that entry while the child
     /// stays alive/pending until the canonical owner settles. Genuine production wiring
@@ -960,9 +960,9 @@ public sealed partial class App
     /// <summary>The exact production witness used by the App close wiring: a native Account child counts as
     /// positively witnessed retired only when it is owned by the actual parent owner captured for this App,
     /// its own close request drained cleanly (completed-successfully), its native window actually fired the
-    /// <see cref="Avalonia.Controls.Window.Closed"/> callback, AND its real native parent belonged to the
+    /// <c>Avalonia.Controls.Window.Closed</c> callback, AND its real native parent belonged to the
     /// SAME initial close cohort / current request. A parentless, wrong-parent, detached, other-owner, or
-    /// canceled/failed window never authorizes a replan. <see cref="NativeCakeAccountWindow.IsRetired"/>
+    /// canceled/failed window never authorizes a replan. <c>NativeCakeAccountWindow.IsRetired</c>
     /// alone is insufficient: it flips before the native close returns and its close task completes.</summary>
 #if !ANDROID
     internal static bool IsWitnessedRetiredOwnedAccountChild(NativeCakeAccountUiOwner? owner,

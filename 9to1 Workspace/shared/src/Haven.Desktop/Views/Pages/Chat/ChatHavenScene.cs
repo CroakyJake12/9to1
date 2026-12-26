@@ -959,7 +959,7 @@ internal sealed partial class ChatHavenScene : IDisposable
     }
 
     /// <summary>Queue-aware composer send returning the SAME admitted send task through the typed
-    /// async owner path (see <see cref="ChatHavenScene.SendQueue.ComposerDirectSend"/>). Empty
+    /// async owner path (see <c>ChatHavenScene.SendQueue.ComposerDirectSend</c>). Empty
     /// -composer Stop and FIFO queued drafts keep their exact existing behavior.</summary>
     public ValueTask HandleComposerSendAsync()
     {

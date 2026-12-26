@@ -781,7 +781,7 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
 
     /// <summary>
     /// Builds the real native-app registration set shared by the production host
-    /// (<see cref="App.ConfigureOriginalWindowsHomeRegistrations"/>) and the routing regression.
+    /// (<c>App.ConfigureOriginalWindowsHomeRegistrations</c>) and the routing regression.
     /// Chat is NOT registered directly: the Home launch route helper
     /// (<see cref="HomeLaunchRouteResolver"/>) canonicalizes the real Chat catalogue identity to the
     /// canonical Spaces Chat resource (<see cref="SpaceRegistry.ChatSpaceId"/>) BEFORE strict native

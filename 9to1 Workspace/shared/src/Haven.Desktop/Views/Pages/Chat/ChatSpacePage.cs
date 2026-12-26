@@ -19,7 +19,7 @@ namespace Haven.Desktop.Views.Pages.Chat;
 ///
 /// The page owns one <see cref="ChatSpaceController"/>, one <see cref="ChatSpaceCuiBindings"/>
 /// and one <see cref="CuiSceneHost"/>. It follows the same lifetime patterns as
-/// <see cref="SpaceTaskWidgetPage"/>: an <see cref="IActivatablePage"/> activation, an original-work
+/// <c>SpaceTaskWidgetPage</c>: an <see cref="IActivatablePage"/> activation, an original-work
 /// lifetime, and explicit external retirement.
 /// </summary>
 public sealed partial class ChatSpacePage : UserControl, IActivatablePage,

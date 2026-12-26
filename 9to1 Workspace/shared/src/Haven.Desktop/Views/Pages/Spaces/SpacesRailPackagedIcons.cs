@@ -17,7 +17,7 @@ namespace Haven.Desktop.Views.Pages.Spaces;
 /// The resolver is a *registration adapter*: it exists because the Spaces project must not
 /// reference Haven.Desktop, and the packaged assets live in the desktop assembly. Hosts that
 /// render the Spaces Home surface call <see cref="Register"/> on their control registry; the
-/// authored <c>SpacesHome.cui</c> document and <see cref="SpacesHomeCuiBindings"/> mapping remain
+/// authored <c>SpacesHome.cui</c> document and <c>SpacesHomeCuiBindings</c> mapping remain
 /// shared with standalone, whose vector catalog recognises the same protected Space keys.
 /// </summary>
 public static class SpacesRailPackagedIcons
@@ -33,7 +33,7 @@ public static class SpacesRailPackagedIcons
 
     /// <summary>
     /// Symbolic icon keys that resolve to a packaged SVG asset on the Spaces
-    /// rail. Keys mirror the real first-party Spaces destinations (<see cref="SpacesAppSurface"/>)
+    /// rail. Keys mirror the real first-party Spaces destinations (<c>SpacesAppSurface</c>)
     /// plus the rail's static tool icons (create/manage/expand) and the custom-space fallback.
     /// </summary>
     private static readonly IReadOnlyDictionary<string, string> RailAssets =
