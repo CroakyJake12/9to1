@@ -83,6 +83,6 @@ public sealed class HomeChatReasoningSelectionReader : IChatReasoningSelectionRe
             snapshot.ScopeId,
             snapshot.RouteId,
             snapshot.RouteRevision,
-            selectedId);
+            selectedId) { Adjustable = advertised.Count > 1 };
     }
 }

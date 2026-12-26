@@ -47,6 +47,15 @@ public static class ModelOutcomeScale
         ReasoningScale.TryMapRequestedToEffectiveOrdinal(outcome.RequestedPercent(), count, out var ordinal)
             ? ordinal : null;
 
+    // Optional, read-only passes after the initial answer. They never issue
+    // actions, repeat tool calls, or stand in for the continuing goal loop.
+    public static int SoftwareReviewPasses(this ModelOutcome outcome) => outcome switch
+    {
+        ModelOutcome.CarefulResponse or ModelOutcome.ComplexTask => 1,
+        ModelOutcome.ThoroughResponse or ModelOutcome.DifficultTask => 2,
+        _ => 0
+    };
+
     public static bool TryReadStop(double position, out ModelOutcome outcome)
     {
         outcome = Initial;

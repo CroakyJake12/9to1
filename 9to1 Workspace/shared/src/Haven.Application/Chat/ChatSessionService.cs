@@ -1434,6 +1434,8 @@ public sealed partial class ChatSessionService(
         // A route edit while tools run must not rebind this invocation's
         // effort. Provider dispatch still checks the exact model identity.
         var reasoning = await ResolveSelectedReasoningAsync(turnModel, conversation, requestedOutcome, cancellationToken).ConfigureAwait(false);
+        var reviewPasses = goalExecution || reasoning is { Adjustable: true } ? 0 :
+            requestedOutcome?.SoftwareReviewPasses() ?? 0;
         var toolCallLimit = Math.Clamp(generationOptions?.ActionLimit ?? 24, 1, 100);
         var callsUsed = 0;
         List<OllamaToolTurn>? goalTurns = null;
@@ -1887,7 +1889,7 @@ public sealed partial class ChatSessionService(
                     ? CompletedActionMessage(bootstrapCall)
                     : $"The tool action could not complete: {lastToolResult.Activity.Detail}";
                 buffer.Append(directResult);
-                yield return ChatStreamEvent.AssistantDelta(assistantId, directResult);
+                if (reviewPasses == 0) yield return ChatStreamEvent.AssistantDelta(assistantId, directResult);
             }
 
             while (bootstrapCall is null && callsUsed < toolCallLimit)
@@ -2016,13 +2018,13 @@ public sealed partial class ChatSessionService(
                             ? CompletedActionMessage(bridged)
                             : $"The tool action could not complete: {lastToolResult.Activity.Detail}";
                         buffer.Append(bridgedResult);
-                        yield return ChatStreamEvent.AssistantDelta(assistantId, bridgedResult);
+                        if (reviewPasses == 0) yield return ChatStreamEvent.AssistantDelta(assistantId, bridgedResult);
                     }
                     else
                     {
                         const string unsupported = "This local model cannot emit tool calls for that request. Choose a tool-capable model, or use a directly supported Computer Use launch request.";
                         buffer.Append(unsupported);
-                        yield return ChatStreamEvent.AssistantDelta(assistantId, unsupported);
+                        if (reviewPasses == 0) yield return ChatStreamEvent.AssistantDelta(assistantId, unsupported);
                     }
                     break;
                 }
@@ -2070,7 +2072,7 @@ public sealed partial class ChatSessionService(
                     if (lastToolResult?.Activity.Succeeded == true && lastToolCall is not null && ResponseContradictsCompletedAction(content))
                         content = CompletedActionMessage(lastToolCall);
                     buffer.Append(content);
-                    yield return ChatStreamEvent.AssistantDelta(assistantId, content);
+                    if (reviewPasses == 0) yield return ChatStreamEvent.AssistantDelta(assistantId, content);
                     break;
                 }
 
@@ -2078,7 +2080,7 @@ public sealed partial class ChatSessionService(
                 if (!string.IsNullOrWhiteSpace(response.Content))
                 {
                     buffer.Append(response.Content);
-                    yield return ChatStreamEvent.AssistantDelta(assistantId, response.Content);
+                    if (reviewPasses == 0) yield return ChatStreamEvent.AssistantDelta(assistantId, response.Content);
                 }
                 foreach (var call in response.ToolCalls)
                 {
@@ -2098,23 +2100,24 @@ public sealed partial class ChatSessionService(
             {
                 var limitMessage = $"Stopped after reaching the tool-call safety limit of {toolCallLimit}. Review the activity before continuing.";
                 buffer.Append(limitMessage);
-                yield return ChatStreamEvent.AssistantDelta(assistantId, limitMessage);
+                if (reviewPasses == 0) yield return ChatStreamEvent.AssistantDelta(assistantId, limitMessage);
             }
         }
 
         // Reviewers use a fresh, tool-free context through the same actual
         // provider, permission, ownership, cancellation and cleanup gates.
         ObjectiveReview? review = null;
-        if (!canUseTools || goalExecution)
+        if (!canUseTools || goalExecution || reviewPasses > 0)
         {
             var reviewing = canUseTools;
             while (true)
             {
                 if (reviewing)
                 {
-                    execution.Update(ChatExecutionStage.Testing, "Checking the objective");
+                    execution.Update(ChatExecutionStage.Testing, goalExecution ? "Checking the objective"
+                        : reviewPasses > 1 ? "Reviewing the draft" : "Checking the answer");
                     review = new ObjectiveReview(prompt, buffer.ToString(), toolActivities,
-                        canonicalTask!.Steers, callsUsed >= toolCallLimit);
+                        canonicalTask?.Steers ?? [], callsUsed >= toolCallLimit);
                 }
                 var responseTextStart = buffer.Length;
                 var firstChunk = true;
@@ -2124,7 +2127,8 @@ public sealed partial class ChatSessionService(
                 var actualInventory = canonicalIntent ? await CaptureInventoryAsync(cancellationToken).ConfigureAwait(false) : null;
                 var originalResponse = canonicalIntent ? ReserveOriginalChatResponse(originalCustody!, parentActionId) : null;
                 var originalRequest = new OllamaChatRequest(turnModel.Name, review?.Messages ?? requestMessages,
-                    effort, NativeClock.WithFreshSnapshot(review is null ? system : ObjectiveReview.Instructions),
+                    effort, NativeClock.WithFreshSnapshot(review is null ? system :
+                        goalExecution ? ObjectiveReview.Instructions : ReviewInstruction(reviewPasses)),
                     Options: review is null ? generationOptions : generationOptions is null ? null : generationOptions with { SpecialistId = null })
                 {
                     ExecutionContext = await ProviderContextAsync(originalResponse?.ActionId ?? parentActionId).ConfigureAwait(false),
@@ -2145,7 +2149,7 @@ public sealed partial class ChatSessionService(
                         : ordinaryOriginal.ProviderStream(() => ollama.StreamChatAsync(originalRequest, cancellationToken));
                     await foreach (var chunk in providerStream.ConfigureAwait(false))
                     {
-                        if (firstChunk)
+                        if (firstChunk && review is null)
                         {
                             execution.Update(ChatExecutionStage.Generating, "Writing Response");
                             firstChunk = false;
@@ -2154,6 +2158,12 @@ public sealed partial class ChatSessionService(
                         // Detect thinking tokens (prefixed with \x00T:)
                         await (ordinaryOriginal is null ? safety.EnsureMayActAsync(conversation.Id, "chat.model-stream-chunk", cancellationToken)
                         : ordinaryOriginal.Read(() => safety.EnsureMayActAsync(conversation.Id, "chat.model-stream-chunk", cancellationToken), cancellationToken)).ConfigureAwait(false);
+                        if (review is not null)
+                        {
+                            if (!chunk.StartsWith("\x00T:", StringComparison.Ordinal))
+                                review.Output.Append(chunk);
+                            continue;
+                        }
                         if (chunk.StartsWith("\x00T:"))
                         {
                             var thinkingContent = chunk[3..];
@@ -2163,7 +2173,7 @@ public sealed partial class ChatSessionService(
                         else
                         {
                             buffer.Append(chunk);
-                            yield return ChatStreamEvent.AssistantDelta(assistantId, chunk);
+                            if (reviewPasses == 0) yield return ChatStreamEvent.AssistantDelta(assistantId, chunk);
                         }
                     }
                 }
@@ -2269,7 +2279,7 @@ public sealed partial class ChatSessionService(
                             else
                             {
                                 buffer.Append(chunk);
-                                yield return ChatStreamEvent.AssistantDelta(assistantId, chunk);
+                                if (reviewPasses == 0) yield return ChatStreamEvent.AssistantDelta(assistantId, chunk);
                             }
                         }
                     }
@@ -2317,11 +2327,21 @@ public sealed partial class ChatSessionService(
                         initialPass = false;
                         goto ContinueObjective;
                     }
+                    if (!goalExecution)
+                    {
+                        var answer = review.Output.ToString();
+                        if (string.IsNullOrWhiteSpace(answer))
+                            throw new InvalidOperationException("The model returned no reviewed answer.");
+                        buffer.Clear().Append(answer);
+                        review = null;
+                        if (--reviewPasses > 0) continue;
+                        yield return ChatStreamEvent.AssistantDelta(assistantId, answer);
+                    }
                     break;
                 }
                 if (!receivedSteering)
                 {
-                    if (!goalExecution) break;
+                    if (!goalExecution && reviewPasses == 0) break;
                     reviewing = true;
                     continue;
                 }
@@ -2332,7 +2352,7 @@ public sealed partial class ChatSessionService(
                 {
                     requestMessages.Add(new OllamaMessage("assistant", buffer.ToString(responseTextStart, buffer.Length - responseTextStart)));
                     buffer.Append("\n\n");
-                    yield return ChatStreamEvent.AssistantDelta(assistantId, "\n\n");
+                    if (reviewPasses == 0) yield return ChatStreamEvent.AssistantDelta(assistantId, "\n\n");
                 }
             }
         }
@@ -2932,7 +2952,7 @@ public sealed partial class ChatSessionService(
     /// request (never set mechanically by a test, never guessed from a colon-split name).
     /// Returns (ReasoningId, ReasoningTargetProviderId, ReasoningTargetModelName) or null for ordinary
     /// generation.</summary>
-    private async Task<(string ReasonId, string ProviderId, string ModelName)?> ResolveSelectedReasoningAsync(
+    private async Task<(string ReasonId, string ProviderId, string ModelName, bool Adjustable)?> ResolveSelectedReasoningAsync(
         ModelDescriptor target, Conversation conversation, ModelOutcome? requestedOutcome, CancellationToken token)
     {
         if (_reasoningSelection is null) return null;
@@ -2944,7 +2964,7 @@ public sealed partial class ChatSessionService(
         if (binding is null) return null;
         // Use catalogue identity when available. A compatibility key may
         // already include a provider prefix. Never split native model names.
-        return (binding.SelectedReasoningId, binding.ProviderId, binding.ModelName);
+        return (binding.SelectedReasoningId, binding.ProviderId, binding.ModelName, binding.Adjustable);
     }
 
     /// <summary>Real route-derived scope hint for the conversation surface. Production personal Home

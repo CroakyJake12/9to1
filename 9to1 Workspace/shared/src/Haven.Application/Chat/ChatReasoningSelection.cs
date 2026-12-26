@@ -57,4 +57,7 @@ public sealed record ChatReasoningBinding(
     string? ScopeId,
     string RouteId,
     long RouteRevision,
-    string SelectedReasoningId);
+    string SelectedReasoningId)
+{
+    public bool Adjustable { get; init; }
+}
