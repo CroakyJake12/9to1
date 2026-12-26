@@ -152,18 +152,21 @@ public sealed partial class FilesNativeBrowserService
     public bool CanRestoreNativeSelection(FilesNativeBrowserPage page, HostedItemMetadata row) =>
         page.IsTrash && CanChangeNativeSelection(page, row);
     public bool CanCopyNativeSelection(FilesNativeBrowserPage page, HostedItemMetadata row) =>
-        !page.IsTrash && page.ParentID is not null && CanChangeNativeSelection(page, row);
+        !page.IsTrash && page.ParentID is { } parent && row.ParentId?.Value == parent &&
+        row.Kind is HostedItemKind.Folder or HostedItemKind.File && !IsBoardDocumentCandidate(row) &&
+        CanChangeNativeSelection(page, row);
     public bool CanPurgeNativeSelection(FilesNativeBrowserPage page, HostedItemMetadata row) =>
         page.IsTrash && !page.RestoreOnly.Contains(row.Id) && CanChangeNativeSelection(page, row);
     // Keep-both naming for a duplicate, computed against the displayed page. The provider
     // transaction is the authority and repeats this policy for post-review races.
-    private static string UniqueCopyName(FilesNativeBrowserPage page, string sourceName)
+    private static string UniqueCopyName(FilesNativeBrowserPage page, HostedItemMetadata source)
     {
+        var sourceName = source.Name;
         bool Taken(string candidate) => page.Items.Any(item =>
             item.Name.Equals(candidate, StringComparison.OrdinalIgnoreCase));
         if (!Taken(sourceName)) return sourceName;
         var dot = sourceName.LastIndexOf('.');
-        var (stem, extension) = dot > 0 && !sourceName.Contains(' ') ? (sourceName[..dot], sourceName[dot..]) : (sourceName, string.Empty);
+        var (stem, extension) = dot > 0 && source.Kind == HostedItemKind.File ? (sourceName[..dot], sourceName[dot..]) : (sourceName, string.Empty);
         var attempt = 0;
         string candidate = sourceName;
         while (Taken(candidate) && attempt < 1000)
@@ -798,8 +801,8 @@ public sealed partial class FilesNativeBrowserService
             if (operation == "Rename" && page.Items.Any(item => !ReferenceEquals(item, row)
                 && item.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
                 throw new FilesNameException($"‘{name}’ already exists in this folder. Choose another name.");
-            if (operation == "Copy" && page.ParentID is null)
-                throw new InvalidOperationException("Open a folder before duplicating an item.");
+            if (operation == "Copy" && !CanCopyNativeSelection(page, row))
+                throw new FilesNameException("Open the original folder to duplicate an ordinary file.");
             scopeItem = row;
             var parent = operation == "Copy" ? page.ParentID : row.ParentId?.Value;
             if (parent is { } parentId)
@@ -813,7 +816,7 @@ public sealed partial class FilesNativeBrowserService
         var now = DateTimeOffset.UtcNow;
         // Copy keeps both items: uniquify the displayed name against this page now; the
         // provider transaction repeats the policy for any race after review.
-        var effectiveName = operation == "Copy" ? UniqueCopyName(page, scopeItem.Name) : name;
+        var effectiveName = operation == "Copy" ? UniqueCopyName(page, scopeItem) : name;
         var itemId = operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" ? HostedItemId.New() : scopeItem.Id;
         var intent = new FilesOperation(new(Guid.NewGuid()), actor.ActorId, itemId, scopeItem.ParentId,
             operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" ? scopeItem.Id
@@ -827,6 +830,8 @@ public sealed partial class FilesNativeBrowserService
         }
         var deviceMove = row is null ? null : await PrepareDeviceMoveAsync(workspace, row,
             operation, effectiveName, row.ParentId, token).ConfigureAwait(false);
+        if (operation == "Copy" && deviceMove is null)
+            throw new FilesNameException("Use the owning app to make a copy of this item.");
         var scopeItems = new List<HostedItemMetadata> { scopeItem };
         if (operation == "Copy" && page.ParentID is { } copyDestId)
         {
@@ -946,11 +951,34 @@ public sealed partial class FilesNativeBrowserService
         HomeClaimedResourceCommitFence? fence = null;
         FilesOriginalArtifactDirectory? createdFolder = null;
         FilesOriginalArtifactFile.MoveLease? moving = null;
+        FilesOriginalArtifactFile? copiedFile = null;
         async ValueTask PublishDeviceChange(CancellationToken current)
         {
             if (original.DeviceMove is { } move)
             {
-                if (moving is not null) throw new InvalidOperationException("This move was already attempted.");
+                if (moving is not null || copiedFile is not null || createdFolder is not null)
+                    throw new InvalidOperationException("The device change was already attempted.");
+                var change = original.OriginalOperation;
+                var row = original.Page.Items.Single(item => item.Id == change.ItemId && item.CurrentRevisionId == change.BaseRevisionId);
+                // Only inspect the exact content after Home has claimed this operation.
+                // No unapproved bytes enter the display or leave the physical owner.
+                if (change.Operation == "Copy")
+                {
+                    if (move.Folder)
+                    {
+                        var fresh = await FilesOriginalArtifactFile.ObserveDeviceMoveAsync(move.From, move.OldName,
+                            move.To, move.Name, true, move.OldReference, move.NewReference, current).ConfigureAwait(false);
+                        if (fresh != move || Directory.EnumerateFileSystemEntries(Path.Combine(move.From, move.OldName)).Any())
+                            throw new FilesDeviceChangedException();
+                        createdFolder = await FilesOriginalArtifactFile.CreateDirectoryAsync(move.To, move.Name, current)
+                            .ConfigureAwait(false);
+                    }
+                    else copiedFile = await FilesOriginalArtifactFile.DuplicateAsync(move, row, current).ConfigureAwait(false);
+                    return;
+                }
+                if (!move.Folder && (await HashPhysicalFileAsync(Path.Combine(move.From, move.OldName), current)
+                    .ConfigureAwait(false) is not { } hashed || NormalizeTextPreviewHash(hashed.Hash) != NormalizeTextPreviewHash(row.ContentHash)))
+                    throw new FilesDeviceChangedException();
                 moving = await FilesOriginalArtifactFile.MoveLease.AcquireAsync(move, current).ConfigureAwait(false);
                 await moving.PublishAsync(current).ConfigureAwait(false);
                 return;
@@ -981,9 +1009,10 @@ public sealed partial class FilesNativeBrowserService
                 var valid = await fence.ValidateAsync(current).ConfigureAwait(false);
                 createdFolder?.DemandUnchanged();
                 moving?.DemandCurrent();
+                if (copiedFile is not null) copiedFile.DemandUnchanged(original.DeviceMove!.Original.Size);
                 // Once a directory exists, any lost publication fence is an uncertain
                 // outcome. Preserve it for recovery and never replay the creation.
-                if (!valid && (createdFolder is not null || moving?.Moved == true))
+                if (!valid && (createdFolder is not null || copiedFile is not null || moving?.Moved == true))
                     throw new IOException("The device location changed. Refresh to check it in Files.");
                 return valid;
             });
@@ -1063,6 +1092,9 @@ public sealed partial class FilesNativeBrowserService
         catch (Exception error) { failures.Add(error); }
         finally
         {
+            if (copiedFile is not null)
+                try { await ObserveOriginalAsync(copiedFile.DisposeAsync().AsTask()).ConfigureAwait(false); }
+                catch (Exception error) { failures.Add(error); }
             if (moving is not null)
                 try { await ObserveOriginalAsync(moving.DisposeAsync().AsTask()).ConfigureAwait(false); }
                 catch (Exception error) { failures.Add(error); }
@@ -1115,7 +1147,8 @@ public sealed partial class FilesNativeBrowserService
         if (failures.Count != 0) throw new AggregateException("Original Files commit/audit/cleanup failed; the original cannot replay.", failures);
         return new(result, false, recorded?.Succeeded == true,
             committed ? recorded?.Succeeded == true
-                ? createdFolder is not null ? $"Created ‘{original.Name}’ on this device." : "Files updated."
+                ? original.OriginalOperation.Operation == "Copy" ? $"Created ‘{original.Name}’."
+                    : createdFolder is not null ? $"Created ‘{original.Name}’ on this device." : "Files updated."
                 : "Files updated. Choose Retry audit to finish recording the change."
                 : result?.Error?.Message ?? "Inspect the original Files operation.");
     }

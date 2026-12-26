@@ -130,7 +130,7 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
         ArgumentNullException.ThrowIfNull(originalAuthority);
         var parents = originalParents.ToArray();
         if (deviceMove is not null && (publishDeviceChange is null ||
-                operation.Operation is not ("Move" or "Rename" or "Delete" or "Restore")) ||
+                operation.Operation is not ("Move" or "Rename" or "Delete" or "Restore" or "Copy")) ||
             deviceMove is null && publishDeviceChange is not null && operation.Operation != "CreateFolder" ||
             originalStoreId == Guid.Empty || string.IsNullOrWhiteSpace(originalStoreRevision)
             || operation.State != FilesOperationState.Pending || operation.Id.Value == Guid.Empty
@@ -271,7 +271,7 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
                 // silently overwrite an existing item.
                 bool Taken(string candidate) => state.Items.Any(item => !item.Deleted && item.Metadata.ParentId == parent && item.Metadata.Name.Equals(candidate, StringComparison.OrdinalIgnoreCase));
                 var dot = name!.LastIndexOf('.');
-                var (stem, extension) = dot > 0 && !name.Contains(' ') ? (name[..dot], name[dot..]) : (name, string.Empty);
+                var (stem, extension) = dot > 0 && existing!.Metadata.Kind == HostedItemKind.File ? (name[..dot], name[dot..]) : (name, string.Empty);
                 var attempt = 0;
                 while (Taken(name))
                 {
@@ -319,6 +319,42 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
                     copyEvents.Add(new FilesChangeEvent(Guid.NewGuid().ToString("N"),
                         new(state.Events.Count + copyEvents.Count + 1), operation.Id, copyMetadata.Id, operation.ActorId,
                         operation.Operation, source.Metadata.CurrentRevisionId, copyRevision, now, copyMetadata));
+                }
+                if (deviceMove is { } copy)
+                {
+                    if (copied.Count != 1 || copy.Name != name || copy.OldName != existing!.Metadata.Name ||
+                        copy.Folder != (existing.Metadata.Kind == HostedItemKind.Folder) ||
+                        existing.Metadata.ParentId != parent || copy.From != copy.To ||
+                        existing.DeviceLocationKey is { } key && key != copy.Original.Key)
+                    {
+                        result = Fail<FilesOperation>(FilesErrorCode.RevisionConflict,
+                            "The item or destination changed. Refresh before duplicating.", operation.Operation, operation.ItemId);
+                        return state;
+                    }
+                    if (!copy.Folder)
+                    {
+                        var src = state.UploadedContents.SingleOrDefault(row => row.FileId == operation.ItemId &&
+                            row.RevisionId == operation.BaseRevisionId);
+                        if (src is null || rootRevision is not { } head ||
+                            state.RevisionContentReferences.GetValueOrDefault(src.RevisionId.ToString()) != copy.OldReference)
+                        {
+                            result = Fail<FilesOperation>(FilesErrorCode.RevisionConflict,
+                                "The source content changed. Refresh before duplicating.", operation.Operation, operation.ItemId);
+                            return state;
+                        }
+                        var target = copied[0].Metadata;
+                        var revisionRow = new FilesRevision(head, target.Id, null, now, _owner,
+                            "files-upload", src.ContentHash, src.SizeBytes, "files", head.ToString(), true);
+                        var independent = src with { FileId = target.Id, RevisionId = head, ExpectedRevision = null,
+                            ParentFolderId = parent, Name = copy.Name, CommittedAt = now, ProviderContentReference = copy.NewReference };
+                        state = state with
+                        {
+                            Revisions = [.. state.Revisions, revisionRow],
+                            UploadedContents = [.. state.UploadedContents, independent],
+                            RevisionContentReferences = new Dictionary<string, string?>(state.RevisionContentReferences)
+                                { [head.ToString()] = copy.NewReference }
+                        };
+                    }
                 }
                 var copyCommitted = operation with
                 {
@@ -389,9 +425,11 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
         catch when (originalAuthority is not null && actual.IsFaulted &&
             actual.Exception!.InnerExceptions.Count != 1) { throw actual.Exception!; }
         catch (Exception) when (originalAuthority is not null && actual.IsFaulted &&
-            actual.Exception!.InnerException is not (OriginalFilesStoreChangedException or FilesCommitAuthorityChangedException or FilesDirectoryCollisionException))
+            actual.Exception!.InnerException is not (OriginalFilesStoreChangedException or FilesCommitAuthorityChangedException or FilesDirectoryCollisionException or FilesDeviceChangedException))
         { throw actual.Exception!; }
         }
+        catch (FilesDeviceChangedException error) when (deviceMove is not null)
+        { return Fail<FilesOperation>(FilesErrorCode.RevisionConflict, error.Message, operation.Operation, operation.ItemId); }
         catch (FilesDirectoryCollisionException) when (publishDeviceChange is not null)
         { return Fail<FilesOperation>(FilesErrorCode.NameConflict, "A file or folder already has that name. Choose another.", operation.Operation, operation.ItemId); }
         catch (OriginalFilesStoreChangedException)

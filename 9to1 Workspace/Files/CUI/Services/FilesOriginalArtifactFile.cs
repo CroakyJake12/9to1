@@ -163,7 +163,10 @@ public sealed partial class FilesOriginalArtifactFile : IAsyncDisposable
     {
         var handle = CreateFileW(path, access, share, IntPtr.Zero, mode, flags, IntPtr.Zero);
         if (!handle.IsInvalid) return handle;
-        var error = Marshal.GetLastPInvokeError(); handle.Dispose(); throw new Win32Exception(error, "Canvas original handle acquisition failed.");
+        var error = Marshal.GetLastPInvokeError();
+        handle.Dispose();
+        if (mode == 1 && error is 80 or 183) throw new FilesDirectoryCollisionException();
+        throw new Win32Exception(error, "The original file could not be opened.");
     }
     private static async Task Observe(Task actual)
     { try { await actual.ConfigureAwait(false); } catch when (actual.IsFaulted) { throw actual.Exception!; } }

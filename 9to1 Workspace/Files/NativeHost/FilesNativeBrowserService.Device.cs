@@ -9,7 +9,7 @@ public sealed partial class FilesNativeBrowserService
         HostedItemId? targetParent, CancellationToken token)
     {
         if (row.Kind is not (HostedItemKind.File or HostedItemKind.Folder) ||
-            operation is not ("Rename" or "Move" or "Delete" or "Restore" or "Purge")) return null;
+            operation is not ("Rename" or "Copy" or "Move" or "Delete" or "Restore" or "Purge")) return null;
         var restoring = operation is "Restore" or "Purge";
         var (key, reference) = await workspace.Provider.DeviceLocationAsync(workspace.Configuration.StoreId,
             row, restoring, token).ConfigureAwait(false);
@@ -63,11 +63,11 @@ public sealed partial class FilesNativeBrowserService
                 folder, oldReference, newReference, token).ConfigureAwait(false);
             if (key is not null && key != move.Original.Key)
                 throw new FilesNameException("This item was replaced on disk. Refresh its folder before continuing.");
-            if (!folder && (row.SizeBytes != move.Original.Size ||
-                NormalizeTextPreviewHash(row.ContentHash) is not { } expected ||
-                await HashPhysicalFileAsync(Path.Combine(from, oldName), token).ConfigureAwait(false) is not { } actual ||
-                NormalizeTextPreviewHash(actual.Hash) != expected))
-                throw new FilesNameException("This file changed on disk. Its contents have been preserved.");
+            if (operation == "Copy" && folder && Directory.EnumerateFileSystemEntries(Path.Combine(from, oldName)).Any())
+                throw new FilesNameException("This folder contains items. Duplicate the files you need inside it.");
+            if (!folder && (row.SizeBytes != move.Original.Size || row.SizeBytes is > 16 * 1024 * 1024 ||
+                NormalizeTextPreviewHash(row.ContentHash) is null))
+                throw new FilesNameException("This file changed or exceeds the device preview limit. The original has been kept.");
             return move;
         }
         catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception or

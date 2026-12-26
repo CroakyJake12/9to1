@@ -27,7 +27,7 @@ public sealed partial class FilesNativeBrowserService
                 return true;
             });
             var page = await source.Observe(() => ListOriginalDeveloperAsync(originalActor, source, originalParent.Value,
-                cursor: cursor, token: token, expectedStoreId: originalStoreId)).ConfigureAwait(false);
+                cursor: cursor, token: token, expectedStoreId: originalStoreId, includeNavigation: true)).ConfigureAwait(false);
             var row = source.Invoke(() => page.Items.SingleOrDefault(item => item.Id == originalFile));
             if (row is not null)
             {

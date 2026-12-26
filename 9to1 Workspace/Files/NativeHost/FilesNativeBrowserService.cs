@@ -256,10 +256,7 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
         {
             RestoreOnly = restoreOnly,
             Locations = locations,
-            LibraryApps = workspace.Configuration.AppFolders
-                .Where(pair => locations.Any(folder => folder.Id == pair.Value))
-                .GroupBy(pair => pair.Value).Where(group => group.Count() == 1)
-                .ToDictionary(group => group.Key, group => group.Single().Key),
+            LibraryApps = LibraryAppsFor(workspace, locations),
             Ancestors = ancestors,
             Artifacts = artifacts.AsReadOnly()
         };
@@ -267,14 +264,23 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
         return issued;
     }
 
+    private static IReadOnlyDictionary<HostedItemId, string> LibraryAppsFor(
+        NativeFilesWorkspace workspace, IReadOnlyList<HostedItemMetadata> locations) =>
+        workspace.Configuration.AppFolders
+            .Where(pair => locations.Any(folder => folder.Id == pair.Value))
+            .GroupBy(pair => pair.Value).Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.Single().Key);
+
     private async Task<(IReadOnlyList<HostedItemMetadata> Locations, IReadOnlyList<HostedItemMetadata> Ancestors)>
         ReadNavigationAsync(NativeFilesWorkspace workspace, AuthenticatedResourceActor actor, HostedItemMetadata? folder,
-            IReadOnlyList<HostedItemMetadata>? displayedRoot, CancellationToken token)
+            IReadOnlyList<HostedItemMetadata>? displayedRoot, CancellationToken token,
+            FilesOriginalReadSourceScope? original = null)
     {
+        Task<T> Read<T>(Func<Task<T>> request) => original is null ? request() : original.Observe(request);
         // A sidebar read never adopts physical content or traverses the store. Use the
         // same bounded first page as Home. Hidden or inaccessible parents stop the trail.
-        var root = displayedRoot ?? (await workspace.Provider.ListAsync(null,
-            new FilesSearchQuery("", Limit: 100, Recursive: false), null, token).ConfigureAwait(false)).Items;
+        var root = displayedRoot ?? (await Read(() => workspace.Provider.ListAsync(null,
+            new FilesSearchQuery("", Limit: 100, Recursive: false), null, token)).ConfigureAwait(false)).Items;
         var locations = new List<HostedItemMetadata>();
         foreach (var item in root.Where(row => row.Kind == HostedItemKind.Folder && row.ParentId is null)
                      .OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase))
@@ -287,7 +293,7 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
         if (folder is not null) visited.Add(folder.Id.Value);
         while (folder?.ParentId is { } parent && ancestors.Count < 64 && visited.Add(parent.Value))
         {
-            var candidate = await workspace.Provider.GetAsync(parent, token).ConfigureAwait(false);
+            var candidate = await Read(() => workspace.Provider.GetAsync(parent, token)).ConfigureAwait(false);
             if (!candidate.IsSuccess || candidate.Value is not { Kind: HostedItemKind.Folder } ancestor ||
                 !await CanShowAsync(ancestor).ConfigureAwait(false)) break;
             ancestors.Add(ancestor);
@@ -298,11 +304,19 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
 
         async Task<bool> CanShowAsync(HostedItemMetadata item)
         {
-            try { await RequireMetadataAsync(item, actor, workspace.Configuration.StoreId, token).ConfigureAwait(false); }
+            try
+            {
+                if (original is null)
+                    await RequireMetadataAsync(item, actor, workspace.Configuration.StoreId, token).ConfigureAwait(false);
+                else
+                    await RequireOriginalDeveloperMetadataAsync(item, actor, workspace.Configuration.StoreId, original, token)
+                        .ConfigureAwait(false);
+            }
             catch (UnauthorizedAccessException)
             {
                 // Never continue in a different session in order to display a shortcut.
-                await RequireWorkspaceAsync(actor, workspace.Configuration.StoreId, token).ConfigureAwait(false);
+                if (original is null) await RequireWorkspaceAsync(actor, workspace.Configuration.StoreId, token).ConfigureAwait(false);
+                else await RequireOriginalDeveloperWorkspaceAsync(actor, workspace.Configuration.StoreId, original, token).ConfigureAwait(false);
                 return false;
             }
             return true;

@@ -188,7 +188,9 @@ public sealed partial class FilesOriginalArtifactFile
         var how = new LinuxOpenHow { Flags = flags, Mode = mode, Resolve = 0xeUL | (allowMountCrossing ? 0UL : 1UL) };
         var fd = LinuxOpenAt2(437, LinuxFd(parent), path, ref how, (ulong)Marshal.SizeOf<LinuxOpenHow>());
         if (fd >= 0) return new SafeFileHandle((IntPtr)fd, ownsHandle: true);
-        LinuxThrow(Marshal.GetLastPInvokeError(), "open Canvas Linux component");
+        var error = Marshal.GetLastPInvokeError();
+        if (error == 17 && (flags & 0xc0UL) == 0xc0UL) throw new FilesDirectoryCollisionException();
+        LinuxThrow(error, "open Canvas Linux component");
         throw new InvalidOperationException("No Canvas Linux descriptor was acquired.");
     }
     private static SafeFileHandle LinuxWrap(int fd, string operation)
