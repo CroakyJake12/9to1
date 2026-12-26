@@ -1072,7 +1072,9 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             else
             {
                 tab.EngineState = tab.Address.IsWeb ? BrowseEngineState.Crashed : BrowseEngineState.Unsupported;
-                tab.Status = tab.Address.IsWeb ? "The tab engine could not finish starting." : "The original native app could not finish starting. Its owner is retained.";
+                tab.Status = tab.Address.IsWeb ? "The web page couldn’t start." : "The app couldn’t finish starting.";
+                if (!tab.Address.IsWeb)
+                    tab.RestoreGuidance = "Try reopening this app from Apps. Details are available in Browser tools under Diagnostics.";
             }
             throw;
         }

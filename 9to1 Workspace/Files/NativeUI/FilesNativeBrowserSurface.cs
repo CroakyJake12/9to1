@@ -1457,6 +1457,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 ?? throw new InvalidDataException("The maintained Files folder artwork is unavailable.");
             _folderIcon = new Avalonia.Media.Imaging.Bitmap(stream);
         }
+        Avalonia.Media.RenderOptions.SetBitmapInterpolationMode(target, Avalonia.Media.Imaging.BitmapInterpolationMode.HighQuality);
         return _folderIcon;
     }
 
