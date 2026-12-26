@@ -12,7 +12,7 @@ using HavenOS.Apps.Dev.Autonomous;
 namespace Haven.Desktop.Services;
 
 /// <summary>Catalogue and inference through the same supervised device-local Dulche owner.</summary>
-internal sealed class DulcheSocketModelProvider(DulcheLocalClient client) : IOriginalPrivateContextModelProvider
+internal sealed partial class DulcheSocketModelProvider(DulcheLocalClient client) : IOriginalPrivateContextModelProvider
 {
     internal const string ProviderId = "dulche-local";
     private static readonly IReadOnlySet<ToolCapability> TextCapabilities =
@@ -96,25 +96,30 @@ internal sealed class DulcheSocketModelProvider(DulcheLocalClient client) : IOri
         return token => OriginalPrivateContextDispatch.ValidateProviderAsync(options, this, token);
     }
 
-    public async IAsyncEnumerable<string> StreamChatAsync(OllamaChatRequest request,
+    public IAsyncEnumerable<string> StreamChatAsync(OllamaChatRequest request, CancellationToken cancellationToken) =>
+        StreamCoreAsync(request, request.ReasoningId, cancellationToken);
+
+    private async IAsyncEnumerable<string> StreamCoreAsync(OllamaChatRequest request, string? reasoningId,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Model);
-        if (request.EnableTools || !string.IsNullOrWhiteSpace(request.ReasoningId) ||
+        if (request.EnableTools ||
             request.Messages.Any(message => message.Role is not ("system" or "user" or "assistant")))
-            throw new NotSupportedException("Use the typed Dulche tool route; explicit named reasoning is not advertised by this route.");
+            throw new NotSupportedException("Use the typed Dulche tool route.");
         if (request.Messages.Any(message => message.Images is { Count: > 0 }))
             await RequireCapabilityAsync(request.Model, ToolCapability.Vision, cancellationToken).ConfigureAwait(false);
 
         var messages = OpenAiCompatibleModelProviderBase.BuildToolMessages(
             request.Messages.Select(message => new OllamaToolTurn(message.Role, message.Content, Images: message.Images)).ToArray(),
             request.SystemPrompt);
-        await foreach (var piece in client.StreamLocalModelAsync(new
+        var payload = await BindReasoningAsync(request.Model, reasoningId, new
         {
             model = request.Model, messages, stream = true,
             specialist_id = request.Options?.SpecialistId?.ToString("D"),
             temperature = Math.Clamp(request.Options?.Temperature ?? 0.7, 0, 2),
-        }, cancellationToken, PrivateDispatch(request.Options)).ConfigureAwait(false)) yield return piece;
+        }, cancellationToken).ConfigureAwait(false);
+        await foreach (var piece in client.StreamLocalModelAsync(payload, cancellationToken,
+            PrivateDispatch(request.Options)).ConfigureAwait(false)) yield return piece;
     }
 
     public async Task<string> CompleteAsync(OllamaChatRequest request, CancellationToken cancellationToken)
@@ -124,11 +129,13 @@ internal sealed class DulcheSocketModelProvider(DulcheLocalClient client) : IOri
         return result.ToString();
     }
 
-    public async Task<OllamaToolResponse> ChatWithToolsAsync(OllamaToolRequest request, CancellationToken cancellationToken)
+    public Task<OllamaToolResponse> ChatWithToolsAsync(OllamaToolRequest request, CancellationToken cancellationToken) =>
+        ToolsCoreAsync(request, request.ReasoningId, cancellationToken);
+
+    private async Task<OllamaToolResponse> ToolsCoreAsync(OllamaToolRequest request, string? reasoningId,
+        CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Model);
-        if (!string.IsNullOrWhiteSpace(request.ReasoningId))
-            throw new NotSupportedException("Dulche has not advertised this explicit named reasoning selection.");
         var capabilities = await RequireCapabilityAsync(request.Model, ToolCapability.Tools, cancellationToken).ConfigureAwait(false);
         if (request.Messages.Any(message => message.Images is { Count: > 0 }) &&
             !capabilities.Contains(ToolCapability.Vision))
@@ -160,7 +167,7 @@ internal sealed class DulcheSocketModelProvider(DulcheLocalClient client) : IOri
             }
         }
         var content = new StringBuilder();
-        var payload = new
+        var payload = await BindReasoningAsync(request.Model, reasoningId, new
         {
             model = request.Model,
             specialist_id = request.Options?.SpecialistId?.ToString("D"),
@@ -177,7 +184,7 @@ internal sealed class DulcheSocketModelProvider(DulcheLocalClient client) : IOri
             }).ToArray(),
             tool_choice = "auto", stream = true,
             temperature = Math.Clamp(request.Options?.Temperature ?? 0.7, 0, 2),
-        };
+        }, cancellationToken).ConfigureAwait(false);
         await foreach (var delta in client.StreamLocalToolModelAsync(payload, Observe, cancellationToken, PrivateDispatch(request.Options)).ConfigureAwait(false))
             content.Append(delta);
         if ((calls.Count > 0) != (finish == "tool_calls"))

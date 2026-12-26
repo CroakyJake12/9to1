@@ -173,7 +173,12 @@ public sealed partial class App
                 Func<string, string, CancellationToken, Task<IReadOnlyList<string>?>> advertisedLevels =
                     async (providerId, modelId, ct) =>
                     {
-                        if (personalDen?.HasAcquiredProvider != true)
+                        // The socket daemon knows the actual installed engine
+                        // and verified options even when no Den has been opened.
+                        var transport = registry.Find(providerId);
+                        if (transport is DulcheSocketModelProvider local)
+                            return await local.AdvertisedReasoningAsync(modelId, ct);
+                        if (transport is not INamedReasoningProvider || personalDen?.HasAcquiredProvider != true)
                             return null;
                         try
                         {

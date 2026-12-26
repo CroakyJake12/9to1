@@ -86,11 +86,13 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private string? _registeredContextOverride;
     private EffortLevel? _effortOverride;
     private Func<Guid, ModelOutcome?>? _readOutcome;
+    private Action<Guid, ModelOutcome>? _bindTaskOutcome;
 
     internal void BindOutcomes(HomeModelOutcomes outcomes, AuthenticatedResourceActor actor, Guid tabId)
     {
         outcomes.Bind(actor, tabId, ConversationId);
         _readOutcome = conversation => outcomes.Read(actor, tabId, conversation);
+        _bindTaskOutcome = (conversation, choice) => outcomes.Choose(actor, tabId, conversation, choice);
     }
     private ModelDescriptor? _selectedModel;
     private bool _hasCommittedHomeRoute;
@@ -1671,6 +1673,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         // Snapshot the choice at admission. A new task has its own durable
         // identity. A temporary chat or a Just Chat restriction must never
         // become a persisted tool-using task through this shortcut.
+        var startsNewTask = false;
         var wantsTask = outcome?.StartsTask() == true || GoalExecutionSemantics.IsGoalPrompt(instruction);
         if (regeneration is null && originalConversation.Mode == HavenMode.Chat && wantsTask &&
             (originalConversation.IsTemporary || EffectiveChatActionMode == ChatActionMode.JustChat || _dual is { IsActive: true }))
@@ -1697,6 +1700,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 routedNow,
                 routedNow,
                 SpaceId: _conversation.SpaceId);
+            startsNewTask = true;
             _conversation = routedTaskConversation;
             originalConversation = routedTaskConversation;
             _originalDraftInputOwner = null;
@@ -1824,6 +1828,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             DemandOriginalChatPublication();
             _bus.Fire("Chat.Composer.Send.Click");
             DemandOriginalChatPublication();
+            if (startsNewTask && outcome is { } selectedOutcome)
+                _bindTaskOutcome?.Invoke(originalConversation.Id, selectedOutcome);
             CaptureModelWork(admittedModel);
             _isSending = true;
             _sendStartTick = Environment.TickCount64;
