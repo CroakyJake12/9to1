@@ -55,20 +55,55 @@ public static class CuiToolTips
         if (sender is not Control control || ToolTip.GetTip(control) is not string text) return;
         // A delayed pointer request can outlive its row during a navigation
         // or while a command temporarily disables its owner.
-        if (!control.IsPointerOver && !control.IsKeyboardFocusWithin)
+        if (!control.IsAttachedToVisualTree() || !control.IsEffectivelyVisible ||
+            !control.IsPointerOver && !control.IsKeyboardFocusWithin)
         {
             args.Cancel = true;
             return;
         }
         // Keep shortcut hints and descriptions, and never drop the complete
         // title when an ellipsis has actually been painted.
-        if (control is not Button) return;
-        foreach (var label in control.GetVisualDescendants().OfType<TextBlock>())
+        if (control is Button)
         {
-            if (!label.IsEffectivelyVisible || label.Bounds.Width <= 0 || label.Text != text) continue;
-            if (label.TextLayout.TextLines.Any(line => line.HasCollapsed || line.HasOverflowed)) return;
-            args.Cancel = true;
-            return;
+            foreach (var label in control.GetVisualDescendants().OfType<TextBlock>())
+            {
+                if (!label.IsEffectivelyVisible || label.Bounds.Width <= 0 || label.Text != text) continue;
+                if (!label.TextLayout.TextLines.Any(line => line.HasCollapsed || line.HasOverflowed))
+                    args.Cancel = true;
+                break;
+            }
+        }
+        if (!args.Cancel) WatchVisibility(control);
+    }
+
+    // Retained tabs and inspectors hide an ancestor without detaching the
+    // authored button. Observe the active hint only, for the time it is open.
+    private static void WatchVisibility(Control control)
+    {
+        var chain = control.GetSelfAndVisualAncestors().ToArray();
+        control.DetachedFromVisualTree += Detached;
+        foreach (var item in chain) item.PropertyChanged += Changed;
+
+        void Detached(object? sender, VisualTreeAttachmentEventArgs args) => Close();
+
+        void Changed(object? sender, AvaloniaPropertyChangedEventArgs change)
+        {
+            if (change.Property == ToolTip.IsOpenProperty && ReferenceEquals(control, sender) && change.NewValue is false)
+                Unsubscribe();
+            else if (change.Property == Visual.IsVisibleProperty && change.NewValue is false)
+                Close();
+        }
+
+        void Unsubscribe()
+        {
+            control.DetachedFromVisualTree -= Detached;
+            foreach (var item in chain) item.PropertyChanged -= Changed;
+        }
+
+        void Close()
+        {
+            Unsubscribe();
+            if (ToolTip.GetIsOpen(control)) ToolTip.SetIsOpen(control, false);
         }
     }
 

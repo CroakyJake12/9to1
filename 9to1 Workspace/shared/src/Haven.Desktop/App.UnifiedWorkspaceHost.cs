@@ -1649,12 +1649,19 @@ public sealed partial class App
             void WriteScope(Action body) => CloudflareOriginalExecutionGuard.InvokeOriginal(this, () =>
             { DemandCurrent(); body(); return true; });
             void WriteRetain(Task actual) { _ = Track(actual); }
-            var boardsSource = new NativeHomeArtifactLibrarySource(_home,
-                _services.GetRequiredService<Haven.Infrastructure.NotesRepository>(),
-                _services.GetRequiredService<Haven.Infrastructure.VerifiedNotesRepository>(),
+            var notes = _services.GetRequiredService<Haven.Infrastructure.NotesRepository>();
+            var verified = _services.GetRequiredService<Haven.Infrastructure.VerifiedNotesRepository>();
+            var notesSetup = _services.GetRequiredService<BoardsOriginalStoreSetupBackend>();
+            if (!notesSetup.HasOriginalComposition(notes,
+                    _services.GetRequiredService<Haven.Infrastructure.NotesLocalStoreEvidenceProvider>(), _home, approvals))
+                throw new UnauthorizedAccessException("Reconnect Library from the current Home profile.");
+            NativeHomeArtifactLibrarySource LocalDocuments(bool write) => new(_home, notes, verified,
                 _services.GetRequiredService<HomeNotesResourceAdmissionSource>(), actor,
-                "home-library:" + request.TabId.ToString("D"),
-                (authorization, token) => PresentHomeLibraryReviewAsync(approvals, authorization, token), Admit, Parent, Alive);
+                (write ? "home-write-library:" : "home-library:") + request.TabId.ToString("D"),
+                (authorization, token) => PresentHomeLibraryReviewAsync(approvals, authorization, token),
+                Admit, Parent, Alive, openWrite: write);
+            var boardsSource = LocalDocuments(false);
+            var writeSource = LocalDocuments(true);
             var browser = _services.GetRequiredService<HavenOS.Files.NativeHost.FilesNativeBrowserService>();
             var boardRead = _boardReadSource ?? throw new UnauthorizedAccessException("The original Home Files board reader is unavailable.");
             if (!browser.IsBoundToOriginalComposition(
@@ -1675,7 +1682,7 @@ public sealed partial class App
                 conversations: _services.GetRequiredService<IConversationRepository>(),
                 spaces: _services.GetRequiredService<SpacesOriginalStoreSetupBackend>());
             source = new(_home.StateStore, new("boards", "Boards", boardsSource), new("files", "Files", filesSource),
-                new("present", "Present", presentations), new("data", "Data", workbooks),
+                new("write", "Write", writeSource), new("present", "Present", presentations), new("data", "Data", workbooks),
                 new("spaces", "Spaces", conversations));
             var preparedFiles = new System.Runtime.CompilerServices.ConditionalWeakTable<HomeDeepLink, AppContentAddress>();
             var preparedBoards = new System.Runtime.CompilerServices.ConditionalWeakTable<HomeDeepLink, PreparedBoardRead>();
@@ -1732,6 +1739,9 @@ public sealed partial class App
                 if (presentations.TryGetLocation(link, out var presentation)) address = presentation;
                 else if (workbooks.TryGetLocation(link, out var workbook)) address = workbook;
                 else if (conversations.TryGetLocation(link, out var chat)) address = chat;
+                else if (link.OwnerApp == "write" && link.TargetRouteId == "write.document" &&
+                    Guid.TryParseExact(link.ObjectId, "D", out var doc) && doc != Guid.Empty && link.ObjectId == doc.ToString("D"))
+                    address = EditorDocumentLocation.For("write", "Write", doc, null).Address;
                 else if (link.OwnerApp == "boards" && link.TargetRouteId == "boards.notebook" &&
                     Guid.TryParseExact(link.ObjectId, "D", out var id) && id != Guid.Empty && link.ObjectId == id.ToString("D"))
                     address = AppContentAddress.Parse("9to1://boards/notebooks/" + id.ToString("D"));
@@ -1758,6 +1768,17 @@ public sealed partial class App
                 return accepted;
             }, source, theme, PrepareFilesNavigation)
             {
+                ConfigureDocuments = async (operation, expected, token) =>
+                {
+                    DemandCurrent();
+                    if (expected is not null && expected.Actor != actor || !await ObserveAppearanceAuthorityAsync(token))
+                        throw new UnauthorizedAccessException("Reopen Library to review this profile.");
+                    var result = await notesSetup.ExecuteWithinOriginalSourceAsync(operation, expected, Parent, WriteRetain, token);
+                    DemandCurrent();
+                    if (result.Actor != actor || !await ObserveAppearanceAuthorityAsync(token))
+                        throw new UnauthorizedAccessException("Reopen Library to review this profile.");
+                    return result;
+                },
                 QueueFilesSetup = settlement => IsCurrent && _workspace is { } workspace &&
                     workspace.QueueNavigation(new(request.TabId, AppContentAddress.Parse("9to1://files"), true), settlement)
             };
@@ -1767,8 +1788,8 @@ public sealed partial class App
                 page.SetBoardCreationHost(BoardsBrowseAppContentFactory.CreateOriginalHomeBoardCreationHost(
                     CreateAndOpenBoardAsync, request, _windowLifetime), BoardsViewModel.CreateNewBoardDraftBytes);
             }
-            else if (BrowseOmniboxSearchRoute.TryParseForApp(request.Address, out var searchText, out var app))
-                page.SetInitialSearch(searchText, app == "files", app);
+            else if (BrowseOmniboxSearchRoute.TryParseView(request.Address, out var searchText, out var app, out var view))
+                page.SetInitialView(searchText, app, view);
             return page;
         }
         private async Task PresentBoardReviewAsync(HomeNativeApprovalWindowOwner approvals,

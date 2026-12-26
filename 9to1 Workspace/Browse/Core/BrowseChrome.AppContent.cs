@@ -93,7 +93,7 @@ public sealed partial class BrowseChrome
         && address.Authority == "home" && address.ResourceSegments.Count == 0;
     private bool IsOwnedCanvas(AppContentAddress address) => address.Namespace == AppContentNamespace.Browse
         && ((address.Authority is "home" or "newtab" && address.ResourceSegments.Count == 0)
-            || BrowseOmniboxSearchRoute.TryParse(address, out _, out _)
+            || BrowseOmniboxSearchRoute.TryParseView(address, out _, out _, out _)
             || (address.Authority == "home" && address.ResourceSegments.SequenceEqual(new[] { "library", "boards" }, StringComparer.Ordinal))
             || ((address.Authority == "home" && address.ResourceSegments is ["settings", _] or ["hubs"] or ["hubs", "customise"] or ["explore"] or ["apps"] or ["briefing"] or ["specialists"] ||
                  address.Authority == "newtab" && address.ResourceSegments is ["customise"]) &&

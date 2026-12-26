@@ -19,7 +19,7 @@ internal interface IHomeOriginalLibrarySource : IHomeArtifactSearchIndex, IHomeA
 
 /// <summary>The existing shared Library index contract over a real reviewed Notes snapshot.
 /// Notes owns every document, UUID, revision, read witness and one-use Home admission. This
-/// adapter publishes Boards metadata only; it creates no index file, document copy or grant.</summary>
+/// adapter projects a single app’s metadata. No index, document copy or grant is created.</summary>
 internal sealed class NativeHomeArtifactLibrarySource : IHomeOriginalLibrarySource
 {
     private sealed record Entry(HomeArtifactReference View, NotesDocumentSummary Summary);
@@ -36,7 +36,12 @@ internal sealed class NativeHomeArtifactLibrarySource : IHomeOriginalLibrarySour
     private readonly Action<Action> _parent;
     private readonly Func<CancellationToken, Task> _admit;
     private readonly Func<bool> _alive;
-    private readonly bool _writeSelectionMode;
+    private readonly bool _writeSelectionMode, _openWrite;
+    private bool WriteCatalogue => _writeSelectionMode || _openWrite;
+    private (INotesOriginalLibraryReadRequest Request, NotesOriginalLibrarySnapshot Snapshot,
+        HomeNotesLibraryReadAdmission Admission)? _writeReview;
+    private long? _pendingVersion;
+    internal bool NeedsSetup { get; private set; }
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _sync = new();
     private readonly List<Operation> _operations = [];
@@ -55,12 +60,14 @@ internal sealed class NativeHomeArtifactLibrarySource : IHomeOriginalLibrarySour
         VerifiedNotesRepository verified, HomeNotesResourceAdmissionSource admission,
         AuthenticatedResourceActor actor, string session,
         Func<HomePermissionAuthorization, CancellationToken, Task> present,
-        Func<CancellationToken, Task> admit, Action<Action> parent, Func<bool> alive, bool writeSelectionMode = false)
+        Func<CancellationToken, Task> admit, Action<Action> parent, Func<bool> alive, bool writeSelectionMode = false, bool openWrite = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(session);
         _home = home; _notes = notes; _verified = verified; _admission = admission; _actor = actor;
         _session = session; _present = present; _admit = admit; _parent = parent; _alive = alive;
+        if (writeSelectionMode && openWrite) throw new ArgumentException("Select only one Write presentation.");
         _writeSelectionMode = writeSelectionMode;
+        _openWrite = openWrite;
         if (!admission.IsBoundToOriginalNotes(notes) ||
             !ReferenceEquals(home.Services.GetService(typeof(NotesRepository)), notes) ||
             !ReferenceEquals(home.Services.GetService(typeof(HomeNotesResourceAdmissionSource)), admission))
@@ -82,12 +89,14 @@ internal sealed class NativeHomeArtifactLibrarySource : IHomeOriginalLibrarySour
             var identity = query with { Offset = 0, Cursor = null };
             if (query.Offset == 0)
             {
-                _entries.Clear(); _writeEntries.Clear(); _metadata = null; _query = null;
-                var read = await ReadAsync(null, originals, token, _writeSelectionMode).ConfigureAwait(false);
-                if (_writeSelectionMode)
+                _entries.Clear(); _writeEntries.Clear(); _writeReview = null; _metadata = null; _query = null;
+                NeedsSetup = false;
+                var read = await ReadAsync(null, originals, token, WriteCatalogue).ConfigureAwait(false);
+                if (WriteCatalogue)
                 {
+                    _writeReview = read;
                     foreach (var metadata in read.Snapshot.Metadata.Where(value => !value.IsDeleted &&
-                                 !StringComparer.Ordinal.Equals(value.Product, "boards")))
+                                 !StringComparer.OrdinalIgnoreCase.Equals(value.Product, "boards")))
                     {
                         var row = metadata.Summary;
                         if (row.Id == Guid.Empty || row.Version < 1 || string.IsNullOrWhiteSpace(row.Title))
@@ -95,7 +104,7 @@ internal sealed class NativeHomeArtifactLibrarySource : IHomeOriginalLibrarySour
                         var id = row.Id.ToString("D");
                         var reference = new HomeArtifactReference("write", id, row.Title, "Write document",
                             "Write library", _actor.ProfileId, null, row.UpdatedAt, false, false, false, false, [],
-                            new(HomeRoute.Library, "write", id, "select", "write.document"));
+                            new(HomeRoute.Library, "write", id, _openWrite ? "open" : "select", "write.document"));
                         if (!_writeEntries.TryAdd(id, new(reference, row)))
                             throw new InvalidDataException("The original Notes owner returned duplicate Write identities.");
                     }
@@ -104,11 +113,11 @@ internal sealed class NativeHomeArtifactLibrarySource : IHomeOriginalLibrarySour
                     _metadata = _notes.CreateOriginalBoardsSummarySource(read.Request, read.Snapshot, read.Admission);
                 _query = identity;
             }
-            else if (_query != identity || (!_writeSelectionMode && _metadata is null))
+            else if (_query != identity || (!WriteCatalogue && _metadata is null))
                 throw Refuse("LibraryPageChanged", "Refresh Library before opening another page.");
-            if (_writeSelectionMode)
+            if (WriteCatalogue)
             {
-                await DemandCurrentAsync(originals, token).ConfigureAwait(false);
+                await DemandWriteSnapshotAsync(originals, token).ConfigureAwait(false);
                 var selectedText = query.Text?.Trim();
                 return _writeEntries.Values.Select(value => value.View).Where(value => string.IsNullOrEmpty(selectedText) ||
                     value.DisplayName.Contains(selectedText, StringComparison.CurrentCultureIgnoreCase)).ToArray();
@@ -135,9 +144,9 @@ internal sealed class NativeHomeArtifactLibrarySource : IHomeOriginalLibrarySour
     public Task<HomeArtifactReference?> GetByIdAsync(string ownerApp, string artifactId, CancellationToken cancellationToken) =>
         RunAsync<HomeArtifactReference?>(async (originals, token) =>
         {
-            if (_writeSelectionMode && ownerApp == "write" && _writeEntries.TryGetValue(artifactId, out var writeEntry))
+            if (WriteCatalogue && ownerApp == "write" && _writeEntries.TryGetValue(artifactId, out var writeEntry))
             {
-                await DemandCurrentAsync(originals, token).ConfigureAwait(false);
+                await DemandWriteSnapshotAsync(originals, token).ConfigureAwait(false);
                 return writeEntry.View;
             }
             if (ownerApp != "boards" || !_entries.TryGetValue(artifactId, out var entry)) return null;
@@ -147,8 +156,8 @@ internal sealed class NativeHomeArtifactLibrarySource : IHomeOriginalLibrarySour
     public Task<bool> CanReadAsync(string ownerApp, string artifactId, CancellationToken cancellationToken) =>
         RunAsync(async (originals, token) =>
         {
-            if (_writeSelectionMode && ownerApp == "write" && _writeEntries.ContainsKey(artifactId))
-            { await DemandCurrentAsync(originals, token).ConfigureAwait(false); return true; }
+            if (WriteCatalogue && ownerApp == "write" && _writeEntries.ContainsKey(artifactId))
+            { await DemandWriteSnapshotAsync(originals, token).ConfigureAwait(false); return true; }
             return ownerApp == "boards" && _entries.TryGetValue(artifactId, out var entry) &&
                 await IsCurrentEntryAsync(entry, originals, token).ConfigureAwait(false);
         }, cancellationToken);
@@ -161,7 +170,7 @@ internal sealed class NativeHomeArtifactLibrarySource : IHomeOriginalLibrarySour
             !_writeEntries.TryGetValue(selected.ArtifactId, out var entry) ||
             !ReferenceEquals(selected.OpenLink, entry.View.OpenLink) || selected.ArtifactId != entry.Summary.Id.ToString("D"))
             throw new UnauthorizedAccessException("Choose a Write document from this exact reviewed Home Library page.");
-        await DemandCurrentAsync(originals, token).ConfigureAwait(false);
+        await DemandWriteSnapshotAsync(originals, token).ConfigureAwait(false);
         // This is a metadata reference only. The embedding host performs a fresh, exact
         // write.document.read review and rejects a changed version before showing content.
         var reference = new BoardEmbeddedArtifactReference("write", entry.Summary.Id,
@@ -172,6 +181,18 @@ internal sealed class NativeHomeArtifactLibrarySource : IHomeOriginalLibrarySour
 
     public Task<bool> CanOpenAsync(HomeDeepLink link, CancellationToken cancellationToken) => RunAsync(async (originals, token) =>
     {
+        if (_openWrite && link.OwnerApp == "write" && link.TargetRouteId == "write.document" &&
+            _writeEntries.TryGetValue(link.ObjectId, out var writeEntry) && ReferenceEquals(link, writeEntry.View.OpenLink))
+        {
+            await DemandWriteSnapshotAsync(originals, token).ConfigureAwait(false);
+            var exact = await ReadAsync(writeEntry.Summary.Id, originals, token, expectedWriteVersion: writeEntry.Summary.Version)
+                .ConfigureAwait(false);
+            var selected = exact.Snapshot.SelectedDocument;
+            if (selected is null || selected.Id != writeEntry.Summary.Id || selected.Version != writeEntry.Summary.Version ||
+                BoardsWorkspaceService.IsBoardsNotebook(selected)) return false;
+            await DemandWriteSnapshotAsync(originals, token).ConfigureAwait(false);
+            return true;
+        }
         if (link.OwnerApp != "boards" || link.TargetRouteId != "boards.notebook" ||
             !_entries.TryGetValue(link.ObjectId, out var entry) || !ReferenceEquals(link, entry.View.OpenLink) ||
             !await IsCurrentEntryAsync(entry, originals, token).ConfigureAwait(false)) return false;
@@ -183,6 +204,14 @@ internal sealed class NativeHomeArtifactLibrarySource : IHomeOriginalLibrarySour
             !BoardsWorkspaceService.IsBoardsNotebook(document)) return false;
         return await IsCurrentEntryAsync(entry, originals, token).ConfigureAwait(false);
     }, cancellationToken);
+
+    private async Task DemandWriteSnapshotAsync(CloudflareOriginalTaskLedger originals, CancellationToken token)
+    {
+        var read = _writeReview ?? throw Refuse("LibraryRefreshRequired", "Refresh Library to see Write documents.");
+        await originals.AwaitAsync(originals.Invoke(() => _notes.RevalidateOriginalLibrarySnapshotAsync(
+            read.Request, read.Snapshot, read.Admission, token))).ConfigureAwait(false);
+        await DemandCurrentAsync(originals, token).ConfigureAwait(false);
+    }
 
     private async Task<bool> IsCurrentEntryAsync(Entry entry, CloudflareOriginalTaskLedger originals, CancellationToken token)
     {
@@ -203,7 +232,7 @@ internal sealed class NativeHomeArtifactLibrarySource : IHomeOriginalLibrarySour
 
     private async Task<(INotesOriginalLibraryReadRequest Request, NotesOriginalLibrarySnapshot Snapshot,
         HomeNotesLibraryReadAdmission Admission)> ReadAsync(Guid? documentId, CloudflareOriginalTaskLedger originals,
-        CancellationToken token, bool writeLibraryRead = false)
+        CancellationToken token, bool writeLibraryRead = false, long? expectedWriteVersion = null)
     {
         // Stable producer callbacks resolve the currently serialized ORIGINAL operation,
         // rather than capturing an already-settled query ledger in the saved read witness.
@@ -234,7 +263,7 @@ internal sealed class NativeHomeArtifactLibrarySource : IHomeOriginalLibrarySour
                     _pending = null; // Actual explicit refusal, no execution claim or read to replay.
             }
         }
-        if (_pending is { } pending && pending.Request.DocumentId != documentId)
+        if (_pending is { } pending && (pending.Request.DocumentId != documentId || expectedWriteVersion != _pendingVersion))
             throw Refuse("LibraryReviewPending", "Finish the existing Library review before choosing another item.");
         if (_pending is null)
         {
@@ -243,18 +272,29 @@ internal sealed class NativeHomeArtifactLibrarySource : IHomeOriginalLibrarySour
             if (!_notes.IsIssuedOriginalSetupInspection(inspection))
                 throw new InvalidDataException("The original Notes setup observation has a different issuer.");
             if (inspection.State != NotesOriginalStoreSetupState.Available)
-                throw Refuse(inspection.Code, inspection.Message);
+            {
+                NeedsSetup = inspection.State == NotesOriginalStoreSetupState.MissingIdentity;
+                throw Refuse(inspection.Code, NeedsSetup ? "Connect local documents to include these results." : inspection.Message);
+            }
             var request = await originals.AwaitAsync(originals.Invoke(() =>
                 _notes.PrepareOriginalLibraryReadAsync(documentId, token).AsTask())).ConfigureAwait(false);
             var scope = new ResourceScope(HomeNotesResourceAdmissionSource.ScopeKind,
                 request.StoreObservation.StoreIdentity.StoreId.ToString("D"), request.StoreObservation.Revision, ResourceAccess.Read);
-            var readAction = writeLibraryRead ? HomeNotesResourceAdmissionSource.WriteLibraryReadAction : HomeNotesResourceAdmissionSource.ReadAction;
+            var readAction = expectedWriteVersion is not null ? HomeNotesResourceAdmissionSource.WriteReadAction :
+                writeLibraryRead ? HomeNotesResourceAdmissionSource.WriteLibraryReadAction : HomeNotesResourceAdmissionSource.ReadAction;
             var allowed = await originals.AwaitAsync(originals.Invoke(() => _admission.EvaluateWithinOriginalSourceAsync(
                 _actor, readAction, scope, Own, Retain, token))).ConfigureAwait(false);
-            if (!allowed.Allowed) throw Refuse("LibrarySetupRequired", "Set up or explicitly import this existing Notes store in Boards before browsing its Library references.");
-            var review = await originals.AwaitAsync(originals.Invoke(() => writeLibraryRead
-                ? _admission.RequestWriteLibrarySnapshotWithinOriginalSourceAsync(request, _session, Own, Retain, token)
-                : _admission.RequestLibrarySnapshotWithinOriginalSourceAsync(request, _session, Own, Retain, token))).ConfigureAwait(false);
+            if (!allowed.Allowed)
+            {
+                NeedsSetup = true;
+                throw Refuse("LibrarySetupRequired", "Check local documents access to include these results.");
+            }
+            var review = await originals.AwaitAsync(originals.Invoke(() => expectedWriteVersion is { } version
+                ? _admission.RequestWriteDocumentReadWithinOriginalSourceAsync(request, version, _session, Own, Retain, token)
+                : writeLibraryRead
+                    ? _admission.RequestWriteLibrarySnapshotWithinOriginalSourceAsync(request, _session, Own, Retain, token)
+                    : _admission.RequestLibrarySnapshotWithinOriginalSourceAsync(request, _session, Own, Retain, token))).ConfigureAwait(false);
+            _pendingVersion = expectedWriteVersion;
             _pending = (request, review); // Retain before any presenter, dispatch or source fault.
         }
         var original = _pending!.Value;
@@ -447,6 +487,8 @@ internal sealed class NativeCompositeHomeLibrarySource : IHomeOriginalLibrarySou
     internal IEnumerable<string> OwnerApps => _owners.Keys;
     public string? AvailabilityNotice { get { lock (_sync) return _notice; } }
     public HomeLibraryService CreateService(IHomeDeepLinkRouter router) => new(this, this, router, new HomeCoreLibraryPreferences(_home));
+    internal bool RequiresDocumentSetup => _members.Any(member =>
+        member.Source is NativeHomeArtifactLibrarySource { NeedsSetup: true });
     internal bool RequiresFilesSetup => _members.Any(member =>
         member.Source is NativeHomeFilesLibrarySource { RequiresWorkspaceSetup: true });
 
@@ -466,10 +508,19 @@ internal sealed class NativeCompositeHomeLibrarySource : IHomeOriginalLibrarySou
                 if (!string.IsNullOrWhiteSpace(member.Source.AvailabilityNotice)) notices.Add(member.Source.AvailabilityNotice!);
             }
             catch (Exception cause) when (member.Source.IsExpectedRefusal(cause))
-            { notices.Add(member.DisplayName + ": " + cause.Message); }
+            {
+                if (member.Source is NativeHomeArtifactLibrarySource { NeedsSetup: true }) continue;
+                notices.Add(member.DisplayName + " · " + cause.Message);
+            }
         }
         token.ThrowIfCancellationRequested(); Demand();
         lock (_sync) _notice = notices.Count == 0 ? null : string.Join(" ", notices);
+        if (!succeeded && notices.Count == 0 && RequiresDocumentSetup)
+        {
+            var setup = new HomeFeatureProviderException("LibraryNeedsDocuments", "Connect local documents to include these results.");
+            _refusals.Add(setup, new());
+            throw setup;
+        }
         if (!succeeded && notices.Count > 0)
         {
             var refusal = new HomeFeatureProviderException("LibrarySourcesUnavailable", string.Join(" ", notices));

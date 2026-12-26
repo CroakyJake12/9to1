@@ -102,7 +102,7 @@ internal sealed class UnifiedHomeContentFactory : IBrowseInternalContentFactory
         // Feature routes belong to Home only, and each requires its genuine composed owner.
         var isHome = request.Address.Authority == "home";
         var admissibleSegments = segments.Count == 0 ||
-            (isHome && _library is not null && BrowseOmniboxSearchRoute.TryParse(request.Address, out _, out _)) ||
+            (isHome && _library is not null && BrowseOmniboxSearchRoute.TryParseView(request.Address, out _, out _, out _)) ||
             (isHome && _library is not null && segments.SequenceEqual(new[] { "library", "boards" }, StringComparer.Ordinal)) ||
             (isHome && segments.SequenceEqual(new[] { "hubs", "customise" }, StringComparer.Ordinal)) ||
             RecognizesNestedCanvas(request.Address) ||
@@ -202,7 +202,7 @@ internal sealed class UnifiedHomeContentFactory : IBrowseInternalContentFactory
                         CloudflareOriginalExecutionGuard.InvokeOriginal(this, () =>
                             _page = new UnifiedHomePage(
                                 (_request.Address.ResourceSegments.SequenceEqual(new[] { "library", "boards" }, StringComparer.Ordinal) ||
-                                    BrowseOmniboxSearchRoute.TryParse(_request.Address, out _, out _))
+                                    BrowseOmniboxSearchRoute.TryParseView(_request.Address, out _, out _, out _))
                                     ? _request with { Address = AppContentAddress.Parse("browse://home/library") } : _request, _owner._modes, _owner._dashboard,
                                 _owner._discover, _owner._queue, (text, token) => _owner._prepareAiDraft(_request, text, token), _owner._aiAvailable,
                                 _owner._events is null ? null : () => _owner._events(_request),

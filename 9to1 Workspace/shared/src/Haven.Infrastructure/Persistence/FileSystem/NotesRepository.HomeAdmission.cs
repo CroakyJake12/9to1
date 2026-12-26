@@ -293,6 +293,12 @@ public sealed partial class NotesRepository
     public IBoardsNotebookSummarySource CreateOriginalBoardsSummarySource(INotesOriginalLibraryReadRequest originalRequest,
         NotesOriginalLibrarySnapshot originalSnapshot, HomeNotesLibraryReadAdmission originalHome)
     {
+        return ReviewedSummaries(originalRequest, originalSnapshot, originalHome);
+    }
+
+    private OriginalBoardsSummarySource ReviewedSummaries(INotesOriginalLibraryReadRequest originalRequest,
+        NotesOriginalLibrarySnapshot originalSnapshot, HomeNotesLibraryReadAdmission originalHome)
+    {
         ArgumentNullException.ThrowIfNull(originalHome); ArgumentNullException.ThrowIfNull(originalSnapshot);
         if (originalRequest is not OriginalLibraryReadRequest request || !ReferenceEquals(request.Issuer, this) ||
             request.Kind != NotesOriginalReadKind.LibrarySnapshot ||
@@ -303,10 +309,24 @@ public sealed partial class NotesRepository
         return new OriginalBoardsSummarySource(this, request, originalHome);
     }
 
+    /// <summary>Recheck an already-read metadata view. This cannot initiate a
+    /// read, issue a grant or expose any new content to the holder.</summary>
+    public Task RevalidateOriginalLibrarySnapshotAsync(INotesOriginalLibraryReadRequest originalRequest,
+        NotesOriginalLibrarySnapshot originalSnapshot, HomeNotesLibraryReadAdmission originalHome, CancellationToken token)
+    {
+        var source = ReviewedSummaries(originalRequest, originalSnapshot, originalHome);
+        return source.ValidateAsync(token);
+    }
+
     private sealed class OriginalBoardsSummarySource(NotesRepository owner, OriginalLibraryReadRequest request,
         HomeNotesLibraryReadAdmission home) : IBoardsNotebookSummarySource
     {
         public Task<IReadOnlyList<NotesDocumentSummary>> ListAsync(bool deleted, CancellationToken cancellationToken)
+            => ProjectAsync(metadata => BoardsWorkspaceService.SelectNotebookSummaries(metadata, deleted), cancellationToken);
+
+        internal Task ValidateAsync(CancellationToken cancellationToken) => ProjectAsync(_ => true, cancellationToken);
+
+        private Task<T> ProjectAsync<T>(Func<IReadOnlyList<NotesOriginalDocumentMetadata>, T> project, CancellationToken cancellationToken)
             => owner.WithTransactionCoreAsync(async transaction =>
             {
                 var witness = request.ReadWitness ?? throw new UnauthorizedAccessException("The original read witness is absent.");
@@ -341,7 +361,7 @@ public sealed partial class NotesRepository
                         current.HasNamedEntry("current.recovery.json"))
                         throw new IOException("The original snapshot became stale before presentation.");
                 }
-                return BoardsWorkspaceService.SelectNotebookSummaries(request.ObservedMetadata!, deleted);
+                return project(request.ObservedMetadata!);
             }, cancellationToken, (OriginalObservation)request.StoreObservation);
     }
 

@@ -25,7 +25,10 @@ public sealed partial class App
                 actual = AcquireOriginalAppSynchronous(original, () =>
                 {
                     _ = provider.RequireOriginalWindowsHomeComponents(home);
-                    if (!ReferenceEquals(provider, _services) || !ReferenceEquals(home, _actualWindowsHome) ||
+                    // Microsoft DI passes the root IServiceProvider to a singleton
+                    // factory. Compare that precise root, as in Spaces setup.
+                    if (_services is null || !ReferenceEquals(provider, _services.GetRequiredService<IServiceProvider>()) ||
+                        !ReferenceEquals(home, _actualWindowsHome) ||
                         !ReferenceEquals(provider.GetRequiredService<NotesRepository>(), notes) ||
                         !ReferenceEquals(provider.GetRequiredService<NotesLocalStoreEvidenceProvider>(), evidence))
                         throw new UnauthorizedAccessException("Retain the SAME original provider, Notes evidence and Home setup composition.");

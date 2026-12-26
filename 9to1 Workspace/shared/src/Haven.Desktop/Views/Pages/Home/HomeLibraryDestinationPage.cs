@@ -248,9 +248,10 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         {
             if (_query is { OwnerApp: "files", ArtifactType: "9to1 board document", Text: null })
                 return AppContentAddress.Parse("browse://home/library/boards");
-            if (_query.Text is { Length: > 0 and <= 256 } text && !text.Any(char.IsControl) &&
+            if ((_query.Text is not { } text || text.Length <= 256 && !text.Any(char.IsControl)) &&
                 _query.OwnerApp is null or "data" or "files" or "write" or "boards" or "present" or "spaces")
-                return BrowseOmniboxSearchRoute.ForApp(text, _query.OwnerApp);
+                return BrowseOmniboxSearchRoute.ForView(_query.Text, _query.OwnerApp,
+                    _query.Pinned == true ? "favourites" : _query.Shared == true ? "shared" : "recent");
             return AppContentAddress.Parse("browse://home/library");
         }
     }
@@ -295,6 +296,17 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         SelectOwnerApp(ownerApp);
         _typeFilter.Text = artifactType;
     }
+    internal void SetInitialView(string text, string? ownerApp, string view)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_active || _initialization is not null || _page is not null)
+            throw new InvalidOperationException("Set Library filters before opening the view.");
+        if (text.Length != 0) SetInitialSearch(text, ownerApp == "files", ownerApp);
+        else SelectOwnerApp(ownerApp);
+        _pinnedFilter.SelectedIndex = view == "favourites" ? 1 : 0;
+        _sharedFilter.SelectedIndex = view == "shared" ? 1 : 0;
+    }
+
     internal void SetInitialSearch(string text, bool filesOnly, string? ownerApp = null)
     {
         Dispatcher.UIThread.VerifyAccess();
@@ -387,6 +399,8 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
     {
         "SearchLibrary" or "RefreshLibrary" => true,
         "SetUpLibraryFiles" => CanSetUpLibraryFiles,
+        "LibraryDocumentStep" => ShowDocumentSetup,
+        "LibraryDocumentCheck" => ShowDocumentSetup && _documentSetup is not null,
         "ShowRecentLibrary" or "ShowFavouriteLibrary" or "ShowSharedLibrary" or "ToggleLibraryFilters" => !IsSelectionMode && !_dashboardPresentation,
         "OpenBoardFilesSetup" => _selectBoardFolder is not null && _source is Haven.Desktop.Services.NativeHomeFilesLibrarySource { RequiresWorkspaceSetup: true } && _openFilesSetup is not null,
         "ConfirmBoardFolder" => _selectBoardFolder is not null && _selectedBoardFolder is not null && !_folderSelection.Task.IsCompleted,
@@ -415,6 +429,11 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (command is "LibraryDocumentCheck" or "LibraryDocumentStep")
+                {
+                    await ConfigureDocumentsAsync(original, command == "LibraryDocumentCheck", cancellationToken);
+                    return;
+                }
                 if (command == "SetUpLibraryFiles")
                 {
                     await original.AwaitAsync(_admit(original.Token));
@@ -611,7 +630,8 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
             if (!original.IsAcceptedPublicationCurrent) return;
             original.RunAcceptedPublicationCallback(() =>
             {
-                _query = query; _page = page.Succeeded ? page : null; _status = page.Message;
+                _query = query; _page = page.Succeeded ? page : null;
+                _status = page.Code == "LibraryNeedsDocuments" && ShowDocumentSetup ? "" : page.Message;
                 // The create source can currently offer one registered destination.
                 // Display it immediately. Confirmation still rechecks this same link
                 // through the original Files owner before presenting a create request.
@@ -677,12 +697,13 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
             ? _rows.Length == 1 ? "1 item" : $"{_rows.Length} items"
             : $"{_query.Offset + 1}–{_query.Offset + _rows.Length}");
         _bindings.Set("HasLibraryResults", _rows.Length > 0);
-        _bindings.Set("HasLibraryEmpty", _selectBoardFolder is null && _page is { Succeeded: true, Items.Count: 0 });
+        _bindings.Set("HasLibraryEmpty", _selectBoardFolder is null && !ShowDocumentSetup && _page is { Succeeded: true, Items.Count: 0 });
         _bindings.Set("IsBoardFolderSelection", _selectBoardFolder is not null);
         _bindings.Set("CanOpenBoardFilesSetup", available && _selectBoardFolder is not null && _source is Haven.Desktop.Services.NativeHomeFilesLibrarySource { RequiresWorkspaceSetup: true } && _openFilesSetup is not null);
         _bindings.Set("CanConfirmBoardFolder", available && _selectedBoardFolder is not null && !_folderSelection.Task.IsCompleted);
         _bindings.Set("CanCancelBoardFolder", available && _selectBoardFolder is not null && !_folderSelection.Task.IsCompleted);
         var notice = !_busy && _selectBoardFolder is null && _page?.Succeeded == true ? _source?.AvailabilityNotice : null;
+        RefreshDocumentSetup(available);
         var status = _page?.Succeeded == true && _status == _page.Message ? null : _status;
         var summary = string.Join(" ", new[] { status, notice, !_busy && _page is not null && !queryMatches
             ? "Search to apply your changes." : null }.Where(value => !string.IsNullOrWhiteSpace(value)));
@@ -821,6 +842,8 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         if (!_stopped) throw new InvalidOperationException("Join the original Library loader before detachment.");
         _search.KeyDown -= OnLibrarySearchKey;
         QueueFilesSetup = null;
+        ConfigureDocuments = null;
+        _documentSetup = null;
         // DesktopOriginalWorkLifetime invokes cleanup AFTER all admitted page originals,
         // including first activation, settle. Only then seal/join their private index adapter.
         // Sealing it in Stop would fault a delayed query's already-admitted authorization.
