@@ -7,9 +7,9 @@ namespace Haven.Desktop.Views.Pages.Home;
 internal sealed partial class HomeSettingsDestinationPage
 {
     internal HavenLayoutPreferences<HomeSidebarLayout>? SidebarPreferences { get; init; }
-    internal Func<IReadOnlyList<ExploreSuggestion>>? SidebarLocations { get; init; }
+    internal Func<bool, IReadOnlyList<ExploreSuggestion>>? SidebarLocations { get; init; }
 
-    private enum SideView { Destinations, Apps, Locations, Link, Details }
+    private enum SideView { Destinations, Apps, Locations, Bookmarks, Link, Details }
     private readonly LayoutDraftHistory<HomeSidebarLayout> _sideHistory = new();
     private readonly TextBox _sideName = new(), _sideUrl = new(), _sideFilter = new();
     private readonly Dictionary<string, string> _sideChoiceIds = new(StringComparer.Ordinal);
@@ -35,7 +35,7 @@ internal sealed partial class HomeSettingsDestinationPage
         _sideUrl.TextChanged += OnSideText;
         _sideFilter.TextChanged += (_, _) =>
         {
-            if (CanEditSide && _sideView == SideView.Apps) PublishSideChoices();
+            if (CanEditSide && _sideView is SideView.Apps or SideView.Locations or SideView.Bookmarks) PublishSideChoices();
         };
         AddHandler(PointerPressedEvent, PressSidebar, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerMovedEvent, DragSidebar, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -85,7 +85,7 @@ internal sealed partial class HomeSettingsDestinationPage
             "Sidebar.Icon" => item is not null,
             "Sidebar.AddLink" => _sideView == SideView.Link && _sideDraft.Items.Length < HomeSidebarLayout.Limit,
             "Sidebar.Choose" => _sideDraft.Items.Length < HomeSidebarLayout.Limit,
-            "Sidebar.Select" or "Sidebar.Destinations" or "Sidebar.Apps" or "Sidebar.Locations" or "Sidebar.Link" => true,
+            "Sidebar.Select" or "Sidebar.Destinations" or "Sidebar.Apps" or "Sidebar.Locations" or "Sidebar.Bookmarks" or "Sidebar.Link" => true,
             _ => false
         };
     }
@@ -137,12 +137,13 @@ internal sealed partial class HomeSettingsDestinationPage
                 break;
             case "Sidebar.Cancel": RestoreSidebarDraft(); break;
             case "Sidebar.AddLink": AddSidebarLink(); break;
-            case "Sidebar.Destinations": case "Sidebar.Apps": case "Sidebar.Locations": case "Sidebar.Link":
+            case "Sidebar.Destinations": case "Sidebar.Apps": case "Sidebar.Locations": case "Sidebar.Bookmarks": case "Sidebar.Link":
                 SelectSide(null);
+                _sideFilter.Text = "";
                 _sideView = command switch
                 {
                     "Sidebar.Apps" => SideView.Apps, "Sidebar.Locations" => SideView.Locations,
-                    "Sidebar.Link" => SideView.Link, _ => SideView.Destinations
+                    "Sidebar.Bookmarks" => SideView.Bookmarks, "Sidebar.Link" => SideView.Link, _ => SideView.Destinations
                 };
                 if (_sideView == SideView.Link) FocusSideControl(_sideUrl);
                 else if (_sideView == SideView.Apps) FocusSideControl(_sideFilter);
@@ -189,9 +190,9 @@ internal sealed partial class HomeSettingsDestinationPage
         if (_sideDraft.Items.Length == HomeSidebarLayout.Limit) { _sideMessage = "Remove a shortcut to make room."; return; }
         // Resolve open locations again at drop time. The app registry rechecks its owner on launch.
         if (item.AppId is { } id && !_nativeApps.Values.Any(app => app.CanonicalId == id)) return;
-        if (item.AppId is not null && _sideView == SideView.Locations &&
-            SidebarLocations?.Invoke().Any(open => open.Address.Value == item.Target) != true)
-        { _sideMessage = "That tab changed. Select an open location again."; return; }
+        if (_sideView is SideView.Locations or SideView.Bookmarks &&
+            SidebarLocations?.Invoke(_sideView == SideView.Bookmarks).Any(open => open.Address.Value == item.Target) != true)
+        { _sideMessage = "That location changed. Select it again."; return; }
         if (SetSideDraft(new(_sideDraft.Items.Insert(Math.Clamp(index, 0, _sideDraft.Items.Length), item))))
             SelectSide(item.Key, follow: true);
     }
@@ -290,12 +291,14 @@ internal sealed partial class HomeSettingsDestinationPage
         }).ToArray());
         var chosen = SelectedSideItem;
         _bindings.Set("SideGroup", chosen is null);
+        _bindings.Set("SideBookmarks", _sideView == SideView.Bookmarks);
         _bindings.Set("SideLocations", _sideView == SideView.Locations);
         _bindings.Set("SideDestinations", _sideView == SideView.Destinations);
         _bindings.Set("SideApps", _sideView == SideView.Apps);
         _bindings.Set("SideLink", _sideView == SideView.Link);
         _bindings.Set("SideDetails", chosen is not null);
-        _bindings.Set("SidePicker", _sideView is SideView.Destinations or SideView.Apps or SideView.Locations);
+        _bindings.Set("SidePicker", _sideView is SideView.Destinations or SideView.Apps or SideView.Locations or SideView.Bookmarks);
+        _bindings.Set("SideFind", _sideView is SideView.Apps or SideView.Locations or SideView.Bookmarks);
         _bindings.Set("SideHasUrl", WebLink(chosen) || _sideView == SideView.Link);
         _bindings.Set("SideFields", chosen is not null || _sideView == SideView.Link);
         _bindings.Set("SideSelectedDivider", chosen?.Divider == true);
@@ -348,28 +351,49 @@ internal sealed partial class HomeSettingsDestinationPage
                 Offer(new(KeyFor(address.Value), app.Name, HomeSidebarLayout.AppIcon(app.Key), Target: address.Value, AppId: id));
             }
         }
-        if (_sideView == SideView.Locations)
+        if (_sideView is SideView.Locations or SideView.Bookmarks)
         {
-            foreach (var open in SidebarLocations?.Invoke() ?? [])
+            var filter = _sideFilter.Text?.Trim() ?? "";
+            foreach (var open in SidebarLocations?.Invoke(_sideView == SideView.Bookmarks) ?? [])
             {
                 var address = open.Address;
-                if (!_nativeApps.TryGetValue(address.Authority, out var app) || app.CanonicalId is not { } id) continue;
                 var name = open.Label.ReplaceLineEndings(" ").Trim();
+                if (!name.Contains(filter, StringComparison.CurrentCultureIgnoreCase) &&
+                    !address.Authority.Contains(filter, StringComparison.CurrentCultureIgnoreCase)) continue;
                 if (name.Length > 80) name = name[..(char.IsHighSurrogate(name[79]) ? 79 : 80)].TrimEnd();
-                if (!HomeSidebarItem.IsLabel(name)) name = app.Name;
-                Offer(new(KeyFor(address.Value), name, HomeSidebarLayout.AppIcon(app.Key), Target: address.Value, AppId: id));
+                if (address.IsWeb)
+                {
+                    if (!HomeSidebarItem.IsLabel(name)) name = address.Authority;
+                    Offer(new(KeyFor(address.Value), name, "globe", Target: address.Value));
+                }
+                else if (_nativeApps.TryGetValue(address.Authority, out var app) && app.CanonicalId is { } id)
+                {
+                    if (!HomeSidebarItem.IsLabel(name)) name = app.Name;
+                    Offer(new(KeyFor(address.Value), name, HomeSidebarLayout.AppIcon(app.Key), Target: address.Value, AppId: id));
+                }
+                if (_sideChoices.Count >= HomeSidebarLayout.Limit) break;
             }
+        }
+        string SourceLabel(HomeSidebarItem item)
+        {
+            if (item.Target is not { } raw || _sideView is not (SideView.Bookmarks or SideView.Locations)) return "";
+            var address = Haven.Core.AppContentAddress.Parse(raw);
+            return address.IsWeb ? address.Authority : _nativeApps.GetValueOrDefault(address.Authority)?.Name ?? "";
         }
         _bindings.Set("SideChoices", _sideChoices.Values.Select(item => new Dictionary<string, object?>
         {
             ["Key"] = item.Key, ["Label"] = item.Label, ["Icon"] = "icon:" + item.Icon,
-            ["Hint"] = "Add " + item.Label + " to the sidebar"
+            ["Hint"] = "Add " + item.Label + " to the sidebar",
+            ["Source"] = SourceLabel(item)
         }).ToArray());
         _bindings.Set("SideEmpty", _sideChoices.Count == 0);
         _bindings.Set("SideEmptyMessage", _sideView switch
         {
             SideView.Apps => "No more apps match this search.",
-            SideView.Locations => "Open a saved document or conversation in another tab, then choose Open tabs again.",
+            _ when !string.IsNullOrWhiteSpace(_sideFilter.Text) && _sideView is SideView.Locations or SideView.Bookmarks
+                => "No matching locations. Try another name.",
+            SideView.Locations => "Switch to a document or website to finish opening it, then choose Open tabs again.",
+            SideView.Bookmarks => "Use the heart in the address bar to save a website or document first.",
             _ => "All destinations are in the sidebar."
         });
     }

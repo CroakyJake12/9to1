@@ -569,7 +569,7 @@ public sealed partial class App
                 {
                     ToolbarPreferences = toolbar,
                     SidebarPreferences = sidebar,
-                    SidebarLocations = () => SidebarLocations(request),
+                    SidebarLocations = bookmarks => SidebarLocations(request, bookmarks),
                     AppPaths = _services.GetRequiredService<IAppPaths>(),
                     V10Sandbox = _services.GetRequiredService<V10SandboxSettingsService>(),
                     NativeAppAvailable = apps.HasImplementation,
@@ -1091,12 +1091,42 @@ public sealed partial class App
             return page;
         }
 
-        private IReadOnlyList<ExploreSuggestion> SidebarLocations(BrowseAppContentRequest request)
+        private IReadOnlyList<ExploreSuggestion> SidebarLocations(BrowseAppContentRequest request, bool bookmarks)
         {
             if (!IsCurrent || _chrome is not { } chrome || request.Privacy != BrowserTabPrivacy.Standard ||
                 request.ProfileId != _actor?.ProfileId || chrome.State.SelectedTabId != request.TabId ||
                 chrome.State.SelectedTab.ProfileId != request.ProfileId) return [];
-            return OpenAppLocations(chrome, request.ProfileId, HomeSidebarLayout.Limit);
+            var snapshot = chrome.State;
+            var items = new List<ExploreSuggestion>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            if (bookmarks)
+            {
+                foreach (var saved in snapshot.Bookmarks.OrderByDescending(entry => entry.CreatedAt))
+                {
+                    if (!AppContentAddress.TryParse(saved.Address, out var address) || address is null) continue;
+                    if (address.IsWeb)
+                    {
+                        if (saved.AppProfileId is not null || !HomeSidebarItem.WebAddress(saved.Address, out _)) continue;
+                    }
+                    else if (address.Namespace != AppContentNamespace.NativeApp || saved.AppProfileId != request.ProfileId ||
+                        address.ResourceSegments.Count == 0) continue;
+                    if (!seen.Add(address.Value)) continue;
+                    items.Add(new(saved.Title, address.IsWeb ? "icon:globe" : "icon:file", address));
+                }
+            }
+            else
+            {
+                items.AddRange(OpenAppLocations(chrome, request.ProfileId, HomeSidebarLayout.Limit));
+                foreach (var tab in snapshot.Tabs.Reverse())
+                {
+                    if (tab.ProfileId != request.ProfileId || tab.Privacy != BrowserTabPrivacy.Standard ||
+                        !tab.Address.IsWeb || tab.IsLoading || tab.RestoreGuidance is not null ||
+                        !HomeSidebarItem.WebAddress(tab.Address.Value, out _) || !seen.Add(tab.Address.Value))
+                        continue;
+                    items.Add(new(tab.Title, "icon:globe", tab.Address));
+                }
+            }
+            return items;
         }
 
         private IReadOnlyList<ExploreSuggestion> OpenAppLocations(BrowseChrome chrome, string profileId, int count)

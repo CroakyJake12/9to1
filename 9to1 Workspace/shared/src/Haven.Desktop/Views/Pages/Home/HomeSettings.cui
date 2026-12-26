@@ -929,19 +929,21 @@
                     <Button ID="side-destinations" Action="Sidebar.Destinations" Content="Destinations" Selected="{Binding SideDestinations}" Interactive="{Binding SideCanEdit}" SelectionRole="Navigation" MinHeight="34" Padding="11 5" Background="Transparent" BorderWidth="0" CornerRadius="17" />
                     <Button ID="side-apps" Action="Sidebar.Apps" Content="Apps" Selected="{Binding SideApps}" Interactive="{Binding SideCanEdit}" SelectionRole="Navigation" MinHeight="34" Padding="11 5" Background="Transparent" BorderWidth="0" CornerRadius="17" />
                     <Button ID="side-locations" Action="Sidebar.Locations" Content="Open tabs" Selected="{Binding SideLocations}" Interactive="{Binding SideCanEdit}" SelectionRole="Navigation" MinHeight="34" Padding="11 5" Background="Transparent" BorderWidth="0" CornerRadius="17" />
+                    <Button ID="side-bookmarks" Action="Sidebar.Bookmarks" Content="Bookmarks" Selected="{Binding SideBookmarks}" Interactive="{Binding SideCanEdit}" SelectionRole="Navigation" MinHeight="34" Padding="11 5" Background="Transparent" BorderWidth="0" CornerRadius="17" />
                     <Button ID="side-link" Action="Sidebar.Link" Content="Web link" Selected="{Binding SideLink}" Interactive="{Binding SideCanEdit}" SelectionRole="Navigation" MinHeight="34" Padding="11 5" Background="Transparent" BorderWidth="0" CornerRadius="17" />
                   </Container>
-                  <Input ID="side-filter" Type="Text" IsVisible="{Binding SideApps}" IsEnabled="{Binding SideCanEdit}" AccessibleName="Find an app" PlaceholderText="Search available apps" MinHeight="38" />
+                  <Input ID="side-filter" Type="Text" IsVisible="{Binding SideFind}" IsEnabled="{Binding SideCanEdit}" AccessibleName="Filter available shortcuts" PlaceholderText="Search by name" MinHeight="38" />
                   <Container ID="side-picker" Type="Vertical Stack" CellGap="8" IsVisible="{Binding SidePicker}">
                     <Text ID="side-empty" Text="{Binding SideEmptyMessage}" TextWrapping="Wrap" IsVisible="{Binding SideEmpty}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
                     <Container ID="side-new-list" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" MaxHeight="351" Padding="0 0 10 0" CellGap="4">
                       <Repeat ID="side-choice-items" As="item" Source="{Binding SideChoices}" Key="{Binding item.Key}">
                         <Button ID="side-choice" Action="SideAddChoice" AccessibleName="{Binding item.Hint}" Tooltip="{Binding item.Hint}" Interactive="{Binding SideCanChoose}"
                                 Chromeless="True" Background="Transparent" BorderWidth="0" CornerRadius="12" MinHeight="44" Padding="10 8" HorizontalContentAlignment="Stretch">
-                          <Container ID="side-choice-face" Type="Grid" ColumnSizes="19 1fr Auto" CellGap="13" IsHitTestVisible="False">
+                          <Container ID="side-choice-face" Type="Grid" ColumnSizes="19 1fr Auto Auto" CellGap="13" IsHitTestVisible="False">
                             <Image ID="side-choice-icon" Source="{Binding item.Icon}" Height="19" Width="19" VerticalAlignment="Center" />
                             <Text ID="side-choice-label" Column="1" Text="{Binding item.Label}" FontWeight="600" FontSize="14" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                            <Image ID="side-choice-add" Column="2" Source="icon:plus" Width="17" Height="17" VerticalAlignment="Center" />
+                            <Text ID="side-choice-source" Column="2" Text="{Binding item.Source}" FontSize="12" MaxWidth="140" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" />
+                            <Image ID="side-choice-add" Column="3" Source="icon:plus" Width="17" Height="17" VerticalAlignment="Center" />
                           </Container>
                         </Button>
                       </Repeat>
