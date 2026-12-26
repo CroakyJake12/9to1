@@ -55,6 +55,7 @@ public sealed class CuiKeyboardTooltipHost : IDisposable
         private PlacementMode _originalPlacement;
         private bool _disposed;
         private bool _treeDetached;
+        private bool _pointerNavigation;
 
         public SharedHost(Control root)
         {
@@ -64,6 +65,9 @@ public sealed class CuiKeyboardTooltipHost : IDisposable
             // Bubble after the focused popup/control gets its chance to consume Escape; a tooltip
             // dismisses only when no more-specific focused surface handled the key.
             _root.AddHandler(InputElement.KeyDownEvent, OnKeyDown, RoutingStrategies.Bubble, handledEventsToo: true);
+            _root.AddHandler(InputElement.PointerPressedEvent, PointerUsed, RoutingStrategies.Tunnel, handledEventsToo: true);
+            _root.AddHandler(InputElement.PointerMovedEvent, PointerUsed, RoutingStrategies.Tunnel, handledEventsToo: true);
+            _root.AddHandler(InputElement.KeyDownEvent, KeyboardUsed, RoutingStrategies.Tunnel, handledEventsToo: true);
             _root.AttachedToVisualTree += OnAttachedToVisualTree;
             _root.DetachedFromVisualTree += OnDetachedFromVisualTree;
         }
@@ -86,13 +90,22 @@ public sealed class CuiKeyboardTooltipHost : IDisposable
             }
         }
 
+        private void PointerUsed(object? sender, PointerEventArgs args)
+        {
+            _pointerNavigation = true;
+            if (_open is not null) Close();
+        }
+
+        private void KeyboardUsed(object? sender, KeyEventArgs args) => _pointerNavigation = false;
+
         private void OnGotFocus(object? sender, FocusChangedEventArgs e)
         {
             if (_disposed || _treeDetached) return;
             // Pointer navigation is owned by the pinned pointer tooltip service. Genuine keyboard focus
             // (Tab/Directional) and programmatic focus (Unspecified) show the retained tip here, so a
             // keyboard user beneath a stationary mouse still gets the label.
-            if (e.NavigationMethod == NavigationMethod.Pointer) return;
+            if (e.NavigationMethod == NavigationMethod.Pointer ||
+                e.NavigationMethod == NavigationMethod.Unspecified && _pointerNavigation) return;
             if (e.Source is not InputElement element || element is not Control control)
                 return;
             Close();
@@ -175,6 +188,9 @@ public sealed class CuiKeyboardTooltipHost : IDisposable
             _root.RemoveHandler(InputElement.GotFocusEvent, OnGotFocus);
             _root.RemoveHandler(InputElement.LostFocusEvent, OnLostFocus);
             _root.RemoveHandler(InputElement.KeyDownEvent, OnKeyDown);
+            _root.RemoveHandler(InputElement.PointerPressedEvent, PointerUsed);
+            _root.RemoveHandler(InputElement.PointerMovedEvent, PointerUsed);
+            _root.RemoveHandler(InputElement.KeyDownEvent, KeyboardUsed);
             _root.AttachedToVisualTree -= OnAttachedToVisualTree;
             _root.DetachedFromVisualTree -= OnDetachedFromVisualTree;
             Close();

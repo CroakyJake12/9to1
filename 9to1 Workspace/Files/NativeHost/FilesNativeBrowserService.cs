@@ -19,6 +19,7 @@ public sealed record FilesNativeBrowserPage(Guid StoreID, string StoreRevision, 
 {
     // Navigation entries are metadata from the same authorized store revision.
     // They are never candidates for Open, rename or other selection operations.
+    public IReadOnlyList<HostedItemId> RestoreOnly { get; internal init; } = [];
     public IReadOnlyList<HostedItemMetadata> Locations { get; internal init; } = [];
     public IReadOnlyDictionary<HostedItemId, string> LibraryApps { get; internal init; } =
         new Dictionary<HostedItemId, string>();
@@ -135,10 +136,12 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
             folderTitle = currentFolder.Name;
         }
         FilesPage<HostedItemMetadata> page;
+        IReadOnlyList<HostedItemId> restoreOnly = [];
         if (isTrash)
         {
             var trash = await workspace.Provider.ListTrashForOriginalStoreAsync(before.StoreId,
                 search, cursor?.Offset, 100, token).ConfigureAwait(false);
+            restoreOnly = Array.AsReadOnly(trash.Items.Where(entry => entry.RestoreOnly).Select(entry => entry.Metadata.Id).ToArray());
             page = new(trash.Items.Select(entry => entry.Metadata).ToArray(), trash.NextPageToken);
         }
         else if (isRecent || isFavourites)
@@ -251,6 +254,7 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
             page.NextPageToken is { } next ? new(before.StoreId, before.Revision, parentID, search, next, originalActor, isTrash) : null, isTrash, folderTitle,
             isRecent ? "Recent" : isFavourites ? "Favourites" : "Folder", favouriteIds, organisation, itemSections, itemOrganisationTypes, reviewedItemIds)
         {
+            RestoreOnly = restoreOnly,
             Locations = locations,
             LibraryApps = workspace.Configuration.AppFolders
                 .Where(pair => locations.Any(folder => folder.Id == pair.Value))

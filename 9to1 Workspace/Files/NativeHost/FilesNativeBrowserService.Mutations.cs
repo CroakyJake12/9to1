@@ -154,7 +154,7 @@ public sealed partial class FilesNativeBrowserService
     public bool CanCopyNativeSelection(FilesNativeBrowserPage page, HostedItemMetadata row) =>
         !page.IsTrash && page.ParentID is not null && CanChangeNativeSelection(page, row);
     public bool CanPurgeNativeSelection(FilesNativeBrowserPage page, HostedItemMetadata row) =>
-        page.IsTrash && CanChangeNativeSelection(page, row);
+        page.IsTrash && !page.RestoreOnly.Contains(row.Id) && CanChangeNativeSelection(page, row);
     // Keep-both naming for a duplicate, computed against the displayed page. The provider
     // transaction is the authority and repeats this policy for post-review races.
     private static string UniqueCopyName(FilesNativeBrowserPage page, string sourceName)

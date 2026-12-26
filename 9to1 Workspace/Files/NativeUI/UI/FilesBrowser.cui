@@ -136,7 +136,13 @@
         <Container id="files-main-shell" Column="{Binding MainColumn}" Type="Grid" RowSizes="Auto 1fr" MinWidth="0">
           <Container id="files-command-bar" Type="Grid" ColumnSizes="1fr Auto" Padding="10 6 12 6" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1" AccessibleName="File actions">
             <Container id="files-action-group" Type="Horizontal Stack" CellGap="3" VerticalAlignment="Center">
-              <Button id="files-new" Action="9to1.Files.New" Interactive="{Binding CanShowNameEditor}" AccessibleName="New" ToolTip="{Binding NewHint}" Height="32" MinHeight="32" Padding="8 0" CornerRadius="7" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Chromeless="True">
+              <Button id="files-restore-item" Action="9to1.Files.Restore" Interactive="{Binding CanRestore}" IsVisible="{Binding InTrash}" AccessibleName="Restore" ToolTip="Restore to the original folder" Height="32" MinHeight="32" Padding="8 0" CornerRadius="7" Chromeless="True" Background="{Resource CuiTransparentBrush}">
+                <Container ID="files-restore-item-content" Type="Horizontal Stack" CellGap="8">
+                  <Image ID="files-restore-item-icon" Source="icon:undo" Width="18" Height="18" VerticalAlignment="Center" />
+                  <Text ID="files-restore-item-label" Text="Restore" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </Container>
+              </Button>
+              <Button id="files-new" IsVisible="{Binding InFolder}" Action="9to1.Files.New" Interactive="{Binding CanShowNameEditor}" AccessibleName="New" ToolTip="{Binding NewHint}" Height="32" MinHeight="32" Padding="8 0" CornerRadius="7" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Chromeless="True">
                 <Container id="files-new-label" Type="Horizontal Stack" CellGap="8">
                   <Image id="files-new-image" Source="icon:plus" Width="18" Height="18" VerticalAlignment="Center" />
                   <Text id="files-new-name" Text="New" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" IsVisible="{Binding ShowNewLabel}" />
@@ -174,21 +180,21 @@
               <Button id="files-bin" Action="9to1.Files.Delete" AccessibleName="Move to trash  ·  Delete" ToolTip="Move to trash  ·  Delete" Interactive="{Binding CanDelete}" IsVisible="{Binding ShowEditCommands}" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" CornerRadius="7" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
               <Image id="files-bin-artwork" Source="icon:delete" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Button>
-              <Button id="files-item-actions" Action="9to1.Files.ItemActions" AccessibleName="More actions" ToolTip="More actions"  Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" CornerRadius="7" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+              <Button id="files-item-actions" Interactive="{Binding CanUseItemActions}" Action="9to1.Files.ItemActions" AccessibleName="More actions" ToolTip="More actions"  Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" CornerRadius="7" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
               <Image id="files-item-actions-artwork" Source="icon:more" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
               <Container Type="Context Menu" AccessibleName="Selected item actions">
-              <Button id="files-more-open" Type="Menu Item" IconSource="icon:open-in" Content="Open" Action="9to1.Files.Open" Interactive="{Binding CanOpen}" />
-              <Button id="files-more-preview" Type="Menu Item" IconSource="icon:vision" Content="Preview text" Action="PreviewSelectedText" Interactive="{Binding CanPreviewText}" />
-              <Button id="files-rename-draft" Type="Menu Item" IconSource="icon:rename" Content="Rename…" Action="9to1.Files.Name.Rename" Interactive="{Binding CanBeginRename}" />
-              <Button id="files-delete" Type="Menu Item" IconSource="icon:delete" content="Move to Trash" action="9to1.Files.Delete" accessible-name="{Binding TrashAccessibleName}" Interactive="{Binding CanDelete}" />
-              <Button id="files-restore" Type="Menu Item" IconSource="icon:undo" content="Restore" action="9to1.Files.Restore" accessible-name="{Binding RestoreAccessibleName}" Interactive="{Binding CanRestore}" />
-              <Button id="files-duplicate" Type="Menu Item" IconSource="icon:copy" content="Duplicate" action="9to1.Files.Duplicate" accessible-name="Duplicate the selected item in this folder" Interactive="{Binding CanDuplicate}" />
-              <Button id="files-purge" Type="Menu Item" IconSource="icon:delete" content="Delete permanently" action="9to1.Files.Purge" accessible-name="Permanently delete the selected trashed item; this cannot be undone" Interactive="{Binding CanPurge}" />
-              <Button id="files-properties" Type="Menu Item" IconSource="icon:info" content="Properties" action="9to1.Files.Properties" accessible-name="Show properties of the selected item" Interactive="{Binding CanShowDetails}" />
-              <Button id="files-favourite" Type="Menu Item" IconSource="icon:heart" content="{Binding FavouriteLabel}" action="9to1.Files.ToggleFavourite" accessible-name="Add or remove the selected item from favourites" Interactive="{Binding CanFavourite}" />
-              <Button id="files-choose-move" Type="Menu Item" IconSource="icon:cut" content="Cut" action="9to1.Files.ChooseMove" accessible-name="Cut the selected item without moving it yet" Interactive="{Binding CanChooseMove}" />
-              <Button id="files-move" Type="Menu Item" IconSource="icon:paste" content="Paste (move)" action="9to1.Files.Move" accessible-name="Review pasting the original cut item into this folder in Home" Interactive="{Binding CanMove}" />
-              <Button id="files-cancel-move" Type="Menu Item" IconSource="icon:close" content="Clear cut" action="9to1.Files.CancelMove" accessible-name="Clear the Files cut item" Interactive="{Binding CanCancelMove}" />
+              <Button id="files-more-open" Type="Menu Item" IsVisible="{Binding CanOpen}" IconSource="icon:open-in" Content="Open" Action="9to1.Files.Open" Interactive="{Binding CanOpen}" />
+              <Button id="files-more-preview" Type="Menu Item" IsVisible="{Binding CanPreviewText}" IconSource="icon:vision" Content="Preview text" Action="PreviewSelectedText" Interactive="{Binding CanPreviewText}" />
+              <Button id="files-rename-draft" Type="Menu Item" IsVisible="{Binding CanBeginRename}" IconSource="icon:rename" Content="Rename…" Action="9to1.Files.Name.Rename" Interactive="{Binding CanBeginRename}" />
+              <Button id="files-delete" Type="Menu Item" IsVisible="{Binding CanDelete}" IconSource="icon:delete" content="Move to Trash" action="9to1.Files.Delete" accessible-name="{Binding TrashAccessibleName}" Interactive="{Binding CanDelete}" />
+              <Button id="files-restore" Type="Menu Item" IsVisible="{Binding CanRestore}" IconSource="icon:undo" content="Restore" action="9to1.Files.Restore" accessible-name="{Binding RestoreAccessibleName}" Interactive="{Binding CanRestore}" />
+              <Button id="files-duplicate" Type="Menu Item" IsVisible="{Binding CanDuplicate}" IconSource="icon:copy" content="Duplicate" action="9to1.Files.Duplicate" accessible-name="Duplicate the selected item in this folder" Interactive="{Binding CanDuplicate}" />
+              <Button id="files-purge" Type="Menu Item" IsVisible="{Binding CanPurge}" IconSource="icon:delete" content="Delete permanently" action="9to1.Files.Purge" accessible-name="Permanently delete the selected trashed item; this cannot be undone" Interactive="{Binding CanPurge}" />
+              <Button id="files-properties" Type="Menu Item" IsVisible="{Binding HasSelection}" IconSource="icon:info" content="Properties" action="9to1.Files.Properties" accessible-name="Show properties of the selected item" Interactive="{Binding CanShowDetails}" />
+              <Button id="files-favourite" Type="Menu Item" IsVisible="{Binding CanFavourite}" IconSource="icon:star" content="{Binding FavouriteLabel}" action="9to1.Files.ToggleFavourite" accessible-name="Add or remove the selected item from favourites" Interactive="{Binding CanFavourite}" />
+              <Button id="files-choose-move" Type="Menu Item" IsVisible="{Binding CanChooseMove}" IconSource="icon:cut" content="Cut" action="9to1.Files.ChooseMove" accessible-name="Cut the selected item without moving it yet" Interactive="{Binding CanChooseMove}" />
+              <Button id="files-move" Type="Menu Item" IsVisible="{Binding CanMove}" IconSource="icon:paste" content="Paste (move)" action="9to1.Files.Move" accessible-name="Review pasting the original cut item into this folder in Home" Interactive="{Binding CanMove}" />
+              <Button id="files-cancel-move" Type="Menu Item" IsVisible="{Binding CanCancelMove}" IconSource="icon:close" content="Clear cut" action="9to1.Files.CancelMove" accessible-name="Clear the Files cut item" Interactive="{Binding CanCancelMove}" />
               </Container>
             </Button>
             </Container>
@@ -217,16 +223,21 @@
                   <Button id="files-cancel-name" Content="Cancel" Action="9to1.Files.Name.Cancel" Interactive="{Binding CanCancelName}" />
                 </Container>
               </Container>
-              <Container id="files-review-panel" Row="1" Type="Vertical Stack" IsVisible="{Binding ReviewVisible}" CellGap="10" Padding="18 14" Margin="22 8 22 0" CornerRadius="10" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanel2Brush}" AccessibleName="Retained Files change">
-                <Text id="files-clipboard-description" text="{Binding MoveSelection}" TextWrapping="Wrap" accessible-name="Files clipboard" />
-                <Text id="files-pending-description" text="{Binding PendingChange}" TextWrapping="Wrap" accessible-name="Pending Files change" />
-                <Container id="files-review-controls" Type="Wrap" CellGap="8">
-                  <Button id="files-apply" content="Apply" action="9to1.Files.Apply" accessible-name="Apply the original Home-reviewed Files change" Interactive="{Binding CanApply}" AccentRole="Primary" />
-                  <Button id="files-cancel-review" content="Cancel change" action="9to1.Files.CancelReview" accessible-name="Cancel the pending change before execution" Interactive="{Binding CanCancelReview}" />
-                  <Button id="files-retry-audit" content="Retry audit" action="9to1.Files.RetryAudit" accessible-name="Retry Home audit without repeating the Files change" Interactive="{Binding CanRetryAudit}" />
-                </Container>
+              <Container id="files-cut-panel" Row="1" Type="Grid" ColumnSizes="Auto 1fr Auto Auto" IsVisible="{Binding CutVisible}" CellGap="10" Padding="14 5" Margin="8 6 12 0" CornerRadius="10" Background="{Resource CuiPanelBrush}" AccessibleName="Files clipboard">
+                <Image id="files-cut-symbol" Source="icon:cut" Width="17" Height="17" VerticalAlignment="Center" />
+                <Text id="files-clipboard-description" Column="1" Text="{Binding MoveSelection}" MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <Button id="files-cut-confirm" Column="2" Content="Paste" Action="9to1.Files.Move" IsVisible="{Binding CanMove}" Interactive="{Binding CanMove}" AccessibleName="Move here" />
+                <Button id="files-cut-clear" Column="3" Action="9to1.Files.CancelMove" ToolTip="Clear cut" AccessibleName="Clear cut" Interactive="{Binding CanCancelMove}" Width="28" Height="28" MinWidth="28" MinHeight="28" Padding="0" Chromeless="True" Background="{Resource CuiTransparentBrush}">
+                  <Image id="files-clear-cut-icon" Source="files:close" Width="16" Height="16" />
+                </Button>
               </Container>
-                            <Container id="files-organisation-tabs" Row="2" Type="Horizontal Stack" CellGap="8" Padding="22 6" IsVisible="{Binding ShowOrganisationTabs}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+              <Container id="files-review-panel" Row="1" Type="Wrap" IsVisible="{Binding ReviewVisible}" CellGap="8" Padding="14 6" Margin="8 6 12 0" CornerRadius="10" Background="{Resource CuiPanelBrush}" AccessibleName="Pending change">
+                <Text id="files-pending-description" Text="{Binding PendingChange}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <Button id="files-apply" Content="Apply" Action="9to1.Files.Apply" IsVisible="{Binding CanApply}" Interactive="{Binding CanApply}" AccentRole="Primary" />
+                <Button id="files-cancel-review" Content="Cancel change" Action="9to1.Files.CancelReview" IsVisible="{Binding CanCancelReview}" Interactive="{Binding CanCancelReview}" />
+                <Button id="files-retry-audit" Content="Finish recording" Action="9to1.Files.RetryAudit" IsVisible="{Binding CanRetryAudit}" AccessibleName="Finish recording the approved change without repeating it" Interactive="{Binding CanRetryAudit}" />
+              </Container>
+              <Container id="files-organisation-tabs" Row="2" Type="Horizontal Stack" CellGap="8" Padding="22 6" IsVisible="{Binding ShowOrganisationTabs}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
                 <Button id="files-organisation-tab" Content="{Binding OrganisationTabLabel}" Action="9to1.Files.OrganisationTab.Specialised" Selected="{Binding OrganisationSpecialisedSelected}" Interactive="{Binding CanSwitchOrganisationTab}" />
                 <Button id="files-contents-tab" Content="Contents" Action="9to1.Files.OrganisationTab.Contents" Selected="{Binding OrganisationContentsSelected}" Interactive="{Binding CanSwitchOrganisationTab}" />
               </Container>

@@ -749,9 +749,6 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             : _snapshot?.PendingRequests.Count > 0 ? _snapshot.PendingRequests[_requestIndex] : null;
     private string CallerName(HomePermissionCallerIdentity caller) => caller.CallerId == _actor?.ActorId ? "You" : caller.DisplayName;
 
-    /// <summary>Fallback approval title naming the exact target app. Approval prompts must
-    /// never attribute one app's action to another (previously every non-special-cased
-    /// request, including Files rename, read "Allow Build access?").</summary>
     private static string? FilesReviewLabel(string action) => action switch
     {
         "9to1.Files.CreateFolder" => "Create a folder",
@@ -773,6 +770,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         _ => null
     };
 
+    /// <summary>Name the target app even for actions without a specialised review.</summary>
     public static string AccessTitleFor(string? targetAppId) => targetAppId switch
     {
         "files" => "Allow Files access?",

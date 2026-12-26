@@ -114,7 +114,9 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         _page is not { } page ? "Cut kept. Refresh Files before pasting." :
         page.StoreID != cut.Page.StoreID ? "This location cannot receive the cut item." :
         page.StoreRevision != cut.Page.StoreRevision ? "Files changed. Select and cut the original item again." :
-        $"Cut: ‘{cut.Item.Name}’. Open a destination and choose Paste (move).";
+        _browser.CanPrepareNativeMove(cut.Page, cut.Item, page)
+            ? $"Move ‘{cut.Item.Name}’ here?"
+            : $"‘{cut.Item.Name}’ cut. Choose another folder.";
     private bool _showTechnicalDetails;
     private readonly ComboBox _sort = new()
     {
@@ -532,7 +534,8 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         "9to1.Files.More" => Available && _pendingMutation is null && _page?.Next is not null,
         "9to1.Files.OpenStacks" => Available && _pendingMutation is null && CanOpenStackSelection,
         "9to1.Files.Open" => Available && _pendingMutation is null && CanOpenSelection,
-        "9to1.Files.Preview" => Available && _pendingMutation is null && CanPreviewTextSelection,
+        "9to1.Files.Preview" => Available && _pendingMutation is null && CanOpenTextSelection &&
+            _items.SelectedItem is HostedItemMetadata previewRow && !FilesNativeBrowserService.IsBoardDocumentCandidate(previewRow),
         "9to1.Files.Preview.Close" => Available && _textPreview is not null,
         "9to1.Files.CreateFolder" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
             && _localRenameDraft is null && _page is { PageKind: "Folder", ParentID: not null } && !string.IsNullOrWhiteSpace(_editName.Text),
@@ -1631,35 +1634,27 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             _detailsRowItems.Remove(row.Key); _detailsRowLoaders.Remove(row.Key);
         }
     }
-    private static readonly string[][] RowContextMenuCommands = [["Open", "9to1.Files.Open"], ["Open in Stacks", "9to1.Files.OpenStacks"], ["Preview", "9to1.Files.Preview"],
-        ["Rename", "9to1.Files.Rename"], ["Cut", "9to1.Files.ChooseMove"], ["Move to Trash", "9to1.Files.Delete"], ["Restore", "9to1.Files.Restore"],
-        ["Duplicate", "9to1.Files.Duplicate"], ["Delete permanently", "9to1.Files.Purge"], ["Favourite", "9to1.Files.ToggleFavourite"],
-        ["Manage access", "9to1.Files.Share.Get"], ["Properties", "9to1.Files.Properties"], ["Technical details", "9to1.Files.TechnicalDetails"]];
+    private static readonly (string Label, string Icon, string Command)[] RowContextMenuCommands =
+    [
+        ("Open", "open-in", "9to1.Files.Open"), ("Open in Stacks", "layers", "9to1.Files.OpenStacks"),
+        ("Preview", "vision", "9to1.Files.Preview"), ("Rename", "rename", "9to1.Files.Rename"),
+        ("Cut", "cut", "9to1.Files.ChooseMove"), ("Duplicate", "copy", "9to1.Files.Duplicate"),
+        ("Move to Trash", "delete", "9to1.Files.Delete"), ("Restore", "undo", "9to1.Files.Restore"),
+        ("Delete permanently", "delete", "9to1.Files.Purge"), ("Favourite", "star", "9to1.Files.ToggleFavourite"),
+        ("Manage access", "share", "9to1.Files.Share.Get"), ("Properties", "info", "9to1.Files.Properties"),
+        ("Technical details", "settings", "9to1.Files.TechnicalDetails")
+    ];
+
     private ContextMenu BuildRowContextMenu(Control container)
     {
-        var context = new ContextMenu
-        {
-            Width = 310, Padding = new Avalonia.Thickness(8), CornerRadius = new Avalonia.CornerRadius(14)
-        };
-        var caption = new TextBlock
-        {
-            FontSize = 10, MaxWidth = 230, TextWrapping = Avalonia.Media.TextWrapping.Wrap
-        };
-        context.Items.Add(new MenuItem
-        {
-            Header = caption, IsEnabled = false, Padding = new Avalonia.Thickness(10, 10, 10, 12)
-        });
-        var commandItems = new List<(MenuItem Item, string Command)>();
+        var context = new ContextMenu();
+        var commandItems = new List<(CuiMenuItem Item, string Command)>();
         (FilesNativeBrowserPage Page, HostedItemMetadata Row, long SelectionEpoch)? captured = null;
-        foreach (var (label, command) in RowContextMenuCommands.Select(row => (row[0], row[1])))
+        foreach (var (label, icon, command) in RowContextMenuCommands)
         {
-            if (command is "9to1.Files.Rename" or "9to1.Files.Delete" or "9to1.Files.Share.Get")
-                context.Items.Add(new Separator());
-            var menuItem = new MenuItem
-            {
-                Header = label, FontSize = 11, Padding = new Avalonia.Thickness(10, 11),
-                CornerRadius = new Avalonia.CornerRadius(8)
-            };
+            var menuItem = new CuiMenuItem { Header = label };
+            menuItem.Icon = NineToOne.Web.BrowserCanonicalIcons.DrawCatalogIcon(icon,
+                _items.Foreground ?? Avalonia.Media.Brushes.Gray, menuItem);
             commandItems.Add((menuItem, command));
             menuItem.Click += async (_, _) =>
             {
@@ -1682,19 +1677,25 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             { args.Cancel = true; return; }
             RunOriginalNativeMutation(() => _items.SelectedItem = row);
             captured = (page, row, _selectionEpoch);
-            caption.Text = row.Name;
+            Avalonia.Automation.AutomationProperties.SetName(context, row.Name);
             foreach (var (menuItem, command) in commandItems)
             {
                 var available = CanInvokeRowMenu(command);
-                if (command == "9to1.Files.OpenStacks") menuItem.IsVisible = available;
+                if (command == "9to1.Files.ToggleFavourite")
+                    menuItem.Header = page.FavouriteIds?.Contains(row.Id.Value) == true ? "Remove from favourites" : "Add to favourites";
+                if (command == "9to1.Files.Preview" && CanOpenTextSelection) available = false;
+                if (command == "9to1.Files.Open")
+                    menuItem.Header = CanOpenTextSelection && !FilesNativeBrowserService.IsBoardDocumentCandidate(row)
+                        ? "Preview text" : "Open";
                 menuItem.IsEnabled = available;
+                menuItem.IsVisible = available;
             }
         };
         context.Closed += (_, _) =>
         {
             var original = captured;
             captured = null;
-            caption.Text = "";
+            Avalonia.Automation.AutomationProperties.SetName(context, "File actions");
             // A dismissed menu returns to its same current row. Invoked commands clear
             // captured before dispatch, so Rename keeps its actual editor focus and
             // navigation can never be pulled back to the menu's former container.

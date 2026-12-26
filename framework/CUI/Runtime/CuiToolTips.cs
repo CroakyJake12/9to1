@@ -53,6 +53,13 @@ public static class CuiToolTips
     private static void Opening(object? sender, CancelRoutedEventArgs args)
     {
         if (sender is not Control control || ToolTip.GetTip(control) is not string text) return;
+        // A delayed pointer request can outlive its row during a navigation
+        // or while a command temporarily disables its owner.
+        if (!control.IsPointerOver && !control.IsKeyboardFocusWithin)
+        {
+            args.Cancel = true;
+            return;
+        }
         // Keep shortcut hints and descriptions, and never drop the complete
         // title when an ellipsis has actually been painted.
         if (control is not Button) return;

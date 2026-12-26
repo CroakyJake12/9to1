@@ -1,7 +1,10 @@
 namespace HavenOS.Files;
 
 /// <summary>A recoverable deletion retains the original canonical identity, parent and revision.</summary>
-public sealed record FilesTrashEntry(HostedItemMetadata Metadata, DateTimeOffset DeletedAt);
+public sealed record FilesTrashEntry(HostedItemMetadata Metadata, DateTimeOffset DeletedAt)
+{
+    public bool RestoreOnly { get; internal init; }
+}
 
 public sealed partial class DurableDriveProvider
 {
@@ -22,7 +25,7 @@ public sealed partial class DurableDriveProvider
         var page = items.Skip(offset).Take(limit).Select(entry =>
         {
             RequireOriginalReadItem(entry.Metadata);
-            return new FilesTrashEntry(entry.Metadata, entry.DeletedAt!.Value);
+            return new FilesTrashEntry(entry.Metadata, entry.DeletedAt!.Value) { RestoreOnly = entry.DeviceLocationKey is not null };
         }).ToArray();
         return new(page, offset + page.Length < items.Length
             ? (offset + page.Length).ToString(System.Globalization.CultureInfo.InvariantCulture) : null);

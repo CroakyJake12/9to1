@@ -1027,7 +1027,8 @@ public sealed partial class FilesNativeBrowserSurface
             ? _pendingMutation is null && _page is { IsTrash: false } && HasCurrentSelection
             : CanBeginLocalRename(),
         "9to1.Files.Sidebar" => Bounds.Width > 520,
-        "9to1.Files.ItemActions" or "9to1.Files.Locations" or "9to1.Files.Providers" => _page is not null,
+        "9to1.Files.ItemActions" => _page is not null && (HasCurrentSelection || _moveSource is not null),
+        "9to1.Files.Locations" or "9to1.Files.Providers" => _page is not null,
         "9to1.Files.OrganisationTab.Specialised" or "9to1.Files.OrganisationTab.Contents" =>
             _page?.Organisation is not null && _pendingMutation is null,
         "9to1.Files.StashPrevious" => CanMoveStashReader(previous: true),
@@ -1125,10 +1126,10 @@ public sealed partial class FilesNativeBrowserSurface
             "SidebarWidth" => RailWidth,
             "WideSidebar" => WideSidebar,
             "SidebarToggleLabel" => WideSidebar ? "Collapse sidebar" : "Expand sidebar",
-            "ShowEditCommands" => CommandsWidth >= 732,
+            "ShowEditCommands" => _page?.IsTrash != true && CommandsWidth >= 732,
             "ShowNewLabel" => CommandsWidth >= 625,
-            "ShowPreview" => CommandsWidth >= 527,
-            "ShowPrimaryCommands" => CommandsWidth >= 457,
+            "ShowPreview" => _page?.IsTrash != true && CommandsWidth >= 527,
+            "ShowPrimaryCommands" => _page?.IsTrash != true && CommandsWidth >= 457,
             "ShowViewControls" => CommandsWidth >= 385,
             "ShowSortControl" => CommandsWidth >= 322,
             "ShowRootName" => Bounds.Width >= 798,
@@ -1155,6 +1156,7 @@ public sealed partial class FilesNativeBrowserSurface
             "DetailsPadding" => SideBySideDetails ? 22 : 12,
             "DetailsGap" => SideBySideDetails ? 12 : 6,
             "HasSelection" => HasCurrentSelection,
+            "CanUseItemActions" => PresentationActionAvailable("9to1.Files.ItemActions"),
             "DetailsShown" => DetailsShown,
             "ListView" => !_gridView,
             "GridView" => _gridView,
@@ -1247,7 +1249,10 @@ public sealed partial class FilesNativeBrowserSurface
             "RenameAccessibleName" => InDrive ? "Rename the selected Google Drive item" : "Review renaming the selected item in Home",
             "TrashAccessibleName" => InDrive ? "Move the selected Google Drive item to recoverable Trash" : "Review moving the selected item to recoverable Trash in Home",
             "RestoreAccessibleName" => InDrive ? "Restore the selected item from Google Drive Trash" : "Review restoring the selected deleted item to its original folder in Home",
-            "ReviewVisible" => _pendingMutation is not null || _moveSource is not null,
+            "CutVisible" => _moveSource is not null && _pendingMutation is null,
+            "ReviewVisible" => _pendingMutation is not null && !_busy,
+            "InTrash" => _page?.IsTrash == true,
+            "InFolder" => _page?.IsTrash != true,
             "SelectedName" => selected?.Name ?? "Select an item",
             "ShowSelectionDetails" => selected is not null,
             "SelectedArtworkVisible" => selected is not null && SideBySideDetails && _textPreview is null,
@@ -1280,11 +1285,11 @@ public sealed partial class FilesNativeBrowserSurface
             "DeviceSelected" or "RecentSelected" or "FavouritesSelected" or "TrashSelected" or "DriveSelected" or
             "SidebarButtonPadding" or "SidebarButtonAlignment" or "ShellColumns" or "BodyColumns" or "BodyRows" or "MainColumn" or "ListMargin" or
             "DetailsColumn" or "DetailsRow" or "DetailsWidth" or "DetailsMaxHeight" or "DetailsPadding" or "DetailsGap" or
-            "HasSelection" or "DetailsShown" or
+            "HasSelection" or "DetailsShown" or "CanUseItemActions" or
             "ListView" or "GridView" or "CanChangeView" or "CanToggleDetails" or "DetailsToggleLabel" or "WideColumns" or "AvailabilityHeadingVisible" or
             "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "ShowAddRow" or "ShowRenameSection" or "CanRenameOrganisationSection" or "CanRemoveOrganisationSection" or "ShowProjectSort" or "CanSortSectionByName" or "CanSortSectionByModified" or "CanAddMatrixColumn" or "CanAssignMatrixColumn" or "CanRemoveMatrixColumn" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "ShowTreeControls" or "CanConnectTreeItem" or "CanDisconnectTreeItem" or "CanAddSmartRule" or "CanRemoveSmartRule" or "CanSetSmartMode" or "ShowCatalogueControls" or "CanAddCatalogueField" or "CanSetCatalogueLocalValue" or "ShowTimelineControls" or "CanSetTimelineDateSource" or "CanSetTimelineAssignedDate" or "CanSetTimelineDeadlineDate" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "CanMoveStashEntryUp" or "CanMoveStashEntryDown" or "CanToggleStashReviewed" or "StashReviewedToggleLabel" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or "CanSetSheetOpeningPolicy" or "CanRemoveSheetAppearance" or
             "ItemColumns" or "ItemCountLabel" or "EmptyFolder" or "EmptyTitle" or "EmptyMessage" or "UnavailableFolder" or
-            "AllowFolderTypes" or "ShowCreateName" or "ShowRenameName" or "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or
+            "AllowFolderTypes" or "ShowCreateName" or "ShowRenameName" or "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or "CutVisible" or "InTrash" or "InFolder" or
             "CreateButtonLabel" or "CanCreateNamedItem" or "CreateAccessibleName" or "RenameAccessibleName" or "TrashAccessibleName" or "RestoreAccessibleName" or
             "SelectedName" or "ShowSelectionDetails" or "OfferOpenSelection" or "SelectedArtworkVisible" or "SelectedSummaryColumns" or "SelectedOpenColumn" or "SelectedOpenRow" or "SelectedKind" or "SelectedFolder" or "SelectedFile" or "SelectedIcon" or "SelectedAvailability" or
             "SelectedLocation" or "SelectedOpenLabel" or "SelectedOpenUnavailable" or "SelectedOpenReason";
