@@ -48,7 +48,8 @@ public sealed partial class ModelRouteResolver(IModelProviderRegistry providers)
             if (unsupported.Length > 0) { skipped.Add($"{candidate.StableKey}: unsupported capabilities {string.Join(", ", unsupported)}"); continue; }
             if (!actual.Descriptor.IsLocal && containsPrivateContext && !policy.AllowPrivateContextToCloud)
                 return Fail<RouteSelection>(DulcheErrorCode.PermissionDenied, "Cloud routing requires explicit permission for private context.", candidate.StableKey);
-            return OperationResult<RouteSelection>.Success(new(actual.Identity, skipped.Count == 0 ? "Selected first eligible configured model." : "Selected next eligible model after policy/capability filtering.", skipped));
+            return OperationResult<RouteSelection>.Success(new(actual.Identity, skipped.Count == 0 ? "Selected first eligible configured model." : "Selected next eligible model after policy/capability filtering.", skipped)
+            { DisplayName = actual.Descriptor.Label });
         }
         return Fail<RouteSelection>(explicitModel is null ? DulcheErrorCode.ProviderUnavailable : DulcheErrorCode.ModelNotFound,
             explicitModel is null ? "No configured route candidate is available." : "Model not found or ineligible; fallback is unavailable or exhausted.", explicitModel?.StableKey ?? route.RouteId, skipped);

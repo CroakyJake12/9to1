@@ -304,7 +304,11 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
             uiCleanup = Dispatcher.UIThread.InvokeAsync(() =>
             {
                 try { _sendProgressTimer.Stop(); } catch (Exception error) { failures.Add(error); }
-                if (ReferenceEquals(_sendCancellation, actualCancellation)) _sendCancellation = null;
+                if (ReferenceEquals(_sendCancellation, actualCancellation))
+                {
+                    FinishInterruptedResponses(actualCancellation?.IsCancellationRequested == true);
+                    _sendCancellation = null;
+                }
                 try { actualCancellation?.Dispose(); } catch (Exception error) { failures.Add(error); }
                 _isSending = false;
                 _originalSendInFlight = false;

@@ -909,9 +909,8 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         var conversation = page.CurrentConversation;
         bool BelongsToSpace(Conversation row) => !row.IsArchived &&
             (row.SpaceId == space.Id || space.Id == SpaceRegistry.ChatSpaceId && row.SpaceId is null) &&
-            (space.Kind == SpaceKind.Tasks
-                ? row.Mode == HavenMode.Tasks && row.Kind == ConversationKind.Task
-                : row.Mode == HavenMode.Chat && row.Kind == ConversationKind.Chat);
+            (row.Mode == HavenMode.Tasks && row.Kind == ConversationKind.Task && row.SpaceId == space.Id ||
+                space.Kind != SpaceKind.Tasks && row.Mode == HavenMode.Chat && row.Kind == ConversationKind.Chat);
         bool IsRetainedPageCurrent() => conversation.Id != Guid.Empty && _ownedChats.Contains(page) && page.CanRestoreWorkspace &&
             (requested is not null ? ReferenceEquals(requested, page) && activityCurrent?.Invoke() == true :
                 _chatsBySpace.TryGetValue(cacheKey, out var retained) && ReferenceEquals(retained, page)) &&

@@ -110,7 +110,12 @@ public sealed record RuntimeEvent(string EventId, DateTimeOffset At, string Requ
 public sealed record RuntimeCapabilities(string RuntimeVersion, string ApiVersion, string SchemaVersion, IReadOnlySet<string> Capabilities, int MaximumQueueDepth, bool SupportsExactPause, bool SupportsExactResume, bool SupportsStreaming, bool SupportsCancellation);
 public sealed record ProviderPolicy(bool AllowLocal = true, bool AllowRemote = true, bool AllowCloud = false, bool AllowFallback = true, bool AllowPrivateContextToCloud = false, IReadOnlySet<string>? AllowedProviders = null, IReadOnlySet<string>? RequiredCapabilities = null);
 public sealed record ModelRoute(string RouteId, int Version, IReadOnlyList<ModelIdentity> Candidates, ProviderPolicy Policy);
-public sealed record RouteSelection(ModelIdentity Model, string Reason, IReadOnlyList<string> Skipped);
+public sealed record RouteSelection(ModelIdentity Model, string Reason, IReadOnlyList<string> Skipped)
+{
+    // Presentation from the exact catalogue match. Never a request target.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? DisplayName { get; init; }
+}
 public enum ModelRouteScope { User, App, Agent, Task }
 public enum ModelCapabilityCategory { Active, Background, Chat, Image, Voice, Audio, Video }
 public sealed record ModelRouteCandidate(ModelIdentity Model, bool Enabled = true, int Order = 0, string? ReasoningLevelId = null);

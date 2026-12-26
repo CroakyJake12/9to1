@@ -292,9 +292,13 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _scene.HandleComposerSend();
     }
 
+    private OriginalConversationTarget? _finishedTaskDiscussion;
+    private bool IsFinishedTaskDiscussion => _finishedTaskDiscussion == CaptureOriginalConversationTarget() &&
+        CanonicalPermissionWaiting is null && LiveNativeTaskResume() is null;
+
     public bool TryStopResponse()
     {
-        if (_conversation.Mode == HavenMode.Tasks)
+        if (_conversation.Mode == HavenMode.Tasks && !IsFinishedTaskDiscussion)
         {
             if (!CanPauseNativeComposerTask()) return false;
             _ = PauseNativeComposerTaskAsync(); // Same retained pause driver; ACK alone changes the paused state.
@@ -800,6 +804,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _messages.Clear();
         ClearResponseFailureOriginalUi();
         _messages.AddRange(await AwaitChatOriginalAsync(_conversations.GetMessagesAsync(conversation.Id, RequireChatOriginal().Token)));
+        _finishedTaskDiscussion = conversation.Mode == HavenMode.Tasks &&
+            await AwaitChatOriginalAsync(_sessions.CanDiscussFinishedTaskAsync(conversation, RequireChatOriginal().Token))
+                ? CaptureOriginalConversationTarget() : null;
         RestorePersistedResponseFailureOriginalUi();
         await AwaitChatOriginalAsync(LoadPendingPersistedAttachmentsAsync(conversation));
         RefreshAttachmentStatus();
@@ -1684,6 +1691,23 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             return; // No Cancel/new Send or provider callback is a same-run continuation.
         }
         if (!await AwaitChatOriginalAsync(EnsureConversationMayActAsync("chat.send"))) return;
+        var discussion = originalConversation.Mode == HavenMode.Tasks && IsFinishedTaskDiscussion;
+        if (discussion)
+        {
+            // A conversation turn uses the same saved history and a newly
+            // admitted model. Never feed completed input to the initial Task owner.
+            if (!await AwaitChatOriginalAsync(_sessions.CanDiscussFinishedTaskAsync(originalConversation, RequireChatOriginal().Token)))
+            {
+                _finishedTaskDiscussion = null;
+                SetProjectionStatus("Check the task status before sending. Your draft is saved.");
+                return;
+            }
+            if (SpacesChatIntentRouting.IsExplicitGoal(instruction))
+            {
+                SetProjectionStatus("Start a new task in Agent for a new goal. Your draft is saved.");
+                return;
+            }
+        }
         if (regeneration is null && !CanUseSelectedModel)
         {
             _pendingInstruction = instruction;
@@ -1856,7 +1880,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 await AwaitOriginalStreamPublicationAsync(FlushDeltasAsync());
                 await AwaitOriginalStreamPublicationAsync(InvokeOriginalStreamUiAsync(() => ApplyOriginalObservedStreamEvent(streamEvent)));
             }
-            if (originalConversation.Mode == HavenMode.Tasks)
+            if (originalConversation.Mode == HavenMode.Tasks && !discussion)
             {
                 var actualModel = admittedModel;
                 var actualEffort = _effortOverride ?? _preferences.DefaultEffort;
@@ -1916,8 +1940,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                                commandPermission: _preferences.CommandPermission,
                                browserPermission: _preferences.BrowserPermission,
                                availableCapabilities: ActiveCapabilitiesForCurrentChat(),
-                               taskExecutionIntent: originalConversation.Mode == HavenMode.Tasks
-                                   ? TaskRunExecutionIntent.CanonicalAgenticTask : TaskRunExecutionIntent.OrdinaryConversation,
+                               taskExecutionIntent: TaskRunExecutionIntent.OrdinaryConversation,
                                userInputCommitted: async (committedInput, commitToken) =>
                                {
                                    if (acceptedSend is null)
@@ -2469,7 +2492,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             var responseEnd = _thinkingEndTick.TryGetValue(message.Id, out var completed) ? completed : Environment.TickCount64;
             var elapsed = Math.Max(0, (responseEnd - responseStart) / 1000);
             _thinkingContent.TryGetValue(message.Id, out var detail);
-            thinking = ChatProgressText.Format(isStreaming, elapsed, detail);
+            thinking = _stoppedResponses.Contains(message.Id) ? "Response stopped" :
+                ChatProgressText.Format(isStreaming, elapsed, detail);
         }
         return new ChatSceneMessage(
             message.Id,
@@ -3118,6 +3142,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         PublishOriginalModelGateVisual();
         _streamingMessages.Clear();
         _thinkingContent.Clear();
+        _stoppedResponses.Clear();
         _thinkingStartTick.Clear();
         _thinkingEndTick.Clear();
         _pendingInstruction = null;

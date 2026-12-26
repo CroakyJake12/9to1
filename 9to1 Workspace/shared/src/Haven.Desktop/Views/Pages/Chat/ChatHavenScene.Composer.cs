@@ -68,6 +68,13 @@ internal sealed partial class ChatHavenScene
             ValueTask.FromException(new InvalidOperationException("This conversation has no active task preference owner."));
         public ValueTask Queue() => ActiveTask is { } task ? task.Queue() : _scene.HandleComposerSendAsync();
         public ValueTask Submit(bool alternate) => ActiveTask is { } task ? task.Submit(alternate) : _scene.HandleComposerSendAsync();
+        public void ExplainUnavailableSubmit()
+        {
+            if (string.IsNullOrWhiteSpace(Draft)) return;
+            _scene.SetStatus(ActiveTask is { IsPassPaused: true } ? "Resume the task to continue. Your draft is still here." :
+                ActiveTask is { HasSendModePreference: true } ? "Choose Steer or Queue beside the message." :
+                "Sending is unavailable right now. Your draft is still here.");
+        }
         public ValueTask Pause() => ActiveTask is { CanPause: true } task ? task.Pause() :
             ValueTask.FromException(new InvalidOperationException("This task has no supported original pause operation."));
         public ValueTask Resume() => ActiveTask is { CanResume: true } task ? task.Resume() :

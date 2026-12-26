@@ -2836,12 +2836,14 @@ public sealed partial class ChatSessionService(
         ModelDescriptor target, Conversation conversation, CancellationToken token)
     {
         if (_reasoningSelection is null) return null;
+        var identity = target.ProviderIdentity;
         var binding = await _reasoningSelection.ResolveAsync(new ChatReasoningSelectionQuery(
-            conversation.Id.ToString(), target.Name, RequestedProviderId: null, IsLocal: false,
+            conversation.Id.ToString(), identity?.ModelId ?? target.Name,
+            RequestedProviderId: identity?.ProviderId, IsLocal: identity?.IsLocal == true,
             SurfaceScopeHint(conversation)), token).ConfigureAwait(false);
         if (binding is null) return null;
-        // The target model name is the exact full registered name (e.g. native "qwen:tag") — never a
-        // split provider/model; the provider identity comes from the genuine Home projection.
+        // Use catalogue identity when available. A compatibility key may
+        // already include a provider prefix. Never split native model names.
         return (binding.SelectedReasoningId, binding.ProviderId, binding.ModelName);
     }
 

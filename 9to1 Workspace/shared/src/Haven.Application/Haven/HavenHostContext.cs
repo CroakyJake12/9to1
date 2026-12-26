@@ -115,6 +115,9 @@ public sealed record HavenModelProjectionSnapshot(
     IReadOnlyList<string> AdvertisedReasoningIds,
     string? SelectedReasoningId)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? DisplayName { get; init; }
+
     /// <summary>Stable key for the canonical selected-reasoning state on this surface: the real
     /// route scope name and scope id (never a hardcoded surface literal). The scope is carried as a
     /// dependency-neutral string so <c>Haven.Application</c> never depends on <c>Dulche.Runtime</c>;
@@ -163,7 +166,8 @@ public sealed record HavenModelProjectionSnapshot(
     {
         var ordinal = SelectedReasoningOrdinal ?? -1;
         return new HavenTopBarModelInfo(
-            Name: ModelId ?? string.Empty,
+            Name: !string.IsNullOrWhiteSpace(DisplayName) ? DisplayName :
+                ProviderId == "dulche-local" ? "Local model" : ModelId ?? string.Empty,
             EffortConfigurable: AdvertisedReasoningIds.Count > 0 && ordinal >= 0,
             EffortTierCount: AdvertisedReasoningIds.Count,
             EffortLabel: string.Empty,

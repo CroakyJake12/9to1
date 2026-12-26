@@ -108,7 +108,9 @@ internal sealed partial class SpacesBrowseAppContentSession
 
     private async Task ValidateSavedConversationAsync(Conversation row, SavedConversationRoute route, CancellationToken token)
     {
-        if (row.Id != route.ConversationId || row.Mode != HavenMode.Chat || row.Kind != ConversationKind.Chat
+        var supported = row is { Mode: HavenMode.Chat, Kind: ConversationKind.Chat } or
+            { Mode: HavenMode.Tasks, Kind: ConversationKind.Task, SpaceId: not null };
+        if (row.Id != route.ConversationId || !supported
             || row.IsTemporary || row.IsArchived || route.ExpectedSpaceId is { } expected && row.SpaceId != expected)
             throw new SavedConversationUnavailable("The saved target is not an available Chat in this Space.");
         if (row.SpaceId is { } spaceId)

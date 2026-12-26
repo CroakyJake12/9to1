@@ -229,9 +229,11 @@ public sealed partial class NewChatPage
                     await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => original.RunAcceptedPublicationCallback(() =>
                         SetProjectionStatus(result.Disposition == TaskRunOriginalRunControlDisposition.AlreadyCompletedByOriginal
                             ? "The original task completed before its pause was acknowledged."
-                            : result.CanResumeUnstartedOriginal || result.CanResumeOriginalToolCheckpoint
-                                ? "Task paused. Its original continuation is available."
-                                : "The original task is suspended and requires inspection before continuation."))).GetTask()).ConfigureAwait(false);
+                            : result.CanResumeUnstartedOriginal || result.CanResumeOriginalToolCheckpoint || CanResumeNativeComposerTask()
+                                ? "Task paused. Use Resume to continue."
+                                : CanEndNativeComposerPass()
+                                    ? "Paused without a restore point. End this pass to keep the work so far, or stop the task."
+                                    : "Paused. Review this task before continuing."))).GetTask()).ConfigureAwait(false);
                 }
                 catch (Exception cause) { original.Retain(cause); throw; }
                 finally
@@ -551,6 +553,10 @@ public sealed partial class NewChatPage
         var sequence = Interlocked.Increment(ref _nativeTaskControlReadSequence);
         var actual = presentation.Owner.AcquireActualComposerControls(original.Token);
         var controls = await original.AwaitAsync(actual).ConfigureAwait(false);
+        var finished = controls is not { CanPause: true } and not { CanStop: true } and not { CanEndPass: true }
+            and not { CanResumeColdOriginal: true } and not { CanResumeOriginalToolCheckpoint: true }
+            and not { CanResumeUnstartedOriginal: true } &&
+            await original.AwaitAsync(_sessions.CanDiscussFinishedTaskAsync(_conversation, original.Token)).ConfigureAwait(false);
         if (controls is not null && (controls.CanonicalTaskContext.TaskId != context.TaskId ||
             controls.CanonicalTaskContext.ExecutionId != context.ExecutionId || controls.CanonicalTaskContext.ContextId != target.ConversationId))
             throw new InvalidDataException("The task controls belong to a different original Task/Run.");
@@ -564,6 +570,7 @@ public sealed partial class NewChatPage
                     newer.CanonicalTaskContext.PersistenceRevision > controls.CanonicalTaskContext.PersistenceRevision) return;
                 _nativeTaskControls.Remove(target);
                 if (controls is not null) _nativeTaskControls[target] = controls;
+                _finishedTaskDiscussion = finished ? target : null;
             }
             RefreshNativeResumedComposerSurface();
         })).GetTask()).ConfigureAwait(false);
@@ -766,7 +773,8 @@ public sealed partial class NewChatPage
     }
     private sealed class NativeTaskComposerActions(NewChatPage page) : IChatComposerTaskActions
     {
-        public bool IsApplicable => page._conversation.Mode == HavenMode.Tasks && (page._isSending || page.HasStarted);
+        public bool IsApplicable => page._conversation.Mode == HavenMode.Tasks &&
+            !page.IsFinishedTaskDiscussion && (page._isSending || page.HasStarted);
         public bool IsRunning => page._isSending || page.LiveNativeTaskResume() is not null;
         public bool CanRefreshControls => page.CanRefreshNativeComposerTaskControls();
         public ValueTask RefreshControls() => new(page.RefreshNativeComposerTaskControlsAsync());

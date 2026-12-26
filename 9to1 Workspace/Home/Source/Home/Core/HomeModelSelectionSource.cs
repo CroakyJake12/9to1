@@ -235,7 +235,7 @@ public sealed class HomeModelSelectionSource
             actor, actor?.AuthenticationRevision, ScopeName(route.Scope), route.ScopeId,
             route.RouteId, route.Revision, generation,
             selected.Model.ProviderId, selected.Model.ModelId,
-            isLocal, localityKnown, advertised, selectedId);
+            isLocal, localityKnown, advertised, selectedId) with { DisplayName = selected.DisplayName };
     }
 
     /// <summary>Reads the persisted personal route preference without requiring the selected
@@ -296,6 +296,21 @@ public sealed class HomeModelSelectionSource
         var route = await _routeReader(ModelCapabilityCategory.Chat, token);
         if (route is null) route = await _routeReader(ModelCapabilityCategory.Active, token);
         return route;
+    }
+
+    /// <summary>For a result already produced, recheck the signed-in user and
+    /// personal route access without making a later model preference the owner of
+    /// an earlier response. This is not a provider or action admission.</summary>
+    public async Task<bool> CanPublishResultAsync(HavenModelProjectionSnapshot admitted, CancellationToken token)
+    {
+        if (_actorSource is null || admitted.Actor is not { } owner || admitted.ScopeName != "User" ||
+            admitted.ScopeId != owner.ProfileId || admitted.AuthenticationRevision != owner.AuthenticationRevision ||
+            admitted.RouteRevision <= 0 || string.IsNullOrWhiteSpace(admitted.RouteId) ||
+            await _actorSource(token).ConfigureAwait(false) != owner) return false;
+        // The personal route reader authorises the route resource on both sides of the read.
+        var current = await ResolveCurrentRouteAsync(token).ConfigureAwait(false);
+        return current is { Scope: ModelRouteScope.User, Revision: > 0 } && current.ScopeId == owner.ProfileId &&
+            await _actorSource(token).ConfigureAwait(false) == owner;
     }
 
     private static bool CoherentActor(AuthenticatedResourceActor? first, AuthenticatedResourceActor? second)

@@ -473,6 +473,13 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             ? "All objects." : request.Scope.Objects.Count == 0 ? "No objects are listed." :
               string.Join(", ", request.Scope.Objects.Select(item => item.ObjectType + ":" + item.ObjectId))));
         var preview = request?.Impact.ChangePreview ?? "Review the impact before deciding.";
+        var modelRoute = request?.Scope is
+            { TargetAppId: HomeModelPickerFeatureProvider.AppId, ActionName: "models.routes.update" };
+        var divider = modelRoute ? preview.IndexOf(HomeModelPickerFeatureProvider.DetailsHeading, StringComparison.Ordinal) : -1;
+        var localModel = divider > 0 && InlineRequestId is not null && request is not null &&
+            request.RequestId == InlineRequestId && request.Caller.IsVerified && _actor is { } requester &&
+            request.Caller.CallerId == requester.ActorId && request.Caller.Origin == requester.ProfileId &&
+            request.Caller.IdentityVersion == requester.AuthenticationRevision;
         var local = IsLibraryReview && InlineRequestId is not null && request is not null &&
             request.RequestId == InlineRequestId && request.Caller.IsVerified && _actor is { } trusted &&
             request.Caller.CallerId == trusted.ActorId && request.Caller.Origin == trusted.ProfileId &&
@@ -491,11 +498,13 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             { TargetAppId: "write", ActionName: "write.document.read" } => "Open this document?",
             _ => null
         } : null;
-        SetOriginalModel("LibraryReview", localTitle is not null);
-        SetOriginalModel("LibraryReviewDetails", localTitle is not null && _showLibraryDetails);
+        var compactReview = localTitle is not null || localModel;
+        SetOriginalModel("LibraryReview", compactReview);
+        SetOriginalModel("LibraryReviewDetails", compactReview && _showLibraryDetails);
         SetOriginalModel("LibraryDetailsLabel", _showLibraryDetails ? "Hide details" : "Request details");
-        SetOriginalModel("LibraryReviewOriginal", localTitle is not null ? preview : "");
-        SetOriginalModel("Preview", localTitle is null ? preview : request!.Scope.ActionName switch
+        SetOriginalModel("LibraryReviewOriginal", localModel
+            ? preview[(divider + HomeModelPickerFeatureProvider.DetailsHeading.Length)..] : localTitle is not null ? preview : "");
+        SetOriginalModel("Preview", localModel ? preview[..divider] : localTitle is null ? preview : request!.Scope.ActionName switch
         {
             "home.profile.importStore" => "Link the existing Write and Boards library on this device to the current profile.",
             "write.library.read" => "Show titles and document details in this Library tab. Document contents require a separate decision.",
@@ -513,11 +522,12 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         var localRead = localTitle is not null && request!.Scope.ActionName is (
             "write.document.read" or "write.library.read" or "boards.library.read") &&
             request.Policy.Risk == HomePermissionRisk.Routine && !request.Policy.HasExternalSideEffects;
-        SetOriginalModel("ShowInlineOrigin", localTitle is null && !registeredRead);
+        SetOriginalModel("ShowInlineOrigin", !compactReview && !registeredRead);
         SetOriginalModel("InlineBoardReview", IsLibraryReview && !localRead || boardCreate || boardSave || FocusedReviewOnly);
         var readStacksFile = request?.Scope is { TargetAppId: "dev", ActionName: "dev.project.stacks-virtual.read" };
         var saveStacksBranch = request?.Scope is { TargetAppId: "files", ActionName: "files.stacks.branch-working-edit" };
-        SetOriginalModel("InlineTitle", localTitle is not null ? localTitle : registeredRead ? "Allow Build to read this folder?"
+        SetOriginalModel("InlineTitle", localModel ? "Change your default model?"
+            : modelRoute ? "Update model settings?" : localTitle is not null ? localTitle : registeredRead ? "Allow Build to read this folder?"
             : readStacksFile ? "Allow Build to read this Stacks file?"
             : saveStacksBranch ? "Save branch edit?"
             : connectGit ? "Connect Git to this Build project?"
@@ -532,10 +542,10 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         var scopedGit = connectGit && DismissOriginalGitEnrollment is not null;
         SetOriginalModel("InlineGitEnrollment", scopedGit);
         SetOriginalModel("InlineOrdinaryChoicesReady", !scopedGit);
-        SetOriginalModel("InlineAcceptLabel", localRead ? "Allow once" :
+        SetOriginalModel("InlineAcceptLabel", localModel ? "Use model" : localRead ? "Allow once" :
             connectGit && DismissOriginalGitEnrollment is not null ? "Connect Git" : "Accept once");
         SetOriginalModel("InlineOrdinary", !registeredRead);
-        SetOriginalModel("InlineAction", localTitle is not null ? "Library" : fileAction is not null && !createFilesFolder
+        SetOriginalModel("InlineAction", modelRoute ? "Your model preferences" : localTitle is not null ? "Library" : fileAction is not null && !createFilesFolder
             ? "Files" : request?.Scope.ActionName switch
         {
             "dev.project.source.read" or "dev.project.registered.source.read" => "Read project files",
@@ -839,7 +849,9 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         {
             Dispatcher.UIThread.VerifyAccess();
             RequireOriginalCurrent(cancellationToken);
-            if (IsLibraryReview && InlineRequestId is { } id && CurrentRequest?.RequestId == id)
+            if ((IsLibraryReview || CurrentRequest?.Scope is
+                    { TargetAppId: HomeModelPickerFeatureProvider.AppId, ActionName: "models.routes.update" }) &&
+                InlineRequestId is { } id && CurrentRequest?.RequestId == id)
             {
                 _showLibraryDetails = !_showLibraryDetails;
                 SetOriginalModel("LibraryReviewDetails", _showLibraryDetails);

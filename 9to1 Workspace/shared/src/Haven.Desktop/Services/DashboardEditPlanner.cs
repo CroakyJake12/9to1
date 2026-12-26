@@ -120,10 +120,8 @@ internal sealed class DashboardEditPlanner(IProviderModelClient models, HomeMode
             }
             cancellationToken.ThrowIfCancellationRequested();
 
-            var after = await selection.ResolveAsync(Interlocked.Increment(ref _selectionGeneration), cancellationToken)
-                .ConfigureAwait(false);
-            if (!SameSelection(before, after))
-                return Fail("The selected Home model route changed while the dashboard edit was being planned. Try again.");
+            if (!await selection.CanPublishResultAsync(before, cancellationToken).ConfigureAwait(false))
+                return Fail("The profile changed before the proposal was ready.");
 
             return ParseAndValidate(response.ToString(), widgets);
         }
@@ -207,16 +205,6 @@ internal sealed class DashboardEditPlanner(IProviderModelClient models, HomeMode
     }
 
     private static DashboardEditPlanResult Fail(string message) => new(false, message);
-
-    private static bool SameSelection(HavenModelProjectionSnapshot before, HavenModelProjectionSnapshot? after) =>
-        after?.Actor is not null && Equals(before.Actor, after.Actor) &&
-        StringComparer.Ordinal.Equals(before.AuthenticationRevision, after.AuthenticationRevision) &&
-        StringComparer.Ordinal.Equals(before.ScopeName, after.ScopeName) &&
-        StringComparer.Ordinal.Equals(before.ScopeId, after.ScopeId) &&
-        StringComparer.Ordinal.Equals(before.RouteId, after.RouteId) && before.RouteRevision == after.RouteRevision &&
-        StringComparer.Ordinal.Equals(before.ProviderId, after.ProviderId) &&
-        StringComparer.Ordinal.Equals(before.ModelId, after.ModelId) &&
-        StringComparer.Ordinal.Equals(before.SelectedReasoningId, after.SelectedReasoningId);
 
     private sealed record PlannerPayload(string? Summary, List<OperationPayload>? Operations);
     private sealed record OperationPayload(

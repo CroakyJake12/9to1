@@ -123,7 +123,9 @@ public sealed partial class NewChatPage
     {
         var providerId = snapshot?.ProviderId ?? string.Empty;
         var modelId = snapshot?.ModelId ?? string.Empty;
-        var display = string.IsNullOrWhiteSpace(modelId) ? name ?? "Unavailable model" : modelId;
+        var display = !string.IsNullOrWhiteSpace(snapshot?.DisplayName) ? snapshot.DisplayName :
+            providerId == "dulche-local" ? "Saved local model" :
+            string.IsNullOrWhiteSpace(modelId) ? name ?? "Unavailable model" : modelId;
         var identity = snapshot?.LocalityKnown == true &&
             !string.IsNullOrWhiteSpace(providerId) && !string.IsNullOrWhiteSpace(modelId)
             ? new ModelProviderIdentity(providerId, modelId, snapshot.IsLocal)

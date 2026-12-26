@@ -59,6 +59,11 @@ public sealed class HomeModelPickerFeatureProvider(HomeLocalProfileIdentity prof
 {
     private readonly ConcurrentDictionary<string, (HomeResourceExecutionCapability Capability, string RouteId)> _pendingAudits = new();
 
+    // Presentation cache only. The route, actor, revision, broker payload and
+    // approval identity are always derived from the original operations below.
+    private sealed record ReviewCatalogue(AuthenticatedResourceActor Actor, HomeModelPickerCatalogueEntry[] Entries);
+    private ReviewCatalogue? _reviewCatalogue;
+    public const string DetailsHeading = "\n\nRoute details\n";
     public const string AppId = "9to1.home.models";
     public static string RouteId(string profileId, ModelCapabilityCategory category) => $"home.profile:{profileId}:{category.ToString().ToLowerInvariant()}";
 
@@ -99,6 +104,8 @@ public sealed class HomeModelPickerFeatureProvider(HomeLocalProfileIdentity prof
                 HomeModelProviderReportedMetadata.From(model.Model.SizeBytes, model.Model.Quantization)));
         }
         if (!await CatalogueActorIsCurrentAsync(actor, cancellationToken).ConfigureAwait(false)) return Denied<HomeModelCataloguePage>();
+        if (string.IsNullOrWhiteSpace(query))
+            Volatile.Write(ref _reviewCatalogue, new ReviewCatalogue(actor, entries.ToArray()));
         return new(true, metadataUnavailable ? "MetadataPartial" : "Ready",
             metadataUnavailable ? "Model list updated. Some details are unavailable." : "Model list updated.",
             new(Array.AsReadOnly(entries.ToArray()), 0, entries.Count, false, 0, familyRelease ?? new()));
@@ -176,6 +183,11 @@ public sealed class HomeModelPickerFeatureProvider(HomeLocalProfileIdentity prof
         if (current is not null) scopeList.Add(new("home.model-route", current.RouteId, current.Revision.ToString(CultureInfo.InvariantCulture), ResourceAccess.Write));
         var arguments = JsonSerializer.SerializeToElement(route);
         var changePreview = DescribeRouteChange(current, route);
+        // Compact review is only for a single, verified local choice with
+        // unchanged standard policy. Keep every other change fully expanded.
+        if (string.IsNullOrWhiteSpace(edit.ApprovalRequestId) &&
+            DescribeLocalChoice(actor, current, route) is { } summary)
+            changePreview = summary + DetailsHeading + changePreview;
         if (changePreview.Length > 65536)
             return new(false, "PreviewTooLarge", "This route change is too large to review safely. Reduce candidate or policy details before requesting approval.");
         if (string.IsNullOrWhiteSpace(edit.ApprovalRequestId))
@@ -238,6 +250,48 @@ public sealed class HomeModelPickerFeatureProvider(HomeLocalProfileIdentity prof
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
         { return new(false, "AuditPending", "The original outcome is retained; its audit is still unavailable."); }
+    }
+
+    private string? DescribeLocalChoice(AuthenticatedResourceActor actor,
+        ConfiguredModelRoute? before, ConfiguredModelRoute after)
+    {
+        var catalogue = Volatile.Read(ref _reviewCatalogue);
+        if (catalogue?.Actor != actor || after.Category != ModelCapabilityCategory.Chat ||
+            after.Policy != new ProviderPolicy() || before is not null && before.Policy != after.Policy ||
+            after.Candidates.Count(candidate => candidate.Enabled) != 1 ||
+            before?.Candidates.Count(candidate => candidate.Enabled) > 1) return null;
+        var choice = after.Candidates.Single(candidate => candidate.Enabled);
+        var previous = before?.Candidates.SingleOrDefault(candidate => candidate.Enabled);
+        if (previous?.Model == choice.Model || choice.ReasoningLevelId is not null ||
+            previous?.ReasoningLevelId is not null) return null;
+
+        // A compact choice only promotes one candidate and disables the
+        // previous one. A removal or another edit needs a full review.
+        var existing = before?.Candidates ?? [];
+        if (existing.Any(old => !after.Candidates.Any(item =>
+                item.Model == old.Model && item.ReasoningLevelId == old.ReasoningLevelId)) ||
+            after.Candidates.Any(item => item.Model != choice.Model &&
+                !existing.Any(old => old.Model == item.Model))) return null;
+
+        string? Label(ModelRouteCandidate candidate)
+        {
+            var matches = catalogue.Entries.Where(row => row.ProviderId == candidate.Model.ProviderId &&
+                row.ModelId == candidate.Model.ModelId && row.ArtifactRevision == candidate.Model.ArtifactRevision).ToArray();
+            if (matches.Length != 1 || matches[0].IsLocal != true) return null;
+            var name = matches[0].DisplayName;
+            if (string.IsNullOrWhiteSpace(name) || name.Length > 100 || name == candidate.Model.ModelId ||
+                name.Any(c => char.IsControl(c) || c is '“' or '”' || char.GetUnicodeCategory(c) is
+                    UnicodeCategory.Format or UnicodeCategory.ParagraphSeparator or UnicodeCategory.LineSeparator) ||
+                catalogue.Entries.Count(row => string.Equals(row.DisplayName, name, StringComparison.OrdinalIgnoreCase)) != 1)
+                return null;
+            return "“" + name + "”";
+        }
+        if (Label(choice) is not { } next) return null;
+        var oldName = previous is null ? null : Label(previous);
+        if (previous is not null && oldName is null) return null;
+        var verb = oldName is null ? $"Use {next}" : $"Switch from {oldName} to {next}";
+        return $"{verb} for new messages and tasks across 9to1.\n\n" +
+            "The model runs on this device. Active tasks keep their current model.";
     }
 
     private static string DescribeRouteChange(ConfiguredModelRoute? before, ConfiguredModelRoute after)

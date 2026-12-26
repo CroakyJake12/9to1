@@ -177,7 +177,9 @@ public sealed partial class TaskExecutionCoordinator
                 stageToken => BindOriginalResponseBodyAsync(original, binding, gate.Task, stageToken), stage =>
                 {
                     binding.Stage = stage;
-                    stage.OriginalResultClosed = () => original.HasActuallyClosedResult;
+                    // Cleanup only. Do not promote a withdrawn response into
+                    // a successful business result or a continuation grant.
+                    stage.OriginalResultClosed = () => original.HasActuallyClosedResult || HasSettledWithdrawal(original);
                     stage.OriginalResultJoin = () => original.OriginalTerminal
                         ?? throw new InvalidOperationException("No actual response terminal observation driver exists.");
                 });

@@ -86,7 +86,9 @@ public sealed partial class NewChatPage
                 if (_originalWork.IsRetiring || _disposed || _conversation.Id != target.ConversationId ||
                     _originalPresentationGeneration != target.Generation) return;
                 await original.AwaitAsync(InvokeOriginalChatUiAsync(() => current.Owner.InvokeOriginalPresentationCallback(() => SetProjectionStatus(
-                    result.RequiresInspection ? "Task stop needs inspection of its original work." : "Task stop was recorded by its original owner."))));
+                    result.RequiresInspection ? "Review the task before continuing." :
+                    result.Disposition == TaskRunOriginalRunControlDisposition.AlreadyCompletedByOriginal
+                        ? "The task finished before it could be stopped." : "Task stopped."))));
                 if (original.IsPublicationCurrent) await RefreshNativeTaskControlsAsync(original, current).ConfigureAwait(false);
             }
             catch (Exception cause)

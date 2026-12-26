@@ -69,7 +69,13 @@ public sealed partial class NewChatPage
 
     private GenerationOptions WithAppReferences(GenerationOptions options)
     {
-        if (_appReferences.Count == 0) return options;
+        // Keep the admitted provider and model for the whole request,
+        // including any tool turns. Additional Space and attachment rules
+        // can only narrow this choice.
+        if (_appReferences.Count == 0) return options with
+        {
+            RequestedRoutingConstraints = (options.RequestedRoutingConstraints ?? new()) with { AllowFallback = false }
+        };
         if (options.RequireOriginalPrivateContext && options.OriginalPrivateContext is null)
             throw new UnauthorizedAccessException("The original private context is unavailable.");
         return options with

@@ -219,7 +219,12 @@ internal sealed class TaskRunProcessStageCustody(TaskExecutionCoordinator owner,
             catch (Exception cause) { Retain(cause, actualJoin); }
         }
         ThrowRetained();
-        if (!HealthyClosed) throw new InvalidOperationException("The actual coordinator preparation has no fully closed original result.");
+        if (!HealthyClosed)
+        {
+            try { Console.Error.WriteLine("[9to1 task shutdown] No confirmed terminal result for {0}.", Name); }
+            catch (IOException) { /* The close error remains authoritative. */ }
+            throw new InvalidOperationException("A task did not confirm that it finished closing. Check its activity before quitting.");
+        }
         }
         finally
         {

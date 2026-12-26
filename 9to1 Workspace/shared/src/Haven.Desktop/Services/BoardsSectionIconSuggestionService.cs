@@ -98,10 +98,9 @@ public sealed class BoardsSectionIconSuggestionService : IBoardsSectionIconGener
         token.ThrowIfCancellationRequested();
         DemandCurrent(token);
 
-        var after = await _selection.ResolveAsync(Interlocked.Increment(ref _generation), token)
-            .ConfigureAwait(false);
-        if (!SameSelection(before, after, _profileId))
-            throw new InvalidOperationException("The selected Home model changed while the icon was being created. Try again.");
+        if (!await _selection.CanPublishResultAsync(before, token).ConfigureAwait(false))
+            throw new InvalidOperationException("The profile changed while the icon was being created.");
+        DemandCurrent(token);
 
         return new BoardsGeneratedSectionIconResult(ParseResponse(response), before.ProviderId, before.ModelId);
     }
@@ -222,18 +221,6 @@ public sealed class BoardsSectionIconSuggestionService : IBoardsSectionIconGener
                 .SequenceEqual(expected.Order(StringComparer.Ordinal), StringComparer.Ordinal))
             throw new InvalidDataException("The model response contained unknown or missing icon fields.");
     }
-
-    private static bool SameSelection(HavenModelProjectionSnapshot before, HavenModelProjectionSnapshot? after,
-        string profileId) => after?.Actor is { } actor &&
-        StringComparer.Ordinal.Equals(actor.ProfileId, profileId) && Equals(before.Actor, after.Actor) &&
-        StringComparer.Ordinal.Equals(before.AuthenticationRevision, after.AuthenticationRevision) &&
-        StringComparer.Ordinal.Equals(before.ScopeName, after.ScopeName) &&
-        StringComparer.Ordinal.Equals(before.ScopeId, after.ScopeId) &&
-        StringComparer.Ordinal.Equals(before.RouteId, after.RouteId) && before.RouteRevision == after.RouteRevision &&
-        StringComparer.Ordinal.Equals(before.ProviderId, after.ProviderId) &&
-        StringComparer.Ordinal.Equals(before.ModelId, after.ModelId) &&
-        before.IsLocal == after.IsLocal && before.LocalityKnown == after.LocalityKnown &&
-        StringComparer.Ordinal.Equals(before.SelectedReasoningId, after.SelectedReasoningId);
 
     private void DemandCurrent(CancellationToken token)
     {

@@ -831,22 +831,7 @@ public sealed partial class App
                 }
                 var snapshot = await _homeModelSelectionSource.ResolveAsync(generation, token)
                     ?? await _homeModelSelectionSource.ResolveConfiguredAsync(generation, token);
-                var info = snapshot?.ToPresentation();
-                if (snapshot is { ProviderId: DulcheSocketModelProvider.ProviderId, ModelId: { } id } && info is not null)
-                {
-                    // Runtime IDs are opaque. Only the matching local catalogue
-                    // entry can name one in the toolbar, even outside Spaces.
-                    string? label = null;
-                    try
-                    {
-                        var status = await _services.GetRequiredService<DulcheLocalClient>().GetStructuredStatusAsync(token);
-                        label = status.Models.SingleOrDefault(row => row.Id == id)?.Name;
-                    }
-                    catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-                    catch (Exception) { /* The saved route survives an unavailable local runtime. */ }
-                    info = info with { Name = string.IsNullOrWhiteSpace(label) ? "Local model" : label };
-                }
-                return new(info, snapshot?.Actor, snapshot);
+                return new(snapshot?.ToPresentation(), snapshot?.Actor, snapshot);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception) { return new(null, null, null); }

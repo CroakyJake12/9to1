@@ -122,6 +122,7 @@ public interface IChatComposerSource
     ValueTask Send();
     ValueTask Queue() => Send();
     ValueTask Submit(bool alternate) => IsSending ? Queue() : Send();
+    void ExplainUnavailableSubmit() { }
     ValueTask Stop();
     ValueTask Steer() => ValueTask.FromException(new NotSupportedException("This source has no canonical task steering command."));
     ValueTask Pause() => ValueTask.FromException(new NotSupportedException("This source has no canonical task pause command."));
@@ -484,9 +485,12 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         switch (command)
         {
             case "composer.submit" when parameter is CuiInputSubmitRequest request && _ownsSubmitSender?.Invoke(request.Sender) == true &&
-                request.Key == Avalonia.Input.Key.Enter && (request.Modifiers is CuiInputSubmitModifiers.None or CuiInputSubmitModifiers.Control or CuiInputSubmitModifiers.Alt) &&
-                _source.CanSubmit:
-                return _source.Submit(request.Alt);
+                request.Key == Avalonia.Input.Key.Enter && (request.Modifiers is CuiInputSubmitModifiers.None or CuiInputSubmitModifiers.Control or CuiInputSubmitModifiers.Alt):
+                if (_source.CanSubmit) return _source.Submit(request.Alt);
+                // A valid Enter without an available command has not invoked
+                // any owner. Keep the draft and leave shutdown unencumbered.
+                _source.ExplainUnavailableSubmit();
+                return ValueTask.CompletedTask;
             case "composer.prefer-steer" when IsActionAvailable(command) == true:
                 return _source.SetPreferredSendMode(TaskFollowUpMode.Steer);
             case "composer.prefer-queue" when IsActionAvailable(command) == true:

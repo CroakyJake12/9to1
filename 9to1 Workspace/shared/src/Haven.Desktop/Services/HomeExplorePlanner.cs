@@ -27,10 +27,11 @@ internal sealed class HomeExplorePlanner : IHomeExplorePlanner
     internal const int MaximumTurns = 12;
     private readonly IProviderModelClient _models;
     private readonly Func<long, CancellationToken, Task<HavenModelProjectionSnapshot?>> _selection;
+    private readonly HomeModelSelectionSource? _home;
     private long _generation;
 
     internal HomeExplorePlanner(IProviderModelClient models, HomeModelSelectionSource selection)
-        : this(models, selection.ResolveAsync) { }
+        : this(models, selection.ResolveAsync) { _home = selection; }
 
     internal HomeExplorePlanner(IProviderModelClient models,
         Func<long, CancellationToken, Task<HavenModelProjectionSnapshot?>> selection)
@@ -98,9 +99,10 @@ internal sealed class HomeExplorePlanner : IHomeExplorePlanner
                 bytes += size; response.Append(piece);
             }
             token.ThrowIfCancellationRequested();
-            var after = await _selection(Interlocked.Increment(ref _generation), token).ConfigureAwait(false);
-            if (!SameSelection(before, after))
-                return Fail("The selected model or profile changed. Your brief is kept; try again with the current model.");
+            var current = _home is not null
+                ? await _home.CanPublishResultAsync(before, token).ConfigureAwait(false)
+                : SameSelection(before, await _selection(Interlocked.Increment(ref _generation), token).ConfigureAwait(false));
+            if (!current) return Fail("The profile changed. Your brief is still here.");
             return Parse(response.ToString(), catalogue);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }

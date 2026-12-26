@@ -5,6 +5,24 @@ namespace Haven.Application;
 
 public sealed partial class ChatSessionService
 {
+    /// <summary>Conversation history can be discussed after a settled task.
+    /// This observation never authorises a resume or a second initial invocation.</summary>
+    public async Task<bool> CanDiscussFinishedTaskAsync(Conversation conversation, CancellationToken token)
+    {
+        if (taskCoordinator is null || conversation.Id == Guid.Empty || conversation.IsTemporary ||
+            conversation.IsArchived || conversation.Mode != HavenMode.Tasks || conversation.Kind != ConversationKind.Task)
+            return false;
+        var run = await taskCoordinator.GetByContextAsync(conversation.Id, token).ConfigureAwait(false);
+        return run is { PersistenceRevision: > 0 } && run.ContextId == conversation.Id &&
+            (run is { State: TaskExecutionLifecycle.Completed, RecoveryObservation: null } ||
+             run is { State: TaskExecutionLifecycle.Cancelled, RecoveryObservation.ReasonCode:
+                "ORIGINAL_RUN_STOPPED_BY_USER" or "ORIGINAL_PASS_ENDED_BY_USER" } &&
+                run.Plan.All(node => node.State is TaskPlanNodeState.Completed or TaskPlanNodeState.Cancelled
+                    or TaskPlanNodeState.Superseded)) &&
+            run.Queue.All(item => item.State is QueuedFollowUpState.Completed or QueuedFollowUpState.Failed
+                or QueuedFollowUpState.Cancelled or QueuedFollowUpState.PromotedToSteer);
+    }
+
     private sealed class ObservedFollowUpInputCall
     {
         internal Exception? PreEffectRefusal;

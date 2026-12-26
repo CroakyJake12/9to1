@@ -8,6 +8,19 @@ public sealed partial class NewChatPage
 {
     private sealed record ModelWork(Guid Id, OriginalConversationTarget Target, string Label, bool Comparison);
     private ModelWork? _modelWork;
+    private readonly HashSet<Guid> _stoppedResponses = [];
+
+    private void FinishInterruptedResponses(bool cancelled)
+    {
+        if (_modelWork is not { } work || work.Target != CaptureOriginalConversationTarget()) return;
+        foreach (var id in _streamingMessages.ToArray())
+        {
+            if (!_messages.Any(row => row.Id == id && row.ConversationId == work.Target.ConversationId)) continue;
+            _streamingMessages.Remove(id);
+            _thinkingEndTick.TryAdd(id, Environment.TickCount64);
+            if (cancelled) _stoppedResponses.Add(id);
+        }
+    }
 
     private void CaptureModelWork(ModelDescriptor admitted, string? second = null)
     {
@@ -25,7 +38,7 @@ public sealed partial class NewChatPage
         if (!CanRestoreWorkspace || _modelWork is not { } work ||
             work.Target != CaptureOriginalConversationTarget()) return null;
 
-        var task = _conversation.Mode == HavenMode.Tasks;
+        var task = _conversation.Mode == HavenMode.Tasks && !IsFinishedTaskDiscussion;
         var controls = task ? new NativeTaskComposerActions(this) : null;
         var resumed = task ? LiveNativeTaskResume() : null;
         var waiting = task && CanonicalPermissionWaiting is not null;
@@ -44,7 +57,8 @@ public sealed partial class NewChatPage
             !pausing && !resuming && !stopping) return null;
 
         var status = stopping ? "Stopping" : pausing ? "Pausing" : resuming ? "Resuming" :
-            waiting ? "Needs approval" : paused ? "Paused" : resumed is not null ? "Continuing task" :
+            waiting ? "Needs approval" : paused ? canResume ? "Paused" : "Paused · Review in task" :
+            resumed is not null ? "Continuing task" :
             !_isSending && canResume ? "Ready to resume" : task ? "Working on task" :
             work.Comparison ? "Comparing replies" : "Replying";
         var title = _conversation.IsTemporary ? "Temporary chat" : _conversation.Title;
@@ -64,7 +78,7 @@ public sealed partial class NewChatPage
         {
             ModelWorkCommand.Pause when expected.CanPause => PauseNativeComposerTaskAsync(),
             ModelWorkCommand.Resume when expected.CanResume => ResumeNativeComposerTaskAsync(),
-            ModelWorkCommand.Stop when expected.CanStop && _conversation.Mode == HavenMode.Tasks =>
+            ModelWorkCommand.Stop when expected.CanStop && _conversation.Mode == HavenMode.Tasks && !IsFinishedTaskDiscussion =>
                 StopNativeComposerTask().AsTask(),
             ModelWorkCommand.Stop when expected.CanStop && TryStopResponse() => Task.CompletedTask,
             _ => null
