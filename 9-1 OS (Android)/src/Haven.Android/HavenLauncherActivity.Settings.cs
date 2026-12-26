@@ -139,7 +139,7 @@ public sealed partial class HavenLauncherActivity
 
         try
         {
-            var manager = GetSystemService("role") as global::Android.App.Role.RoleManager;
+            var manager = GetSystemService("role") as global::Android.App.Roles.RoleManager;
             return manager is not null
                 && manager.IsRoleAvailable("android.app.role.HOME")
                 && manager.IsRoleHeld("android.app.role.HOME");
@@ -175,7 +175,7 @@ public sealed partial class HavenLauncherActivity
         {
             if (OperatingSystem.IsAndroidVersionAtLeast(29))
             {
-                var manager = GetSystemService("role") as global::Android.App.Role.RoleManager;
+                var manager = GetSystemService("role") as global::Android.App.Roles.RoleManager;
                 if (manager is not null && manager.IsRoleAvailable("android.app.role.HOME"))
                 {
                     if (manager.IsRoleHeld("android.app.role.HOME"))
