@@ -50,8 +50,10 @@ internal sealed partial class SpacesBrowseAppContentSession
         var selected = home.Controller.State.Selection;
         if (selected is null || selected.Id != spaceId || !SpacesHomePage.SupportsOrganisationDestinations(spaceId))
             throw new SpacesWorkspaceActionRefusal("Choose a supported conversation Space before opening this catalogue.");
+#if !ANDROID
         if (_publishedAssistantRoute is not null)
             throw new SpacesWorkspaceActionRefusal("Return from the Assistant workspace before opening this conversation catalogue.");
+#endif
         var epoch = _routeEpoch;
         var authority = await ReadHistoryHomeAuthorityAsync(token);
         var space = await _services.GetRequiredService<SpaceRegistry>().ReadExistingAsync(spaceId, token);

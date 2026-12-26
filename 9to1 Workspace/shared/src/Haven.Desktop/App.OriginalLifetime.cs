@@ -1246,8 +1246,10 @@ public sealed partial class App
             // final clean. OnExplicitShutdown kept the real dispatcher alive.
             if (_actualWindowClosure is not { IsCompletedSuccessfully: true })
                 throw new InvalidOperationException("The actual native window cohort has not supplied its terminal close witness.");
+#if !ANDROID
             if (_dulcheUserCloseRequested && _localDulche is not null)
                 await _localDulche.RecordAcceptedUserExitAsync();
+#endif
             var actualExit = Dispatcher.UIThread.InvokeAsync(() => desktop.TryShutdown()).GetTask();
             var exitFailures = new List<Exception>();
             await JoinOriginalAppTaskAsync(actualExit, exitFailures);
@@ -1478,6 +1480,7 @@ public sealed partial class App
         ThrowAppCauses(failures); // Unknown borrowers still own/borrow the live diagnostics sink.
         // Originals admitted before the source seal may finish creating a native
         // window. Capture and join the genuine final cohort after those producers.
+#if !ANDROID
         var actualFinalWindows = desktop.Windows.OfType<MainWindow>().ToArray();
         foreach (var window in actualFinalWindows) window.DemandExternalOriginalRetirementJoin();
         foreach (var window in actualFinalWindows) window.RequestRetirement();
@@ -1488,6 +1491,7 @@ public sealed partial class App
         foreach (var actual in actualWindowResources.Distinct<Task>(ReferenceEqualityComparer.Instance))
             await JoinOriginalAppTaskAsync(actual, failures);
         ThrowAppCauses(failures);
+#endif
 #if !ANDROID
         try { await JoinOriginalAppTaskAsync(JoinOriginalWindowsDeveloperBorrowersAsync(), failures); }
         catch (Exception error) { AddAppCause(failures, error); }
@@ -1535,12 +1539,14 @@ public sealed partial class App
                 catch (Exception error) { AddAppCause(failures, error); }
         }).GetTask();
         await JoinOriginalAppTaskAsync(actualClose, failures);
+#if !ANDROID
         foreach (var actual in actualNativeCohort.OfType<MainWindow>())
         {
             if (!actual.OriginalNativeClosedCallback.IsCompleted)
                 AddAppCause(failures, new InvalidOperationException("An actual managed native window did not supply its Closed callback settlement."));
             else await JoinOriginalAppTaskAsync(actual.OriginalNativeClosedCallback, failures);
         }
+#endif
         if (desktop.Windows.Count > 0)
             AddAppCause(failures, new InvalidOperationException("Actual native windows remain after the original close request; callback success is not closure proof."));
         ThrowAppCauses(failures);

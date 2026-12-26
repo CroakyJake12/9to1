@@ -421,7 +421,7 @@ public sealed partial class WorkspaceWindowService(
     private MainWindow CreateMainWindow()
     {
 #if ANDROID
-        return ConfigureMainWindowCustody(RetainWindow(new MainWindow()));
+        return RetainWindow(new MainWindow());
 #else
         return ConfigureMainWindowCustody(RetainWindow(new MainWindow(services.GetRequiredService<UserPreferencesService>())));
 #endif

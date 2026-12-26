@@ -210,6 +210,7 @@ public sealed partial class WorkspaceWindowService
         // MainWindow owns its genuine shell close and the App owns its final physical
         // close phase. This service must not destroy those native windows here.
     }
+#if !ANDROID
     private MainWindow ConfigureMainWindowCustody(MainWindow window)
     {
         window.RegisterOriginalClosedCustodyRelease(PruneHealthyClosedMainWindow);
@@ -231,6 +232,7 @@ public sealed partial class WorkspaceWindowService
             PruneUnownedRetiredChild(shell);
         }
     }
+#endif
 
     private void RecordWindowChildClose(object child, Task actual)
     {

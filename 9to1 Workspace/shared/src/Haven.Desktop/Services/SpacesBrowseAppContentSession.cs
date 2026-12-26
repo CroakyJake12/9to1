@@ -3,8 +3,8 @@ using Avalonia.Threading;
 using System.Text;
 #if !ANDROID
 using Haven.Desktop.Views.Pages.Assistants;
-using HavenOS.Apps.Assistants.Contracts;
 #endif
+using HavenOS.Apps.Assistants.Contracts;
 using CakeOS.Cui;
 using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
@@ -308,7 +308,11 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                 // Saved Chat routes carry a canonical ConversationId, including the
                 // existing legacy workspace migration. Restore it before publishing
                 // a generic Spaces location over the saved target.
-                if (!await TryRestoreRequestedAssistantAsync(token) && !await TryRestoreRequestedAtlasSurfaceAsync(token) &&
+                var restoredAssistant = false;
+#if !ANDROID
+                restoredAssistant = await TryRestoreRequestedAssistantAsync(token);
+#endif
+                if (!restoredAssistant && !await TryRestoreRequestedAtlasSurfaceAsync(token) &&
                     !await TryRestoreRequestedBuilderAsync(token) &&
                     !await TryRestoreRequestedDetailsAsync(token) && !await TryRestoreRequestedTaskAsync(token) &&
                     !await TryRestoreRequestedConversationAsync(token))
@@ -382,7 +386,11 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                 _spacesPage = null;
                 await PresentUnavailableConversationAsync(unavailable.Message, token, unavailable.SpaceTarget);
             }
+#if !ANDROID
             catch (Exception initializationFailure)
+#else
+            catch (Exception)
+#endif
             {
 #if !ANDROID
                 if (_assistantPage is not null)
@@ -647,8 +655,10 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         {
             if (_publishedOrganisationRoute is { } organisation)
                 _address = organisation.Address;
+#if !ANDROID
             else if (_publishedAssistantRoute is { } assistant)
                 _address = assistant.Address;
+#endif
             else if (_publishedAtlasRoute is { } atlas && ReferenceEquals(_spacesPage?.SpaceWorkspaceContent, atlas.Page))
                 _address = atlas.Address;
             else if (_publishedDetailsRoute is { } details)
@@ -695,7 +705,9 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             SetRootContent(chat);
         }
         _publishedDetailsRoute = null;
+#if !ANDROID
         _publishedAssistantRoute = null;
+#endif
         _publishedAtlasRoute = null;
         _publishedTaskRoute = null;
         _publishedResearchRoute = null;
@@ -1650,6 +1662,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         }
         return selection.Item is ChatAddMenuSurface.OpenAssistantsRequest;
     }
+#endif
 
     internal static AppContentAddress CreateAssistantRouteAddress(AssistantIdentity? identity) => identity is { } assistant
         ? AppContentAddress.Parse($"9to1://spaces/assistant/{EncodeAssistantRoutePart(assistant.DenId)}/{EncodeAssistantRoutePart(assistant.NamespaceId)}/{EncodeAssistantRoutePart(assistant.DefinitionId)}")
@@ -1685,6 +1698,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         catch (FormatException error) { throw new FormatException("The saved Assistant route identity is invalid.", error); }
     }
 
+#if !ANDROID
     private void UnwireChatAssistants(NewChatPage page)
     {
         if (!_chatAssistantHandlers.Remove(page, out var handlers)) return;

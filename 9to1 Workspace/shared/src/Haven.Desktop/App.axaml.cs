@@ -22,7 +22,9 @@ public sealed partial class App : Avalonia.Application
     private static int _developerToolsAttached;
 #endif
     private ServiceProvider? _services;
+#if !ANDROID
     private DulcheLocalClient? _localDulche;
+#endif
     private IStartupRecoveryCoordinator? _startupRecovery;
     private IProductionDiagnostics? _productionDiagnostics;
     private bool _exceptionHooksAttached;
@@ -471,9 +473,11 @@ public sealed partial class App : Avalonia.Application
 
             var userMessage = $"9to1 could not finish starting. Diagnostic reference: {correlationId}.";
             if (!TryInvokeOriginalStartupContinuation(original, () => shell?.SetStartupError(userMessage))) return;
+#if !ANDROID
             if (shell is null && _actualUnifiedWorkspace is not null)
                 if (!TryInvokeOriginalStartupContinuation(original,
                     () => _actualUnifiedWorkspace.ShowStartupFailureForHost(correlationId, ex))) return;
+#endif
             try
             {
                 if (!TryInvokeOriginalStartupContinuation(original, () =>

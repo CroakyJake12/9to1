@@ -1,3 +1,4 @@
+#if !ANDROID
 using System.Runtime.ExceptionServices;
 using Avalonia.Controls;
 using Avalonia.Threading;
@@ -203,3 +204,4 @@ internal sealed partial class FilesNativeWindowSession : IAsyncDisposable
     }
     public ValueTask DisposeAsync() => new(CloseAndDrainAsync());
 }
+#endif

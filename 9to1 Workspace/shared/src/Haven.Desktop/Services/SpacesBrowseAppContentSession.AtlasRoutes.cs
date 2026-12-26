@@ -56,7 +56,9 @@ internal sealed partial class SpacesBrowseAppContentSession
             _publishedDetailsRoute = null;
             _publishedBuilderRoute = null;
             _publishedChatRoute = null;
+#if !ANDROID
             _publishedAssistantRoute = null;
+#endif
             _publishedTaskRoute = null;
             _publishedResearchRoute = null;
             _publishedShoppingRoute = null;

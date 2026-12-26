@@ -1,3 +1,4 @@
+#if !ANDROID
 using Haven.Application;
 using Haven.Desktop.Views.Shell;
 using Haven.Infrastructure;
@@ -118,3 +119,4 @@ internal sealed partial class FilesNativeWindowSession
             throw new InvalidOperationException("An original native task composition callback cannot join its own window close.");
     }
 }
+#endif

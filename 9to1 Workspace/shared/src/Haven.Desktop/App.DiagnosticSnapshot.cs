@@ -86,7 +86,11 @@ public sealed partial class App
         snapshot["captureId"] = captureId;
         snapshot["timestamp"] = DateTimeOffset.UtcNow;
         snapshot["assembly"] = typeof(App).Assembly.FullName;
+#if ANDROID
+        snapshot["assemblyLocation"] = AppContext.BaseDirectory;
+#else
         snapshot["assemblyLocation"] = typeof(App).Assembly.Location;
+#endif
         snapshot["executable"] = Environment.ProcessPath;
 
         // Loaded Spaces resource name + hash (actual owner: SpacesHomeCuiDocument)
