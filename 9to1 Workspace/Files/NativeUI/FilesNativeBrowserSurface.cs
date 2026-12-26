@@ -21,6 +21,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     ICuiBindingContext, ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged
 {
     private readonly FilesNativeBrowserService _browser;
+    private readonly Func<string, Control, Avalonia.Media.IImage?>? _documentArtwork;
     private readonly FilesCompatibilityPackageOpenCoordinator? _packages;
     private readonly AuthenticatedResourceActor _originalActor;
     private readonly ICuiSceneReadiness _readiness;
@@ -47,6 +48,19 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     private MoveSource? _moveSource;
     private sealed record LocalRenameDraft(FilesNativeBrowserPage Page, HostedItemMetadata Item);
     private LocalRenameDraft? _localRenameDraft;
+    private string? _nameWarning;
+
+    private void FocusNameEditor()
+    {
+        var page = _page;
+        var rename = _localRenameDraft;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (OriginalAlive() && Available && _pendingMutation is null && ReferenceEquals(_page, page) &&
+                _nameEditorVisible && ReferenceEquals(rename, _localRenameDraft))
+                RunOriginalNativeMutation(() => { _editName.Focus(); _editName.SelectAll(); });
+        }, DispatcherPriority.Input);
+    }
 
     private bool IsCurrentRenameDraft(LocalRenameDraft draft) =>
         ReferenceEquals(_page, draft.Page) && ReferenceEquals(_items.SelectedItem, draft.Item);
@@ -64,6 +78,8 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         {
             if (_localRenameDraft is not { } draft || !IsCurrentRenameDraft(draft))
             {
+                _nameEditorVisible = true;
+                _nameWarning = null;
                 _localRenameDraft = new(_page!, (HostedItemMetadata)_items.SelectedItem!);
                 _editName.Text = _localRenameDraft.Item.Name;
             }
@@ -130,8 +146,10 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         AuthenticatedResourceActor originalActor, ICuiSceneReadiness readiness, CancellationToken hostLifetime,
         CuiThemePreferenceContext? interfaceTheme = null, IFilesNativeBoardOpenHost? boards = null,
         Func<string, CancellationToken, Task>? presentCreateFolderReview = null, IFilesNativeStackOpenHost? stacks = null,
-        IFilesNativeArtifactOpenHost? artifacts = null)
+        IFilesNativeArtifactOpenHost? artifacts = null,
+        Func<string, Control, Avalonia.Media.IImage?>? documentArtwork = null)
     {
+        _documentArtwork = documentArtwork;
         _browser = browser; _packages = packages; _originalActor = originalActor; _readiness = readiness;
         _boards = boards;
         _stacks = stacks;
@@ -203,7 +221,11 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         {
             if (OriginalAlive()) RunOriginalNativeMutation(() =>
             {
-                if (string.IsNullOrWhiteSpace(_editName.Text)) _localRenameDraft = null;
+                if (_nameWarning is not null)
+                {
+                    _nameWarning = null;
+                    _status = _page is { } current ? ItemCount(current.Items.Count) : "";
+                }
                 Changed();
             });
         };
@@ -213,7 +235,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             if (args.Key == Key.Enter && !InDrive && _nameEditorVisible)
             {
                 args.Handled = true;
-                await InvokeFromNativeEventAsync(_localRenameDraft is null ? "9to1.Files.CreateFolder" : "9to1.Files.Rename");
+                await InvokeFromNativeEventAsync(_localRenameDraft is null ? RequestedCreation : "9to1.Files.Rename");
                 return;
             }
             if (args.Key != Key.Escape || !_nameEditorVisible && _localRenameDraft is null) return;
@@ -239,6 +261,9 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         KeyDown += async (_, args) =>
         {
             if (args.Handled || !Available) return;
+            if (args.Key == Key.N && args.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift) &&
+                IsActionAvailable("9to1.Files.Name.Show") == true)
+            { args.Handled = true; await InvokeFromNativeEventAsync("9to1.Files.Name.Show"); return; }
             if (GetOwnedFolderTabShortcut(args) is { } tabCommand)
             { args.Handled = true; await InvokeFolderTabFromNativeEventAsync(tabCommand); return; }
             if (args.Key == Key.F2 && args.KeyModifiers == KeyModifiers.None &&
@@ -371,7 +396,9 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             "FolderTitle" => AtRoot ? "This device" : _page?.FolderTitle ?? "Files",
             "ShowRootLink" => !InDrive && !AtRoot,
             "AccessPanelVisible" => SharingVisible,
-            "CanonicalSharingVisible" => CanonicalSharingVisible,
+            "CanonicalSharingVisible" => CanonicalSharingVisible && (SharingVisible ||
+                _page is { } current && _items.SelectedItem is HostedItemMetadata row &&
+                !_browser.CanReviewNativeShares(current, row)),
             "CanonicalGrantSummary" => _canonicalGrantSummary,
             "CanonicalGrantLatest" => CanonicalSharingVisible && _canonicalGrantItemId == SelectedShareableId
                 ? (!_showTechnicalDetails || _latestCanonicalGrantId is null ? "" : $"Latest grant ID: {_latestCanonicalGrantId}")
@@ -390,8 +417,8 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             "SelectedDetails" => SelectedDetails,
             "Status" => _localRenameDraft is { } draft && !IsCurrentRenameDraft(draft)
                 ? ReferenceEquals(_page, draft.Page)
-                    ? $"Draft for ‘{draft.Item.Name}’ retained. Reselect it or clear the name to start again."
-                    : "The displayed folder changed. Clear the retained name before starting another change."
+                    ? $"Draft for ‘{draft.Item.Name}’ retained. Reselect it or cancel the rename."
+                    : "The displayed folder changed. Cancel the rename before starting another change."
                 : _page is { } listing && _status == ItemCount(listing.Items.Count) && HasCurrentSelection
                     ? _status + "  ·  1 selected" : _status,
             "CanNavigate" => IsActionAvailable("9to1.Files.Refresh"),
@@ -444,9 +471,10 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             if (_disposed || _lifetime.IsCancellationRequested || _page is null ||
                 _items.SelectedItem is not HostedItemMetadata selected ||
                 !_page.Items.Any(item => ReferenceEquals(item, selected))) return "Select an item to view its displayed details.";
-            var size = selected.SizeBytes is { } bytes ? $"{bytes:N0} bytes" : "Not reported";
-            var details = $"Size: {size}\n{(selected.IsShared ? "Shared item" : "Private item")}\nCreated: {selected.CreatedAt.ToLocalTime():g}\n" +
-                $"{(_page.IsTrash ? "Deleted" : "Modified")}: {selected.ModifiedAt.ToLocalTime():g}";
+            var size = selected.SizeBytes is { } bytes ? $"{bytes:N0} bytes\n\n" : "";
+            var details = size + (selected.IsShared ? "Shared" : "Private") +
+                $"\n\nCreated\n{selected.CreatedAt.ToLocalTime():g}\n\n" +
+                $"{(_page.IsTrash ? "Deleted" : "Modified")}\n{selected.ModifiedAt.ToLocalTime():g}";
             if (_page.Organisation is { } organisation
                 && _page.ItemSections?.TryGetValue(selected.Id.Value.ToString("D"), out var sectionName) == true)
             {
@@ -481,7 +509,9 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
              ? CanOpenBoardSelection
              : CanOpenTextSelection || selected.Kind == HostedItemKind.File && _packages is not null &&
                  Path.GetExtension(selected.Name).ToLowerInvariant() is ".exe" or ".msi" or ".apk"));
-    public bool? IsActionAvailable(string command) => IsPresentationCommand(command) ? PresentationActionAvailable(command)
+    public bool? IsActionAvailable(string command) => command == "9to1.Files.Name.Create"
+        ? _nameEditorVisible && IsActionAvailable(RequestedCreation) == true
+        : IsPresentationCommand(command) ? PresentationActionAvailable(command)
         : IsDriveCommand(command) ? DriveActionAvailable(command)
         : InDrive ? DriveInPageActionAvailable(command)
         : IsFolderTabCommand(command) ? FolderTabActionAvailable(command)
@@ -658,6 +688,12 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     };
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
+        if (command == "9to1.Files.Name.Create")
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            if (parameter is not null || IsActionAvailable(command) != true) return ValueTask.CompletedTask;
+            command = RequestedCreation;
+        }
         if (command == "9to1.Files.OrganisationSelectItem")
         {
             Dispatcher.UIThread.VerifyAccess(); cancellationToken.ThrowIfCancellationRequested();
@@ -1097,6 +1133,14 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 if (command is "9to1.Files.ReorderStashItemUp" or "9to1.Files.ReorderStashItemDown"
                     && outcome.Operation is { IsSuccess: true, Value: { State: FilesOperationState.Committed } })
                     stashReorderCommitted = true;
+                if (outcome is { AuditRecorded: true, Operation.Error.Code: FilesErrorCode.NameConflict } &&
+                    (command == RequestedCreation || command == "9to1.Files.Rename"))
+                {
+                    _nameEditorVisible = true;
+                    _nameWarning = outcome.Message;
+                    FocusNameEditor();
+                    return;
+                }
                 if (outcome.Operation is { IsSuccess: true, Value: { State: FilesOperationState.Committed } })
                     _nameEditorVisible = false;
                 _localRenameDraft = null; _editName.Text = "";
@@ -1190,6 +1234,13 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             if (stashReorderCommitted && originalSelection is { } stashSelection)
                 _items.SelectedItem = page.Items.FirstOrDefault(item => item.Id == stashSelection.Id);
             _status = completedMessage ?? ItemCount(page.Items.Count);
+        }
+        catch (FilesNameException error) when (_pendingMutation is null && OriginalAlive() &&
+            (command == RequestedCreation || command == "9to1.Files.Rename"))
+        {
+            _status = _nameWarning = error.Message;
+            _nameEditorVisible = true;
+            FocusNameEditor();
         }
         catch (Exception error)
         {
@@ -1359,18 +1410,15 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             return;
         }
         // Folders first for every key; identity is never changed by presentation order.
+        var group = _page.Items.OrderByDescending(item => item.Kind == HostedItemKind.Folder);
         var ordered = _sort.SelectedIndex switch
         {
-            1 => _page.Items.OrderByDescending(item => item.Name, StringComparer.CurrentCultureIgnoreCase),
-            2 => _page.Items.OrderByDescending(item => item.Kind == HostedItemKind.Folder)
-                .ThenByDescending(item => item.ModifiedAt),
-            3 => _page.Items.OrderByDescending(item => item.Kind == HostedItemKind.Folder)
-                .ThenBy(item => item.ModifiedAt),
-            4 => _page.Items.OrderByDescending(item => item.Kind == HostedItemKind.Folder)
-                .ThenByDescending(item => item.SizeBytes ?? -1),
-            5 => _page.Items.OrderByDescending(item => item.Kind == HostedItemKind.Folder)
-                .ThenBy(item => item.SizeBytes ?? long.MaxValue),
-            _ => _page.Items.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase)
+            1 => group.ThenByDescending(item => item.Name, StringComparer.CurrentCultureIgnoreCase),
+            2 => group.ThenByDescending(item => item.ModifiedAt),
+            3 => group.ThenBy(item => item.ModifiedAt),
+            4 => group.ThenByDescending(item => item.SizeBytes ?? -1),
+            5 => group.ThenBy(item => item.SizeBytes ?? long.MaxValue),
+            _ => group.ThenBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase)
         };
         _items.ItemsSource = ordered.ThenBy(item => item.Name, StringComparer.Ordinal)
             .ThenBy(item => item.Id.Value).ToArray();
@@ -1509,7 +1557,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         // The scene/semaphore/lifetime are disposed only after original operations settle.
         try { await OnUiAsync(() => _scene?.Dispose()); } catch (Exception error) { Add(failures, error); }
         try { _originalHostRetirement.Dispose(); } catch (Exception error) { Add(failures, error); }
-        try { _folderIcon?.Dispose(); _folderIcon = null; } catch (Exception error) { Add(failures, error); }
+        try { _markedFolders.Clear(); _folderIcon?.Dispose(); _folderIcon = null; } catch (Exception error) { Add(failures, error); }
         try { _operations.Dispose(); } catch (Exception error) { Add(failures, error); }
         try { _lifetime.Dispose(); } catch (Exception error) { Add(failures, error); }
         ThrowOriginalFailures(failures, "Original Files work and view close failed.");
@@ -1526,10 +1574,17 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     // Synchronous UI disposal begins, but never substitutes for, the owning awaited close.
     public void Dispose() => _ = CloseAndDrainAsync();
     public ValueTask DisposeAsync() => new(CloseAndDrainAsync());
+    private readonly Dictionary<string, Avalonia.Media.IImage> _markedFolders = new(StringComparer.Ordinal);
     private Avalonia.Media.Imaging.Bitmap? _folderIcon;
     private Avalonia.Media.IImage? ResolveFilesImage(string source, Control target)
     {
-        if (source != "files:folder") return FilesNativeNavigationIcons.Resolve(source, target);
+        if (source.StartsWith("files:document-", StringComparison.Ordinal))
+        {
+            var kind = source["files:document-".Length..];
+            return _documentArtwork?.Invoke(kind, target) ?? FilesNativeNavigationIcons.Resolve("icon:document", target);
+        }
+        if (source != "files:folder" && !source.StartsWith("files:folder-", StringComparison.Ordinal))
+            return FilesNativeNavigationIcons.Resolve(source, target);
         if (_folderIcon is null)
         {
             using var stream = typeof(FilesNativeBrowserSurface).Assembly.GetManifestResourceStream("HavenOS.Files.NativeUI.Assets.FolderIcon.png")
@@ -1537,7 +1592,26 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             _folderIcon = new Avalonia.Media.Imaging.Bitmap(stream);
         }
         Avalonia.Media.RenderOptions.SetBitmapInterpolationMode(target, Avalonia.Media.Imaging.BitmapInterpolationMode.HighQuality);
-        return _folderIcon;
+        if (source == "files:folder") return _folderIcon;
+        var symbol = source["files:folder-".Length..];
+        if (_markedFolders.TryGetValue(symbol, out var retained)) return retained;
+        // The donor folder has a fixed golden face with a raised tab.
+        // Keep its overprint independent of the text palette and selection.
+        var mark = NineToOne.Web.BrowserCanonicalIcons.DrawCatalogIcon(symbol,
+            new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.FromRgb(107, 71, 12)), stroke: 2);
+        var image = new Avalonia.Media.DrawingImage(new Avalonia.Media.DrawingGroup
+        {
+            Children =
+            {
+                new Avalonia.Media.ImageDrawing { ImageSource = _folderIcon, Rect = new Avalonia.Rect(0, 0, 24, 24) },
+                new Avalonia.Media.DrawingGroup
+                {
+                    Transform = new Avalonia.Media.MatrixTransform(new Avalonia.Matrix(.51, 0, 0, .51, 5.88, 8.28)),
+                    Children = { new Avalonia.Media.ImageDrawing { ImageSource = mark, Rect = new Avalonia.Rect(0, 0, 24, 24) } }
+                }
+            }
+        });
+        return _markedFolders[symbol] = image;
     }
 
     private readonly Dictionary<CuiControlLoader, CuiViewModel> _detailsRowLoaders = [];

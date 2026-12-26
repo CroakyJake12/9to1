@@ -110,12 +110,20 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
     public Task<FilesResult<FilesOperation>> CommitNativeBrowserStructureAsync(FilesOperation operation,
         string? newName, Guid originalStoreId, string originalStoreRevision,
         IReadOnlyList<FilesItemRevisionPrecondition> originalParents, FilesCommitAuthorityGuard originalAuthority,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        CommitNativeBrowserStructureAsync(operation, newName, originalStoreId, originalStoreRevision,
+            originalParents, originalAuthority, cancellationToken, null);
+
+    internal Task<FilesResult<FilesOperation>> CommitNativeBrowserStructureAsync(FilesOperation operation,
+        string? newName, Guid originalStoreId, string originalStoreRevision,
+        IReadOnlyList<FilesItemRevisionPrecondition> originalParents, FilesCommitAuthorityGuard originalAuthority,
+        CancellationToken cancellationToken, Func<CancellationToken, ValueTask>? createDirectory)
     {
         ArgumentNullException.ThrowIfNull(operation); ArgumentNullException.ThrowIfNull(originalParents);
         ArgumentNullException.ThrowIfNull(originalAuthority);
         var parents = originalParents.ToArray();
-        if (originalStoreId == Guid.Empty || string.IsNullOrWhiteSpace(originalStoreRevision)
+        if (createDirectory is not null && operation.Operation != "CreateFolder" ||
+            originalStoreId == Guid.Empty || string.IsNullOrWhiteSpace(originalStoreRevision)
             || operation.State != FilesOperationState.Pending || operation.Id.Value == Guid.Empty
             || operation.ItemId.Value == Guid.Empty || operation.ActorId != _owner || originalAuthority.ActorId != _owner
             || operation.Operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Move" or "Delete" or "Restore" or "Copy" or "Purge") || parents.Length > 2
@@ -135,13 +143,14 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
             return Task.FromResult(Fail<FilesOperation>(FilesErrorCode.PermissionDenied,
                 "Retain the exact native browser operation, original store/parents and held Home commit guard.", operation.Operation, operation.ItemId));
         return MutateCoreAsync(operation, newName, originalStoreId, parents, originalAuthority,
-            cancellationToken, originalStoreRevision);
+            cancellationToken, originalStoreRevision, createDirectory: createDirectory);
     }
 
     private async Task<FilesResult<FilesOperation>> MutateCoreAsync(FilesOperation operation, string? newName,
         Guid? originalStoreId, IReadOnlyList<FilesItemRevisionPrecondition> originalParents,
         FilesCommitAuthorityGuard? originalAuthority, CancellationToken cancellationToken,
-        string? expectedStoreRevision = null, FilesShareId? sharedAccess = null, Guid? sharedStoreId = null)
+        string? expectedStoreRevision = null, FilesShareId? sharedAccess = null, Guid? sharedStoreId = null,
+        Func<CancellationToken, ValueTask>? createDirectory = null)
     {
         FilesResult<FilesOperation>? result = null;
         try
@@ -155,7 +164,10 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
                 throw new FilesCommitAuthorityChangedException();
         }
         Task<State> actual;
-        try { actual = _store.UpdateAsync(state =>
+        ValueTask PublishFolderAsync(CancellationToken token) =>
+            result is { IsSuccess: true, Value.State: FilesOperationState.Committed }
+                ? createDirectory!(token) : ValueTask.CompletedTask;
+        try { actual = _store.UpdateWithPublicationAsync(state =>
         {
             if (originalStoreId is { } store && state.StoreId != store) throw new OriginalFilesStoreChangedException();
             if (expectedStoreRevision is not null && (state.StoreOwnerPrincipalId != _owner ||
@@ -345,20 +357,23 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
             result = FilesResult<FilesOperation>.Success(committed);
             return state with { Items = [.. state.Items.Where(item => item.Metadata.Id != operation.ItemId), entry],
                 Shares = shares, Operations = [.. state.Operations, committed], Events = [.. state.Events, change] };
-        }, originalAuthority is null ? null : ValidateAuthorityAsync, cancellationToken); }
+        }, originalAuthority is null ? null : ValidateAuthorityAsync,
+            createDirectory is null ? null : PublishFolderAsync, cancellationToken); }
         catch (OperationCanceledException original) when (originalAuthority is not null)
         { throw new AggregateException("The original folder commit source returned no canceled original Task; outcome may be unknown.", original); }
         try { await actual.ConfigureAwait(false); }
         catch when (originalAuthority is not null && actual.IsFaulted &&
             actual.Exception!.InnerExceptions.Count != 1) { throw actual.Exception!; }
         catch (Exception) when (originalAuthority is not null && actual.IsFaulted &&
-            actual.Exception!.InnerException is not (OriginalFilesStoreChangedException or FilesCommitAuthorityChangedException))
+            actual.Exception!.InnerException is not (OriginalFilesStoreChangedException or FilesCommitAuthorityChangedException or FilesDirectoryCollisionException))
         { throw actual.Exception!; }
         }
+        catch (FilesDirectoryCollisionException) when (createDirectory is not null)
+        { return Fail<FilesOperation>(FilesErrorCode.NameConflict, "A file or folder already has that name. Choose another.", operation.Operation, operation.ItemId); }
         catch (OriginalFilesStoreChangedException)
-        { return Fail<FilesOperation>(FilesErrorCode.RevisionConflict, "The original Dev destination store changed.", operation.Operation, operation.ItemId); }
+        { return Fail<FilesOperation>(FilesErrorCode.RevisionConflict, "The destination changed. Refresh the folder and try again.", operation.Operation, operation.ItemId); }
         catch (FilesCommitAuthorityChangedException)
-        { return Fail<FilesOperation>(FilesErrorCode.PermissionDenied, "The actual held Dev import authority changed before folder publication.", operation.Operation, operation.ItemId); }
+        { return Fail<FilesOperation>(FilesErrorCode.PermissionDenied, "Access changed before Files could finish the update.", operation.Operation, operation.ItemId); }
         if (result!.IsSuccess) foreach (var subscriber in _subscribers.Values) subscriber.Writer.TryWrite(true);
         return result;
     }

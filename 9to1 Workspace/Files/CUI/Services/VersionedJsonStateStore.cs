@@ -103,8 +103,15 @@ public sealed partial class VersionedJsonStateStore<TState> where TState : class
         UpdateAsync(update, null, cancellationToken);
 
     /// <summary>The optional authority validator runs under the metadata lease and must not reenter this store.</summary>
-    public async Task<TState> UpdateAsync(Func<TState, TState> update,
-        Func<CancellationToken, ValueTask>? validateCommitAuthority, CancellationToken cancellationToken)
+    public Task<TState> UpdateAsync(Func<TState, TState> update,
+        Func<CancellationToken, ValueTask>? validateCommitAuthority, CancellationToken cancellationToken) =>
+        UpdateWithPublicationAsync(update, validateCommitAuthority, null, cancellationToken);
+
+    // A device operation runs only after the exact revision has passed admission
+    // and its new journal is flushed. Neither callback may reacquire this store.
+    internal async Task<TState> UpdateWithPublicationAsync(Func<TState, TState> update,
+        Func<CancellationToken, ValueTask>? validateCommitAuthority,
+        Func<CancellationToken, ValueTask>? publishDeviceChange, CancellationToken cancellationToken)
     {
 		ArgumentNullException.ThrowIfNull(update);
 		await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -114,7 +121,7 @@ public sealed partial class VersionedJsonStateStore<TState> where TState : class
 			TState current = await ReadCoreAsync(cancellationToken).ConfigureAwait(false);
             if (validateCommitAuthority is not null) await validateCommitAuthority(cancellationToken).ConfigureAwait(false);
 			TState next = update(current) ?? throw new InvalidOperationException("A Files state update cannot return null.");
-			await WriteCoreAsync(next, cancellationToken, validateCommitAuthority).ConfigureAwait(false);
+			await WriteCoreAsync(next, cancellationToken, validateCommitAuthority, publishDeviceChange).ConfigureAwait(false);
 			return next;
 		}
 		finally
@@ -173,7 +180,8 @@ public sealed partial class VersionedJsonStateStore<TState> where TState : class
 			?? throw new InvalidDataException("Files state payload is empty or invalid.");
 	}
 
-	private async Task WriteCoreAsync(TState state, CancellationToken cancellationToken, Func<CancellationToken, ValueTask>? validateCommitAuthority)
+	private async Task WriteCoreAsync(TState state, CancellationToken cancellationToken,
+        Func<CancellationToken, ValueTask>? validateCommitAuthority, Func<CancellationToken, ValueTask>? publishDeviceChange)
 	{
 		string directory = Path.GetDirectoryName(_path) ?? throw new InvalidOperationException("Files state path has no parent directory.");
 		Directory.CreateDirectory(directory);
@@ -194,6 +202,13 @@ public sealed partial class VersionedJsonStateStore<TState> where TState : class
 				stream.Flush(flushToDisk: true);
 			}
             if (validateCommitAuthority is not null) await validateCommitAuthority(cancellationToken).ConfigureAwait(false);
+            if (publishDeviceChange is not null)
+            {
+                if (validateCommitAuthority is null)
+                    throw new InvalidOperationException("Device publication requires the original Files commit authority.");
+                await publishDeviceChange(cancellationToken).ConfigureAwait(false);
+                await validateCommitAuthority(cancellationToken).ConfigureAwait(false);
+            }
 			cancellationToken.ThrowIfCancellationRequested();
 			File.Move(temporaryPath, _path, overwrite: true);
 		}

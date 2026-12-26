@@ -20,6 +20,8 @@ public sealed record FilesNativeBrowserPage(Guid StoreID, string StoreRevision, 
     // Navigation entries are metadata from the same authorized store revision.
     // They are never candidates for Open, rename or other selection operations.
     public IReadOnlyList<HostedItemMetadata> Locations { get; internal init; } = [];
+    public IReadOnlyDictionary<HostedItemId, string> LibraryApps { get; internal init; } =
+        new Dictionary<HostedItemId, string>();
     public IReadOnlyList<HostedItemMetadata> Ancestors { get; internal init; } = [];
     public IReadOnlyList<FilesArtifactReference> Artifacts { get; internal init; } = [];
 }
@@ -250,6 +252,10 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
             isRecent ? "Recent" : isFavourites ? "Favourites" : "Folder", favouriteIds, organisation, itemSections, itemOrganisationTypes, reviewedItemIds)
         {
             Locations = locations,
+            LibraryApps = workspace.Configuration.AppFolders
+                .Where(pair => locations.Any(folder => folder.Id == pair.Value))
+                .GroupBy(pair => pair.Value).Where(group => group.Count() == 1)
+                .ToDictionary(group => group.Key, group => group.Single().Key),
             Ancestors = ancestors,
             Artifacts = artifacts.AsReadOnly()
         };
@@ -460,11 +466,16 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
             }
             var item = await workspace.Provider.GetAsync(new(current.Value), token).ConfigureAwait(false);
             if (!item.IsSuccess || item.Value!.Kind != HostedItemKind.Folder) return null;
+            if (!IsDeviceComponent(item.Value.Name)) return null;
             names.Add(item.Value.Name);
             current = item.Value.ParentId?.Value;
         }
         return null;
     }
+
+    private static bool IsDeviceComponent(string name) => !string.IsNullOrWhiteSpace(name) &&
+        !name.StartsWith('.') && !Path.IsPathRooted(name) && name.IndexOfAny(['/', '\\', '\0']) < 0 &&
+        !(OperatingSystem.IsWindows() && (name.Contains(':') || name.EndsWith('.') || name.EndsWith(' ')));
 
     private static FilesFolderPresentationStore PresentationStoreFor(NativeFilesWorkspace workspace) =>
         new(Path.Combine(workspace.Configuration.RootDirectory,

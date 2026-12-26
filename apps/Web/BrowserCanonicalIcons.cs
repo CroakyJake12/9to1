@@ -48,6 +48,14 @@ internal static class BrowserCanonicalIcons
             throw new ArgumentException("A catalog icon requires a bounded symbolic key.", nameof(key));
         if (!target.Resources.TryGetResource("CuiTextBrush", null, out var resource) || resource is not IBrush brush)
             throw new InvalidOperationException("The icon's scoped CUI text brush is unavailable.");
+        return DrawCatalogIcon(key, brush, target);
+    }
+
+    // A permanent mark on a coloured file image has its own ink. Interactive
+    // icons still follow the nearest live CUI foreground via ResolveCatalogIcon.
+    internal static IImage DrawCatalogIcon(string key, IBrush brush, Control? target = null,
+        double stroke = HavenIconCatalog.StrokeWidth)
+    {
         // The shared browser/Spaces host uses the canonical management glyph. Desktop may
         // supply its packaged Spaces rail SVG first through additionalSource.
         var sourceGeometry = HavenIconCatalog.Resolve(key == "manage-spaces" ? "settings" : key);
@@ -73,13 +81,13 @@ internal static class BrowserCanonicalIcons
                 writer.EndFigure(figure.Closed);
             }
         }
-        var pen = new Pen(brush, HavenIconCatalog.StrokeWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+        var pen = new Pen(brush, stroke, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
         var image = new DrawingImage(new GeometryDrawing
         {
             Geometry = geometry,
             Pen = pen
         });
-        TrackInk(target, brush, ink => pen.Brush = ink);
+        if (target is not null) TrackInk(target, brush, ink => pen.Brush = ink);
         if (sourceGeometry.ViewBox is { } viewBox)
             image.Viewbox = new Rect(viewBox.X, viewBox.Y, viewBox.Width, viewBox.Height);
         return image;

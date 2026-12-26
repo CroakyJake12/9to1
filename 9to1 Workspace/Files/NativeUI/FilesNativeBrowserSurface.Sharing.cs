@@ -65,6 +65,7 @@ public sealed partial class FilesNativeBrowserSurface : ICuiRepeatItemBindingCon
         {
             value = path switch { "id" => folder.Id.Value.ToString("D"), "name" => folder.Name,
                 "openName" => "Open " + folder.Name,
+                "artwork" => FileArtwork(folder),
                 "selected" => folder.Id.Value == sidebarPage.ParentID || sidebarPage.Ancestors.Any(parent => parent.Id == folder.Id),
                 _ => null };
             return value is not null;

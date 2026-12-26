@@ -105,8 +105,10 @@ public sealed partial class FilesOriginalArtifactFile
     private void DemandLinuxUnchanged(long size)
     {
         var leaf = _leaf ?? throw new ObjectDisposedException(nameof(FilesOriginalArtifactFile));
-        if (size is <= 0 or > LinuxMaximumBytes)
-            throw new InvalidDataException("Canvas artifact size is outside its bounded original custody.");
+        // A text preview may prove that a file is empty. Artifact Read/Write
+        // keep their own positive byte-count preconditions.
+        if (size is < 0 or > LinuxMaximumBytes)
+            throw new InvalidDataException("The file size is outside the supported range.");
         DemandLinuxDirectories();
         LinuxDemandPath(leaf, _path);
         var actual = LinuxObserve(leaf);

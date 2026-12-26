@@ -111,48 +111,87 @@ public sealed partial class FilesNativeBrowserService
             if (committed.UploadAnchorFolderId is not { } anchor ||
                 committed.ProviderContentReference is not { Length: > 0 } relative ||
                 !Guid.TryParse(actor.ProfileId, out var profile))
-                return Refused("PreviewUnavailable", "This file has no supported existing local content materialisation.", size);
-            var roots = workspace.Configuration.AppFolders.Where(pair => pair.Value == anchor).ToArray();
-            if (roots.Length != 1)
-                return Refused("PreviewUnavailable", "The original file has no unique registered content anchor.", size);
-            var mapping = await source.Observe(() => workspace.Directories.ResolveOriginalRegisteredFolderAsync(profile,
-                roots[0].Key, anchor, workspace.Provider, page.StoreID, true,
-                ct => new ValueTask(Demand(ct)), token)).ConfigureAwait(false);
+                return Refused("PreviewUnavailable", "No local copy is available to preview.", size);
+
+            // Files uploaded by an app keep the registered binding. For a file
+            // discovered on disk the upload ID is its immediate parent, while
+            // the content reference is relative to the nearest app or workspace.
+            // Only an exact reconstruction from this store can select that root.
+            async Task<(string Root, FilesWorkspaceDirectoryBinding? Binding)?> ResolvePreviewAsync()
+            {
+                var current = anchor;
+                var components = new Stack<string>();
+                components.Push(row.Name);
+                for (var depth = 0; depth < 16; depth++)
+                {
+                    var roots = workspace.Configuration.AppFolders.Where(pair => pair.Value == current).ToArray();
+                    if (roots.Length > 1) return null;
+                    if (roots.Length == 1)
+                    {
+                        if (current != anchor && !MatchesDevicePath()) return null;
+                        var mapping = await source.Observe(() => workspace.Directories.ResolveOriginalRegisteredFolderAsync(
+                            profile, roots[0].Key, current, workspace.Provider, page.StoreID, true,
+                            ct => new ValueTask(Demand(ct)), token)).ConfigureAwait(false);
+                        if (!mapping.IsSuccess || mapping.Value is not { } binding || binding.FolderId != current ||
+                            binding.LocationId != row.LocationId || binding.ProfileId != profile)
+                            throw new UnauthorizedAccessException("The Files folder changed. Refresh before previewing.");
+                        return (binding.DirectoryPath, binding);
+                    }
+                    var result = await source.Observe(() => workspace.Provider.GetForOriginalStoreAsync(
+                        page.StoreID, current, token)).ConfigureAwait(false);
+                    if (!result.IsSuccess || result.Value is not { Kind: HostedItemKind.Folder } folder ||
+                        folder.Id != current || folder.LocationId != row.LocationId || !IsDeviceComponent(folder.Name))
+                        return null;
+                    components.Push(folder.Name);
+                    if (folder.ParentId is not { } parent)
+                    {
+                        if (!MatchesDevicePath() || workspace.Configuration.ProfileId != actor.ProfileId ||
+                            workspace.Configuration.LocationId != row.LocationId) return null;
+                        return (workspace.Configuration.RootDirectory, null);
+                    }
+                    current = parent;
+                }
+                return null;
+
+                bool MatchesDevicePath() => row.ParentId == anchor && IsDeviceComponent(row.Name) &&
+                    string.Equals(string.Join('/', components), relative, StringComparison.Ordinal);
+            }
+
+            if (await ResolvePreviewAsync().ConfigureAwait(false) is not { } location)
+                return Refused("PreviewUnavailable", "The file location changed. Refresh its folder to try again.", size);
             await Demand(token).ConfigureAwait(false);
-            if (!mapping.IsSuccess || mapping.Value is not { } binding || binding.FolderId != anchor ||
-                binding.LocationId != row.LocationId || binding.ProfileId != profile)
-                throw new UnauthorizedAccessException("The original Files content anchor changed.");
-            var path = source.Invoke(() => OriginalTextPreviewPath(binding.DirectoryPath, relative));
-            FileStream? stream = null;
-            byte[] bytes = new byte[checked((int)size)];
+            FilesOriginalArtifactFile? file = null;
+            byte[] bytes;
             try
             {
-                source.Invoke(() => { stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
-                    65536, FileOptions.Asynchronous | FileOptions.SequentialScan); return true; });
-                if (stream!.Length != size) throw new InvalidDataException("The original preview materialisation changed size.");
-                await source.ObserveVoid(() => stream.ReadExactlyAsync(bytes, token).AsTask()).ConfigureAwait(false);
-                var extra = new byte[1];
-                if (await source.Observe(() => stream.ReadAsync(extra, token).AsTask()).ConfigureAwait(false) != 0 ||
-                    Convert.ToHexString(SHA256.HashData(bytes)) != hash)
-                    throw new InvalidDataException("The preview bytes do not match the immutable Files checksum.");
+                try
+                {
+                    file = source.Invoke(() => FilesOriginalArtifactFile.OpenRead(location.Root, relative));
+                    source.Invoke(() => { file.DemandUnchanged(size); return true; });
+                }
+                catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException or
+                    InvalidDataException or System.ComponentModel.Win32Exception)
+                {
+                    return Refused("RevisionChanged", "The file is missing or has changed since this copy was recorded.", size);
+                }
+                bytes = size == 0 ? [] : await source.Observe(() => file.ReadAsync(size, token)).ConfigureAwait(false);
+                source.Invoke(() => { file.DemandUnchanged(size); return true; });
+                if (Convert.ToHexString(SHA256.HashData(bytes)) != hash)
+                    return Refused("RevisionChanged", "The file has changed since this copy was recorded.", size);
                 await Demand(token).ConfigureAwait(false);
+                var after = await source.Observe(() => workspace.Provider.GetCurrentArtifactContentForOriginalStoreAsync(
+                    page.StoreID, row.Id, row.CurrentRevisionId, token)).ConfigureAwait(false);
+                if (!after.IsSuccess || after.Value != committed ||
+                    await ResolvePreviewAsync().ConfigureAwait(false) != location)
+                    throw new InvalidOperationException("The file changed during preview. Refresh its folder.");
+                await Demand(token).ConfigureAwait(false);
+                source.Invoke(() => { file.DemandUnchanged(size); return true; });
             }
             catch (Exception cause) { original.Retain(cause); throw; }
             finally
             {
-                if (stream is not null) await source.ObserveVoid(() => stream.DisposeAsync().AsTask()).ConfigureAwait(false);
+                if (file is not null) await source.ObserveVoid(() => file.DisposeAsync().AsTask()).ConfigureAwait(false);
             }
-            var after = await source.Observe(() => workspace.Provider.GetCurrentArtifactContentForOriginalStoreAsync(
-                page.StoreID, row.Id, row.CurrentRevisionId, token)).ConfigureAwait(false);
-            if (!after.IsSuccess || after.Value != committed)
-                throw new InvalidOperationException("The original Files content changed during preview.");
-            var finalMapping = await source.Observe(() => workspace.Directories.ResolveOriginalRegisteredFolderAsync(profile,
-                roots[0].Key, anchor, workspace.Provider, page.StoreID, true,
-                ct => new ValueTask(Demand(ct)), token)).ConfigureAwait(false);
-            if (!finalMapping.IsSuccess || finalMapping.Value != binding ||
-                source.Invoke(() => OriginalTextPreviewPath(binding.DirectoryPath, relative)) != path)
-                throw new UnauthorizedAccessException("The original preview materialisation changed.");
-            await Demand(token).ConfigureAwait(false);
             string text;
             try
             {
@@ -172,8 +211,8 @@ public sealed partial class FilesNativeBrowserService
             }
             await Demand(token).ConfigureAwait(false);
             var preview = new FilesOriginalTextPreview(true, "PreviewReady", truncated
-                ? "Read-only UTF-8 preview · first 65,536 characters at most; remaining text is not displayed."
-                : "Read-only UTF-8 preview · no code or links are executed.", row.Id.Value, row.Name,
+                ? "Preview limited to the first 65,536 characters."
+                : text.Length == 0 ? "This file is empty." : "Read only", row.Id.Value, row.Name,
                 row.CurrentRevisionId!.Value.ToString(), text, size, truncated);
             source.Invoke(() =>
             {

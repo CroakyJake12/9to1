@@ -146,6 +146,14 @@ internal sealed partial class NativeFilesDesktopRoute : IAsyncDisposable
         }
     }
 
+    private static Avalonia.Media.IImage? DocumentArtwork(string kind, Control target)
+    {
+        var app = BuiltInModeSeed.Modes.FirstOrDefault(item => item.Key == kind);
+        if (app is null) return null;
+        var source = Views.Pages.Home.HomeAppBrandingIcons.SourceFor("document", app.Id, app.Source);
+        return Views.Pages.Home.HomeAppBrandingIcons.Resolve(source, target);
+    }
+
     internal Task<FilesNativeBrowserSurface> OpenAsync(CancellationToken cancellationToken)
     {
         Dispatcher.UIThread.VerifyAccess();
@@ -205,7 +213,7 @@ internal sealed partial class NativeFilesDesktopRoute : IAsyncDisposable
             candidate = new(_browser, _packages, actor, _readiness, _windowLifetime.Token,
                 interfaceTheme: _interfaceTheme, boards: _boardHost?.Invoke(_browser, actor),
                 presentCreateFolderReview: _presentCreateFolderReview, stacks: _stackHost?.Invoke(_browser, actor),
-                artifacts: _artifacts);
+                artifacts: _artifacts, documentArtwork: DocumentArtwork);
             await candidate.InitializeAsync(token.Token);
             await RequireReadyAsync(token.Token);
             await candidate.RevalidateOriginalOwnerAsync(token.Token);

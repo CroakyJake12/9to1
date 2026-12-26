@@ -5,6 +5,9 @@ using Microsoft.Win32.SafeHandles;
 
 namespace HavenOS.Files;
 
+internal sealed class FilesDirectoryCollisionException()
+    : IOException("A file or folder already has that name.");
+
 public sealed partial class FilesOriginalArtifactFile
 {
     private readonly List<(SafeFileHandle Handle, string Path)> _originalDirectoryWindows = [];
@@ -97,7 +100,11 @@ public sealed partial class FilesOriginalArtifactFile
             if (create)
             {
                 if (LinuxMkdirAt(LinuxFd(parent), name, 0x1c0) != 0)
-                    LinuxThrow(Marshal.GetLastPInvokeError(), "exclusively create Files directory");
+                {
+                    var error = Marshal.GetLastPInvokeError();
+                    if (error == 17) throw new FilesDirectoryCollisionException(); // EEXIST
+                    LinuxThrow(error, "exclusively create Files directory");
+                }
                 creationAcknowledged = true;
             }
             var child = LinuxOpenRelative(parent, name, LinuxDirectory | LinuxCloseOnExec);
@@ -132,7 +139,11 @@ public sealed partial class FilesOriginalArtifactFile
         if (create)
         {
             if (!CreateDirectoryW(_path, IntPtr.Zero))
-                throw new Win32Exception(Marshal.GetLastPInvokeError(), "Exclusive Files directory creation failed; an existing path was not adopted.");
+            {
+                var error = Marshal.GetLastPInvokeError();
+                if (error is 80 or 183) throw new FilesDirectoryCollisionException();
+                throw new Win32Exception(error, "Unable to create the selected Files directory.");
+            }
             creationAcknowledged = true;
         }
         RetainOriginalWindowsDirectory(_path);

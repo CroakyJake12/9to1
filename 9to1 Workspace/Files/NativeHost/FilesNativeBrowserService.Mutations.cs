@@ -11,6 +11,9 @@ namespace HavenOS.Files.NativeHost;
 public sealed record FilesNativeBrowserMutationOutcome(FilesResult<FilesOperation>? Operation,
     bool AwaitingHomeReview, bool AuditRecorded, string Message);
 
+// Correctable errors from the name field, before review and before any effect.
+public sealed class FilesNameException(string message) : ArgumentException(message);
+
 public sealed partial class FilesNativeBrowserService
 {
     private readonly HomeResourceOperationBroker? _mutationBroker;
@@ -185,6 +188,7 @@ public sealed partial class FilesNativeBrowserService
         internal readonly FilesNativeBrowserPage Page;
         internal readonly FilesNativeBrowserPage? DestinationPage;
         internal readonly string? DestinationName;
+        internal string? DeviceParent { get; init; }
         internal readonly AuthenticatedResourceActor Actor;
         internal readonly FilesOperation OriginalOperation;
         internal readonly string Name;
@@ -284,6 +288,11 @@ public sealed partial class FilesNativeBrowserService
         await start.ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(lifetime);
         var broker = _mutationBroker ?? throw new NotSupportedException("Home-reviewed Files editing is not configured.");
+        if (operation is "CreateFolder" or "Rename" &&
+            (string.IsNullOrWhiteSpace(name) || name.Length > 255 || name is "." or ".." ||
+             operation == "CreateFolder" && (name.StartsWith('.') || name.EndsWith('.') || name.EndsWith(' ')) ||
+             name.Any(c => char.IsControl(c) || "/\\<>:\"|?*".Contains(c))))
+            throw new FilesNameException("Use a name without hidden prefixes, trailing spaces or path characters.");
         if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "RemoveSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "SetTimelineDeadlineDate" or "AddCatalogueField" or "SetCatalogueLocalValue" or "SetSheetOpeningPolicy" or "RemoveSheetAppearance" or "ConnectTreeItem" or "DisconnectTreeItem" or "ReorderStashItem" or "RenameOrganisationSection" or "AddMatrixColumn" or "AssignMatrixColumn" or "RemoveMatrixColumn" or "RemoveOrganisationSection" or "SortOrganisationSectionItems" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
             || operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" && (name.Length > 255 || name is "." or ".."
                 || name.Any(character => char.IsControl(character) || "/\\<>:\"|?*".Contains(character)))
@@ -772,7 +781,7 @@ public sealed partial class FilesNativeBrowserService
             scopeItem = parent.IsSuccess && parent.Value is { Kind: HostedItemKind.Folder, CurrentRevisionId: not null }
                 ? parent.Value : throw new InvalidOperationException("The original destination folder is unavailable.");
             if (page.Items.Any(item => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidOperationException($"‘{name}’ already exists in this folder. Choose another name.");
+                throw new FilesNameException($"‘{name}’ already exists in this folder. Choose another name.");
             parents.Add(new(scopeItem.Id, scopeItem.CurrentRevisionId));
         }
         else
@@ -787,7 +796,7 @@ public sealed partial class FilesNativeBrowserService
             // repeats the check inside the commit transaction for races beyond the page.
             if (operation == "Rename" && page.Items.Any(item => !ReferenceEquals(item, row)
                 && item.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidOperationException($"‘{name}’ already exists in this folder. Choose another name.");
+                throw new FilesNameException($"‘{name}’ already exists in this folder. Choose another name.");
             if (operation == "Copy" && page.ParentID is null)
                 throw new InvalidOperationException("Open a folder before duplicating an item.");
             scopeItem = row;
@@ -829,6 +838,23 @@ public sealed partial class FilesNativeBrowserService
             expectedStoreRevision = page.StoreRevision, itemID = itemId.Value,
             parentID = operation == "Restore" ? scopeItem.ParentId?.Value : page.ParentID,
             expectedRevision = intent.BaseRevisionId?.ToString(), operation, name = effectiveName });
+        string? deviceParent = null;
+        if (operation == "CreateFolder")
+        {
+            deviceParent = await ResolvePhysicalDirectoryAsync(workspace, scopeItem.Id.Value, token).ConfigureAwait(false);
+            if (deviceParent is null || !FilesPhysicalDirectory.IsDirectDirectory(deviceParent))
+                throw new FilesNameException("This folder has no available location on this device. Choose another folder.");
+            try
+            {
+                if (Directory.EnumerateFileSystemEntries(deviceParent).Any(path =>
+                    string.Equals(Path.GetFileName(path), name, StringComparison.OrdinalIgnoreCase)))
+                    throw new FilesNameException($"‘{name}’ already exists on this device. Choose another name.");
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                throw new FilesNameException("This location is unavailable. Refresh and choose a folder on this device.");
+            }
+        }
         var description = operation switch
         {
             "CreateFolder" => $"Create folder ‘{name}’ in ‘{scopeItem.Name}’.",
@@ -877,7 +903,7 @@ public sealed partial class FilesNativeBrowserService
         await RevalidateAsync(page, actor, token).ConfigureAwait(false);
         if (!lifetime()) throw new ObjectDisposedException("Original Files view");
         var prepared = new PreparedMutation(this, workspace, page, actor, intent, effectiveName, scopes,
-            Array.AsReadOnly(parents.ToArray()), arguments, lifetime, approval);
+            Array.AsReadOnly(parents.ToArray()), arguments, lifetime, approval) { DeviceParent = deviceParent };
         _issuedNativeMutations.Add(prepared, new ActualOperationObservation());
         return prepared;
     }
@@ -905,10 +931,25 @@ public sealed partial class FilesNativeBrowserService
         bool Alive() => !original.Retired && original.Lifetime();
         if (!Alive()) throw new ObjectDisposedException("Original Files view");
         await RevalidateMutationPagesAsync(original, token).ConfigureAwait(false);
+        if (original.OriginalOperation.Operation == "CreateFolder" &&
+            (original.DeviceParent is null || original.Page.ParentID is not { } parent ||
+             original.OriginalOperation.DestinationParentId?.Value != parent ||
+             await ResolvePhysicalDirectoryAsync(original.Workspace, parent, token).ConfigureAwait(false) != original.DeviceParent))
+            throw new InvalidOperationException("The destination changed. Refresh before creating this folder.");
         var capability = await ObserveOriginalAsync(broker.BeginExecutionCapabilityAsync(original.Approval.RequestId, original.Arguments, token)).ConfigureAwait(false);
         if (capability is null) return new(null, true, false, "Home has not admitted execution. Check its current decision before choosing Apply.");
         lock (original.Gate) original.Capability = capability;
         HomeClaimedResourceCommitFence? fence = null;
+        FilesOriginalArtifactDirectory? createdFolder = null;
+        async ValueTask CreateDirectory(CancellationToken current)
+        {
+            if (createdFolder is not null || original.DeviceParent is null)
+                throw new InvalidOperationException("The folder request is no longer current.");
+            var actual = FilesOriginalArtifactFile.CreateDirectoryAsync(original.DeviceParent, original.Name, current);
+            try { createdFolder = await actual.ConfigureAwait(false); }
+            catch when (actual.IsFaulted && actual.Exception!.InnerExceptions.Count > 1) { throw actual.Exception!; }
+            createdFolder.DemandUnchanged();
+        }
         FilesResult<FilesOperation>? result = null;
         bool claimed = false;
         List<Exception> failures = [];
@@ -923,7 +964,16 @@ public sealed partial class FilesNativeBrowserService
             claimed = true;
             fence = await ObserveOriginalAsync(workspaces.CaptureBrowserCommitFenceAsync(original.Workspace, broker, capability,
                 Alive, token).AsTask()).ConfigureAwait(false);
-            var guard = new FilesCommitAuthorityGuard(original.Actor.ActorId, fence.ValidateAsync);
+            var guard = new FilesCommitAuthorityGuard(original.Actor.ActorId, async current =>
+            {
+                var valid = await fence.ValidateAsync(current).ConfigureAwait(false);
+                createdFolder?.DemandUnchanged();
+                // Once a directory exists, any lost publication fence is an uncertain
+                // outcome. Preserve it for recovery and never replay the creation.
+                if (!valid && createdFolder is not null)
+                    throw new IOException("The folder was created on this device. Refresh to check it in Files.");
+                return valid;
+            });
             // AddOrganisationSection is metadata-only: it has no provider structure
             // effect, so under the SAME Home claim and store fence it appends the
             // section to the organisation record instead of committing a provider
@@ -973,7 +1023,8 @@ public sealed partial class FilesNativeBrowserService
                 ? SetSmartPinAsync(original, original.OriginalOperation.Operation == "PinSmartItem", token)
                 : original.Workspace.Provider.CommitNativeBrowserStructureAsync(original.OriginalOperation,
                     original.OriginalOperation.Operation is "Delete" or "Restore" or "Move" or "Purge" ? null : original.Name,
-                    original.Page.StoreID, original.Page.StoreRevision, original.Parents, guard, token);
+                    original.Page.StoreID, original.Page.StoreRevision, original.Parents, guard, token,
+                    original.DeviceParent is null ? null : CreateDirectory);
             try
             {
                 result = await actual.ConfigureAwait(false);
@@ -998,6 +1049,9 @@ public sealed partial class FilesNativeBrowserService
         catch (Exception error) { failures.Add(error); }
         finally
         {
+            if (createdFolder is not null)
+                try { await ObserveOriginalAsync(createdFolder.DisposeAsync().AsTask()).ConfigureAwait(false); }
+                catch (Exception error) { failures.Add(error); }
             // Release the SAME held Home fence before any Home terminal audit.
             if (fence is not null)
                 try { await ObserveOriginalAsync(fence.DisposeAsync().AsTask()).ConfigureAwait(false); }
@@ -1043,7 +1097,9 @@ public sealed partial class FilesNativeBrowserService
         catch (Exception error) { failures.Add(error); }
         if (failures.Count != 0) throw new AggregateException("Original Files commit/audit/cleanup failed; the original cannot replay.", failures);
         return new(result, false, recorded?.Succeeded == true,
-            committed ? recorded?.Succeeded == true ? "Files updated." : "Files updated; Home audit needs Retry audit."
+            committed ? recorded?.Succeeded == true
+                ? createdFolder is not null ? $"Created ‘{original.Name}’ on this device." : "Files updated."
+                : "Files updated. Choose Retry audit to finish recording the change."
                 : result?.Error?.Message ?? "Inspect the original Files operation.");
     }
 

@@ -20,6 +20,13 @@ public sealed partial class FilesNativeBrowserSurface
     private bool _detailsVisible;
     private bool? _expandSidebar;
     private bool _nameEditorVisible;
+    private string _newKind = "Folder";
+    private string RequestedCreation => "9to1.Files.Create" + (InDrive ? "Folder" : _newKind);
+
+    private static bool IsNewKindCommand(string command) => command is
+        "9to1.Files.New.Folder" or "9to1.Files.New.Project" or "9to1.Files.New.Sheet" or
+        "9to1.Files.New.Tree" or "9to1.Files.New.Smart" or "9to1.Files.New.Timeline" or
+        "9to1.Files.New.Pipeline" or "9to1.Files.New.Catalogue" or "9to1.Files.New.Stash" or "9to1.Files.New.Matrix";
     private string _organisationTab = "Contents";
     private FilesNativeBrowserPage? _organisationTabPage;
 
@@ -991,14 +998,15 @@ public sealed partial class FilesNativeBrowserSurface
         values.Set("NameColumn", _gridView ? 0 : 1);
         values.Set("NameAlignment", _gridView ? "Center" : "Left");
         values.Set("NameTextAlignment", _gridView ? "Center" : "Left");
-        values.Set("ArtworkSize", _gridView ? 62 : 21);
+        values.Set("ArtworkSize", _gridView ? 62 : 23);
         values.Set("ShowMetadata", !_gridView && WideItemColumns);
         values.Set("AvailabilityRow", _gridView || StackedItemAvailability ? 1 : 0);
         values.Set("AvailabilityColumn", _gridView || StackedItemAvailability ? 0 : 3);
         values.Set("AvailabilityAlignment", _gridView ? "Center" : "Left");
     }
 
-    private static bool IsPresentationCommand(string command) => command is
+    private static bool IsPresentationCommand(string command) => IsNewKindCommand(command) || command is
+        "9to1.Files.New" or
         "9to1.Files.View.List" or "9to1.Files.View.Grid" or "9to1.Files.Details.Toggle" or
         "9to1.Files.Name.Show" or "9to1.Files.Name.Cancel" or "9to1.Files.Name.Rename" or
         "9to1.Files.ItemActions" or "9to1.Files.Locations" or "9to1.Files.Sidebar" or "9to1.Files.Providers" or
@@ -1010,7 +1018,9 @@ public sealed partial class FilesNativeBrowserSurface
     {
         "9to1.Files.View.List" or "9to1.Files.View.Grid" => _page is not null,
         "9to1.Files.Details.Toggle" => HasCurrentSelection || SideBySideDetails && _page is not null,
-        "9to1.Files.Name.Show" => _pendingMutation is null && _page is { IsTrash: false } &&
+        _ when IsNewKindCommand(command) => (!InDrive || command == "9to1.Files.New.Folder") &&
+            PresentationActionAvailable("9to1.Files.Name.Show"),
+        "9to1.Files.New" or "9to1.Files.Name.Show" => _localRenameDraft is null && _pendingMutation is null && _page is { IsTrash: false } &&
             (InDrive || _page is { PageKind: "Folder", ParentID: not null } && _browser.HasNativeMutationOwner),
         "9to1.Files.Name.Cancel" => _pendingMutation is null,
         "9to1.Files.Name.Rename" => InDrive
@@ -1037,7 +1047,14 @@ public sealed partial class FilesNativeBrowserSurface
             case "9to1.Files.View.List": _gridView = false; break;
             case "9to1.Files.View.Grid": _gridView = true; break;
             case "9to1.Files.Details.Toggle": _detailsVisible = !_detailsVisible; break;
-            case "9to1.Files.Name.Show": _nameEditorVisible = true; break;
+            case "9to1.Files.New": OpenOwnedMenu("files-new"); return Task.CompletedTask;
+            case "9to1.Files.Name.Show":
+            case var _ when IsNewKindCommand(command):
+                _newKind = command == "9to1.Files.Name.Show" ? "Folder" : command["9to1.Files.New.".Length..];
+                _nameEditorVisible = true;
+                _nameWarning = null;
+                _status = _page is { } page ? ItemCount(page.Items.Count) : "";
+                break;
             case "9to1.Files.Name.Rename":
                 _nameEditorVisible = true;
                 if (InDrive && SelectedPresentationItem is { } driveItem)
@@ -1075,7 +1092,8 @@ public sealed partial class FilesNativeBrowserSurface
         }
         Changed();
         RequireOriginalAlive(token);
-        if (command == "9to1.Files.Name.Show" || command == "9to1.Files.Name.Rename" && InDrive) _editName.Focus();
+        if (command == "9to1.Files.Name.Show" || IsNewKindCommand(command) ||
+            command == "9to1.Files.Name.Rename" && InDrive) FocusNameEditor();
         return Task.CompletedTask;
     }
 
@@ -1114,7 +1132,7 @@ public sealed partial class FilesNativeBrowserSurface
             "ShowViewControls" => CommandsWidth >= 385,
             "ShowSortControl" => CommandsWidth >= 322,
             "ShowRootName" => Bounds.Width >= 798,
-            "NewHint" => AtRoot ? "Open a library to create a folder" : "New folder",
+            "NewHint" => AtRoot ? "Open a library to create a folder" : "New in this folder",
             "DeviceSelected" => AtRoot,
             "RecentSelected" => _page is { PageKind: "Recent" } && !InDrive,
             "FavouritesSelected" => _page is { PageKind: "Favourites" } && !InDrive,
@@ -1219,18 +1237,21 @@ public sealed partial class FilesNativeBrowserSurface
             "CanShowNameEditor" => PresentationActionAvailable("9to1.Files.Name.Show"),
             "CanCancelName" => PresentationActionAvailable("9to1.Files.Name.Cancel"),
             "CanBeginRename" => PresentationActionAvailable("9to1.Files.Name.Rename"),
-            "NameEditorHint" => InDrive ? "Changes here apply to your connected Google Drive account."
+            "NameEditorHint" => _nameWarning ?? (InDrive ? "Changes here apply to your connected Google Drive account."
                 : _localRenameDraft is { } rename ? $"Rename ‘{rename.Item.Name}’"
                 : _page?.ParentID is null ? "Open a folder to create a child folder. Configured app folders keep their registered names."
-                : "Name the folder. Press Enter to review or Esc to cancel.",
-            "CreateAccessibleName" => InDrive ? "Create a folder in Google Drive" : "Review creating a folder in Home",
+                : $"New {_newKind.ToLowerInvariant()} in {_page.FolderTitle}"),
+            "CreateButtonLabel" => InDrive ? "Create folder" : "Create " + _newKind.ToLowerInvariant(),
+            "CanCreateNamedItem" => IsActionAvailable(RequestedCreation),
+            "CreateAccessibleName" => InDrive ? "Create a folder in Google Drive" : $"Create {_newKind.ToLowerInvariant()} in {_page?.FolderTitle}",
             "RenameAccessibleName" => InDrive ? "Rename the selected Google Drive item" : "Review renaming the selected item in Home",
             "TrashAccessibleName" => InDrive ? "Move the selected Google Drive item to recoverable Trash" : "Review moving the selected item to recoverable Trash in Home",
             "RestoreAccessibleName" => InDrive ? "Restore the selected item from Google Drive Trash" : "Review restoring the selected deleted item to its original folder in Home",
             "ReviewVisible" => _pendingMutation is not null || _moveSource is not null,
             "SelectedName" => selected?.Name ?? "Select an item",
             "ShowSelectionDetails" => selected is not null,
-            "SelectedArtworkVisible" => selected is not null && SideBySideDetails,
+            "SelectedArtworkVisible" => selected is not null && SideBySideDetails && _textPreview is null,
+            "OfferOpenSelection" => selected is not null && (_textPreview is null || !CanOpenTextSelection),
             "SelectedSummaryColumns" => SideBySideDetails ? "1fr" : "1fr Auto",
             "SelectedOpenColumn" => SideBySideDetails ? 0 : 1,
             "SelectedOpenRow" => SideBySideDetails ? 1 : 0,
@@ -1264,21 +1285,47 @@ public sealed partial class FilesNativeBrowserSurface
             "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "ShowAddRow" or "ShowRenameSection" or "CanRenameOrganisationSection" or "CanRemoveOrganisationSection" or "ShowProjectSort" or "CanSortSectionByName" or "CanSortSectionByModified" or "CanAddMatrixColumn" or "CanAssignMatrixColumn" or "CanRemoveMatrixColumn" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "ShowTreeControls" or "CanConnectTreeItem" or "CanDisconnectTreeItem" or "CanAddSmartRule" or "CanRemoveSmartRule" or "CanSetSmartMode" or "ShowCatalogueControls" or "CanAddCatalogueField" or "CanSetCatalogueLocalValue" or "ShowTimelineControls" or "CanSetTimelineDateSource" or "CanSetTimelineAssignedDate" or "CanSetTimelineDeadlineDate" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "CanMoveStashEntryUp" or "CanMoveStashEntryDown" or "CanToggleStashReviewed" or "StashReviewedToggleLabel" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or "CanSetSheetOpeningPolicy" or "CanRemoveSheetAppearance" or
             "ItemColumns" or "ItemCountLabel" or "EmptyFolder" or "EmptyTitle" or "EmptyMessage" or "UnavailableFolder" or
             "AllowFolderTypes" or "ShowCreateName" or "ShowRenameName" or "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or
-            "CreateAccessibleName" or "RenameAccessibleName" or "TrashAccessibleName" or "RestoreAccessibleName" or
-            "SelectedName" or "ShowSelectionDetails" or "SelectedArtworkVisible" or "SelectedSummaryColumns" or "SelectedOpenColumn" or "SelectedOpenRow" or "SelectedKind" or "SelectedFolder" or "SelectedFile" or "SelectedIcon" or "SelectedAvailability" or
+            "CreateButtonLabel" or "CanCreateNamedItem" or "CreateAccessibleName" or "RenameAccessibleName" or "TrashAccessibleName" or "RestoreAccessibleName" or
+            "SelectedName" or "ShowSelectionDetails" or "OfferOpenSelection" or "SelectedArtworkVisible" or "SelectedSummaryColumns" or "SelectedOpenColumn" or "SelectedOpenRow" or "SelectedKind" or "SelectedFolder" or "SelectedFile" or "SelectedIcon" or "SelectedAvailability" or
             "SelectedLocation" or "SelectedOpenLabel" or "SelectedOpenUnavailable" or "SelectedOpenReason";
     }
 
-    private static string FileArtwork(HostedItemMetadata item) => item.Kind == HostedItemKind.Folder
-        ? "files:folder" : "icon:" + ArtworkKey(Path.GetExtension(item.Name).ToLowerInvariant());
+    private string FileArtwork(HostedItemMetadata item)
+    {
+        if (item.Kind != HostedItemKind.Folder)
+        {
+            var extension = Path.GetExtension(item.Name).ToLowerInvariant();
+            return extension switch
+            {
+                ".9to1board" => "files:document-boards",
+                ".9to1c" => "files:document-canvas",
+                ".9to1d" => "files:document-data",
+                ".9to1p" => "files:document-present",
+                ".9to1w" => "files:document-write",
+                _ => "icon:" + ArtworkKey(extension)
+            };
+        }
+        // A user's folder called "Boards" never acquires an app identity by name.
+        return _page?.LibraryApps.GetValueOrDefault(item.Id) switch
+        {
+            "boards" => "files:folder-boards",
+            "canvas" => "files:folder-pen",
+            "games" => "files:folder-gamepad",
+            "media" => "files:folder-play",
+            "picture" => "files:folder-image",
+            "present" => "files:folder-present",
+            "sites" => "files:folder-globe",
+            "stacks" => "files:folder-layers",
+            "write" => "files:folder-document",
+            _ => "files:folder"
+        };
+    }
 
     private static string ArtworkKey(string extension) => extension switch
     {
-        ".9to1board" => "boards",
-        ".9to1p" or ".ppt" or ".pptx" or ".odp" => "present",
-        ".9to1c" => "pen",
-        ".9to1d" or ".csv" or ".tsv" or ".xlsx" or ".ods" => "table",
-        ".9to1w" or ".docx" or ".odt" or ".txt" or ".rtf" or ".md" or ".pdf" => "document",
+        ".ppt" or ".pptx" or ".odp" => "present",
+        ".csv" or ".tsv" or ".xlsx" or ".ods" => "table",
+        ".docx" or ".odt" or ".txt" or ".rtf" or ".md" or ".pdf" => "document",
         ".mp4" or ".webm" or ".mkv" or ".mov" => "file-video",
         ".mp3" or ".flac" or ".wav" or ".ogg" => "file-audio",
         ".png" or ".webp" or ".jpeg" or ".jpg" or ".gif" or ".svg" => "image",
