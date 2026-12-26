@@ -15,7 +15,7 @@ namespace Haven.Desktop.Services;
 
 /// <summary>Typed original Files metadata publication into the existing Home Library index.
 /// References retain actual privately issued metadata. File preview targets are freshly resolved, never guessed.</summary>
-internal sealed class NativeHomeFilesLibrarySource : IHomeOriginalLibrarySource
+internal sealed class NativeHomeFilesLibrarySource : IHomeOriginalLibrarySource, IHomeLibrarySearchAuthorization
 {
     // Native target metadata only, not a page, content read, permission or navigation grant.
     internal sealed record OriginalOpenTarget(Guid StoreId, Guid FolderId, Guid? FileId = null, Guid? RevisionId = null);
@@ -66,11 +66,9 @@ internal sealed class NativeHomeFilesLibrarySource : IHomeOriginalLibrarySource
     internal bool HasBoardCreateSource => _boardCreate is not null && _boardRead is not null &&
         _boardWrite is not null && _boardWriteReview is not null && _boardWriteScope is not null && _boardWriteRetain is not null;
     internal bool RequiresWorkspaceSetup { get; private set; }
-    public string? AvailabilityNotice => _boardRead is null || !_browser.HasOriginalBoardDocumentReadOwner
-        ? "Files shows folder and supported raw text/code references from its current metadata. Text preview requires an existing local content anchor."
-        : HasWritableBoardSource
-            ? "Files shows current folders, supported text/code references and .9to1board documents. Boards opens the exact selected Files revision; saving requests fresh Home review and creates a new immutable revision."
-            : "Files shows current folders, supported text/code references and .9to1board documents. Board documents open read-only from their exact selected Files revision; text preview requires an existing local content anchor.";
+    public string? AvailabilityNotice => _boardRead is not null && _browser.HasOriginalBoardDocumentReadOwner &&
+        !HasWritableBoardSource && !_boardFolderPicker && _entries.Values.Any(entry => entry.View.OpenLink.TargetRouteId == "files.board")
+            ? "Boards in Files are read-only here." : null;
     public HomeLibraryService CreateService(IHomeDeepLinkRouter router) => new(this, this, router, new HomeCoreLibraryPreferences(_home));
     private bool _boardFolderPicker;
     internal HomeLibraryDestinationPage CreateBoardFolderPickerPage(Func<CancellationToken, Task> admit,
@@ -196,13 +194,38 @@ internal sealed class NativeHomeFilesLibrarySource : IHomeOriginalLibrarySource
         RunAsync(async (source, caller) => link.OwnerApp == "files" && (link.TargetRouteId is "files.folder" or "files.preview" or "files.board") &&
             _entries.TryGetValue(link.ObjectId, out var entry) && ReferenceEquals(entry.View.OpenLink, link) &&
             await IsCurrentAsync(entry, source, caller).ConfigureAwait(false), token);
+    public Task<IReadOnlyCollection<HomeArtifactReference>> ReadableForSearchAsync(
+        IReadOnlyList<HomeArtifactReference> candidates, CancellationToken token) =>
+        RunAsync<IReadOnlyCollection<HomeArtifactReference>>(async (source, caller) =>
+        {
+            // Files revalidates every member when it checks a page. Reuse that
+            // result only for siblings on the very same immutable page inside
+            // this serialized operation. Open and pin remain independent.
+            var permitted = new List<HomeArtifactReference>();
+            var pages = new HashSet<FilesNativeBrowserPage>(ReferenceEqualityComparer.Instance);
+            foreach (var item in candidates)
+            {
+                caller.ThrowIfCancellationRequested();
+                if (item.OwnerApp != "files" || !_entries.TryGetValue(item.ArtifactId, out var entry) ||
+                    !ReferenceEquals(item, entry.View) || !IsIssuedRow(entry)) continue;
+                if (pages.Add(entry.Page))
+                    await source.AwaitAsync(source.Invoke(() => ValidatePageAsync(entry.Page, caller))).ConfigureAwait(false);
+                permitted.Add(item);
+            }
+            await RequireOwnerAsync(source, caller).ConfigureAwait(false);
+            return permitted;
+        }, token);
+
+    private static bool IsIssuedRow(Entry entry) =>
+        entry.Page.Items.Any(row => ReferenceEquals(row, entry.Row)) &&
+        (entry.Row.Kind == HostedItemKind.Folder ||
+            entry.Row.Kind == HostedItemKind.File && entry.Page.ParentID is not null && entry.Row.CurrentRevisionId is not null &&
+            (FilesNativeBrowserService.IsTextPreviewCandidate(entry.Row) ||
+                FilesNativeBrowserService.IsBoardDocumentCandidate(entry.Row)));
+
     private async Task<bool> IsCurrentAsync(Entry entry, CloudflareOriginalTaskLedger source, CancellationToken token)
     {
-        if (!entry.Page.Items.Any(row => ReferenceEquals(row, entry.Row)) ||
-            entry.Row.Kind != HostedItemKind.Folder && (entry.Row.Kind != HostedItemKind.File || entry.Page.ParentID is null ||
-                entry.Row.CurrentRevisionId is null ||
-                !FilesNativeBrowserService.IsTextPreviewCandidate(entry.Row) &&
-                !FilesNativeBrowserService.IsBoardDocumentCandidate(entry.Row))) return false;
+        if (!IsIssuedRow(entry)) return false;
         await source.AwaitAsync(source.Invoke(() => ValidatePageAsync(entry.Page, token))).ConfigureAwait(false);
         await RequireOwnerAsync(source, token).ConfigureAwait(false);
         return true;

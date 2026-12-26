@@ -66,7 +66,7 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
     private bool _dashboardPresentation, _showFilters, _updatingFilters;
     private int _cardColumns = 1;
     private readonly double _initialInterfaceScale;
-    private string _status = "Browse authorised references from your apps.";
+    private string _status = "Loading Library…";
     internal string? SelectedBoardCreateDisplayName { get; private set; }
 
     private event PropertyChangedEventHandler? _bindingPropertyChanged;
@@ -88,6 +88,8 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         _loader = new(HomeAppsCuiDocument.CreateControlRegistry());
         _ownerFilter.ItemsSource = new[] { _allApps }; _ownerFilter.SelectedItem = _allApps;
         _bindings.PropertyChanged += (_, args) => _bindingPropertyChanged?.Invoke(this, args);
+        if (ownedSource is NativeCompositeHomeLibrarySource mixed)
+            RefreshOwnerChoices(mixed.OwnerApps);
         if (_selectArtifact is not null) _status = "Choose a Write document to embed. The selected reference does not grant content access.";
         _work = new(StopAsync, CleanupAsync); _library = create(new Router(this));
         var document = HomeCuiSurface.LoadDefault().Document;
@@ -181,11 +183,25 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
     };
 
     // These are canonical source-app IDs from permitted references, never display-title guesses.
+    private static string ItemIcon(HomeArtifactReference item) => item.OpenLink.TargetRouteId switch
+    {
+        "files.board" => "ownerbrand:boards|boards",
+        "files.preview" => Path.GetExtension(item.DisplayName).ToLowerInvariant() switch
+        {
+            ".htm" or ".html" => "icon:html",
+            ".js" or ".cs" or ".py" or ".css" or ".xml" or ".json" or ".sql" or ".cui" => "icon:file-code",
+            ".csv" => "icon:table",
+            ".md" => "icon:file-pen",
+            _ => "icon:file"
+        },
+        _ => AppIcon(item.OwnerApp)
+    };
+
     private static string AppIcon(string app) => app switch
     {
         "boards" => "ownerbrand:boards|boards", "files" => "ownerbrand:files|folder",
         "write" => "ownerbrand:write|file", "present" => "ownerbrand:present|slides",
-        "spaces" => "ownerbrand:spaces|chat", _ => "icon:file"
+        "spaces" => "ownerbrand:spaces|chat", "data" => "ownerbrand:data|table", _ => "icon:file"
     };
 
     private void ApplyLibraryWidth(double physicalWidth)
@@ -197,6 +213,7 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         var columns = width >= 900 ? 3 : width >= 580 ? 2 : 1;
         _wideLibrary = wide;
         _bindings.Set("LibraryWide", wide);
+        _bindings.Set("LibraryQueryWidth", Math.Clamp(width - (width >= 640 ? 426 : 65), 210, 475));
         _bindings.Set("LibraryShowHeaders", wide && _rows.Length > 0);
         _bindings.Set("LibraryPadding", _selectBoardFolder is not null ? width < 640 ? "20 26 24 30" : "36 48" :
             _dashboardPresentation || IsSelectionMode ? "0" :
@@ -306,7 +323,13 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
             "iconsource" => row.IconSource,
             "favouritelabel" => row.FavouriteLabel,
             "favouriteglyph" => row.FavouriteGlyph,
-            "availability" => row.OwnerApp is "present" or "spaces" ? "Saved locally" : "Check on open",
+            "availability" => row.Target.TargetRouteId switch
+            {
+                "files.preview" => "Preview",
+                "files.folder" => "Folder",
+                "files.board" => "Open in Boards",
+                _ => row.OwnerApp is "present" or "spaces" or "data" ? "Saved locally" : "Check on open"
+            },
             "cardrow" => row.CardRow,
             "cardcolumn" => row.CardColumn,
             _ => null
@@ -572,7 +595,7 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         _rows = _page?.Items.Select((item, index) => new LibraryRow(item.OwnerApp + "/" + item.ArtifactId,
             item.DisplayName, item.OwnerApp, item.ArtifactType, item.LastModified.ToLocalTime().ToString("d MMM yyyy, HH:mm"),
             item.Location, item.Owner, item.SharedBy, item.IsRecent, item.IsPinned, item.IsShared, item.IsGenerated,
-            item.OpenLink, AppName(item.OwnerApp), AppIcon(item.OwnerApp),
+            item.OpenLink, AppName(item.OwnerApp), ItemIcon(item),
             (item.IsPinned ? "Remove " : "Add ") + item.DisplayName + (item.IsPinned ? " from favourites" : " to favourites"),
             item.IsPinned ? "avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-favourite.svg" : "icon:heart", index / _cardColumns, index % _cardColumns)).ToArray() ?? [];
         _bindings.Set("LibraryRows", _rows);
@@ -582,6 +605,7 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         _bindings.Set("IsDashboardLibrary", _dashboardPresentation);
         // Empty conditional hosts still occupy stack gaps. Compact cards have no
         // browse chrome; their optional source notice owns its own spacing instead.
+        _bindings.Set("ShowLibraryBoardActions", CanShowBoardCreationActions);
         _bindings.Set("LibrarySectionGap", _dashboardPresentation || _selectBoardFolder is not null ? 0d : 16d);
         _bindings.Set("LibrarySummaryMargin", _dashboardPresentation ? new Thickness(0, 0, 0, 12) : default(Thickness));
         _bindings.Set("ShowLibraryFilters", _showFilters && !_dashboardPresentation && !IsSelectionMode);
@@ -593,8 +617,6 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         _bindings.Set("LibraryCount", _page is null ? string.Empty : _query.Offset == 0 && !_page.HasMore
             ? _rows.Length == 1 ? "1 item" : $"{_rows.Length} items"
             : $"{_query.Offset + 1}–{_query.Offset + _rows.Length}");
-        _bindings.Set("LibraryViewDescription", _pinnedFilter.SelectedIndex == 1 ? "Items you’ve added to favourites." :
-            _sharedFilter.SelectedIndex == 1 ? "Items shared with you." : "Recent shows the latest changes.");
         _bindings.Set("HasLibraryResults", _rows.Length > 0);
         _bindings.Set("HasLibraryEmpty", _selectBoardFolder is null && _page is { Succeeded: true, Items.Count: 0 });
         _bindings.Set("IsBoardFolderSelection", _selectBoardFolder is not null);
@@ -621,7 +643,7 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         _bindings.Set("CanOpenRecordedHomeLibraryBoard", available && CanShowBoardCreationActions && _boardCreationHost?.CanOpenRecordedBoard == true);
         _bindings.Set("CanRetryOpenHomeLibraryBoard", available && CanShowBoardCreationActions && _boardCreationHost?.CanRetryOpenCreatedBoard == true);
         _bindings.Set("LibraryPageSummary", _page is { Items.Count: > 0 } page
-            ? $"{_query.Offset + 1}–{_query.Offset + page.Items.Count}" : "No matching authorised artifacts.");
+            ? $"{_query.Offset + 1}–{_query.Offset + page.Items.Count}" : "No matching items.");
         RefreshResultPresentation(available);
         _loader.RefreshBindings();
     }

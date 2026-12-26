@@ -7,7 +7,7 @@ using HavenOS.Home.PermissionsTrustNotifications;
 
 namespace Haven.Desktop.Services;
 
-/// <summary>Library reads the same local summaries as Present and Spaces.
+/// <summary>Library reads the same local summaries as Data, Present and Spaces.
 /// It retains links only for the current permitted query. Opening a result
 /// revalidates its original identity and then uses the app's own admission.</summary>
 internal sealed class NativeHomeLocalLibrarySource : IHomeOriginalLibrarySource
@@ -17,6 +17,7 @@ internal sealed class NativeHomeLocalLibrarySource : IHomeOriginalLibrarySource
     private readonly AuthenticatedResourceActor _actor;
     private readonly Func<CancellationToken, Task<bool>> _current;
     private readonly IPresentRepository? _present;
+    private readonly ProfileBoundDataServices? _data;
     private readonly IConversationRepository? _conversations;
     private readonly SpacesOriginalStoreSetupBackend? _spaces;
     private readonly DesktopOriginalWorkLifetime _lifetime;
@@ -26,15 +27,18 @@ internal sealed class NativeHomeLocalLibrarySource : IHomeOriginalLibrarySource
 
     internal NativeHomeLocalLibrarySource(IHomeCoreStateStore home, AuthenticatedResourceActor actor,
         Func<CancellationToken, Task<bool>> current, IPresentRepository? present = null,
-        IConversationRepository? conversations = null, SpacesOriginalStoreSetupBackend? spaces = null)
+        IConversationRepository? conversations = null, SpacesOriginalStoreSetupBackend? spaces = null,
+        ProfileBoundDataServices? data = null)
     {
-        if ((present is null) == (conversations is null) || (conversations is null) != (spaces is null))
+        var sources = (data is null ? 0 : 1) + (present is null ? 0 : 1) + (conversations is null ? 0 : 1);
+        if (sources != 1 || (conversations is null) != (spaces is null))
             throw new ArgumentException("A Library member requires exactly one complete app source.");
         _home = home;
         _actor = actor;
         _current = current;
         _present = present;
-        _app = present is not null ? "present" : "spaces";
+        _data = data;
+        _app = present is not null ? "present" : data is not null ? "data" : "spaces";
         _conversations = conversations;
         _spaces = spaces;
         _lifetime = new(() => Task.CompletedTask, () =>
@@ -80,6 +84,7 @@ internal sealed class NativeHomeLocalLibrarySource : IHomeOriginalLibrarySource
                 {
                     AvailabilityNotice = _spaces is not null
                         ? "Open Spaces to check access to saved conversations."
+                        : _data is not null ? "Open Data to check access to workbooks."
                         : "Open Present to check access to local presentations.";
                     return [];
                 }
@@ -102,6 +107,13 @@ internal sealed class NativeHomeLocalLibrarySource : IHomeOriginalLibrarySource
                     foreach (var document in documents)
                         Add(document.Id, document.Title, "Presentation", "Present", document.UpdatedAt,
                             AppContentAddress.Parse($"9to1://present/document/{document.Id:D}"));
+                }
+                else if (_data is not null)
+                {
+                    var summaries = await op.AwaitAsync(_data.ListAsync(caller)).ConfigureAwait(false);
+                    foreach (var workbook in summaries)
+                        Add(workbook.Id, workbook.Title, "Workbook", "Data", workbook.UpdatedAt,
+                            EditorDocumentLocation.For("data", "Data", workbook.Id, workbook.Title).Address);
                 }
                 else
                 {
@@ -149,6 +161,12 @@ internal sealed class NativeHomeLocalLibrarySource : IHomeOriginalLibrarySource
         {
             var current = await op.AwaitAsync(_present.ListAsync(caller)).ConfigureAwait(false);
             if (!current.Any(item => item.Id == id)) return false;
+        }
+        else if (_data is not null)
+        {
+            var summary = await op.AwaitAsync(_data.ListAsync(caller)).ConfigureAwait(false);
+            if (!summary.Any(workbook => workbook.Id == id &&
+                EditorDocumentLocation.For("data", "Data", id, workbook.Title).Address == original)) return false;
         }
         else
         {

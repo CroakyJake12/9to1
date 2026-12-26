@@ -468,6 +468,14 @@ public interface IHomeArtifactAuthorization
     Task<bool> CanReadAsync(string ownerApp, string artifactId, CancellationToken cancellationToken);
     Task<bool> CanOpenAsync(HomeDeepLink link, CancellationToken cancellationToken);
 }
+/// <summary>Optional search-only projection. The caller intersects the answer by
+/// reference with the current issued rows. A positive answer never admits Open
+/// or Pin and never survives the search. Other providers keep per-item checks.</summary>
+public interface IHomeLibrarySearchAuthorization : IHomeArtifactAuthorization
+{
+    Task<IReadOnlyCollection<HomeArtifactReference>> ReadableForSearchAsync(
+        IReadOnlyList<HomeArtifactReference> candidates, CancellationToken token);
+}
 public interface IHomeLibraryPreferences { Task<bool> IsPinnedAsync(string ownerApp, string artifactId, CancellationToken cancellationToken); Task SetPinnedAsync(string ownerApp, string artifactId, bool pinned, CancellationToken cancellationToken); }
 public sealed record HomeLibraryPreferenceDocument(int SchemaVersion, string[] PinnedArtifactKeys);
 public sealed class HomeJsonLibraryPreferences(string filePath) : IHomeLibraryPreferences
@@ -560,6 +568,18 @@ public sealed class HomeCoreLibraryPreferences(IHomeCoreStateStore stateStore) :
         }
         finally { _gate.Release(); }
     }
+    internal async Task<IReadOnlyList<HomeArtifactReference>> ProjectPinsAsync(
+        IReadOnlyList<HomeArtifactReference> permitted, CancellationToken token)
+    {
+        if (permitted.Count == 0) return [];
+        var document = await ReadAsync(token).ConfigureAwait(false);
+        var keys = document?.PinnedArtifactKeys.ToHashSet(StringComparer.Ordinal);
+        token.ThrowIfCancellationRequested();
+        return permitted.Select(item => item with
+        {
+            IsPinned = keys?.Contains(Key(item.OwnerApp, item.ArtifactId)) == true
+        }).ToArray();
+    }
     private async Task<HomeLibraryPreferenceDocument?> ReadAsync(CancellationToken ct)
     {
         var state = await stateStore.ReadAsync(ct).ConfigureAwait(false);
@@ -601,11 +621,31 @@ public sealed class HomeLibraryService(IHomeArtifactSearchIndex index, IHomeArti
                 x.OpenLink.OwnerApp == x.OwnerApp && x.OpenLink.ObjectId == x.ArtifactId && !string.IsNullOrWhiteSpace(x.OpenLink.TargetRouteId))
             .GroupBy(x => (x.OwnerApp, x.ArtifactId)).Select(g => g.OrderByDescending(x => x.LastModified).First())
             .Where(x => (query.OwnerApp is null || x.OwnerApp == query.OwnerApp) && (query.ArtifactType is null || x.ArtifactType == query.ArtifactType));
+        var candidates = unique.ToArray();
         var permitted = new List<HomeArtifactReference>();
-        foreach (var item in unique)
-            if (await authorization.CanReadAsync(item.OwnerApp, item.ArtifactId, ct).ConfigureAwait(false))
-                permitted.Add(item with { IsPinned = await preferences.IsPinnedAsync(item.OwnerApp, item.ArtifactId, ct).ConfigureAwait(false) });
-        var filtered = permitted.Where(x => (query.Pinned is null || x.IsPinned == query.Pinned) &&
+        if (authorization is IHomeLibrarySearchAuthorization batch)
+        {
+            var current = await batch.ReadableForSearchAsync(candidates, ct).ConfigureAwait(false);
+            var allowed = new HashSet<HomeArtifactReference>(current, ReferenceEqualityComparer.Instance);
+            permitted.AddRange(candidates.Where(allowed.Contains));
+        }
+        else
+        {
+            foreach (var item in candidates)
+                if (await authorization.CanReadAsync(item.OwnerApp, item.ArtifactId, ct).ConfigureAwait(false))
+                    permitted.Add(item);
+        }
+        IReadOnlyList<HomeArtifactReference> withPins;
+        if (preferences is HomeCoreLibraryPreferences home)
+            withPins = await home.ProjectPinsAsync(permitted, ct).ConfigureAwait(false);
+        else
+        {
+            var rows = new List<HomeArtifactReference>(permitted.Count);
+            foreach (var item in permitted)
+                rows.Add(item with { IsPinned = await preferences.IsPinnedAsync(item.OwnerApp, item.ArtifactId, ct).ConfigureAwait(false) });
+            withPins = rows;
+        }
+        var filtered = withPins.Where(x => (query.Pinned is null || x.IsPinned == query.Pinned) &&
             (query.Shared is null || x.IsShared == query.Shared) && (query.Generated is null || x.IsGenerated == query.Generated));
         var ordered = query.Sort switch
         {

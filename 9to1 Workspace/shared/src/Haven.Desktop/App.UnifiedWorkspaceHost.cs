@@ -1667,11 +1667,16 @@ public sealed partial class App
                 WriteScope, WriteRetain);
             var presentations = new NativeHomeLocalLibrarySource(_home.StateStore, actor, ObserveAppearanceAuthorityAsync,
                 present: _services.GetRequiredService<IPresentRepository>());
+            var workbooks = new NativeHomeLocalLibrarySource(_home.StateStore, actor, ObserveAppearanceAuthorityAsync,
+                data: new ProfileBoundDataServices(_services.GetRequiredService<IDataWorkbookRepository>(),
+                    _services.GetRequiredService<IDataWorkbookFormatService>(), _services.GetRequiredService<IDataWorkbookQueryService>(),
+                    _home.Profiles, actor, Parent, WriteRetain, Alive));
             var conversations = new NativeHomeLocalLibrarySource(_home.StateStore, actor, ObserveAppearanceAuthorityAsync,
                 conversations: _services.GetRequiredService<IConversationRepository>(),
                 spaces: _services.GetRequiredService<SpacesOriginalStoreSetupBackend>());
             source = new(_home.StateStore, new("boards", "Boards", boardsSource), new("files", "Files", filesSource),
-                new("present", "Present", presentations), new("spaces", "Spaces", conversations));
+                new("present", "Present", presentations), new("data", "Data", workbooks),
+                new("spaces", "Spaces", conversations));
             var preparedFiles = new System.Runtime.CompilerServices.ConditionalWeakTable<HomeDeepLink, AppContentAddress>();
             var preparedBoards = new System.Runtime.CompilerServices.ConditionalWeakTable<HomeDeepLink, PreparedBoardRead>();
             async Task PrepareFilesNavigation(HomeDeepLink link, CancellationToken token)
@@ -1725,6 +1730,7 @@ public sealed partial class App
                 AppContentAddress address;
                 PreparedBoardRead? queuedBoard = null;
                 if (presentations.TryGetLocation(link, out var presentation)) address = presentation;
+                else if (workbooks.TryGetLocation(link, out var workbook)) address = workbook;
                 else if (conversations.TryGetLocation(link, out var chat)) address = chat;
                 else if (link.OwnerApp == "boards" && link.TargetRouteId == "boards.notebook" &&
                     Guid.TryParseExact(link.ObjectId, "D", out var id) && id != Guid.Empty && link.ObjectId == id.ToString("D"))

@@ -426,7 +426,7 @@ internal sealed class NativeHomeArtifactLibrarySource : IHomeOriginalLibrarySour
 
 /// <summary>Thin multi-source publication into the EXISTING shared Library service.
 /// Sources retain their own canonical data, permissions and exact private metadata witnesses.</summary>
-internal sealed class NativeCompositeHomeLibrarySource : IHomeOriginalLibrarySource
+internal sealed class NativeCompositeHomeLibrarySource : IHomeOriginalLibrarySource, IHomeLibrarySearchAuthorization
 {
     internal sealed record Member(string OwnerApp, string DisplayName, IHomeOriginalLibrarySource Source);
     private readonly IHomeCoreStateStore _home;
@@ -444,6 +444,7 @@ internal sealed class NativeCompositeHomeLibrarySource : IHomeOriginalLibrarySou
             throw new ArgumentException("Each canonical Library app must have one original source.");
         _home = home; _members = members.ToArray(); _owners = _members.ToDictionary(member => member.OwnerApp, StringComparer.Ordinal);
     }
+    internal IEnumerable<string> OwnerApps => _owners.Keys;
     public string? AvailabilityNotice { get { lock (_sync) return _notice; } }
     public HomeLibraryService CreateService(IHomeDeepLinkRouter router) => new(this, this, router, new HomeCoreLibraryPreferences(_home));
     internal bool RequiresFilesSetup => _members.Any(member =>
@@ -480,6 +481,31 @@ internal sealed class NativeCompositeHomeLibrarySource : IHomeOriginalLibrarySou
     { Demand(); return _owners.TryGetValue(app, out var owner) ? owner.Source.GetByIdAsync(app, id, token) : Task.FromResult<HomeArtifactReference?>(null); }
     public Task<bool> CanReadAsync(string app, string id, CancellationToken token)
     { Demand(); return _owners.TryGetValue(app, out var owner) ? owner.Source.CanReadAsync(app, id, token) : Task.FromResult(false); }
+    public async Task<IReadOnlyCollection<HomeArtifactReference>> ReadableForSearchAsync(
+        IReadOnlyList<HomeArtifactReference> candidates, CancellationToken token)
+    {
+        Demand();
+        var permitted = new List<HomeArtifactReference>();
+        foreach (var group in candidates.GroupBy(item => item.OwnerApp, StringComparer.Ordinal))
+        {
+            token.ThrowIfCancellationRequested();
+            if (!_owners.TryGetValue(group.Key, out var member)) continue;
+            if (member.Source is IHomeLibrarySearchAuthorization batch)
+            {
+                var rows = await batch.ReadableForSearchAsync(group.ToArray(), token).ConfigureAwait(false);
+                permitted.AddRange(rows.Where(row => row.OwnerApp == group.Key));
+            }
+            else
+            {
+                foreach (var row in group)
+                    if (await member.Source.CanReadAsync(group.Key, row.ArtifactId, token).ConfigureAwait(false))
+                        permitted.Add(row);
+            }
+        }
+        token.ThrowIfCancellationRequested();
+        Demand();
+        return permitted;
+    }
     public Task<bool> CanOpenAsync(HomeDeepLink link, CancellationToken token)
     { Demand(); return _owners.TryGetValue(link.OwnerApp, out var owner) ? owner.Source.CanOpenAsync(link, token) : Task.FromResult(false); }
     public async Task RevalidateAsync(CancellationToken token)
