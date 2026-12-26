@@ -354,6 +354,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _ when command.StartsWith("Toolbar.", StringComparison.Ordinal) => ToolbarAvailable(command),
         "SettingsLayoutOpenNewTab" => _category == "layout" && LinkIsAvailable(LayoutNewTabLink),
         "SettingsLayoutAccessibility" => _category == "layout",
+        "SetContentWidth" => _category == "layout" && CanSetContentWidth,
         "SettingsAccessibilityShortcuts" => _category == "accessibility",
         "SettingsInterfaceScaleApply" => CanApplyInterfaceScale,
         "SettingsInterfaceScaleRevert" => CanRevertInterfaceScale,
@@ -467,6 +468,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             case "SettingsOptionsAccessibility":
                 OpenRelatedCategory("accessibility");
                 return ValueTask.CompletedTask;
+            case "SetContentWidth":
+                return SetContentWidthAsync(parameter, cancellationToken);
             case "SettingsLayoutOpenNewTab":
                 return OpenDirectoryLinkAsync(LayoutNewTabLink, cancellationToken);
             case "SettingsAccessibilityShortcuts":
@@ -779,6 +782,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsShowsAppearance", _category == "theme");
         _bindings.Set("SettingsAccessibilitySelected", _category == "accessibility");
         _bindings.Set("SettingsLayoutSelected", _category == "layout");
+        RefreshContentWidth();
         if (_category == "layout") RefreshLayoutEditors();
         else EndLayoutDrag();
         _bindings.Set("SettingsLayoutCustomiseAvailable", LinkIsAvailable(LayoutNewTabLink));

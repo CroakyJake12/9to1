@@ -473,6 +473,32 @@ internal sealed partial class ChatHavenScene : IDisposable
         ContextDismissRequested?.Invoke(this, EventArgs.Empty);
     }
 
+    private HavenLayoutPreferences<ConversationLayout>? _columnLayout;
+
+    internal void BindContentWidth(HavenLayoutPreferences<ConversationLayout>? preferences)
+    {
+        if (ReferenceEquals(_columnLayout, preferences)) return;
+        if (_columnLayout is not null) _columnLayout.Committed -= SetContentWidth;
+        _columnLayout = preferences;
+        if (preferences is null) return;
+        preferences.Committed += SetContentWidth;
+        if (preferences.Current is { } current) SetContentWidth(current);
+    }
+
+    private void SetContentWidth(HavenLayoutPreferences<ConversationLayout>.Snapshot current)
+    {
+        if (_disposed) return;
+        var width = HavenLength.Px(current.Value.ColumnWidth);
+        Messages.SetValue(HavenProperties.MaxWidth, width);
+        ComposerHost.Parent!.SetValue(HavenProperties.MaxWidth, width);
+        if (_content is not null)
+        {
+            var transcript = ContentSlot("OwnerTranscript");
+            transcript.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Center);
+            transcript.SetValue(HavenProperties.MaxWidth, width);
+        }
+    }
+
     public void SetHasMessages(bool hasMessages)
     {
         // Move the same editor when the first turn appears. The draft, native
@@ -1095,6 +1121,7 @@ internal sealed partial class ChatHavenScene : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        BindContentWidth(null);
         _activeMessagePopup?.Dismiss();
         _activeMessagePopup = null;
         ToolsView.LayoutObserved -= OnMessageActionLayoutObserved;

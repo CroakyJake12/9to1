@@ -211,6 +211,7 @@ public sealed partial class App
             // request production (the producer seam). It validates current actor/revision, provider/model
             // identity, route/revision and genuine scope before returning the exact advertised reasoning ID.
             collection.AddSingleton<HomeModelOutcomes>();
+            collection.AddSingleton<ConversationLayoutService>();
             collection.AddSingleton<IChatReasoningSelectionReader>(provider =>
                 new HomeChatReasoningSelectionReader(provider.GetRequiredService<HomeModelSelectionSource>()));
             collection.AddSingleton<IAssistantOriginalModelSelectionOwner>(provider =>

@@ -27,6 +27,7 @@ internal sealed partial class NativeAssistantsDesktopPage
                 () => binding.CurrentTask is { State: TaskExecutionLifecycle.Running or TaskExecutionLifecycle.Suspended
                     or TaskExecutionLifecycle.WaitingSafeBoundary or TaskExecutionLifecycle.Blocked });
             var scene = _conversation = new ChatHavenScene(resolver, content: content);
+            scene.BindContentWidth(_provider.GetService<ConversationLayoutService>()?.For(_den.Actor));
             scene.BindScopedTaskSummary(() => binding.CurrentTask);
             scene.BindTaskWorkspaceNavigation(_ => binding.DispatchAsync("assistants.workspace.toggle",
                 binding.Snapshot.SelectedAssistant?.Identity, _window.Token));

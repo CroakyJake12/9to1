@@ -1,5 +1,8 @@
 <Cui id="home.settings" version="1">
   <Actions>
+    <Action name="WidthCompact" command="SetContentWidth" parameter="Compact" />
+    <Action name="WidthNatural" command="SetContentWidth" parameter="Natural" />
+    <Action name="WidthWide" command="SetContentWidth" parameter="Wide" />
     <Action name="FontChooseRole" command="Fonts.Role" parameter="{Binding slot.Key}" />
     <Action name="FontChooseFamily" command="Fonts.Family" parameter="{Binding face.Id}" />
     <Action name="SideEditItem" command="Sidebar.Select" parameter="{Binding item.Key}" />
@@ -958,6 +961,16 @@
               <Container ID="settings-layout-switcher" Column="1" Type="Horizontal Stack" Class="cui-segmented" CellGap="2" Padding="4" Background="{Resource CuiInputSurfaceBrush}" CornerRadius="21" IsVisible="{Binding SideSwitcher, fallback=false}">
                 <Button ID="settings-edit-toolbar" Action="Sidebar.Toolbar" Content="Toolbar" Selected="{Binding SideOther}" SelectionRole="Navigation" Interactive="{Binding SideSwitchable}" MinHeight="33" Padding="14 6" FontSize="13" FontWeight="650" Background="Transparent" CornerRadius="17" BorderWidth="0" />
                 <Button ID="settings-edit-sidebar" Action="Sidebar.Sidebar" Content="Home sidebar" Selected="{Binding SideVisible}" SelectionRole="Navigation" Interactive="{Binding SideSwitchable}" MinHeight="33" Padding="14 6" FontSize="13" FontWeight="650" Background="Transparent" CornerRadius="17" BorderWidth="0" />
+              </Container>
+            </Container>
+            <Container id="content-width" Type="Vertical Stack" CellGap="8" IsVisible="{Binding ContentWidthAvailable, fallback=false}">
+              <Text Text="Content width" FontSize="17" FontRole="SectionTitle" />
+              <Text Text="{Binding ContentWidthHint}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Container id="conversation-width-options" Type="Horizontal Stack" Class="cui-segmented" HorizontalAlignment="Left"
+                         Background="{Resource CuiInputSurfaceBrush}" CornerRadius="21" Padding="4" CellGap="2" AccessibleName="Content width">
+                  <Button id="width-compact" Action="WidthCompact" Content="Compact" Selected="{Binding ContentWidthCompact}" Interactive="{Binding CanSetContentWidth}" SelectionRole="Navigation" MinHeight="34" CornerRadius="17" Padding="14 6" Background="Transparent" BorderWidth="0" FontSize="13" FontWeight="650" />
+                  <Button id="width-natural" Action="WidthNatural" Content="Natural" Selected="{Binding ContentWidthNatural}" Interactive="{Binding CanSetContentWidth}" SelectionRole="Navigation" MinHeight="34" CornerRadius="17" Padding="14 6" Background="Transparent" BorderWidth="0" FontSize="13" FontWeight="650" />
+                  <Button id="width-wide" Action="WidthWide" Content="Wide" Selected="{Binding ContentWidthWide}" Interactive="{Binding CanSetContentWidth}" SelectionRole="Navigation" MinHeight="34" CornerRadius="17" Padding="14 6" Background="Transparent" BorderWidth="0" FontSize="13" FontWeight="650" />
               </Container>
             </Container>
             <Container ID="side-editor" Type="Vertical Stack" CellGap="12" AccessibleName="Customise Home sidebar" IsVisible="{Binding SideVisible, fallback=false}">

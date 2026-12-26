@@ -1822,6 +1822,9 @@ public sealed partial class App
                         case "ReviewSuggestion" when parameter is HomeModelSuggestions.Row choice:
                             suggestions.Review(choice);
                             return;
+                        case "ToggleSuggestionInfo":
+                            suggestions.ToggleDetails();
+                            return;
                         case "BackToSuggestions":
                             suggestions.Review(null);
                             return;

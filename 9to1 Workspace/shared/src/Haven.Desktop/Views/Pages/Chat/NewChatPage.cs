@@ -88,6 +88,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private Func<Guid, ModelOutcome?>? _readOutcome;
     private Action<Guid, ModelOutcome>? _bindTaskOutcome;
 
+    internal void BindContentWidth(HavenLayoutPreferences<ConversationLayout>? preferences) =>
+        _scene.BindContentWidth(preferences);
+
     internal void BindOutcomes(HomeModelOutcomes outcomes, AuthenticatedResourceActor actor, Guid tabId)
     {
         outcomes.Bind(actor, tabId, ConversationId);

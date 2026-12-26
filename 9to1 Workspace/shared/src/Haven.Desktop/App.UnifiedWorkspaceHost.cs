@@ -524,6 +524,12 @@ public sealed partial class App
             var sidebar = new HavenLayoutPreferences<HomeSidebarLayout>(
                 _services.GetRequiredService<IVersionedSettingsStore>(), _actor.ProfileId, "sidebar",
                 ObserveAppearanceAuthorityAsync, EnsureLayoutStoreAsync, HomeSidebarLayout.Default, value => value.IsValid());
+            var conversationLayout = new HavenLayoutPreferences<ConversationLayout>(
+                _services.GetRequiredService<IVersionedSettingsStore>(), _actor.ProfileId, "conversation",
+                ObserveAppearanceAuthorityAsync, EnsureLayoutStoreAsync, ConversationLayout.Default, layout => Enum.IsDefined(layout.Width));
+            await conversationLayout.RestoreAsync(currentToken);
+            DemandCurrent();
+            _services.GetRequiredService<ConversationLayoutService>().Attach(_actor, conversationLayout);
             var outcomes = _services.GetRequiredService<HomeModelOutcomes>();
             await outcomes.RestoreAsync(_actor, OutcomePreferences(_actor), currentToken);
             DemandCurrent();
@@ -581,6 +587,7 @@ public sealed partial class App
                 {
                     FontLibrary = _fontLibrary,
                     ToolbarPreferences = toolbar,
+                    ConversationPreferences = conversationLayout,
                     SidebarPreferences = sidebar,
                     SidebarLocations = bookmarks => SidebarLocations(request, bookmarks),
                     AppPaths = _services.GetRequiredService<IAppPaths>(),

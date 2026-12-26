@@ -1,0 +1,58 @@
+using Haven.Desktop.Services;
+
+namespace Haven.Desktop.Views.Pages.Home;
+
+internal sealed partial class HomeSettingsDestinationPage
+{
+    internal HavenLayoutPreferences<ConversationLayout>? ConversationPreferences { get; init; }
+    private string _widthMessage = "";
+    private bool _widthSaving;
+    private bool CanSetContentWidth => IsAlive && _active && !_widthSaving && ConversationPreferences?.Current is not null;
+
+    private void RefreshContentWidth()
+    {
+        var selected = ConversationPreferences?.Current?.Value.Width ?? ConversationWidth.Natural;
+        _bindings.Set("ContentWidthAvailable", ConversationPreferences is not null);
+        _bindings.Set("CanSetContentWidth", CanSetContentWidth);
+        foreach (var option in Enum.GetValues<ConversationWidth>())
+            _bindings.Set("ContentWidth" + option, selected == option);
+        _bindings.Set("ContentWidthHint", _widthMessage.Length != 0 ? _widthMessage :
+            ConversationPreferences?.Current is null ? "Reopen Settings to read this preference." :
+            "Sets the width of messages and the composer in Spaces.");
+    }
+
+    private ValueTask SetContentWidthAsync(object? parameter, CancellationToken cancellationToken)
+    {
+        if (ConversationPreferences is not { Current: { } before } store ||
+            parameter is not string value || !Enum.TryParse<ConversationWidth>(value, out var width) ||
+            !Enum.IsDefined(width) || before.Value.Width == width || !CanSetContentWidth)
+            return ValueTask.CompletedTask;
+        var generation = _generation;
+        return new(_work.RunAsync(async original =>
+        {
+            original.BindPublicationGuard(() => _active && IsAlive && generation == _generation);
+            _widthSaving = true;
+            try
+            {
+                RefreshBindings();
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(original.Token, cancellationToken);
+                if (!await original.AwaitAsync(IsAdmittedAsync(linked.Token))) { Deny(original, false); return; }
+                if (!original.IsAcceptedPublicationCurrent) return;
+                var result = await original.AwaitAsync(store.SaveAsync(before, new ConversationLayout(width), linked.Token));
+                if (!original.IsAcceptedPublicationCurrent) return;
+                _widthMessage = result.Saved ? "" : result.Message ?? "Couldn’t save the width.";
+                if (!result.Saved) await original.AwaitAsync(store.RestoreAsync(linked.Token));
+            }
+            catch (OperationCanceledException) when (original.Token.IsCancellationRequested || cancellationToken.IsCancellationRequested) { }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                if (original.IsAcceptedPublicationCurrent) _widthMessage = "Couldn’t save the width. Try again.";
+            }
+            finally
+            {
+                _widthSaving = false;
+                if (original.IsAcceptedPublicationCurrent) RefreshBindings();
+            }
+        }));
+    }
+}

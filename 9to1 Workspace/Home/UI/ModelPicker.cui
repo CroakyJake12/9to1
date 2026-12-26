@@ -7,6 +7,7 @@
     <Action name="SaveDefaultOutcome" command="SaveDefaultOutcome" />
     <Action name="ReviewSuggestion" command="ReviewSuggestion" parameter="{Binding suggestion.Ticket}" />
     <Action name="BackToSuggestions" command="BackToSuggestions" />
+    <Action name="ToggleSuggestionInfo" command="ToggleSuggestionInfo" />
     <Action name="InstallSuggestion" command="InstallSuggestion" parameter="{Binding SuggestionTicket}" />
     <Action name="CancelModelDownload" command="CancelModelDownload" />
     <Action name="RetrySuggestions" command="RetrySuggestions" />
@@ -185,11 +186,18 @@
                       </Repeat>
                       <If condition="{Binding ReviewSuggestion, fallback=false}">
                         <Container id="picker-download-review" Type="Vertical Stack" Padding="12" CellGap="7" Background="{Resource CuiPanelBrush}" CornerRadius="14">
-                          <Text Text="{Binding SuggestionName}" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
-                          <Text Text="{Binding SuggestionInfo}" FontSize="12" TextWrapping="Wrap" />
-                          <Text Text="{Binding SuggestionFile}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                          <Text Text="{Binding SuggestionFit}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                          <Text Text="Download from Hugging Face, verify the file and set up Auto context. Your current model stays selected." FontSize="12" TextWrapping="Wrap" />
+                          <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
+                            <Text Text="{Binding SuggestionName}" FontSize="14" FontWeight="700" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <Button Column="1" Action="ToggleSuggestionInfo" Content="{Binding DetailsLabel}" MinHeight="26" Background="Transparent" BorderWidth="0" FontSize="12" Padding="6 3" />
+                          </Container>
+                          <Text Text="{Binding SuggestionInfo}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                          <If condition="{Binding ShowSuggestionInfo, fallback=false}">
+                            <Container Type="Vertical Stack" CellGap="7" Margin="0 3 0 7">
+                              <Text Text="{Binding SuggestionFile}" FontSize="12" TextWrapping="Wrap" />
+                              <Text Text="{Binding SuggestionFit}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                              <Text Text="9to1 verifies the file and sets up Auto context. Your current model stays selected." FontSize="12" TextWrapping="Wrap" />
+                            </Container>
+                          </If>
                           <Container Type="Wrap" CellGap="6">
                             <Button Action="InstallSuggestion" Content="Download and set up" AccentRole="Primary" Padding="13 8" FontSize="13" MinHeight="36" CornerRadius="18" />
                             <Button Action="BackToSuggestions" Content="Back" MinHeight="36" Padding="10 6" Background="Transparent" BorderWidth="0" />

@@ -7,7 +7,7 @@
   </Actions>
   <Page id="assistant-conversation-page" AccessibleName="Conversation">
     <Container id="assistant-conversation-layout" Type="Grid" RowSizes="1fr" CellGap="0">
-      <Container id="assistant-transcript-scroll" FollowAtEnd="True" Row="0" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" MinHeight="0" MaxWidth="736" HorizontalAlignment="Stretch" Padding="0,10,6,0" CellGap="12" AccessibleName="Assistant conversation transcript">
+      <Container id="assistant-transcript-scroll" FollowAtEnd="True" Row="0" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" MinHeight="0" HorizontalAlignment="Stretch" Padding="0,10,6,0" CellGap="12" AccessibleName="Assistant conversation transcript">
         <Text Text="{Binding ConversationAvailability}" FontSize="13" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Conversation availability" />
         <Container Type="Vertical Stack" AccessibleName="Find in this conversation branch" CellGap="8" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="14" Active="{Binding ShowConversationSearch}">
           <Input id="conversation-search-query" Type="Text" AccessibleName="Find text in this branch" PlaceholderText="Find text in this branch" Value="{Binding ConversationSearchQuery, Mode=TwoWay}" Interactive="{Binding CanFindConversation}" FontSize="13" FontWeight="SemiBold" />

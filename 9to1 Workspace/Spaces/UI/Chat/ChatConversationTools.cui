@@ -25,7 +25,7 @@
         <Image id="conversation-tools-image-001" Source="icon:bulleted-list" Width="18" Height="18" IsHitTestVisible="False" />
       </Button>
       <Button id="chat-tools-options" Column="{Binding Tools.OptionsColumn}" Row="{Binding Tools.OptionsRow}" Action="Options" Selected="{Binding Tools.OptionsSelected}" Width="{Binding Tools.BubbleSize}" Height="{Binding Tools.BubbleSize}" MinHeight="36" MinWidth="36" Padding="0" CornerRadius="18" BorderWidth="0" Background="{Resource CuiTransparentBrush}" AccessibleName="Conversation options" Tooltip="Conversation options">
-        <Image id="conversation-tools-image-002" Source="icon:sliders" Width="18" Height="18" IsHitTestVisible="False" />
+        <Image id="conversation-tools-image-002" Source="icon:settings" Width="18" Height="18" IsHitTestVisible="False" />
       </Button>
       <Button id="chat-tools-advanced" Column="{Binding Tools.AdvancedColumn}" Row="{Binding Tools.AdvancedRow}" Action="Advanced" Selected="{Binding Tools.AdvancedSelected}" Width="{Binding Tools.BubbleSize}" Height="{Binding Tools.BubbleSize}" MinHeight="36" MinWidth="36" Padding="0" CornerRadius="18" BorderWidth="0" Background="{Resource CuiTransparentBrush}" AccessibleName="More options" Tooltip="More options">
         <Image id="conversation-tools-image-003" Source="icon:more" Width="18" Height="18" IsHitTestVisible="False" />

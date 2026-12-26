@@ -40,6 +40,7 @@ internal sealed class HomeModelSuggestions(HomeDashboardModelSource source, Auth
     private CancellationTokenSource? _transfer;
     private string _message = "";
     private bool _checking;
+    private bool _details;
     private int _percent;
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -58,9 +59,12 @@ internal sealed class HomeModelSuggestions(HomeDashboardModelSource source, Auth
             "ReviewSuggestion" => selected is not null && !downloading,
             "SuggestionTicket" => _selected,
             "SuggestionName" => selected?.Name ?? "",
+            "ShowSuggestionInfo" => _details,
+            "DetailsLabel" => _details ? "Less" : "Details",
             "SuggestionInfo" => selected is null ? "" :
-                $"{selected.Publisher}  ·  {selected.DownloadSize}  ·  {selected.Repository.License}",
-            "SuggestionFile" => selected?.Format ?? "",
+                $"{selected.Publisher}  ·  {selected.DownloadSize}",
+            "SuggestionFile" => selected is null ? "" :
+                $"Hugging Face · {selected.Repository.License}\n{selected.Format}",
             "SuggestionFit" => selected?.Fit.Explanation ?? "",
             "ModelDownloading" => downloading,
             "ModelProgress" => (double)_percent,
@@ -72,8 +76,16 @@ internal sealed class HomeModelSuggestions(HomeDashboardModelSource source, Auth
     internal void Review(Row? row)
     {
         if (_transfer is not null || !admitted() || row is not null && !_rows.Contains(row)) return;
+        _details = false;
         _selected = row;
         Report("");
+    }
+
+    internal void ToggleDetails()
+    {
+        if (_selected is null || !admitted() || _transfer is not null) return;
+        _details = !_details;
+        Notify();
     }
 
     internal void CancelTransfer() => _transfer?.Cancel();
