@@ -1,5 +1,7 @@
 # 9to1 feature inventory
 
+See the [26 December product inventory and shared components](../v10.1/PRODUCT-JOURNEYS-20261226.md) for current local observations, integration ownership and outstanding work in Haven, Home, Spaces, Files and the document editors.
+
 The original 18 November handoff identified this register as HANDOFF-007. Record the current production route, its existing behaviour and the required change before editing a surface. Use the following classifications.
 **Conforming** · **Adaptation** (keep behaviour, change presentation/placement) · **Conflict** (cite the specific requirement being violated) · **Additional compatible feature** (preserve) · **Incomplete** (specified, not implemented).
 Evidence levels: `code` (source inspected) · `test` (focused check passes) · `native` (running dev copy observed) · `not observed`.
