@@ -55,10 +55,11 @@ public sealed partial class AssistantsCuiBindings
                     "CanSetPrimary" => row.CanSetPrimary,
                     "CanToggleArchive" => row.CanToggleArchive,
                     "ArchiveLabel" => row.ArchiveLabel,
+                    "ArchiveRole" => row.IsArchived ? "Primary" : "Negative",
                     "CanOpen" => row.CanOpen,
                     _ => null
                 };
-                return path is "Id" or "Title" or "AssistantName" or "UpdatedLabel" or "CanOpen" or "CanToggleArchive" or "ArchiveLabel" or "IsPrimary" or "CanSetPrimary";
+                return path is "Id" or "Title" or "AssistantName" or "UpdatedLabel" or "CanOpen" or "CanToggleArchive" or "ArchiveLabel" or "ArchiveRole" or "IsPrimary" or "CanSetPrimary";
             case ProfileEntry row when ContainsOriginalRow(row, "ProfileActivity", "ProfileOutputs"):
                 value = path switch
                 {

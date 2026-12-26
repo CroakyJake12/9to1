@@ -50,9 +50,9 @@
                       </Container>
                     </Button>
                     <Container id="profile-chat-management" Column="1" Type="Wrap" VerticalAlignment="Center" CellGap="5" MaxWidth="265">
-                      <Text id="primary-marker" Text="Primary" Active="{Binding conversation.IsPrimary}" FontWeight="650" FontSize="13" Margin="10,5" VerticalAlignment="Center" />
-                      <Button id="chat-make-primary" action="MakePrimary" Active="{Binding conversation.CanSetPrimary}" Tooltip="Open this chat when you select the assistant" Background="Transparent" BorderWidth="0" FontSize="12" Padding="9,6">Make primary</Button>
-                      <Button id="chat-to-trash" action="ToggleConversationArchive" Active="{Binding conversation.CanToggleArchive}" Text="{Binding conversation.ArchiveLabel}" Background="Transparent" BorderWidth="0" FontSize="12" Padding="9,6" />
+                      <Text id="primary-marker" Text="Primary" Foreground="{Resource CuiAccentTextForegroundBrush}" Active="{Binding conversation.IsPrimary}" FontWeight="650" FontSize="13" Margin="10,5" VerticalAlignment="Center" />
+                      <Button id="chat-make-primary" action="MakePrimary" Active="{Binding conversation.CanSetPrimary}" Tooltip="Open this chat when you select the assistant" AccentRole="Primary" CornerRadius="16" BorderWidth="0" FontSize="12" MinHeight="32" Padding="12,6">Make primary</Button>
+                      <Button id="chat-to-trash" action="ToggleConversationArchive" Active="{Binding conversation.CanToggleArchive}" Text="{Binding conversation.ArchiveLabel}" AccentRole="{Binding conversation.ArchiveRole}" CornerRadius="16" BorderWidth="0" FontSize="12" MinHeight="32" Padding="12,6" />
                     </Container>
                   </Container>
                 </Container>

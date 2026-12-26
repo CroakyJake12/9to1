@@ -137,10 +137,14 @@
                 accessible-name="Add files or actions" tooltip="Add files or actions">
           <Image Source="avares://Haven/Assets/plus.svg" Width="17" Height="17" />
         </Button>
-        <Button id="format-button" action="composer.toggle-formatting" Width="{Binding Composer.ControlSize}" Height="{Binding Composer.ControlSize}" MinWidth="{Binding Composer.ControlSize}" MinHeight="{Binding Composer.ControlSize}" Padding="5"
-                CornerRadius="7" FontSize="14" FontWeight="600" background="Transparent" Chromeless="true"
-                Selected="{Binding FormattingOpen}" IsVisible="{Binding Composer.ShowFormatting}"
-                accessible-name="Open formatting toolbar" tooltip="Formatting" ><Image id="format-button-mark" Source="icon:format-text" Width="17" Height="17" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
+        <Button id="format-button" action="composer.toggle-formatting" Width="{Binding Composer.ControlSize}" Height="{Binding Composer.ControlSize}" MinWidth="{Binding Composer.ControlSize}" MinHeight="{Binding Composer.ControlSize}" Padding="0" BorderWidth="0"
+                CornerRadius="{Binding Composer.ActionRadius}" Background="Transparent" Chromeless="true" IsVisible="{Binding Composer.ShowFormatting}"
+                accessible-name="Formatting" tooltip="Formatting">
+          <Container id="format-button-ink" Type="Overlay" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" Width="32" Height="32">
+            <Container id="format-button-accent" Type="Grid" Background="{Resource CuiSelectionBrush}" CornerRadius="16" IsVisible="{Binding FormattingOpen}" />
+            <Image id="format-button-mark" Source="icon:format-text" Width="17" Height="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Container>
+        </Button>
         <Button id="emoji-button" action="composer.emoji" IsVisible="{Binding Composer.ShowFormatting}"
                 content="{Binding EmojiIcon}" font-size="19" font-family="{Binding Composer.EmojiFontFamily}"
                 background="Transparent" Width="{Binding Composer.ControlSize}" Height="{Binding Composer.ControlSize}" MinWidth="{Binding Composer.ControlSize}" MinHeight="{Binding Composer.ControlSize}" Padding="5"
