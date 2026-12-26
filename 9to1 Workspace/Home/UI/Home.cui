@@ -155,6 +155,21 @@
                             </Container>
                           </Button>
                         </Container>
+                        <Container id="library-local-sources" Type="Wrap" CellGap="9" IsVisible="{Binding ShowLocalSources, fallback=false}">
+                          <Text id="library-source-prompt" Text="Also include" FontSize="13" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" Margin="0 0 6 0" />
+                          <Button id="library-write-source" Action="LibraryWriteSummaries" AccessibleName="Include Write document titles" IsVisible="{Binding ShowWriteSource, fallback=false}" Interactive="{Binding CanSearchLibrary}" MinHeight="34" CornerRadius="17" Padding="12 6">
+                            <Container id="library-write-label" Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
+                              <Image id="library-write-add" Source="icon:plus" Width="16" Height="16" VerticalAlignment="Center" />
+                              <Text id="library-write-source-name" Text="Write documents" FontSize="13" FontWeight="600" VerticalAlignment="Center" />
+                            </Container>
+                          </Button>
+                          <Button id="library-boards-source" Action="LibraryBoardSummaries" AccessibleName="Include Boards notebook titles" IsVisible="{Binding ShowBoardsSource, fallback=false}" Interactive="{Binding CanSearchLibrary}" MinHeight="34" CornerRadius="17" Padding="12 6">
+                            <Container id="library-boards-label" Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
+                              <Image id="library-boards-add" Source="icon:plus" Width="16" Height="16" VerticalAlignment="Center" />
+                              <Text id="library-boards-source-name" Text="Boards notebooks" FontSize="13" FontWeight="600" VerticalAlignment="Center" />
+                            </Container>
+                          </Button>
+                        </Container>
                         <Container id="library-local-documents" Type="Grid" ColumnSizes="1fr Auto" CellGap="14" IsVisible="{Binding ShowDocumentSetup, fallback=false}">
                           <Container id="library-document-description" Type="Vertical Stack" CellGap="5" VerticalAlignment="Center">
                             <Text id="library-document-name" Text="Write and Boards" FontWeight="650" FontSize="13" />
