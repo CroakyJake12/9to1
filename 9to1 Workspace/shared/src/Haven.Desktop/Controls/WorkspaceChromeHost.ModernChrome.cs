@@ -411,6 +411,8 @@ public sealed partial class WorkspaceChromeHost
             _modernShell.PropertyChanged -= OnModernShellPropertyChanged;
             _modernShell.OpenTabs.CollectionChanged -= OnOpenTabsChanged;
             _modernShell.CommandItems.CollectionChanged -= OnCommandItemsChanged;
+            _modernShell.NavigateBackCommand.CanExecuteChanged -= OnNavigationAvailabilityChanged;
+            _modernShell.NavigateForwardCommand.CanExecuteChanged -= OnNavigationAvailabilityChanged;
         }
         UnobserveTabs();
 
@@ -425,6 +427,8 @@ public sealed partial class WorkspaceChromeHost
         _modernShell.PropertyChanged += OnModernShellPropertyChanged;
         _modernShell.OpenTabs.CollectionChanged += OnOpenTabsChanged;
         _modernShell.CommandItems.CollectionChanged += OnCommandItemsChanged;
+        _modernShell.NavigateBackCommand.CanExecuteChanged += OnNavigationAvailabilityChanged;
+        _modernShell.NavigateForwardCommand.CanExecuteChanged += OnNavigationAvailabilityChanged;
         ObserveTabs();
 
         _updatingActionSearch = true;
@@ -440,6 +444,12 @@ public sealed partial class WorkspaceChromeHost
     /// <summary>
     /// Handles the modern shell property changed event raised by the UI or runtime.
     /// </summary>
+    private void OnNavigationAvailabilityChanged(object? sender, EventArgs e)
+    {
+        if (Dispatcher.UIThread.CheckAccess()) UpdateNavigationButtons();
+        else Dispatcher.UIThread.Post(UpdateNavigationButtons);
+    }
+
     private void OnModernShellPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (_modernShell is null) return;

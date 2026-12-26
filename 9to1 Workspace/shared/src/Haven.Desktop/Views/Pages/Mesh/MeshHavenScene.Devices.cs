@@ -91,7 +91,7 @@ internal sealed partial class MeshHavenScene
             var active = new Container { Name = "Mesh.Pairing.ActiveOffer", Layout = HavenLayout.Grid, Columns = "Auto 1fr", Rows = "auto" };
             Set(active, HavenProperties.Width, HavenLength.Percent(100));
             Set(active, HavenProperties.Background, "Surface");
-            Set(active, HavenProperties.BorderColor, "AccentBorder");
+            Set(active, HavenProperties.BorderColor, "AccentSecondary");
             Set(active, HavenProperties.BorderWidth, HavenLength.Px(1));
             Set(active, HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(10)));
             Set(active, HavenProperties.Padding, HavenThickness.Parse("12px 14px"));
