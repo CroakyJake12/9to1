@@ -60,7 +60,13 @@ public partial class CanvasNativeViewport
             _view.PointerReleased += Release;
             _view.PointerCaptureLost += Lost;
             _view.PointerExited += Leave;
+            _view.SizeChanged += OnSize;
             _view.DetachedFromVisualTree += Detached;
+        }
+
+        private void OnSize(object? sender, SizeChangedEventArgs e)
+        {
+            if ((e.NewSize.Width >= 740) != (e.PreviousSize.Width >= 740)) Changed();
         }
 
         private void OnTool(object? sender, EventArgs args)
@@ -80,6 +86,11 @@ public partial class CanvasNativeViewport
             if (index >= 0) { value = _fields[index]; return true; }
             value = key switch
             {
+                // Full-width editors have room next to the primary tool row.
+                // Embedded/narrow views keep zoom near the top of the page.
+                "AidZoomRow" => _view.Bounds.Width >= 740 ? 2 : 1,
+                "AidZoomAlignment" => _view.Bounds.Width >= 740 ? "Bottom" : "Top",
+                "AidZoomMargin" => _view.Bounds.Width >= 740 ? "0 0 10 17" : "0 10 10 0",
                 "AidGuideActive" => DrawingGuide,
                 "AidTools" => _tools?.Selected == CanvasPrimaryTool.Tools,
                 "AidList" => _tool == Tool.List,
@@ -109,6 +120,7 @@ public partial class CanvasNativeViewport
         {
             var index = Array.IndexOf(Keys, key);
             if (index < 0 || !UsingTools || _tool == Tool.List || value is not string text || text.Length > 30) return false;
+            if (_fields[index] != text) _message = "";
             _fields[index] = text;
             return true;
         }
@@ -198,7 +210,10 @@ public partial class CanvasNativeViewport
             var values = new double[4];
             for (var i = 0; i < (_tool == Tool.Colour ? 2 : 4); i++)
             {
-                if (!double.TryParse(_fields[i], NumberStyles.Float, Culture, out values[i]) ||
+                var text = _fields[i].Trim();
+                if (!(_tool == Tool.Guide && i == 2) && text.EndsWith("px", StringComparison.OrdinalIgnoreCase))
+                    text = text[..^2].TrimEnd();
+                if (!double.TryParse(text, NumberStyles.Float, Culture, out values[i]) ||
                     !double.IsFinite(values[i]) || Math.Abs(values[i]) > 1_000_000)
                     return Hint("Enter a number for each coordinate.");
             }
@@ -281,6 +296,7 @@ public partial class CanvasNativeViewport
         public void Dispose()
         {
             _view.PointerPressed -= Press; _view.PointerMoved -= Move; _view.PointerReleased -= Release;
+            _view.SizeChanged -= OnSize;
             _view.PointerExited -= Leave;
             _view.PointerCaptureLost -= Lost; _view.DetachedFromVisualTree -= Detached;
             if (_tools is not null) _tools.Changed -= OnTool;
