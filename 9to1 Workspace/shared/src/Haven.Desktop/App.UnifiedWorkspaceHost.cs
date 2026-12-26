@@ -1659,7 +1659,10 @@ public sealed partial class App
                 _services.GetRequiredService<HomeNotesResourceAdmissionSource>(), actor,
                 (write ? "home-write-library:" : "home-library:") + request.TabId.ToString("D"),
                 (authorization, token) => PresentHomeLibraryReviewAsync(approvals, authorization, token),
-                Admit, Parent, Alive, openWrite: write);
+                Admit, Parent, Alive, openWrite: write)
+            {
+                PresentInLibrary = (authorization, title, token) => PresentHomeLibraryReviewAsync(approvals, authorization, token, title)
+            };
             var boardsSource = LocalDocuments(false);
             var writeSource = LocalDocuments(true);
             var browser = _services.GetRequiredService<HavenOS.Files.NativeHost.FilesNativeBrowserService>();
@@ -1773,7 +1776,12 @@ public sealed partial class App
                     DemandCurrent();
                     if (expected is not null && expected.Actor != actor || !await ObserveAppearanceAuthorityAsync(token))
                         throw new UnauthorizedAccessException("Reopen Library to review this profile.");
-                    var result = await notesSetup.ExecuteWithinOriginalSourceAsync(operation, expected, Parent, WriteRetain, token);
+                    var result = await notesSetup.ExecuteWithinOriginalSourceAsync(operation, expected, Parent, WriteRetain, token,
+                        (id, current) =>
+                        {
+                            DemandCurrent();
+                            return approvals.PresentLibraryReviewAsync(_actualWindow, id, current, theme, null);
+                        });
                     DemandCurrent();
                     if (result.Actor != actor || !await ObserveAppearanceAuthorityAsync(token))
                         throw new UnauthorizedAccessException("Reopen Library to review this profile.");
@@ -1818,7 +1826,7 @@ public sealed partial class App
         }
 
         private async Task PresentHomeLibraryReviewAsync(HomeNativeApprovalWindowOwner approvals,
-            HomePermissionAuthorization authorization, CancellationToken token)
+            HomePermissionAuthorization authorization, CancellationToken token, string? title = null)
         {
             var originals = new CloudflareOriginalTaskLedger(); originals.BindOriginalOwner(this);
             originals.BindOriginalCallerCallback(body => CloudflareOriginalExecutionGuard.InvokeOriginal(this,
@@ -1826,11 +1834,16 @@ public sealed partial class App
             await originals.RunToOriginalSettlementAsync(async () =>
             {
                 var dispatch = originals.Invoke(() => Dispatcher.UIThread.InvokeAsync<Task<HomeNativeApprovalDecisionObservation>>(
-                    () => approvals.OpenAndObserveDecisionOriginalAsync(authorization.RequestId, token)).GetTask());
+                    () =>
+                    {
+                        DemandCurrent();
+                        return approvals.PresentLibraryReviewAsync(_actualWindow, authorization.RequestId, token,
+                            _homeTheme?.Context ?? throw new InvalidOperationException("Library needs its original theme."), title);
+                    }).GetTask());
                 var actual = await originals.AwaitAsync(dispatch).ConfigureAwait(false);
                 var decision = await originals.AwaitAsync(actual).ConfigureAwait(false);
-                if (decision.RequestId != authorization.RequestId)
-                    throw new InvalidDataException("The actual Home review observation belongs to another request.");
+                if (_actor is not { } current || !decision.MatchesRequest(authorization.RequestId, current))
+                    throw new InvalidDataException("The Home review belongs to another request or profile.");
                 // This records no grant: the original Notes admission still checks the broker
                 // decision through BeginLibrarySnapshot, including dismissal or explicit denial.
                 return true;

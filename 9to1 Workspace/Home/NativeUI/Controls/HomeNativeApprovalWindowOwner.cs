@@ -23,6 +23,10 @@ public sealed class HomeNativeApprovalDecisionObservation
     public string Code { get; }
     public string Message { get; }
 
+    /// <summary>Matches the observed request and actor only. Never grants access.</summary>
+    public bool MatchesRequest(string requestId, AuthenticatedResourceActor actor) =>
+        RequestId == requestId && Actor == actor;
+
     /// <summary>Only the exact actor’s settled, one-time Accept, not trust or an execution grant.</summary>
     public bool IsRecordedAcceptFor(string requestId, AuthenticatedResourceActor actor) =>
         RequestId == requestId && Actor == actor && DecisionRecorded &&

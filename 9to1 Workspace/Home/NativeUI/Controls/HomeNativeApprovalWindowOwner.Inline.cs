@@ -70,6 +70,20 @@ public sealed partial class HomeNativeApprovalWindowOwner
         bool reportReviewExpiry = false, CakeOS.Cui.Themes.CuiThemePreferenceContext? theme = null) =>
         StartInlineOriginal(owner, requestId, cancellationToken, reportReviewExpiry, null, theme: theme);
 
+    /// <summary>Present the exact Library request in its originating window.
+    /// The optional title describes the caller’s selection. The Home owner
+    /// supplies the request, impact, scope and decision independently.</summary>
+    public async Task<HomeNativeApprovalDecisionObservation> PresentLibraryReviewAsync(
+        Window owner, string requestId, CancellationToken token, CakeOS.Cui.Themes.CuiThemePreferenceContext theme,
+        string? documentTitle)
+    {
+        var result = await StartInlineOriginal(owner, requestId, token, true, null, theme: theme,
+            libraryReview: true, documentTitle: documentTitle).ConfigureAwait(false);
+        if (result is null || result.RequestId != requestId)
+            throw new UnauthorizedAccessException("Home did not return the selected Library review.");
+        return result;
+    }
+
     /// <summary>Show the actual pending Git link with only Connect Git, Decline and Cancel.
     /// False is a settled no-effect review; true is only a one-time decision observation,
     /// not a capability. The original Git owner must still revalidate and claim it.</summary>
@@ -85,7 +99,8 @@ public sealed partial class HomeNativeApprovalWindowOwner
 
     private Task<HomeNativeApprovalDecisionObservation?> StartInlineOriginal(Window owner, string requestId,
         CancellationToken cancellationToken, bool reportReviewExpiry, StacksCloseControls? stacksClose,
-        bool gitEnrollment = false, CakeOS.Cui.Themes.CuiThemePreferenceContext? theme = null)
+        bool gitEnrollment = false, CakeOS.Cui.Themes.CuiThemePreferenceContext? theme = null,
+        bool libraryReview = false, string? documentTitle = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         ArgumentNullException.ThrowIfNull(owner);
@@ -98,7 +113,7 @@ public sealed partial class HomeNativeApprovalWindowOwner
             ObjectDisposedException.ThrowIf(_retiring || _close is not null, this);
             if (_inlineApproval is { IsCompleted: false })
                 throw new InvalidOperationException("Finish the permission request already open in Haven.");
-            actual = PresentInlineCoreAsync(start.Task, owner, requestId, cancellationToken, reportReviewExpiry, stacksClose, gitEnrollment, theme);
+            actual = PresentInlineCoreAsync(start.Task, owner, requestId, cancellationToken, reportReviewExpiry, stacksClose, gitEnrollment, theme, libraryReview, documentTitle);
             _inlineApproval = actual;
         }
         start.SetResult();
@@ -107,7 +122,7 @@ public sealed partial class HomeNativeApprovalWindowOwner
 
     private async Task<HomeNativeApprovalDecisionObservation?> PresentInlineCoreAsync(Task start, Window owner,
         string requestId, CancellationToken caller, bool reportReviewExpiry, StacksCloseControls? stacksClose,
-        bool gitEnrollment, CakeOS.Cui.Themes.CuiThemePreferenceContext? theme)
+        bool gitEnrollment, CakeOS.Cui.Themes.CuiThemePreferenceContext? theme, bool libraryReview, string? documentTitle)
     {
         await start.ConfigureAwait(false);
         using var origin = CancellationTokenSource.CreateLinkedTokenSource(caller, _inlineLifetime.Token);
@@ -182,12 +197,14 @@ public sealed partial class HomeNativeApprovalWindowOwner
             {
                 lifetime.Token.ThrowIfCancellationRequested();
                 if (!owner.IsVisible || OverlayLayer.GetOverlayLayer(owner) is not { } actualOverlay)
-                    throw new InvalidOperationException("Open Build in the Haven window to review this permission.");
+                    throw new InvalidOperationException("Return to the original Haven window to review this permission.");
                 overlay = actualOverlay;
                 var originalSurface = surface = new HomeApprovalCuiSurface(_runtime, _profiles, _permissions)
                 {
                     ThemePreference = theme,
                     InlineRequestId = requestId,
+                    IsLibraryReview = libraryReview,
+                    LibrarySelection = documentTitle,
                     DismissOriginalGitEnrollment = gitEnrollment ? DismissPending : null,
                     OriginalOwnerAdmissionCurrent = () => !_retiring && !lifetime.IsCancellationRequested,
                     Focusable = true
@@ -195,7 +212,7 @@ public sealed partial class HomeNativeApprovalWindowOwner
                 focus = owner.FocusManager?.GetFocusedElement() as InputElement;
                 var card = new Border
                 {
-                    Child = originalSurface, MaxWidth = 560, Margin = new Thickness(20), CornerRadius = new CornerRadius(16),
+                    Child = originalSurface, MaxWidth = 526, Margin = new Thickness(20), CornerRadius = new CornerRadius(20), ClipToBounds = true,
                     HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center
                 };
                 card.Bind(Border.BackgroundProperty, owner.GetResourceObservable("CuiPanelBrush"));

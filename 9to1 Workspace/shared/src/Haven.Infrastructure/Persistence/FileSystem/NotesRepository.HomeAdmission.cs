@@ -311,7 +311,7 @@ public sealed partial class NotesRepository
 
     /// <summary>Recheck an already-read metadata view. This cannot initiate a
     /// read, issue a grant or expose any new content to the holder.</summary>
-    public Task RevalidateOriginalLibrarySnapshotAsync(INotesOriginalLibraryReadRequest originalRequest,
+    public Task<bool> IsOriginalLibrarySnapshotCurrentAsync(INotesOriginalLibraryReadRequest originalRequest,
         NotesOriginalLibrarySnapshot originalSnapshot, HomeNotesLibraryReadAdmission originalHome, CancellationToken token)
     {
         var source = ReviewedSummaries(originalRequest, originalSnapshot, originalHome);
@@ -324,9 +324,11 @@ public sealed partial class NotesRepository
         public Task<IReadOnlyList<NotesDocumentSummary>> ListAsync(bool deleted, CancellationToken cancellationToken)
             => ProjectAsync(metadata => BoardsWorkspaceService.SelectNotebookSummaries(metadata, deleted), cancellationToken);
 
-        internal Task ValidateAsync(CancellationToken cancellationToken) => ProjectAsync(_ => true, cancellationToken);
+        internal Task<bool> ValidateAsync(CancellationToken cancellationToken) =>
+            ProjectAsync(_ => true, cancellationToken, changed: () => false);
 
-        private Task<T> ProjectAsync<T>(Func<IReadOnlyList<NotesOriginalDocumentMetadata>, T> project, CancellationToken cancellationToken)
+        private Task<T> ProjectAsync<T>(Func<IReadOnlyList<NotesOriginalDocumentMetadata>, T> project,
+            CancellationToken cancellationToken, Func<T>? changed = null)
             => owner.WithTransactionCoreAsync(async transaction =>
             {
                 var witness = request.ReadWitness ?? throw new UnauthorizedAccessException("The original read witness is absent.");
@@ -334,7 +336,7 @@ public sealed partial class NotesRepository
                 using var library = root.OpenLibraryCustody();
                 if (library.SnapshotVersion != witness.Library ||
                     !library.EnumerateDocumentIds().SequenceEqual(witness.Documents.Select(value => value.Id)))
-                    throw new IOException("The original Notes library changed; request a new reviewed snapshot.");
+                    return changed is not null ? changed() : throw new IOException("The original Notes library changed; request a new reviewed snapshot.");
                 foreach (var expected in witness.Documents)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -342,7 +344,7 @@ public sealed partial class NotesRepository
                     if (current.CaptureReadWitness(expected.Id) != expected ||
                         current.HasNamedEntry("current.publication.json") ||
                         current.HasNamedEntry("current.integrity.pending.json") || current.HasNamedEntry("current.recovery.json"))
-                        throw new IOException("The original Notes document changed; request a new reviewed snapshot.");
+                        return changed is not null ? changed() : throw new IOException("The original Notes document changed; request a new reviewed snapshot.");
                 }
                 // Notes lock first, then the actual Home actor/ownership/completed-review guard.
                 // No content IO or nested Home/Notes evidence call occurs while this lease is held.
@@ -359,7 +361,7 @@ public sealed partial class NotesRepository
                     if (current.CaptureReadWitness(expected.Id) != expected ||
                         current.HasNamedEntry("current.publication.json") || current.HasNamedEntry("current.integrity.pending.json") ||
                         current.HasNamedEntry("current.recovery.json"))
-                        throw new IOException("The original snapshot became stale before presentation.");
+                        return changed is not null ? changed() : throw new IOException("The original snapshot became stale before presentation.");
                 }
                 return project(request.ObservedMetadata!);
             }, cancellationToken, (OriginalObservation)request.StoreObservation);

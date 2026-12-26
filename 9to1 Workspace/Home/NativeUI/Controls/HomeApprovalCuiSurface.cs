@@ -19,6 +19,7 @@ using HomeApprovalChoice = HavenOS.Home.PermissionsTrustNotifications.HomeApprov
 using HomeTrustGrantOptions = HavenOS.Home.PermissionsTrustNotifications.HomeTrustGrantOptions;
 using HomeTemporaryGrantFallback = HavenOS.Home.PermissionsTrustNotifications.HomeTemporaryGrantFallback;
 using HomePermissionRequest = HavenOS.Home.PermissionsTrustNotifications.HomePermissionRequest;
+using HomePermissionRisk = HavenOS.Home.PermissionsTrustNotifications.HomePermissionRisk;
 using HomePermissionRequestState = HavenOS.Home.PermissionsTrustNotifications.HomePermissionRequestState;
 
 namespace HavenOS.Home.NativeUI;
@@ -49,6 +50,9 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
     internal Func<bool>? OriginalOwnerAdmissionCurrent { get; init; }
     public CakeOS.Cui.Themes.CuiThemePreferenceContext? ThemePreference { get; init; }
     internal string? InlineRequestId { get; init; }
+    internal bool IsLibraryReview { get; init; }
+    internal string? LibrarySelection { get; init; }
+    private bool _showLibraryDetails;
     /// <summary>Embedded review controls must never advance to an unrelated
     /// pending request after the host operation has been decided.</summary>
     public bool FocusedReviewOnly { get; init; }
@@ -468,7 +472,37 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         SetOriginalModel("Scope", request is null ? "" : "Scope: " + (request.Scope.IncludesAllObjects
             ? "All objects." : request.Scope.Objects.Count == 0 ? "No objects are listed." :
               string.Join(", ", request.Scope.Objects.Select(item => item.ObjectType + ":" + item.ObjectId))));
-        SetOriginalModel("Preview", request?.Impact.ChangePreview ?? "The change preview is unavailable. Review the impact carefully.");
+        var preview = request?.Impact.ChangePreview ?? "Review the impact before deciding.";
+        var local = IsLibraryReview && InlineRequestId is not null && request is not null &&
+            request.RequestId == InlineRequestId && request.Caller.IsVerified && _actor is { } trusted &&
+            request.Caller.CallerId == trusted.ActorId && request.Caller.Origin == trusted.ProfileId &&
+            request.Caller.IdentityVersion == trusted.AuthenticationRevision;
+        var selected = local && LibrarySelection is { Length: > 0 and <= 128 } name &&
+            !name.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format)
+            ? name : null;
+        var localTitle = local ? request!.Scope switch
+        {
+            { TargetAppId: "9to1.home.local-profile", ActionName: "home.profile.importStore",
+                Objects: [{ ObjectType: "local-resource-store", ObjectId: var target }] }
+                when target?.StartsWith("notes:", StringComparison.Ordinal) == true => "Connect local documents?",
+            { TargetAppId: "write", ActionName: "write.library.read" } => "Show Write documents?",
+            { TargetAppId: "boards", ActionName: "boards.library.read" } when selected is null => "Show Boards notebooks?",
+            { TargetAppId: "boards", ActionName: "boards.library.read" } => "Open this notebook?",
+            { TargetAppId: "write", ActionName: "write.document.read" } => "Open this document?",
+            _ => null
+        } : null;
+        SetOriginalModel("LibraryReview", localTitle is not null);
+        SetOriginalModel("LibraryReviewDetails", localTitle is not null && _showLibraryDetails);
+        SetOriginalModel("LibraryDetailsLabel", _showLibraryDetails ? "Hide details" : "Request details");
+        SetOriginalModel("LibraryReviewOriginal", localTitle is not null ? preview : "");
+        SetOriginalModel("Preview", localTitle is null ? preview : request!.Scope.ActionName switch
+        {
+            "home.profile.importStore" => "Link the existing Write and Boards library on this device to the current profile.",
+            "write.library.read" => "Show titles and document details in this Library tab. Document contents require a separate decision.",
+            "boards.library.read" when selected is null => "Show notebook titles and details in this Library tab. Contents require a separate decision.",
+            _ when selected is not null => "Open “" + selected + "” in " + (request.Scope.TargetAppId == "write" ? "Write." : "Boards."),
+            _ => preview
+        });
         var registeredRead = request is not null && _actor is not null && InlineRequestId is not null &&
             HomePermissionTrustService.ShowsRegisteredProjectReadTrust(request, _actor);
         var createFilesFolder = request?.Scope is { TargetAppId: "files", ActionName: "9to1.Files.CreateFolder" };
@@ -476,10 +510,14 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         var boardSave = request?.Scope is { TargetAppId: "files", ActionName: "files.board.write" };
         var canvasCreate = request?.Scope is { TargetAppId: "canvas", ActionName: "canvas.file.create" };
         var canvasSave = request?.Scope is { TargetAppId: "canvas", ActionName: "canvas.file.save" };
-        SetOriginalModel("InlineBoardReview", boardCreate || boardSave || FocusedReviewOnly);
+        var localRead = localTitle is not null && request!.Scope.ActionName is (
+            "write.document.read" or "write.library.read" or "boards.library.read") &&
+            request.Policy.Risk == HomePermissionRisk.Routine && !request.Policy.HasExternalSideEffects;
+        SetOriginalModel("ShowInlineOrigin", localTitle is null && !registeredRead);
+        SetOriginalModel("InlineBoardReview", IsLibraryReview && !localRead || boardCreate || boardSave || FocusedReviewOnly);
         var readStacksFile = request?.Scope is { TargetAppId: "dev", ActionName: "dev.project.stacks-virtual.read" };
         var saveStacksBranch = request?.Scope is { TargetAppId: "files", ActionName: "files.stacks.branch-working-edit" };
-        SetOriginalModel("InlineTitle", registeredRead ? "Allow Build to read this folder?"
+        SetOriginalModel("InlineTitle", localTitle is not null ? localTitle : registeredRead ? "Allow Build to read this folder?"
             : readStacksFile ? "Allow Build to read this Stacks file?"
             : saveStacksBranch ? "Save branch edit?"
             : connectGit ? "Connect Git to this Build project?"
@@ -494,9 +532,10 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         var scopedGit = connectGit && DismissOriginalGitEnrollment is not null;
         SetOriginalModel("InlineGitEnrollment", scopedGit);
         SetOriginalModel("InlineOrdinaryChoicesReady", !scopedGit);
-        SetOriginalModel("InlineAcceptLabel", connectGit && DismissOriginalGitEnrollment is not null ? "Connect Git" : "Accept once");
+        SetOriginalModel("InlineAcceptLabel", localRead ? "Allow once" :
+            connectGit && DismissOriginalGitEnrollment is not null ? "Connect Git" : "Accept once");
         SetOriginalModel("InlineOrdinary", !registeredRead);
-        SetOriginalModel("InlineAction", fileAction is not null && !createFilesFolder
+        SetOriginalModel("InlineAction", localTitle is not null ? "Library" : fileAction is not null && !createFilesFolder
             ? "Files" : request?.Scope.ActionName switch
         {
             "dev.project.source.read" or "dev.project.registered.source.read" => "Read project files",
@@ -796,6 +835,18 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             (command is "Accept" or "Decline" or "CancelGitEnrollment") &&
             !HasOriginalGitDisplayAcknowledgement(gitRequest))
             return ValueTask.CompletedTask; // Disabled input (including stale routed events); no decision or dismissal.
+        if (command == "ToggleLibraryDetails")
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            RequireOriginalCurrent(cancellationToken);
+            if (IsLibraryReview && InlineRequestId is { } id && CurrentRequest?.RequestId == id)
+            {
+                _showLibraryDetails = !_showLibraryDetails;
+                SetOriginalModel("LibraryReviewDetails", _showLibraryDetails);
+                SetOriginalModel("LibraryDetailsLabel", _showLibraryDetails ? "Hide details" : "Request details");
+            }
+            return ValueTask.CompletedTask;
+        }
         if (command == "Close" && !InlinePresentation)
         {
             // The management window has no in-content close affordance otherwise:
@@ -1179,7 +1230,12 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
     private void SetOriginalModel(string key, object? value)
     {
         RequireOriginalCurrent(_lifetime.Token);
-        CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { _model.Set(key, value); return true; });
+        CloudflareOriginalExecutionGuard.InvokeOriginal(this, () =>
+        {
+            _model.Set(key, value);
+            if (key == "Status") _model.Set("InlineHasStatus", !string.IsNullOrWhiteSpace(value as string));
+            return true;
+        });
         RequireOriginalCurrent(_lifetime.Token);
     }
 
@@ -1385,9 +1441,9 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
     {
         public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default) => owner.DispatchAsync(command, cancellationToken);
         public bool HasAction(string command) => owner.InlinePresentation
-            ? owner.DismissOriginalGitEnrollment is not null
+            ? command == "ToggleLibraryDetails" || (owner.DismissOriginalGitEnrollment is not null
                 ? command is "Accept" or "Decline" or "CancelGitEnrollment"
-                : command is "Accept" or "Decline" or "AllowRegisteredRead"
+                : command is "Accept" or "Decline" or "AllowRegisteredRead")
             :
             command is "Refresh" or "Close" or "PreviousRequest" or "NextRequest" or "PreviousGrant" or "NextGrant" or "PreviousBlocked" or "NextBlocked" or
             "Accept" or "Trust" or "Decline" or "DeclineBlock" or "ShowTrustWarning" or "BackFromTrustWarning" or "ConfirmAlwaysTrust" or "TemporaryDuration" or "TemporaryActions" or "RevokeGrant" or "UnblockCaller";

@@ -72,7 +72,8 @@ internal sealed class BoardsOriginalStoreSetupBackend
     internal Task? OriginalClose { get { lock (_gate) return _close; } }
 
     internal Task<Snapshot> ExecuteWithinOriginalSourceAsync(BoardsOriginalStoreSetupOperation operation,
-        Snapshot? expected, Action<Action> originalScope, Action<Task> retain, CancellationToken caller)
+        Snapshot? expected, Action<Action> originalScope, Action<Task> retain, CancellationToken caller,
+        Func<string, CancellationToken, Task<HomeNativeApprovalDecisionObservation>>? showReview = null)
     {
         ArgumentNullException.ThrowIfNull(originalScope); ArgumentNullException.ThrowIfNull(retain);
         lock (_gate)
@@ -84,13 +85,14 @@ internal sealed class BoardsOriginalStoreSetupBackend
                 (expected is null || !_snapshots.TryGetValue(expected, out _)))
                 throw new UnauthorizedAccessException("Retain this owner's exact original setup observation.");
             var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var actual = ExecuteAsync(start.Task, operation, expected, originalScope, retain, caller);
+            var actual = ExecuteAsync(start.Task, operation, expected, originalScope, retain, caller, showReview);
             _operations.Add(actual); start.SetResult(); return actual;
         }
     }
 
     private async Task<Snapshot> ExecuteAsync(Task start, BoardsOriginalStoreSetupOperation operation, Snapshot? expected,
-        Action<Action> scope, Action<Task> retain, CancellationToken caller)
+        Action<Action> scope, Action<Task> retain, CancellationToken caller,
+        Func<string, CancellationToken, Task<HomeNativeApprovalDecisionObservation>>? showReview)
     {
         await start.ConfigureAwait(false);
         using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(this);
@@ -151,10 +153,14 @@ internal sealed class BoardsOriginalStoreSetupBackend
                                 !_imports.IsIssuedOriginalSnapshot(expected.Import))
                                 throw new UnauthorizedAccessException("Retain the original pending Home import request.");
                             var dispatch = originals.Invoke(() => Dispatcher.UIThread.InvokeAsync<Task<HomeNativeApprovalDecisionObservation>>(() =>
-                                originals.Invoke(() => _approvals.OpenAndObserveDecisionOriginalAsync(requestId, token))).GetTask());
+                                originals.Invoke(() => showReview is null
+                                    ? _approvals.OpenAndObserveDecisionOriginalAsync(requestId, token)
+                                    : showReview(requestId, token))).GetTask());
                             Retain(dispatch);
                             var decisionTask = await originals.AwaitAsync(dispatch).ConfigureAwait(false); Retain(decisionTask);
-                            _ = await originals.AwaitAsync(decisionTask).ConfigureAwait(false);
+                            var decision = await originals.AwaitAsync(decisionTask).ConfigureAwait(false);
+                            if (!decision.MatchesRequest(requestId, actor))
+                                throw new UnauthorizedAccessException("Reopen this request in the original profile.");
                             // Information only. Canonical import refresh and Complete below still
                             // validate the original request, actor, evidence and actual approval.
                             break;

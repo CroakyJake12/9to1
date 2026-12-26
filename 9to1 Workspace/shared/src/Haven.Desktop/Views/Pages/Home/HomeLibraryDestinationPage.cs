@@ -400,6 +400,8 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         "SearchLibrary" or "RefreshLibrary" => true,
         "SetUpLibraryFiles" => CanSetUpLibraryFiles,
         "LibraryDocumentStep" => ShowDocumentSetup,
+        "LibraryWriteSummaries" => CanInclude("write"),
+        "LibraryBoardSummaries" => CanInclude("boards"),
         "LibraryDocumentCheck" => ShowDocumentSetup && _documentSetup is not null,
         "ShowRecentLibrary" or "ShowFavouriteLibrary" or "ShowSharedLibrary" or "ToggleLibraryFilters" => !IsSelectionMode && !_dashboardPresentation,
         "OpenBoardFilesSetup" => _selectBoardFolder is not null && _source is Haven.Desktop.Services.NativeHomeFilesLibrarySource { RequiresWorkspaceSetup: true } && _openFilesSetup is not null,
@@ -429,6 +431,12 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (command is "LibraryWriteSummaries" or "LibraryBoardSummaries")
+                {
+                    var app = command == "LibraryWriteSummaries" ? "write" : "boards";
+                    if (CanInclude(app)) await SearchAsync(original, cancellationToken, 0, app);
+                    return;
+                }
                 if (command is "LibraryDocumentCheck" or "LibraryDocumentStep")
                 {
                     await ConfigureDocumentsAsync(original, command == "LibraryDocumentCheck", cancellationToken);
@@ -584,7 +592,28 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
                     return;
                 }
                 _opening = original;
-                var opened = await original.AwaitAsync(_library.OpenAsync(selected.OwnerApp, selected.ArtifactId, original.Token));
+                // A deliberate decline is an outcome of the exact owner decision.
+                // Join the actual task and inspect its complete terminal payload
+                // before classifying it. AwaitAsync would retain even the expected
+                // decline as a shutdown fault before the UI could handle it.
+                var terminal = await original.ObserveTerminalAsync(
+                    _library.OpenAsync(selected.OwnerApp, selected.ArtifactId, original.Token));
+                if (!terminal.Succeeded)
+                {
+                    if (terminal.Causes is [HomeFeatureProviderException { Code: "LibraryReadDeclined" } decline] &&
+                        _source?.IsExpectedRefusal(decline) == true)
+                    {
+                        await original.AwaitAsync(_admit(original.Token));
+                        if (original.IsAcceptedPublicationCurrent)
+                            original.RunAcceptedPublicationCallback(() => _status = decline.Message);
+                        return;
+                    }
+                    foreach (var cause in terminal.Causes) original.Retain(cause);
+                    if (terminal.Causes.Count == 1)
+                        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(terminal.Causes[0]).Throw();
+                    throw new AggregateException("The Library operation did not settle cleanly.", terminal.Causes);
+                }
+                var opened = terminal.Value ?? throw new InvalidDataException("Missing Library open receipt.");
                 await original.AwaitAsync(_admit(original.Token));
                 if (original.IsAcceptedPublicationCurrent)
                     original.RunAcceptedPublicationCallback(() =>
@@ -600,7 +629,7 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
                         "Home could not confirm the Board operation. Use the available recovery action before starting another Board. " + cause.Message);
             }
             catch (Exception cause) when (_source?.IsExpectedRefusal(cause) == true)
-            { ClearUnavailable(cause.Message); }
+            { if (original.IsAcceptedPublicationCurrent) ClearUnavailable(cause.Message); }
             catch
             { if (original.IsAcceptedPublicationCurrent) ClearUnavailable("Library couldn’t refresh. Your items are unchanged."); throw; }
             finally
@@ -610,7 +639,7 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
             }
         }));
     }
-    private async Task SearchAsync(DesktopOriginalWorkLifetime.Original original, CancellationToken caller, int offset)
+    private async Task SearchAsync(DesktopOriginalWorkLifetime.Original original, CancellationToken caller, int offset, string? include = null)
     {
         _selectedBoardFolder = null;
         var generation = ++_generation;
@@ -624,6 +653,8 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
             await original.AwaitAsync(_admit(original.Token));
             if (!original.IsAcceptedPublicationCurrent) return;
             var query = CurrentQuery(offset);
+            if (include is not null && _source is NativeCompositeHomeLibrarySource mixed)
+                mixed.OfferReviewFor(include, query);
             var page = await original.AwaitAsync(_library.SearchAsync(query, original.Token));
             await original.AwaitAsync(_admit(original.Token));
             caller.ThrowIfCancellationRequested();
@@ -631,14 +662,15 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
             original.RunAcceptedPublicationCallback(() =>
             {
                 _query = query; _page = page.Succeeded ? page : null;
-                _status = page.Code == "LibraryNeedsDocuments" && ShowDocumentSetup ? "" : page.Message;
+                _status = page.Code == "LibraryNeedsDocuments" && HasDocumentOptions ? "" : page.Message;
                 // The create source can currently offer one registered destination.
                 // Display it immediately. Confirmation still rechecks this same link
                 // through the original Files owner before presenting a create request.
                 if (_selectBoardFolder is not null && _page is { Items.Count: 1 } destinations &&
                     destinations.Items[0] is { OwnerApp: "files", ArtifactType: "Files folder" } choice)
                     _selectedBoardFolder = choice.OpenLink;
-                if (page.Succeeded)
+                if (include is not null && CanInclude(include)) _status = "Access declined. The titles remain hidden.";
+                if (page.Succeeded || page.Code == "LibraryNeedsDocuments")
                 {
                     RefreshOwnerChoices(page.Items.Select(item => item.OwnerApp));
                     if (!_dashboardPresentation && !IsSelectionMode) LocationChanged?.Invoke(this, EventArgs.Empty);
@@ -697,7 +729,7 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
             ? _rows.Length == 1 ? "1 item" : $"{_rows.Length} items"
             : $"{_query.Offset + 1}–{_query.Offset + _rows.Length}");
         _bindings.Set("HasLibraryResults", _rows.Length > 0);
-        _bindings.Set("HasLibraryEmpty", _selectBoardFolder is null && !ShowDocumentSetup && _page is { Succeeded: true, Items.Count: 0 });
+        _bindings.Set("HasLibraryEmpty", _selectBoardFolder is null && !HasDocumentOptions && _page is { Succeeded: true, Items.Count: 0 });
         _bindings.Set("IsBoardFolderSelection", _selectBoardFolder is not null);
         _bindings.Set("CanOpenBoardFilesSetup", available && _selectBoardFolder is not null && _source is Haven.Desktop.Services.NativeHomeFilesLibrarySource { RequiresWorkspaceSetup: true } && _openFilesSetup is not null);
         _bindings.Set("CanConfirmBoardFolder", available && _selectedBoardFolder is not null && !_folderSelection.Task.IsCompleted);

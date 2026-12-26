@@ -9,6 +9,12 @@ internal sealed partial class HomeLibraryDestinationPage
         Task<BoardsOriginalStoreSetupBackend.Snapshot>>? ConfigureDocuments { get; set; }
     private BoardsOriginalStoreSetupBackend.Snapshot? _documentSetup;
 
+    private bool CanInclude(string app) => !_dashboardPresentation && !IsSelectionMode &&
+        _source is NativeCompositeHomeLibrarySource mixed && mixed.CanReviewTitles(app) &&
+        ((_ownerFilter.SelectedItem as AppChoice)?.Id is not { } filter || filter == app);
+
+    private bool HasDocumentOptions => ShowDocumentSetup || CanInclude("write") || CanInclude("boards");
+
     private bool ShowDocumentSetup => !IsSelectionMode && !_dashboardPresentation &&
         ConfigureDocuments is not null && _source is NativeCompositeHomeLibrarySource { RequiresDocumentSetup: true } &&
         (_ownerFilter.SelectedItem as AppChoice)?.Id is null or "write" or "boards";
@@ -21,7 +27,7 @@ internal sealed partial class HomeLibraryDestinationPage
             null => (BoardsOriginalStoreSetupOperation.Inspect, "Check access",
                 "Include documents and notebooks from this device."),
             { CanInitialise: true } => (BoardsOriginalStoreSetupOperation.InitialiseIdentity, "Set up",
-                "Create a local library identity. Existing documents stay where they are."),
+                "Set up Library on this device. Existing documents stay where they are."),
             { CanBindEmpty: true } => (BoardsOriginalStoreSetupOperation.BindEmpty, "Connect",
                 "Connect this new, empty library to your current profile."),
             { CanOpenReview: true } => (BoardsOriginalStoreSetupOperation.OpenReview, "Review access",
@@ -44,6 +50,11 @@ internal sealed partial class HomeLibraryDestinationPage
     private void RefreshDocumentSetup(bool available)
     {
         var shown = ShowDocumentSetup;
+        var write = !shown && CanInclude("write");
+        var boards = !shown && CanInclude("boards");
+        _bindings.Set("ShowLocalSources", write || boards);
+        _bindings.Set("ShowWriteSource", write);
+        _bindings.Set("ShowBoardsSource", boards);
         var step = CurrentDocumentStep();
         _bindings.Set("ShowDocumentSetup", shown);
         _bindings.Set("DocumentSetupMessage", step.Message);
@@ -67,6 +78,11 @@ internal sealed partial class HomeLibraryDestinationPage
         if (!original.IsAcceptedPublicationCurrent) return;
         _documentSetup = current;
         _status = "";
-        if (current.IsOwned) await SearchAsync(original, caller, 0);
+        if (current.IsOwned)
+        {
+            await SearchAsync(original, caller, 0);
+            if (original.IsAcceptedPublicationCurrent && _page?.Succeeded == true && _status == _page.Message)
+                _status = "Local library connected.";
+        }
     }
 }
