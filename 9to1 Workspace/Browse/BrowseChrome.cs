@@ -93,6 +93,7 @@ public sealed record BrowseChromeSnapshot(
     public IReadOnlyList<BrowseTabGroupProjection> Groups { get; init; } = [];
     public IReadOnlyList<BrowseSplitViewProjection> SplitViews { get; init; } = [];
     public Guid? ActiveSplitViewId { get; init; }
+    public IReadOnlyList<BrowseChrome.PausedTab> PausedTabs { get; init; } = [];
     public BrowseTabSnapshot SelectedTab => Tabs.Single(tab => tab.Id == SelectedTabId);
 }
 
@@ -213,6 +214,14 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 if (!TryStoredAddress(tab.Address, out var address)) continue;
                 var effectiveProfileId = string.IsNullOrEmpty(tab.ProfileId) ? homeProfileId : tab.ProfileId;
                 if (chrome._tabs.Any(existing => existing.Id == tab.Id || (IsHomeAddress(address!) && existing.IsHome && existing.ProfileId == effectiveProfileId))) continue;
+                // Retain the original record and document metadata in its owning
+                // window. Loading is not authority to discard an unmounted tab.
+                if (tabSessionPersistence is not null && tab.RestoreOnRequest && !IsHomeAddress(address!))
+                {
+                    if (effectiveProfileId == homeProfileId)
+                        chrome._pausedTabs.TryAdd(tab.Id, tab with { ProfileId = effectiveProfileId });
+                    continue;
+                }
                 await chrome.AddRuntimeAsync(tab.Id, tab.Title, address!, tab.Privacy, tab.Group, cancellationToken,
                     string.IsNullOrEmpty(tab.ProfileId) ? homeProfileId : tab.ProfileId, restoring: true,
                     isPinned: tab.IsPinned == true, titleOverride: tab.TitleOverride,
@@ -242,6 +251,11 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 groups = groups?.Where(group => recoveryGroupIds.Contains(group.Id))
                     .Select(group => group with { OrderedTabIds = Array.Empty<Guid>() }).ToArray();
             }
+            if (chrome._pausedTabs.Count > 0)
+                groups = groups?.Select(group => group with
+                {
+                    OrderedTabIds = group.OrderedTabIds.Where(id => !chrome._pausedTabs.ContainsKey(id)).ToArray()
+                }).ToArray();
             chrome.RestoreTabGroups(groups);
 
             chrome.NormalizeTabPlacement();
@@ -593,6 +607,14 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             await _privateProfiles.CleanupAsync(tab.Id, cancellationToken).ConfigureAwait(false);
         RememberClosedTab(tab, index, engineOverride);
         await SaveEnginePreferencesAsync(cancellationToken).ConfigureAwait(false);
+        // The next tab may only be a deferred session record. Selecting its
+        // presentation alone leaves the user looking at an empty app surface.
+        if (wasSelected)
+        {
+            var next = _selectedTabId;
+            foreach (var id in _paneTabIds.Count == 2 ? _paneTabIds.ToArray() : new[] { next })
+                await EnsureRestoredTabInitializedAsync(RequireTab(id), cancellationToken).ConfigureAwait(false);
+        }
         _status = "Tab closed.";
         await SaveTabsAsync(cancellationToken).ConfigureAwait(false);
         return Publish();
@@ -1140,7 +1162,15 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             var original = RetainContentTransition(async () =>
             {
                 await start.Task.ConfigureAwait(false);
+                // Record this specific attempted tab before entering the app.
+                // If the process stops mid-restore, only this tab needs a retry.
+                if (_tabSessionPersistence is not null && tab.Privacy == BrowserTabPrivacy.Standard && !tab.IsHome)
+                {
+                    tab.RestoreInProgress = true;
+                    await SaveTabsAsync(token).ConfigureAwait(false);
+                }
                 await InitializeRuntimeContentAsync(tab, restoring: true, token).ConfigureAwait(false);
+                tab.RestoreInProgress = false;
                 tab.IsDeferredRestore = false;
                 await SaveTabsAsync(token).ConfigureAwait(false);
                 return Publish();
@@ -1277,7 +1307,11 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         var capturedAt = DateTimeOffset.UtcNow;
         return _tabs.Where(tab => tab.Privacy == BrowserTabPrivacy.Standard)
             .Select(tab => new BrowserTabState(tab.Id, tab.Title, tab.Address.Value, tab.Privacy, tab.Group, capturedAt)
-                { ProfileId = tab.ProfileId, IsPinned = tab.IsPinned, TitleOverride = tab.TitleOverride }).ToArray();
+            {
+                ProfileId = tab.ProfileId, IsPinned = tab.IsPinned, TitleOverride = tab.TitleOverride,
+                RestoreOnRequest = !tab.IsHome && (tab.RestoreInProgress ||
+                    (!tab.IsDeferredRestore && tab.EngineState is BrowseEngineState.Crashed or BrowseEngineState.Unsupported))
+            }).ToArray();
     }
 
     private async Task SaveTabsAsync(CancellationToken cancellationToken)
@@ -1346,6 +1380,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             SplitOrientation = _splitOrientation,
             PrimaryPaneRatio = _primaryPaneRatio,
             Groups = Array.AsReadOnly(CaptureTabGroups().ToArray()),
+            PausedTabs = CapturePausedTabs(selected),
             SplitViews = CaptureSplitViews(), ActiveSplitViewId = _activeSplitViewId
         };
     }
@@ -1553,6 +1588,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         public bool IsHome => IsHomeAddress(Address);
         public bool IsPinned { get; set; }
         public bool IsDeferredRestore { get; set; }
+        public bool RestoreInProgress { get; set; }
         public bool ExpiredRestoredStacksFile { get; set; }
         public string? RestoreGuidance { get; set; }
         public Task? OriginalDeferredInitialization { get; set; }

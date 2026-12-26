@@ -334,6 +334,13 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         _findKeyScope = this.GetVisualAncestors().OfType<CuiSceneHost>().FirstOrDefault();
         if (_findKeyScope is not null)
         {
+            var rows = _findKeyScope.GetVisualDescendants().OfType<CuiContainerControl>()
+                .Where(control => control.Name is "BrowseTabStrip" or "BrowseNavigationBar").Take(2).ToArray();
+            if (rows.Length == 2)
+            {
+                CuiToolTips.KeepClear(rows[0], rows[1]);
+                CuiToolTips.KeepClear(rows[1], rows[0]);
+            }
             _findKeyScope.SizeChanged += OnSceneSizeChanged;
             UpdateHostChromeWidth(_findKeyScope.Bounds.Width);
             if (_workspace.IsEmbeddedHost)

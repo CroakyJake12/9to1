@@ -38,6 +38,9 @@ public sealed record BrowserTabState(Guid Id, string Title, string Address, Brow
     public string ProfileId { get; init; } = string.Empty;
     /// <summary>Null means an older/narrow producer did not project the canonical pin flag.</summary>
     public bool? IsPinned { get; init; }
+    /// <summary>An interrupted restore or failed host requires an explicit retry.
+    /// This marker does not grant access or replace the owner's session data.</summary>
+    public bool RestoreOnRequest { get; init; }
     /// <summary>Optional user-authored tab label; page titles remain independent.</summary>
     public string? TitleOverride { get; init; }
 }

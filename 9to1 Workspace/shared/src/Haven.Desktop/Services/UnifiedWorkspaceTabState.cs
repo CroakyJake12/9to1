@@ -58,6 +58,9 @@ internal static class UnifiedWorkspaceTabState
         // survives as a fresh-admission request; replaying that token is never authority.
         try { parsed = BoardsBrowseAppContentAddress.WithoutPreparedCapability(parsed); }
         catch (FormatException) { return false; }
+        var restoreOnRequest = false;
+        if (state[Property] is JsonObject session && session["RestoreOnRequest"] is { } retryNode &&
+            (retryNode is not JsonValue flag || !flag.TryGetValue(out restoreOnRequest))) return false;
         string? titleOverride = null;
         if (state[Property] is JsonObject originalContent && originalContent["TitleOverride"] is { } titleNode)
         {
@@ -66,7 +69,7 @@ internal static class UnifiedWorkspaceTabState
         }
         projected = new(tab.Id, tab.Title, parsed.Value, BrowserTabPrivacy.Standard,
             tab.GroupId?.ToString("D") ?? string.Empty, tab.UpdatedAt)
-        { ProfileId = profile, IsPinned = tab.IsPinned, TitleOverride = titleOverride };
+        { ProfileId = profile, IsPinned = tab.IsPinned, TitleOverride = titleOverride, RestoreOnRequest = restoreOnRequest };
         return true;
     }
 
@@ -97,7 +100,7 @@ internal static class UnifiedWorkspaceTabState
         state[Property] = new JsonObject
         {
             ["Version"] = 1, ["Address"] = address.Value, ["ProfileId"] = current.ProfileId,
-            ["TitleOverride"] = current.TitleOverride
+            ["TitleOverride"] = current.TitleOverride, ["RestoreOnRequest"] = current.RestoreOnRequest
         };
         var appKey = address.Namespace switch
         {

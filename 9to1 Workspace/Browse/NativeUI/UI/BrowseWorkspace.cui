@@ -16,6 +16,7 @@
     <Action name="RenameTabGroup" command="9to1.Browse.RenameTabGroup" parameter="{Binding group.Target}" />
     <Action name="ToggleTabGroupCollapsed" command="9to1.Browse.ToggleTabGroupCollapsed" parameter="{Binding group.Target}" />
     <Action name="DissolveTabGroup" command="9to1.Browse.DissolveTabGroup" parameter="{Binding group.Target}" />
+    <Action name="RetrySavedTab" command="9to1.Browse.RetryPausedTab" parameter="{Binding paused.Target}" />
     <Action name="OpenBookmark" command="9to1.Browse.OpenBookmark" parameter="{Binding bookmark.Target}" />
     <Action name="RemoveBookmark" command="9to1.Browse.RemoveBookmark" parameter="{Binding bookmark.Target}" />
     <Action name="OpenHistory" command="9to1.Browse.OpenHistory" parameter="{Binding visit.Target}" />
@@ -408,6 +409,16 @@
                     </Container>
                     <Input Type="Switch" Column="1" id="BrowseRestoreTabsSwitch" Checked="{Binding RestoreTabs, Mode=TwoWay}" Interactive="{Binding Can.EnableTabRestore}" VerticalAlignment="Center" AccessibleName="Restore tabs on startup" />
                   </Container>
+                </Container>
+                <Container id="BrowsePausedSection" Type="Vertical Stack" CellGap="12" IsVisible="{Binding HasPausedTabs}">
+                  <Text id="BrowsePausedHeading" FontSize="17" FontWeight="750">Tabs that didn’t reopen</Text>
+                  <Text id="BrowsePausedExplanation" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap">These tabs had trouble opening last time. Retry a tab when you’re ready.</Text>
+                  <Repeat id="BrowsePausedRows" Source="{Binding PausedTabs}" As="paused" Key="{Binding paused.Key}">
+                    <Container id="BrowsePausedRow" Type="Grid" ColumnSizes="1fr Auto" CellGap="12" MinHeight="48">
+                      <Text id="BrowsePausedName" Text="{Binding paused.Title}" FontSize="14" FontWeight="650" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                      <Button id="BrowsePausedRetry" Column="1" action="RetrySavedTab" AccessibleName="{Binding paused.Label}" Interactive="{Binding Can.RetryPausedTab}" VerticalAlignment="Center" MinHeight="36" Padding="14 7">Retry</Button>
+                    </Container>
+                  </Repeat>
                 </Container>
                 <Text id="BrowseUnassignedLegacyProfileData" IsVisible="{Binding HasUnassignedLegacyProfileData}" Text="{Binding LegacyProfileDataStatus}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>

@@ -53,11 +53,12 @@ internal sealed class CuiHorizontalOverflowControls : IDisposable
     {
         var icon = new Avalonia.Controls.Shapes.Path
         {
-            Data = Geometry.Parse(left ? "M8,0 L2,6 L8,12 L10,10 L6,6 L10,2 Z" : "M2,0 L8,6 L2,12 L0,10 L4,6 L0,2 Z"),
-            Width = 10, Height = 12, Stretch = Stretch.Uniform,
+            Data = Geometry.Parse(left ? "M10,3 L5,8 L10,13" : "M6,3 L11,8 L6,13"),
+            Width = 16, Height = 16, Stretch = Stretch.None, StrokeThickness = 1.6,
+            StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round,
             IsHitTestVisible = false
         };
-        icon.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, button.GetObservable(TemplatedControl.ForegroundProperty));
+        icon.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, button.GetObservable(TemplatedControl.ForegroundProperty));
         const string source = "CUI overflow arrow";
         foreach (var (property, value) in new (string, object)[]
         {
@@ -66,7 +67,7 @@ internal sealed class CuiHorizontalOverflowControls : IDisposable
             ("Chromeless", true), ("Content", icon)
         }) CuiPropertyPresentation.Set(button, property, value, CuiPropertyLevel.Theme, source, 1);
         AutomationProperties.SetName(button, left ? "Scroll left" : "Scroll right");
-        ToolTip.SetTip(button, left ? "Scroll left" : "Scroll right");
+        CuiToolTips.Set(button, left ? "Scroll left" : "Scroll right");
         return new Border
         {
             Child = button, CornerRadius = new CornerRadius(10), Margin = new Thickness(3),

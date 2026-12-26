@@ -63,7 +63,7 @@ public static class CuiControlTemplates
         // Overlay fallback hosts have their own style key; the base ContentControl
         // resource is not an implicit theme for them. Keep their presenter CUI-owned.
         Add<OverlayPopupHost>(resources, Content);
-        Add<ToolTip>(resources, (owner, scope) => PopupFrame(owner, Presenter(owner, scope)));
+        Add<ToolTip>(resources, ToolTipFrame);
         Add<NumericUpDown>(resources, Numeric); Add<ButtonSpinner>(resources, Spinner);
         Add<ProgressBar>(resources, Progress); Add<Separator>(resources, Separator);
         Add<DataValidationErrors>(resources, Content); Add<Expander>(resources, Expander);
@@ -622,6 +622,28 @@ public static class CuiControlTemplates
     }
     private static Control Items(ItemsControl owner, INameScope scope) => Frame(owner,
         owner is Menu ? ItemPresenter(owner, scope) : new ScrollViewer { Content = ItemPresenter(owner, scope) });
+
+    private static Border ToolTipFrame(ToolTip owner, INameScope scope)
+    {
+        var copy = Presenter(owner, scope);
+        copy.TextWrapping = TextWrapping.Wrap;
+        copy.TextTrimming = TextTrimming.CharacterEllipsis;
+        copy.MaxLines = 5;
+        copy.FontWeight = FontWeight.Medium;
+        copy.Bind(ContentPresenter.ForegroundProperty, owner.GetResourceObservable("CuiTooltipTextBrush"));
+        copy.Bind(ContentPresenter.FontFamilyProperty, owner.GetResourceObservable("CuiInterfaceFontFamily"));
+        copy.Bind(ContentPresenter.FontSizeProperty, owner.GetResourceObservable("CuiFontSizeCaption"));
+        copy.Bind(Control.MaxWidthProperty, owner.GetResourceObservable("CuiTooltipMaxWidth"));
+        var frame = new CuiMaterialBorder { Child = copy, IsHitTestVisible = false };
+        frame.Bind(Border.BackgroundProperty, owner.GetResourceObservable("CuiTooltipBrush"));
+        frame.Bind(Border.CornerRadiusProperty, owner.GetResourceObservable("CuiTooltipRadius"));
+        frame.Bind(Border.PaddingProperty, owner.GetResourceObservable("CuiTooltipPadding"));
+        frame.Bind(Border.BorderBrushProperty, owner.GetResourceObservable("CuiTooltipTextBrush"));
+        frame.Bind(Border.BorderThicknessProperty, owner.GetResourceObservable("CuiTooltipBorder"));
+        frame.Bind(Border.BoxShadowProperty, owner.GetResourceObservable("CuiTooltipShadow"));
+        frame.Bind(Control.MarginProperty, owner.GetResourceObservable("CuiTooltipMargin"));
+        return frame;
+    }
 
     private static Border PopupFrame(Control owner, Control content)
     {

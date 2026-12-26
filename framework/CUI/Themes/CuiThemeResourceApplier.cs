@@ -355,6 +355,22 @@ public static class CuiThemeResourceApplier
         var shadowMargin = new Thickness(Math.Max(0, -shadowBounds.X), Math.Max(0, -shadowBounds.Y),
             Math.Max(0, shadowBounds.Right - 1), Math.Max(0, shadowBounds.Bottom - 1));
         resources["CuiPopupShadowMargin"] = shadowMargin;
+        // Tooltips are transient, non-interactive reading surfaces. Keep the
+        // whole shadow in the popup and the label legible over both appearances.
+        var scale = settings.DisplayScale;
+        var hintSurface = settings.HighContrast ? palette.Panel : Blend(palette.Panel2, palette.Text, dark ? .08 : .015);
+        resources["CuiTooltipBrush"] = new SolidColorBrush(WithAlpha(hintSurface, 255));
+        resources["CuiTooltipTextBrush"] = new SolidColorBrush(CuiContrast.EnsureForegroundContrast(palette.Text, hintSurface, 7));
+        resources["CuiTooltipMaxWidth"] = 332d * scale;
+        resources["CuiTooltipRadius"] = new CornerRadius((palette.Theme == CuiTheme.Retro ? 4 : 8) * scale);
+        resources["CuiTooltipPadding"] = new Thickness(10 * scale, 6 * scale);
+        resources["CuiTooltipBorder"] = new Thickness(settings.HighContrast ? scale : 0);
+        resources["CuiTooltipShadow"] = settings.HighContrast ? new BoxShadows() : new BoxShadows(new BoxShadow
+        {
+            OffsetY = 2 * scale, Blur = 7 * scale, Color = Color.FromArgb(dark ? (byte)70 : (byte)43, 0, 0, 0)
+        });
+        resources["CuiTooltipMargin"] = new Thickness(10 * scale, 8 * scale, 10 * scale, 12 * scale);
+
         resources["CuiPopupHorizontalOffset"] = -shadowMargin.Left;
         resources["CuiPopupVerticalOffset"] = 2 * spacing - shadowMargin.Top;
         resources["CuiSubmenuHorizontalOffset"] = 2 * spacing - shadowMargin.Left;

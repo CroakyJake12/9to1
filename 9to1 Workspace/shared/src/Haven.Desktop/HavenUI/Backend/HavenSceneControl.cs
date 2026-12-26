@@ -9,6 +9,7 @@ using Avalonia.Utilities;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CakeOS.Cui.Themes;
+using CakeOS.Cui.Runtime;
 using Haven.Desktop.HavenUI.Tokens;
 using Haven.UI;
 using Haven.UI.Components;
@@ -75,6 +76,18 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         // the keyboard, including an admitted child of this host. Only focus on
         // the host itself paints the retained ring; returning restores its target.
         ToolTip.SetServiceEnabled(this, false);
+        ToolTip.SetConfigurePopup(this, CuiPopupPresentation.RequestNonInteractive);
+        ToolTip.SetCustomPopupPlacementCallback(this, popup =>
+        {
+            var anchor = popup.AnchorRectangle;
+            if (_tipTarget is { } target)
+            {
+                var bounds = target.Bounds;
+                anchor = new Rect(anchor.X + bounds.X, anchor.Y + bounds.Y, bounds.Width, bounds.Height);
+            }
+            CuiToolTips.PlaceAt(popup, anchor);
+        });
+        ToolTip.SetPlacement(this, PlacementMode.Custom);
         _tipTimer.Tick += ShowCommandTip;
         GotFocus += (_, _) => InvalidateScene();
         LostFocus += (_, _) => InvalidateScene();
@@ -338,7 +351,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
     }
 
     private Haven.UI.Components.Button? _tipTarget;
-    private readonly DispatcherTimer _tipTimer = new() { Interval = TimeSpan.FromMilliseconds(520) };
+    private readonly DispatcherTimer _tipTimer = new() { Interval = TimeSpan.FromMilliseconds(CuiToolTips.DelayMilliseconds) };
 
     // The whole scene is one native control. Track the semantic command so a
     // move to the next tool closes the previous tip and restarts the delay.

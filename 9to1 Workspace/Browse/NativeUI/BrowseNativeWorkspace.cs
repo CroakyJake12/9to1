@@ -359,6 +359,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "IsBookmarks" => selected.NativePage == BrowserNativePage.Bookmarks,
             "IsDownloads" => selected.NativePage == BrowserNativePage.Downloads,
             "IsSettings" => selected.NativePage == BrowserNativePage.Settings,
+            "PausedTabs" => _snapshot.PausedTabs,
+            "HasPausedTabs" => _snapshot.PausedTabs.Count > 0,
             "IsPrivateNewTab" => selected.NativePage == BrowserNativePage.PrivateNewTab,
             "RecordHistory" => _chrome.HistoryRecordingEnabled,
             "RestoreTabs" => _chrome.TabRestoreEnabled,
@@ -685,6 +687,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "9to1.Browse.DefaultFirefox" => tab.NativePage == BrowserNativePage.Settings && _chrome.QueryEngineCapability(BrowseEngineKind.Gecko),
             "9to1.Browse.DefaultChromium" => tab.NativePage == BrowserNativePage.Settings && _chrome.QueryEngineCapability(BrowseEngineKind.Chromium),
             "9to1.Browse.ReopenClosedTab" => _chrome.CanReopenClosedTab,
+            "9to1.Browse.RetryPausedTab" => _snapshot.PausedTabs.Count > 0 && _originalActionAvailability("9to1.Browse.ReopenClosedTab"),
             "9to1.Browse.NextTab" or "9to1.Browse.PreviousTab" => _snapshot.Tabs.Count > 1,
             "9to1.Browse.RemoveBookmark" => _snapshot.Bookmarks.Count > 0,
             "9to1.Browse.RemoveHistoryEntry" => _snapshot.History.Count > 0,
@@ -1198,6 +1201,13 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     if (!IsCurrentSavedTarget(parameter, SavedEntryKind.History)) { _status = "The history visit changed before removal; use its current row again."; break; }
                     var removedVisit = (SavedEntrySelection)parameter!;
                     await Operation(() => _chrome.RemoveHistoryEntryAsync(removedVisit.Id, token));
+                    break;
+                case "9to1.Browse.RetryPausedTab":
+                    if (parameter is BrowseChrome.PausedTab pending && _snapshot.PausedTabs.Any(row => ReferenceEquals(row, pending)))
+                    {
+                        await Operation(() => _chrome.RetryPausedTabAsync(pending.Id, token));
+                        _addressDraft = false;
+                    }
                     break;
                 case "9to1.Browse.ResetHistoryQuery": _reviewHistoryTab = null; _historyQuery = string.Empty; break;
                 case "9to1.Browse.ResetBookmarkQuery": _bookmarkQuery = string.Empty; break;
@@ -1750,7 +1760,10 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (TryGetDownloadDestinationItem(item, path, out value)) return true;
         if (TryGetPendingDownloadItem(item, path, out value)) return true;
         value = null;
-        if (item is TabStripGroup strip && _tabStripGroups.Any(current => ReferenceEquals(current, strip)))
+        if (item is BrowseChrome.PausedTab paused && _snapshot.PausedTabs.Any(row => ReferenceEquals(row, paused)))
+            value = path switch { "Key" => paused.Id.ToString("D"), "Target" => paused, "Title" => paused.Title,
+                "Label" => "Retry " + paused.Title, _ => null };
+        else if (item is TabStripGroup strip && _tabStripGroups.Any(current => ReferenceEquals(current, strip)))
             value = path switch { "Key" => strip.Key, "Tabs" => strip.Tabs, "Background" => strip.Background,
                 "Description" => strip.Description, "Padding" => strip.IsSplit ? "2 0" : "0", _ => null };
         else if (item is TabGroupRow group && _tabGroupRows.Any(current => ReferenceEquals(current, group)))

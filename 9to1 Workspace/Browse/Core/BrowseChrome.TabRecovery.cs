@@ -5,6 +5,43 @@ namespace HavenOS.Apps.Browse;
 
 public sealed partial class BrowseChrome
 {
+    // The canonical session projection preserves skipped tabs, including
+    // navigation and extension state. They never enter the closed-tab ring.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, BrowserTabState> _pausedTabs = [];
+    public sealed record PausedTab(Guid Id, string Title);
+
+    private IReadOnlyList<PausedTab> CapturePausedTabs(TabRuntime tab) => tab.Privacy == BrowserTabPrivacy.Standard &&
+        tab.ProfileId == _homeProfileId && tab.NativePage == BrowserNativePage.Settings
+        ? _pausedTabs.Values.Select(item => new PausedTab(item.Id, item.TitleOverride ?? item.Title)).ToArray()
+        : [];
+
+    public Task<BrowseChromeSnapshot> RetryPausedTabAsync(Guid id, CancellationToken token = default) =>
+        RetainContentTransition(async () =>
+        {
+            ThrowIfCannotAccept();
+            token.ThrowIfCancellationRequested();
+            var source = SelectedRuntime();
+            if (source.NativePage != BrowserNativePage.Settings || source.Privacy != BrowserTabPrivacy.Standard ||
+                source.ProfileId != _homeProfileId || !_pausedTabs.TryGetValue(id, out var item) ||
+                item.ProfileId != _homeProfileId || item.Privacy != BrowserTabPrivacy.Standard ||
+                !TryStoredAddress(item.Address, out var address) || !RecognizesLocation(address!) ||
+                _tabs.Any(current => current.Id == id))
+            {
+                _status = "This saved location isn’t available. Reopen it from the original app.";
+                return Publish();
+            }
+            // A retry is always a fresh admission through the original owner.
+            var group = _tabGroups.Any(savedGroup => savedGroup.Id.ToString("D") == item.Group) ? item.Group : string.Empty;
+            var opened = await AddRuntimeAsync(id, item.Title, address!, item.Privacy, group, token, item.ProfileId,
+                restoring: true, isPinned: item.IsPinned == true, titleOverride: item.TitleOverride).ConfigureAwait(false);
+            _pausedTabs.TryRemove(id, out _);
+            NormalizeTabPlacement();
+            if (source.Id == _selectedTabId) SelectTabPresentation(opened.Id);
+            await SaveTabsAsync(token).ConfigureAwait(false);
+            _status = opened.Status;
+            return Publish();
+        }, token, blocksRetirement: true);
+
     private const int MaximumClosedTabs = 25;
     private readonly List<ClosedTab> _closedTabs = [];
     private readonly object _closedTabsGate = new();
