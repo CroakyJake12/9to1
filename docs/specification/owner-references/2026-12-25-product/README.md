@@ -34,6 +34,18 @@ Keep the default sidebar simple, in the order specified by s3.B.b.i.1. Use one e
 
 Settings needs generous vertical separation between groups and enough space for each setting’s label and description. Use the same icon family, accent behaviour, hierarchy and spacing for Bookmarks and similar utilities. A Settings link opens the working destination with the current user’s data and permissions.
 
+**Explore customisation.** Put Web Search, Ask AI and Search Your Content in one pill and animate the selected position. Respect reduced motion. Leave more space around the greeting, search and shortcuts. Offer helpful, dismissible suggestions for the active mode. Explore has its own visual editor with clock size and style, a live preview and controls for its background and page contents. Keep the shared Haven toolbar and sidebar configuration separate from the Explore page design.
+
+When the user adds a local HTML file, retain a reference to that file. Open it as an interactive sandboxed tab without access to other files, app data or the network. Let the user relink it if it moves. A restored shortcut is never a command to open or execute its target.
+
+## Authoring and navigation refinements · 26 December
+
+- **EXP-PRESENT.** Remove the separate background behind slide thumbnails. Keep the authored slide backgrounds. Place a coloured state dot beneath the Save icon. Show the state and available save details in a tooltip. Give keyboard and assistive-technology users the same information.
+- **EXP-BOARDS, EXP-WRITE and EXP-DATA.** Apply Present’s design principles to these editors. Keep controls appropriate to each app and selection.
+- **EXP-CANVAS.** Keep frequently used controls easy to reach, with the main toolbar near the lower centre of the available drawing area.
+- **EXP-FILES.** The Windows Files donor is the reference for Files’ layout and navigation. Reimplement that presentation in CUI with the platform’s own operations and permissions. This confirms the December 20 Files-specific direction.
+- **Shared CUI.** Use compact readable tooltips. Put a single pill behind each complete Library row and a clear background behind each Settings destination. Use a modern Appearance icon.
+
 ## Theme and font settings
 
 **V10-REQ-00156 to 00165 and UI-02 · shared UI.** Show all nine built-ins at equal prominence. In the existing picker order these are Professional, Glow, Expressive, Frosted Glass, Bubble, Metallic, Retro, Western and Comic. Keep Create theme available. Expressive replaces Playful at its existing persisted identity. Continue reading legacy selections without losing personalised settings. Keep authored content, current selection, layout, open documents and undo history intact when switching.
