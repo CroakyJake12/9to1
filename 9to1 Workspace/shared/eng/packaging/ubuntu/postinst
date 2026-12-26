@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+case "$1" in
+    configure|abort-upgrade|abort-remove|abort-deconfigure)
+        browser=/opt/9to1/engines/chromium
+        profile=/etc/apparmor.d/9to1-chromium
+        unsafe=$(find "$browser" "$profile" \( ! -uid 0 -o ! -gid 0 -o -perm /6022 -o ! \( -type d -o -type f \) \) -print -quit)
+        if [ -n "$unsafe" ] || [ ! -x "$browser/chrome-linux64/chrome" ]; then
+            echo '9to1 Browse requires a protected Chromium runtime.' >&2
+            exit 1
+        fi
+        cd /
+        sha256sum --strict --quiet -c /usr/share/9to1-browse/SHA256SUMS
+        apparmor_parser -r -K -T "$profile"
+        ;;
+esac

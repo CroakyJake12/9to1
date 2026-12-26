@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+case "$1" in
+    remove|deconfigure)
+        if [ -r /sys/kernel/security/apparmor/profiles ] &&
+            grep -q '^9to1-chromium ' /sys/kernel/security/apparmor/profiles; then
+            apparmor_parser -R -K -T /etc/apparmor.d/9to1-chromium
+        fi
+        ;;
+esac

@@ -1,0 +1,6 @@
+abi <abi/4.0>,
+include <tunables/global>
+
+profile 9to1-chromium /opt/9to1/engines/chromium/chrome-linux64/chrome flags=(unconfined) {
+  userns,
+}

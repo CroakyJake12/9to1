@@ -41,14 +41,18 @@ public class ChromiumRuntimeResolver
     public static ChromiumRuntimeResolver FromInstalled(ChromiumLocator installed)
         => new(installed, NoBundledInstance);
 
-    /// <summary>Effective runtime path, in order: scoped explicit developer override,
+    /// <summary>Effective runtime path, in order: verified installed x64 runtime, scoped explicit developer override,
     /// verified x64 bundle packaged beside the application binary
     /// (<c>engines/chromium/</c>), verified ARM stage, then installed native candidate.</summary>
     public virtual string? Find()
     {
         if (!OperatingSystem.IsLinux()) return null;
         if (!_useExplicitRuntime) return _bundled.Find() ?? _installed.Find();
-        return ExplicitChromiumRuntime.FindConfigured()
+        // Only the installed, pinned binary has the exact Ubuntu sandbox
+        // rule. In particular an unpacked preview of the same build must not
+        // shadow it simply because it also has a copy of the engine.
+        return ExplicitChromiumRuntime.FindInstalled()
+            ?? ExplicitChromiumRuntime.FindConfigured()
             ?? ExplicitChromiumRuntime.FindBundled()
             ?? _bundled.Find() ?? _installed.Find();
     }

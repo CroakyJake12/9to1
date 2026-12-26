@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+case "$1" in
+    install|upgrade)
+        for path in /opt /opt/9to1 /opt/9to1/engines /opt/9to1/engines/chromium /etc/apparmor.d; do
+            if [ -L "$path" ] || { [ -e "$path" ] && { [ ! -d "$path" ] || [ -n "$(find "$path" -maxdepth 0 \( ! -uid 0 -o -perm /022 \) -print)" ]; }; }; then
+                echo '9to1 Browse requires root-owned, protected installation directories.' >&2
+                exit 1
+            fi
+        done
+        if [ "$1" = install ] && [ -z "\${2:-}" ]; then
+            for path in /opt/9to1/engines/chromium /etc/apparmor.d/9to1-chromium; do
+                if [ -e "$path" ] || [ -L "$path" ]; then
+                    echo '9to1 Browse cannot replace an unmanaged runtime or profile.' >&2
+                    exit 1
+                fi
+            done
+        fi
+        ;;
+esac

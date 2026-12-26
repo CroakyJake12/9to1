@@ -9,6 +9,17 @@ namespace HavenOS.Apps.Browse;
 internal static class ExplicitChromiumRuntime
 {
     internal const string EnvironmentKey = "HAVEN_CHROMIUM_RUNTIME_MANIFEST";
+    internal const string InstalledRoot = "/opt/9to1";
+    private const string PinnedInventory = "edc4a0a8f29cc9d57f708bac52e78c0dac6c32b7e8bcf969d2c43dcc07921c13";
+
+    // The Ubuntu installer provisions this exact executable for all accounts.
+    // A path or environment variable alone never identifies it as our runtime.
+    internal static string? FindInstalled()
+    {
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return null;
+        return FindBundledIn(InstalledRoot);
+    }
+
     internal static string? FindConfigured() => Find(Environment.GetEnvironmentVariable(EnvironmentKey));
 
     // Packaged bundle staged at <application>/engines/chromium/runtime-manifest.json
@@ -72,6 +83,7 @@ internal static class ExplicitChromiumRuntime
     {
         if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64 ||
             string.IsNullOrWhiteSpace(manifestPath) || !Path.IsPathFullyQualified(manifestPath)) return null;
+        var installed = manifestPath == InstalledRoot + "/engines/chromium/runtime-manifest.json";
         var cacheManifest = new FileInfo(manifestPath);
         var cacheRoot = cacheManifest.Directory;
         var binDir = cacheRoot is null ? null : new DirectoryInfo(Path.Combine(cacheRoot.FullName, "chrome-linux64"));
@@ -94,7 +106,10 @@ internal static class ExplicitChromiumRuntime
             var root = manifest.Directory!;
             for (DirectoryInfo? parent = root; parent is not null; parent = parent.Parent)
                 if (parent.LinkTarget is not null) return null;
-            using var json = JsonDocument.Parse(File.ReadAllBytes(manifest.FullName));
+            var inventory = File.ReadAllBytes(manifest.FullName);
+            if (installed && (!Convert.ToHexStringLower(SHA256.HashData(inventory)).Equals(PinnedInventory, StringComparison.Ordinal) ||
+                !ProtectedPath(manifest.FullName))) return null;
+            using var json = JsonDocument.Parse(inventory);
             var value = json.RootElement;
             if (value.GetProperty("schema").GetString() != "9to1.chromium-explicit-runtime/v1" ||
                 value.GetProperty("platform").GetString() != "linux-x64" ||
@@ -109,6 +124,7 @@ internal static class ExplicitChromiumRuntime
                     relative.Contains('\\') || relative.Split('/').Any(part => part is "" or "." or "..") || !declared.Add(relative)) return null;
                 var full = Path.Combine(root.FullName, relative);
                 var file = new FileInfo(full);
+                if (installed && !ProtectedPath(full)) return null;
                 if (!file.Exists || file.LinkTarget is not null || file.Length != item.GetProperty("bytes").GetInt64()) return null;
                 for (var parent = file.Directory; parent is not null && parent.FullName != root.FullName; parent = parent.Parent)
                     if (parent.LinkTarget is not null) return null;
@@ -133,7 +149,30 @@ internal static class ExplicitChromiumRuntime
             }
             return binary;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException or KeyNotFoundException or FormatException or EntryPointNotFoundException)
         { return null; }
     }
+
+    // The installed path and every ancestor must be regular, root-owned
+    // objects. statx with AT_SYMLINK_NOFOLLOW checks the object itself.
+    private static bool ProtectedPath(string path)
+    {
+        const int atCurrentDirectory = -100, noFollow = 0x100;
+        const uint typeModeUidGid = 0x1b;
+        var bytes = new byte[256];
+        for (var file = true; path != "/"; file = false)
+        {
+            if (Statx(atCurrentDirectory, path, noFollow, typeModeUidGid, bytes) != 0 ||
+                (BitConverter.ToUInt32(bytes, 0) & typeModeUidGid) != typeModeUidGid ||
+                BitConverter.ToUInt32(bytes, 20) != 0 || BitConverter.ToUInt32(bytes, 24) != 0) return false;
+            var mode = BitConverter.ToUInt16(bytes, 28);
+            if ((mode & 0xf000) != (file ? 0x8000 : 0x4000) || (mode & 0xc12) != 0) return false;
+            path = Path.GetDirectoryName(path) ?? throw new InvalidDataException("The browser path is incomplete.");
+        }
+        return true;
+    }
+
+    [DllImport("libc", EntryPoint = "statx", SetLastError = true)]
+    private static extern int Statx(int dir, [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
+        int flags, uint fields, [Out] byte[] data);
 }
