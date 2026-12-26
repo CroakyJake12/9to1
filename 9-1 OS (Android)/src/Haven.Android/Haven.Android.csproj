@@ -165,11 +165,9 @@
     <EmbeddedResource Include="../../../apps/Web/Productivity/Boards/Boards.cui" LogicalName="Haven.Desktop.Boards.cui" />
     <EmbeddedResource Include="../../../apps/Web/Accounts/Accounts.cui" LogicalName="Haven.Desktop.NativeCake.Accounts.cui" />
 
-    <AvaloniaXaml Include="../../../9to1 Workspace/shared/src/Haven.Desktop/App.axaml" Link="App.axaml">
-      <Generator>MSBuild:Compile</Generator>
-      <SubType>Designer</SubType>
-    </AvaloniaXaml>
-
+    <!-- App.axaml is a retained platform declaration excluded from accepted app markup.
+         App.Initialize uses the shared canonical CUI primitive/theme bootstrap and does not
+         call AvaloniaXamlLoader.Load(this), matching the desktop project's explicit removal. -->
     <AvaloniaResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Assets/**/*" Link="Assets/%(RecursiveDir)%(Filename)%(Extension)" />
     <AndroidAsset Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Assets/Fonts/MontserratStatic/Montserrat-Medium.ttf" Link="fonts/Montserrat-Medium.ttf" />
     <AndroidAsset Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Assets/Fonts/MontserratStatic/Montserrat-SemiBold.ttf" Link="fonts/Montserrat-SemiBold.ttf" />
