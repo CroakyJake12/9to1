@@ -2767,7 +2767,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         var prompt = index > 0 ? _messages.Take(index).LastOrDefault(message => message.Role == MessageRole.User)?.Content : null;
         if (string.IsNullOrWhiteSpace(prompt)) return responseMode == GenerativeUiResponseMode.PreferVisual;
         string[] terms = ["generative ui", "generate ui", "generated ui", "interactive ui", "flashcard", "whiteboard", "dashboard", "calculator", "data grid", "interactive form", "quiz", "assessment", "workflow", "task list", "graph", "chart", "visual response"];
-        return terms.Any(term => prompt.Contains(term, StringComparison.OrdinalIgnoreCase));
+        var words = string.Join(' ', prompt.Split([' ', '\t', '\r', '\n', '.', ',', ';', ':', '!', '?', '-', '(', ')'],
+            StringSplitOptions.RemoveEmptyEntries));
+        return terms.Any(term => (" " + words + " ").Contains(" " + term + " ", StringComparison.OrdinalIgnoreCase));
     }
 
     private void OnMessageActionRequested(object? sender, ChatMessageActionRequest request) => RunOriginalChatNotification(() => OnMessageActionRequestedOriginalBody(sender, request));

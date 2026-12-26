@@ -87,8 +87,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
     private HavenModelProjectionSnapshot? _compactModel;
     private HomeModelRouteContract? _mainRoute;
     private HomeModelRouteContract? _voiceRoute;
-    private readonly HashSet<(string Role, string Section)> _compactSections =
-        [(MainRole, "model"), (VisionRole, "model"), (VoiceRole, "model")];
+    private readonly Dictionary<(string Role, string Section), bool> _compactSections = new();
     private readonly Dictionary<string, int> _requestedReasoningPercentages = new(StringComparer.Ordinal);
     private string? _compactStatus;
     private HomeModelPickerFirstTimeContext? _firstTimeContext;
@@ -174,6 +173,10 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             case "IsVisionRole": value = CompactRole == VisionRole; return true;
             case "CompactVisionAccent": value = CompactRole == VisionRole ? "Secondary" : "None"; return true;
             case "CompactContextOpen": value = IsSectionOpen("context"); return true;
+            case "SetupChevron": value = SectionChevron("setup"); return true;
+            case "ShowContextSetup": value = _firstTimeContext is not null && IsSectionOpen("setup"); return true;
+            case "CanInspectContext": value = _firstTimeContext is null && CompactIdentity is not null; return true;
+            case "InspectingContext": value = _firstTimeContext is null && IsSectionOpen("context"); return true;
             case "CompactModelOpen": value = IsSectionOpen("model"); return true;
             case "CompactParticipantOpen": value = IsSectionOpen("participant"); return true;
             case "CompactContextChevron": value = SectionChevron("context"); return true;
@@ -460,15 +463,25 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
         NotifyChanged();
     }
 
-    private bool IsSectionOpen(string section) => _compactSections.Contains((CompactRole, section));
+    private bool IsSectionOpen(string section) =>
+        _compactSections.TryGetValue((CompactRole, section), out var open)
+            ? open : section == "model" && CompactIdentity is null;
+
+    internal void FinishCompactChoice()
+    {
+        _compactSections[(CompactRole, "model")] = false;
+        _compactSections.Remove((CompactRole, "setup"));
+        _modelQuery = "";
+        NotifyChanged();
+    }
     private string SectionChevron(string section) => IsSectionOpen(section) ? "icon:chevron-up" : "icon:chevron-down";
     private string SectionName(string section, string label) => $"{(IsSectionOpen(section) ? "Collapse" : "Expand")} {label}";
 
     internal bool ToggleCompactSection(string? section)
     {
-        if (section is not ("model" or "context" or "participant")) return false;
+        if (section is not ("model" or "context" or "participant" or "setup")) return false;
         var key = (CompactRole, section);
-        if (!_compactSections.Add(key)) _compactSections.Remove(key);
+        _compactSections[key] = !IsSectionOpen(section);
         NotifyChanged();
         return true;
     }
@@ -626,6 +639,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             saved.ModelCapacity, saved.Mode, requested, saved.EffectiveTokens, null,
             HasChoice: true, saved.Revision);
         _editingContextPolicy = true;
+        _compactSections[(CompactRole, "setup")] = true;
         _contextPolicyStatus = null;
         NotifyChanged();
         return true;
@@ -1226,6 +1240,7 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
         // model must not displace one serving another task.
         if (CanPublish()) await ObserveRuntimeAsync(cancellationToken);
         if (CanPublish()) await RefreshContextPolicyAsync(cancellationToken);
+        if (CanPublish()) Surface.FinishCompactChoice();
         return new(true, "ModelSelected", "Model selected for new work.");
     }
 

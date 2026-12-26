@@ -12,15 +12,19 @@
       <Container id="shared-frame-root" Type="Overlay">
         <Container id="shared-scene-host" Type="Grid" ColumnSizes="1fr" RowSizes="1fr" />
         <Container id="shared-shell-backdrop" Type="Grid" IsVisible="{Binding HasOpenPanel}" Background="{Binding PanelBackdrop, fallback=#667F7F7F}">
-          <Container id="shared-panel-frame" Type="Grid" RowSizes="Auto 1fr" Padding="16" CellGap="0"
+          <Container id="shared-panel-frame" Type="Overlay"
                      HorizontalAlignment="{Binding PanelHorizontalAlignment, fallback=Stretch}" VerticalAlignment="{Binding PanelVerticalAlignment, fallback=Stretch}"
                      Margin="{Binding PanelMargin, fallback=16}" MinWidth="{Binding PanelMinWidth, fallback=0}"
-                     MaxWidth="{Binding PanelMaxWidth, fallback=880}" MaxHeight="{Binding PanelMaxHeight, fallback=720}"
-                     Background="{Resource CuiPopupSurfaceBrush}" BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}" CornerRadius="{Resource CuiMenuRadius}">
-            <Container Type="Grid" ColumnSizes="1fr Auto" Margin="0 0 0 12" IsVisible="{Binding PanelShowHeaderClose, fallback=True}">
-              <Button id="shared-panel-close" Column="1" action="CloseSharedPanel" CancelAction="True" AccessibleName="Close shared panel" Tooltip="Close panel (Esc)" MinHeight="36" Padding="12 6" CornerRadius="8">Close</Button>
+                     MaxWidth="{Binding PanelMaxWidth, fallback=880}" MaxHeight="{Binding PanelMaxHeight, fallback=720}">
+            <Container Type="Grid" IsVisible="{Binding PanelHasSurface, fallback=true}" IsHitTestVisible="False"
+                       Background="{Resource CuiPopupSurfaceBrush}" BorderColor="{Resource CuiPopupBorderBrush}"
+                       BorderWidth="{Resource CuiControlBorderWidth}" CornerRadius="{Resource CuiMenuRadius}" />
+            <Container Type="Grid" RowSizes="Auto 1fr" Padding="{Binding PanelPadding, fallback=16}">
+              <Container Type="Grid" ColumnSizes="1fr Auto" Margin="0 0 0 12" IsVisible="{Binding PanelShowHeaderClose, fallback=True}">
+                <Button id="shared-panel-close" Column="1" action="CloseSharedPanel" CancelAction="True" AccessibleName="Close shared panel" Tooltip="Close panel (Esc)" MinHeight="36" Padding="12 6" CornerRadius="8">Close</Button>
+              </Container>
+              <Container id="shared-panel-host" Row="1" Type="Grid" ColumnSizes="1fr" RowSizes="Auto" VerticalScrolling="True" HorizontalScrolling="False" AccessibleName="Shared panel content" />
             </Container>
-            <Container id="shared-panel-host" Row="1" Type="Grid" ColumnSizes="1fr" RowSizes="Auto" VerticalScrolling="True" HorizontalScrolling="False" AccessibleName="Shared panel content" />
           </Container>
         </Container>
       </Container>

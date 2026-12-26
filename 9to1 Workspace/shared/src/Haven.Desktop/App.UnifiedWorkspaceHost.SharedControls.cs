@@ -1625,6 +1625,8 @@ public sealed partial class App
                     "PanelMaxHeight" => _isNotificationPopover ? Math.Min(574d, _compactPlacement.MaxHeight)
                         : IsPopover ? _compactPlacement.MaxHeight : 720d,
                     "PanelShowHeaderClose" => !IsPopover,
+                    "PanelHasSurface" => ModelPicker is not { IsSettingsOpen: false },
+                    "PanelPadding" => new Thickness(ModelPicker is { IsSettingsOpen: false } ? 0 : 16),
                     _ => null
                 };
                 return value is not null;

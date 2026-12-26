@@ -190,6 +190,21 @@ public sealed partial class HomeModelPickerCuiSurface
         NotifyChanged();
     }
 
+    private string? ModelByline
+    {
+        get
+        {
+            var model = CompactCatalogueModel;
+            if (CompactIdentity is null) return ConversationModel is null ? null : "In this conversation";
+            var source = model?.IsLocal == true ? "On this device" : model?.ProviderName;
+            if (model is null) return "Saved model unavailable";
+            if (CurrentRuntime is { IsReady: true }) source = model.IsLocal == true ? "Ready on this device" : source;
+            return model.ContextWindow is > 0
+                ? string.IsNullOrWhiteSpace(source) ? $"{model.ContextWindow:N0} tokens" : $"{source}  ·  {model.ContextWindow:N0} tokens"
+                : source;
+        }
+    }
+
     private bool TryGetRuntimeValue(string path, out object? value)
     {
         switch (path)
@@ -215,6 +230,10 @@ public sealed partial class HomeModelPickerCuiSurface
             case "CompactModelPreparing": value = _preparationWaiting; return true;
             case "CompactCanStopWaiting": value = _canStopPreparationWait; return true;
             case "CompactRuntimeBusy": value = _preparationWaiting || CurrentRuntime?.IsBusy == true; return true;
+            case "ModelByline": value = ModelByline ?? ""; return true;
+            case "HasModelByline": value = !string.IsNullOrWhiteSpace(ModelByline); return true;
+            case "NeedsRuntimeAction": value = _operationMessage is not null ||
+                CurrentRuntime is { IsReady: false, State: not "on-demand" }; return true;
             case "HasCompactRuntimeStatus": value = _operationMessage is not null || CurrentRuntime is not null; return true;
             case "CompactRuntimeStatus": value = _operationMessage ?? CurrentRuntime?.Message ?? ""; return true;
             case "CanRetryCompactModel":
