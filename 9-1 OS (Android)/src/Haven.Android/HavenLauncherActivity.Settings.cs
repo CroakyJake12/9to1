@@ -139,7 +139,7 @@ public sealed partial class HavenLauncherActivity
 
         try
         {
-            var manager = GetSystemService("role") as Android.App.Role.RoleManager;
+            var manager = GetSystemService("role") as global::Android.App.Role.RoleManager;
             return manager is not null
                 && manager.IsRoleAvailable("android.app.role.HOME")
                 && manager.IsRoleHeld("android.app.role.HOME");
