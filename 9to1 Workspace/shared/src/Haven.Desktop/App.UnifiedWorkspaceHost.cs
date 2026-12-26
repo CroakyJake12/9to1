@@ -1343,13 +1343,17 @@ public sealed partial class App
                     state.Page ??= state.Source.CreateBoardFolderPickerPage(token => AdmitHomeAsync(origin, token), theme.Context);
                     var originalSession = _chrome?.ObserveOriginalAppContent(origin.TabId);
                     if (originalSession is not IBrowseNativeAppContentSession { IsPublicationCurrent: true } native ||
-                        originalSession is not IOriginalTabTransientPresentationOwner presentationOwner ||
                         originalSession.Address != origin.Address)
                         throw new UnauthorizedAccessException("The originating tab no longer owns Board creation.");
                     // Bind the stable container before transient admission; never reparent an
                     // already mounted app view or replace its OriginalNativeView identity.
-                    _ = native.OriginalNativeView;
-                    var folder = await presentationOwner.TransientPresentation.PresentAsync(state.Page, async selectionToken =>
+                    // Native apps are registered sessions. Their published view is the
+                    // inner app’s own stable presentation, not the registry wrapper.
+                    var originalView = native.OriginalNativeView;
+                    var presentation = (originalSession as IOriginalTabTransientPresentationOwner)?.TransientPresentation
+                        ?? originalView as OriginalTabTransientPresentation
+                        ?? throw new InvalidOperationException("The Boards folder picker is unavailable in this tab.");
+                    var folder = await presentation.PresentAsync(state.Page, async selectionToken =>
                     {
                         state.Page.SetFilesSetupContinuation(setupToken => OpenBoardFilesSetupAsync(origin, originalSession, state.Page, selectionToken, setupToken));
                         await state.Page.ActivateAsync(selectionToken);
@@ -1359,10 +1363,11 @@ public sealed partial class App
                     state.DisplayName = state.Page.SelectedBoardCreateDisplayName
                         ?? throw new InvalidOperationException("The original Board picker did not retain its accepted file name.");
                     caller.ThrowIfCancellationRequested();
+                    var namedDraft = BoardsViewModel.NameNewBoardDraft(request.ValidatedDraft, state.DisplayName);
                     state.CreateDispatched = true;
                     try
                     {
-                        var original = state.Source.CreateInSelectedFolderAsync(folder, state.DisplayName, request.ValidatedDraft, caller);
+                        var original = state.Source.CreateInSelectedFolderAsync(folder, state.DisplayName, namedDraft, caller);
                         state.OriginalSource = original; _ = Track(original);
                         state.Result = await original;
                     }
@@ -1489,7 +1494,7 @@ public sealed partial class App
             void Retain(Task raw) => Track(raw);
             return new NativeHomeFilesLibrarySource(browser, actor, _home.StateStore, ObserveAppearanceAuthorityAsync,
                 Parent, Alive, _boardReadSource, _boardWriteSource,
-                (authorization, token) => PresentHomeLibraryReviewAsync(approvals, authorization, token), WriteScope, Retain, create);
+                (authorization, token) => PresentBoardReviewAsync(approvals, authorization, token), WriteScope, Retain, create);
         }
         private async Task OpenBoardFilesSetupAsync(BrowseAppContentRequest origin, IBrowseAppContentSession original,
             HomeLibraryDestinationPage picker, CancellationToken selectionLifetime, CancellationToken token)
@@ -1507,10 +1512,9 @@ public sealed partial class App
                 tab.ProfileId == origin.ProfileId && tab.Privacy == BrowserTabPrivacy.Standard);
             var snapshot = existing is null ? await chrome.OpenContentAsync(address, true, sourceTabId: origin.TabId, cancellationToken: token) :
                 await chrome.SelectTabAsync(existing.Id, token);
-            if (chrome.ObserveOriginalAppContent(snapshot.SelectedTabId) is not FilesBrowseAppContentSession files ||
-                !files.IsPublicationCurrent)
-                throw new InvalidOperationException("The original Files setup tab was not admitted.");
-            var continuation = files.ContinueAfterOriginalWorkspaceSetupAsync(async () =>
+            var files = chrome.ObserveOriginalAppContent(snapshot.SelectedTabId);
+            var continuation = NativeAppContentRegistry.ContinueAfterFilesSetupAsync(files,
+                snapshot.SelectedTabId, origin.ProfileId, address, async () =>
             {
                 DemandCurrent(); selectionLifetime.ThrowIfCancellationRequested();
                 if (!ReferenceEquals(chrome.ObserveOriginalAppContent(origin.TabId), original) || !original.IsPublicationCurrent)
@@ -1578,7 +1582,7 @@ public sealed partial class App
                 throw new UnauthorizedAccessException("Library must borrow the actual Files/Home metadata owner tuple.");
             var filesSource = new NativeHomeFilesLibrarySource(browser, actor, _home.StateStore,
                 ObserveAppearanceAuthorityAsync, Parent, Alive, boardRead, _boardWriteSource,
-                (authorization, token) => PresentHomeLibraryReviewAsync(approvals, authorization, token),
+                (authorization, token) => PresentBoardReviewAsync(approvals, authorization, token),
                 WriteScope, WriteRetain);
             var presentations = new NativeHomeLocalLibrarySource(_home.StateStore, actor, ObserveAppearanceAuthorityAsync,
                 present: _services.GetRequiredService<IPresentRepository>());
@@ -1680,6 +1684,31 @@ public sealed partial class App
                 page.SetInitialSearch(searchText, filesOnly);
             return page;
         }
+        private async Task PresentBoardReviewAsync(HomeNativeApprovalWindowOwner approvals,
+            HomePermissionAuthorization authorization, CancellationToken token)
+        {
+            var originals = new CloudflareOriginalTaskLedger();
+            originals.BindOriginalOwner(this);
+            originals.BindOriginalCallerCallback(body => CloudflareOriginalExecutionGuard.InvokeOriginal(this,
+                () => { DemandAppearanceOwner(); body(); return true; }));
+            await originals.RunToOriginalSettlementAsync(async () =>
+            {
+                var dispatch = originals.Invoke(() => Dispatcher.UIThread.InvokeAsync<Task>(() =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    DemandCurrent();
+                    if (!approvals.IsBoundToOriginalComposition(_home))
+                        throw new UnauthorizedAccessException("The original Home review is unavailable.");
+                    // Only the matching Home request is shown. Files still checks and
+                    // claims the broker decision after this presentation settles.
+                    return approvals.PresentInlineOriginalAsync(_actualWindow, authorization.RequestId, token);
+                }, DispatcherPriority.Normal, token).GetTask());
+                var presentation = await originals.AwaitAsync(dispatch).ConfigureAwait(false);
+                await originals.AwaitAsync(presentation).ConfigureAwait(false);
+                return true;
+            }).ConfigureAwait(false);
+        }
+
         private async Task PresentHomeLibraryReviewAsync(HomeNativeApprovalWindowOwner approvals,
             HomePermissionAuthorization authorization, CancellationToken token)
         {
@@ -1727,7 +1756,7 @@ public sealed partial class App
             {
             await using var source = new NativeHomeFilesLibrarySource(browser, actor, _home.StateStore,
                 ObserveAppearanceAuthorityAsync, Own, Alive, read, _boardWriteSource,
-                (authorization, cancellation) => PresentHomeLibraryReviewAsync(approvals, authorization, cancellation),
+                (authorization, cancellation) => PresentBoardReviewAsync(approvals, authorization, cancellation),
                 Own, Retain);
             var entries = await source.SearchAsync(new HomeLibraryQuery(OwnerApp: "files"), token).ConfigureAwait(false);
             var key = saved.StoreId!.Value.ToString("D") + "/" + saved.FileId!.Value.ToString("D");

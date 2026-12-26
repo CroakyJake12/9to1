@@ -198,9 +198,11 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         _wideLibrary = wide;
         _bindings.Set("LibraryWide", wide);
         _bindings.Set("LibraryShowHeaders", wide && _rows.Length > 0);
-        _bindings.Set("LibraryPadding", _dashboardPresentation || IsSelectionMode ? "0" :
+        _bindings.Set("LibraryPadding", _selectBoardFolder is not null ? width < 640 ? "20 26 24 30" : "36 48" :
+            _dashboardPresentation || IsSelectionMode ? "0" :
             width < 780 ? "16 22 20 32" : "28 28 36 48");
-        _bindings.Set("LibraryWidth", _dashboardPresentation || IsSelectionMode ? Math.Max(480, width) : 1040d);
+        _bindings.Set("LibraryWidth", _selectBoardFolder is not null ? 660d :
+            _dashboardPresentation || IsSelectionMode ? Math.Max(480, width) : 1040d);
         _bindings.Set("LibraryCellColumns", wide ? "2.4fr 1fr 1.8fr 1.3fr 1.4fr" : "1fr 1fr");
         _bindings.Set("LibraryCellRows", wide ? "Auto" : "Auto Auto Auto");
         _bindings.Set("LibraryNameSpan", wide ? 1 : 2);
@@ -254,7 +256,8 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         _selectBoardFolder = selectCurrentFolder;
         _bindings.Set("IsBoardFolderSelection", true);
         _bindings.Set("IsLibraryBrowseMode", false);
-        _status = "Choose the configured Boards folder. The folder row is checked again by its original Files owner.";
+        _status = "Looking for your Boards folder…";
+        ApplyLibraryWidth(Bounds.Width);
         SetInitialQuery("files", "Files folder");
         RefreshBindings();
     }
@@ -295,6 +298,7 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
             "sharedby" => row.SharedBy,
             "isrecent" => row.IsRecent,
             "ispinned" => row.IsPinned,
+            "selected" => _selectedBoardFolder is not null && ReferenceEquals(_selectedBoardFolder, row.Target),
             "isshared" => row.IsShared,
             "isgenerated" => row.IsGenerated,
             "target" => row.Target,
@@ -384,6 +388,8 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
                         return;
                     }
                     var displayName = _boardCreateName.Text?.Trim();
+                    if (displayName?.EndsWith(".9to1board", StringComparison.OrdinalIgnoreCase) == true)
+                        displayName = displayName[..^".9to1board".Length].TrimEnd();
                     if (string.IsNullOrWhiteSpace(displayName) || displayName.Length > 120 ||
                         displayName is "." or ".." || displayName.IndexOfAny(['/', '\\', '\0']) >= 0 || displayName.Any(char.IsControl))
                     {
@@ -528,6 +534,12 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
             original.RunAcceptedPublicationCallback(() =>
             {
                 _query = query; _page = page.Succeeded ? page : null; _status = page.Message;
+                // The create source can currently offer one registered destination.
+                // Display it immediately. Confirmation still rechecks this same link
+                // through the original Files owner before presenting a create request.
+                if (_selectBoardFolder is not null && _page is { Items.Count: 1 } destinations &&
+                    destinations.Items[0] is { OwnerApp: "files", ArtifactType: "Files folder" } choice)
+                    _selectedBoardFolder = choice.OpenLink;
                 if (page.Succeeded) RefreshOwnerChoices(page.Items.Select(item => item.OwnerApp));
             });
         }
@@ -566,11 +578,11 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         _bindings.Set("LibraryRows", _rows);
         _bindings.Set("LibraryCardRows", string.Join(" ", Enumerable.Repeat("Auto", Math.Max(1, (_rows.Length + _cardColumns - 1) / _cardColumns))));
         _bindings.Set("IsLibraryBrowseMode", !IsSelectionMode && !_dashboardPresentation);
-        _bindings.Set("IsLibraryTable", !_dashboardPresentation);
+        _bindings.Set("IsLibraryTable", !_dashboardPresentation && _selectBoardFolder is null);
         _bindings.Set("IsDashboardLibrary", _dashboardPresentation);
         // Empty conditional hosts still occupy stack gaps. Compact cards have no
         // browse chrome; their optional source notice owns its own spacing instead.
-        _bindings.Set("LibrarySectionGap", _dashboardPresentation ? 0d : 16d);
+        _bindings.Set("LibrarySectionGap", _dashboardPresentation || _selectBoardFolder is not null ? 0d : 16d);
         _bindings.Set("LibrarySummaryMargin", _dashboardPresentation ? new Thickness(0, 0, 0, 12) : default(Thickness));
         _bindings.Set("ShowLibraryFilters", _showFilters && !_dashboardPresentation && !IsSelectionMode);
         _bindings.Set("LibraryFilterLabel", _showFilters ? "Fewer filters" : "More filters");
@@ -584,15 +596,18 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         _bindings.Set("LibraryViewDescription", _pinnedFilter.SelectedIndex == 1 ? "Items you’ve added to favourites." :
             _sharedFilter.SelectedIndex == 1 ? "Items shared with you." : "Recent shows the latest changes.");
         _bindings.Set("HasLibraryResults", _rows.Length > 0);
-        _bindings.Set("HasLibraryEmpty", _page is { Succeeded: true, Items.Count: 0 });
+        _bindings.Set("HasLibraryEmpty", _selectBoardFolder is null && _page is { Succeeded: true, Items.Count: 0 });
         _bindings.Set("IsBoardFolderSelection", _selectBoardFolder is not null);
         _bindings.Set("CanOpenBoardFilesSetup", available && _selectBoardFolder is not null && _source is Haven.Desktop.Services.NativeHomeFilesLibrarySource { RequiresWorkspaceSetup: true } && _openFilesSetup is not null);
         _bindings.Set("CanConfirmBoardFolder", available && _selectedBoardFolder is not null && !_folderSelection.Task.IsCompleted);
         _bindings.Set("CanCancelBoardFolder", available && _selectBoardFolder is not null && !_folderSelection.Task.IsCompleted);
-        var notice = _page?.Succeeded == true ? _source?.AvailabilityNotice : null;
+        var notice = _selectBoardFolder is null && _page?.Succeeded == true ? _source?.AvailabilityNotice : null;
         var status = _page?.Succeeded == true && _status == _page.Message ? null : _status;
         var summary = string.Join(" ", new[] { status, notice, _page is not null && !queryMatches
             ? "Search to apply your changes." : null }.Where(value => !string.IsNullOrWhiteSpace(value)));
+        if (_selectBoardFolder is not null && _page is { Items.Count: 0 } && string.IsNullOrWhiteSpace(summary))
+            summary = available ? "Your Boards folder isn’t available. Check your Files workspace and refresh."
+                : "Checking your Boards folder…";
         _bindings.Set("LibrarySummary", summary);
         _bindings.Set("HasLibrarySummary", !string.IsNullOrWhiteSpace(summary));
         _bindings.Set("CanSearchLibrary", available);

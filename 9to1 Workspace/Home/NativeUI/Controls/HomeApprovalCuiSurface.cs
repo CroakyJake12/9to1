@@ -456,12 +456,17 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         var registeredRead = request is not null && _actor is not null && InlineRequestId is not null &&
             HomePermissionTrustService.ShowsRegisteredProjectReadTrust(request, _actor);
         var createFilesFolder = request?.Scope is { TargetAppId: "files", ActionName: "9to1.Files.CreateFolder" };
+        var boardCreate = request?.Scope is { TargetAppId: "files", ActionName: "files.board.create" };
+        var boardSave = request?.Scope is { TargetAppId: "files", ActionName: "files.board.write" };
+        SetOriginalModel("InlineBoardReview", boardCreate || boardSave);
         var readStacksFile = request?.Scope is { TargetAppId: "dev", ActionName: "dev.project.stacks-virtual.read" };
         var saveStacksBranch = request?.Scope is { TargetAppId: "files", ActionName: "files.stacks.branch-working-edit" };
         SetOriginalModel("InlineTitle", registeredRead ? "Allow Build to read this folder?"
             : readStacksFile ? "Allow Build to read this Stacks file?"
             : saveStacksBranch ? "Save branch edit?"
             : connectGit ? "Connect Git to this Build project?"
+            : boardCreate ? "Create this board?"
+            : boardSave ? "Save these changes?"
             : createFilesFolder ? "Allow Files to create this folder?" : AccessTitleFor(request?.Scope.TargetAppId));
         SetOriginalModel("InlineRegisteredRead", registeredRead);
         var scopedGit = connectGit && DismissOriginalGitEnrollment is not null;
@@ -484,6 +489,8 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             "dev.project.existing-root.bind-directory" => "Link the project folder",
             "dev.project.existing-root.record-folder" => "Register the project folder in Files",
             "9to1.Files.CreateFolder" when createFilesFolder => "Create a folder",
+            "files.board.create" when boardCreate => "New board in Files",
+            "files.board.write" when boardSave => "Save a new revision in Files",
             _ => request is null ? "" : request.Scope.ActionName
         });
         SetOriginalModel("Impact", request is null ? "" : request.Impact.IsUnknown

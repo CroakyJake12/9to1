@@ -42,9 +42,11 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
 
     internal BoardsWritableRichDocumentBrowseAppContentSession(BrowseAppContentRequest request,
         BoardsBrowseAppContentAddress address, BoardsLocalDocuments documents,
-        Func<Guid, CancellationToken, Task> open, CancellationTokenSource lifetime, IBoardsEmbeddedArtifactHost? embeddedHost = null)
+        Func<Guid, CancellationToken, Task> open, CancellationTokenSource lifetime, IBoardsEmbeddedArtifactHost? embeddedHost = null,
+        IBoardsHomeBoardCreationHost? homeBoardCreationHost = null)
     {
         _request = request; _address = address; _localDocuments = documents;
+        _homeBoardCreationHost = homeBoardCreationHost;
         _openLocalDocument = open; _lifetime = lifetime; _embeddedHost = embeddedHost;
         if (address.IsFilesDocument || address.DocumentId is not null && !address.IsLocalDocument)
             throw new ArgumentException("A local Boards route is required.");
@@ -188,14 +190,14 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
         if (splashOnly)
         {
             presentation = await BoardsWritablePresentation.OpenLandingAsync(documents,
-                (id, ct) => _openLocalDocument!(id, ct), token, _embeddedHost, _lifetime.Token).ConfigureAwait(false);
+                (id, ct) => _openLocalDocument!(id, ct), token, _embeddedHost, _lifetime.Token, _homeBoardCreationHost).ConfigureAwait(false);
         }
         else
         {
             _localDocumentId = _address.DocumentId ?? await documents.LatestOrCreateAsync(token).ConfigureAwait(false);
             presentation = await BoardsWritablePresentation.OpenLocalDocumentAsync(documents, _localDocumentId,
                 _openLocalDocument!, landing: !_address.IsLocalDocument, token: token,
-                embeddedArtifactHost: _embeddedHost, lifetimeToken: _lifetime.Token).ConfigureAwait(false);
+                embeddedArtifactHost: _embeddedHost, lifetimeToken: _lifetime.Token, homeBoardCreationHost: _homeBoardCreationHost).ConfigureAwait(false);
         }
         try
         {

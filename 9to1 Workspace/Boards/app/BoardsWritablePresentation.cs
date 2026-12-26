@@ -262,7 +262,7 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
     /// </summary>
     public static async Task<BoardsWritablePresentation> OpenLandingAsync(BoardsLocalDocuments documents,
         Func<Guid, CancellationToken, Task> open, CancellationToken token = default,
-        IBoardsEmbeddedArtifactHost? embeddedArtifactHost = null, CancellationToken lifetimeToken = default)
+        IBoardsEmbeddedArtifactHost? embeddedArtifactHost = null, CancellationToken lifetimeToken = default, IBoardsHomeBoardCreationHost? homeBoardCreationHost = null)
     {
         ArgumentNullException.ThrowIfNull(documents);
         ArgumentNullException.ThrowIfNull(open);
@@ -270,7 +270,7 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
         var session = await ContractSessionAdapter.OpenSplashPlaceholderAsync(placeholder).ConfigureAwait(false);
         var parsed = await session.GetDetachedContractDocumentAsync(token).ConfigureAwait(false);
         var host = await CreatePresentationAsync(parsed, "landing:boards-home",
-            parsed.RichNotes!.Version.ToString(), session, token, embeddedArtifactHost, false, null, null)
+            parsed.RichNotes!.Version.ToString(), session, token, embeddedArtifactHost, false, homeBoardCreationHost, null)
             .ConfigureAwait(false);
         var runtimeToken = lifetimeToken.CanBeCanceled ? lifetimeToken : token;
         try
@@ -336,12 +336,12 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
     public static async Task<BoardsWritablePresentation> OpenLocalDocumentAsync(BoardsLocalDocuments documents,
         Guid documentId, Func<Guid, CancellationToken, Task> open, bool landing = false,
         CancellationToken token = default, IBoardsEmbeddedArtifactHost? embeddedArtifactHost = null,
-        CancellationToken lifetimeToken = default)
+        CancellationToken lifetimeToken = default, IBoardsHomeBoardCreationHost? homeBoardCreationHost = null)
     {
         var session = await documents.OpenAsync(documentId, token).ConfigureAwait(false);
         var parsed = await session.GetDetachedContractDocumentAsync(token).ConfigureAwait(false);
         var host = await CreatePresentationAsync(parsed, "local:" + documentId.ToString("D"),
-            parsed.RichNotes!.Version.ToString(), session, token, embeddedArtifactHost, false, null, null).ConfigureAwait(false);
+            parsed.RichNotes!.Version.ToString(), session, token, embeddedArtifactHost, false, homeBoardCreationHost, null).ConfigureAwait(false);
         host._localDocument = true;
         var runtimeToken = lifetimeToken.CanBeCanceled ? lifetimeToken : token;
         try

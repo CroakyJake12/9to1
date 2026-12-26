@@ -45,7 +45,7 @@ public sealed partial class App
             }
             return new NativeFilesBoardOpenHost(browser, actor, reads,
                 approvals is null ? null : _boardWriteSource, Alive, ObserveAppearanceAuthorityAsync,
-                approvals is null ? null : (authorization, token) => PresentHomeLibraryReviewAsync(approvals, authorization, token),
+                approvals is null ? null : (authorization, token) => PresentBoardReviewAsync(approvals, authorization, token),
                 HostScope, Retain, Queue);
         }
     }

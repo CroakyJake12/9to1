@@ -15,7 +15,13 @@ public sealed record FilesNativeBrowserPage(Guid StoreID, string StoreRevision, 
     IReadOnlyList<Guid>? FavouriteIds = null, FilesOrganisation? Organisation = null,
     IReadOnlyDictionary<string, string>? ItemSections = null,
     IReadOnlyDictionary<string, string>? ItemOrganisationTypes = null,
-    IReadOnlyList<Guid>? ReviewedItemIds = null);
+    IReadOnlyList<Guid>? ReviewedItemIds = null)
+{
+    // Navigation entries are metadata from the same authorized store revision.
+    // They are never candidates for Open, rename or other selection operations.
+    public IReadOnlyList<HostedItemMetadata> Locations { get; internal init; } = [];
+    public IReadOnlyList<HostedItemMetadata> Ancestors { get; internal init; } = [];
+}
 
 /// <summary>Canonical metadata navigation bound to the actor captured at the original host click.
 /// Cursor revisions pin the real Files state, rather than inferring stability from names or timestamps.</summary>
@@ -45,6 +51,15 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
         ResourceAuthorizationService resources, ICompatibilityPackageContentSource packages,
         FilesOriginalChildFolderReadSource originalFolders) : this(workspaces, actors, resources, packages)
     { _originalFolders = originalFolders ?? throw new ArgumentNullException(nameof(originalFolders)); }
+
+    /// <summary>Filter for the destination picker only. The create owner independently
+    /// validates the live folder, actor, revision and review before any write.</summary>
+    public bool IsRegisteredBoardFolder(FilesNativeBrowserPage page, HostedItemMetadata row,
+        AuthenticatedResourceActor actor) => !page.IsTrash && row.Kind == HostedItemKind.Folder &&
+        _originalPages.TryGetValue(page, out var issued) && issued.Actor == actor &&
+        issued.Workspace.Configuration.StoreId == page.StoreID &&
+        issued.Workspace.Configuration.AppFolders.TryGetValue("boards", out var folder) &&
+        folder == row.Id && page.Items.Any(item => ReferenceEquals(item, row));
 
     public bool HasOriginalStacksSelection(FilesNativeBrowserPage originalPage, HostedItemMetadata originalRow,
         AuthenticatedResourceActor originalActor, bool directChildOnly = false)
@@ -78,9 +93,19 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
         catch { lease.Dispose(); throw; }
     }
 
-    public async Task<FilesNativeBrowserPage> ListAsync(AuthenticatedResourceActor originalActor,
+    public Task<FilesNativeBrowserPage> ListAsync(AuthenticatedResourceActor originalActor,
         Guid? parentID = null, string search = "", FilesNativeBrowserCursor? cursor = null,
         CancellationToken token = default, Guid? expectedStoreId = null, bool isTrash = false)
+        => ListCoreAsync(originalActor, parentID, search, cursor, token, expectedStoreId, isTrash, includeNavigation: false);
+
+    public Task<FilesNativeBrowserPage> ListForBrowserAsync(AuthenticatedResourceActor originalActor,
+        Guid? parentID = null, string search = "", FilesNativeBrowserCursor? cursor = null,
+        CancellationToken token = default, Guid? expectedStoreId = null, bool isTrash = false)
+        => ListCoreAsync(originalActor, parentID, search, cursor, token, expectedStoreId, isTrash, includeNavigation: true);
+
+    private async Task<FilesNativeBrowserPage> ListCoreAsync(AuthenticatedResourceActor originalActor, Guid? parentID,
+        string search, FilesNativeBrowserCursor? cursor, CancellationToken token, Guid? expectedStoreId,
+        bool isTrash, bool includeNavigation)
     {
         ArgumentNullException.ThrowIfNull(originalActor);
         expectedStoreId ??= cursor?.StoreID;
@@ -95,6 +120,7 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
             throw new InvalidOperationException("This Files page changed. Refresh before continuing.");
         var isRecent = parentID == RecentFolderId;
         var isFavourites = parentID == FavouritesFolderId;
+        HostedItemMetadata? currentFolder = null;
         var folderTitle = isTrash ? "Trash" : isRecent ? "Recent" : isFavourites ? "Favourites" : "Files";
         if (parentID is { } parent && !isRecent && !isFavourites)
         {
@@ -102,7 +128,8 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
             if (!result.IsSuccess || result.Value!.Kind != HostedItemKind.Folder)
                 throw new InvalidOperationException("The canonical folder is unavailable.");
             await RequireMetadataAsync(result.Value, originalActor, workspace.Configuration.StoreId, token).ConfigureAwait(false);
-            folderTitle = result.Value.Name;
+            currentFolder = result.Value;
+            folderTitle = currentFolder.Name;
         }
         FilesPage<HostedItemMetadata> page;
         if (isTrash)
@@ -187,6 +214,10 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
         }
         foreach (var item in page.Items)
             await RequireMetadataAsync(item, originalActor, workspace.Configuration.StoreId, token, isTrash).ConfigureAwait(false);
+        IReadOnlyList<HostedItemMetadata> locations = [], ancestors = [];
+        if (includeNavigation)
+            (locations, ancestors) = await ReadNavigationAsync(workspace, originalActor, currentFolder,
+                parentID is null && !isTrash && search.Length == 0 && cursor is null ? page.Items : null, token).ConfigureAwait(false);
         var after = await workspace.Provider.GetStoreEvidenceAsync(workspace.Configuration.StoreId, token).ConfigureAwait(false);
         if (before.StoreId != workspace.Configuration.StoreId || after != before ||
             !ReferenceEquals((await RequireWorkspaceAsync(originalActor, expectedStoreId, token).ConfigureAwait(false)).Provider, workspace.Provider))
@@ -203,9 +234,55 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
                 .Select(id => id.Value).ToArray();
         var issued = new FilesNativeBrowserPage(before.StoreId, before.Revision, parentID, Array.AsReadOnly(page.Items.ToArray()),
             page.NextPageToken is { } next ? new(before.StoreId, before.Revision, parentID, search, next, originalActor, isTrash) : null, isTrash, folderTitle,
-            isRecent ? "Recent" : isFavourites ? "Favourites" : "Folder", favouriteIds, organisation, itemSections, itemOrganisationTypes, reviewedItemIds);
+            isRecent ? "Recent" : isFavourites ? "Favourites" : "Folder", favouriteIds, organisation, itemSections, itemOrganisationTypes, reviewedItemIds)
+        {
+            Locations = locations,
+            Ancestors = ancestors
+        };
         _originalPages.Add(issued, new(workspace, originalActor));
         return issued;
+    }
+
+    private async Task<(IReadOnlyList<HostedItemMetadata> Locations, IReadOnlyList<HostedItemMetadata> Ancestors)>
+        ReadNavigationAsync(NativeFilesWorkspace workspace, AuthenticatedResourceActor actor, HostedItemMetadata? folder,
+            IReadOnlyList<HostedItemMetadata>? displayedRoot, CancellationToken token)
+    {
+        // A sidebar read never adopts physical content or traverses the store. Use the
+        // same bounded first page as Home. Hidden or inaccessible parents stop the trail.
+        var root = displayedRoot ?? (await workspace.Provider.ListAsync(null,
+            new FilesSearchQuery("", Limit: 100, Recursive: false), null, token).ConfigureAwait(false)).Items;
+        var locations = new List<HostedItemMetadata>();
+        foreach (var item in root.Where(row => row.Kind == HostedItemKind.Folder && row.ParentId is null)
+                     .OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase))
+        {
+            if (displayedRoot is null && !await CanShowAsync(item).ConfigureAwait(false)) continue;
+            locations.Add(item);
+        }
+        var ancestors = new List<HostedItemMetadata>();
+        var visited = new HashSet<Guid>();
+        if (folder is not null) visited.Add(folder.Id.Value);
+        while (folder?.ParentId is { } parent && ancestors.Count < 64 && visited.Add(parent.Value))
+        {
+            var candidate = await workspace.Provider.GetAsync(parent, token).ConfigureAwait(false);
+            if (!candidate.IsSuccess || candidate.Value is not { Kind: HostedItemKind.Folder } ancestor ||
+                !await CanShowAsync(ancestor).ConfigureAwait(false)) break;
+            ancestors.Add(ancestor);
+            folder = ancestor;
+        }
+        ancestors.Reverse();
+        return (locations.AsReadOnly(), ancestors.AsReadOnly());
+
+        async Task<bool> CanShowAsync(HostedItemMetadata item)
+        {
+            try { await RequireMetadataAsync(item, actor, workspace.Configuration.StoreId, token).ConfigureAwait(false); }
+            catch (UnauthorizedAccessException)
+            {
+                // Never continue in a different session in order to display a shortcut.
+                await RequireWorkspaceAsync(actor, workspace.Configuration.StoreId, token).ConfigureAwait(false);
+                return false;
+            }
+            return true;
+        }
     }
 
     /// <summary>Registers immediate physical child directories and files of the listed
@@ -266,7 +343,8 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
                 {
                     var name = Path.GetFileName(file);
                     if (name.Length == 0 || name is "." or ".." || name.StartsWith('.') || known.Contains(name)
-                        || name.EndsWith(".9to1board", StringComparison.OrdinalIgnoreCase)) continue;
+                        || name.EndsWith(".9to1board", StringComparison.OrdinalIgnoreCase)
+                        || name.EndsWith(".9to1board.bak", StringComparison.OrdinalIgnoreCase)) continue;
                     if (await HashPhysicalFileAsync(file, token).ConfigureAwait(false) is not { } hashed) continue;
                     var relative = Path.GetRelativePath(resolved.Directory, Path.GetFullPath(file))
                         .Replace('\\', '/');
@@ -532,15 +610,32 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
     public async Task RevalidateAsync(FilesNativeBrowserPage page, AuthenticatedResourceActor originalActor,
         CancellationToken token)
     {
+        if (!await IsListingCurrentAsync(page, originalActor, token).ConfigureAwait(false))
+            throw new InvalidOperationException("The displayed Files folder changed.");
+    }
+
+    /// <summary>Ordinary navigation may encounter a newer store revision after another
+    /// application saves. False means the old listing must be replaced. It never
+    /// authorises an operation on a selected item, a mutation or a second attempt.</summary>
+    public async Task<bool> IsListingCurrentAsync(FilesNativeBrowserPage page,
+        AuthenticatedResourceActor originalActor, CancellationToken token)
+    {
         var workspace = await RequireWorkspaceAsync(originalActor, page.StoreID, token).ConfigureAwait(false);
         var evidence = await workspace.Provider.GetStoreEvidenceAsync(page.StoreID, token).ConfigureAwait(false);
-        if (page.StoreID != evidence.StoreId || page.StoreRevision != evidence.Revision)
-            throw new InvalidOperationException("The displayed Files folder changed.");
+        if (page.StoreID != evidence.StoreId)
+            throw new UnauthorizedAccessException("The Files workspace changed.");
+        if (page.StoreRevision != evidence.Revision) return false;
         foreach (var item in page.Items)
             await RequireMetadataAsync(item, originalActor, page.StoreID, token, page.IsTrash).ConfigureAwait(false);
+        foreach (var entry in page.Locations.Concat(page.Ancestors).DistinctBy(row => row.Id))
+            if (!page.Items.Any(row => ReferenceEquals(row, entry)))
+                await RequireMetadataAsync(entry, originalActor, page.StoreID, token).ConfigureAwait(false);
         if (await workspace.Provider.GetStoreEvidenceAsync(page.StoreID, token).ConfigureAwait(false) != evidence)
-            throw new InvalidOperationException("Files changed during display revalidation.");
-        await RequireWorkspaceAsync(originalActor, page.StoreID, token).ConfigureAwait(false);
+            return false;
+        if (!ReferenceEquals(workspace.Provider,
+                (await RequireWorkspaceAsync(originalActor, page.StoreID, token).ConfigureAwait(false)).Provider))
+            throw new UnauthorizedAccessException("The Files provider changed.");
+        return true;
     }
 
     public async Task<CompatibilityPackageSource> ReadPackageSelectionAsync(FilesNativeBrowserPage originalPage, HostedItemMetadata displayed,

@@ -323,7 +323,7 @@
              text field is not a button. -->
         <!-- Atlas launch-choices / blank-template. Cards expose only the production routes. -->
         <Container Type="Wrap" CellGap="18">
-          <Button ID="LandingCreateBoard" Action="NewBoard" Interactive="{Binding CanEdit}" AccessibleName="Create a new board" Width="236" Height="206" VerticalAlignment="Center" Background="{Resource CuiPanelBrush}" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" CornerRadius="14">
+          <Button ID="LandingCreateBoard" Action="NewBoard" Interactive="{Binding CanCreateBoard}" AccessibleName="Create a new board" Width="236" Height="206" VerticalAlignment="Center" Background="{Resource CuiPanelBrush}" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" CornerRadius="14">
             <Container Type="Vertical Stack" CellGap="12" HorizontalAlignment="Center" VerticalAlignment="Center">
               <Container Type="Overlay" Width="48" Height="48" CornerRadius="24" Background="{Resource CuiAccentSoftBrush}">
                 <Text Text="+" FontSize="29" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{Resource CuiAccentInkBrush}" />

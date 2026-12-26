@@ -59,11 +59,14 @@ public sealed partial class FilesNativeBrowserSurface : ICuiRepeatItemBindingCon
     public bool TryGetItemValue(object item, string path, out object? value)
     {
         if (TryGetFolderTabItemValue(item, path, out value)) return true;
-        if (item is HostedItemMetadata folder && _page is { IsTrash: false } sidebarPage && folder.Kind == HostedItemKind.Folder &&
-            sidebarPage.Items.Any(row => ReferenceEquals(row, folder)))
+        if (item is HostedItemMetadata { Kind: HostedItemKind.Folder } folder && _page is { } sidebarPage &&
+            (InDrive ? !sidebarPage.IsTrash && sidebarPage.Items.Any(row => ReferenceEquals(row, folder))
+                : sidebarPage.Locations.Concat(sidebarPage.Ancestors).Any(row => ReferenceEquals(row, folder))))
         {
             value = path switch { "id" => folder.Id.Value.ToString("D"), "name" => folder.Name,
-                "openName" => "Open " + folder.Name, _ => null };
+                "openName" => "Open " + folder.Name,
+                "selected" => folder.Id.Value == sidebarPage.ParentID || sidebarPage.Ancestors.Any(parent => parent.Id == folder.Id),
+                _ => null };
             return value is not null;
         }
         value = null;
@@ -113,14 +116,14 @@ public sealed partial class FilesNativeBrowserSurface : ICuiRepeatItemBindingCon
         {
             _canonicalGrantItemId = item.Id.Value;
             _latestCanonicalGrantId = null;
-            _canonicalGrantSummary = "V10 access grants: checking current grants…";
+            _canonicalGrantSummary = "Checking access…";
             _ = TrackOriginalAsync(() => LoadCanonicalGrantSummaryAsync(item, version));
         }
         else
         {
             _canonicalGrantItemId = null;
             _latestCanonicalGrantId = null;
-            _canonicalGrantSummary = "V10 access grants: enter a recipient and grant viewer or editor access.";
+            _canonicalGrantSummary = "Share with a viewer or an editor.";
         }
     }
 
@@ -138,14 +141,14 @@ public sealed partial class FilesNativeBrowserSurface : ICuiRepeatItemBindingCon
             _latestCanonicalGrantId = latest?.GrantId;
             _canonicalGrantItemId = item.Id.Value;
             _canonicalGrantSummary = directGrants.Length == 0
-                ? "V10 access grants: no active direct grants on this item."
-                : $"V10 access grants ({directGrants.Length}): " + string.Join("; ", directGrants.Select(grant => $"{grant.PrincipalId} · {grant.Role}"));
+                ? "No one has direct access yet."
+                : $"Direct access ({directGrants.Length}): " + string.Join("; ", directGrants.Select(grant => $"{grant.PrincipalId} · {grant.Role}"));
         }
         catch (OperationCanceledException) { return; }
         catch (Exception)
         {
             if (_disposed || _closing || !OriginalAlive() || Volatile.Read(ref _sharingSelectionVersion) != version) return;
-            _canonicalGrantSummary = "V10 access grants: current grants could not be read; select Grant viewer to retry.";
+            _canonicalGrantSummary = "Couldn’t check access. Refresh the folder and select the item again.";
         }
         if (_disposed || _closing || !OriginalAlive() || Volatile.Read(ref _sharingSelectionVersion) != version) return;
         RunOriginalNativeMutation(Changed);
@@ -246,7 +249,7 @@ public sealed partial class FilesNativeBrowserSurface : ICuiRepeatItemBindingCon
                 // then reload canonical metadata; never keep stale permission-change buttons enabled.
                 _sharingPage = null;
                 var destination = _history[_historyIndex];
-                var page = await _browser.ListAsync(_originalActor, destination.ID, _query, token: linked.Token,
+                var page = await _browser.ListForBrowserAsync(_originalActor, destination.ID, _query, token: linked.Token,
                     expectedStoreId: _boundStoreId, isTrash: destination.IsTrash);
                 await _browser.RevalidateAsync(page, _originalActor, linked.Token);
                 var current = await _browser.CaptureOriginalPageReadCheckAsync(page, _originalActor, OriginalAlive, linked.Token);
@@ -266,6 +269,7 @@ public sealed partial class FilesNativeBrowserSurface : ICuiRepeatItemBindingCon
             await RequireOriginalOwnerAsync(owner, linked.Token);
             RequireOriginalSelection();
             _sharingPage = shares;
+            _detailsVisible = true;
             _status = shares.Grants.Count == 0 ? "No direct grants on this item. Parent folder access may still apply."
                 : $"{shares.Grants.Count} direct grants on this access page. Parent folder access may also apply.";
         }

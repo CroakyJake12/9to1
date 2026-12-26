@@ -108,7 +108,8 @@ internal sealed class BoardsBrowseAppContentFactory : IBrowseAppContentFactory
                 return new BoardsWritableRichDocumentBrowseAppContentSession(request, address, documents,
                     (id, token) => _openLocalBoard is { } open ? open(request, id, token)
                         : Task.FromException(new InvalidOperationException("The Boards navigation owner is unavailable.")),
-                    localLifetime, embedded);
+                    localLifetime, embedded, _createAndOpenBoard is null ? null :
+                        CreateOriginalHomeBoardCreationHost(_createAndOpenBoard, request, localLifetime.Token));
             }
             catch
             {

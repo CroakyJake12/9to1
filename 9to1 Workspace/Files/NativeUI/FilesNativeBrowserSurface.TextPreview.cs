@@ -64,6 +64,7 @@ public sealed partial class FilesNativeBrowserSurface
         if (epoch != Interlocked.Read(ref _textPreviewSelectionEpoch) || !ReferenceEquals(_page, page) ||
             !ReferenceEquals(_items.SelectedItem, row) || !page.Items.Any(item => ReferenceEquals(item, row)))
             return; // A changed native selection cannot display an earlier successful result.
+        _detailsVisible = true;
         _textPreviewPage = page; _textPreviewRow = row; _textPreview = result;
         _status = result.Message;
     }

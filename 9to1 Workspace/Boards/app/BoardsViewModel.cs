@@ -466,8 +466,8 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiAc
     /// <summary>The Board's identity icon follows the same availability as its name: part of the Board's
     /// identity, editable while a Board is open in Edit mode.</summary>
     public bool CanSetBoardIcon => CanRenameBoard;
-    public bool CanCreateBoard => CanSwitchBoard || CanEdit && _homeBoardCreationHost is not null &&
-        !_homeCreationOperationInProgress && !_homeBoardCreationHost.HasUnresolvedCreation;
+    public bool CanCreateBoard => _homeBoardCreationHost is null ? CanSwitchBoard :
+        CanEdit && !_homeCreationOperationInProgress && !_homeBoardCreationHost.HasUnresolvedCreation;
     public bool CanAddWritePage => _embeddedArtifactHost is not null && CanEdit && _isEditMode && _pendingEmbeddedPageLink is null;
     public bool CanAddCanvasPage => _embeddedArtifactHost is not null && CanEdit && _isEditMode && _pendingEmbeddedPageLink is null;
     public bool CanLinkCreatedEmbeddedPage => _pendingEmbeddedPageLink is { } pending &&
@@ -629,12 +629,12 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiAc
             Set("StatusText", "This board source does not grant that action.");
             return;
         }
-        if (!CanSwitchBoard && command == "NewBoard" && _homeCreationOperationInProgress)
+        if (command == "NewBoard" && _homeCreationOperationInProgress)
         {
             Set("StatusText", "A Board creation is already in progress.");
             return;
         }
-        if (!CanSwitchBoard && command == "NewBoard" && _homeBoardCreationHost?.HasUnresolvedCreation == true)
+        if (command == "NewBoard" && _homeBoardCreationHost?.HasUnresolvedCreation == true)
         {
             Set("StatusText", _homeBoardCreationHost.CanRetryCreationSettlement
                 ? "Board created; saving is still finishing. Retry before opening it."
@@ -736,9 +736,9 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiAc
                 await ApplyIconColorAsync(null, cancellationToken);
                 break;
             case "NewBoard":
-                if (CreateBoardAsync is not null) await CreateBoardAsync(cancellationToken);
-                else if (_homeBoardCreationHost is null) NewBoardRequested?.Invoke();
-                else await CreateAndOpenHomeBoardAsync(cancellationToken);
+                if (_homeBoardCreationHost is not null) await CreateAndOpenHomeBoardAsync(cancellationToken);
+                else if (CreateBoardAsync is not null) await CreateBoardAsync(cancellationToken);
+                else NewBoardRequested?.Invoke();
                 break;
             case "RetryOpenCreatedBoard":
                 await RetryOpenCreatedHomeBoardAsync(cancellationToken);
@@ -1027,7 +1027,21 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiAc
     /// <summary>Builds the canonical, bounded, validated blank Board document for an owner-reviewed create flow.</summary>
     public static ReadOnlyMemory<byte> CreateNewBoardDraftBytes()
     {
-        var draft = HavenBoardDocumentCodec.CreateNew();
+        return SerializeNewBoard(HavenBoardDocumentCodec.CreateNew());
+    }
+
+    public static ReadOnlyMemory<byte> NameNewBoardDraft(ReadOnlyMemory<byte> original, string title)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        var draft = HavenBoardDocumentCodec.Deserialize(original);
+        if (draft.RichNotes is not { } notes)
+            throw new InvalidDataException("Choose a new editable board.");
+        notes.Title = title.Trim();
+        return SerializeNewBoard(draft);
+    }
+
+    private static ReadOnlyMemory<byte> SerializeNewBoard(HavenBoardDocument draft)
+    {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(draft,
             new JsonSerializerOptions(JsonSerializerDefaults.Web));
         _ = HavenBoardDocumentCodec.Deserialize(bytes);

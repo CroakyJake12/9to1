@@ -6,6 +6,10 @@
         <Text Active="{Binding InlineOrdinary}" Text="{Binding InlineAction}" Margin="0 8 0 0" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
         <Text id="approval-preview" Text="{Binding Preview}" Margin="0 8 0 0" FontSize="14" TextWrapping="Wrap" />
         <Text Active="{Binding InlineOrdinary}" Text="{Binding Caller}" Margin="0 8 0 0" FontSize="13" TextWrapping="Wrap" />
+        <Container id="approval-board-impact" Type="Vertical Stack" CellGap="5" Margin="0 12 0 0" Active="{Binding InlineBoardReview, fallback=false}">
+          <Text id="approval-board-impact-label" Text="{Binding Impact}" FontSize="13" TextWrapping="Wrap" />
+          <Text id="approval-board-risk" Text="{Binding Risk}" FontSize="13" TextWrapping="Wrap" />
+        </Container>
         <Container Type="Wrap" Active="{Binding InlineOrdinary}" HorizontalAlignment="Right" Margin="0 16 0 0">
           <Button id="approval-decline" IsEnabled="{Binding InlineOrdinaryChoicesReady, fallback=false}" action="Decline" Content="Decline" MinHeight="40" MinWidth="96" Margin="0 0 8 0" />
           <Button id="approval-cancel-git" IsEnabled="{Binding InlineOrdinaryChoicesReady, fallback=false}" Active="{Binding InlineGitEnrollment}" action="CancelGitEnrollment" Content="Cancel" MinHeight="40" MinWidth="96" Margin="0 0 8 0" />

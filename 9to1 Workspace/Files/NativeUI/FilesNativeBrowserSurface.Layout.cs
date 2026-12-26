@@ -17,7 +17,8 @@ namespace HavenOS.Files.NativeUI;
 public sealed partial class FilesNativeBrowserSurface
 {
     private bool _gridView;
-    private bool _detailsVisible = true;
+    private bool _detailsVisible;
+    private bool? _expandSidebar;
     private bool _nameEditorVisible;
     private string _organisationTab = "Contents";
     private FilesNativeBrowserPage? _organisationTabPage;
@@ -870,15 +871,22 @@ public sealed partial class FilesNativeBrowserSurface
         }
     }
 
-    private double RailWidth => Bounds.Width <= 750 ? 68 : 232;
+    private bool AtRoot => !InDrive && _page is { ParentID: null, IsTrash: false };
+    private bool WideSidebar => Bounds.Width > 520 && (_expandSidebar ?? Bounds.Width >= 850);
+    private double RailWidth => WideSidebar ? Math.Min(220, Bounds.Width * .29) : 54;
+    private double CommandsWidth => Bounds.Width - (Bounds.Width > 520 ? RailWidth : 0) - 24;
+    private int TrailLength => Math.Clamp((int)((Bounds.Width - (Bounds.Width < 798 ? 572 : 710)) / 140), 0, 6);
+    private static string ItemCount(int count) => count == 1 ? "1 item" : $"{count:N0} items";
     private bool HasCurrentSelection => OriginalAlive() && _page is { } page &&
         _items.SelectedItem is HostedItemMetadata row && page.Items.Any(item => ReferenceEquals(item, row));
     private HostedItemMetadata? SelectedPresentationItem => HasCurrentSelection ? (HostedItemMetadata)_items.SelectedItem! : null;
-    private bool DetailsShown => _detailsVisible && HasCurrentSelection;
-    private bool SideBySideDetails => Bounds.Width >= 1180;
+    // Keep the open desktop inspector in place across navigation. Changing the
+    // grid width on the first tap would move the tile out from under a double tap.
+    private bool DetailsShown => _detailsVisible && (HasCurrentSelection || SideBySideDetails && _page is not null);
+    private bool SideBySideDetails => CommandsWidth >= 745;
     // The stacked Details pane scrolls internally; at compact heights the file list
-    // keeps priority so rows remain usable (list must stay above ~150px at 720px).
-    private double StackedDetailsHeight => Math.Min(180, Math.Max(120, Bounds.Height * .22));
+    // keeps priority and the pane cannot exceed the available content area.
+    private double StackedDetailsHeight => Math.Clamp(Bounds.Height * .36, 150, 260);
     private double ItemViewportWidth => Math.Max(180, _items.Bounds.Width > 0 ? _items.Bounds.Width - 20 :
         Bounds.Width - (Bounds.Width > 520 ? RailWidth : 0) - (SideBySideDetails && DetailsShown ? 250 : 0) - 64);
     private bool WideItemColumns => ItemViewportWidth >= 650;
@@ -921,14 +929,14 @@ public sealed partial class FilesNativeBrowserSurface
 
     private void PaintFileItem(ListBoxItem row)
     {
-        CuiPropertyPresentation.Set(row, "CornerRadius", new CornerRadius(_gridView ? 13 : 10), CuiPropertyLevel.Instance, FileItemPresentationSource);
-        CuiPropertyPresentation.Set(row, "BorderWidth", new Thickness(_gridView ? 1 : 0), CuiPropertyLevel.Instance, FileItemPresentationSource);
+        CuiPropertyPresentation.Set(row, "CornerRadius", new CornerRadius(_gridView ? 9 : 6), CuiPropertyLevel.Instance, FileItemPresentationSource);
+        CuiPropertyPresentation.Set(row, "BorderWidth", new Thickness(0), CuiPropertyLevel.Instance, FileItemPresentationSource);
         if (_fileItemPaint.TryGetValue(row, out var previous) && previous.Selected == row.IsSelected && previous.Grid == _gridView) return;
         if (_fileItemPaint.Remove(row, out previous)) previous.Dispose();
         // Resources remain live through the original scene/theme scope. Instance paint
         // still yields to CUI's selected/focus/disabled overlays and contrast resources.
         var background = new FileItemResourceBinding(row, "Background",
-            row.IsSelected ? "CuiSelectionBrush" : _gridView ? "CuiPanelBrush" : "CuiTransparentBrush");
+            row.IsSelected ? "CuiSelectionBrush" : "CuiTransparentBrush");
         var border = new FileItemResourceBinding(row, "BorderColor", row.IsSelected ? "CuiPrimaryBrush" : "CuiLineBrush");
         _fileItemPaint.Add(row, new(row.IsSelected, _gridView, background, border));
     }
@@ -940,11 +948,11 @@ public sealed partial class FilesNativeBrowserSurface
         if (_items.ItemsPanelRoot is WrapPanel panel)
         {
             var width = ItemViewportWidth;
-            var columns = _gridView ? Math.Clamp((int)Math.Floor((width + 14) / 204), 1, 4) : 1;
-            panel.ItemSpacing = _gridView ? 14 : 0;
-            panel.LineSpacing = _gridView ? 14 : 0;
+            var columns = _gridView ? Math.Clamp((int)Math.Floor((width + 12) / 154), 1, 12) : 1;
+            panel.ItemSpacing = _gridView ? 12 : 0;
+            panel.LineSpacing = _gridView ? 12 : 0;
             panel.ItemWidth = Math.Max(1, (width - (columns - 1) * panel.ItemSpacing) / columns);
-            panel.ItemHeight = _gridView ? 190 : double.NaN;
+            panel.ItemHeight = _gridView ? 154 : double.NaN;
             foreach (var row in panel.Children.OfType<ListBoxItem>()) PaintFileItem(row);
         }
         var layout = (_gridView, WideItemColumns, StackedItemAvailability);
@@ -972,19 +980,18 @@ public sealed partial class FilesNativeBrowserSurface
     {
         values.Set("Columns", _gridView ? "1fr" : ListItemColumns);
         values.Set("Rows", _gridView || StackedItemAvailability ? "Auto Auto" : "Auto");
-        values.Set("RowPadding", _gridView ? "15 22 15 18" : "16 8 12 8");
-        values.Set("RowDividerWidth", _gridView ? new Thickness(0) : new Thickness(0, 0, 0, 1));
-        values.Set("NameFontSize", _gridView ? 10 : 12);
-        values.Set("AvailabilityFontSize", _gridView ? 9 : 12);
-        values.Set("RowMinimumHeight", _gridView ? 188 : 58);
+        values.Set("RowPadding", _gridView ? "10 8" : "12 5");
+        values.Set("NameFontSize", 13);
+        values.Set("AvailabilityFontSize", _gridView ? 11 : 12);
+        values.Set("RowMinimumHeight", _gridView ? 150 : 38);
+        values.Set("NameLines", _gridView ? 2 : 1);
         values.Set("NameColumns", _gridView ? "1fr" : "Auto 1fr");
         values.Set("NameRows", _gridView ? "70 Auto" : "Auto");
         values.Set("NameRow", _gridView ? 1 : 0);
         values.Set("NameColumn", _gridView ? 0 : 1);
         values.Set("NameAlignment", _gridView ? "Center" : "Left");
         values.Set("NameTextAlignment", _gridView ? "Center" : "Left");
-        values.Set("ArtworkSize", _gridView ? 58 : 24);
-        values.Set("BadgeSize", _gridView ? 12 : 8);
+        values.Set("ArtworkSize", _gridView ? 62 : 21);
         values.Set("ShowMetadata", !_gridView && WideItemColumns);
         values.Set("AvailabilityRow", _gridView || StackedItemAvailability ? 1 : 0);
         values.Set("AvailabilityColumn", _gridView || StackedItemAvailability ? 0 : 3);
@@ -994,7 +1001,7 @@ public sealed partial class FilesNativeBrowserSurface
     private static bool IsPresentationCommand(string command) => command is
         "9to1.Files.View.List" or "9to1.Files.View.Grid" or "9to1.Files.Details.Toggle" or
         "9to1.Files.Name.Show" or "9to1.Files.Name.Cancel" or "9to1.Files.Name.Rename" or
-        "9to1.Files.ItemActions" or "9to1.Files.Locations" or
+        "9to1.Files.ItemActions" or "9to1.Files.Locations" or "9to1.Files.Sidebar" or "9to1.Files.Providers" or
         "9to1.Files.OrganisationTab.Specialised" or "9to1.Files.OrganisationTab.Contents" or
         "9to1.Files.StashPrevious" or "9to1.Files.StashNext" or
         "9to1.Files.SheetZoomIn" or "9to1.Files.SheetZoomOut";
@@ -1002,13 +1009,15 @@ public sealed partial class FilesNativeBrowserSurface
     private bool PresentationActionAvailable(string command) => Available && (command switch
     {
         "9to1.Files.View.List" or "9to1.Files.View.Grid" => _page is not null,
-        "9to1.Files.Details.Toggle" => HasCurrentSelection,
-        "9to1.Files.Name.Show" => _pendingMutation is null && _page is { IsTrash: false },
+        "9to1.Files.Details.Toggle" => HasCurrentSelection || SideBySideDetails && _page is not null,
+        "9to1.Files.Name.Show" => _pendingMutation is null && _page is { IsTrash: false } &&
+            (InDrive || _page is { PageKind: "Folder", ParentID: not null } && _browser.HasNativeMutationOwner),
         "9to1.Files.Name.Cancel" => _pendingMutation is null,
         "9to1.Files.Name.Rename" => InDrive
             ? _pendingMutation is null && _page is { IsTrash: false } && HasCurrentSelection
             : CanBeginLocalRename(),
-        "9to1.Files.ItemActions" or "9to1.Files.Locations" => _page is not null,
+        "9to1.Files.Sidebar" => Bounds.Width > 520,
+        "9to1.Files.ItemActions" or "9to1.Files.Locations" or "9to1.Files.Providers" => _page is not null,
         "9to1.Files.OrganisationTab.Specialised" or "9to1.Files.OrganisationTab.Contents" =>
             _page?.Organisation is not null && _pendingMutation is null,
         "9to1.Files.StashPrevious" => CanMoveStashReader(previous: true),
@@ -1044,6 +1053,8 @@ public sealed partial class FilesNativeBrowserSurface
             case "9to1.Files.Name.Cancel":
                 _localRenameDraft = null; _editName.Text = ""; _nameEditorVisible = false;
                 _status = "Name draft discarded. No file was changed."; break;
+            case "9to1.Files.Sidebar": _expandSidebar = !WideSidebar; break;
+            case "9to1.Files.Providers": OpenOwnedMenu("files-providers-menu"); break;
             case "9to1.Files.ItemActions":
                 OpenOwnedMenu("files-item-actions"); break;
             case "9to1.Files.Locations":
@@ -1085,28 +1096,35 @@ public sealed partial class FilesNativeBrowserSurface
         var selected = SelectedPresentationItem;
         value = path switch
         {
-            "NavigationColumns" => Bounds.Width < 720 ? "1fr" : "Auto 1fr",
-            "SearchRow" => Bounds.Width < 720 ? 1 : 0,
-            "SearchColumn" => Bounds.Width < 720 ? 0 : 1,
-            "SearchColumnSpan" => 1,
+            "NavigationColumns" => Bounds.Width < 670 ? "Auto 1fr" : Bounds.Width < 980 ? "Auto 1fr 206" : "Auto 1fr 278",
+            "SearchMargin" => Bounds.Width < 670 ? "0 7 0 0" : "10 0 0 0",
+            "CanBrowseLocal" => IsActionAvailable("9to1.Files.Recent") == true,
+            "SearchRow" => Bounds.Width < 670 ? 1 : 0,
+            "SearchColumn" => Bounds.Width < 670 ? 0 : 2,
+            "SearchColumnSpan" => Bounds.Width < 670 ? 2 : 1,
             "CompactLayout" => Bounds.Width <= 520,
             "SidebarVisible" => Bounds.Width > 520,
             "SidebarWidth" => RailWidth,
-            "WideSidebar" => Bounds.Width > 750,
-            "DeviceLabel" => Bounds.Width > 750 ? "This device" : "PC",
-            "TrashLabel" => Bounds.Width > 750 ? "Trash" : "Bin",
-            "DriveLabel" => Bounds.Width > 750 ? "Google Drive" : "Web",
-            "ProvidersLabel" => Bounds.Width > 750 ? "Drives" : "More",
-            "DeviceSelected" => _page is { IsTrash: false, PageKind: "Folder" } && !InDrive,
+            "WideSidebar" => WideSidebar,
+            "SidebarToggleLabel" => WideSidebar ? "Collapse sidebar" : "Expand sidebar",
+            "ShowEditCommands" => CommandsWidth >= 732,
+            "ShowNewLabel" => CommandsWidth >= 625,
+            "ShowPreview" => CommandsWidth >= 527,
+            "ShowPrimaryCommands" => CommandsWidth >= 457,
+            "ShowViewControls" => CommandsWidth >= 385,
+            "ShowSortControl" => CommandsWidth >= 322,
+            "ShowRootName" => Bounds.Width >= 798,
+            "NewHint" => AtRoot ? "Open a library to create a folder" : "New folder",
+            "DeviceSelected" => AtRoot,
             "RecentSelected" => _page is { PageKind: "Recent" } && !InDrive,
             "FavouritesSelected" => _page is { PageKind: "Favourites" } && !InDrive,
             "TrashSelected" => _page is { IsTrash: true },
             "DriveSelected" => _page is { IsTrash: false } && InDrive,
-            "SidebarButtonPadding" => Bounds.Width > 750 ? "12 8" : "4",
-            "SidebarButtonAlignment" => Bounds.Width > 750 ? "Left" : "Center",
+            "SidebarButtonPadding" => WideSidebar ? "12 6" : "0",
+            "SidebarButtonAlignment" => WideSidebar ? "Left" : "Center",
             "ShellColumns" => Bounds.Width > 520 ? RailWidth.ToString(System.Globalization.CultureInfo.InvariantCulture) + " 1fr" : "1fr",
             "BodyColumns" => "1fr" + (SideBySideDetails && DetailsShown ? " 250" : ""),
-            "ListMargin" => _gridView ? "22 25 22 0" : "22 0 22 0",
+            "ListMargin" => _gridView ? "12 12 0 0" : "8 2 0 0",
             // A definite compact detail row gives its retained inner scroller a finite
             // viewport, while reserving the remaining height for the original file list.
             "BodyRows" => SideBySideDetails ? "1fr" : "1fr " +
@@ -1183,7 +1201,7 @@ public sealed partial class FilesNativeBrowserSurface
             "WideColumns" => WideItemColumns,
             "AvailabilityHeadingVisible" => !StackedItemAvailability,
             "ItemColumns" => ListItemColumns,
-            "ItemCountLabel" => _page is { } page ? $"{page.Items.Count} items" + (HasCurrentSelection ? " · 1 selected" : "") : "",
+            "ItemCountLabel" => _page is { } page ? ItemCount(page.Items.Count) + (HasCurrentSelection ? " · 1 selected" : "") : "",
             "EmptyFolder" => ContentsVisible && !_busy && _page is { Items.Count: 0 },
             "EmptyTitle" => _page?.IsTrash == true ? "Trash is empty"
                 : _page?.PageKind == "Recent" ? "No recent items" : _page?.PageKind == "Favourites" ? "No favourites yet"
@@ -1194,27 +1212,32 @@ public sealed partial class FilesNativeBrowserSurface
                 : _query.Length > 0
                 ? "Try another name or clear the search to see this folder." : "Create a folder or open another location.",
             "UnavailableFolder" => ContentsVisible && !_busy && _initialized && _page is null,
+            "AllowFolderTypes" => !InDrive && _localRenameDraft is null,
+            "ShowCreateName" => InDrive || _localRenameDraft is null,
+            "ShowRenameName" => InDrive || _localRenameDraft is not null,
             "NameEditorVisible" => _nameEditorVisible || _localRenameDraft is not null || !string.IsNullOrWhiteSpace(_editName.Text),
             "CanShowNameEditor" => PresentationActionAvailable("9to1.Files.Name.Show"),
             "CanCancelName" => PresentationActionAvailable("9to1.Files.Name.Cancel"),
             "CanBeginRename" => PresentationActionAvailable("9to1.Files.Name.Rename"),
             "NameEditorHint" => InDrive ? "Changes here apply to your connected Google Drive account."
+                : _localRenameDraft is { } rename ? $"Rename ‘{rename.Item.Name}’"
                 : _page?.ParentID is null ? "Open a folder to create a child folder. Configured app folders keep their registered names."
-                : "Enter a folder name, or select an item and enter its new name. Review the exact change before applying it.",
+                : "Name the folder. Press Enter to review or Esc to cancel.",
             "CreateAccessibleName" => InDrive ? "Create a folder in Google Drive" : "Review creating a folder in Home",
             "RenameAccessibleName" => InDrive ? "Rename the selected Google Drive item" : "Review renaming the selected item in Home",
             "TrashAccessibleName" => InDrive ? "Move the selected Google Drive item to recoverable Trash" : "Review moving the selected item to recoverable Trash in Home",
             "RestoreAccessibleName" => InDrive ? "Restore the selected item from Google Drive Trash" : "Review restoring the selected deleted item to its original folder in Home",
             "ReviewVisible" => _pendingMutation is not null || _moveSource is not null,
-            "SelectedName" => selected?.Name ?? "",
-            "SelectedArtworkVisible" => SideBySideDetails,
+            "SelectedName" => selected?.Name ?? "Select an item",
+            "ShowSelectionDetails" => selected is not null,
+            "SelectedArtworkVisible" => selected is not null && SideBySideDetails,
             "SelectedSummaryColumns" => SideBySideDetails ? "1fr" : "1fr Auto",
             "SelectedOpenColumn" => SideBySideDetails ? 0 : 1,
             "SelectedOpenRow" => SideBySideDetails ? 1 : 0,
-            "SelectedKind" => selected is null ? "" : KindLabel(selected),
+            "SelectedKind" => selected is null ? "File information will appear here." : KindLabel(selected),
             "SelectedFolder" => selected?.Kind == HostedItemKind.Folder,
             "SelectedFile" => selected is not null && selected.Kind != HostedItemKind.Folder,
-            "SelectedBadge" => selected is null ? "" : FileBadge(selected),
+            "SelectedIcon" => selected is null ? "icon:file" : FileArtwork(selected),
             "SelectedAvailability" => selected is null ? "" : AvailabilityLabel(selected.Availability),
             "SelectedLocation" => selected is null ? "" : _page!.FolderTitle,
             "SelectedOpenLabel" => selected?.Kind == HostedItemKind.Folder ? "Open folder" : InDrive ? "Open in Google Drive"
@@ -1225,12 +1248,13 @@ public sealed partial class FilesNativeBrowserSurface
                 : selected is not null && FilesNativeBrowserService.IsBoardDocumentCandidate(selected)
                     ? BoardOpenUnavailableReason
                     : selected?.Kind == HostedItemKind.File
-                        ? "No in-app viewer is available for this file type yet. Select Preview for bounded UTF-8 plain text or open Properties for its details; the original file is unchanged."
-                        : "This item does not have an available opening handler here. Its original file is unchanged.",
+                        ? "There’s no viewer for this file here yet."
+                        : "This item can’t be opened here.",
             _ => null
         };
-        return path is "NavigationColumns" or "SearchRow" or "SearchColumn" or "SearchColumnSpan" or "CompactLayout" or
-            "SidebarVisible" or "SidebarWidth" or "WideSidebar" or "DeviceLabel" or "TrashLabel" or "DriveLabel" or "ProvidersLabel" or
+        return path is "SearchMargin" or "CanBrowseLocal" or "NavigationColumns" or "SearchRow" or "SearchColumn" or "SearchColumnSpan" or "CompactLayout" or
+            "SidebarVisible" or "SidebarWidth" or "WideSidebar" or "SidebarToggleLabel" or "NewHint" or
+            "ShowEditCommands" or "ShowNewLabel" or "ShowPreview" or "ShowPrimaryCommands" or "ShowViewControls" or "ShowSortControl" or "ShowRootName" or
             "DeviceSelected" or "RecentSelected" or "FavouritesSelected" or "TrashSelected" or "DriveSelected" or
             "SidebarButtonPadding" or "SidebarButtonAlignment" or "ShellColumns" or "BodyColumns" or "BodyRows" or "MainColumn" or "ListMargin" or
             "DetailsColumn" or "DetailsRow" or "DetailsWidth" or "DetailsMaxHeight" or "DetailsPadding" or "DetailsGap" or
@@ -1238,19 +1262,48 @@ public sealed partial class FilesNativeBrowserSurface
             "ListView" or "GridView" or "CanChangeView" or "CanToggleDetails" or "DetailsToggleLabel" or "WideColumns" or "AvailabilityHeadingVisible" or
             "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "ShowAddRow" or "ShowRenameSection" or "CanRenameOrganisationSection" or "CanRemoveOrganisationSection" or "ShowProjectSort" or "CanSortSectionByName" or "CanSortSectionByModified" or "CanAddMatrixColumn" or "CanAssignMatrixColumn" or "CanRemoveMatrixColumn" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "ShowTreeControls" or "CanConnectTreeItem" or "CanDisconnectTreeItem" or "CanAddSmartRule" or "CanRemoveSmartRule" or "CanSetSmartMode" or "ShowCatalogueControls" or "CanAddCatalogueField" or "CanSetCatalogueLocalValue" or "ShowTimelineControls" or "CanSetTimelineDateSource" or "CanSetTimelineAssignedDate" or "CanSetTimelineDeadlineDate" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "CanMoveStashEntryUp" or "CanMoveStashEntryDown" or "CanToggleStashReviewed" or "StashReviewedToggleLabel" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or "CanSetSheetOpeningPolicy" or "CanRemoveSheetAppearance" or
             "ItemColumns" or "ItemCountLabel" or "EmptyFolder" or "EmptyTitle" or "EmptyMessage" or "UnavailableFolder" or
-            "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or
+            "AllowFolderTypes" or "ShowCreateName" or "ShowRenameName" or "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or
             "CreateAccessibleName" or "RenameAccessibleName" or "TrashAccessibleName" or "RestoreAccessibleName" or
-            "SelectedName" or "SelectedArtworkVisible" or "SelectedSummaryColumns" or "SelectedOpenColumn" or "SelectedOpenRow" or "SelectedKind" or "SelectedFolder" or "SelectedFile" or "SelectedBadge" or "SelectedAvailability" or
+            "SelectedName" or "ShowSelectionDetails" or "SelectedArtworkVisible" or "SelectedSummaryColumns" or "SelectedOpenColumn" or "SelectedOpenRow" or "SelectedKind" or "SelectedFolder" or "SelectedFile" or "SelectedIcon" or "SelectedAvailability" or
             "SelectedLocation" or "SelectedOpenLabel" or "SelectedOpenUnavailable" or "SelectedOpenReason";
     }
 
-    private static string FileBadge(HostedItemMetadata item) => item.Kind == HostedItemKind.Folder ? "" :
-        Path.GetExtension(item.Name).TrimStart('.').ToUpperInvariant() is { Length: > 0 and <= 4 } extension ? extension : "FILE";
+    private static string FileArtwork(HostedItemMetadata item) => item.Kind == HostedItemKind.Folder
+        ? "files:folder" : "icon:" + ArtworkKey(Path.GetExtension(item.Name).ToLowerInvariant());
+
+    private static string ArtworkKey(string extension) => extension switch
+    {
+        ".9to1board" => "boards",
+        ".9to1p" or ".ppt" or ".pptx" or ".odp" => "present",
+        ".9to1c" => "pen",
+        ".9to1d" or ".csv" or ".tsv" or ".xlsx" or ".ods" => "table",
+        ".9to1w" or ".docx" or ".odt" or ".txt" or ".rtf" or ".md" or ".pdf" => "document",
+        ".mp4" or ".webm" or ".mkv" or ".mov" => "file-video",
+        ".mp3" or ".flac" or ".wav" or ".ogg" => "file-audio",
+        ".png" or ".webp" or ".jpeg" or ".jpg" or ".gif" or ".svg" => "image",
+        ".zip" or ".rar" or ".7z" or ".tar" or ".gz" or ".bak" => "file-archive",
+        ".html" or ".htm" or ".js" or ".json" or ".cs" or ".cui" or ".py" or ".xml" => "file-code",
+        _ => "file"
+    };
 
     private static string KindLabel(HostedItemMetadata item) => item.Kind == HostedItemKind.Folder ? "Folder" :
-        FilesNativeBrowserService.IsBoardDocumentCandidate(item) ? "Boards document" :
-        Path.GetExtension(item.Name) is { Length: > 1 } extension ? extension[1..].ToUpperInvariant() + " file"
-        : item.Kind == HostedItemKind.File ? "File · no extension" : item.Kind.ToString();
+        Path.GetExtension(item.Name).ToLowerInvariant() switch
+        {
+            ".9to1c" => "Canvas drawing", ".9to1board" => "Board",
+            ".9to1p" => "Presentation", ".9to1w" => "Write document", ".9to1d" => "Data workbook",
+            ".bak" => "Backup", ".txt" => "Text document", ".md" => "Markdown document",
+            { Length: > 1 } extension => extension[1..].ToUpperInvariant() + " file",
+            _ => "File"
+        };
+
+    private static string FileSize(long? bytes) => bytes switch
+    {
+        null => "—",
+        >= 1L << 30 => $"{bytes / (double)(1L << 30):N1} GiB",
+        >= 1L << 20 => $"{bytes / (double)(1L << 20):N1} MiB",
+        >= 1L << 10 => $"{bytes / 1024d:N1} KiB",
+        _ => $"{bytes:N0} B"
+    };
 
     private static string AvailabilityLabel(SyncAvailability value) => value switch
     {

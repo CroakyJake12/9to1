@@ -46,7 +46,7 @@ public sealed partial class FilesNativeBrowserSurface
         {
             _busy = true; Changed();
             await RequireReadyAsync(linked.Token);
-            var page = await _browser.ListAsync(_originalActor, folderId, token: linked.Token, expectedStoreId: expectedStoreId);
+            var page = await _browser.ListForBrowserAsync(_originalActor, folderId, token: linked.Token, expectedStoreId: expectedStoreId);
             await _browser.RevalidateAsync(page, _originalActor, linked.Token);
             var current = await _browser.CaptureOriginalPageReadCheckAsync(page, _originalActor, OriginalAlive, linked.Token);
             await RequireReadyAsync(linked.Token);
@@ -57,7 +57,7 @@ public sealed partial class FilesNativeBrowserSurface
             if (folderId is not null) _history.Add((folderId, page.FolderTitle, false));
             _historyIndex = _history.Count - 1;
             _items.SelectedItem = null; ApplyDisplayedNameSort();
-            _status = $"{page.Items.Count} items";
+            _status = ItemCount(page.Items.Count);
             RequireOriginalAlive(linked.Token);
         }
         finally { _busy = false; _operations.Release(); Changed(); }

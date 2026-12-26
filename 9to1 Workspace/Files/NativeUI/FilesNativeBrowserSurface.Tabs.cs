@@ -241,7 +241,7 @@ public sealed partial class FilesNativeBrowserSurface
                 throw new UnauthorizedAccessException("This tab belongs to a different original Files store.");
             attemptedTab = target;
             var destination = TabLocation(targetState);
-            var page = await _browser.ListAsync(_originalActor, destination.ID, targetState.Query, token: linked.Token,
+            var page = await _browser.ListForBrowserAsync(_originalActor, destination.ID, targetState.Query, token: linked.Token,
                 expectedStoreId: targetState.StoreId, isTrash: destination.IsTrash);
             await _browser.RevalidateAsync(page, _originalActor, linked.Token);
             var current = await _browser.CaptureOriginalPageReadCheckAsync(page, _originalActor, OriginalAlive, linked.Token);
@@ -271,7 +271,7 @@ public sealed partial class FilesNativeBrowserSurface
             RequireOriginalAlive(linked.Token);
             if (!ReferenceEquals(_activeFolderTab, activated)) throw new InvalidOperationException("The activated tab changed during publication.");
             activated.State = CaptureFolderTabState();
-            _status = $"{page.FolderTitle}: {page.Items.Count} items on the first page.";
+            _status = ItemCount(page.Items.Count);
             focusItems = true;
         }
         catch (Exception error)

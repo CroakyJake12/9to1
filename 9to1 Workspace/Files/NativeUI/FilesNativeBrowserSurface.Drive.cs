@@ -275,7 +275,7 @@ public sealed partial class FilesNativeBrowserSurface
         _items.SelectedItem = null;
         ApplyDisplayedNameSort();
         _status = items.Count == 0 ? (string.IsNullOrWhiteSpace(query) ? "No items here." : $"No Drive items match ‘{query}’ in this folder.")
-            : $"{items.Count} items" + (string.IsNullOrWhiteSpace(query) ? "" : $" matching ‘{query}’") + (trash ? " in Drive Trash" : $" in {folder.Name}");
+            : ItemCount(items.Count) + (string.IsNullOrWhiteSpace(query) ? "" : $" matching ‘{query}’") + (trash ? " in Drive Trash" : $" in {folder.Name}");
         Changed();
     }
 

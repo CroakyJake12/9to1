@@ -72,12 +72,14 @@ internal sealed class NativeHomeFilesLibrarySource : IHomeOriginalLibrarySource
             ? "Files shows current folders, supported text/code references and .9to1board documents. Boards opens the exact selected Files revision; saving requests fresh Home review and creates a new immutable revision."
             : "Files shows current folders, supported text/code references and .9to1board documents. Board documents open read-only from their exact selected Files revision; text preview requires an existing local content anchor.";
     public HomeLibraryService CreateService(IHomeDeepLinkRouter router) => new(this, this, router, new HomeCoreLibraryPreferences(_home));
+    private bool _boardFolderPicker;
     internal HomeLibraryDestinationPage CreateBoardFolderPickerPage(Func<CancellationToken, Task> admit,
         CuiThemePreferenceContext? theme = null)
     {
         if (!HasBoardCreateSource) throw new NotSupportedException("The original Home Files board-create route is unavailable.");
         var page = new HomeLibraryDestinationPage(router => CreateService(router), admit,
             (_, _) => false, this, theme);
+        _boardFolderPicker = true;
         page.SetFolderSelectionMode(SelectBoardCreateFolderAsync);
         return page;
     }
@@ -142,6 +144,9 @@ internal sealed class NativeHomeFilesLibrarySource : IHomeOriginalLibrarySource
                                 throw new InvalidDataException("The original Files folder hierarchy repeats a canonical identity.");
                             folders.Enqueue((row.Id.Value, row.Name));
                         }
+                        // Don't offer destinations the registered Boards owner cannot create in.
+                        if (_boardFolderPicker && (!isFolder ||
+                            !_browser.IsRegisteredBoardFolder(page, row, _actor))) continue;
                         var isText = row.Kind == HostedItemKind.File && folder.Id is not null &&
                             row.CurrentRevisionId is not null && _browser.HasOriginalTextPreviewOwner &&
                             FilesNativeBrowserService.IsTextPreviewCandidate(row);
