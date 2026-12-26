@@ -21,13 +21,13 @@ public sealed partial class HavenLauncherActivity
         {
             MinValue = 3,
             MaxValue = 8,
-            Value = Math.Clamp(Preferences.GetInt(RowsKey, 5), 3, 8)
+            Value = Math.Clamp(Preferences.GetInt(RowsKey, DefaultRows()), 3, 8)
         };
         var columns = new NumberPicker(this)
         {
             MinValue = 3,
             MaxValue = 7,
-            Value = Math.Clamp(Preferences.GetInt(ColumnsKey, 4), 3, 7)
+            Value = Math.Clamp(Preferences.GetInt(ColumnsKey, DefaultColumns()), 3, 7)
         };
         var labels = new HavenNativeCheckBox(this)
         {
@@ -344,6 +344,14 @@ public sealed partial class HavenLauncherActivity
         var intent = new Intent(this, typeof(MainActivity));
         intent.AddFlags(ActivityFlags.NewTask | ActivityFlags.ClearTop);
         intent.PutExtra("haven_surface", "dashboard");
+        StartActivity(intent);
+    }
+
+    private void OpenHavenMesh()
+    {
+        var intent = new Intent(this, typeof(MainActivity));
+        intent.AddFlags(ActivityFlags.NewTask | ActivityFlags.ClearTop);
+        intent.PutExtra("haven_surface", "mesh");
         StartActivity(intent);
     }
 

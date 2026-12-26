@@ -20,6 +20,8 @@ internal static class AndroidHavenBootstrap
     private static string? _pendingPrompt;
     private static WeakReference<MainView>? _activeMainView;
     private static bool _activeMainViewReady;
+    private static bool _safeModeStartup;
+    private static int _meshWarmupStarted;
 
     public static void SetLaunchRequest(Intent? intent)
     {
@@ -184,6 +186,7 @@ internal static class AndroidHavenBootstrap
 
                 if (recoveryState?.IsSafeMode == true)
                 {
+                    _safeModeStartup = true;
                     services.GetRequiredService<NotificationService>().Show(
                         "9to1 recovery safe mode",
                         recoveryState.Reason
@@ -196,6 +199,9 @@ internal static class AndroidHavenBootstrap
                 {
                     await recovery.MarkStartupCompletedAsync(CancellationToken.None);
                 }
+
+                if (!_safeModeStartup)
+                    StartTrustedPeerWarmup(services);
             }
             finally
             {
@@ -218,6 +224,43 @@ internal static class AndroidHavenBootstrap
                 exception.Message,
                 ToastKind.Error,
                 TimeSpan.FromSeconds(30));
+        }
+    }
+
+    /// <summary>
+    /// Reconnects Mesh's already-trusted peers after startup without blocking the shell.
+    /// WarmupTrustedPeersAsync is passive on a fresh or unpaired profile and never creates
+    /// an identity or starts networking until trust already exists.
+    /// </summary>
+    private static void StartTrustedPeerWarmup(IServiceProvider services)
+    {
+        if (Interlocked.Exchange(ref _meshWarmupStarted, 1) != 0)
+            return;
+
+        try
+        {
+            var mesh = services.GetRequiredService<MeshCoordinator>();
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await mesh.WarmupTrustedPeersAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    AndroidRuntimeDiagnostics.Record(
+                        exception,
+                        "Starting 9to1 Mesh trusted-peer connections on Android",
+                        showDialog: false);
+                }
+            });
+        }
+        catch (Exception exception)
+        {
+            AndroidRuntimeDiagnostics.Record(
+                exception,
+                "Resolving 9to1 Mesh services on Android",
+                showDialog: false);
         }
     }
 }

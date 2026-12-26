@@ -89,8 +89,8 @@ public sealed partial class HavenLauncherActivity
             return;
 
         var (rows, columns) = ResolveGridShape(
-            Math.Clamp(Preferences.GetInt(RowsKey, 5), 3, 8),
-            Math.Clamp(Preferences.GetInt(ColumnsKey, 4), 3, 7));
+            Math.Clamp(Preferences.GetInt(RowsKey, DefaultRows()), 3, 8),
+            Math.Clamp(Preferences.GetInt(ColumnsKey, DefaultColumns()), 3, 7));
         var perPage = rows * columns;
         var pageCount = Math.Max(1, (int)Math.Ceiling(_apps.Count / (double)perPage));
         _page = Math.Clamp(_page, 0, pageCount - 1);
@@ -136,9 +136,13 @@ public sealed partial class HavenLauncherActivity
         tile.SetGravity(GravityFlags.Center);
         tile.SetPadding(Dp(4), Dp(4), Dp(4), Dp(4));
 
+        var iconSize = Math.Clamp(
+            (int)Math.Round(Math.Min(width, height) * 0.46f),
+            Dp(52),
+            Dp(88));
         var icon = new ImageView(this)
         {
-            LayoutParameters = new LinearLayout.LayoutParams(Dp(52), Dp(52))
+            LayoutParameters = new LinearLayout.LayoutParams(iconSize, iconSize)
         };
         icon.SetImageDrawable(app.Icon);
         tile.AddView(icon);
@@ -219,8 +223,8 @@ public sealed partial class HavenLauncherActivity
     {
         get
         {
-            var rows = Math.Clamp(Preferences.GetInt(RowsKey, 5), 3, 8);
-            var columns = Math.Clamp(Preferences.GetInt(ColumnsKey, 4), 3, 7);
+            var rows = Math.Clamp(Preferences.GetInt(RowsKey, DefaultRows()), 3, 8);
+            var columns = Math.Clamp(Preferences.GetInt(ColumnsKey, DefaultColumns()), 3, 7);
             var (effectiveRows, effectiveColumns) = ResolveGridShape(rows, columns);
             return Math.Max(
                 1,
@@ -330,7 +334,7 @@ public sealed partial class HavenLauncherActivity
         var grid = new GridLayout(this)
         {
             ColumnCount = ResolveColumnCount(
-                Math.Clamp(Preferences.GetInt(ColumnsKey, 4), 3, 7),
+                Math.Clamp(Preferences.GetInt(ColumnsKey, DefaultColumns()), 3, 7),
                 drawerWidth)
         };
         var width = Math.Max(Dp(64), drawerWidth / grid.ColumnCount);

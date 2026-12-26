@@ -1,11 +1,78 @@
 using Android.Graphics;
 using Android.Graphics.Drawables;
 using Android.Views;
+using AndroidX.Core.View;
 
 namespace Haven.Android;
 
 public sealed partial class HavenLauncherActivity
 {
+    private void ApplySystemBarInsets(View root)
+    {
+        // Android 15 (API 35) enforces edge-to-edge for this target. Earlier releases keep
+        // the activity's normal system-bar layout, so only the forced edge-to-edge case needs
+        // explicit safe-area padding around the launcher surface.
+        if (!OperatingSystem.IsAndroidVersionAtLeast(35))
+            return;
+
+        ViewCompat.SetOnApplyWindowInsetsListener(
+            root,
+            new LauncherWindowInsetsListener(root, Dp(12), Dp(10), Dp(12), Dp(10)));
+    }
+
+    private int DefaultRows()
+    {
+        var metrics = Resources?.DisplayMetrics;
+        var heightDp = metrics is null
+            ? 640f
+            : metrics.HeightPixels / Math.Max(1f, metrics.Density);
+        return heightDp >= 900f ? 6 : 5;
+    }
+
+    private int DefaultColumns()
+    {
+        var metrics = Resources?.DisplayMetrics;
+        var widthDp = metrics is null
+            ? 360f
+            : metrics.WidthPixels / Math.Max(1f, metrics.Density);
+        return widthDp >= 720f ? 6 : widthDp >= 600f ? 5 : 4;
+    }
+
+    private sealed class LauncherWindowInsetsListener : Java.Lang.Object, IOnApplyWindowInsetsListener
+    {
+        private readonly View _view;
+        private readonly int _left;
+        private readonly int _top;
+        private readonly int _right;
+        private readonly int _bottom;
+
+        public LauncherWindowInsetsListener(View view, int left, int top, int right, int bottom)
+        {
+            _view = view;
+            _left = left;
+            _top = top;
+            _right = right;
+            _bottom = bottom;
+        }
+
+        public WindowInsetsCompat? OnApplyWindowInsets(View? view, WindowInsetsCompat? insets)
+        {
+            if (insets is null)
+                return null;
+
+            var bars = insets.GetInsets(
+                WindowInsetsCompat.Type.StatusBars()
+                | WindowInsetsCompat.Type.NavigationBars()
+                | WindowInsetsCompat.Type.DisplayCutout());
+            _view.SetPadding(
+                _left + bars.Left,
+                _top + bars.Top,
+                _right + bars.Right,
+                _bottom + bars.Bottom);
+            return ViewCompat.OnApplyWindowInsets(view, insets);
+        }
+    }
+
     private GradientDrawable MagicalBackground(int radius)
     {
         var background = HavenNativeAccentPalette.Launcher.Primary.Create(radius);

@@ -62,6 +62,12 @@ public sealed partial class MainView
             return;
         }
 
+        if (string.Equals(surface, "mesh", StringComparison.OrdinalIgnoreCase))
+        {
+            OpenMeshDashboard();
+            return;
+        }
+
         await ApplyMobileStartupSurfaceAsync();
     }
 

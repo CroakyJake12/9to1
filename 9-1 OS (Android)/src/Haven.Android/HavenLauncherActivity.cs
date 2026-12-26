@@ -137,6 +137,7 @@ public sealed partial class HavenLauncherActivity : Activity
                 ViewGroup.LayoutParams.MatchParent)
         };
         _root.SetPadding(Dp(12), Dp(10), Dp(12), Dp(10));
+        ApplySystemBarInsets(_root);
         _root.SetOnTouchListener(new SwipeTouchListener(
             swipeThresholdPixels: Dp(80),
             onSwipeUp: ShowAppDrawer,
@@ -239,6 +240,24 @@ public sealed partial class HavenLauncherActivity : Activity
             SystemDrawable("ic_menu_preferences"),
             "Launcher settings",
             ShowLauncherSettings));
+
+        var mesh = new HavenNativeButton(this)
+        {
+            Text = "Mesh",
+            ContentDescription = "Open 9to1 Mesh pairing and trusted devices",
+            TextSize = 12,
+            LayoutParameters = new LinearLayout.LayoutParams(Dp(58), Dp(48))
+            {
+                LeftMargin = Dp(2),
+                RightMargin = Dp(2)
+            }
+        };
+        mesh.SetMinWidth(0);
+        mesh.SetMinHeight(0);
+        mesh.SetPadding(Dp(8), 0, Dp(8), 0);
+        mesh.Gravity = GravityFlags.Center;
+        mesh.Click += (_, _) => OpenHavenMesh();
+        row.AddView(mesh);
 
         var go = new EditText(this)
         {

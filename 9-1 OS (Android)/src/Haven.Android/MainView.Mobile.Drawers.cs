@@ -71,6 +71,18 @@ public sealed partial class MainView
             return;
 
         _mobileDrawerContent.Children.Clear();
+        AddDrawerHeading(_mobileDrawerContent, "Devices");
+        var mesh = MobileListButton(
+            "Mesh",
+            "Pair trusted devices, link this phone or tablet, and reconnect",
+            "screen-share");
+        mesh.Click += (_, _) =>
+        {
+            CloseMobileDrawer();
+            OpenMeshDashboard();
+        };
+        _mobileDrawerContent.Children.Add(mesh);
+
         AddDrawerHeading(_mobileDrawerContent, "9to1 apps");
 
         var modes = await _modeRegistry.GetModesAsync(CancellationToken.None);
