@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using Haven.Application;
+using Haven.Application.Canvas;
 using HavenOS.Files;
 using HavenOS.Home.Core;
 
@@ -57,6 +58,57 @@ public sealed class CanvasStrokeWriteIntent
     }
 }
 
+/// <summary>One explicit save of locally composed strokes, frozen to the
+/// single Files revision they were drawn against. No change is authorised
+/// merely by staging a pen gesture in the viewport.</summary>
+public sealed class CanvasStrokeBatch
+{
+    private readonly JsonElement _arguments;
+    private CanvasStrokeBatch(ImmutableArray<CanvasStrokeWriteIntent> strokes)
+    {
+        Strokes = strokes;
+        _arguments = JsonSerializer.SerializeToElement(new
+        {
+            operation = "stroke.drawBatch",
+            strokes = strokes.Select(stroke => stroke.Arguments).ToArray()
+        });
+    }
+
+    internal ImmutableArray<CanvasStrokeWriteIntent> Strokes { get; }
+    public IReadOnlyList<ResourceScope> Scopes => Strokes[0].Scopes;
+    public JsonElement Arguments => _arguments.Clone();
+    public int Count => Strokes.Length;
+
+    public static CanvasStrokeBatch Capture(IEnumerable<CanvasStrokeWriteIntent> edits)
+    {
+        ArgumentNullException.ThrowIfNull(edits);
+        var strokes = ImmutableArray.CreateBuilder<CanvasStrokeWriteIntent>();
+        var identities = new HashSet<Guid>();
+        var count = 0;
+        foreach (var edit in edits)
+        {
+            ArgumentNullException.ThrowIfNull(edit);
+            if (edit.ExpectedStoreId == Guid.Empty || !identities.Add(edit.OperationId))
+                throw new ArgumentException("Strokes require an original store and distinct identities.");
+            if (strokes.Count >= CanvasStructuredStrokeTransactionLimits.MaximumEntriesPerSet ||
+                edit.Samples.Count > CanvasStructuredStrokeTransactionLimits.MaximumAggregateSampleAndSegmentEntries - count)
+                throw new ArgumentException("The captured strokes exceed the Canvas transaction limit.");
+            if (strokes.Count > 0)
+            {
+                var target = strokes[0];
+                if (target.ExpectedStoreId != edit.ExpectedStoreId || target.FileId != edit.FileId ||
+                    target.ExpectedFilesRevision != edit.ExpectedFilesRevision || target.ArtifactId != edit.ArtifactId ||
+                    target.ExpectedArtifactRevision != edit.ExpectedArtifactRevision)
+                    throw new ArgumentException("Save only strokes from the same drawing and revision.");
+            }
+            count += edit.Samples.Count;
+            strokes.Add(edit);
+        }
+        if (strokes.Count == 0) throw new ArgumentException("There are no strokes to save.");
+        return new(strokes.ToImmutable());
+    }
+}
+
 public sealed record CanvasHomeStrokeCommit(HostedItemId FileId, CanvasArtifact Artifact, FilesRevision FilesRevision, Guid StrokeId);
 
 /// <summary>
@@ -67,11 +119,25 @@ public sealed record CanvasHomeStrokeCommit(HostedItemId FileId, CanvasArtifact 
 public sealed class CanvasHomeStrokeOperation(CanvasFilesArtifactBridge files, HomeResourceOperationBroker home,
     IAuthenticatedResourceActorSource actors)
 {
-    public async Task<CanvasHomeStrokeCommit> ExecuteAsync(CanvasStrokeWriteIntent intent, HomeResourceExecutionCapability capability,
+    public Task<CanvasHomeStrokeCommit> ExecuteAsync(CanvasStrokeWriteIntent intent, HomeResourceExecutionCapability capability,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(intent);
+        return ExecuteCoreAsync([intent], intent.Arguments, capability, cancellationToken);
+    }
+
+    public Task<CanvasHomeStrokeCommit> ExecuteBatchAsync(CanvasStrokeBatch batch, HomeResourceExecutionCapability capability,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(batch);
+        return ExecuteCoreAsync(batch.Strokes, batch.Arguments, capability, cancellationToken);
+    }
+
+    private async Task<CanvasHomeStrokeCommit> ExecuteCoreAsync(IReadOnlyList<CanvasStrokeWriteIntent> strokes,
+        JsonElement arguments, HomeResourceExecutionCapability capability, CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(capability);
+        var intent = strokes[0];
         var actor = await actors.GetCurrentAsync(cancellationToken).ConfigureAwait(false)
             ?? throw new UnauthorizedAccessException("No current authenticated Home actor is available.");
         var opened = intent.ExpectedStoreId==Guid.Empty
@@ -81,11 +147,17 @@ public sealed class CanvasHomeStrokeOperation(CanvasFilesArtifactBridge files, H
             opened.Artifact.RevisionId != intent.ExpectedArtifactRevision)
             throw new InvalidOperationException("The canonical Canvas target changed before draw preparation.");
         using var candidate = CanvasRnoteDocument.Open(CanvasArtifactCodec.Serialize(opened.Artifact));
-        var stroke = candidate.DrawStroke(intent.Samples, new CanvasMutationRequest(intent.ExpectedArtifactRevision, intent.OperationId,
-            new CanvasActorContext(actor.ActorId, actor.ActorId, "Home resource operation")), intent.Style);
+        var author = new CanvasActorContext(actor.ActorId, actor.ActorId, "Home resource operation");
+        var stroke = Guid.Empty;
+        foreach (var item in strokes)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            stroke = candidate.DrawStroke(item.Samples, new CanvasMutationRequest(
+                candidate.Identity.RevisionId, item.OperationId, author), item.Style);
+        }
         var snapshot = candidate.Snapshot;
         var claimed = await home.ClaimExecutionAsync(capability, CanvasStrokeWriteIntent.TargetAppId, CanvasStrokeWriteIntent.ActionId,
-            intent.Scopes, intent.Arguments, cancellationToken).ConfigureAwait(false);
+            intent.Scopes, arguments, cancellationToken).ConfigureAwait(false);
         if (claimed is null || claimed != actor)
             throw new UnauthorizedAccessException("Home did not grant this exact current Canvas write transaction.");
         // The bridge rechecks live actor/ACL/read-only state and metadata CAS

@@ -49,6 +49,11 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
     internal Func<bool>? OriginalOwnerAdmissionCurrent { get; init; }
     public CakeOS.Cui.Themes.CuiThemePreferenceContext? ThemePreference { get; init; }
     internal string? InlineRequestId { get; init; }
+    /// <summary>Embedded review controls must never advance to an unrelated
+    /// pending request after the host operation has been decided.</summary>
+    public bool FocusedReviewOnly { get; init; }
+    private string? _focusedReviewId;
+    private bool InlinePresentation => FocusedReviewOnly || InlineRequestId is not null;
     internal Func<bool>? DismissOriginalGitEnrollment { get; init; }
     internal bool IsPendingInlineGitEnrollment(string requestId)
     {
@@ -309,7 +314,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         SetOriginalModel("Actions", "5");
         SetOriginalModel("RetainTrust", false);
         SetOriginalModel("Status", "Checking Home permissions…");
-        using var stream = typeof(HomeApprovalCuiSurface).Assembly.GetManifestResourceStream(InlineRequestId is null
+        using var stream = typeof(HomeApprovalCuiSurface).Assembly.GetManifestResourceStream(!InlinePresentation
             ? "HavenOS.Home.NativeUI.Resources.Cui.HomeApprovals.cui"
             : "HavenOS.Home.NativeUI.Resources.Cui.HomeInlineApproval.cui")
             ?? throw new InvalidDataException("The canonical Home permissions scene is missing.");
@@ -353,6 +358,13 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
     {
         RequireOriginalCurrent(cancellationToken);
         if (_actor is null || expectedActor is not null && _actor != expectedActor) return false;
+        if (FocusedReviewOnly)
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                RequireOriginalCurrent(cancellationToken);
+                _focusedReviewId = null;
+                if (_snapshot is not null) Update();
+            });
         await RefreshAsync(cancellationToken).ConfigureAwait(false);
         return await Dispatcher.UIThread.InvokeAsync(() =>
         {
@@ -362,6 +374,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             if (index < 0) return false;
             if (expectedActor is not null && _snapshot.PendingRequests[index].Impact.ResourceBinding?.OriginalActor != expectedActor)
                 return false;
+            if (FocusedReviewOnly) _focusedReviewId = requestId;
             _requestIndex = index;
             Update();
             return true;
@@ -440,7 +453,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         SetOriginalModel("HudAttachReview", hudAttach);
         SetOriginalModel("ShowGeneralReviewDetails", !hudAttach);
         SetOriginalModel("Status", hudAttach ? "Review the files below. Approval applies only to this attachment."
-            : InlineRequestId is null ? "Review the caller, action and affected objects before deciding." : "");
+            : !InlinePresentation ? "Review the caller, action and affected objects before deciding." : "");
         SetOriginalModel("PendingCount", $"Pending requests: {snapshot.PendingRequests.Count}");
         SetOriginalModel("HasPending", request is not null);
         SetOriginalModel("Caller", request is null ? "" : "Requested by " + CallerName(request.Caller));
@@ -460,13 +473,18 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         var createFilesFolder = request?.Scope is { TargetAppId: "files", ActionName: "9to1.Files.CreateFolder" };
         var boardCreate = request?.Scope is { TargetAppId: "files", ActionName: "files.board.create" };
         var boardSave = request?.Scope is { TargetAppId: "files", ActionName: "files.board.write" };
-        SetOriginalModel("InlineBoardReview", boardCreate || boardSave);
+        var canvasCreate = request?.Scope is { TargetAppId: "canvas", ActionName: "canvas.file.create" };
+        var canvasSave = request?.Scope is { TargetAppId: "canvas", ActionName: "canvas.file.save" };
+        SetOriginalModel("InlineBoardReview", boardCreate || boardSave || FocusedReviewOnly);
         var readStacksFile = request?.Scope is { TargetAppId: "dev", ActionName: "dev.project.stacks-virtual.read" };
         var saveStacksBranch = request?.Scope is { TargetAppId: "files", ActionName: "files.stacks.branch-working-edit" };
         SetOriginalModel("InlineTitle", registeredRead ? "Allow Build to read this folder?"
             : readStacksFile ? "Allow Build to read this Stacks file?"
             : saveStacksBranch ? "Save branch edit?"
             : connectGit ? "Connect Git to this Build project?"
+            : request is null && FocusedReviewOnly ? "Review complete"
+            : canvasCreate ? "Create this canvas?"
+            : canvasSave ? "Save this change?"
             : boardCreate ? "Create this board?"
             : boardSave ? "Save these changes?"
             : createFilesFolder ? "Allow Files to create this folder?" : AccessTitleFor(request?.Scope.TargetAppId));
@@ -491,6 +509,9 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             "dev.project.existing-root.bind-directory" => "Link the project folder",
             "dev.project.existing-root.record-folder" => "Register the project folder in Files",
             "9to1.Files.CreateFolder" when createFilesFolder => "Create a folder",
+            "canvas.file.create" when canvasCreate => "New canvas in Files",
+            "canvas.file.save" when canvasSave => "Save a new revision in Files",
+            "home.profile.importStore" => "Connect this local store to your profile",
             "files.board.create" when boardCreate => "New board in Files",
             "files.board.write" when boardSave => "Save a new revision in Files",
             _ => request is null ? "" : request.Scope.ActionName
@@ -720,7 +741,9 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
 
     private HomePermissionRequest? CurrentRequest => InlineRequestId is { } exact
         ? _snapshot?.PendingRequests.SingleOrDefault(item => item.RequestId == exact)
-        : _snapshot?.PendingRequests.Count > 0 ? _snapshot.PendingRequests[_requestIndex] : null;
+        : FocusedReviewOnly
+            ? _focusedReviewId is not null ? _snapshot?.PendingRequests.SingleOrDefault(item => item.RequestId == _focusedReviewId) : null
+            : _snapshot?.PendingRequests.Count > 0 ? _snapshot.PendingRequests[_requestIndex] : null;
     private string CallerName(HomePermissionCallerIdentity caller) => caller.CallerId == _actor?.ActorId ? "You" : caller.DisplayName;
 
     /// <summary>Fallback approval title naming the exact target app. Approval prompts must
@@ -751,7 +774,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             (command is "Accept" or "Decline" or "CancelGitEnrollment") &&
             !HasOriginalGitDisplayAcknowledgement(gitRequest))
             return ValueTask.CompletedTask; // Disabled input (including stale routed events); no decision or dismissal.
-        if (command == "Close" && InlineRequestId is null)
+        if (command == "Close" && !InlinePresentation)
         {
             // The management window has no in-content close affordance otherwise:
             // under a window manager without decorations (or keyboard-only use)
@@ -899,7 +922,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
                 {
                     var choice = command switch
                     {
-                        "Accept" => HomeApprovalChoice.Accept,
+                        "Accept" => HomeApprovalChoice.AcceptOnce,
                         "Trust" => HomeApprovalChoice.AcceptAndTrust,
                         "Decline" => HomeApprovalChoice.Decline,
                         "DeclineBlock" => HomeApprovalChoice.DeclineAndBlock,
@@ -1339,7 +1362,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
     private sealed class Decisions(HomeApprovalCuiSurface owner) : ICuiActionDispatcher, ICuiActionAvailability
     {
         public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default) => owner.DispatchAsync(command, cancellationToken);
-        public bool HasAction(string command) => owner.InlineRequestId is not null
+        public bool HasAction(string command) => owner.InlinePresentation
             ? owner.DismissOriginalGitEnrollment is not null
                 ? command is "Accept" or "Decline" or "CancelGitEnrollment"
                 : command is "Accept" or "Decline" or "AllowRegisteredRead"

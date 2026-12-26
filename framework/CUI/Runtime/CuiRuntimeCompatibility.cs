@@ -16,6 +16,10 @@ namespace CakeOS.Cui.Runtime;
 /// <summary>Version and feature contract exposed to compilers and runtime hosts.</summary>
 public static class CuiRuntimeCompatibility
 {
+    public static CuiEmbeddedViews EmbeddedViews(Type assemblyOwner) =>
+        new(assemblyOwner.Assembly, bundle => ValidateArtifactHostSupport(bundle,
+            CuiSourceSpan.At(assemblyOwner.Assembly.GetName().Name ?? assemblyOwner.Name, 1, 1)));
+
     public const string LanguageVersion = "1";
 
     /// <summary>Minimum ABI required by genuine stateless (V1-eligible) compiled documents. This is

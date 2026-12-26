@@ -36,6 +36,8 @@ public enum HomeApprovalChoice
     AcceptAndTrust,
     AcceptAndAlwaysTrust,
     GrantTemporaryTrustedAccess,
+    // Appended to preserve existing persisted values and session callers.
+    AcceptOnce,
 }
 
 public enum HomeTemporaryGrantFallback

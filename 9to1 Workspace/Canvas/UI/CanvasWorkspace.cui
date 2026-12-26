@@ -4,105 +4,170 @@
   </Actions>
   <Variable Type="bool" ID="StatusDetailsOpen">False</Variable>
   <Page>
-    <Container id="canvas-shell" accessible-name="Canvas workspace" Type="Grid" RowSizes="Auto 1fr Auto Auto">
-      <Container id="canvas-document-controls" Type="Wrap" CellGap="10" padding="16,6" VerticalAlignment="Center">
-        <Container Type="Overlay" background="{Resource CuiPanelBrush}" corner-radius="18" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" padding="14,7">
-          <Text id="canvas-title" text="{Binding DisplayName}" font-size="13" font-weight="SemiBold" VerticalAlignment="Center" accessible-name="Canvas document name" />
-        </Container>
-        <Container Type="Wrap" CellGap="2" background="{Resource CuiPanelBrush}" corner-radius="18" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" padding="4">
-          <Button id="canvas-open" action="9to1.Canvas.Artifact.Open" content="Open" accessible-name="Open Canvas artifact through Files" min-height="32" corner-radius="14" padding="12,5" font-size="12" font-weight="600" Interactive="{Binding CanOpen}" />
-          <Button id="canvas-import" action="9to1.Canvas.Import" content="Import" accessible-name="Import Rnote or Xournal++ document" min-height="32" corner-radius="14" padding="12,5" font-size="12" font-weight="600" Interactive="{Binding CanImport}" />
-          <Button id="canvas-save" action="9to1.Canvas.Artifact.Save" content="Save" accessible-name="Flush Canvas revision to Files" min-height="32" corner-radius="14" padding="12,5" font-size="12" font-weight="600" Interactive="{Binding CanFlush}" />
-          <Button id="canvas-export" action="9to1.Canvas.Artifact.Export" content="Export" accessible-name="Export Canvas as Rnote drawing" min-height="32" corner-radius="14" padding="12,5" font-size="12" font-weight="600" Interactive="{Binding CanExport}" />
-          <Button id="canvas-undo" action="9to1.Canvas.History.Undo" content="Undo" accessible-name="Undo Canvas document operation" min-height="32" corner-radius="14" padding="12,5" font-size="12" font-weight="600" Interactive="{Binding CanUndo}" />
-          <Button id="canvas-redo" action="9to1.Canvas.History.Redo" content="Redo" accessible-name="Redo Canvas document operation" min-height="32" corner-radius="14" padding="12,5" font-size="12" font-weight="600" Interactive="{Binding CanRedo}" />
-        </Container>
+    <Container ID="canvas-shell" AccessibleName="Canvas workspace" Type="Grid" RowSizes="56 1fr 128" Background="{Resource CuiPanelBrush}">
+      <Container Type="Horizontal Stack" CellGap="3" Padding="5" MinHeight="44" Background="{Resource CuiFloatingSurfaceMaterial}" CornerRadius="22" ID="canvas-document-controls" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0 8 14 4">
+        <Button ID="canvas-export" Action="9to1.Canvas.Artifact.Export" AccessibleName="Export Rnote drawing" ToolTip="Export Rnote drawing" Width="34" MinWidth="34" Height="34" MinHeight="34" Padding="0 0" CornerRadius="17" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanExport}" IsEnabled="{Binding CanExport}"><Image ID="canvas-export-icon" Source="icon:file-export" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+        <Button ID="canvas-status-details-toggle" Action="ToggleStatusDetails" AccessibleName="Drawing details" ToolTip="Drawing details" Width="34" MinWidth="34" Height="34" MinHeight="34" Padding="0 0" CornerRadius="17" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Selected="{Binding StatusDetailsOpen}"><Image ID="canvas-status-details-toggle-icon" Source="icon:info" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
       </Container>
-      <Object id="canvas-surface" accessible-name="Editable Canvas drawing surface" Type="CanvasSpatialSurface" Row="1" />
-      <Container id="canvas-view-controls" accessible-name="Canvas view controls" Type="Horizontal Stack" Row="1" horizontal-alignment="Right" vertical-alignment="Top" margin="20,12" CellGap="8" padding="9,3" corner-radius="24" background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
-        <Button id="canvas-zoom-out" action="9to1.Canvas.View.ZoomOut" content="−" accessible-name="Zoom out the canvas view" min-width="36" min-height="34" corner-radius="17" padding="8,4" Interactive="{Binding CanZoomOut}" />
-        <Text id="canvas-view-zoom" text="{Binding ViewZoomLabel}" font-size="12" font-weight="SemiBold" vertical-alignment="Center" accessible-name="Canvas view zoom" />
-        <Button id="canvas-zoom-in" action="9to1.Canvas.View.ZoomIn" content="+" accessible-name="Zoom in the canvas view" min-width="36" min-height="34" corner-radius="17" padding="8,4" Interactive="{Binding CanZoomIn}" />
-        <Button id="canvas-fit" action="9to1.Canvas.View.Fit" content="Fit" accessible-name="Fit the canvas in this view" min-width="36" min-height="34" corner-radius="17" padding="8,4" Interactive="{Binding CanFitView}" />
+      <Object ID="canvas-surface" AccessibleName="Editable Canvas drawing surface" Type="CanvasSpatialSurface" Row="1" Margin="0 8" />
+      <Container Type="Horizontal Stack" CellGap="3" Padding="5" MinHeight="42" Background="{Resource CuiFloatingSurfaceMaterial}" CornerRadius="21" ID="canvas-view-controls" Row="1" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12">
+        <Button ID="canvas-zoom-out" Action="9to1.Canvas.View.ZoomOut" AccessibleName="Zoom out" ToolTip="Zoom out" Width="32" MinWidth="32" Height="32" MinHeight="32" Padding="0 0" CornerRadius="16" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanZoomOut}" IsEnabled="{Binding CanZoomOut}"><Image ID="canvas-zoom-out-icon" Source="icon:minus" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+        <Text Text="{Binding ViewZoomLabel}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <Button ID="canvas-zoom-in" Action="9to1.Canvas.View.ZoomIn" AccessibleName="Zoom in" ToolTip="Zoom in" Width="32" MinWidth="32" Height="32" MinHeight="32" Padding="0 0" CornerRadius="16" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanZoomIn}" IsEnabled="{Binding CanZoomIn}"><Image ID="canvas-zoom-in-icon" Source="icon:plus" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+        <Button ID="canvas-fit" Action="9to1.Canvas.View.Fit" AccessibleName="Fit drawing" ToolTip="Fit drawing" Width="32" MinWidth="32" Height="32" MinHeight="32" Padding="0 0" CornerRadius="16" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanFitView}" IsEnabled="{Binding CanFitView}"><Image ID="canvas-fit-icon" Source="icon:fit" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
       </Container>
-      <Button id="canvas-ai-indicator" horizontal-alignment="Right" vertical-alignment="Top" margin="20,60,20,12" action="9to1.Canvas.Tool.ai" content="{Binding AiIndicatorLabel}" accessible-name="Restore existing Canvas AI session" Row="1" Interactive="{Binding CanAITool}" Active="{Binding AiIndicatorVisible}" />
-      <!-- Reserve layout space for tool controls instead of covering native ink and pointer targets. -->
-      <Container id="canvas-floating-tools" horizontal-alignment="Center" vertical-alignment="Bottom" margin="12,4,12,4" max-width="920" Type="Vertical Stack" Row="2" CellGap="6">
-        <Container id="canvas-tool-options" background="{Resource CuiPanelBrush}" padding="12,8" corner-radius="18" accessible-name="Canvas contextual tool options" Type="Overlay" max-height="160" VerticalScrolling="True" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Active="{Binding ToolOptionsVisible}">
-          <Container Type="Vertical Stack" CellGap="6">
-            <Container Type="Wrap" CellGap="8">
-              <Text text="{Binding SelectedToolName}" font-size="13" font-weight="SemiBold" vertical-alignment="Center" accessible-name="Selected Canvas tool" />
-              <Text text="{Binding ToolOptionsSummary}" font-size="12" foreground="{Resource CuiTextSoftBrush}" vertical-alignment="Center" text-wrapping="Wrap" accessible-name="Current tool options" />
-            </Container>
-            <Container Type="Vertical Stack" CellGap="6" Active="{Binding SelectionOptionsVisible}">
-              <Container Type="Wrap" CellGap="6">
-                <Button action="9to1.Canvas.Selection.Previous" content="Previous selection" accessible-name="Select previous visible stroke" Interactive="{Binding CanChooseSelection}" />
-                <Button action="9to1.Canvas.Selection.Next" content="Next selection" accessible-name="Select next visible stroke" Interactive="{Binding CanChooseSelection}" />
-                <Button action="9to1.Canvas.Selection.Clear" content="Clear selection" accessible-name="Clear Canvas selection without changing ink" Interactive="{Binding CanClearSelection}" />
-              </Container>
-              <Text text="{Binding SelectedStrokeSummary}" text-wrapping="Wrap" accessible-name="Selected stroke information" />
-              <Container Type="Wrap" CellGap="6">
-                <Button action="9to1.Canvas.Selection.Left" content="←" accessible-name="Preview selected stroke ten units left" Interactive="{Binding CanNudgeSelection}" />
-                <Button action="9to1.Canvas.Selection.Right" content="→" accessible-name="Preview selected stroke ten units right" Interactive="{Binding CanNudgeSelection}" />
-                <Button action="9to1.Canvas.Selection.Up" content="↑" accessible-name="Preview selected stroke ten units up" Interactive="{Binding CanNudgeSelection}" />
-                <Button action="9to1.Canvas.Selection.Down" content="↓" accessible-name="Preview selected stroke ten units down" Interactive="{Binding CanNudgeSelection}" />
-                <Button action="9to1.Canvas.Selection.Move" content="Review move" accessible-name="Review the exact selected stroke move in Home" Interactive="{Binding CanReviewSelectionMove}" />
-                <Button action="9to1.Canvas.Selection.Delete" content="Review delete" accessible-name="Review deletion of the exact selected stroke in Home" Interactive="{Binding CanDeleteSelection}" />
-              </Container>
-              <Text text="{Binding SelectionMoveSummary}" text-wrapping="Wrap" accessible-name="Selected stroke move preview" />
-              <Text text="{Binding SelectionFeedbackStatus}" text-wrapping="Wrap" accessible-name="Canvas selection contour and move-preview status" />
-              <Text text="{Binding SelectionInputStatus}" text-wrapping="Wrap" accessible-name="Selection input status" />
-            </Container>
-            <Container orientation="Horizontal" Type="Wrap" Active="{Binding EraserOptionsVisible}">
-              <Button action="9to1.Canvas.Erase.Natural" content="Natural" accessible-name="Natural eraser mode" Interactive="{Binding CanNaturalErase}" />
-              <Button action="9to1.Canvas.Erase.Quick" content="Quick" accessible-name="Quick eraser mode" Interactive="{Binding CanQuickErase}" />
-              <Button action="9to1.Canvas.Erase.Whole" content="Whole stroke" accessible-name="Erase whole colliding strokes" Interactive="{Binding CanWholeErase}" />
-              <Button action="9to1.Canvas.Erase.Partial" content="Partial stroke" accessible-name="Erase colliding stroke segments" Interactive="{Binding CanPartialErase}" />
-              <Button action="9to1.Canvas.Erase.Narrower" content="Narrower" accessible-name="Decrease eraser width" Interactive="{Binding CanEditEraser}" />
-              <Button action="9to1.Canvas.Erase.Wider" content="Wider" accessible-name="Increase eraser width" Interactive="{Binding CanEditEraser}" />
-            </Container>
-            <Container orientation="Horizontal" Type="Wrap" Active="{Binding EraserOptionsVisible}">
-              <Button action="9to1.Canvas.Erase.Previous" content="Previous stroke" accessible-name="Choose previous stroke for Quick erasing" Interactive="{Binding CanChooseEraseTarget}" />
-              <Button action="9to1.Canvas.Erase.Next" content="Next stroke" accessible-name="Choose next stroke for Quick erasing" Interactive="{Binding CanChooseEraseTarget}" />
-              <Text text="{Binding EraseTargetSummary}" text-wrapping="Wrap" accessible-name="Chosen Quick eraser stroke" />
-              <Button action="9to1.Canvas.Erase.Chosen" content="Erase chosen stroke" accessible-name="Review deletion of chosen stroke in Home" Interactive="{Binding CanEraseChosenTarget}" />
-            </Container>
-            <Text text="{Binding EraseInputStatus}" text-wrapping="Wrap" accessible-name="Eraser input status" Active="{Binding EraserOptionsVisible}" />
-            <Container Type="Wrap" CellGap="5" Active="{Binding PenOptionsVisible}">
-              <Button action="9to1.Canvas.Ink.Solid" content="Solid" accessible-name="Use solid ink" min-height="30" corner-radius="15" padding="11,4" font-size="12" font-weight="600" Interactive="{Binding CanEditInk}" />
-              <Button action="9to1.Canvas.Ink.Marker" content="Marker" accessible-name="Use marker ink" min-height="30" corner-radius="15" padding="11,4" font-size="12" font-weight="600" Interactive="{Binding CanEditInk}" />
-              <Button action="9to1.Canvas.Ink.Black" content="Black" background="#FF1C1C21" foreground="#FFFFFFFF" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" min-height="30" corner-radius="15" padding="11,4" font-size="12" font-weight="600" accessible-name="Use black ink" Interactive="{Binding CanEditInk}" />
-              <Button action="9to1.Canvas.Ink.Red" content="Red" background="#FFD93025" foreground="#FFFFFFFF" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" min-height="30" corner-radius="15" padding="11,4" font-size="12" font-weight="600" accessible-name="Use red ink" Interactive="{Binding CanEditInk}" />
-              <Button action="9to1.Canvas.Ink.Blue" content="Blue" background="#FF2563EB" foreground="#FFFFFFFF" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" min-height="30" corner-radius="15" padding="11,4" font-size="12" font-weight="600" accessible-name="Use blue ink" Interactive="{Binding CanEditInk}" />
-              <Button action="9to1.Canvas.Ink.Narrower" content="− Width" accessible-name="Decrease pen width" min-height="30" corner-radius="15" padding="10,4" font-size="12" Interactive="{Binding CanEditInk}" />
-              <Button action="9to1.Canvas.Ink.Wider" content="+ Width" accessible-name="Increase pen width" min-height="30" corner-radius="15" padding="10,4" font-size="12" Interactive="{Binding CanEditInk}" />
-              <Button action="9to1.Canvas.Ink.LessOpaque" content="− Opacity" accessible-name="Decrease ink opacity" min-height="30" corner-radius="15" padding="10,4" font-size="12" Interactive="{Binding CanEditInk}" />
-              <Button action="9to1.Canvas.Ink.MoreOpaque" content="+ Opacity" accessible-name="Increase ink opacity" min-height="30" corner-radius="15" padding="10,4" font-size="12" Interactive="{Binding CanEditInk}" />
-            </Container>
-          </Container>
-        </Container>
-        <Container id="canvas-primary-toolbar" background="{Resource CuiPanelBrush}" padding="5" corner-radius="24" accessible-name="Canvas primary tools" Type="Overlay" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
-          <Container Type="Wrap" CellGap="4" HorizontalAlignment="Center">
-            <Button id="canvas-tool-select" action="9to1.Canvas.Tool.select" content="{Binding SelectToolLabel}" Selected="{Binding SelectToolSelected}" accessible-name="Select tool" min-width="48" min-height="34" corner-radius="17" padding="13,5" font-size="12" font-weight="600" Interactive="{Binding CanSelectTool}" />
-            <Button id="canvas-tool-pan" action="9to1.Canvas.Tool.pan" content="{Binding PanToolLabel}" Selected="{Binding PanToolSelected}" accessible-name="Pan tool" min-width="48" min-height="34" corner-radius="17" padding="13,5" font-size="12" font-weight="600" Interactive="{Binding CanPanTool}" />
-            <Button id="canvas-tool-pen" action="9to1.Canvas.Tool.pen" content="{Binding PenToolLabel}" Selected="{Binding PenToolSelected}" accessible-name="Pen tool" min-width="48" min-height="34" corner-radius="17" padding="13,5" font-size="12" font-weight="600" Interactive="{Binding CanPenTool}" />
-            <Button id="canvas-tool-eraser" action="9to1.Canvas.Tool.eraser" content="{Binding EraserToolLabel}" Selected="{Binding EraserToolSelected}" accessible-name="Eraser tool" min-width="48" min-height="34" corner-radius="17" padding="13,5" font-size="12" font-weight="600" Interactive="{Binding CanEraserTool}" />
-            <Button id="canvas-tool-insert" action="9to1.Canvas.Tool.insert" content="{Binding InsertToolLabel}" Selected="{Binding InsertToolSelected}" accessible-name="Insert tool" min-width="48" min-height="34" corner-radius="17" padding="13,5" font-size="12" font-weight="600" Interactive="{Binding CanInsertTool}" />
-            <Button id="canvas-tool-tools" action="9to1.Canvas.Tool.tools" content="{Binding ToolsToolLabel}" Selected="{Binding ToolsToolSelected}" accessible-name="Specialised tools" min-width="48" min-height="34" corner-radius="17" padding="13,5" font-size="12" font-weight="600" Interactive="{Binding CanToolsTool}" />
-            <Button id="canvas-tool-ai" action="9to1.Canvas.Tool.ai" content="{Binding AIToolLabel}" Selected="{Binding AIToolSelected}" accessible-name="Canvas contextual AI" min-width="48" min-height="34" corner-radius="17" padding="13,5" font-size="12" font-weight="600" Interactive="{Binding CanAITool}" />
-          </Container>
-        </Container>
-      </Container>
-      <Container id="canvas-status" Type="Vertical Stack" Row="3" CellGap="4" padding="16,4,16,6">
-        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
-          <Text id="canvas-storage-status" text="{Binding PersistenceStatus}" font-size="12" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" vertical-alignment="Center" accessible-name="Canvas persistence state" />
-          <Button id="canvas-status-details-toggle" Column="1" action="ToggleStatusDetails" Selected="{Binding StatusDetailsOpen}" content="Details ›" accessible-name="Show compatibility, selection and layer details" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" padding="6,2" font-size="12" font-weight="600" Color="{Resource CuiTextSoftBrush}" />
-        </Container>
-        <Container id="canvas-status-details" Type="Vertical Stack" CellGap="3" padding="10,6" corner-radius="10" background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" max-height="120" VerticalScrolling="True" IsVisible="{Binding StatusDetailsOpen}">
+      <Container ID="canvas-status-details" Type="Vertical Stack" Row="1" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="12" Width="300" Padding="16" CellGap="10" CornerRadius="16" Background="{Resource CuiFloatingSurfaceMaterial}" MaxHeight="270" VerticalScrolling="True" IsVisible="{Binding StatusDetailsOpen}">
+        <Text Text="Drawing details" FontSize="15" FontWeight="Bold" />
+        <Text ID="canvas-storage-status" Text="{Binding PersistenceStatus}" FontSize="13" TextWrapping="Wrap" />
           <Text id="canvas-tool-capability" text="{Binding ToolCapabilityStatus}" font-size="12" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" accessible-name="Tool capability status" />
           <Text id="canvas-compatibility" text="{Binding CompatibilityStatus}" font-size="12" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas compatibility report" />
           <Text id="canvas-selection" text="{Binding SelectionSummary}" font-size="12" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas selected object information" />
           <Text id="canvas-layers" text="{Binding LayersSummary}" font-size="12" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas layers in order with visibility and lock state" />
+      </Container>
+      <Container ID="canvas-feedback" Type="Grid" Row="1" ColumnSizes="1fr Auto" CellGap="8" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="12" MaxWidth="470" Padding="14 5" CornerRadius="20" Background="{Resource CuiFloatingSurfaceMaterial}" Active="{Binding HasNotice}">
+        <Text Text="{Binding Notice}" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" />
+        <Button ID="canvas-dismiss-notice" Action="9to1.Canvas.DismissNotice" AccessibleName="Dismiss" ToolTip="Dismiss" Width="30" MinWidth="30" Height="30" MinHeight="30" Padding="0 0" CornerRadius="15" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Column="1"><Image ID="canvas-dismiss-notice-icon" Source="icon:close" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+      </Container>
+      <Container ID="canvas-floating-tools" Type="Vertical Stack" Row="1" RowSpan="2" HorizontalAlignment="Center" VerticalAlignment="Bottom" CellGap="8" Margin="10 8 10 14" MaxWidth="960">
+        <Container ID="canvas-tool-options" Type="Vertical Stack" HorizontalAlignment="Center" Padding="9 6" CellGap="6" CornerRadius="23" AccessibleName="Tool options" Background="{Resource CuiFloatingSurfaceMaterial}" Active="{Binding ToolOptionsVisible}">
+          <Container Type="Wrap" CellGap="6" VerticalAlignment="Center" Active="{Binding PenPresetsVisible}" HorizontalAlignment="Center">
+            <Button ID="canvas-ink-fine" Action="9to1.Canvas.Ink.Fine" Content="Fine" AccessibleName="Fine" Interactive="{Binding CanEditInk}" MinHeight="32" Height="32" FontSize="13" FontWeight="SemiBold" CornerRadius="16" Padding="10 0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" />
+            <Button ID="canvas-ink-bold" Action="9to1.Canvas.Ink.Bold" Content="Bold" AccessibleName="Bold" Interactive="{Binding CanEditInk}" MinHeight="32" Height="32" FontSize="13" FontWeight="SemiBold" CornerRadius="16" Padding="10 0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" />
+            <Button ID="canvas-ink-highlight" Action="9to1.Canvas.Ink.Highlight" Content="Highlighter" AccessibleName="Highlighter" Interactive="{Binding CanEditInk}" MinHeight="32" Height="32" FontSize="13" FontWeight="SemiBold" CornerRadius="16" Padding="10 0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" />
+            <Input ID="ink-colour" Type="Text" Value="{Binding InkColourEntry, Mode=TwoWay}" PlaceholderText="#2563EB" Width="135" MinHeight="34" AccessibleName="Ink colour, RGB or ARGB" ToolTip="RGB or ARGB colour" Interactive="{Binding CanEditInk}" />
+            <Button ID="canvas-ink-applycolour" Action="9to1.Canvas.Ink.ApplyColour" Content="Use colour" AccessibleName="Use colour" Interactive="{Binding CanEditInk}" MinHeight="32" Height="32" FontSize="13" FontWeight="SemiBold" CornerRadius="16" Padding="10 0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" />
+          </Container>
+          <Container Type="Wrap" CellGap="12" VerticalAlignment="Center" Active="{Binding PenOptionsVisible}" HorizontalAlignment="Center">
+            <Container Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center">
+              <Button ID="ink-solid" Action="9to1.Canvas.Ink.Solid" AccessibleName="Solid ink" ToolTip="Solid ink" Width="34" MinWidth="34" Height="34" MinHeight="34" Padding="0 0" CornerRadius="17" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanEditInk}" IsEnabled="{Binding CanEditInk}" Selected="{Binding InkSolid}" SelectionRole="Navigation"><Image ID="ink-solid-icon" Source="icon:pen" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+              <Button ID="ink-marker" Action="9to1.Canvas.Ink.Marker" AccessibleName="Marker" ToolTip="Marker" Width="34" MinWidth="34" Height="34" MinHeight="34" Padding="0 0" CornerRadius="17" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanEditInk}" IsEnabled="{Binding CanEditInk}" Selected="{Binding InkMarker}" SelectionRole="Navigation"><Image ID="ink-marker-icon" Source="icon:highlighter" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+            </Container>
+            <Container Type="Horizontal Stack" CellGap="4" VerticalAlignment="Center">
+              <Image Source="icon:stroke-width" Width="17" Height="17" VerticalAlignment="Center" ToolTip="Stroke width" />
+              <Input ID="ink-width" Type="Slider" Minimum="0.5" Maximum="32" Value="{Binding InkWidth, Mode=TwoWay, Type=double}" Width="102" Height="30" VerticalAlignment="Center" AccessibleName="Pen width" Interactive="{Binding CanEditInk}" />
+              <Text Text="{Binding InkWidthLabel}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </Container>
+            <Container Type="Horizontal Stack" CellGap="1" VerticalAlignment="Center">
+              <Button ID="ink-swatch-black" Action="9to1.Canvas.Ink.Black" AccessibleName="Black ink" ToolTip="Black" Width="28" Height="30" MinWidth="28" MinHeight="30" Padding="2" Chromeless="True" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanEditInk}">
+                <Container ID="ink-swatch-black-colour" Type="Grid" Height="21" Width="21" CornerRadius="11" Background="#FF000000">
+                  <Container ID="ink-swatch-black-selected" Type="Grid" Active="{Binding InkSwatchBlack}" Width="9" Height="9" Background="#FFFFFFFF" CornerRadius="5" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Container>
+              </Button>
+              <Button ID="ink-swatch-blue" Action="9to1.Canvas.Ink.Blue" AccessibleName="Blue ink" ToolTip="Blue" Width="28" Height="30" MinWidth="28" MinHeight="30" Padding="2" Chromeless="True" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanEditInk}">
+                <Container ID="ink-swatch-blue-colour" Type="Grid" Height="21" Width="21" CornerRadius="11" Background="#FF2563EB">
+                  <Container ID="ink-swatch-blue-selected" Type="Grid" Active="{Binding InkSwatchBlue}" Width="9" Height="9" Background="#FFFFFFFF" CornerRadius="5" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Container>
+              </Button>
+              <Button ID="ink-swatch-green" Action="9to1.Canvas.Ink.Green" AccessibleName="Green ink" ToolTip="Green" Width="28" Height="30" MinWidth="28" MinHeight="30" Padding="2" Chromeless="True" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanEditInk}">
+                <Container ID="ink-swatch-green-colour" Type="Grid" Height="21" Width="21" CornerRadius="11" Background="#FF00866D">
+                  <Container ID="ink-swatch-green-selected" Type="Grid" Active="{Binding InkSwatchGreen}" Width="9" Height="9" Background="#FFFFFFFF" CornerRadius="5" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Container>
+              </Button>
+              <Button ID="ink-swatch-purple" Action="9to1.Canvas.Ink.Purple" AccessibleName="Purple ink" ToolTip="Purple" Width="28" Height="30" MinWidth="28" MinHeight="30" Padding="2" Chromeless="True" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanEditInk}">
+                <Container ID="ink-swatch-purple-colour" Type="Grid" Height="21" Width="21" CornerRadius="11" Background="#FF7E4ED4">
+                  <Container ID="ink-swatch-purple-selected" Type="Grid" Active="{Binding InkSwatchPurple}" Width="9" Height="9" Background="#FFFFFFFF" CornerRadius="5" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Container>
+              </Button>
+              <Button ID="ink-swatch-red" Action="9to1.Canvas.Ink.Red" AccessibleName="Red ink" ToolTip="Red" Width="28" Height="30" MinWidth="28" MinHeight="30" Padding="2" Chromeless="True" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanEditInk}">
+                <Container ID="ink-swatch-red-colour" Type="Grid" Height="21" Width="21" CornerRadius="11" Background="#FFD53942">
+                  <Container ID="ink-swatch-red-selected" Type="Grid" Active="{Binding InkSwatchRed}" Width="9" Height="9" Background="#FFFFFFFF" CornerRadius="5" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Container>
+              </Button>
+              <Button ID="ink-swatch-orange" Action="9to1.Canvas.Ink.Orange" AccessibleName="Orange ink" ToolTip="Orange" Width="28" Height="30" MinWidth="28" MinHeight="30" Padding="2" Chromeless="True" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanEditInk}">
+                <Container ID="ink-swatch-orange-colour" Type="Grid" Height="21" Width="21" CornerRadius="11" Background="#FFF68920">
+                  <Container ID="ink-swatch-orange-selected" Type="Grid" Active="{Binding InkSwatchOrange}" Width="9" Height="9" Background="#FFFFFFFF" CornerRadius="5" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Container>
+              </Button>
+            </Container>
+            <Container Type="Horizontal Stack" CellGap="4" VerticalAlignment="Center">
+              <Input ID="ink-opacity" Type="Slider" Minimum="0" Maximum="100" Value="{Binding InkOpacity, Mode=TwoWay, Type=double}" Width="92" Height="30" VerticalAlignment="Center" AccessibleName="Ink opacity" ToolTip="Opacity" Interactive="{Binding CanEditInk}" />
+              <Text Text="{Binding InkOpacityLabel}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </Container>
+            <Button ID="ink-presets" Action="9to1.Canvas.Ink.Presets" AccessibleName="Presets and more colours" ToolTip="Presets and more colours" Width="34" MinWidth="34" Height="34" MinHeight="34" Padding="0 0" CornerRadius="17" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanEditInk}" IsEnabled="{Binding CanEditInk}" Selected="{Binding PenPresetsVisible}"><Image ID="ink-presets-icon" Source="icon:sliders" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+          </Container>
+          <Container Type="Wrap" CellGap="4" VerticalAlignment="Center" Active="{Binding SelectionOptionsVisible}" HorizontalAlignment="Center">
+            <Button ID="canvas-selection-previous" Action="9to1.Canvas.Selection.Previous" AccessibleName="Previous stroke" ToolTip="Previous stroke" Width="34" MinWidth="34" Height="34" MinHeight="34" Padding="0 0" CornerRadius="17" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanChooseSelection}" IsEnabled="{Binding CanChooseSelection}"><Image ID="canvas-selection-previous-icon" Source="icon:chevron-left" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+            <Text Text="{Binding SelectedStrokeSummary}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <Button ID="canvas-selection-next" Action="9to1.Canvas.Selection.Next" AccessibleName="Next stroke" ToolTip="Next stroke" Width="34" MinWidth="34" Height="34" MinHeight="34" Padding="0 0" CornerRadius="17" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanChooseSelection}" IsEnabled="{Binding CanChooseSelection}"><Image ID="canvas-selection-next-icon" Source="icon:chevron-right" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+            <Container Type="Horizontal Stack" CellGap="1" VerticalAlignment="Center" Active="{Binding HasSelection}">
+              <Button ID="canvas-selection-left" Action="9to1.Canvas.Selection.Left" AccessibleName="Move left" ToolTip="Move left" Width="32" MinWidth="32" Height="32" MinHeight="32" Padding="0 0" CornerRadius="16" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanNudgeSelection}" IsEnabled="{Binding CanNudgeSelection}"><Image ID="canvas-selection-left-icon" Source="icon:arrow-left" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+              <Button ID="canvas-selection-up" Action="9to1.Canvas.Selection.Up" AccessibleName="Move up" ToolTip="Move up" Width="32" MinWidth="32" Height="32" MinHeight="32" Padding="0 0" CornerRadius="16" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanNudgeSelection}" IsEnabled="{Binding CanNudgeSelection}"><Image ID="canvas-selection-up-icon" Source="icon:arrow-up" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+              <Button ID="canvas-selection-down" Action="9to1.Canvas.Selection.Down" AccessibleName="Move down" ToolTip="Move down" Width="32" MinWidth="32" Height="32" MinHeight="32" Padding="0 0" CornerRadius="16" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanNudgeSelection}" IsEnabled="{Binding CanNudgeSelection}"><Image ID="canvas-selection-down-icon" Source="icon:arrow-down" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+              <Button ID="canvas-selection-right" Action="9to1.Canvas.Selection.Right" AccessibleName="Move right" ToolTip="Move right" Width="32" MinWidth="32" Height="32" MinHeight="32" Padding="0 0" CornerRadius="16" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanNudgeSelection}" IsEnabled="{Binding CanNudgeSelection}"><Image ID="canvas-selection-right-icon" Source="icon:arrow-right" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+            </Container>
+            <Button ID="canvas-selection-move" Action="9to1.Canvas.Selection.Move" Content="Move" AccessibleName="Move" Interactive="{Binding CanReviewSelectionMove}" MinHeight="32" Height="32" FontSize="13" FontWeight="SemiBold" CornerRadius="16" Padding="10 0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" />
+            <Button ID="canvas-selection-delete" Action="9to1.Canvas.Selection.Delete" AccessibleName="Review deletion" ToolTip="Review deletion" Width="34" MinWidth="34" Height="34" MinHeight="34" Padding="0 0" CornerRadius="17" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanDeleteSelection}" IsEnabled="{Binding CanDeleteSelection}"><Image ID="canvas-selection-delete-icon" Source="icon:delete" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+            <Button ID="canvas-selection-clear" Action="9to1.Canvas.Selection.Clear" AccessibleName="Clear selection" ToolTip="Clear selection" Width="34" MinWidth="34" Height="34" MinHeight="34" Padding="0 0" CornerRadius="17" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanClearSelection}" IsEnabled="{Binding CanClearSelection}"><Image ID="canvas-selection-clear-icon" Source="icon:close" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+          </Container>
+          <Container Type="Wrap" CellGap="4" VerticalAlignment="Center" Active="{Binding EraserOptionsVisible}" HorizontalAlignment="Center">
+            <Button ID="canvas-erase-natural" Action="9to1.Canvas.Erase.Natural" Content="Natural" AccessibleName="Natural" Interactive="{Binding CanNaturalErase}" MinHeight="32" Height="32" FontSize="13" FontWeight="SemiBold" CornerRadius="16" Padding="10 0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Selected="{Binding EraserNatural}" SelectionRole="Navigation" />
+            <Button ID="canvas-erase-quick" Action="9to1.Canvas.Erase.Quick" Content="Quick" AccessibleName="Quick" Interactive="{Binding CanQuickErase}" MinHeight="32" Height="32" FontSize="13" FontWeight="SemiBold" CornerRadius="16" Padding="10 0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Selected="{Binding EraserQuick}" SelectionRole="Navigation" />
+            <Container Type="Wrap" CellGap="4" VerticalAlignment="Center" Active="{Binding EraserNatural}">
+              <Button ID="canvas-erase-whole" Action="9to1.Canvas.Erase.Whole" Content="Whole stroke" AccessibleName="Whole stroke" Interactive="{Binding CanWholeErase}" MinHeight="32" Height="32" FontSize="13" FontWeight="SemiBold" CornerRadius="16" Padding="10 0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Selected="{Binding EraserWhole}" SelectionRole="Navigation" />
+              <Button ID="canvas-erase-partial" Action="9to1.Canvas.Erase.Partial" Content="Partial stroke" AccessibleName="Partial stroke" Interactive="{Binding CanPartialErase}" MinHeight="32" Height="32" FontSize="13" FontWeight="SemiBold" CornerRadius="16" Padding="10 0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Selected="{Binding EraserPartial}" SelectionRole="Navigation" />
+              <Button ID="canvas-erase-narrower" Action="9to1.Canvas.Erase.Narrower" AccessibleName="Decrease eraser width" ToolTip="Decrease eraser width" Width="34" MinWidth="34" Height="34" MinHeight="34" Padding="0 0" CornerRadius="17" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanEditEraser}" IsEnabled="{Binding CanEditEraser}"><Image ID="canvas-erase-narrower-icon" Source="icon:minus" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+              <Text Text="{Binding EraserWidthLabel}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <Button ID="canvas-erase-wider" Action="9to1.Canvas.Erase.Wider" AccessibleName="Increase eraser width" ToolTip="Increase eraser width" Width="34" MinWidth="34" Height="34" MinHeight="34" Padding="0 0" CornerRadius="17" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanEditEraser}" IsEnabled="{Binding CanEditEraser}"><Image ID="canvas-erase-wider-icon" Source="icon:plus" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+            </Container>
+            <Container Type="Wrap" CellGap="4" VerticalAlignment="Center" Active="{Binding EraserQuick}">
+              <Button ID="canvas-erase-previous" Action="9to1.Canvas.Erase.Previous" AccessibleName="Previous stroke" ToolTip="Previous stroke" Width="34" MinWidth="34" Height="34" MinHeight="34" Padding="0 0" CornerRadius="17" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanChooseEraseTarget}" IsEnabled="{Binding CanChooseEraseTarget}"><Image ID="canvas-erase-previous-icon" Source="icon:chevron-left" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+              <Text Text="{Binding EraseTargetSummary}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <Button ID="canvas-erase-next" Action="9to1.Canvas.Erase.Next" AccessibleName="Next stroke" ToolTip="Next stroke" Width="34" MinWidth="34" Height="34" MinHeight="34" Padding="0 0" CornerRadius="17" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanChooseEraseTarget}" IsEnabled="{Binding CanChooseEraseTarget}"><Image ID="canvas-erase-next-icon" Source="icon:chevron-right" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+              <Button ID="canvas-erase-chosen" Action="9to1.Canvas.Erase.Chosen" AccessibleName="Review deletion" ToolTip="Review deletion" Width="34" MinWidth="34" Height="34" MinHeight="34" Padding="0 0" CornerRadius="17" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanEraseChosenTarget}" IsEnabled="{Binding CanEraseChosenTarget}"><Image ID="canvas-erase-chosen-icon" Source="icon:delete" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+            </Container>
+          </Container>
+          <Text Active="{Binding HasMove}" Text="{Binding SelectionMoveSummary}" FontSize="12" HorizontalAlignment="Center" TextWrapping="Wrap" />
+        </Container>
+        <Container Type="Wrap" HorizontalAlignment="Center" VerticalAlignment="Bottom" CellGap="8">
+          <Container Type="Horizontal Stack" CellGap="3" Padding="5" MinHeight="48" Background="{Resource CuiFloatingSurfaceMaterial}" CornerRadius="24" ID="canvas-history" VerticalAlignment="Center">
+            <Button ID="canvas-undo" Action="9to1.Canvas.History.Undo" AccessibleName="Undo" ToolTip="Undo" Width="38" MinWidth="38" Height="38" MinHeight="38" Padding="0 0" CornerRadius="19" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanUndo}" IsEnabled="{Binding CanUndo}"><Image ID="canvas-undo-icon" Source="icon:undo" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+            <Button ID="canvas-redo" Action="9to1.Canvas.History.Redo" AccessibleName="Redo" ToolTip="Redo" Width="38" MinWidth="38" Height="38" MinHeight="38" Padding="0 0" CornerRadius="19" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanRedo}" IsEnabled="{Binding CanRedo}"><Image ID="canvas-redo-icon" Source="icon:redo" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+          </Container>
+          <Container ID="canvas-primary-toolbar" Background="{Resource CuiFloatingSurfaceMaterial}" Padding="5" CornerRadius="24" AccessibleName="Drawing tools" Type="Wrap" CellGap="3" HorizontalAlignment="Center">
+            <Button ID="canvas-tool-select" Action="9to1.Canvas.Tool.select" AccessibleName="Select" ToolTip="Select (V)" Interactive="{Binding CanSelectTool}" Selected="{Binding SelectToolSelected}" SelectionRole="Navigation" Height="38" MinHeight="38" MinWidth="40" Padding="9 0" CornerRadius="19" BorderWidth="0" Background="{Resource CuiTransparentBrush}">
+              <Container ID="canvas-tool-select-body" Type="Horizontal Stack" CellGap="0" VerticalAlignment="Center">
+                <Image ID="canvas-tool-select-icon" Source="icon:select" Width="20" Height="20" VerticalAlignment="Center" />
+                <Text Text="{Binding SelectToolLabel}" Active="{Binding SelectToolSelected}" FontWeight="SemiBold" FontSize="13" Margin="7 0 4 0" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Button ID="canvas-tool-pan" Action="9to1.Canvas.Tool.pan" AccessibleName="Pan" ToolTip="Pan (H)" Interactive="{Binding CanPanTool}" Selected="{Binding PanToolSelected}" SelectionRole="Navigation" Height="38" MinHeight="38" MinWidth="40" Padding="9 0" CornerRadius="19" BorderWidth="0" Background="{Resource CuiTransparentBrush}">
+              <Container ID="canvas-tool-pan-body" Type="Horizontal Stack" CellGap="0" VerticalAlignment="Center">
+                <Image ID="canvas-tool-pan-icon" Source="icon:pan" Width="20" Height="20" VerticalAlignment="Center" />
+                <Text Text="{Binding PanToolLabel}" Active="{Binding PanToolSelected}" FontWeight="SemiBold" FontSize="13" Margin="7 0 4 0" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Button ID="canvas-tool-pen" Action="9to1.Canvas.Tool.pen" AccessibleName="Pen" ToolTip="Pen (P)" Interactive="{Binding CanPenTool}" Selected="{Binding PenToolSelected}" SelectionRole="Navigation" Height="38" MinHeight="38" MinWidth="40" Padding="9 0" CornerRadius="19" BorderWidth="0" Background="{Resource CuiTransparentBrush}">
+              <Container ID="canvas-tool-pen-body" Type="Horizontal Stack" CellGap="0" VerticalAlignment="Center">
+                <Image ID="canvas-tool-pen-icon" Source="icon:pen" Width="20" Height="20" VerticalAlignment="Center" />
+                <Text Text="{Binding PenToolLabel}" Active="{Binding PenToolSelected}" FontWeight="SemiBold" FontSize="13" Margin="7 0 4 0" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Button ID="canvas-tool-eraser" Action="9to1.Canvas.Tool.eraser" AccessibleName="Eraser" ToolTip="Eraser (E)" Interactive="{Binding CanEraserTool}" Selected="{Binding EraserToolSelected}" SelectionRole="Navigation" Height="38" MinHeight="38" MinWidth="40" Padding="9 0" CornerRadius="19" BorderWidth="0" Background="{Resource CuiTransparentBrush}">
+              <Container ID="canvas-tool-eraser-body" Type="Horizontal Stack" CellGap="0" VerticalAlignment="Center">
+                <Image ID="canvas-tool-eraser-icon" Source="icon:eraser" Width="20" Height="20" VerticalAlignment="Center" />
+                <Text Text="{Binding EraserToolLabel}" Active="{Binding EraserToolSelected}" FontWeight="SemiBold" FontSize="13" Margin="7 0 4 0" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Button ID="canvas-tool-insert" Action="9to1.Canvas.Tool.insert" AccessibleName="Insert" ToolTip="Insert" Interactive="{Binding CanInsertTool}" Selected="{Binding InsertToolSelected}" SelectionRole="Navigation" Height="38" MinHeight="38" MinWidth="40" Padding="9 0" CornerRadius="19" BorderWidth="0" Background="{Resource CuiTransparentBrush}">
+              <Container ID="canvas-tool-insert-body" Type="Horizontal Stack" CellGap="0" VerticalAlignment="Center">
+                <Image ID="canvas-tool-insert-icon" Source="icon:plus" Width="20" Height="20" VerticalAlignment="Center" />
+                <Text Text="{Binding InsertToolLabel}" Active="{Binding InsertToolSelected}" FontWeight="SemiBold" FontSize="13" Margin="7 0 4 0" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Button ID="canvas-tool-tools" Action="9to1.Canvas.Tool.tools" AccessibleName="Tools" ToolTip="Tools" Interactive="{Binding CanToolsTool}" Selected="{Binding ToolsToolSelected}" SelectionRole="Navigation" Height="38" MinHeight="38" MinWidth="40" Padding="9 0" CornerRadius="19" BorderWidth="0" Background="{Resource CuiTransparentBrush}">
+              <Container ID="canvas-tool-tools-body" Type="Horizontal Stack" CellGap="0" VerticalAlignment="Center">
+                <Image ID="canvas-tool-tools-icon" Source="icon:tools" Width="20" Height="20" VerticalAlignment="Center" />
+                <Text Text="{Binding ToolsToolLabel}" Active="{Binding ToolsToolSelected}" FontWeight="SemiBold" FontSize="13" Margin="7 0 4 0" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Button ID="canvas-tool-ai" Action="9to1.Canvas.Tool.ai" AccessibleName="AI" ToolTip="AI" Interactive="{Binding CanAITool}" Selected="{Binding AIToolSelected}" SelectionRole="Navigation" Height="38" MinHeight="38" MinWidth="40" Padding="9 0" CornerRadius="19" BorderWidth="0" Background="{Resource CuiTransparentBrush}">
+              <Container ID="canvas-tool-ai-body" Type="Horizontal Stack" CellGap="0" VerticalAlignment="Center">
+                <Image ID="canvas-tool-ai-icon" Source="icon:sparkles" Width="20" Height="20" VerticalAlignment="Center" />
+                <Text Text="{Binding AIToolLabel}" Active="{Binding AIToolSelected}" FontWeight="SemiBold" FontSize="13" Margin="7 0 4 0" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Button ID="canvas-ai-indicator" Action="9to1.Canvas.Tool.ai" Content="{Binding AiIndicatorLabel}" AccessibleName="Restore Canvas AI" Interactive="{Binding CanAITool}" Active="{Binding AiIndicatorVisible}" />
+          </Container>
         </Container>
       </Container>
     </Container>

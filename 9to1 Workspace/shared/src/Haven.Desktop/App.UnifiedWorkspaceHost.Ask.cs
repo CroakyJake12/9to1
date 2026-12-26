@@ -8,6 +8,7 @@ using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Chat;
 using Haven.Desktop.Views.Pages.Work;
 using HavenOS.Apps.Browse;
+using HavenOS.Apps.Canvas;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Haven.Desktop;
@@ -19,7 +20,8 @@ public sealed partial class App
         private sealed partial class SharedHostContext : IBrowseAskHost
         {
             private sealed record AppSource(Guid TabId, AppContentAddress Address, string Title,
-                WeakReference<IBrowseAppContentSession> Owner, string? DocumentId, string? SelectionId)
+                WeakReference<IBrowseAppContentSession> Owner, string? DocumentId, string? SelectionId,
+                CanvasHostSurface.SavedContext? Drawing = null)
                 : BrowseAskReference($"tab-{TabId:N}", Title, "App tab");
 
             private sealed record FileSource(string Path, string Name, long Length, DateTime LastWrite)
@@ -49,10 +51,13 @@ public sealed partial class App
                     chrome.ObserveOriginalAppContent(tab.Id) is not { IsPublicationCurrent: true } owner)
                     return null;
                 var live = _host.CaptureWorkDocument(tab);
-                var label = live is { HasLiveContent: true }
+                var drawing = tab.Address.Authority == "canvas" && owner is IBrowseNativeAppContentSession original &&
+                    original.OriginalNativeView is CanvasHostSurface surface ? surface.ObserveSavedContext() : null;
+                var label = drawing is not null ? $"{drawing.File.Title} · saved summary" :
+                    live is { HasLiveContent: true }
                     ? $"{live.AppLabel} · {(live.SelectionKind == "slide" ? live.SelectionLabel : live.DocumentTitle)}"
                     : $"{tab.Title} · tab title";
-                return new AppSource(tab.Id, tab.Address, label, new(owner), live?.DocumentId, live?.SelectionId);
+                return new AppSource(tab.Id, tab.Address, label, new(owner), live?.DocumentId, live?.SelectionId, drawing);
             }
 
             public async Task<IReadOnlyList<BrowseAskReference>> DiscoverAsync(BrowseTabSnapshot tab, CancellationToken token)
@@ -111,9 +116,29 @@ public sealed partial class App
                 return snapshot;
             }
 
-            private ChatAppReference BindApp(AppSource source, AuthenticatedResourceActor actor)
+            private async Task<ChatAppReference> BindAppAsync(AppSource source, AuthenticatedResourceActor actor, CancellationToken caller)
             {
                 var snapshot = ResolveApp(source);
+                if (source.Drawing is { } expected)
+                {
+                    if (!source.Owner.TryGetTarget(out var owner) || owner is not IBrowseNativeAppContentSession native ||
+                        native.OriginalNativeView is not CanvasHostSurface canvas ||
+                        await canvas.ReadSavedSummaryAsync(expected, caller) is not { } summary)
+                        throw new UnauthorizedAccessException("This drawing needs a fresh selection.");
+                    return new ChatAppReference(source.TabId, source.Title, expected.Revision.ToString("N"), summary, async token =>
+                    {
+                        if (await _host.ObserveActorAsync(token).ConfigureAwait(false) != actor)
+                            throw new UnauthorizedAccessException("The profile changed. Choose the drawing again.");
+                        var read = await Dispatcher.UIThread.InvokeAsync<Task<string?>>(() =>
+                        {
+                            token.ThrowIfCancellationRequested();
+                            ResolveApp(source);
+                            return canvas.ReadSavedSummaryAsync(expected, token);
+                        }).GetTask().ConfigureAwait(false);
+                        if (await read.ConfigureAwait(false) != summary)
+                            throw new UnauthorizedAccessException("This drawing changed. Attach it again.");
+                    });
+                }
                 var text = snapshot is { HasLiveContent: true } document
                     ? string.IsNullOrWhiteSpace(document.SelectionExcerpt) ? document.DocumentContent : document.SelectionExcerpt
                     : source.Title;
@@ -153,7 +178,7 @@ public sealed partial class App
                         switch (item)
                         {
                             case AppSource app:
-                                apps.Add(BindApp(app, actor));
+                                apps.Add(await BindAppAsync(app, actor, token));
                                 break;
                             case FileSource file:
                                 var info = new FileInfo(file.Path);

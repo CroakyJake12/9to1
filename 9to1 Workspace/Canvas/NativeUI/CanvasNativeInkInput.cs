@@ -27,6 +27,7 @@ public sealed class CanvasNativeInkInput : IDisposable
     private bool _disposed, _submitting, _submitted, _releasing;
     public event EventHandler? Changed;
     public string Status { get; private set; } = "Pen input: native pressure and tilt when available; mouse and touch use pressure 0.5.";
+    internal bool StageUntilSave { get; init; }
     public bool IsCapturing => _pointer is not null;
     public bool HasSubmittedStroke => _submitted;
 
@@ -58,7 +59,8 @@ public sealed class CanvasNativeInkInput : IDisposable
         if (!Add(position.X, position.Y, point.Properties, args.Pointer.Type)) return;
         args.Pointer.Capture(_viewport);
         args.PreventGestureRecognition();
-        Status = "Stroke captured locally. Release to review the exact owning operation.";
+        _viewport.InkDraft.Preview(_samples, _style);
+        Status = "Drawing…";
         Changed?.Invoke(this, EventArgs.Empty); args.Handled = true;
     }
     private void Moved(object? sender, PointerEventArgs args)
@@ -71,6 +73,7 @@ public sealed class CanvasNativeInkInput : IDisposable
             { CancelCapture("The stroke left the displayed document bounds; no change was submitted."); return; }
             if (!Add(position.X, position.Y, point.Properties, args.Pointer.Type)) return;
         }
+        if (_style is not null) _viewport.InkDraft.Preview(_samples, _style);
         args.Handled = true;
     }
     private void Released(object? sender, PointerReleasedEventArgs args)
@@ -89,6 +92,13 @@ public sealed class CanvasNativeInkInput : IDisposable
             var intent = _expectedStoreId==Guid.Empty
                 ? CanvasStrokeWriteIntent.Capture(_fileId,_filesRevision,_captured.Value.ArtifactId,_captured.Value.RevisionId,Guid.NewGuid(),_samples,_style)
                 : CanvasStrokeWriteIntent.Capture(_fileId,_filesRevision,_captured.Value.ArtifactId,_captured.Value.RevisionId,Guid.NewGuid(),_expectedStoreId,_samples,_style);
+            if (StageUntilSave)
+            {
+                _viewport.InkDraft.Preview(_samples, _style);
+                _viewport.InkDraft.Stage(intent);
+                Status = "Unsaved changes";
+                return;
+            }
             // Native MouseUp clears capture immediately after this event. Finish the exact
             // immutable intent now; no native event args or mutable samples cross the queue.
             _submitting = true; _submitted = true;
@@ -153,13 +163,18 @@ public sealed class CanvasNativeInkInput : IDisposable
         finally { _submitting = false; NotifyReleased(); }
     }
     private void ClearCapturedInput()
-    { _samples.Clear(); _captured = null; _style = null; }
+    { _viewport.InkDraft.ClearPreview(); _samples.Clear(); _captured = null; _style = null; }
     private void RetainReleaseFailure(Exception error)
     { if (!_releaseErrors.Any(existing => ReferenceEquals(existing, error))) _releaseErrors.Add(error); }
     private void NotifyReleased()
     { try { Changed?.Invoke(this, EventArgs.Empty); } catch (Exception error) { RetainReleaseFailure(error); } }
     private bool Add(double x, double y, PointerPointProperties properties, PointerType type)
     {
+        if (StageUntilSave && !_viewport.InkDraft.Fits(_samples.Count + 1))
+        {
+            CancelCapture("Save your current strokes before drawing more.");
+            return false;
+        }
         if (_samples.Count >= RnoteCanvasEngine.MaximumStrokeSamples)
         { CancelCapture("This stroke exceeds the supported sample count; no partial stroke was submitted."); return false; }
         var pen = type == PointerType.Pen;
@@ -176,7 +191,7 @@ public sealed class CanvasNativeInkInput : IDisposable
         finally { _releasing = false; }
     }
     private void CancelCapture(string reason)
-    { ReleaseCapture(); _samples.Clear(); _captured = null; _style = null; Status = reason; Changed?.Invoke(this, EventArgs.Empty); }
+    { ReleaseCapture(); ClearCapturedInput(); Status = reason; Changed?.Invoke(this, EventArgs.Empty); }
     private void CaptureLost(object? sender, PointerCaptureLostEventArgs args)
     { if (!_releasing && _pointer is not null) CancelCapture("Native pointer capture ended; no change was submitted."); }
     private void ToolChanged(object? sender, EventArgs args)

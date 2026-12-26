@@ -25,6 +25,8 @@ internal sealed class CanvasBrowseAppContentSession : IBrowseNativeAppContentSes
     private Task? _initializationWork, _closeWork;
     private Task<IBrowseAppContentClosePreparation?>? _preparation;
     private CanvasHostSurface? _surface;
+    internal Func<Guid, bool>? RequestAsk { get; init; }
+
     private Preparation? _prepared;
     private volatile bool _published, _closing;
 
@@ -115,6 +117,7 @@ internal sealed class CanvasBrowseAppContentSession : IBrowseNativeAppContentSes
             var requested = CanvasBrowseAppContentAddress.Parse(_request.Address);
             await originals.AwaitAsync(originals.Invoke(() => requested.Store is { } store && requested.File is { } file
                 ? surface.InitializeFromFilesAsync(store, file, linked.Token) : surface.InitializeAsync(linked.Token)));
+            surface.RequestAsk = () => IsPublicationCurrent && RequestAsk?.Invoke(_request.TabId) == true;
             surface.CurrentDocumentChanged += OnDocumentChanged;
             OnDocumentChanged(surface, EventArgs.Empty);
             await originals.AwaitAsync(originals.Invoke(() => _route.RevalidateAsync(linked.Token)));
@@ -278,6 +281,7 @@ internal sealed class CanvasBrowseAppContentSession : IBrowseNativeAppContentSes
         void BeginContentClose()
         {
             if (_surface is not { } surface) return;
+            surface.RequestAsk = null;
             surface.CurrentDocumentChanged -= OnDocumentChanged;
             if (_surfaceClose is not null) return;
             Capture(() => _surfaceClose = surface.CloseAndDrainAsync());

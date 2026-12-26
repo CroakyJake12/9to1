@@ -28,6 +28,7 @@ public interface ICanvasSelectionInput
     bool HasMovePreview { get; }
     bool HasSubmittedOperation { get; }
     string TargetSummary { get; }
+    string ShortLabel => TargetSummary;
     string MoveSummary { get; }
     string Status { get; }
     string FeedbackStatus { get; }

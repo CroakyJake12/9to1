@@ -234,8 +234,14 @@
        finish starting") on every launch. Placed on the publish-root project
        because Content items in the referenced Canvas library do not flow
        into the publish output. -->
-  <ItemGroup Condition="('$(RuntimeIdentifier)' == 'linux-x64' or ('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Linux')) and '$(Platform)' != 'arm64' and '$(Platform)' != 'ARM64' and '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64')) and Exists('..\..\..\Canvas\rnote-poc\target\release\libcakeos_canvas_rnote_poc.so')">
-    <Content Include="..\..\..\Canvas\rnote-poc\target\release\libcakeos_canvas_rnote_poc.so">
+  <PropertyGroup Condition="('$(RuntimeIdentifier)' == 'linux-x64' or ('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Linux')) and '$(Platform)' != 'arm64' and '$(Platform)' != 'ARM64' and '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64'))">
+    <!-- The supported source producer builds outside the historical tracked target.
+         Never replace a registered package library in place. -->
+    <CanvasLinuxX64Library>$(MSBuildThisFileDirectory)../../../Canvas/obj/rnote-linux-x64/x86_64-unknown-linux-gnu/release/libcakeos_canvas_rnote_poc.so</CanvasLinuxX64Library>
+    <CanvasLinuxX64Library Condition="!Exists('$(CanvasLinuxX64Library)')">$(MSBuildThisFileDirectory)../../../Canvas/rnote-poc/target/release/libcakeos_canvas_rnote_poc.so</CanvasLinuxX64Library>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(CanvasLinuxX64Library)' != '' and Exists('$(CanvasLinuxX64Library)')">
+    <Content Include="$(CanvasLinuxX64Library)">
       <Link>libcakeos_canvas_rnote_poc.so</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

@@ -51,5 +51,25 @@
         }
       ]
     }
+  ],
+  "compose_patches": [
+    {
+      "file": "0003-retain-closed-ink-segments.patch",
+      "bytes": 477,
+      "sha256": "baf796fd120dfb4d883717f032f2bab2abe3c316055c9e1756dce743cbe4d802",
+      "files": [
+        {
+          "path": "src/style/smooth/mod.rs",
+          "before": {
+            "bytes": 17791,
+            "sha256": "18e7b1b60207ca555f22da27a42515b0b031785d9ffb0a06cd731019f5060f6c"
+          },
+          "after": {
+            "bytes": 17974,
+            "sha256": "8f317c545db5c6f07e6e7635d1aed68ceb9f3ed3e4561474556910b81825e4a4"
+          }
+        }
+      ]
+    }
   ]
 }

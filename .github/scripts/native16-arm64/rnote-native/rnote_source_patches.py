@@ -49,19 +49,25 @@ def apply_vendor_patches(root, vendor):
     require(manifest.get("schema") == "9to1.rnote-reviewed-source-patches/v1" and
             manifest.get("upstream_revision") == REVISION and manifest.get("package") == "rnote-engine" and
             manifest.get("package_version") == "0.14.2", "Wrong derivative source manifest")
+    results = _apply_package(vendor, folder, "rnote-engine", manifest.get("patches"))
+    results["compose"] = _apply_package(vendor, folder, "rnote-compose", manifest.get("compose_patches"))
+    return results
+
+
+def _apply_package(vendor, folder, package_name, steps):
+    require(package_name in ("rnote-engine", "rnote-compose"), "Unknown Rnote crate")
     candidates = []
     for item in vendor.iterdir():
         if item.is_dir() and not item.is_symlink() and (item / "Cargo.toml").is_file():
             package = tomllib.loads((item / "Cargo.toml").read_text()).get("package", {})
-            if package.get("name") == "rnote-engine" and package.get("version") == "0.14.2":
+            if package.get("name") == package_name and package.get("version") == "0.14.2":
                 candidates.append(item)
-    require(len(candidates) == 1, "Expected exactly one locked rnote-engine vendor package")
+    require(len(candidates) == 1, "Expected exactly one locked vendor package for " + package_name)
     engine = candidates[0]
     checksum_path = engine / ".cargo-checksum.json"
     original_checksum = identity(checksum_path)
     checksum = json.loads(checksum_path.read_text())
     require(checksum.get("package") is None and isinstance(checksum.get("files"), dict), "Expected a git-source Cargo checksum manifest")
-    steps = manifest.get("patches")
     require(isinstance(steps, list) and steps, "No reviewed derivative patches")
     targets = set()
     for step in steps:
@@ -70,8 +76,8 @@ def apply_vendor_patches(root, vendor):
         names = [str(relative(row["path"])) for row in step["files"]]
         require(names and len(names) == len(set(names)), "Duplicate or empty patch file set")
         text = (folder / name).read_text()
-        before = re.findall(r'^--- a/crates/rnote-engine/([^\t\n ]+)$', text, re.M)
-        after = re.findall(r'^\+\+\+ b/crates/rnote-engine/([^\t\n ]+)$', text, re.M)
+        before = re.findall(r'^--- a/crates/' + re.escape(package_name) + r'/([^\t\n ]+)$', text, re.M)
+        after = re.findall(r'^\+\+\+ b/crates/' + re.escape(package_name) + r'/([^\t\n ]+)$', text, re.M)
         # Reject unrecognised extra file headers, creations/deletions and path tricks.
         require(before == after == names and len(re.findall(r'^--- ', text, re.M)) == len(names)
                 and len(re.findall(r'^\+\+\+ ', text, re.M)) == len(names), "Patch target set differs from reviewed manifest")

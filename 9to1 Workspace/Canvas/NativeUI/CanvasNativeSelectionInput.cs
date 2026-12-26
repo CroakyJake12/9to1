@@ -31,6 +31,9 @@ public sealed class CanvasNativeSelectionInput : ICanvasSelectionInput, IDisposa
     public string FeedbackStatus { get; private set; } = "Select a stroke to show its retained donor path.";
     public bool HasSubmittedOperation => _submitted;
     public bool HasTarget => _target is { } id && _entries.ContainsKey(id);
+    internal Guid? SelectedId => HasTarget ? _target : null;
+    public string ShortLabel => _target is { } id && _entries.TryGetValue(id, out var entry)
+        ? $"Stroke {entry.Position} of {entry.Count}" : "Select a stroke";
     public string TargetSummary => _target is { } id && _entries.TryGetValue(id, out var entry) ? entry.Summary : "No stroke selected";
     public string MoveSummary => HasMovePreview ? $"Move preview: X {_deltaX:0.##}, Y {_deltaY:0.##}. The document is unchanged until Home commits." : "No move preview";
     public bool IsAvailable => !_retiring && !_disposed && !_submitted && _unavailable is null && _snapshot is not null &&

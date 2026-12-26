@@ -13,7 +13,7 @@ namespace HavenOS.Apps.Canvas;
 
 /// <summary>A retained native viewport over the owning structured Canvas document.
 /// The route owns the document lifetime; this control owns only its operation raster.</summary>
-public class CanvasNativeViewport : UserControl, IDisposable
+public partial class CanvasNativeViewport : UserControl, IDisposable
 {
     private readonly CanvasRnoteDocument _document;
     private readonly ICuiSceneReadiness _readiness;
@@ -32,7 +32,7 @@ public class CanvasNativeViewport : UserControl, IDisposable
     private Vector _pan;
     private IPointer? _panPointer;
     private Point _panStart;
-    private bool _panWithPrimaryButton;
+    private bool _panWithPrimaryButton, _temporaryPan;
     public bool PanWithPrimaryButton
     {
         get => _panWithPrimaryButton;
@@ -50,8 +50,18 @@ public class CanvasNativeViewport : UserControl, IDisposable
         _selectionBrushBinding = _selectionFeedback.Bind(SelectionFeedbackControl.OutlineBrushProperty,
             _selectionFeedback.GetResourceObservable("CuiAccentBrush"));
         ClipToBounds = true;
+        Focusable = true;
+        KeyDown += (_, args) =>
+        {
+            if (args.Key != Key.Space || args.KeyModifiers != KeyModifiers.None || _panPointer is not null) return;
+            _temporaryPan = true;
+            args.Handled = true;
+        };
+        KeyUp += (_, args) => { if (args.Key == Key.Space) _temporaryPan = false; };
+        LostFocus += (_, _) => _temporaryPan = false;
         _image.RenderTransformOrigin = RelativePoint.TopLeft;
-        Content = new Grid { Children = { _image, _status, _selectionFeedback } };
+        InkDraft = new CanvasInkDraft(this);
+        Content = new Grid { Children = { _image, InkDraft, _status, _selectionFeedback } };
         PointerWheelChanged += Wheel;
         PointerPressed += BeginPan;
         PointerMoved += ContinuePan;
@@ -115,6 +125,7 @@ public class CanvasNativeViewport : UserControl, IDisposable
                 _status.IsVisible = false;
                 old?.Dispose();
                 _selectionFeedback.Reproject();
+                InkDraft?.InvalidateVisual();
                 return true;
             }
             catch { bitmap.Dispose(); throw; }
@@ -205,6 +216,7 @@ public class CanvasNativeViewport : UserControl, IDisposable
         if (change.Property == BoundsProperty && _selectionFeedback is not null)
         {
             _selectionFeedback.Reproject();
+            InkDraft?.InvalidateVisual();
             ViewChanged?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -218,6 +230,7 @@ public class CanvasNativeViewport : UserControl, IDisposable
     {
         _image.RenderTransform = new MatrixTransform(new Matrix(_zoom, 0, 0, _zoom, _pan.X, _pan.Y));
         _selectionFeedback.Reproject();
+        InkDraft?.InvalidateVisual();
         ViewChanged?.Invoke(this, EventArgs.Empty);
     }
     private void Wheel(object? sender, PointerWheelEventArgs args)
@@ -228,7 +241,8 @@ public class CanvasNativeViewport : UserControl, IDisposable
     {
         if (_disposed || _bitmap is null || _panPointer is not null) return;
         var point = args.GetCurrentPoint(this);
-        if (!(PanWithPrimaryButton && point.Properties.IsLeftButtonPressed) &&
+        if (point.Properties.IsLeftButtonPressed) Focus();
+        if (!((PanWithPrimaryButton || _temporaryPan) && point.Properties.IsLeftButtonPressed) &&
             !(args.Pointer.Type == PointerType.Mouse && point.Properties.IsMiddleButtonPressed)) return;
         _panPointer = args.Pointer; _panStart = point.Position;
         args.Pointer.Capture(this); args.PreventGestureRecognition(); args.Handled = true;
@@ -249,6 +263,7 @@ public class CanvasNativeViewport : UserControl, IDisposable
     {
         ReleasePan();
         _selectionFeedback.Clear();
+        InkDraft.InvalidateVisual();
         _image.Source = null;
         _bitmap?.Dispose();
         _bitmap = null;

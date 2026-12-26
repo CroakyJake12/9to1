@@ -22,8 +22,17 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
     private string _selection = "No content selected";
     private string? _unavailableToolStatus;
     private int _viewZoomPercent = 100;
+    private bool _showPenOptions;
+    private string _typedColour = "#000000";
+    private static readonly IReadOnlyDictionary<string, string> InkColours =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Black"] = "#FF000000", ["Red"] = "#FFD53942", ["Blue"] = "#FF2563EB",
+            ["Green"] = "#FF00866D", ["Purple"] = "#FF7E4ED4", ["Orange"] = "#FFF68920"
+        };
     public string ViewZoomLabel => _viewZoomPercent.ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
     public event PropertyChangedEventHandler? PropertyChanged;
+    public Func<bool>? RequestAsk { get; init; }
 
     public CanvasCuiWorkspace(Func<CanvasWorkspaceCommand, CancellationToken, ValueTask> dispatch,
         Func<CanvasWorkspaceCommandKind, bool> isAvailable, CanvasToolState? tools = null,ICanvasEraserInput? eraser = null, ICanvasSelectionInput? selection = null)
@@ -36,17 +45,11 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
         if (_tools is not null) _tools.Changed += ToolsChanged;
     }
 
-    public static CuiDocument LoadDocument()
-    {
-        const string name = "HavenOS.Apps.Canvas.UI.CanvasWorkspace.cui";
-        using var stream = typeof(CanvasCuiWorkspace).Assembly.GetManifestResourceStream(name) ?? throw new InvalidDataException("Canonical Canvas CUI source is missing.");
-        using var reader = new StreamReader(stream);
-        var parser = new CuiRichParser();
-        var document = parser.Parse(reader.ReadToEnd(), name);
-        if (parser.Diagnostics.Diagnostics.Any(diagnostic => diagnostic.Severity == CuiDiagnosticSeverity.Error))
-            throw new InvalidDataException(string.Join(Environment.NewLine, parser.Diagnostics.Diagnostics));
-        return document;
-    }
+    public const string WorkspaceSource = "UI/CanvasWorkspace.cui";
+    public const string HostSource = "Host/UI/CanvasHost.cui";
+
+    public static CuiDocument LoadDocument() =>
+        new CuiEmbeddedViews(typeof(CanvasCuiWorkspace).Assembly).LoadStateful(WorkspaceSource);
 
     public void Refresh(CanvasArtifact? snapshot, string persistenceStatus, CanvasImportCompatibilityReport? report = null,
         IReadOnlyList<Guid>? selectedIds = null)
@@ -83,8 +86,30 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
                 return true;
             }
         }
+        if (path.StartsWith("InkSwatch", StringComparison.Ordinal) && InkColours.TryGetValue(path[9..], out var colour))
+        {
+            value = string.Equals(_tools?.InkStyle.Color, colour, StringComparison.OrdinalIgnoreCase);
+            return true;
+        }
         value = path switch
         {
+            "Notice" => _unavailableToolStatus ?? "",
+            "HasNotice" => !string.IsNullOrEmpty(_unavailableToolStatus),
+            "InkWidth" => _tools?.InkStyle.BaseWidth ?? 2.5,
+            "InkWidthLabel" => $"{_tools?.InkStyle.BaseWidth:0.#} px",
+            "InkOpacity" => (_tools?.InkStyle.Opacity ?? 1) * 100,
+            "InkOpacityLabel" => $"{Math.Round((_tools?.InkStyle.Opacity ?? 1) * 100)}%",
+            "InkSolid" => _tools?.InkStyle.Kind == CanvasRnoteInkKind.Solid,
+            "InkMarker" => _tools?.InkStyle.Kind == CanvasRnoteInkKind.Marker,
+            "InkColourEntry" => _typedColour,
+            "PenPresetsVisible" => _showPenOptions && _tools?.Selected == CanvasPrimaryTool.Pen,
+            "EraserNatural" => _tools?.EraserOptions.Mode == CanvasEraserMode.Natural,
+            "EraserQuick" => _tools?.EraserOptions.Mode == CanvasEraserMode.Quick,
+            "EraserPartial" => _tools?.EraserOptions.NaturalStyle == CanvasNaturalEraserStyle.PartialStroke,
+            "EraserWhole" => _tools?.EraserOptions.NaturalStyle == CanvasNaturalEraserStyle.WholeStroke,
+            "EraserWidthLabel" => $"{_tools?.EraserOptions.Width:0.#} px",
+            "HasSelection" => _selectionInput?.HasTarget == true,
+            "HasMove" => _selectionInput?.HasMovePreview == true,
             "DisplayName" => _snapshot?.DisplayName ?? "Canvas",
             "ViewZoomLabel" => ViewZoomLabel,
             "PersistenceStatus" => _persistence,
@@ -100,7 +125,7 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
             "CanNudgeSelection" => SelectionActionAvailable("9to1.Canvas.Selection.Right"),
             "CanReviewSelectionMove" => SelectionActionAvailable("9to1.Canvas.Selection.Move"),
             "CanDeleteSelection" => SelectionActionAvailable("9to1.Canvas.Selection.Delete"),
-            "SelectedStrokeSummary" => _selectionInput?.TargetSummary ?? "No stroke selected",
+            "SelectedStrokeSummary" => _selectionInput?.ShortLabel ?? "Select a stroke",
             "SelectionMoveSummary" => _selectionInput?.MoveSummary ?? "No move preview",
             "SelectionInputStatus" => _selectionInput?.Status ?? "The native selection port is unavailable",
             "SelectionFeedbackStatus" => _selectionInput?.FeedbackStatus ?? "Selection feedback is unavailable",
@@ -113,7 +138,7 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
             "CanOpen" => _snapshot is not null,
             "CanImport" => _snapshot is not null,
             "CanFlush" => _snapshot is not null,
-            "CanExport" => _snapshot is not null,
+            "CanExport" => IsActionAvailable("9to1.Canvas.Artifact.Export") == true,
             "CanUndo" => IsActionAvailable("9to1.Canvas.History.Undo") == true,
             "CanFitView" => IsActionAvailable("9to1.Canvas.View.Fit") == true,
             "CanZoomIn" => IsActionAvailable("9to1.Canvas.View.ZoomIn") == true,
@@ -132,7 +157,7 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
             "EraserOptionsVisible" => _tools?.Selected==CanvasPrimaryTool.Eraser,
             "CanEditInk" => IsActionAvailable("9to1.Canvas.Ink.Solid") == true,
             "SelectedToolName" => _tools?.Selected.ToString() ?? "Select",
-            "ToolOptionsVisible" => _tools is not null && _tools.Selected != CanvasPrimaryTool.AI && !CanvasToolState.Definitions[(int)_tools.Selected].Options.IsEmpty,
+            "ToolOptionsVisible" => _tools?.Selected is CanvasPrimaryTool.Pen or CanvasPrimaryTool.Select or CanvasPrimaryTool.Eraser,
             "ToolOptionsSummary" => OptionsSummary(),
             "ToolCapabilityStatus" => _unavailableToolStatus ?? (_tools is null ? "Native tool input is unavailable" : _tools.Capability(_tools.Selected).Reason),
             "AiSurfaceVisible" => _tools?.Ai?.Snapshot.Visibility == CanvasAiSurfaceVisibility.Expanded,
@@ -140,7 +165,9 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
             "AiIndicatorLabel" => _tools?.Ai?.Snapshot.Indicator.ToString() ?? "AI",
             _ => null
         };
-        return path is "DisplayName" or "ViewZoomLabel" or "PersistenceStatus" or "CompatibilityStatus" or "SelectionSummary" or "LayersSummary" or "ArtifactId" or "RevisionId"
+        return path is "InkWidth" or "InkWidthLabel" or "InkOpacity" or "InkOpacityLabel" or "InkSolid" or "InkMarker"
+            or "InkColourEntry" or "PenPresetsVisible" or "EraserNatural" or "EraserQuick" or "EraserPartial" or "EraserWhole"
+            or "EraserWidthLabel" or "HasSelection" or "HasMove" or "Notice" or "HasNotice" or "DisplayName" or "ViewZoomLabel" or "PersistenceStatus" or "CompatibilityStatus" or "SelectionSummary" or "LayersSummary" or "ArtifactId" or "RevisionId"
             or "CanOpen" or "CanImport" or "CanFlush" or "CanExport" or "CanUndo" or "CanRedo" or "CanEditInk"
             or "CanFitView" or "CanZoomIn" or "CanZoomOut"
             or "CanNaturalErase" or "CanQuickErase" or "CanWholeErase" or "CanPartialErase" or "CanEditEraser" or "CanChooseEraseTarget" or "CanEraseChosenTarget" or "EraseTargetSummary" or "EraseInputStatus" or "EraserOptionsVisible" or "PenOptionsVisible"
@@ -162,8 +189,31 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
     /// <summary>The owning host calls this when its live Home/read-only/capability state changes.</summary>
     public void RefreshAvailability() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
 
+    public bool SetToolValue(string path, object? value)
+    {
+        if (_tools is null || IsActionAvailable("9to1.Canvas.Ink.Solid") != true) return false;
+        var style = _tools.InkStyle;
+        if (path == "InkColourEntry" && value is string text && text.Length <= 32)
+        {
+            _typedColour = text;
+            return true;
+        }
+        if (value is not double number || !double.IsFinite(number)) return false;
+        var next = path switch
+        {
+            "InkWidth" when number is >= .5 and <= 200 => style with { BaseWidth = Math.Round(number * 2) / 2 },
+            "InkOpacity" when number is >= 0 and <= 100 => style with { Opacity = Math.Round(number) / 100d },
+            _ => null
+        };
+        if (next is null) return false;
+        if (style != next) _tools.SetInkStyle(next);
+        return true;
+    }
+
     public bool? IsActionAvailable(string command)
     {
+        if (command == "9to1.Canvas.DismissNotice") return true;
+        if (command == "9to1.Canvas.Tool.ai" && RequestAsk is not null) return _snapshot is not null;
         if (command.StartsWith("9to1.Canvas.Selection.", StringComparison.Ordinal)) return SelectionActionAvailable(command);
         if(command.StartsWith("9to1.Canvas.Erase.",StringComparison.Ordinal))return EraserOptionAvailable(command);
         if (IsInkOption(command)) return _snapshot is not null && _tools?.Selected == CanvasPrimaryTool.Pen && _tools.Capability(CanvasPrimaryTool.Pen).Available;
@@ -176,6 +226,12 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
     {
         if (parameter is not null) throw new ArgumentException("Canvas document commands do not accept raw paths or caller identity arguments.", nameof(parameter));
         cancellationToken.ThrowIfCancellationRequested();
+        if (command == "9to1.Canvas.DismissNotice")
+        {
+            _unavailableToolStatus = null;
+            RefreshAvailability();
+            return ValueTask.CompletedTask;
+        }
         if (command.StartsWith("9to1.Canvas.Selection.", StringComparison.Ordinal))
         {
             if (!SelectionActionAvailable(command)) throw new NotSupportedException("This selection action is unavailable in the current original revision.");
@@ -205,14 +261,41 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
         if (IsInkOption(command))
         {
             if (IsActionAvailable(command) != true) throw new NotSupportedException("Rnote pen options require the active native pen adapter");
+            _unavailableToolStatus = null;
             var style = _tools!.InkStyle;
+            if (command == "9to1.Canvas.Ink.Presets")
+            {
+                _showPenOptions = !_showPenOptions;
+                _typedColour = style.Color;
+                RefreshAvailability();
+                return ValueTask.CompletedTask;
+            }
+            if (command == "9to1.Canvas.Ink.ApplyColour")
+            {
+                var colour = _typedColour.Trim().TrimStart('#');
+                if (colour.Length is not (6 or 8) || !colour.All(char.IsAsciiHexDigit))
+                {
+                    _unavailableToolStatus = "Use six hex digits for RGB or eight for ARGB.";
+                    RefreshAvailability();
+                    return ValueTask.CompletedTask;
+                }
+                _typedColour = (colour.Length == 6 ? "#FF" : "#") + colour.ToUpperInvariant();
+                _tools.SetInkStyle(style with { Color = _typedColour });
+                return ValueTask.CompletedTask;
+            }
+            if (InkColours.TryGetValue(command["9to1.Canvas.Ink.".Length..], out var selected))
+            {
+                _typedColour = selected;
+                _tools.SetInkStyle(style with { Color = selected });
+                return ValueTask.CompletedTask;
+            }
             _tools.SetInkStyle(command switch
             {
                 "9to1.Canvas.Ink.Solid" => style with { Kind = CanvasRnoteInkKind.Solid },
                 "9to1.Canvas.Ink.Marker" => style with { Kind = CanvasRnoteInkKind.Marker },
-                "9to1.Canvas.Ink.Black" => style with { Color = "#FF000000" },
-                "9to1.Canvas.Ink.Red" => style with { Color = "#FFFF0000" },
-                "9to1.Canvas.Ink.Blue" => style with { Color = "#FF0000FF" },
+                "9to1.Canvas.Ink.Fine" => style with { Kind = CanvasRnoteInkKind.Solid, BaseWidth = 2, Opacity = 1 },
+                "9to1.Canvas.Ink.Bold" => style with { Kind = CanvasRnoteInkKind.Solid, BaseWidth = 7, Opacity = 1 },
+                "9to1.Canvas.Ink.Highlight" => style with { Kind = CanvasRnoteInkKind.Marker, BaseWidth = 18, Opacity = .5 },
                 "9to1.Canvas.Ink.Narrower" => style with { BaseWidth = Math.Max(0.5, style.BaseWidth - 0.5) },
                 "9to1.Canvas.Ink.Wider" => style with { BaseWidth = Math.Min(200, style.BaseWidth + 0.5) },
                 "9to1.Canvas.Ink.LessOpaque" => style with { Opacity = Math.Max(0, style.Opacity - 0.1) },
@@ -223,14 +306,24 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
         }
         if (TryTool(command, out var tool))
         {
+            if (tool == CanvasPrimaryTool.AI && RequestAsk is { } ask)
+            {
+                _unavailableToolStatus = ask() ? null : "Open a drawing in a standard Haven tab to use Ask.";
+                RefreshAvailability();
+                return ValueTask.CompletedTask;
+            }
             if (IsActionAvailable(command) != true)
             {
-                _unavailableToolStatus = _tools?.Capability(tool).Reason ?? "Native tool input is unavailable";
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("ToolCapabilityStatus"));
+                _unavailableToolStatus = tool == CanvasPrimaryTool.AI
+                    ? "Use Ask in Haven’s address bar to start a conversation about this tab."
+                    : _tools?.Capability(tool).Reason ?? "This tool is unavailable.";
+                RefreshAvailability();
                 return ValueTask.CompletedTask;
             }
             _unavailableToolStatus = null;
-            _tools!.Select(tool);
+            _showPenOptions = tool == CanvasPrimaryTool.Pen && _tools!.Selected == tool && !_showPenOptions;
+            _typedColour = _tools!.InkStyle.Color;
+            _tools.Select(tool);
             return ValueTask.CompletedTask;
         }
         if (!TryCommand(command, out var kind) || IsActionAvailable(command) != true)
@@ -248,7 +341,7 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
             };
             if (reason is null) throw new NotSupportedException("The Canvas action is unavailable in this host state.");
             _unavailableToolStatus = reason;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("ToolCapabilityStatus"));
+            RefreshAvailability();
             return ValueTask.CompletedTask;
         }
         _unavailableToolStatus = null;
@@ -285,6 +378,9 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
 
     private static bool IsInkOption(string command) => command is "9to1.Canvas.Ink.Solid" or "9to1.Canvas.Ink.Marker"
         or "9to1.Canvas.Ink.Black" or "9to1.Canvas.Ink.Red" or "9to1.Canvas.Ink.Blue" or "9to1.Canvas.Ink.Narrower"
+        or "9to1.Canvas.Ink.Green" or "9to1.Canvas.Ink.Purple" or "9to1.Canvas.Ink.Orange"
+        or "9to1.Canvas.Ink.Presets" or "9to1.Canvas.Ink.ApplyColour" or "9to1.Canvas.Ink.Fine"
+        or "9to1.Canvas.Ink.Bold" or "9to1.Canvas.Ink.Highlight"
         or "9to1.Canvas.Ink.Wider" or "9to1.Canvas.Ink.LessOpaque" or "9to1.Canvas.Ink.MoreOpaque";
 
     private CanvasEraserOptions ProposedEraserOptions(string command)

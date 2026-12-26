@@ -76,6 +76,17 @@ public sealed partial class BrowseNativeWorkspace
         return value is not null;
     }
 
+    /// <summary>Editor shortcut into the existing Ask input. The editor cannot
+    /// supply arbitrary text or decide which attachments are sent.</summary>
+    public bool TryStartAppQuestion(Guid tabId)
+    {
+        if (!IsReady || !CanAsk || _submittingQuestion || _askChoosingFile || tabId == Guid.Empty ||
+            _snapshot.SelectedTabId != tabId || _chrome.State.SelectedTabId != tabId ||
+            _snapshot.SelectedTab.Address.Namespace != AppContentNamespace.NativeApp) return false;
+        SetAddressMode(OmniboxMode.Ask);
+        return true;
+    }
+
     private void BeginAsk()
     {
         if (!CanAsk || _hostContext is not IBrowseAskHost host) return;

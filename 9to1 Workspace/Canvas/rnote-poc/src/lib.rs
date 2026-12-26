@@ -16,7 +16,7 @@ use rnote_compose::penevent::PenEvent;
 use rnote_compose::penpath::Element;
 use rnote_compose::style::smooth::SmoothOptions;
 use rnote_compose::utils::{add_xml_header, wrap_svg_root};
-use rnote_compose::builders::ShapeBuilderType;
+use rnote_compose::builders::{PenPathBuilderType, ShapeBuilderType};
 use rnote_compose::Color;
 use rnote_engine::engine::export::{DocExportFormat, DocExportPrefs};
 use rnote_engine::engine::{EngineConfig, EngineConfigShared};
@@ -322,6 +322,12 @@ impl HeadlessCanvasEngine {
     fn configure_tool(&mut self) {
         {
             let mut config = self.config.write();
+            // The host replays captured document samples in one batch. Rnote's
+            // modeled builder derives velocity from delivery times, which are
+            // unrelated to the original pointer times here. Use the donor's
+            // point-preserving builder for new ink. Existing native paths, tool
+            // styles, pressure samples, erasers and shapes are unchanged.
+            config.pens_config.brush_config.builder_type = PenPathBuilderType::Simple;
             config.pens_config.brush_config.style = if self.tool == CanvasTool::Highlighter {
                 BrushStyle::Marker
             } else {

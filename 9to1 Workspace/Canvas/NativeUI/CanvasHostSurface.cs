@@ -2,6 +2,8 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.VisualTree;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using CakeOS.Cui;
 using CakeOS.Cui.Language;
@@ -81,7 +83,7 @@ public sealed partial class CanvasHostSurface : ContentControl
         _originalHostCallback = originalHostCallback; _themePreference = themePreference;
         _lifetime = CancellationTokenSource.CreateLinkedTokenSource(originalProcess, originalPresentationLifetime);
         _approvals = new(Get<HomeCoreRuntime>(), Get<HomeLocalProfileIdentity>(), Get<HomePermissionTrustService>())
-        { ThemePreference = _themePreference };
+        { ThemePreference = _themePreference, FocusedReviewOnly = true };
         _approvals.DemandExternalOriginalRetirementJoin();
         var controls = new CuiControlRegistry();
         NineToOne.Web.BrowserCanonicalIcons.Register(controls);
@@ -92,11 +94,47 @@ public sealed partial class CanvasHostSurface : ContentControl
         _model.Set("NewName", "Untitled canvas");
         _model.Set("SearchQuery", "");
         Content = _shell;
+        AddHandler(KeyDownEvent, OnCanvasKey, RoutingStrategies.Tunnel);
+        SetCanvasWidth(1120);
+        SizeChanged += (_, args) => { if (!_closed && args.WidthChanged) SetCanvasWidth(args.NewSize.Width); };
     }
+    private double _hostWidth;
+    private void SetCanvasWidth(double width)
+    {
+        if (!double.IsFinite(width) || width < 1) return;
+        _hostWidth = width;
+        _model.Set("TitleRoom", Math.Clamp(width * .32, 70, 270));
+        _model.Set("ShowDraftCount", width >= 680 && _view is CanvasNativeCuiSurface { PendingStrokes: > 0 } &&
+            _pendingRequest is null && _pendingBeginAudit is null && _pendingAudit is null);
+        _model.Set("ReviewWidth", Math.Clamp(width * .40, 285, 360));
+    }
+
+    private void OnCanvasKey(object? sender, KeyEventArgs args)
+    {
+        if (args.Handled || !EditorViewActive() || _busy || _closed || _preparing ||
+            _preparedClose is not null || _requestUncertain || _pendingRequest is not null ||
+            _pendingAudit is not null || _pendingBeginAudit is not null ||
+            _view is not CanvasNativeCuiSurface { IsDrawing: false } editor) return;
+        var command = args.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta;
+        if (command && args.Key == Key.S && editor.StageInkForSave && editor.PendingStrokes > 0)
+        {
+            args.Handled = true;
+            var save = DispatchAsync("canvas.host.save", null, _lifetime.Token);
+            if (!save.IsCompletedSuccessfully) _ = ObserveStatusOriginalAsync(save.AsTask());
+            return;
+        }
+        if (args.Source is TextBox || args.Source is Control child && child.FindAncestorOfType<TextBox>() is not null) return;
+        if (args.KeyModifiers == KeyModifiers.None && args.Key is Key.P or Key.H or Key.V or Key.E)
+            args.Handled = editor.UseShortcut(args.Key.ToString());
+        if (command && args.Key is Key.Z or Key.Y)
+            args.Handled = editor.TryDraftHistory(args.Key == Key.Z);
+    }
+
     public sealed record DocumentLocation(Guid StoreId, Guid FileId, string Title);
     private (Guid StoreId, HostedItemId FileId)? _requestedDocument;
     public DocumentLocation? CurrentDocument { get; private set; }
     public event EventHandler? CurrentDocumentChanged;
+    public Func<bool>? RequestAsk { get; set; }
 
     // A location is only a request to read through Canvas's own file bridge.
     // The Files tab lends no credentials, selection or writer to the destination.
@@ -183,6 +221,11 @@ public sealed partial class CanvasHostSurface : ContentControl
                 _pendingAudit is not null || _pendingBeginAudit is not null || _pendingExecute is not null || _pendingDisposable is not null ||
                 _importPreparation is not null)
                 return null;
+            if (_view is CanvasNativeCuiSurface { PendingStrokes: > 0 } or CanvasNativeCuiSurface { IsDrawing: true })
+            {
+                SetStatus("Save your strokes or undo them before closing this drawing.");
+                return null;
+            }
             return _preparedClose = new ClosePreparation(this);
         }
         finally { _preparing = false; RefreshBindings(); }
@@ -279,11 +322,8 @@ public sealed partial class CanvasHostSurface : ContentControl
     private async Task InitializeCoreAsync(CancellationToken ct)
     {
         using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(this);
-        using var stream = typeof(CanvasHostSurface).Assembly.GetManifestResourceStream("HavenOS.Apps.Canvas.UI.CanvasHost.cui")
-            ?? throw new InvalidDataException("The Canvas host CUI source is missing.");
-        using var reader = new StreamReader(stream);
-        var parser = new CuiRichParser(); var document = parser.Parse(await reader.ReadToEndAsync(ct));
-        if (parser.Diagnostics.Diagnostics.Any(d => d.Severity == CuiDiagnosticSeverity.Error)) throw new InvalidDataException("Canvas host CUI is invalid.");
+        ct.ThrowIfCancellationRequested();
+        var document = CanvasNativeCuiSurface.Views.LoadStateful(CanvasCuiWorkspace.HostSource);
         CanvasFilesOpenResult? initial = null;
         if (_requestedDocument is { } requested)
         {
@@ -391,7 +431,7 @@ public sealed partial class CanvasHostSurface : ContentControl
             throw new UnauthorizedAccessException("The Files workspace changed while listing Canvases.");
         _documents = documents.OrderByDescending(item => item.ModifiedAt).ThenBy(item => item.Id.Value).ToArray();
         _listedQuery = query; _nextPage = listed.NextPageToken;
-        SetStatus(_documents.Length == 0 ? "No Canvas documents on this page. Create a canvas to begin." : "Choose a Canvas document to open.");
+        SetStatus("");
         RefreshBindings();
     }
     private void RefreshBindings() => Original(() => { RefreshBindingsCore(); return true; });
@@ -409,7 +449,21 @@ public sealed partial class CanvasHostSurface : ContentControl
             (_embeddedChoiceMode is CanvasEmbeddedArtifactChoiceMode.SelectExisting or CanvasEmbeddedArtifactChoiceMode.SelectOrCreate);
         _model.Set("IsStandalone", standalone);
         _model.Set("IsEmbeddedChooser", chooser);
-        _model.Set("CanReturnStart", standalone && idle && noPending);
+        var editor = _view as CanvasNativeCuiSurface;
+        var dirty = editor?.PendingStrokes > 0;
+        var drawing = editor?.IsDrawing == true;
+        editor?.SetReviewPending(!noHomePending || _requestUncertain || _preparing || _preparedClose is not null);
+        editor?.RefreshActions();
+        _model.Set("CanReturnStart", standalone && idle && noPending && !dirty && !drawing);
+        _model.Set("CanSaveInk", standalone && idle && noPending && dirty && !drawing && WriteAvailable());
+        _model.Set("ShowInkSave", standalone && retained && WriteAvailable());
+        _model.Set("InkChanges", dirty || drawing);
+        _model.Set("ShowDraftCount", _hostWidth >= 680 && dirty && noHomePending);
+        _model.Set("DraftLabel", dirty ? $"{editor!.PendingStrokes} unsaved stroke{(editor.PendingStrokes == 1 ? "" : "s")}" : "");
+        _model.Set("InkSaved", !dirty && !drawing && noPending && !_requestUncertain);
+        _model.Set("InkStatus", !noHomePending || _requestUncertain ? "Review pending"
+            : drawing ? "Drawing…" : dirty ? $"Save {editor!.PendingStrokes} new stroke{(editor.PendingStrokes == 1 ? "" : "s")} (Ctrl+S)"
+            : "Saved in Files");
         _model.Set("CanResume", idle && noPending && retained);
         _model.Set("OpenedName", _opened?.Artifact.DisplayName ?? "Canvas");
         _model.Set("HasPendingRequest", !noHomePending || _requestUncertain);
@@ -443,7 +497,13 @@ public sealed partial class CanvasHostSurface : ContentControl
         _model.Set("SelectedName", _documents.Length == 0 ? "No document selected" : _documents[_selected].Name);
         PublishLocation();
     }
-    private void SetStatus(string message) => Original(() => { _model.Set("Status", message); return true; });
+    private void SetStatus(string message) => Original(() =>
+    {
+        _model.Set("Status", message);
+        _model.Set("ShowStatus", !string.IsNullOrWhiteSpace(message) &&
+            message != "Review the change, then choose Continue.");
+        return true;
+    });
     private async Task ShowViewAsync(Control control, IDisposable owner, Func<Task> validatePublication)
     {
         var previous = _view;
@@ -512,7 +572,13 @@ public sealed partial class CanvasHostSurface : ContentControl
             if (current.CasRevisionId != captured.CasRevisionId || current.Artifact.ArtifactId != captured.Artifact.ArtifactId ||
                 current.Artifact.RevisionId != captured.Artifact.RevisionId) throw new InvalidOperationException("This Canvas changed. Refresh and reopen it.");
             return CanvasRnoteDocument.Open(CanvasArtifactCodec.Serialize(current.Artifact));
-        }, originalReadiness, ink, eraser, _themePreference);
+        }, originalReadiness, ink, eraser, _themePreference)
+        {
+            StageInkForSave = ink is not null && _embeddedTarget is null && !_embeddedChooser,
+            RequestAsk = _embeddedTarget is null && !_embeddedChooser
+                ? () => EditorViewActive() && !_busy && _pendingRequest is null && RequestAsk?.Invoke() == true
+                : null
+        };
         await InitializeOwnedSurfaceAsync(surface, ct);
         Task? publication = null;
         try
@@ -533,6 +599,8 @@ public sealed partial class CanvasHostSurface : ContentControl
             });
             await publication;
             _opened = captured; _openedFile = fileId;
+            surface.DraftChanged += OnDraftChanged;
+            if (_pendingAudit is null && _pendingBeginAudit is null) SetStatus("");
             if (_embeddedTarget is { } embedded)
             {
                 if (captured.Artifact.ArtifactId != embedded.ArtifactId)
@@ -559,6 +627,45 @@ public sealed partial class CanvasHostSurface : ContentControl
             throw new AggregateException("Canvas publication and acquired surface cleanup failed.", failures);
         }
     }
+    private void OnDraftChanged(object? sender, EventArgs args)
+    {
+        if (_closed || !ReferenceEquals(sender, _view)) return;
+        if (_pendingRequest is null && _pendingAudit is null && _pendingBeginAudit is null && !_requestUncertain) SetStatus("");
+        RefreshBindings();
+    }
+
+    private async Task RequestInkSaveAsync(CancellationToken token)
+    {
+        if (!EditorViewActive() || _view is not CanvasNativeCuiSurface editor || !editor.StageInkForSave ||
+            _opened is not { } opened || _openedFile is not { } file || _workspace is not { } original ||
+            !WriteAvailable() || _stroke is not { } owner || _files is not { } files || editor.IsDrawing)
+            throw new InvalidOperationException("Finish drawing before saving.");
+        if (editor.PendingStrokes == 0) { SetStatus("This canvas is saved in Files."); return; }
+        // Freeze the displayed operations before the first yield. They must
+        // still match this exact file, actor and revision at publication time.
+        var batch = editor.CaptureInkSave();
+        editor.SetReviewPending(true);
+        await RequireOriginalOwnerAsync(original, opened.StoreId, token);
+        if (!EditorViewActive() || !ReferenceEquals(editor, _view) || !WriteAvailable())
+            throw new UnauthorizedAccessException("The active Canvas document changed.");
+        var label = batch.Count == 1 ? "one new stroke" : $"{batch.Count} new strokes";
+        SetStatus(await RequestAsync(CanvasStrokeWriteIntent.ActionId, batch.Scopes, batch.Arguments,
+            $"Add {label} to “{opened.Artifact.DisplayName}”.", async (cap, cancel) =>
+            {
+                if (!ReferenceEquals(_view, editor) || editor.PendingStrokes != batch.Count || _openedFile != file || _opened != opened)
+                    throw new InvalidOperationException("The reviewed Canvas document changed.");
+                await RequireOriginalOwnerAsync(original, opened.StoreId, cancel);
+                var committed = await Original(() => owner.ExecuteBatchAsync(batch, cap, cancel));
+                await RequireOriginalOwnerAsync(original, opened.StoreId, cancel);
+                var current = await Original(() => files.OpenAsync(file, opened.StoreId, cancel));
+                if (current.Artifact.ArtifactId != committed.Artifact.ArtifactId ||
+                    current.Artifact.RevisionId != committed.Artifact.RevisionId ||
+                    current.Revision.Id != committed.FilesRevision.Id)
+                    throw new InvalidOperationException("The drawing changed after saving. Reopen it in Files.");
+                return new(current, file);
+            }, null, token));
+    }
+
     private async Task<string> RequestAsync(string action, IReadOnlyList<ResourceScope> scopes, JsonElement arguments, string preview,
         Func<HomeResourceExecutionCapability, CancellationToken, Task<OwnerCommit>> execute, IDisposable? owned, CancellationToken ct)
     {
@@ -570,7 +677,7 @@ public sealed partial class CanvasHostSurface : ContentControl
         var pending = await Original(() => Get<HomeResourceOperationBroker>().AuthorizeAsync("canvas", action, scopes, _pendingArguments, preview, null, "canvas-native-host", ct));
         _pendingRequest = pending.RequestId; _requestUncertain = false;
         await Original(() => _approvals.FocusRequestAsync(pending.RequestId, ct));
-        RefreshBindings(); return "Review this request in Home, then choose Finish approved request.";
+        RefreshBindings(); return "Review the change, then choose Continue.";
     }
     private async Task<bool> FinishAuditAsync(CancellationToken ct)
     {
@@ -672,7 +779,9 @@ public sealed partial class CanvasHostSurface : ContentControl
             _pendingDisposable?.Dispose(); _pendingDisposable = null;
         }
         // Reads a terminal Home decision; never converts a denial into permission or claims a commit.
-        SetStatus("Home ended this request. Refresh Canvases to inspect current state. " + decision.Message);
+        SetStatus(_view is CanvasNativeCuiSurface { PendingStrokes: > 0 }
+            ? "Save not approved. Your strokes are still here."
+            : "The request ended. " + decision.Message);
         return true;
     }
 
@@ -790,6 +899,9 @@ public sealed partial class CanvasHostSurface : ContentControl
                     completedEmbeddedChoice = PrepareEmbeddedCreationChoice(committed.Opened, committed.FileId);
             }
             else if (_pendingRequest is not null || _pendingOwnership is not null || _pendingAudit is not null || _pendingBeginAudit is not null || _requestUncertain) throw new InvalidOperationException("Finish the captured Home request first.");
+            else if (action == "canvas.host.save") await RequestInkSaveAsync(ct);
+            else if (_view is CanvasNativeCuiSurface { PendingStrokes: > 0 } or CanvasNativeCuiSurface { IsDrawing: true })
+                SetStatus("Save your strokes or undo them before leaving the drawing.");
             else if (action == "canvas.host.cancelImport") await CancelImportAsync();
             else if (action == "canvas.host.createImportedCopy") await CreateImportedCopyAsync(ct);
             else if (_importPreparation is not null) throw new InvalidOperationException("Create the reviewed native copy or cancel its import first.");
@@ -884,6 +996,9 @@ public sealed partial class CanvasHostSurface : ContentControl
         public async ValueTask<CuiCommandOutcome> DispatchWithOutcomeAsync(string action, object? parameter, CancellationToken cancellationToken = default)
         {
             var priorSurface = owner._view;
+            if (action == "canvas.host.start" && priorSurface is CanvasNativeCuiSurface draft &&
+                (draft.PendingStrokes != 0 || draft.IsDrawing))
+                return new(false, false, "UnsavedChanges", "Save or undo your strokes before leaving the drawing.", null);
             await owner.DispatchAsync(action, parameter, cancellationToken);
             var pending = owner._pendingRequest is not null || owner._pendingOwnership is not null ||
                 owner._pendingAudit is not null || owner._pendingBeginAudit is not null || owner._requestUncertain;
@@ -908,8 +1023,9 @@ public sealed partial class CanvasHostSurface : ContentControl
             value = path switch
             {
                 "Id" => Item.Id.ToString(),
-                "Name" => Item.Name,
-                "Modified" => "Modified " + Item.ModifiedAt.ToLocalTime().ToString("g"),
+                "Name" => Item.Name.EndsWith(".9to1c", StringComparison.OrdinalIgnoreCase)
+                    ? Path.GetFileNameWithoutExtension(Item.Name) : Item.Name,
+                "Modified" => Item.ModifiedAt.ToLocalTime().ToString("d MMM yyyy · HH:mm"),
                 _ => null
             };
             return path is "Id" or "Name" or "Modified";

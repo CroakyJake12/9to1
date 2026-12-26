@@ -368,6 +368,12 @@ public sealed partial class HomePermissionTrustService
                     request = FinishDecision(request, HomePermissionRequestState.Blocked,
                         "HOME_CALLER_BLOCKED", "The request was declined and the caller was blocked.", null);
                     break;
+                case HomeApprovalChoice.AcceptOnce:
+                    // Only the request is approved. In particular, do not add
+                    // a reusable entry for a later call with the same scope.
+                    request = FinishDecision(request, HomePermissionRequestState.Approved,
+                        "HOME_PERMISSION_ACCEPTED", "Approved this request once.", HomeTrustLevel.Session);
+                    break;
                 case HomeApprovalChoice.Accept:
                     _sessionApprovals.Add(new SessionApproval(request.Caller.CallerId, request.SessionId, request.Scope));
                     request = FinishDecision(request, HomePermissionRequestState.Approved,

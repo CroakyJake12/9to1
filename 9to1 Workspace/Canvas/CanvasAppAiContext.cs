@@ -19,7 +19,7 @@ public sealed class CanvasAppAiContext(
             ?? throw new InvalidOperationException("No canonical Files-backed Canvas target is active.");
         if (target.FileId == Guid.Empty || target.FilesRevisionId == Guid.Empty)
             throw new UnauthorizedAccessException("Canvas AI requires a committed canonical Files target.");
-        var scope = new ResourceScope("files.item", target.FileId.ToString(), target.FilesRevisionId.ToString(), ResourceAccess.Read);
+        var scope = new ResourceScope("files.item", target.FileId.ToString("N"), target.FilesRevisionId.ToString("N"), ResourceAccess.Read);
         var actor = await authorization.AuthorizeAsync("canvas.file.open", [scope], cancellationToken).ConfigureAwait(false)
             ?? throw new UnauthorizedAccessException("Canvas AI cannot inspect this Files artifact.");
         var artifact = CanvasArtifactCodec.Deserialize(CanvasArtifactCodec.Serialize(target.Artifact));
@@ -48,7 +48,7 @@ public sealed class CanvasAppAiContext(
             Strokes = page.Strokes.Select(stroke => new
             {
                 stroke.StrokeId, stroke.LayerId, stroke.RevisionId, stroke.Transform,
-                SampleBounds = new
+                SampleBounds = stroke.Samples.Count == 0 ? null : new
                 {
                     X = stroke.Samples.Min(sample => sample.X), Y = stroke.Samples.Min(sample => sample.Y),
                     Width = stroke.Samples.Max(sample => sample.X) - stroke.Samples.Min(sample => sample.X),

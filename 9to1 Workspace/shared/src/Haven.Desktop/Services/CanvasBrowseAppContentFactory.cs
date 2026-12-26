@@ -16,6 +16,7 @@ internal sealed class CanvasBrowseAppContentFactory : IBrowseAppContentFactory
     private readonly HomeNativeWindowsComposition _home;
     private readonly CancellationToken _appLifetime, _hostLifetime;
     private readonly CuiThemePreferenceContext? _theme;
+    internal Func<Guid, bool>? RequestAsk { get; set; }
     private CanvasBrowseAppContentFactory(IServiceProvider provider, HomeNativeWindowsComposition home,
         CancellationToken appLifetime, CancellationToken hostLifetime, CuiThemePreferenceContext? theme)
     { _provider = provider; _home = home; _appLifetime = appLifetime; _hostLifetime = hostLifetime; _theme = theme; }
@@ -45,7 +46,7 @@ internal sealed class CanvasBrowseAppContentFactory : IBrowseAppContentFactory
         try
         {
             var route = new NativeCanvasDesktopRoute(_provider, _home, files, authority, request.ProfileId, _appLifetime, lifetime.Token);
-            return new CanvasBrowseAppContentSession(request, route, lifetime, _theme);
+            return new CanvasBrowseAppContentSession(request, route, lifetime, _theme) { RequestAsk = RequestAsk };
         }
         catch { lifetime.Dispose(); throw; }
     }

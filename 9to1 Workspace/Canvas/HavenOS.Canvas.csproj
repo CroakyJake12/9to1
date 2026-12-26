@@ -9,8 +9,15 @@
     <ProjectReference Include="../Home/HavenOS.Home.csproj" />
     <ProjectReference Include="../../framework/CUI/Core/CakeOS.Cui.Core.csproj" />
     <ProjectReference Include="../Files/CUI/HavenOS.Files.CUI.csproj" />
-    <EmbeddedResource Include="UI/CanvasWorkspace.cui" LogicalName="HavenOS.Apps.Canvas.UI.CanvasWorkspace.cui" />
     <ProjectReference Include="..\shared\src\Haven.Application\Haven.Application.csproj" />
     <ProjectReference Include="..\shared\src\Haven.Core\Haven.Core.csproj" />
   </ItemGroup>
+  <!-- Compile both production scenes into the same stateful bundle.
+       The archival donor UI is not part of this application. -->
+  <ItemGroup>
+    <CuiSourceRoot Include="$(MSBuildProjectDirectory)/UI;$(MSBuildProjectDirectory)/Host/UI" />
+    <None Remove="CUI/DonorMirror/**/*.cui" />
+  </ItemGroup>
+  <Import Project="../../framework/CUI/Compiler/buildTransitive/CakeOS.Cui.props" />
+  <Import Project="../../framework/CUI/Compiler/buildTransitive/CakeOS.Cui.targets" />
 </Project>

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
@@ -13,6 +14,63 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
     ICuiSceneReadiness readiness, CanvasNativeInkContext? ink = null,CanvasNativeEraserContext? eraser = null,
     CakeOS.Cui.Themes.CuiThemePreferenceContext? theme = null) : UserControl, IDisposable
 {
+    // Embedded callers keep their exact per-operation ownership contract.
+    // The standalone Files host stages ordinary pointer input until Save.
+    internal static readonly CakeOS.Cui.CuiEmbeddedViews Views =
+        CuiRuntimeCompatibility.EmbeddedViews(typeof(CanvasCuiWorkspace));
+    internal bool StageInkForSave { get; init; }
+    internal Func<bool>? RequestAsk { get; init; }
+    internal string CurrentTool => _tools?.Selected.ToString() ?? "";
+    internal Guid? SelectedStroke => _tools?.Selected == CanvasPrimaryTool.Select ? _selection?.SelectedId : null;
+    internal event EventHandler? DraftChanged;
+    internal int PendingStrokes => _viewport?.InkDraft.Count ?? 0;
+    internal bool IsDrawing => _ink?.IsCapturing == true;
+    private bool HasDraft => PendingStrokes != 0;
+    private bool _draftLocked;
+    private bool CanChangeDraft => !_draftLocked && _available && !_disposed && !IsDrawing &&
+        ink?.IsAvailable() == true && _ink?.HasSubmittedStroke != true &&
+        _eraser?.HasSubmittedOperation != true && _selection?.HasSubmittedOperation != true;
+
+    internal void SetReviewPending(bool reviewing)
+    {
+        if (_disposed || reviewing == _draftLocked) return;
+        _draftLocked = reviewing;
+        _tools?.RefreshCapabilities();
+        _bindings?.RefreshAvailability();
+    }
+
+    internal void RefreshActions()
+    {
+        if (_available && !_disposed) _bindings?.RefreshAvailability();
+    }
+
+    internal bool UseShortcut(string key)
+    {
+        if (!_available || _disposed || _bindings is null || _draftLocked || IsDrawing) return false;
+        var entry = CanvasToolState.Definitions.FirstOrDefault(item => item.Shortcut == key);
+        if (entry is null) return false;
+        var action = _bindings.DispatchAsync(entry.ToolId, null, _lifetime.Token);
+        if (!action.IsCompletedSuccessfully) return false;
+        _viewport?.Focus();
+        return true;
+    }
+
+    internal bool TryDraftHistory(bool undo)
+    {
+        if (!CanChangeDraft || _viewport is null || !_viewport.InkDraft.TryHistory(undo)) return false;
+        InkChanged(this, EventArgs.Empty);
+        return true;
+    }
+
+    internal CanvasStrokeBatch CaptureInkSave()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (!StageInkForSave || !CanChangeDraft || !HasDraft || _viewport is null ||
+            ink is null || _document?.Identity != (ink.ArtifactId, ink.ArtifactRevision))
+            throw new InvalidOperationException("Finish drawing before saving.");
+        return _viewport.InkDraft.Capture();
+    }
+
     private readonly CancellationTokenSource _lifetime = new();
     private readonly CanvasOriginalWorkOwner _originalWork = new();
     private CuiSceneHost? _scene;
@@ -27,6 +85,19 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
     private bool _disposed;
     private bool _initialized;
     private int _operations;
+
+    // Keep the Canvas model independent of the desktop runtime. Only local
+    // tool values have a write-back path, never document or authority fields.
+    private sealed class ToolBindings(CanvasCuiWorkspace workspace) : ICuiWritableBindingContext, INotifyPropertyChanged
+    {
+        public bool TryGetValue(string path, out object? value) => workspace.TryGetValue(path, out value);
+        public bool TrySetValue(string path, object? value) => workspace.SetToolValue(path, value);
+        public event PropertyChangedEventHandler? PropertyChanged
+        {
+            add => workspace.PropertyChanged += value;
+            remove => workspace.PropertyChanged -= value;
+        }
+    }
 
     public Task? OriginalCloseTask => _originalWork.OriginalCloseTask;
 
@@ -60,19 +131,21 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
                     throw new InvalidDataException("The pen context differs from the exact displayed Canvas identity/revision.");
             }
             _tools = new CanvasToolState(tool =>
-                tool == CanvasPrimaryTool.Select && _available && _selection?.IsAvailable == true
+                HasDraft && tool is (CanvasPrimaryTool.Select or CanvasPrimaryTool.Eraser)
+                    ? CanvasToolCapability.Unavailable("Save your new strokes before editing saved ink. You can undo new strokes here.")
+                    : tool == CanvasPrimaryTool.Select && _available && _selection?.IsAvailable == true
                     ? new(true, _selection.CapabilityReason)
                     : tool == CanvasPrimaryTool.Pan && _available
                     ? new(true, "Pan this view with the pointer; wheel zooms around its position. The document is unchanged.")
                     : tool == CanvasPrimaryTool.Pen && _available && ink is not null &&
                       ink.IsAvailable() && _ink?.HasSubmittedStroke != true && _eraser?.HasSubmittedOperation!=true && _selection?.HasSubmittedOperation!=true
-                        ? new(true, "Capture native pen input, then review the exact stroke in Home.")
+                        ? new(true, StageInkForSave ? "Draw, then choose Save to keep your changes in Files." : "Draw a stroke to review it in Home.")
                         : tool==CanvasPrimaryTool.Eraser && _available && eraser is not null && _ink?.HasSubmittedStroke!=true && _eraser?.HasSubmittedOperation!=true && _selection?.HasSubmittedOperation!=true
                             ? eraser.Capability(_document,_tools?.EraserOptions ?? new())
                         : CanvasToolCapability.Unavailable(tool switch
                             {
-                                CanvasPrimaryTool.Insert => "Inserting Text, Shapes, Media or Tables is not yet admitted by the native Canvas host.",
-                                CanvasPrimaryTool.Tools => "Specialised tools (Measure distance, Straightedge, Colour picker, Fill closed shape) are not yet admitted by the native Canvas host.",
+                                CanvasPrimaryTool.Insert => "Text, shapes and media aren’t available for this drawing yet.",
+                                CanvasPrimaryTool.Tools => "Measuring, straightedge and fill tools aren’t available here yet.",
                                 CanvasPrimaryTool.Eraser => _eraser?.Status ?? _ink?.Status ?? "The native eraser operation is unavailable.",
                                 _ => _eraser?.Status ?? _ink?.Status ?? "This native tool has no current owning input operation.",
                             }),
@@ -85,17 +158,16 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
                 _eraser.Changed+=InkChanged;
             }
             _selection = new CanvasNativeSelectionInput(_viewport, _document, _tools, eraser,
-                () => _available && !_disposed && _ink?.HasSubmittedStroke != true && _eraser?.HasSubmittedOperation != true);
+                () => _available && !_disposed && !HasDraft && _ink?.HasSubmittedStroke != true && _eraser?.HasSubmittedOperation != true);
             _selection.Changed += InkChanged;
-            _bindings = new CanvasCuiWorkspace(DispatchView,
-                kind => _available && (kind is CanvasWorkspaceCommandKind.FitView or CanvasWorkspaceCommandKind.ZoomIn or CanvasWorkspaceCommandKind.ZoomOut or CanvasWorkspaceCommandKind.Export ||
-                    _ink?.HasSubmittedStroke!=true && _selection.HasSubmittedOperation!=true && (kind==CanvasWorkspaceCommandKind.Undo ? _eraser?.CanHistory(CanvasHistoryKind.Undo)==true : kind==CanvasWorkspaceCommandKind.Redo && _eraser?.CanHistory(CanvasHistoryKind.Redo)==true)), _tools,_eraser,_selection);
+            _bindings = new CanvasCuiWorkspace(DispatchView, CommandAvailable, _tools, _eraser, _selection)
+                { RequestAsk = RequestAsk };
             _viewport.ViewChanged += ViewChanged;
             _bindings.RefreshViewZoom(_viewport.ViewZoom);
-            _bindings.Refresh(_document.Snapshot, ink is null ? "Opened canonical Files revision · read-only view" : "Opened canonical Files revision · native pen input requires Home approval",
+            _bindings.Refresh(_document.Snapshot, ink is null ? "Read only" : "Saved in Files",
                 _document.CompatibilityReport);
-            var availability = await _originalWork.ObserveOriginalAsync(_scene.ShowAsync(new("canvas", "Canvas", "Canvas", CanvasCuiWorkspace.LoadDocument(),
-                _bindings, _bindings, readiness)
+            var availability = await _originalWork.ObserveOriginalAsync(_scene.ShowAsync(new("canvas", "Canvas", "Canvas", Views.LoadStateful(CanvasCuiWorkspace.WorkspaceSource),
+                new ToolBindings(_bindings), _bindings, readiness)
             { ThemePreference = theme, IsPublicationCurrent = () => !_disposed && !_lifetime.IsCancellationRequested }, token));
             token.ThrowIfCancellationRequested();
             if (availability.State != CuiSceneAvailabilityState.Ready)
@@ -111,7 +183,8 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
             {
                 _tools!.Select(CanvasPrimaryTool.Pen);
                 _ink = new CanvasNativeInkInput(_viewport, _document, _tools, ink.FileId, ink.FilesRevision,
-                    () => _available && !_disposed && ink.IsAvailable(), ink.RequestOperation,ink.ExpectedStoreId);
+                    () => _available && !_disposed && !_draftLocked && ink.IsAvailable(), ink.RequestOperation, ink.ExpectedStoreId)
+                    { StageUntilSave = StageInkForSave };
                 _ink.Changed += InkChanged;
             }
             else _tools.Select(CanvasPrimaryTool.Pan);
@@ -164,6 +237,19 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
             _tools.Select(state.Tool);
     }
 
+    internal bool CommandAvailable(CanvasWorkspaceCommandKind kind)
+    {
+        if (!_available || _disposed || _viewport is null) return false;
+        if (kind is CanvasWorkspaceCommandKind.ZoomIn or CanvasWorkspaceCommandKind.ZoomOut or CanvasWorkspaceCommandKind.FitView)
+            return !IsDrawing;
+        if (kind == CanvasWorkspaceCommandKind.Export) return !HasDraft && !IsDrawing && !_draftLocked;
+        if (kind is not (CanvasWorkspaceCommandKind.Undo or CanvasWorkspaceCommandKind.Redo) || !CanChangeDraft) return false;
+        var undo = kind == CanvasWorkspaceCommandKind.Undo;
+        if (HasDraft || _viewport.InkDraft.CanRedo)
+            return undo ? HasDraft : _viewport.InkDraft.CanRedo;
+        return _eraser?.CanHistory(undo ? CanvasHistoryKind.Undo : CanvasHistoryKind.Redo) == true;
+    }
+
     private ValueTask DispatchView(CanvasWorkspaceCommand command, CancellationToken cancellationToken)
         => new(_originalWork.RunOriginalAsync(token => DispatchViewOriginalAsync(command, token), cancellationToken));
     private async Task DispatchViewOriginalAsync(CanvasWorkspaceCommand command, CancellationToken cancellationToken)
@@ -172,8 +258,11 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
         if (!_available || _disposed || _viewport is null || _document is null ||
             _document.Identity != (command.ArtifactId, command.BaseRevisionId))
             throw new InvalidOperationException("The displayed Canvas view is no longer available.");
+        if (!CommandAvailable(command.Kind))
+            throw new InvalidOperationException("This command is unavailable while the drawing is changing.");
         if(command.Kind is CanvasWorkspaceCommandKind.Undo or CanvasWorkspaceCommandKind.Redo)
         {
+            if (TryDraftHistory(command.Kind == CanvasWorkspaceCommandKind.Undo)) return;
             if(_eraser is null || _ink?.HasSubmittedStroke==true || _selection?.HasSubmittedOperation==true)throw new NotSupportedException("History has no current owning operation.");
             await _eraser.RequestHistoryAsync(command.Kind==CanvasWorkspaceCommandKind.Undo ? CanvasHistoryKind.Undo : CanvasHistoryKind.Redo,cancellationToken);
             return;
@@ -182,9 +271,11 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
         {
             var top = TopLevel.GetTopLevel(this) ?? throw new InvalidOperationException("Export needs a desktop window with a file picker.");
             var displayName = _document.Snapshot.DisplayName;
-            var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            using var documents = await top.StorageProvider.TryGetWellKnownFolderAsync(WellKnownFolder.Documents);
+            using var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
                 Title = "Export Canvas drawing",
+                SuggestedStartLocation = documents,
                 SuggestedFileName = string.IsNullOrWhiteSpace(displayName) ? "canvas.rnote" : displayName + ".rnote",
                 DefaultExtension = "rnote", ShowOverwritePrompt = true,
                 FileTypeChoices = [new FilePickerFileType("Rnote drawing") { Patterns = ["*.rnote"] }],
@@ -194,9 +285,15 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
                 _bindings?.Refresh(_document.Snapshot, "Export cancelled. The Canvas is unchanged.", _document.CompatibilityReport);
                 return;
             }
+            if (_disposed || !CommandAvailable(command.Kind) ||
+                _document.Identity != (command.ArtifactId, command.BaseRevisionId)) return;
             var bytes = _document.ExportRnote();
             await using (var stream = await file.OpenWriteAsync())
+            {
+                if (stream.CanSeek) stream.SetLength(0);
                 await stream.WriteAsync(bytes, cancellationToken);
+                await stream.FlushAsync(cancellationToken);
+            }
             _bindings?.Refresh(_document.Snapshot, $"Exported Rnote drawing to {file.Name}.", _document.CompatibilityReport);
             return;
         }
@@ -212,7 +309,13 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
     { if (!_disposed && _viewport is not null) _bindings?.RefreshViewZoom(_viewport.ViewZoom); }
 
     private void InkChanged(object? sender, EventArgs args)
-    { _tools?.RefreshCapabilities(); _bindings?.RefreshAvailability(); }
+    {
+        if (_disposed) return;
+        _tools?.RefreshCapabilities();
+        _bindings?.RefreshAvailability();
+        if (StageInkForSave && sender is CanvasNativeInkInput or CanvasNativeCuiSurface)
+            DraftChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     private void EndOperation()
     {
@@ -222,7 +325,7 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
     public Task CloseAndDrainAsync()
     {
         if (!Dispatcher.UIThread.CheckAccess()) return Dispatcher.UIThread.InvokeAsync(CloseAndDrainAsync);
-        _disposed = true; _available = false;
+        _disposed = true; _available = false; DraftChanged = null;
         return _originalWork.CloseAndDrainAsync(CloseOriginalChildrenAsync);
     }
     private async Task CloseOriginalChildrenAsync()

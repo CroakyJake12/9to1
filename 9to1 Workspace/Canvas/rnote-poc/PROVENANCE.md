@@ -52,9 +52,15 @@ split-erase API v1 through a controlled derivative of the SAME pinned donor:
   the Engine's actual task receiver and emits parent/source-segment lineage at
   the real SplitColliding retained slices and insertions. The original algorithm
   remains the split operation; this is instrumentation, not a replacement eraser.
-* `patches/source-patches.json` binds exact upstream, intermediate and final file
-  hashes. The ARM producer vendors the locked graph, applies both patches only to
-  the exact rnote-engine source, and updates the actual Cargo file checksums before
+* Patch 0003 fixes closing segments in the pinned rnote-compose smooth
+  renderer. It skips only consecutive identical line positions. The prior
+  renderer dropped every return to the starting point and connected the next
+  segment to the wrong position. No document conversion is needed.
+* The bridge selects Rnote's Simple builder for captured paths. Replaying
+  approved samples in a batch has no meaningful real-time velocity.
+* The source-patches manifest binds exact upstream, intermediate and final file
+  hashes. The ARM producer vendors the locked graph, applies the patches only to
+  their respective pinned engine and compose sources, and updates the actual Cargo file checksums before
   its frozen build. It retains full vendored derivative source, patch inputs,
   GPL licence text and receipts. An unpatched/default Cargo graph cannot compile
   the added method calls; there is no fake capability fallback or changed pin.

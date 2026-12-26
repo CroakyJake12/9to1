@@ -17,7 +17,6 @@
     <Compile Include="../Host/CanvasHostWindow.Eraser.cs" Link="Host/CanvasHostWindow.Eraser.cs" />
     <Compile Include="../Host/CanvasHostWindow.OriginalLifetime.cs" Link="Host/CanvasHostWindow.OriginalLifetime.cs" />
     <Compile Include="../Host/CanvasOriginalResourceReadiness.cs" Link="Host/CanvasOriginalResourceReadiness.cs" />
-    <EmbeddedResource Include="../Host/UI/CanvasHost.cui" LogicalName="HavenOS.Apps.Canvas.UI.CanvasHost.cui" />
     <InternalsVisibleTo Include="HavenOS.Canvas.NativeUI.Tests" />
     <InternalsVisibleTo Include="Haven.Desktop.Tests" />
   </ItemGroup>

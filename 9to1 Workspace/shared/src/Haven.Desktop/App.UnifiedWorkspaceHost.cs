@@ -490,6 +490,7 @@ public sealed partial class App
                             prepared.FileId!.Value, prepared.RevisionId!.Value);
                 }, openLocalBoard: OpenLocalBoardAsync, recentFiles: ReadRecentFilesBoardsAsync);
             var canvas = CanvasBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime, actualTheme.Context);
+            canvas.RequestAsk = tabId => IsCurrent && _workspace?.TryStartAppQuestion(tabId) == true;
             var present = PresentBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime);
             var write = WriteBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime);
             var mesh = MeshBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime);

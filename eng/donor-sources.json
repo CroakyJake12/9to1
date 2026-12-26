@@ -1296,13 +1296,20 @@
           },
           {
             "artifact": "crates/rnote-compose",
+            "kind": "patch",
+            "patch_files": [
+              "0003-retain-closed-ink-segments.patch"
+            ]
+          },
+          {
+            "artifact": "crates/rnote-compose",
             "kind": "commit",
             "commit": "53981d09b0cdcc7f12af9ee579c4c4bfb95d6821"
           }
         ],
         "patch_root": "9to1 Workspace/Canvas/rnote-poc/patches",
         "verdict": "FORK",
-        "note": "MEASURED: both patch files touch crates/rnote-engine (their +++ headers) and our own serialization commit touches crates/rnote-compose. So here the ENGINE is the modified artifact and must be forked - the inverse of the Gecko case. rnote-poc/Cargo.toml still fetches upstream flxzt/rnote at rev 8cac558f and the ARM producer applies the patches at vendor time, which the census reports as modifications absent from the pin. FORK BRANCH CREATED: 9to1/canvas-engine-20261030 @ 44ff1089 (two commits on the consumed v0.14.2 pin, hash-verified). Consumption still points at upstream, so the switch of Cargo.toml + Cargo.lock + the ARM vendor-patch stage is pending owner approval; until then the build reconstructs our modification instead of fetching the fork.",
+        "note": "The first two patches affect crates/rnote-engine. Patch 0003 corrects the renderer in crates/rnote-compose, which also has a separate serialization change. So here the ENGINE is the modified artifact and must be forked - the inverse of the Gecko case. rnote-poc/Cargo.toml still fetches upstream flxzt/rnote at rev 8cac558f and the ARM producer applies the patches at vendor time, which the census reports as modifications absent from the pin. FORK BRANCH CREATED: 9to1/canvas-engine-20261030 @ 44ff1089 (two commits on the consumed v0.14.2 pin, hash-verified, excluding local patch 0003). Consumption still points at upstream, so the switch of Cargo.toml + Cargo.lock + the ARM vendor-patch stage is pending owner approval; until then the build reconstructs our modification instead of fetching the fork.",
         "fork_branch": "9to1/canvas-engine-20261030",
         "fork_tip": "44ff108978184c6fd7e7e5fce686059ff865efa9",
         "fork_verified_by": "patch after-hashes reproduced exactly: crates/rnote-engine/src/engine/mod.rs c9297ad60653 then 46c0e665915f, matching source-patches.json",
