@@ -10,7 +10,7 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
     private readonly Func<string> _section;
     private readonly CuiViewModel _values = new();
     private bool _narrow;
-    private bool _drawer;
+    private bool _drawer, _editing;
     private readonly bool _assistantsAvailable;
 
     public HomeRailCuiBindings(Func<string> section, bool settingsAvailable, bool filesAvailable, bool assistantsAvailable,
@@ -39,9 +39,18 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
         UpdateRail();
     }
 
+    internal void ShowEditor(bool editing)
+    {
+        _editing = editing;
+        if (editing) _drawer = false;
+        UpdateRail();
+    }
+
     private void UpdateRail()
     {
-        var visible = _section() != "settings";
+        var visible = _section() != "settings" && !_editing;
+        _values.Set("rail.showPageActions", visible && (_narrow || _section() == "newtab"));
+        _values.Set("newTab.editing", _editing);
         var inline = visible && !_narrow;
         _values.Set("rail.compact", visible && _narrow);
         _values.Set("rail.drawer", visible && _narrow && _drawer);
@@ -86,7 +95,7 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
         _narrow = width is > 0 and < 820;
         if (!_narrow) _drawer = false;
         _values.Set("rail.sidebarWidth", _narrow ? Math.Clamp(width - 24, 180, 276) : 246d);
-        _values.Set("newTab.contentPadding", _narrow ? "18 0 22 26" : "32 16 36 42");
+        _values.Set("newTab.contentPadding", _narrow ? "20 8 24 20" : "34 14 40 36");
         UpdateRail();
     }
 

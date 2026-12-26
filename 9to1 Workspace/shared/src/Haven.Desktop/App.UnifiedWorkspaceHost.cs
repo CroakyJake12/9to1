@@ -581,7 +581,10 @@ public sealed partial class App
                 newTabLayout: request => new NewTabLayoutPreferences(
                     _services.GetRequiredService<IVersionedSettingsStore>(), request.ProfileId,
                     token => AdmitHomeAsync(request, token),
-                    new NewTabBackgroundAssets(_services.GetRequiredService<IAppPaths>().DataDirectory, request.ProfileId)),
+                    new NewTabBackgroundAssets(_services.GetRequiredService<IAppPaths>().DataDirectory, request.ProfileId))
+                {
+                    PrepareFirstWrite = EnsureLayoutStoreAsync
+                },
                 newTabWidgets: request => new NewTabWidgetSources(
                     _services.GetService<IPlannerRepository>(), _services.GetService<IConversationRepository>(),
                     _services.GetService<IContainerRepository>(), _services.GetService<IBoardsWorkspaceService>(),
@@ -606,6 +609,7 @@ public sealed partial class App
                 specialists: request => new HomeSpecialistsDestinationPage(_services.GetRequiredService<ICatalogRepository>(),
                     token => AdmitHomeAsync(request, token), actualTheme.Context))
             {
+                Suggestions = ExploreSuggestions,
                 Briefing = request => new HomeBriefingSource(_services.GetService<HavenNotificationService>(),
                     _services.GetService<IPlannerRepository>(), token => AdmitHomeAsync(request, token)),
                 SubmitQuestion = async (origin, question, token) =>
@@ -1059,6 +1063,55 @@ public sealed partial class App
             page.ConfigureHomeBriefingAttention(new HomeDashboardAttentionSource(
                 _home.Permissions, _home.Profiles, actor, ReviewDashboardAttentionAsync));
             return page;
+        }
+
+        private IReadOnlyList<ExploreSuggestion> ExploreSuggestions(BrowseAppContentRequest request, bool web)
+        {
+            if (!IsCurrent || _chrome is not { } chrome || request.Privacy != BrowserTabPrivacy.Standard ||
+                request.ProfileId != _actor?.ProfileId) return [];
+            var snapshot = chrome.State;
+            if (snapshot.SelectedTabId != request.TabId || snapshot.SelectedTab.ProfileId != request.ProfileId ||
+                !UnifiedHomeContentFactory.IsExploreLocation(snapshot.SelectedTab.Address)) return [];
+            var items = new List<ExploreSuggestion>();
+            if (web)
+            {
+                // Stay local. Never request a remote favicon or a suggestion
+                // endpoint merely because a new tab became visible.
+                var savedSites = snapshot.Bookmarks.Where(entry => entry.AppProfileId is null)
+                    .OrderByDescending(entry => entry.CreatedAt).Select(entry => entry.Address);
+                var visits = snapshot.History.OrderByDescending(entry => entry.VisitedAt).Select(entry => entry.Address);
+                var hosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var url in savedSites.Concat(visits))
+                {
+                    if (!AppContentAddress.TryParse(url, out var address) || address?.WebUri is not { } uri ||
+                        !string.IsNullOrEmpty(uri.UserInfo) || !BrowserNativeRequestPolicy.AssessTopLevel(uri).IsAllowed ||
+                        !hosts.Add(uri.IdnHost)) continue;
+                    items.Add(new(uri.IdnHost, "icon:globe", address));
+                    if (items.Count == 3) break;
+                }
+            }
+            else
+            {
+                foreach (var tab in snapshot.Tabs.Reverse())
+                {
+                    if (tab.Privacy != BrowserTabPrivacy.Standard || tab.ProfileId != request.ProfileId ||
+                        !tab.CanSaveLocation || tab.Address.Namespace != AppContentNamespace.NativeApp ||
+                        tab.Address.ResourceSegments.Count == 0 || items.Any(item => item.Address == tab.Address) ||
+                        chrome.ObserveOriginalAppContent(tab.Id) is not { IsPublicationCurrent: true } active ||
+                        active.Address != tab.Address) continue;
+                    items.Add(new(tab.Title, TabIconSource(tab.Address) ?? "icon:file", tab.Address));
+                    if (items.Count == 3) break;
+                }
+            }
+            return items;
+        }
+
+        private async Task<bool> EnsureLayoutStoreAsync(CancellationToken token)
+        {
+            if (!IsCurrent || _actor is not { } actor || !await ObserveAppearanceAuthorityAsync(token)) return false;
+            var store = await _services.GetRequiredService<SpacesOriginalStoreSetupBackend>()
+                .EnsureOriginalNewEmptyStoreAsync(token);
+            return store.Actor == actor && store.IsOwned && await ObserveAppearanceAuthorityAsync(token);
         }
 
         private async Task<AppContentAddress> PrepareNewTabChatDraftAsync(BrowseAppContentRequest origin, string prompt,

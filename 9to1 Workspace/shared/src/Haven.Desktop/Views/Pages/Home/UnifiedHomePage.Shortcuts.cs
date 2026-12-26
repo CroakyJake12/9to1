@@ -33,7 +33,7 @@ internal sealed partial class UnifiedHomePage
     private double _shortcutTileHeight = 80;
 
     private ImmutableArray<NewTabShortcutPlacement> SavedShortcuts =>
-        _newTabSavedLayout?.Layout.Shortcuts ?? NewTabShortcutPlacement.Defaults;
+        EffectiveNewTabLayout.Shortcuts;
     private bool CanEditShortcuts => IsAlive && _section == "newtab" && CanCustomiseNewTab && CanChangeNewTabLayout;
     private bool ShortcutProjectionCanAdd => CanCustomiseNewTab && SavedShortcuts.Length < NewTabShortcutPlacement.MaximumCount;
     private bool ShortcutSurfaceOpen => _shortcutEditorOpen || _shortcutPickerOpen;
@@ -169,6 +169,11 @@ internal sealed partial class UnifiedHomePage
     private async Task OpenNewTabShortcutAsync(NewTabShortcutPlacement shortcut,
         DesktopOriginalWorkLifetime.Original original, CancellationToken token, bool openInNewTab = false)
     {
+        if (IsNewTabCustomising)
+        {
+            OpenNewTabShortcutEditor(shortcut);
+            return;
+        }
         if (!IsShortcutAvailable(shortcut) || !await IsShortcutAppCurrentAsync(shortcut, original, token)) return;
         // Older shortcut records use the permanent Home address for Apps.
         // Keep those records intact and resolve the explicit Apps location.
@@ -423,7 +428,7 @@ internal sealed partial class UnifiedHomePage
     private void PublishNewTabShortcuts()
     {
         Set(_newTabCustomise, "IsEnabled", !ShortcutSurfaceOpen);
-        Set(_newTabCustomiseDone, "IsEnabled", !NewTabLayoutBusy && _retryNewTabLayout is null && !ShortcutSurfaceOpen);
+        _newTabEditor.Set("CanFinish", !NewTabLayoutBusy && _retryNewTabLayout is null && !ShortcutSurfaceOpen && _newTabImageCandidate is null);
         PublishNewTabEditorAvailability();
         var shortcuts = SavedShortcuts;
         if (_shortcutDrag is { } drag && (!CanReorderNewTabShortcuts || shortcuts != drag.Order))

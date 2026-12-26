@@ -4108,6 +4108,8 @@ public sealed partial class CuiControlLoader : IDisposable
         foreach (var cls in component.Classes)
         {
             control.Classes.Add(cls);
+            if (cls == "cui-segmented" && control is CuiContainerControl group)
+                group.EnableSegmentedSelection();
         }
     }
 

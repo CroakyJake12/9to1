@@ -36,6 +36,7 @@ internal sealed class UnifiedHomeContentFactory : IBrowseInternalContentFactory
     private readonly IPinRepository? _appPins;
     private readonly Func<BrowseAppContentRequest, HomeAppHubPreferences>? _appHubs;
     private readonly Func<BrowseAppContentRequest, HomeSavedModelPreferences>? _savedModels;
+    internal Func<BrowseAppContentRequest, bool, IReadOnlyList<ExploreSuggestion>>? Suggestions { get; init; }
     internal Func<BrowseAppContentRequest, HomeBriefingSource>? Briefing { get; init; }
     internal Func<BrowseAppContentRequest, string, CancellationToken, Task<string?>>? SubmitQuestion { get; init; }
 
@@ -214,6 +215,7 @@ internal sealed class UnifiedHomeContentFactory : IBrowseInternalContentFactory
                                 createSpecialists: _owner._specialists is null ? null : () => _owner._specialists(_request),
                                 savedModels: _owner._savedModels?.Invoke(_request), filesAvailable: _owner._filesAvailable)
                             {
+                                ReadSuggestions = _owner.Suggestions,
                                 Briefing = _owner.Briefing?.Invoke(_request),
                                 SubmitQuestion = _owner.SubmitQuestion
                             });

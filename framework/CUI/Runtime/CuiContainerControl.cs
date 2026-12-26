@@ -10,7 +10,7 @@ namespace CakeOS.Cui.Runtime;
 
 /// <summary>CUI-owned composition boundary over the maintained native layout engines.
 /// The outer element owns CUI identity/placement and decoration; Layout is renderer-private structure.</summary>
-public class CuiContainerControl : CuiMaterialBorder, IDisposable
+public partial class CuiContainerControl : CuiMaterialBorder, IDisposable
 {
     public Panel Layout { get; }
     public string LayoutType { get; }
@@ -447,6 +447,7 @@ public class CuiContainerControl : CuiMaterialBorder, IDisposable
     }
     public void Dispose()
     {
+        _segment?.Detach();
         if (_compoundFocusHandler is not null) { PropertyChanged -= _compoundFocusHandler; _compoundFocusHandler = null; }
         if (_compoundFocusScope is not null) { _compoundFocusScope.FocusChanged -= OnCompoundFocusChanged; _compoundFocusScope.ValidationChanged -= OnCompoundFocusChanged; _compoundFocusScope.Dispose(); _compoundFocusScope = null; }
         _focusBrushSubscription?.Dispose(); _validationBrushSubscription?.Dispose(); _focusThicknessSubscription?.Dispose();

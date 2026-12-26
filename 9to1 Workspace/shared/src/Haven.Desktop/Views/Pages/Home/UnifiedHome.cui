@@ -2,6 +2,7 @@
   <Actions>
     <Action name="OpenBriefingMessage" command="home.briefing-open" parameter="{Binding update.Target}" />
     <Action name="HomeDestination" command="home.navigate" parameter="{Binding destination.Key}" />
+    <Action name="OpenExploreRecent" command="home.recent" parameter="{Binding recent.Target}" />
     <Action name="FillExplorePrompt" command="home.suggestion" parameter="{Binding prompt.Key}" />
     <Action name="OpenNewTabShortcut" command="home.newtab-shortcut-open" parameter="{Binding shortcut.Id}" />
     <Action name="EditNewTabShortcut" command="home.newtab-shortcut-edit" parameter="{Binding shortcut.Id}" />
@@ -63,192 +64,226 @@
             </Button>
           </Container>
         </Container>
-        <Container id="home-main" Column="1" Type="Grid" RowSizes="Auto Auto 1fr Auto" CellGap="{Binding rail.pageGap}" Padding="{Binding rail.pagePadding}">
-          <Button id="home-navigation-open" Row="1" Action="home.open-navigation" Content="Navigation" AccessibleName="Open Home navigation" HorizontalAlignment="Left"
-                  IsVisible="{Binding rail.compact}" MinHeight="36" Margin="12 8 12 0" Padding="14 6" Background="Transparent" BorderWidth="0" FontWeight="650" />
+        <Container id="home-main" Column="1" Type="Grid" RowSizes="{Binding newTab.hostRows, fallback=Auto Auto 1fr Auto 0}" ColumnSizes="{Binding newTab.hostColumns, fallback=1fr 0}"
+                   CellGap="{Binding rail.pageGap}" Padding="{Binding rail.pagePadding}">
           <Text id="home-heading" Text="Apps" FontSize="24" FontRole="SectionTitle" Foreground="{Resource CuiTextBrush}" />
+          <Container id="home-page-actions" Row="1" Type="Grid" ColumnSizes="Auto 1fr" IsVisible="{Binding rail.showPageActions}" Padding="16 10 18 0">
+            <Button id="home-navigation-open" Action="home.open-navigation" AccessibleName="Open Home navigation" HorizontalAlignment="Left"
+                    IsVisible="{Binding rail.compact}" MinHeight="36" Padding="10 6" Background="Transparent" BorderWidth="0">
+              <Container id="home-navigation-labels" Type="Horizontal Stack" CellGap="8" VerticalAlignment="Center" IsHitTestVisible="False">
+                <Image id="home-navigation-hamburger" Source="icon:menu" Width="18" Height="18" VerticalAlignment="Center" />
+                <Text id="home-navigation-open-label" Text="Navigation" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Button id="home-newtab-customise-open" Column="1" HorizontalAlignment="Right" Action="home.newtab-customise-open" AccessibleName="Customise Explore" Background="Transparent" BorderWidth="0" Padding="12 7"
+                    MinHeight="36" VerticalAlignment="Center" CornerRadius="12">
+              <Container id="explore-adjust-content" Type="Horizontal Stack" CellGap="9" VerticalAlignment="Center" IsHitTestVisible="False">
+                <Image id="explore-adjust-icon" Source="icon:sliders" Width="17" Height="17" />
+                <Text id="explore-adjust-label" Text="Customise" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+          </Container>
+          <Container id="home-newtab-customise-mount" Column="{Binding newTab.editorColumn, fallback=1}" Row="{Binding newTab.editorRow, fallback=0}"
+                     RowSpan="{Binding newTab.editorSpan, fallback=5}" Type="Overlay" IsVisible="False" />
           <Container id="home-search-row" Row="2" Type="Vertical Stack" CellGap="0" IsVisible="False" VerticalAlignment="Stretch"
                      VerticalScrolling="True" HorizontalScrolling="False">
-            <Container id="explore-content" Type="Vertical Stack" CellGap="0" MaxWidth="1160" Padding="{Binding newTab.contentPadding, fallback=20 12 24 32}">
-              <Container id="explore-tasks" Type="Grid" ColumnSizes="1fr Auto" MinHeight="36">
-                <Button id="home-newtab-customise-open" Column="1" Action="home.newtab-customise-open" AccessibleName="Customise Explore" Background="Transparent" BorderWidth="0" Padding="12 7"
-                        MinHeight="36" VerticalAlignment="Center" CornerRadius="12">
-                  <Container id="explore-adjust-content" Type="Horizontal Stack" CellGap="9" VerticalAlignment="Center" IsHitTestVisible="False">
-                    <Image id="explore-adjust-icon" Source="icon:sliders" Width="17" Height="17" />
-                    <Text id="explore-adjust-label" Text="Customise" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
-                  </Container>
-                </Button>
-                <Button id="home-newtab-customise-done" Column="1" Action="home.newtab-customise-done" Content="Done" AccentRole="Primary"
-                        IsVisible="False" VerticalAlignment="Center" MinHeight="36" CornerRadius="18" />
+            <Container id="explore-content" Type="Vertical Stack" MaxWidth="1060" Padding="{Binding newTab.contentPadding, fallback=20 12 24 32}">
+              <Container id="home-preview-guide" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsVisible="{Binding newTab.editing}" Margin="0 0 0 12">
+                <Text id="home-preview-label" Text="Explore preview" FontSize="14" FontWeight="700" VerticalAlignment="Center" />
+                <Button id="home-preview-reset" Column="1" Action="home.newtab-customise-reset" Content="Reset layout" Background="Transparent" BorderWidth="0" FontSize="12" Padding="10 6" />
               </Container>
-              <Container id="home-newtab-customise-mount" Type="Overlay" IsVisible="False" />
-              <Container id="home-newtab-hero" Type="Vertical Stack" MaxWidth="720" CellGap="16" Margin="{Binding newTab.heroMargin, fallback=0 52 0 36}">
-                <Container id="home-newtab-clock" Type="Vertical Stack" CellGap="4">
-                  <Text id="home-newtab-time" FontSize="68" FontWeight="750" TextAlignment="Center" Foreground="{Resource CuiTextBrush}" />
+              <Container id="home-newtab-hero" Type="Grid" RowSizes="Auto Auto Auto Auto" MaxWidth="740" CellGap="0" Margin="{Binding newTab.heroMargin, fallback=0 52 0 36}">
+                <Container id="home-newtab-clock" Row="{Binding newTab.clockRow, fallback=0}" Type="Vertical Stack" CellGap="9" Margin="{Binding newTab.blockSpacing, fallback=0 0 0 24}">
+                  <Container id="explore-clock-face" Type="Grid" ColumnSizes="{Binding newTab.clockTracks, fallback=0 Auto 0}" HorizontalAlignment="Center">
+                    <Text id="home-newtab-time" Column="1" FontSize="68" FontWeight="750" TextAlignment="Center" Foreground="{Resource CuiTextBrush}" />
+                    <Image id="explore-analogue" Column="1" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="False" />
+                    <Container id="explore-clock-handle" Column="2" Type="Grid" Width="28" Height="28" HorizontalAlignment="Right" VerticalAlignment="Center"
+                               AccessibleName="Drag to resize the clock" Tooltip="Drag to resize the clock" IsVisible="{Binding newTab.editing}" Background="{Resource CuiPanel2Brush}" CornerRadius="14">
+                      <Image id="explore-clock-handle-icon" Source="icon:grip" Width="16" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                    </Container>
+                  </Container>
                   <Text id="home-newtab-date" FontSize="14" FontWeight="600" TextAlignment="Center" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
-                <Text id="home-explore-greeting" FontSize="23" FontWeight="700" TextAlignment="Center" TextWrapping="Wrap" Margin="0 6 0 8" />
-                <Container id="home-search-modes" Type="Wrap" CellGap="6" HorizontalAlignment="Center" AccessibleName="Search mode">
-                <Button id="home-newtab-search-web" Action="home.search-web" AccessibleName="Web Search" Tooltip="Web Search" Selected="{Binding newTab.search.Web}" SelectionRole="Navigation"
-                        MinHeight="36" Background="Transparent" BorderWidth="0" Padding="13 7" CornerRadius="18">
-                  <Container id="explore-Web-mode" Type="Horizontal Stack" CellGap="8" IsHitTestVisible="False">
-                    <Image id="explore-Web-glyph" Source="icon:globe" Width="17" Height="17" VerticalAlignment="Center" />
-                    <Text id="explore-Web-label" Text="Web Search" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
-                  </Container>
-                </Button>
-                <Button id="home-newtab-ask-ai" Action="home.ask-ai" AccessibleName="Ask AI" Tooltip="Ask AI" Selected="{Binding newTab.search.Ask}" SelectionRole="Navigation"
-                        MinHeight="36" Background="Transparent" BorderWidth="0" Padding="13 7" CornerRadius="18">
-                  <Container id="explore-Ask-mode" Type="Horizontal Stack" CellGap="8" IsHitTestVisible="False">
-                    <Image id="explore-Ask-glyph" Source="icon:sparkles" Width="17" Height="17" VerticalAlignment="Center" />
-                    <Text id="explore-Ask-label" Text="Ask AI" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
-                  </Container>
-                </Button>
-                <Button id="home-newtab-search-content" Action="home.search-content" AccessibleName="Search Your Content" Tooltip="Search Your Content" Selected="{Binding newTab.search.Content}" SelectionRole="Navigation"
-                        MinHeight="36" Background="Transparent" BorderWidth="0" Padding="13 7" CornerRadius="18">
-                  <Container id="explore-Content-mode" Type="Horizontal Stack" CellGap="8" IsHitTestVisible="False">
-                    <Image id="explore-Content-glyph" Source="icon:search" Width="17" Height="17" VerticalAlignment="Center" />
-                    <Text id="explore-Content-label" Text="Search Your Content" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
-                  </Container>
-                </Button>
-                </Container>
-                <Container id="home-search-entry" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="12" Padding="17 7 8 7" CompoundFocus="True"
-                           MinHeight="54" Background="{Resource CuiInputSurfaceBrush}" CornerRadius="27" Class="cui-tint-focus">
-                  <Image id="home-search-mode-icon" Source="{Binding newTab.search.Icon, fallback=icon:globe}" Width="19" Height="19" VerticalAlignment="Center" IsHitTestVisible="False" />
-                  <Input id="home-search" Column="1" Type="Text" EmbeddedInput="True" PlaceholderText="{Binding newTab.search.Prompt}" AccessibleName="{Binding newTab.search.Prompt}"
-                         Height="40" MinWidth="0" BorderWidth="0" Padding="0" Background="Transparent" FontSize="15" VerticalContentAlignment="Center" />
-                  <Button id="home-submit" Column="2" Action="home.submit" AccessibleName="{Binding newTab.search.SubmitLabel}" Tooltip="{Binding newTab.search.SubmitLabel}"
-                          Width="38" Height="38" Padding="8" VerticalAlignment="Center" CornerRadius="19" AccentRole="Primary">
-                    <Image id="home-submit-arrow" Source="icon:arrow-right" Width="20" Height="20" IsHitTestVisible="False" />
+                <Text id="home-explore-greeting" Row="{Binding newTab.greetingRow, fallback=1}" FontSize="23" FontWeight="700" TextAlignment="Center" TextWrapping="Wrap" Margin="{Binding newTab.greetingSpacing, fallback=0 0 0 34}" />
+                <Container id="explore-search-block" Row="{Binding newTab.searchRow, fallback=2}" Type="Vertical Stack" CellGap="18" Margin="{Binding newTab.searchSpacing, fallback=0 0 0 44}">
+                  <Container id="home-search-modes" Type="Horizontal Stack" Class="cui-segmented" CellGap="2" Padding="4" CornerRadius="23" Background="{Resource CuiPanelBrush}" HorizontalAlignment="Center" AccessibleName="Search mode">
+                  <Button id="home-newtab-search-web" Action="home.search-web" AccessibleName="Web Search" Tooltip="Web Search" Selected="{Binding newTab.search.Web}" SelectionRole="Navigation"
+                          MinHeight="36" Background="Transparent" BorderWidth="0" Padding="{Binding newTab.modePadding, fallback=16 8}" CornerRadius="18">
+                    <Container id="explore-Web-mode" Type="Horizontal Stack" CellGap="8" IsHitTestVisible="False">
+                      <Image id="explore-Web-glyph" Source="icon:globe" Width="17" Height="17" VerticalAlignment="Center" />
+                      <Text id="explore-Web-label" Text="{Binding newTab.WebLabel, fallback=Web Search}" IsVisible="{Binding newTab.modeLabels, fallback=true}" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
+                    </Container>
                   </Button>
-                </Container>
-                <Container id="home-explore-prompts" Type="Wrap" HorizontalAlignment="Center" CellGap="8" IsVisible="{Binding newTab.search.ShowPrompts}">
-                  <Repeat id="home-starters" Source="{Binding newTab.search.Prompts}" As="prompt" Key="{Binding prompt.Key}">
-                    <Button id="home-prompt" Action="FillExplorePrompt" Content="{Binding prompt.Label}" AccessibleName="{Binding prompt.Label}" MinHeight="34" Background="Transparent" BorderWidth="0" />
-                  </Repeat>
-                  <Button id="home-explore-guide" Action="home.guide" Content="Help me choose an app" IsVisible="{Binding rail.exploreAvailable}" MinHeight="34" Background="Transparent" BorderWidth="0" />
-                </Container>
-                <Text id="home-newtab-ai-unavailable" Text="Spaces is unavailable in this profile." FontSize="13" TextAlignment="Center" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-              </Container>
-              <Container id="home-newtab-shortcuts-section" Type="Vertical Stack" MaxWidth="720" CellGap="14">
-              <Text id="home-newtab-shortcuts-heading" Text="Shortcuts" FontSize="16" FontWeight="750" Margin="2 0 0 2" />
-                <Container id="home-newtab-shortcuts" Type="Grid" CellGap="12"
-                           ColumnSizes="{Binding newTab.shortcut.Columns, fallback=1fr}"
-                           RowSizes="{Binding newTab.shortcut.Rows, fallback=Auto}">
-                  <Repeat Source="{Binding newTab.shortcut.Tiles}" As="shortcut" Key="{Binding shortcut.Id}"
-                          ItemRow="{Binding shortcut.Row}" ItemColumn="{Binding shortcut.Column}">
-                    <Container id="home-newtab-shortcut-card" Type="Vertical Stack" CellGap="4">
-                      <Button id="home-newtab-shortcut" Action="OpenNewTabShortcut" AccessibleName="{Binding shortcut.Label}"
-                              AccessibleDescription="{Binding shortcut.HelpText}"
-                              AutomationId="{Binding shortcut.AutomationId}"
-                              MinHeight="{Binding newTab.shortcut.TileHeight, fallback=80}" IsEnabled="{Binding shortcut.CanOpen}"
-                              HorizontalContentAlignment="Stretch" Padding="10 8" Background="{Resource CuiPanelBrush}"
-                              BorderWidth="0" CornerRadius="15">
-                        <Container Type="Vertical Stack" CellGap="4" HorizontalAlignment="Stretch">
-                          <Image id="home-newtab-shortcut-tile-icon" Source="{Binding shortcut.Icon}" Width="24" Height="24" HorizontalAlignment="Center" />
-                          <Text Text="{Binding shortcut.Label}" FontSize="13" FontWeight="650" TextWrapping="Wrap"
-                                TextAlignment="Center" VerticalAlignment="Center" />
+                  <Button id="home-newtab-ask-ai" Action="home.ask-ai" AccessibleName="Ask AI" Tooltip="Ask AI" Selected="{Binding newTab.search.Ask}" SelectionRole="Navigation"
+                          MinHeight="36" Background="Transparent" BorderWidth="0" Padding="{Binding newTab.modePadding, fallback=16 8}" CornerRadius="18">
+                    <Container id="explore-Ask-mode" Type="Horizontal Stack" CellGap="8" IsHitTestVisible="False">
+                      <Image id="explore-Ask-glyph" Source="icon:sparkles" Width="17" Height="17" VerticalAlignment="Center" />
+                      <Text id="explore-Ask-label" Text="{Binding newTab.AskLabel, fallback=Ask AI}" IsVisible="{Binding newTab.modeLabels, fallback=true}" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
+                    </Container>
+                  </Button>
+                  <Button id="home-newtab-search-content" Action="home.search-content" AccessibleName="Search Your Content" Tooltip="Search Your Content" Selected="{Binding newTab.search.Content}" SelectionRole="Navigation"
+                          MinHeight="36" Background="Transparent" BorderWidth="0" Padding="{Binding newTab.modePadding, fallback=16 8}" CornerRadius="18">
+                    <Container id="explore-Content-mode" Type="Horizontal Stack" CellGap="8" IsHitTestVisible="False">
+                      <Image id="explore-Content-glyph" Source="icon:search" Width="17" Height="17" VerticalAlignment="Center" />
+                      <Text id="explore-Content-label" Text="{Binding newTab.ContentLabel, fallback=Search Your Content}" IsVisible="{Binding newTab.modeLabels, fallback=true}" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
+                    </Container>
+                  </Button>
+                  </Container>
+                  <Container id="home-search-entry" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="12" Padding="17 7 8 7" CompoundFocus="True"
+                             MinHeight="54" Background="{Resource CuiInputSurfaceBrush}" CornerRadius="27" Class="cui-tint-focus">
+                    <Image id="home-search-mode-icon" Source="{Binding newTab.search.Icon, fallback=icon:globe}" Width="19" Height="19" VerticalAlignment="Center" IsHitTestVisible="False" />
+                    <Input id="home-search" Column="1" Type="Text" EmbeddedInput="True" PlaceholderText="{Binding newTab.search.Prompt}" AccessibleName="{Binding newTab.search.Prompt}"
+                           Height="40" MinWidth="0" BorderWidth="0" Padding="0" Background="Transparent" FontSize="15" VerticalContentAlignment="Center" />
+                    <Button id="home-submit" Column="2" Action="home.submit" AccessibleName="{Binding newTab.search.SubmitLabel}" Tooltip="{Binding newTab.search.SubmitLabel}"
+                            Width="38" Height="38" Padding="8" VerticalAlignment="Center" CornerRadius="19" AccentRole="Primary">
+                      <Image id="home-submit-arrow" Source="icon:arrow-right" Width="20" Height="20" IsHitTestVisible="False" />
+                    </Button>
+                  </Container>
+                  <Container id="explore-recent" Type="Wrap" CellGap="8" HorizontalAlignment="Center" IsVisible="{Binding newTab.search.ShowRecent}">
+                    <Repeat id="explore-recent-items" Source="{Binding newTab.search.Recent}" As="recent" Key="{Binding recent.Key}">
+                      <Button id="explore-recent-link" Action="OpenExploreRecent" AccessibleName="{Binding recent.Label}" Tooltip="{Binding recent.Label}" MinHeight="34" MaxWidth="196" HorizontalContentAlignment="Stretch" Padding="10 7" Background="Transparent" BorderWidth="0">
+                        <Container id="explore-recent-row" Type="Grid" ColumnSizes="16 1fr" CellGap="8" VerticalAlignment="Center" IsHitTestVisible="False">
+                          <Image id="explore-recent-icon" Source="{Binding recent.Icon}" Width="16" Height="16" VerticalAlignment="Center" />
+                          <Text id="explore-recent-label" Column="1" Text="{Binding recent.Label}" FontSize="13" FontWeight="600" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                         </Container>
                       </Button>
-                      <Button id="home-newtab-shortcut-options" Action="OpenNewTabShortcutOptions" Content="Options"
-                              IsVisible="{Binding shortcut.Unavailable}" IsEnabled="{Binding newTab.shortcut.CanOpenEditor}"
-                              AutomationId="{Binding shortcut.OptionsAutomationId}" AccessibleName="{Binding shortcut.OptionsLabel}"
-                              HorizontalAlignment="Left" Chromeless="True" />
-                      <Container Type="Horizontal Stack" CellGap="4" IsVisible="{Binding newTab.shortcut.Editing}">
-                        <Button id="home-newtab-shortcut-drag" Action="EditNewTabShortcut"
-                                AccessibleName="{Binding shortcut.DragLabel}" AutomationId="{Binding shortcut.DragAutomationId}"
-                                ToolTip="Drag to reorder. Alt+arrow moves the shortcut. Enter opens edit and move options."
-                                Width="34" MinHeight="32" Padding="0" CornerRadius="8" Background="{Resource CuiPanelBrush}"
-                                BorderWidth="0" IsEnabled="{Binding newTab.shortcut.CanReorder}">
-                          <Image Source="icon:grip" Width="16" Height="16" IsHitTestVisible="False" />
-                        </Button>
-                        <Button id="home-newtab-shortcut-edit" Action="EditNewTabShortcut" Content="Edit"
-                                AccessibleName="{Binding shortcut.EditLabel}" AutomationId="{Binding shortcut.EditAutomationId}"
-                                Chromeless="True" IsEnabled="{Binding newTab.shortcut.CanOpenEditor}" />
-                      </Container>
-                    </Container>
-                  </Repeat>
-                  <Button id="home-newtab-shortcut-add" Action="home.newtab-shortcut-add"
-                          Row="{Binding newTab.shortcut.AddRow, fallback=0}" Column="{Binding newTab.shortcut.AddColumn, fallback=0}"
-                          MinHeight="{Binding newTab.shortcut.TileHeight, fallback=80}" IsVisible="{Binding newTab.shortcut.CanAdd}"
-                          IsEnabled="{Binding newTab.shortcut.CanOpenEditor}" AccessibleName="Add shortcut" CornerRadius="15"
-                          Background="{Resource CuiTransparentBrush}">
-                    <Container Type="Vertical Stack" CellGap="6" HorizontalAlignment="Center">
-                      <Image Source="icon:plus" Width="22" Height="22" HorizontalAlignment="Center" />
-                      <Text Text="Add shortcut" FontSize="13" FontWeight="650" TextWrapping="Wrap" TextAlignment="Center" />
-                    </Container>
-                  </Button>
-                </Container>
-                <Container id="home-newtab-shortcut-editor" Type="Vertical Stack" CellGap="12" Padding="16" CornerRadius="16"
-                           Background="{Resource CuiPanelBrush}" IsVisible="{Binding newTab.shortcut.EditorOpen}">
-                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
-                    <Text Text="{Binding newTab.shortcut.EditorTitle}" FontWeight="800" FontSize="18" TextWrapping="Wrap" />
-                    <Button id="home-newtab-shortcut-cancel" Column="1" Action="home.newtab-shortcut-cancel" Content="Cancel"
-                            IsVisible="{Binding newTab.shortcut.ShowFields}" IsEnabled="{Binding newTab.shortcut.CanEdit}" Chromeless="True" />
+                    </Repeat>
+                    <Button id="explore-recent-dismiss" Action="home.dismiss-suggestions" AccessibleName="Dismiss suggestions" Tooltip="Dismiss suggestions for this tab" Width="34" Height="34" Background="Transparent" BorderWidth="0" Padding="8">
+                      <Image id="explore-recent-dismiss-icon" Source="icon:close" Width="14" Height="14" />
+                    </Button>
                   </Container>
-                  <Container id="home-newtab-shortcut-icon-section" Type="Vertical Stack" CellGap="10" IsVisible="{Binding newTab.shortcut.HasIcon}">
-                    <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="10">
-                      <Image id="home-newtab-shortcut-icon-preview" Source="{Binding newTab.shortcut.IconPreview}" Width="30" Height="30"
-                             VerticalAlignment="Center" AccessibleName="Shortcut icon preview" />
-                      <Text Column="1" Text="Shortcut icon" FontWeight="750" VerticalAlignment="Center" />
-                      <Button id="home-newtab-shortcut-icon-open" Column="2" Action="home.newtab-shortcut-icon-open" Content="Change icon"
-                              IsVisible="{Binding newTab.shortcut.ShowFields}" IsEnabled="{Binding newTab.shortcut.CanEdit}" Chromeless="True" />
-                    </Container>
-                    <Container id="home-newtab-shortcut-icon-options" Type="Vertical Stack" CellGap="8"
-                               IsVisible="{Binding newTab.shortcut.IconOptionsOpen}">
-                      <Button id="home-newtab-shortcut-icon-default" Action="home.newtab-shortcut-icon-default" Content="Use destination icon"
-                              IsEnabled="{Binding newTab.shortcut.CanChooseIcon}" Selected="{Binding newTab.shortcut.IconDefaultSelected}"
-                              HorizontalAlignment="Left" />
-                      <Repeat Source="{Binding newTab.shortcut.IconChoices}" As="icon" Key="{Binding icon.Key}" Panel="Wrap">
-                        <Button id="home-newtab-shortcut-icon-choice" Action="ChooseNewTabShortcutIcon"
-                                AutomationId="{Binding icon.AutomationId}"
-                                AccessibleName="{Binding icon.Label}" IsEnabled="{Binding newTab.shortcut.CanChooseIcon}"
-                                Selected="{Binding icon.Selected}" Margin="0 0 8 6">
-                          <Container Type="Horizontal Stack" CellGap="7">
-                            <Image Source="{Binding icon.Source}" Width="19" Height="19" VerticalAlignment="Center" />
-                            <Text Text="{Binding icon.Label}" VerticalAlignment="Center" />
+                  <Container id="home-explore-prompts" Type="Wrap" HorizontalAlignment="Center" CellGap="8" IsVisible="{Binding newTab.search.ShowPrompts}">
+                    <Repeat id="home-starters" Source="{Binding newTab.search.Prompts}" As="prompt" Key="{Binding prompt.Key}">
+                      <Button id="home-prompt" Action="FillExplorePrompt" Content="{Binding prompt.Label}" AccessibleName="{Binding prompt.Label}" MinHeight="34" Background="Transparent" BorderWidth="0" />
+                    </Repeat>
+                    <Button id="home-prompts-dismiss" Action="home.dismiss-suggestions" AccessibleName="Dismiss suggested prompts" Tooltip="Dismiss prompts for this tab" Width="34" Height="34" Padding="8" Background="Transparent" BorderWidth="0">
+                      <Image id="home-prompts-dismiss-icon" Source="icon:close" Width="14" Height="14" />
+                    </Button>
+                    <Button id="home-explore-guide" Action="home.guide" Content="Help me choose an app" IsVisible="{Binding rail.exploreAvailable}" MinHeight="34" Background="Transparent" BorderWidth="0" />
+                  </Container>
+                  <Text id="home-newtab-ai-unavailable" Text="Spaces is unavailable in this profile." FontSize="13" TextAlignment="Center" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+                <Container id="home-newtab-shortcuts-section" Row="{Binding newTab.shortcutsRow, fallback=3}" Type="Vertical Stack" CellGap="18" Margin="{Binding newTab.blockSpacing, fallback=0 0 0 26}">
+                  <Text id="home-newtab-shortcuts-heading" Text="Shortcuts" FontSize="16" FontWeight="750" Margin="2 0 0 2" />
+                  <Container id="home-newtab-shortcuts" Type="Grid" CellGap="16"
+                             ColumnSizes="{Binding newTab.shortcut.Columns, fallback=1fr}"
+                             RowSizes="{Binding newTab.shortcut.Rows, fallback=Auto}">
+                    <Repeat Source="{Binding newTab.shortcut.Tiles}" As="shortcut" Key="{Binding shortcut.Id}"
+                            ItemRow="{Binding shortcut.Row}" ItemColumn="{Binding shortcut.Column}">
+                      <Container id="home-newtab-shortcut-card" Type="Vertical Stack" CellGap="4">
+                        <Button id="home-newtab-shortcut" Action="OpenNewTabShortcut" AccessibleName="{Binding shortcut.Label}"
+                                AccessibleDescription="{Binding shortcut.HelpText}"
+                                AutomationId="{Binding shortcut.AutomationId}"
+                                MinHeight="{Binding newTab.shortcut.TileHeight, fallback=80}" IsEnabled="{Binding shortcut.CanOpen}"
+                                HorizontalContentAlignment="Stretch" Padding="10 8" Background="{Resource CuiPanelBrush}"
+                                BorderWidth="0" CornerRadius="15">
+                          <Container Type="Vertical Stack" CellGap="4" HorizontalAlignment="Stretch">
+                            <Image id="home-newtab-shortcut-tile-icon" Source="{Binding shortcut.Icon}" Width="24" Height="24" HorizontalAlignment="Center" />
+                            <Text Text="{Binding shortcut.Label}" FontSize="13" FontWeight="650" TextWrapping="Wrap"
+                                  TextAlignment="Center" VerticalAlignment="Center" />
                           </Container>
                         </Button>
-                      </Repeat>
-                      <Container Type="Wrap" CellGap="8">
-                        <Button id="home-newtab-shortcut-icon-apply" Action="home.newtab-shortcut-icon-apply" Content="Use icon"
-                                IsEnabled="{Binding newTab.shortcut.CanApplyIcon}" AccentRole="Primary" />
-                        <Button id="home-newtab-shortcut-icon-cancel" Action="home.newtab-shortcut-icon-cancel" Content="Cancel icon"
-                                IsEnabled="{Binding newTab.shortcut.CanChooseIcon}" />
+                        <Button id="home-newtab-shortcut-options" Action="OpenNewTabShortcutOptions" Content="Options"
+                                IsVisible="{Binding shortcut.Unavailable}" IsEnabled="{Binding newTab.shortcut.CanOpenEditor}"
+                                AutomationId="{Binding shortcut.OptionsAutomationId}" AccessibleName="{Binding shortcut.OptionsLabel}"
+                                HorizontalAlignment="Left" Chromeless="True" />
+                        <Container Type="Horizontal Stack" CellGap="4" IsVisible="{Binding newTab.shortcut.Editing}">
+                          <Button id="home-newtab-shortcut-drag" Action="EditNewTabShortcut"
+                                  AccessibleName="{Binding shortcut.DragLabel}" AutomationId="{Binding shortcut.DragAutomationId}"
+                                  ToolTip="Drag to reorder. Alt+arrow moves the shortcut. Enter opens edit and move options."
+                                  Width="34" MinHeight="32" Padding="0" CornerRadius="8" Background="{Resource CuiPanelBrush}"
+                                  BorderWidth="0" IsEnabled="{Binding newTab.shortcut.CanReorder}">
+                            <Image Source="icon:grip" Width="16" Height="16" IsHitTestVisible="False" />
+                          </Button>
+                          <Button id="home-newtab-shortcut-edit" Action="EditNewTabShortcut" Content="Edit"
+                                  AccessibleName="{Binding shortcut.EditLabel}" AutomationId="{Binding shortcut.EditAutomationId}"
+                                  Chromeless="True" IsEnabled="{Binding newTab.shortcut.CanOpenEditor}" />
+                        </Container>
+                      </Container>
+                    </Repeat>
+                    <Button id="home-newtab-shortcut-add" Action="home.newtab-shortcut-add"
+                            Row="{Binding newTab.shortcut.AddRow, fallback=0}" Column="{Binding newTab.shortcut.AddColumn, fallback=0}"
+                            MinHeight="{Binding newTab.shortcut.TileHeight, fallback=80}" IsVisible="{Binding newTab.shortcut.CanAdd}"
+                            IsEnabled="{Binding newTab.shortcut.CanOpenEditor}" AccessibleName="Add shortcut" CornerRadius="15"
+                            Background="{Resource CuiTransparentBrush}">
+                      <Container Type="Vertical Stack" CellGap="6" HorizontalAlignment="Center">
+                        <Image Source="icon:plus" Width="22" Height="22" HorizontalAlignment="Center" />
+                        <Text Text="Add shortcut" FontSize="13" FontWeight="650" TextWrapping="Wrap" TextAlignment="Center" />
+                      </Container>
+                    </Button>
+                  </Container>
+                  <Container id="home-newtab-shortcut-editor" Type="Vertical Stack" CellGap="12" Padding="16" CornerRadius="16"
+                             Background="{Resource CuiPanelBrush}" IsVisible="{Binding newTab.shortcut.EditorOpen}">
+                    <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                      <Text Text="{Binding newTab.shortcut.EditorTitle}" FontWeight="800" FontSize="18" TextWrapping="Wrap" />
+                      <Button id="home-newtab-shortcut-cancel" Column="1" Action="home.newtab-shortcut-cancel" Content="Cancel"
+                              IsVisible="{Binding newTab.shortcut.ShowFields}" IsEnabled="{Binding newTab.shortcut.CanEdit}" Chromeless="True" />
+                    </Container>
+                    <Container id="home-newtab-shortcut-icon-section" Type="Vertical Stack" CellGap="10" IsVisible="{Binding newTab.shortcut.HasIcon}">
+                      <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="10">
+                        <Image id="home-newtab-shortcut-icon-preview" Source="{Binding newTab.shortcut.IconPreview}" Width="30" Height="30"
+                               VerticalAlignment="Center" AccessibleName="Shortcut icon preview" />
+                        <Text Column="1" Text="Shortcut icon" FontWeight="750" VerticalAlignment="Center" />
+                        <Button id="home-newtab-shortcut-icon-open" Column="2" Action="home.newtab-shortcut-icon-open" Content="Change icon"
+                                IsVisible="{Binding newTab.shortcut.ShowFields}" IsEnabled="{Binding newTab.shortcut.CanEdit}" Chromeless="True" />
+                      </Container>
+                      <Container id="home-newtab-shortcut-icon-options" Type="Vertical Stack" CellGap="8"
+                                 IsVisible="{Binding newTab.shortcut.IconOptionsOpen}">
+                        <Button id="home-newtab-shortcut-icon-default" Action="home.newtab-shortcut-icon-default" Content="Use destination icon"
+                                IsEnabled="{Binding newTab.shortcut.CanChooseIcon}" Selected="{Binding newTab.shortcut.IconDefaultSelected}"
+                                HorizontalAlignment="Left" />
+                        <Repeat Source="{Binding newTab.shortcut.IconChoices}" As="icon" Key="{Binding icon.Key}" Panel="Wrap">
+                          <Button id="home-newtab-shortcut-icon-choice" Action="ChooseNewTabShortcutIcon"
+                                  AutomationId="{Binding icon.AutomationId}"
+                                  AccessibleName="{Binding icon.Label}" IsEnabled="{Binding newTab.shortcut.CanChooseIcon}"
+                                  Selected="{Binding icon.Selected}" Margin="0 0 8 6">
+                            <Container Type="Horizontal Stack" CellGap="7">
+                              <Image Source="{Binding icon.Source}" Width="19" Height="19" VerticalAlignment="Center" />
+                              <Text Text="{Binding icon.Label}" VerticalAlignment="Center" />
+                            </Container>
+                          </Button>
+                        </Repeat>
+                        <Container Type="Wrap" CellGap="8">
+                          <Button id="home-newtab-shortcut-icon-apply" Action="home.newtab-shortcut-icon-apply" Content="Use icon"
+                                  IsEnabled="{Binding newTab.shortcut.CanApplyIcon}" AccentRole="Primary" />
+                          <Button id="home-newtab-shortcut-icon-cancel" Action="home.newtab-shortcut-icon-cancel" Content="Cancel icon"
+                                  IsEnabled="{Binding newTab.shortcut.CanChooseIcon}" />
+                        </Container>
                       </Container>
                     </Container>
+                    <Container Type="Vertical Stack" CellGap="4" IsVisible="{Binding newTab.shortcut.ShowFields}">
+                      <Text Text="Name" FontWeight="700" />
+                      <Input id="home-newtab-shortcut-name" Type="Text" AccessibleName="Shortcut name" />
+                    </Container>
+                    <Container Type="Vertical Stack" CellGap="4" IsVisible="{Binding newTab.shortcut.ShowFields}">
+                      <Text Text="Destination" FontWeight="700" />
+                      <Input id="home-newtab-shortcut-target" Type="Text" AccessibleName="Shortcut destination"
+                             PlaceholderText="https://example.com" />
+                    </Container>
+                    <Container id="home-newtab-shortcut-destinations" Type="Vertical Stack" IsVisible="{Binding newTab.shortcut.ShowFields}">
+                      <Repeat Source="{Binding newTab.shortcut.Targets}" As="target" Key="{Binding target.Id}" Panel="Wrap">
+                        <Button id="home-newtab-shortcut-choose" Action="ChooseNewTabShortcutTarget" Content="{Binding target.Label}"
+                                AccessibleName="{Binding target.ChoiceLabel}" IsEnabled="{Binding newTab.shortcut.CanEdit}" Margin="0 0 8 6" />
+                      </Repeat>
+                    </Container>
+                    <Container Type="Wrap" CellGap="8" IsVisible="{Binding newTab.shortcut.ShowPlacementActions}">
+                      <Button id="home-newtab-shortcut-move-up" Action="home.newtab-shortcut-move-up" Content="Move earlier"
+                              IsEnabled="{Binding newTab.shortcut.CanMoveUp}" />
+                      <Button id="home-newtab-shortcut-move-down" Action="home.newtab-shortcut-move-down" Content="Move later"
+                              IsEnabled="{Binding newTab.shortcut.CanMoveDown}" />
+                      <Button id="home-newtab-shortcut-remove" Action="home.newtab-shortcut-remove" Content="Remove shortcut"
+                              IsEnabled="{Binding newTab.shortcut.CanEdit}" />
+                    </Container>
+                    <Text id="home-newtab-shortcut-status" Text="{Binding newTab.shortcut.Status}" TextWrapping="Wrap"
+                          IsVisible="{Binding newTab.shortcut.HasStatus}" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Container Type="Wrap" CellGap="8" IsVisible="{Binding newTab.shortcut.CanRetry}">
+                      <Button id="home-newtab-shortcut-retry" Action="home.newtab-shortcut-retry" Content="Retry" />
+                      <Button id="home-newtab-shortcut-revert" Action="home.newtab-shortcut-revert" Content="Revert" />
+                    </Container>
+                    <Button id="home-newtab-shortcut-save" Action="home.newtab-shortcut-save" Content="Save shortcut"
+                            IsVisible="{Binding newTab.shortcut.ShowFields}" IsEnabled="{Binding newTab.shortcut.CanEdit}"
+                            AccentRole="Primary" HorizontalAlignment="Left" />
                   </Container>
-                  <Container Type="Vertical Stack" CellGap="4" IsVisible="{Binding newTab.shortcut.ShowFields}">
-                    <Text Text="Name" FontWeight="700" />
-                    <Input id="home-newtab-shortcut-name" Type="Text" AccessibleName="Shortcut name" />
-                  </Container>
-                  <Container Type="Vertical Stack" CellGap="4" IsVisible="{Binding newTab.shortcut.ShowFields}">
-                    <Text Text="Destination" FontWeight="700" />
-                    <Input id="home-newtab-shortcut-target" Type="Text" AccessibleName="Shortcut destination"
-                           PlaceholderText="https://example.com" />
-                  </Container>
-                  <Container id="home-newtab-shortcut-destinations" Type="Vertical Stack" IsVisible="{Binding newTab.shortcut.ShowFields}">
-                    <Repeat Source="{Binding newTab.shortcut.Targets}" As="target" Key="{Binding target.Id}" Panel="Wrap">
-                      <Button id="home-newtab-shortcut-choose" Action="ChooseNewTabShortcutTarget" Content="{Binding target.Label}"
-                              AccessibleName="{Binding target.ChoiceLabel}" IsEnabled="{Binding newTab.shortcut.CanEdit}" Margin="0 0 8 6" />
-                    </Repeat>
-                  </Container>
-                  <Container Type="Wrap" CellGap="8" IsVisible="{Binding newTab.shortcut.ShowPlacementActions}">
-                    <Button id="home-newtab-shortcut-move-up" Action="home.newtab-shortcut-move-up" Content="Move earlier"
-                            IsEnabled="{Binding newTab.shortcut.CanMoveUp}" />
-                    <Button id="home-newtab-shortcut-move-down" Action="home.newtab-shortcut-move-down" Content="Move later"
-                            IsEnabled="{Binding newTab.shortcut.CanMoveDown}" />
-                    <Button id="home-newtab-shortcut-remove" Action="home.newtab-shortcut-remove" Content="Remove shortcut"
-                            IsEnabled="{Binding newTab.shortcut.CanEdit}" />
-                  </Container>
-                  <Text id="home-newtab-shortcut-status" Text="{Binding newTab.shortcut.Status}" TextWrapping="Wrap"
-                        IsVisible="{Binding newTab.shortcut.HasStatus}" Foreground="{Resource CuiTextSoftBrush}" />
-                  <Container Type="Wrap" CellGap="8" IsVisible="{Binding newTab.shortcut.CanRetry}">
-                    <Button id="home-newtab-shortcut-retry" Action="home.newtab-shortcut-retry" Content="Retry" />
-                    <Button id="home-newtab-shortcut-revert" Action="home.newtab-shortcut-revert" Content="Revert" />
-                  </Container>
-                  <Button id="home-newtab-shortcut-save" Action="home.newtab-shortcut-save" Content="Save shortcut"
-                          IsVisible="{Binding newTab.shortcut.ShowFields}" IsEnabled="{Binding newTab.shortcut.CanEdit}"
-                          AccentRole="Primary" HorizontalAlignment="Left" />
                 </Container>
               </Container>
             </Container>

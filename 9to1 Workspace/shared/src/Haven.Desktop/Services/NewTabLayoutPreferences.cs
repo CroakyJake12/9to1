@@ -10,6 +10,8 @@ namespace Haven.Desktop.Services;
 
 internal enum NewTabLayoutPreset { Focus, Balanced, MoreWidgets }
 internal enum NewTabBackgroundPreset { Neutral, Horizon, Paper }
+internal enum ExploreClock { Digital, Stacked, Analogue }
+internal enum ExploreClockSize { Small, Medium, Large }
 
 internal sealed record NewTabWidgetPlacement(string Id, string SourceId, bool IsVisible = true,
     bool IsWide = false, bool IsPinned = false, bool IsLocked = false);
@@ -67,6 +69,13 @@ internal sealed record NewTabLayoutPreference(long Revision, NewTabLayoutPreset 
     public bool ShowCustomBackground { get; init; }
     public bool FillBackgroundImage { get; init; } = true;
     public ImmutableArray<NewTabShortcutPlacement> Shortcuts { get; init; } = NewTabShortcutPlacement.Defaults;
+    public ExploreClock ClockStyle { get; init; } = ExploreClock.Digital;
+    public ExploreClockSize ClockSize { get; init; } = ExploreClockSize.Medium;
+    public bool ShowDate { get; init; } = true;
+    public bool ShowGreeting { get; init; } = true;
+    public bool ShowSuggestions { get; init; } = true;
+    public bool TwelveHour { get; init; }
+    public ImmutableArray<string> Sections { get; init; } = ["clock", "greeting", "search", "shortcuts"];
 
     internal static NewTabLayoutPreference Default { get; } = new(0, NewTabLayoutPreset.Balanced,
         NewTabBackgroundPreset.Neutral, true, true,
@@ -75,7 +84,10 @@ internal sealed record NewTabLayoutPreference(long Revision, NewTabLayoutPreset 
     internal NewTabLayoutPreference Validate()
     {
         if (LayoutId != NewTabLayoutId || SchemaVersion != 1 || Revision < 0 || !Enum.IsDefined(Preset) ||
-            !Enum.IsDefined(Background) || Widgets.IsDefault || Widgets.Length > 32 ||
+            !Enum.IsDefined(Background) || !Enum.IsDefined(ClockStyle) || !Enum.IsDefined(ClockSize) ||
+            Sections.IsDefault || Sections.Length != 4 || Sections.Distinct(StringComparer.Ordinal).Count() != 4 ||
+            Sections.Any(name => name is not ("clock" or "greeting" or "search" or "shortcuts")) ||
+            Widgets.IsDefault || Widgets.Length > 32 ||
             ShowCustomBackground && BackgroundImageId is null ||
             BackgroundImageId is { } imageId && (imageId.Length != 64 || imageId.Any(character => !char.IsAsciiHexDigit(character))) ||
             Widgets.Any(widget => widget is null || string.IsNullOrWhiteSpace(widget.Id) || widget.Id.Length > 128 ||
@@ -101,6 +113,7 @@ internal sealed class NewTabLayoutPreferences
     private readonly IVersionedSettingsStore _settings;
     private readonly Func<CancellationToken, Task> _admit;
     private readonly string _key;
+    internal Func<CancellationToken, Task<bool>>? PrepareFirstWrite { get; init; }
 
     internal NewTabLayoutPreferences(IVersionedSettingsStore settings, string profileId, Func<CancellationToken, Task> admit,
         NewTabBackgroundAssets? assets = null)
@@ -129,6 +142,8 @@ internal sealed class NewTabLayoutPreferences
             ?? throw new NotSupportedException("New Tab requires a guarded layout settings store.");
         var next = (candidate with { Revision = checked(expected.Layout.Revision + 1) }).Validate();
         var replacement = JsonSerializer.Serialize(next, Json);
+        if (expected.Serialized is null && PrepareFirstWrite is { } prepare && !await prepare(token).ConfigureAwait(false))
+            throw new UnauthorizedAccessException("Check the current profile’s local store before saving Explore.");
         var result = await store.CompareExchangeGuardedAsync(_key, expected.Serialized, replacement,
             NoAdditionalGuards, new CommitAdmission(_admit), token).ConfigureAwait(false);
         if (result.AdmissionRejected)

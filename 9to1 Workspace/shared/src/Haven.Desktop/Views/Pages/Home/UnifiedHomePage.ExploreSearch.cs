@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Haven.Core;
@@ -6,11 +7,24 @@ using HavenOS.Apps.Browse;
 
 namespace Haven.Desktop.Views.Pages.Home;
 
+internal sealed record ExploreSuggestion(string Label, string Icon, AppContentAddress Address);
+
 internal sealed partial class UnifiedHomePage
 {
     internal Func<BrowseAppContentRequest, string, CancellationToken, Task<string?>>? SubmitQuestion { get; init; }
+    internal Func<BrowseAppContentRequest, bool, IReadOnlyList<ExploreSuggestion>>? ReadSuggestions { get; init; }
+    private readonly HashSet<ExploreMode> _dismissedSuggestions = [];
+    private IReadOnlyList<ExploreSuggestion> _recentSuggestions = [];
     private enum ExploreMode { Web, Ask, Content }
     private ExploreMode _exploreMode;
+    private bool _compactSearchPrompt;
+    private void UpdateSearchPrompt() =>
+        _railBindings.SetExplore("Prompt", _exploreMode switch
+        {
+            ExploreMode.Web => _compactSearchPrompt ? "Search the web" : "Search the web or enter an address",
+            ExploreMode.Ask => _compactSearchPrompt ? "Ask a question" : "Ask a question or describe a task",
+            _ => _compactSearchPrompt ? "Search your content" : "Find files, projects and conversations"
+        });
     private readonly TextBlock _greeting = new();
     private static readonly string[] WelcomeMessages = [string.Empty, "What should we work on?", "Ready when you are.", "What’s on your mind?"];
     private static int _lastWelcome = -1;
@@ -31,22 +45,27 @@ internal sealed partial class UnifiedHomePage
     private void SelectSearchMode(ExploreMode mode, bool focus = true)
     {
         _exploreMode = mode;
-        var (placeholder, label, icon) = mode switch
+        var (label, icon) = mode switch
         {
-            ExploreMode.Web => ("Search the web or enter an address", "Search the web", "icon:globe"),
-            ExploreMode.Ask => ("Ask a question or describe a task", "Send to a new Spaces chat", "icon:sparkles"),
-            _ => ("Find files, projects and conversations", "Search your content", "icon:search")
+            ExploreMode.Web => ("Search the web", "icon:globe"),
+            ExploreMode.Ask => ("Send to a new Spaces chat", "icon:sparkles"),
+            _ => ("Search your content", "icon:search")
         };
         _railBindings.SetExplore("Web", mode == ExploreMode.Web);
         _railBindings.SetExplore("Ask", mode == ExploreMode.Ask);
         _railBindings.SetExplore("Content", mode == ExploreMode.Content);
-        _railBindings.SetExplore("Prompt", placeholder);
+        UpdateSearchPrompt();
         _railBindings.SetExplore("SubmitLabel", label);
         _railBindings.SetExplore("Icon", icon);
         _railBindings.SetExplore("Prompts", Suggestions);
         Set(_newTabAiUnavailable, "IsVisible", mode == ExploreMode.Ask && !_aiAvailable);
         RefreshNewTabSearchActions();
-        if (focus) FocusAfterSelection(() => _search.Focus(NavigationMethod.Tab));
+        if (focus && !IsNewTabCustomising) FocusAfterSelection(() =>
+        {
+            var caret = Math.Clamp(_search.CaretIndex, 0, _search.Text?.Length ?? 0);
+            _search.Focus(NavigationMethod.Unspecified);
+            _search.SelectionStart = _search.SelectionEnd = _search.CaretIndex = caret;
+        });
     }
 
     // Authored prompt starters contain no personal data and only fill the draft.
@@ -64,6 +83,35 @@ internal sealed partial class UnifiedHomePage
         _search.Text = draft;
         _search.CaretIndex = draft.Length;
         _search.Focus(NavigationMethod.Tab);
+    }
+
+    private void UpdateSuggestions(bool hasQuery)
+    {
+        var enabled = _section == "newtab" && !hasQuery && EffectiveNewTabLayout.ShowSuggestions &&
+            !_dismissedSuggestions.Contains(_exploreMode);
+        _railBindings.SetExplore("ShowPrompts", enabled && _exploreMode == ExploreMode.Ask && _aiAvailable);
+        var rows = enabled && _exploreMode != ExploreMode.Ask
+            ? ReadSuggestions?.Invoke(_request, _exploreMode == ExploreMode.Web) ?? [] : [];
+        if (!_recentSuggestions.SequenceEqual(rows))
+        {
+            _recentSuggestions = rows;
+            _railBindings.SetExplore("Recent", rows.Select((item, index) => new Dictionary<string, object?>
+            {
+                ["Key"] = index.ToString(CultureInfo.InvariantCulture),
+                ["Label"] = item.Label, ["Icon"] = item.Icon, ["Target"] = item
+            }).ToArray());
+        }
+        _railBindings.SetExplore("ShowRecent", rows.Count != 0);
+    }
+
+    private void OpenExploreSuggestion(DesktopOriginalWorkLifetime.Original original, object? parameter)
+    {
+        if (IsNewTabCustomising || parameter is not ExploreSuggestion target ||
+            !_recentSuggestions.Any(item => ReferenceEquals(item, target)) ||
+            !string.IsNullOrWhiteSpace(_search.Text) || _section != "newtab") return;
+        var current = ReadSuggestions?.Invoke(_request, _exploreMode == ExploreMode.Web);
+        if (current?.Contains(target) == true) Queue(target.Address, original);
+        else UpdateSuggestions(false);
     }
 
     private async Task SubmitExploreAsync(DesktopOriginalWorkLifetime.Original original, CancellationToken token)

@@ -1,92 +1,152 @@
 <Cui id="home.new-tab.customisation" version="1">
-  <Page AccessibleName="Customise New Tab">
-    <Container id="home-newtab-editor" Type="Vertical Stack" CellGap="20" Margin="0 18 0 0" Padding="20" CornerRadius="16" Background="{Resource CuiPanelBrush}">
-      <Container id="home-newtab-editor-fields" Type="Grid" ColumnSizes="{Binding EditorColumns, fallback=1fr}"
-                 RowSizes="{Binding EditorRows, fallback=Auto Auto}" CellGap="20">
-        <Container Type="Vertical Stack" Row="{Binding BackgroundRow, fallback=1}" Column="{Binding BackgroundColumn, fallback=0}" CellGap="8">
-          <Container id="home-newtab-image-drop" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" MinHeight="34"
-                     Background="Transparent" AccessibleName="Background image upload and drop area">
-            <Text Text="Background" FontWeight="750" VerticalAlignment="Center" />
-            <Button id="home-newtab-upload" Column="1" Action="home.newtab-customise-upload" Content="Upload"
-                    AccessibleName="Choose a New Tab background image" ToolTip="Choose an image or drop one on the Background heading"
-                    IsVisible="{Binding CanUpload, fallback=false}" IsEnabled="{Binding CanPickImage, fallback=false}" Chromeless="True" />
-          </Container>
-          <Container id="home-newtab-background-choices" Type="Grid" ColumnSizes="{Binding ChoiceColumns, fallback=1fr}"
-                     RowSizes="{Binding ChoiceRows, fallback=Auto Auto Auto}" CellGap="8">
-            <Button id="home-newtab-background-neutral" Action="home.newtab-customise-neutral" AccessibleName="Neutral background"
-                    Content="Neutral" MinHeight="106" Background="{Resource CuiBackgroundBrush}"
-                    HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" FontWeight="700"
-                    Selected="{Binding NeutralSelected, fallback=false}" IsEnabled="{Binding CanEdit, fallback=false}" />
-            <Button id="home-newtab-background-horizon" Action="home.newtab-customise-horizon" AccessibleName="Horizon background"
-                    Column="{Binding SecondChoiceColumn, fallback=0}" Row="{Binding SecondChoiceRow, fallback=1}"
-                    Content="Horizon" MinHeight="106" Background="{Binding HorizonPreview}"
-                    HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" FontWeight="700"
-                    Selected="{Binding HorizonSelected, fallback=false}" IsEnabled="{Binding CanEdit, fallback=false}" />
-            <Button id="home-newtab-background-paper" Action="home.newtab-customise-paper" AccessibleName="Paper background"
-                    Column="{Binding ThirdChoiceColumn, fallback=0}" Row="{Binding ThirdChoiceRow, fallback=2}"
-                    Content="Paper" MinHeight="106" Background="{Binding PaperPreview}"
-                    HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" FontWeight="700"
-                    Selected="{Binding PaperSelected, fallback=false}" IsEnabled="{Binding CanEdit, fallback=false}" />
-          </Container>
-          <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding HasImagePreview, fallback=false}">
-            <Text Text="Image preview" FontWeight="750" />
-            <Container Type="Wrap" CellGap="8">
-              <Button id="home-newtab-use-image" Action="home.newtab-customise-use-image" Content="Use background" AccentRole="Primary"
-                      IsEnabled="{Binding CanConfirm, fallback=false}" />
-              <Button Action="home.newtab-customise-cancel-image" Content="Cancel" IsEnabled="{Binding CanConfirm, fallback=false}" />
-            </Container>
-          </Container>
-          <Container Type="Wrap" CellGap="6" IsVisible="{Binding HasSavedImage, fallback=false}">
-            <Button id="home-newtab-background-custom" Action="home.newtab-customise-custom" Content="Your image"
-                    Selected="{Binding CustomSelected, fallback=false}" IsEnabled="{Binding CanEdit, fallback=false}" />
-            <Button id="home-newtab-background-fit" Action="home.newtab-customise-fit" Content="Fit"
-                    Selected="{Binding FitSelected, fallback=false}" IsEnabled="{Binding CanEdit, fallback=false}" />
-            <Button id="home-newtab-background-fill" Action="home.newtab-customise-fill" Content="Fill"
-                    Selected="{Binding FillSelected, fallback=false}" IsEnabled="{Binding CanEdit, fallback=false}" />
-            <Button id="home-newtab-background-remove" Action="home.newtab-customise-remove-image" Content="Remove image"
-                    IsEnabled="{Binding CanEdit, fallback=false}" />
-          </Container>
-        </Container>
-      </Container>
-      <Container Type="Vertical Stack" CellGap="8">
-        <Button id="home-newtab-visibility" Action="home.newtab-customise-visibility" AccessibleName="Show on Home"
-                IsEnabled="{Binding CanEdit, fallback=false}" Chromeless="True" HorizontalContentAlignment="Stretch" Padding="0">
-          <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
-            <Text Text="Show on Home" FontWeight="750" VerticalAlignment="Center" />
-            <Image Column="1" Width="14" Height="14" Source="{Binding VisibilityChevron, fallback=icon:chevron-down}" VerticalAlignment="Center" />
-          </Container>
+  <Actions>
+    <Action name="EarlierSection" command="home.newtab-customise-earlier" parameter="{Binding section.Key}" />
+    <Action name="LaterSection" command="home.newtab-customise-later" parameter="{Binding section.Key}" />
+  </Actions>
+  <Page AccessibleName="Customise Explore">
+    <Container id="explore-editor" Type="Grid" RowSizes="Auto 1fr Auto" Background="{Resource CuiChromeMaterial}" Padding="18 16 16 16" CellGap="15">
+      <Container id="explore-editor-header" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="5">
+        <Text id="explore-editor-title" Text="Customise Explore" FontSize="17" FontWeight="750" VerticalAlignment="Center" TextWrapping="Wrap" />
+        <Button id="explore-editor-undo" Action="home.newtab-customise-undo" Column="1" AccessibleName="Undo layout change" Tooltip="Undo (Ctrl+Z)" IsEnabled="{Binding CanUndo}" Width="32" Height="32" Padding="6" Background="Transparent" BorderWidth="0">
+          <Image id="explore-editor-undo-mark" Source="icon:undo" Width="17" Height="17" />
         </Button>
-        <Container Type="Wrap" CellGap="8" IsVisible="{Binding VisibilityOpen, fallback=false}">
-          <Button id="home-newtab-visibility-clock" Action="home.newtab-customise-clock" Content="Clock and date"
-                  Selected="{Binding ClockVisible, fallback=false}" IsEnabled="{Binding CanEdit, fallback=false}" />
-          <Button id="home-newtab-visibility-shortcuts" Action="home.newtab-customise-shortcuts" Content="Shortcuts"
-                  Selected="{Binding ShortcutsVisible, fallback=false}" IsEnabled="{Binding CanEdit, fallback=false}" />
+        <Button id="explore-editor-redo" Action="home.newtab-customise-redo" Column="2" AccessibleName="Redo layout change" Tooltip="Redo (Ctrl+Y)" IsEnabled="{Binding CanRedo}" Width="32" Height="32" Padding="6" Background="Transparent" BorderWidth="0">
+          <Image id="explore-editor-redo-mark" Source="icon:redo" Width="17" Height="17" />
+        </Button>
+      </Container>
+      <Container id="home-newtab-editor-fields" Row="1" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="24" Padding="0 2 10 14">
+        <Container id="explore-clock-settings" Type="Vertical Stack" CellGap="12">
+          <Text id="explore-clock-setting-title" Text="Clock" FontSize="15" FontWeight="750" />
+          <Container id="explore-style-segments" Type="Horizontal Stack" Class="cui-segmented" CellGap="2" Background="{Resource CuiInputSurfaceBrush}" Padding="4" CornerRadius="21" HorizontalAlignment="Left">
+            <Button id="explore-style-digital" Action="home.newtab-customise-digital" Content="Digital" Selected="{Binding Digital}" SelectionRole="Navigation"
+                    AccessibleName="Digital style" IsEnabled="{Binding EditingAllowed}" MinHeight="33" Padding="11 6" FontSize="12" FontWeight="650" Background="Transparent" CornerRadius="17" BorderWidth="0" />
+            <Button id="explore-style-stacked" Action="home.newtab-customise-stacked" Content="Stacked" Selected="{Binding Stacked}" SelectionRole="Navigation"
+                    AccessibleName="Stacked style" IsEnabled="{Binding EditingAllowed}" MinHeight="33" Padding="11 6" FontSize="12" FontWeight="650" Background="Transparent" CornerRadius="17" BorderWidth="0" />
+            <Button id="explore-style-analogue" Action="home.newtab-customise-analogue" Content="Analogue" Selected="{Binding Analogue}" SelectionRole="Navigation"
+                    AccessibleName="Analogue style" IsEnabled="{Binding EditingAllowed}" MinHeight="33" Padding="11 6" FontSize="12" FontWeight="650" Background="Transparent" CornerRadius="17" BorderWidth="0" />
+          </Container>
+          <Text id="explore-clock-size-heading" Text="Size" FontSize="13" FontWeight="650" />
+          <Container id="explore-size-segments" Type="Horizontal Stack" Class="cui-segmented" CellGap="2" Background="{Resource CuiInputSurfaceBrush}" Padding="4" CornerRadius="21" HorizontalAlignment="Left">
+            <Button id="explore-size-small" Action="home.newtab-customise-small" Content="Small" Selected="{Binding Small}" SelectionRole="Navigation"
+                    AccessibleName="Small size" IsEnabled="{Binding EditingAllowed}" MinHeight="33" Padding="11 6" FontSize="12" FontWeight="650" Background="Transparent" CornerRadius="17" BorderWidth="0" />
+            <Button id="explore-size-medium" Action="home.newtab-customise-medium" Content="Medium" Selected="{Binding Medium}" SelectionRole="Navigation"
+                    AccessibleName="Medium size" IsEnabled="{Binding EditingAllowed}" MinHeight="33" Padding="11 6" FontSize="12" FontWeight="650" Background="Transparent" CornerRadius="17" BorderWidth="0" />
+            <Button id="explore-size-large" Action="home.newtab-customise-large" Content="Large" Selected="{Binding Large}" SelectionRole="Navigation"
+                    AccessibleName="Large size" IsEnabled="{Binding EditingAllowed}" MinHeight="33" Padding="11 6" FontSize="12" FontWeight="650" Background="Transparent" CornerRadius="17" BorderWidth="0" />
+          </Container>
+          <Container id="explore-format-segments" IsVisible="{Binding FormatVisible}" Type="Horizontal Stack" Class="cui-segmented" CellGap="2" Background="{Resource CuiInputSurfaceBrush}" Padding="4" CornerRadius="21" HorizontalAlignment="Left">
+            <Button id="explore-format-twelve" Action="home.newtab-customise-twelve" Content="12 hour" Selected="{Binding Twelve}" SelectionRole="Navigation"
+                    AccessibleName="12 hour format" IsEnabled="{Binding EditingAllowed}" MinHeight="33" Padding="11 6" FontSize="12" FontWeight="650" Background="Transparent" CornerRadius="17" BorderWidth="0" />
+            <Button id="explore-format-twenty-four" Action="home.newtab-customise-twenty-four" Content="24 hour" Selected="{Binding TwentyFour}" SelectionRole="Navigation"
+                    AccessibleName="24 hour format" IsEnabled="{Binding EditingAllowed}" MinHeight="33" Padding="11 6" FontSize="12" FontWeight="650" Background="Transparent" CornerRadius="17" BorderWidth="0" />
+          </Container>
+          <Container id="explore-clock-setting" Type="Grid" ColumnSizes="1fr Auto" MinHeight="34" CellGap="12">
+            <Text id="explore-clock-label" Text="Show clock" FontSize="13" FontWeight="600" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Input id="explore-clock-toggle" Column="1" Type="Switch" AccessibleName="Show clock" Checked="{Binding ClockVisible, Mode=TwoWay}" IsEnabled="{Binding EditingAllowed}" VerticalAlignment="Center" />
+          </Container>
+          <Container id="explore-date-setting" Type="Grid" ColumnSizes="1fr Auto" MinHeight="34" CellGap="12">
+            <Text id="explore-date-label" Text="Show date" FontSize="13" FontWeight="600" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Input id="explore-date-toggle" Column="1" Type="Switch" AccessibleName="Show date" Checked="{Binding DateVisible, Mode=TwoWay}" IsEnabled="{Binding EditingAllowed}" VerticalAlignment="Center" />
+          </Container>
+        </Container>
+        <Container id="explore-display-section" Type="Vertical Stack" CellGap="10">
+          <Text id="explore-display-title" Text="On this page" FontSize="15" FontWeight="750" />
+          <Container id="explore-greeting-setting" Type="Grid" ColumnSizes="1fr Auto" MinHeight="34" CellGap="12">
+            <Text id="explore-greeting-label" Text="Greeting" FontSize="13" FontWeight="600" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Input id="explore-greeting-toggle" Column="1" Type="Switch" AccessibleName="Greeting" Checked="{Binding GreetingVisible, Mode=TwoWay}" IsEnabled="{Binding EditingAllowed}" VerticalAlignment="Center" />
+          </Container>
+          <Container id="explore-suggestions-setting" Type="Grid" ColumnSizes="1fr Auto" MinHeight="34" CellGap="12">
+            <Text id="explore-suggestions-label" Text="Suggestions" FontSize="13" FontWeight="600" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Input id="explore-suggestions-toggle" Column="1" Type="Switch" AccessibleName="Suggestions" Checked="{Binding SuggestionsVisible, Mode=TwoWay}" IsEnabled="{Binding EditingAllowed}" VerticalAlignment="Center" />
+          </Container>
+          <Container id="explore-shortcuts-setting" Type="Grid" ColumnSizes="1fr Auto" MinHeight="34" CellGap="12">
+            <Text id="explore-shortcuts-label" Text="Shortcuts" FontSize="13" FontWeight="600" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Input id="explore-shortcuts-toggle" Column="1" Type="Switch" AccessibleName="Shortcuts" Checked="{Binding ShortcutsVisible, Mode=TwoWay}" IsEnabled="{Binding EditingAllowed}" VerticalAlignment="Center" />
+          </Container>
+        </Container>
+        <Container id="explore-background" Type="Vertical Stack" CellGap="12">
+          <Container id="home-newtab-image-drop" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" MinHeight="36" Background="Transparent" AccessibleName="Upload or drop an image">
+            <Text id="explore-background-title" Text="Background" FontSize="15" FontWeight="750" VerticalAlignment="Center" />
+            <Button id="home-newtab-upload" Column="1" Action="home.newtab-customise-upload" AccessibleName="Upload a background" Tooltip="Choose an image or drop it here"
+                    IsVisible="{Binding CanUpload}" IsEnabled="{Binding CanPickImage}" Background="Transparent" BorderWidth="0" Padding="10 6">
+              <Container id="explore-upload-caption" Type="Horizontal Stack" CellGap="6" IsHitTestVisible="False">
+                <Image id="explore-upload-image" Source="icon:upload" Width="16" Height="16" VerticalAlignment="Center" />
+                <Text id="explore-upload-text" Text="Upload" FontSize="13" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+          </Container>
+          <Container id="explore-background-grid" Type="Grid" ColumnSizes="1fr 1fr 1fr" CellGap="8">
+            <Button id="home-newtab-background-neutral" Column="0" Action="home.newtab-customise-neutral" AccessibleName="Neutral background" HorizontalContentAlignment="Stretch" Padding="0" Background="Transparent" BorderWidth="0" IsEnabled="{Binding EditingAllowed}">
+              <Container id="explore-neutral-choice" Type="Vertical Stack" CellGap="7" IsHitTestVisible="False">
+                <Container id="explore-neutral-preview" Type="Grid" Height="52" Background="{Resource CuiWorkspaceBrush}" CornerRadius="11" Padding="6">
+                  <Container id="explore-neutral-chosen" Type="Overlay" IsVisible="{Binding NeutralSelected}" Width="18" Height="18" CornerRadius="9" HorizontalAlignment="Right" VerticalAlignment="Top" Background="{Resource CuiSelectionBrush}">
+                  </Container>
+                </Container>
+                <Text id="explore-neutral-name" Text="Neutral" FontSize="12" FontWeight="600" TextAlignment="Center" />
+              </Container>
+            </Button>
+            <Button id="home-newtab-background-horizon" Column="1" Action="home.newtab-customise-horizon" AccessibleName="Horizon background" HorizontalContentAlignment="Stretch" Padding="0" Background="Transparent" BorderWidth="0" IsEnabled="{Binding EditingAllowed}">
+              <Container id="explore-horizon-choice" Type="Vertical Stack" CellGap="7" IsHitTestVisible="False">
+                <Container id="explore-horizon-preview" Type="Grid" Height="52" Background="{Binding HorizonPreview}" CornerRadius="11" Padding="6">
+                  <Container id="explore-horizon-chosen" Type="Overlay" IsVisible="{Binding HorizonSelected}" Width="18" Height="18" CornerRadius="9" HorizontalAlignment="Right" VerticalAlignment="Top" Background="{Resource CuiSelectionBrush}">
+                  </Container>
+                </Container>
+                <Text id="explore-horizon-name" Text="Horizon" FontSize="12" FontWeight="600" TextAlignment="Center" />
+              </Container>
+            </Button>
+            <Button id="home-newtab-background-paper" Column="2" Action="home.newtab-customise-paper" AccessibleName="Paper background" HorizontalContentAlignment="Stretch" Padding="0" Background="Transparent" BorderWidth="0" IsEnabled="{Binding EditingAllowed}">
+              <Container id="explore-paper-choice" Type="Vertical Stack" CellGap="7" IsHitTestVisible="False">
+                <Container id="explore-paper-preview" Type="Grid" Height="52" Background="{Binding PaperPreview}" CornerRadius="11" Padding="6">
+                  <Container id="explore-paper-chosen" Type="Overlay" IsVisible="{Binding PaperSelected}" Width="18" Height="18" CornerRadius="9" HorizontalAlignment="Right" VerticalAlignment="Top" Background="{Resource CuiSelectionBrush}">
+                  </Container>
+                </Container>
+                <Text id="explore-paper-name" Text="Paper" FontSize="12" FontWeight="600" TextAlignment="Center" />
+              </Container>
+            </Button>
+          </Container>
+          <Container id="explore-image-preview" Type="Wrap" CellGap="8" IsVisible="{Binding HasImagePreview}">
+            <Button id="home-newtab-use-image" Action="home.newtab-customise-use-image" Content="Use image" AccentRole="Primary" />
+            <Button id="home-newtab-cancel-image" Action="home.newtab-customise-cancel-image" Content="Discard" />
+          </Container>
+          <Container id="explore-image-options" Type="Wrap" CellGap="8" IsVisible="{Binding HasSavedImage}">
+            <Button id="home-newtab-background-custom" Action="home.newtab-customise-custom" Content="My image" Selected="{Binding CustomSelected}" IsEnabled="{Binding EditingAllowed}" />
+            <Button id="home-newtab-background-fit" Action="home.newtab-customise-fit" Content="Fit" Selected="{Binding FitSelected}" IsEnabled="{Binding EditingAllowed}" />
+            <Button id="home-newtab-background-fill" Action="home.newtab-customise-fill" Content="Fill" Selected="{Binding FillSelected}" IsEnabled="{Binding EditingAllowed}" />
+            <Button id="home-newtab-background-remove" Action="home.newtab-customise-remove-image" Content="Remove image" IsEnabled="{Binding EditingAllowed}" />
+          </Container>
+        </Container>
+        <Container id="explore-order-section" Type="Vertical Stack" CellGap="10">
+          <Text id="explore-order-heading" Text="Section order" FontSize="15" FontWeight="750" />
+          <Repeat id="explore-ordered-sections" Source="{Binding OrderedSections}" As="section" Key="{Binding section.Key}">
+            <Container id="explore-order-item" Type="Grid" ColumnSizes="26 1fr Auto Auto" CellGap="6" MinHeight="36" CornerRadius="8">
+              <Container id="explore-order-handle" Type="Overlay" Background="Transparent" AccessibleName="{Binding section.MoveLabel}" Tooltip="Drag to move" Width="26" Height="32">
+                <Image id="explore-order-grip" Source="icon:grip" Width="17" Height="17" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Container>
+              <Text id="explore-order-caption" Column="1" Text="{Binding section.Name}" FontSize="13" FontWeight="600" VerticalAlignment="Center" />
+              <Button id="explore-order-up" Column="2" Action="EarlierSection" AccessibleName="{Binding section.Earlier}" IsEnabled="{Binding section.CanEarlier}" Width="30" Height="30" Background="Transparent" BorderWidth="0" Padding="5">
+                <Image id="explore-order-up-mark" Source="icon:arrow-up" Width="16" Height="16" />
+              </Button>
+              <Button id="explore-order-down" Column="3" Action="LaterSection" AccessibleName="{Binding section.Later}" IsEnabled="{Binding section.CanLater}" Width="30" Height="30" Background="Transparent" BorderWidth="0" Padding="5">
+                <Image id="explore-order-down-mark" Source="icon:arrow-down" Width="16" Height="16" />
+              </Button>
+            </Container>
+          </Repeat>
         </Container>
       </Container>
-      <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding ResetRequested, fallback=false}">
-        <Text Text="Reset the preset, visibility and shortcut order. Your background and shortcuts will be kept."
-              TextWrapping="Wrap" />
-        <Container Type="Wrap" CellGap="8">
-          <Button id="home-newtab-reset-confirm" Action="home.newtab-customise-confirm-reset" Content="Reset New Tab"
-                  IsEnabled="{Binding CanConfirm, fallback=false}" />
-          <Button id="home-newtab-reset-cancel" Action="home.newtab-customise-cancel-reset" Content="Keep layout"
-                  IsEnabled="{Binding CanConfirm, fallback=false}" />
+      <Container id="explore-editor-footer" Row="2" Type="Vertical Stack" CellGap="10">
+        <Container id="explore-reset-confirmation" Type="Vertical Stack" CellGap="8" IsVisible="{Binding ResetRequested}">
+          <Text id="explore-reset-message" Text="Reset the clock, visibility and order? Your shortcuts and background will stay." FontSize="13" TextWrapping="Wrap" />
+          <Container id="explore-reset-buttons" Type="Wrap" CellGap="8">
+            <Button id="home-newtab-reset-confirm" Action="home.newtab-customise-confirm-reset" Content="Reset layout" IsEnabled="{Binding CanConfirm}" />
+            <Button id="home-newtab-reset-cancel" Action="home.newtab-customise-cancel-reset" Content="Keep layout" IsEnabled="{Binding CanConfirm}" />
+          </Container>
         </Container>
-      </Container>
-      <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
-        <Button id="home-newtab-background-accent" Action="home.newtab-customise-accent" Content="Accent"
-                AccessibleName="Open shared accent settings" HorizontalAlignment="Left" Chromeless="True"
-                IsEnabled="{Binding CanOpenAccent, fallback=false}" />
-        <Button id="home-newtab-reset" Column="1" Action="home.newtab-customise-reset" Content="Reset layout"
-                Chromeless="True" IsEnabled="{Binding CanEdit, fallback=false}" />
-      </Container>
-      <Text id="home-newtab-editor-status" Text="{Binding EditorStatus}" IsVisible="{Binding HasEditorStatus, fallback=false}"
-            TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-      <Container Type="Wrap" CellGap="8" IsVisible="{Binding HasFailedChange, fallback=false}">
-        <Button id="home-newtab-retry" Action="home.newtab-customise-retry" Content="Retry"
-                IsEnabled="{Binding CanConfirm, fallback=false}" />
-        <Button id="home-newtab-revert" Action="home.newtab-customise-revert" Content="Revert"
-                IsEnabled="{Binding CanConfirm, fallback=false}" />
+        <Text id="home-newtab-editor-status" Text="{Binding EditorStatus}" IsVisible="{Binding HasEditorStatus}" TextWrapping="Wrap" FontSize="13" />
+        <Button id="explore-reload" Action="home.newtab-customise-reload" Content="Reload saved layout" IsVisible="{Binding HasConflict}" />
+        <Container id="explore-editor-actions" Type="Grid" ColumnSizes="1fr 1fr" CellGap="10">
+          <Button id="explore-editor-cancel" Action="home.newtab-customise-cancel" Content="Cancel" IsEnabled="{Binding CanCancel}" MinHeight="38" CornerRadius="19" />
+          <Button id="home-newtab-customise-done" Column="1" Action="home.newtab-customise-done" Content="Save" AccessibleName="Save Explore layout" AccentRole="Primary" IsEnabled="{Binding SaveAllowed}" MinHeight="38" CornerRadius="19" />
+        </Container>
       </Container>
     </Container>
   </Page>

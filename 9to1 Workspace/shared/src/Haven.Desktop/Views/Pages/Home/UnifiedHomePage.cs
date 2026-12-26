@@ -51,7 +51,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
     private readonly TextBlock _newTabTime = new(), _newTabDate = new();
     private readonly TextBlock _newTabAiUnavailable = new();
     private readonly TextBox _search = new();
-    private readonly Button _newTabGo = new(), _newTabAskAi = new();
+    private readonly Button _newTabGo = new();
     private readonly DispatcherTimer? _newTabClock;
     private readonly HomeAppsCuiBindings _appsBindings;
     private readonly HomeRailCuiBindings _railBindings;
@@ -145,7 +145,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         _loader.BindAuthoredControl("home-status", _ => _status);
         _loader.BindAuthoredControl("home-search", _ => _search);
         _loader.BindAuthoredControl("home-submit", _ => _newTabGo);
-        _loader.BindAuthoredControl("home-newtab-ask-ai", _ => _newTabAskAi);
+        RegisterExplorePreview();
         _loader.BindAuthoredControl("home-explore-greeting", _ => _greeting);
         _loader.BindAuthoredControl("home-newtab-ai-unavailable", _ => _newTabAiUnavailable);
         _loader.BindAuthoredControl("home-newtab-time", _ => _newTabTime);
@@ -244,7 +244,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         command == "home.guide" ? _createExplore is not null :
         command == "home.specialists" ? _createSpecialists is not null :
         command == "home.assistants" ? _assistantsAvailable :
-        command is "home.ask-ai" or "home.search-web" or "home.search-content" or "home.suggestion"
+        command is "home.ask-ai" or "home.search-web" or "home.search-content" or "home.suggestion" or "home.recent" or "home.dismiss-suggestions"
             ? _section == "newtab" && !_preparingAiDraft : command is
         "home.apps" or "home.dashboard" or "home.models" or "home.newtab" or "home.submit" or
         "home.mesh" or
@@ -253,6 +253,8 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
         Dispatcher.UIThread.VerifyAccess();
+        if (IsNewTabCustomising && command is "home.navigate" or "home.settings" or "home.account" or "home.submit" or "home.guide")
+            return ValueTask.CompletedTask;
         if (command == "home.navigate")
         {
             if (parameter is not ("explore" or "briefing" or "dashboard" or "apps" or "models" or "assistants" or "mesh"))
@@ -333,6 +335,11 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
                 case "home.ask-ai": SelectSearchMode(ExploreMode.Ask); break;
                 case "home.search-content": SelectSearchMode(ExploreMode.Content); break;
                 case "home.suggestion": ApplySuggestion(parameter); break;
+                case "home.recent": OpenExploreSuggestion(original, parameter); break;
+                case "home.dismiss-suggestions":
+                    _dismissedSuggestions.Add(_exploreMode);
+                    RefreshNewTabSearchActions();
+                    break;
                 case "home.open-app":
                     if (TryResolveAppRoute(parameter as string, out var appAddress)) Queue(appAddress, original);
                     else UpdateAppsState("That exact app cannot be opened in this profile. Choose an available app from the current list.");
@@ -477,6 +484,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         Set(_searchRow!, "IsVisible", section == "newtab");
         RefreshNewTabClock();
         _viewport.IsVisible = section is not ("newtab" or "briefing");
+        Set(_newTabCustomise, "IsVisible", section == "newtab" && CanCustomiseNewTab && !IsNewTabCustomising);
         Set(_heading, "Text", HeadingFor(section));
         UpdateHeaderVisibilityForDashboardBriefing();
         Set(_status, "IsVisible", false);
@@ -787,6 +795,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         _interfaceScaleObservation = this.GetResourceObservable(CuiInterfaceScale.ResourceKey)
             .Subscribe(new NewTabResourceObserver(OnInterfaceScaleChanged));
         RefreshNewTabClock();
+        if (_section == "newtab") RefreshNewTabSearchActions();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs args)
@@ -820,9 +829,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
     private void RefreshInterfaceViewport(double width)
     {
         _railBindings.SetViewportWidth(InterfaceWidth(width));
-        var logicalHeight = InterfaceWidth(Bounds.Height);
-        var top = (int)Math.Clamp((logicalHeight - 460) * .32, 10, 158);
-        _railBindings.Set("newTab.heroMargin", $"0 {top} 0 {(logicalHeight < 650 ? 22 : 42)}");
+        RefreshExploreGeometry();
         if (_appsView is { } apps) RefreshAppsViewport(apps.Bounds.Width);
     }
 
@@ -838,7 +845,8 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         if (width <= 0) return;
         var logicalWidth = InterfaceWidth(width);
         UpdateNewTabShortcutWidth(logicalWidth);
-        Set(_newTabTime, "FontSize", (logicalWidth >= 540 ? 68d : 52d) * _interfaceScale);
+        UpdateModeMetrics(logicalWidth);
+        PaintExploreClock(DateTimeOffset.Now);
     }
 
     private void RefreshNewTabClock()
@@ -852,7 +860,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
 
         var now = DateTimeOffset.Now;
         var culture = CultureInfo.CurrentCulture;
-        Set(_newTabTime, "Text", now.ToString("t", culture));
+        PaintExploreClock(now);
         Set(_newTabDate, "Text", now.ToString("dddd, d MMMM", culture));
         if (_welcome < 0) _welcome = ChooseWelcome();
         Set(_greeting, "Text", _welcome == 0 ? TimeGreeting(now.Hour) : WelcomeMessages[_welcome]);
@@ -867,13 +875,13 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
     private void RefreshNewTabSearchActions()
     {
         var hasQuery = !string.IsNullOrWhiteSpace(_search.Text);
-        Set(_newTabGo, "IsEnabled", hasQuery && !_preparingAiDraft && (_exploreMode != ExploreMode.Ask || _aiAvailable));
-        _railBindings.SetExplore("ShowPrompts", _exploreMode == ExploreMode.Ask && !hasQuery && _aiAvailable);
+        Set(_newTabGo, "IsEnabled", !IsNewTabCustomising && hasQuery && !_preparingAiDraft && (_exploreMode != ExploreMode.Ask || _aiAvailable));
+        UpdateSuggestions(hasQuery);
     }
 
     private void OnSearchKey(object? sender, KeyEventArgs args)
     {
-        if (args.Key != Key.Enter || !IsAlive || _section != "newtab" || args.Handled) return;
+        if (args.Key != Key.Enter || !IsAlive || _section != "newtab" || IsNewTabCustomising || args.Handled) return;
         args.Handled = true;
         _ = _work.RunAsync(original => SubmitExploreAsync(original, original.Token));
     }
@@ -1086,6 +1094,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
             RemoveHandler(KeyDownEvent, OnNewTabShortcutKey);
             RemoveHandler(KeyDownEvent, OnHomeNavigationKey);
             _status.PropertyChanged -= OnHomeStatusChanged;
+            DetachExplorePreview();
         }
         List<Exception> failures = [];
         void Attempt(Action action) { try { action(); } catch (Exception error) { failures.Add(error); } }
