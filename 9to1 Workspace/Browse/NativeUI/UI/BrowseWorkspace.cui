@@ -436,9 +436,9 @@
             </Container>
           </Container>
         </Container>
-        <Container id="BrowseEngineChoice" Type="Vertical Stack" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16" MaxWidth="460" CellGap="12" Padding="24" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="16" AccessibleName="{Binding EngineCardTitle}" IsVisible="{Binding ShowEngineChoice}">
+        <Container id="BrowseEngineChoice" Type="Vertical Stack" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16" MaxWidth="464" CellGap="18" Padding="28" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}" CornerRadius="20" AccessibleName="{Binding EngineCardTitle}" IsVisible="{Binding ShowEngineChoice}">
           <Text Text="{Binding EngineCardTitle}" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
-          <Text Text="{Binding EngineCardMessage}" FontSize="14" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          <Text Text="{Binding EngineCardMessage}" FontSize="14" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           <Container Type="Wrap" CellGap="8">
             <Button id="BrowseInlineFirefoxTabButton" action="9to1.Browse.ChooseFirefox" Content="{Binding EngineCardFirefox}" Interactive="{Binding Can.ChooseFirefox}" Padding="14 8" />
             <Button id="BrowseInlineChromiumTabButton" action="9to1.Browse.ChooseChromium" Content="{Binding EngineCardChromium}" Interactive="{Binding Can.ChooseChromium}" Padding="14 8" />

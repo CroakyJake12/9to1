@@ -190,7 +190,26 @@ public static class CuiControlTemplates
     }
     private static Control Content(ContentControl owner, INameScope scope)
     {
-        if (owner is ComboBoxItem) CuiPropertyPresentation.ConfigurePart(owner, CuiPropertyPresentation.TemplatePart.FloatingMenuItem);
+        if (owner is ComboBoxItem option)
+        {
+            CuiPropertyPresentation.ConfigurePart(owner, CuiPropertyPresentation.TemplatePart.FloatingMenuItem);
+            var label = Presenter(owner, scope);
+            label.Padding = default;
+            label.MaxLines = 1;
+            label.TextTrimming = TextTrimming.CharacterEllipsis;
+            var row = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12 };
+            Bind(row, Control.MarginProperty, owner, "Padding");
+            var check = SelectionMark();
+            check.Opacity = option.IsSelected ? 1 : 0;
+            option.PropertyChanged += (_, change) =>
+            {
+                if (change.Property == ListBoxItem.IsSelectedProperty) check.Opacity = option.IsSelected ? 1 : 0;
+            };
+            Grid.SetColumn(check, 1);
+            row.Children.Add(label);
+            row.Children.Add(check);
+            return Frame(owner, row);
+        }
         return Frame(owner, Presenter(owner, scope));
     }
     private static Control Header(HeaderedContentControl owner, INameScope scope) => Frame(owner, Presenter(owner, scope, property: "Header"));
@@ -653,7 +672,8 @@ public static class CuiControlTemplates
         // Explicit popup scope borrows the owner's canonical resources, not a donor popup theme.
         frame.Bind(Border.BackgroundProperty, owner.GetResourceObservable("CuiPopupSurfaceBrush"));
         frame.Bind(Border.BorderBrushProperty, owner.GetResourceObservable("CuiPopupBorderBrush"));
-        frame.Bind(Border.CornerRadiusProperty, owner.GetResourceObservable("CuiPopupRadius"));
+        frame.Bind(Border.CornerRadiusProperty, owner.GetResourceObservable("CuiMenuRadius"));
+        CuiSelectPresentation.SizeMenu(owner, frame);
         frame.Bind(Border.PaddingProperty, owner.GetResourceObservable("CuiPopupPadding"));
         frame.Bind(Border.BorderThicknessProperty, owner.GetResourceObservable("CuiControlBorderWidth"));
         frame.Bind(Border.BoxShadowProperty, owner.GetResourceObservable("CuiPopupShadow"));
@@ -699,6 +719,19 @@ public static class CuiControlTemplates
         Align();
     }
 
+    private static Avalonia.Controls.Shapes.Path SelectionMark()
+    {
+        var mark = new Avalonia.Controls.Shapes.Path
+        {
+            Data = Geometry.Parse("M 2,8 L 6.25,12.25 L 14,4"),
+            Width = 16, Height = 16, StrokeThickness = 1.9, StrokeLineCap = PenLineCap.Round,
+            StrokeJoin = PenLineJoin.Round, VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center, Focusable = false, IsHitTestVisible = false
+        };
+        Resource(mark, Avalonia.Controls.Shapes.Shape.StrokeProperty, "CuiTextBrush");
+        return mark;
+    }
+
     private static Control Select(ComboBox owner, INameScope scope)
     {
         var row = new Grid { ColumnDefinitions = new("*,Auto") };
@@ -717,17 +750,27 @@ public static class CuiControlTemplates
         AlignDropdownContent(owner, selected, placeholder, editable);
         void SelectMode() {selected.IsVisible=!owner.IsEditable;editable.IsVisible=owner.IsEditable;placeholder.IsVisible=!owner.IsEditable&&owner.SelectedIndex<0;}
         owner.PropertyChanged+=(_,change)=> { if(change.Property.Name is "IsEditable" or "SelectedIndex") SelectMode(); };SelectMode();
+        // The disclosure is part of the selector, with no second toggle
+        // control, focus stop or independent selected/hover background.
         var chevron = new Avalonia.Controls.Shapes.Path
         {
-            Data = Geometry.Parse("M 1,3.5 L 6,8.5 L 11,3.5"), Width = 12, Height = 12,
-            StrokeThickness = 1.5, VerticalAlignment = VerticalAlignment.Center
+            Data = Geometry.Parse("M 1,3.5 L 6,8.5 L 11,3.5"),
+            Width = 12, Height = 12, Margin = new Thickness(5, 0, 13, 0),
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
+            StrokeThickness = 1.65, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round,
+            IsHitTestVisible = false, RenderTransformOrigin = RelativePoint.Center
         };
-        Resource(chevron, Avalonia.Controls.Shapes.Shape.StrokeProperty, "CuiTextBrush");
-        var arrow = new ToggleButton { Content = chevron, Focusable = false, Width = 28 };
-        CuiPropertyPresentation.ConfigurePart(arrow,CuiPropertyPresentation.TemplatePart.DisclosureButton);
-        AutomationProperties.SetName(arrow, "Open choices");
-        Grid.SetColumn(arrow,1); row.Children.Add(arrow);
-        Bind(arrow, ToggleButton.IsCheckedProperty, owner, "IsDropDownOpen", true);
+        var rotation = new RotateTransform();
+        chevron.RenderTransform = rotation;
+        void UpdateChevron() => rotation.Angle = owner.IsDropDownOpen ? 180 : 0;
+        owner.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == ComboBox.IsDropDownOpenProperty) UpdateChevron();
+        };
+        UpdateChevron();
+        Resource(chevron, Avalonia.Controls.Shapes.Shape.StrokeProperty, "CuiTextSoftBrush");
+        Grid.SetColumn(chevron, 1);
+        row.Children.Add(chevron);
         var popup = Name(new Popup
         {
             PlacementTarget = owner,
@@ -741,8 +784,7 @@ public static class CuiControlTemplates
         CuiPopupPresentation.RequestTransparency(popup);
         popup.Bind(Popup.HorizontalOffsetProperty, owner.GetResourceObservable("CuiPopupHorizontalOffset"));
         popup.Bind(Popup.VerticalOffsetProperty, owner.GetResourceObservable("CuiPopupVerticalOffset"));
-        Bind(popup, Popup.IsOpenProperty, owner, "IsDropDownOpen", true); Bind(popup, Control.MinWidthProperty, owner, "Bounds.Width");
-        Bind(popup, Control.MaxHeightProperty, owner, "MaxDropDownHeight");
+        Bind(popup, Popup.IsOpenProperty, owner, "IsDropDownOpen", true);
         popup.Child = PopupFrame(owner, new ScrollViewer { Content = ItemPresenter(owner, scope) }); row.Children.Add(popup);
         return Frame(owner, row);
     }
@@ -750,7 +792,7 @@ public static class CuiControlTemplates
     private static Control MenuItem(MenuItem owner, INameScope scope)
     {
         if (!owner.IsTopLevel) CuiPropertyPresentation.ConfigurePart(owner, CuiPropertyPresentation.TemplatePart.FloatingMenuItem);
-        var row = new Grid { ColumnDefinitions = new(owner.IsTopLevel ? "*" : "20,*,Auto,10"), ColumnSpacing = owner.IsTopLevel ? 0 : 8 };
+        var row = new Grid { ColumnDefinitions = new(owner.IsTopLevel ? "*" : "20,*,Auto,10"), ColumnSpacing = owner.IsTopLevel ? 0 : 10 };
         // Padding belongs to the entire row, so icons, labels and shortcuts share
         // a single alignment and target. Nested buttons do not draw extra boxes.
         Bind(row, Control.MarginProperty, owner, "Padding");
@@ -764,19 +806,16 @@ public static class CuiControlTemplates
         }
         header.Padding = new Thickness(0);
         Grid.SetColumn(header, owner.IsTopLevel ? 0 : 1); row.Children.Add(header);
-        var check = new TextBlock
-        {
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            IsHitTestVisible = false,
-            Focusable = false,
-        };
-        Resource(check, TextBlock.ForegroundProperty, "CuiTextBrush");
-        Resource(check, TextBlock.FontSizeProperty, "CuiFontSizeBody");
+        var check = SelectionMark();
         row.Children.Add(check);
         var iconImage = new Image { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
         Bind(iconImage, Image.SourceProperty, owner, "Icon"); row.Children.Add(iconImage);
-        var iconContent = new ContentPresenter(); Bind(iconContent, ContentPresenter.ContentProperty, owner, "Icon"); row.Children.Add(iconContent);
+        var iconContent = new ContentPresenter
+        {
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+        row.Children.Add(iconContent);
         // The text form of the icon slot: a colour emoji or another glyph cannot be carried by an image, and
         // an entity mark may be exactly that. It shares the slot, the sizing and the non-hit-testable role of
         // the image form so the two cannot disagree about layout.
@@ -842,7 +881,8 @@ public static class CuiControlTemplates
             check.VerticalAlignment = checkOverIcon ? VerticalAlignment.Top : VerticalAlignment.Center;
             check.Margin = checkOverIcon ? new Thickness(2) : trailingCheck ? new Thickness(6, 0, 0, 0) : new Thickness(0);
             var explicitIconSize = owner is CuiMenuItem { IconSize: { } size } ? size : double.NaN;
-            iconImage.Width = iconImage.Height = double.IsNaN(explicitIconSize) ? iconOnly ? 36 : 20 : explicitIconSize;
+            var menuIcon = owner.TryFindResource("CuiMenuIconSize", out var measure) && measure is double pixels ? pixels : 18;
+            iconImage.Width = iconImage.Height = double.IsNaN(explicitIconSize) ? iconOnly ? 36 : menuIcon : explicitIconSize;
             iconImage.Margin = topLevelPair ? new Thickness(0, 0, 6, 0) : trailingCheck ? new Thickness(0, 0, 4, 0) : new Thickness(0);
             iconContent.Width = iconContent.Height = explicitIconSize;
             // Same size rule as the image form. The glyph is not height-clipped, because a colour emoji is
@@ -851,12 +891,14 @@ public static class CuiControlTemplates
             iconGlyph.Width = iconGlyph.Height = double.IsNaN(explicitIconSize) ? (iconOnly ? 36 : 20) : explicitIconSize;
             iconImage.IsVisible = hasImage && !hasGlyph;
             iconContent.IsVisible = !hasImage && owner.Icon is not null && !hasGlyph;
+            iconContent.Content = iconContent.IsVisible ? owner.Icon : null;
             iconGlyph.IsVisible = hasGlyph;
             iconGlyph.Margin = topLevelPair ? new Thickness(0, 0, 6, 0) : trailingCheck ? new Thickness(0, 0, 4, 0) : new Thickness(0);
-            check.IsVisible = hasToggle;
-            check.Text = owner.IsChecked
-                ? (!trailingCheck && owner.ToggleType == MenuItemToggleType.Radio ? "●" : "✓")
-                : string.Empty;
+            check.IsVisible = hasToggle && owner.IsChecked;
+            check.Data = !trailingCheck && owner.ToggleType == MenuItemToggleType.Radio
+                ? Geometry.Parse("M8 4 A4 4 0 1 0 8 12 A4 4 0 1 0 8 4")
+                : Geometry.Parse("M 2,8 L 6.25,12.25 L 14,4");
+            check.Fill = !trailingCheck && owner.ToggleType == MenuItemToggleType.Radio ? check.Stroke : null;
             header.IsVisible = labelVisible;
             if (shortcut is not null)
             {
@@ -1021,7 +1063,7 @@ public static class CuiControlTemplates
         return track;
     }
     private static Control Separator(Separator owner,INameScope scope)
-    { var line=new Border { Height=1,Margin=new(4) }; Resource(line,Border.BackgroundProperty,"CuiLineBrush"); return line; }
+    { var line=new Border { Height=1,Margin=new(9, 7) }; Resource(line,Border.BackgroundProperty,"CuiLineBrush"); return line; }
     private static Control Expander(Expander owner,INameScope scope)
     {
         var stack=new StackPanel(); var header=new ToggleButton(); Bind(header,ContentControl.ContentProperty,owner,"Header"); Bind(header,ToggleButton.IsCheckedProperty,owner,"IsExpanded",true);

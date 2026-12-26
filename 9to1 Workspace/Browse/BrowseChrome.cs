@@ -767,7 +767,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                     {
                         if (startup is null || !TrySettleRestoredChromiumStartup(startup, drained)) throw;
                         tab.EngineState = BrowseEngineState.Unsupported;
-                        tab.Status = EngineUnavailableReason(engine);
+                        tab.Status = drained.Guidance;
                     }
                 }
                 else tab.Status = EngineUnavailableReason(engine);
@@ -1147,7 +1147,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 // destination and identity as unavailable (retry by resubmission)
                 // instead of removing the speculative tab and losing the address.
                 tab.EngineState = BrowseEngineState.Unsupported;
-                tab.Status = EngineUnavailableReason(tab.Engine);
+                tab.Status = drained.Guidance;
             }
         }
     }

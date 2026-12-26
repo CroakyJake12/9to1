@@ -4,8 +4,13 @@ namespace HavenOS.Apps.Browse;
 
 /// <summary>Issued only by the Linux Chromium adapter after an unsuccessful
 /// pre-handshake launch exited naturally and all acquired startup sources drained.</summary>
-internal sealed class ChromiumPreHandshakeUnavailable(Exception original)
-    : InvalidOperationException("Chromium could not start its local renderer.", original);
+internal sealed class ChromiumPreHandshakeUnavailable(Exception original, bool sandboxUnavailable = false)
+    : InvalidOperationException("Chromium could not start its local renderer.", original)
+{
+    internal string Guidance => sandboxUnavailable
+        ? "Chromium couldn’t start its security sandbox. Repair or update the 9to1 installation, then retry. Your address has been kept."
+        : "Chromium stopped before the page could open. Retry or choose another available engine.";
+}
 
 public sealed partial class BrowseChrome
 {

@@ -88,6 +88,17 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         _prepareNavigation = prepareNavigation; _selectArtifact = selectArtifact;
         _initialInterfaceScale = theme?.Current.Accessibility.DisplayScale ?? 1;
         _loader = new(HomeAppsCuiDocument.CreateControlRegistry());
+        _loader.BindChoiceIcons(_ownerFilter, choice => choice is AppChoice app ? app.Id switch
+        {
+            null => "icon:apps", "write" => "icon:file-pen", "files" => "icon:folder",
+            "data" => "icon:workbook", "boards" => "icon:boards", "present" => "icon:present",
+            "spaces" => "icon:chat", _ => "icon:file"
+        } : null);
+        _loader.BindChoiceIcons(_sort, choice => choice switch
+        {
+            "Recently modified" => "icon:sort-desc", "Oldest first" => "icon:sort-asc",
+            "Name" => "icon:text", _ => "icon:file"
+        });
         _ownerFilter.ItemsSource = new[] { _allApps }; _ownerFilter.SelectedItem = _allApps;
         _bindings.PropertyChanged += (_, args) => _bindingPropertyChanged?.Invoke(this, args);
         if (ownedSource is NativeCompositeHomeLibrarySource mixed)

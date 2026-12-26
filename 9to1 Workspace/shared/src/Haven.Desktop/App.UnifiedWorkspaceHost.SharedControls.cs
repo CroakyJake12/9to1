@@ -409,12 +409,11 @@ public sealed partial class App
                 }
                 shellLoader.WireBindings(loaded.Root);
                 loaded.Root.AddHandler(KeyDownEvent, OnSharedPanelKeyDown, RoutingStrategies.Tunnel);
-                // Root-popover lifecycle: the compact model picker closes on an outside press
-                // through the same retirement owner as Close. The authored backdrop stays
-                // passive for full decision panels (their own explicit Close/Esc semantics).
+                // Only anchored popovers light-dismiss. Larger decision panels
+                // retain their explicit close actions and Escape semantics.
                 if (FindNamedContainerRecursive(loaded.Root, SharedBackdropId) is { } sharedBackdrop)
                     HavenSharedPanelBackdropDismissal.Wire(sharedBackdrop,
-                        () => IsCurrent && _shellBindings is { HasOpenPanel: true, ModelPicker: { IsSettingsOpen: false } },
+                        () => IsCurrent && _shellBindings is { HasOpenPanel: true, IsPopover: true },
                         () => FindNamedContainerRecursive(loaded.Root, SharedPanelFrameId),
                         () => { if (IsCurrent && _shellBindings is { HasOpenPanel: true }) HideSharedPanel(); });
                 var sceneHost = FindNamedContainer(loaded.Root, SharedSceneHostId);
@@ -555,6 +554,8 @@ public sealed partial class App
             // and Escape miss the panel entirely. Mirror ShowModelPickerView.
             if (modelPicker is not null)
                 FocusModelPickerControl(root, "compact-model-main-role");
+            else if (compactNotificationPopover)
+                FocusModelPickerControl(root, "notifications-all");
             return true;
         }
 
@@ -567,6 +568,7 @@ public sealed partial class App
             var root = _sharedPanelRoot;
             var page = _mountedAutomationPage;
             var restoreModelFocus = root is not null && _shellBindings?.ModelPicker is not null;
+            var restoreBellFocus = root is not null && _shellBindings?.IsNotificationPopover == true;
             _sharedPanelLoader = null;
             _sharedPanelRoot = null;
             _mountedAutomationPage = null;
@@ -596,9 +598,12 @@ public sealed partial class App
                     shell.SetNotificationPopover(false);
                     shell.SetModelPicker(null);
                 }
-                if (restoreModelFocus)
-                    _scene?.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.Name == "HavenModelButton")
-                        ?.Focus(NavigationMethod.Tab);
+                if (restoreModelFocus || restoreBellFocus)
+                {
+                    var opener = restoreBellFocus ? "HavenNotificationsButton" : "HavenModelButton";
+                    _scene?.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.Name == opener)
+                        ?.Focus(restoreBellFocus ? NavigationMethod.Unspecified : NavigationMethod.Tab);
+                }
                 RefreshAfterPanelJourney();
             }
             // If a replacement mounted, its own Show already set HasOpenPanel and reserved its
@@ -1216,7 +1221,7 @@ public sealed partial class App
             if (actor is null) return HavenSharedOpenResult.Denied;
             var generation = checked(++_sharedPanelGeneration);
             var bindings = new HavenNotificationsCuiBindings(this, service, generation, actor);
-            var loader = new CuiControlLoader(new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true });
+            var loader = new CuiControlLoader(HomeAppsCuiDocument.CreateControlRegistry());
             // Configure binding/theme/action context before loading so the authored Repeat
             // captures this panel's real notification source and the genuine Home theme.
             loader.SetThemePreferenceContext(theme);
@@ -1583,12 +1588,14 @@ public sealed partial class App
             private Button? _modelOpener;
             private HavenSharedPanelPlacement _compactPlacement = HavenSharedPanelPlacement.Compact(default, null, 1);
             public HomeModelPickerCuiSurface? ModelPicker { get; private set; }
-            private bool IsCompactModelPicker => ModelPicker is { IsSettingsOpen: false };
+            public bool IsNotificationPopover => _isNotificationPopover;
+            public bool IsPopover => _isNotificationPopover || ModelPicker is { IsSettingsOpen: false };
             public event PropertyChangedEventHandler? PropertyChanged;
             public void SetNotificationPopover(bool enabled)
             {
                 if (_isNotificationPopover == enabled) return;
                 _isNotificationPopover = enabled;
+                _modelOpener = null;
                 RefreshPanelPlacement();
             }
             public bool HasOpenPanel
@@ -1601,16 +1608,15 @@ public sealed partial class App
                 value = path switch
                 {
                     "HasOpenPanel" => _hasOpenPanel,
-                    "PanelBackdrop" => IsCompactModelPicker || _isNotificationPopover ? "#00000000" : "#667F7F7F",
-                    "PanelHorizontalAlignment" => _isNotificationPopover ? HorizontalAlignment.Right : HorizontalAlignment.Stretch,
-                    "PanelVerticalAlignment" => IsCompactModelPicker ? _compactPlacement.VerticalAlignment : _isNotificationPopover ? VerticalAlignment.Top : VerticalAlignment.Stretch,
-                    "PanelMargin" => IsCompactModelPicker ? _compactPlacement.Margin : _isNotificationPopover ? new Thickness(16, 88, 16, 16) : new Thickness(16),
-                    "PanelMinWidth" => _isNotificationPopover ? 340d : 0d,
-                    // The expanded model-settings surface is the Atlas host-model-settings
-                    // page: 1120px of content plus the frame's 16px padding on each side.
-                    "PanelMaxWidth" => IsCompactModelPicker ? _compactPlacement.MaxWidth : _isNotificationPopover ? 420d : 1152d,
-                    "PanelMaxHeight" => IsCompactModelPicker ? _compactPlacement.MaxHeight : _isNotificationPopover ? 560d : 720d,
-                    "PanelShowHeaderClose" => !_isNotificationPopover && !IsCompactModelPicker,
+                    "PanelBackdrop" => IsPopover ? "#00000000" : "#667F7F7F",
+                    "PanelHorizontalAlignment" => HorizontalAlignment.Stretch,
+                    "PanelVerticalAlignment" => IsPopover ? _compactPlacement.VerticalAlignment : VerticalAlignment.Stretch,
+                    "PanelMargin" => IsPopover ? _compactPlacement.Margin : new Thickness(16),
+                    "PanelMinWidth" => 0d,
+                    "PanelMaxWidth" => IsPopover ? _compactPlacement.MaxWidth : 1152d,
+                    "PanelMaxHeight" => _isNotificationPopover ? Math.Min(574d, _compactPlacement.MaxHeight)
+                        : IsPopover ? _compactPlacement.MaxHeight : 720d,
+                    "PanelShowHeaderClose" => !IsPopover,
                     _ => null
                 };
                 return value is not null;
@@ -1626,13 +1632,13 @@ public sealed partial class App
 
             public void RefreshPanelPlacement()
             {
-                if (IsCompactModelPicker) ReadCompactPlacement();
+                if (IsPopover) ReadCompactPlacement();
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
             }
 
             public void UpdateCompactPlacement()
             {
-                if (!HasOpenPanel || !IsCompactModelPicker || !host.IsCurrent) return;
+                if (!HasOpenPanel || !IsPopover || !host.IsCurrent) return;
                 var previous = _compactPlacement;
                 ReadCompactPlacement();
                 if (previous == _compactPlacement) return;
@@ -1652,7 +1658,8 @@ public sealed partial class App
                 if (_modelOpener is not { IsEffectivelyVisible: true } || !_modelOpener.IsAttachedToVisualTree()
                     || !_modelOpener.GetVisualAncestors().Contains(scene))
                     _modelOpener = scene.GetVisualDescendants().OfType<Button>()
-                        .FirstOrDefault(button => button.Name == "HavenModelButton" && button.IsEffectivelyVisible);
+                        .FirstOrDefault(button => button.Name == (_isNotificationPopover ? "HavenNotificationsButton" : "HavenModelButton")
+                            && button.IsEffectivelyVisible);
                 Rect? anchor = _modelOpener is { } opener && opener.TranslatePoint(default, root) is { } origin
                     ? new Rect(origin, opener.Bounds.Size) : null;
                 _compactPlacement = HavenSharedPanelPlacement.Compact(root.Bounds.Size, anchor, CuiInterfaceScale.For(root));
@@ -1952,15 +1959,16 @@ public sealed partial class App
                     "Notifications" => _rows,
                     "Empty" => _rows.Length == 0,
                     "HasUnread" => unreadCount > 0,
+                    "HasNotifications" => _allRows.Length > 0,
                     "UnreadLabel" => unreadCount == 0 ? "All caught up" : $"{unreadCount} unread",
                     "FilterIsAll" => !_attentionOnly,
                     "FilterIsAttention" => _attentionOnly,
                     "AllFilterLabel" => $"All  {_allRows.Length}",
                     "AttentionFilterLabel" => $"Needs attention  {attentionCount}",
-                    "EmptyTitle" => _attentionOnly ? "Nothing needs attention" : "You're all caught up",
+                    "EmptyTitle" => _attentionOnly ? "Nothing needs attention" : "No new notifications",
                     "EmptyDetail" => _attentionOnly
                         ? "No active notifications require action right now."
-                        : "New approvals, task updates and alerts will appear here.",
+                        : "Approvals, task updates and alerts will appear here.",
                     _ => null
                 };
                 return value is not null;
@@ -2039,9 +2047,13 @@ public sealed partial class App
                         return;
                     case "9to1.Haven.OpenNotificationSettings":
                         if (!IsCurrent()) { Refuse("StalePanel", "This notifications panel is no longer current."); return; }
-                        _host.HideSharedPanel();
-                        if (_host._chrome is { } chrome)
-                            await chrome.OpenNativePageAsync(Haven.Browser.BrowserNativePage.Settings, token);
+                        token.ThrowIfCancellationRequested();
+                        if (_host._chrome?.State.SelectedTabId is { } tab && _host._workspace is { } workspace &&
+                            workspace.QueueNavigation(new BrowseNavigationIntent(tab,
+                                AppContentAddress.Parse("browse://home/settings/settings-notifications"), OpenInNewTab: true),
+                                _host._sharedPanelLoader?.WhenActionsIdleAsync() ?? Task.CompletedTask))
+                            _host.HideSharedPanel();
+                        else Refuse("OpenSettings", "Couldn’t open notification settings. Try again.");
                         return;
                     case "9to1.Haven.MarkRead" when TryNotificationId(parameter, out var readId):
                         await RetainBeforeOwner(ct => MarkReadCoreAsync(readId, true, ct), token);

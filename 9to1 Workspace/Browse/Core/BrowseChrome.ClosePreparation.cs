@@ -643,6 +643,7 @@ public sealed partial class BrowseChrome
                 var assessment = BrowserNativeRequestPolicy.AssessTopLevel(address.WebUri!);
                 if (!assessment.IsAllowed) throw new InvalidOperationException(assessment.Reason);
                 var choice = _enginePolicy.Resolve(address.WebUri!, tab.Id);
+                string? unavailable = null;
                 var awaitingChoice = NeedsEngineChoice(address.WebUri!, tab.Id);
                 if (!awaitingChoice && IsEngineAvailable(choice))
                 {
@@ -657,6 +658,7 @@ public sealed partial class BrowseChrome
                     catch (ChromiumPreHandshakeUnavailable drained)
                     {
                         if (startup is null || !TrySettleDrainedChromiumStartup(startup, drained)) throw;
+                        unavailable = drained.Guidance;
                         // RetainAppSource retained this async wrapper, distinct from
                         // the settled inner factory task; withdraw it so close does
                         // not re-fault on the drained startup (see EngineStartup).
@@ -675,7 +677,7 @@ public sealed partial class BrowseChrome
                 tab.Title = FormatAuthorityTitle(address.Authority); tab.IconKey = "web"; tab.Engine = choice;
                 if (engine is not null) { AttachAcquiredHost(tab, engine); tab.PendingHosts.Remove(engine); }
                 else if (awaitingChoice) AwaitEngineChoice(tab);
-                else { tab.EngineState = BrowseEngineState.Unsupported; tab.Status = EngineUnavailableReason(choice); }
+                else { tab.EngineState = BrowseEngineState.Unsupported; tab.Status = unavailable ?? EngineUnavailableReason(choice); }
             }
             else
             {

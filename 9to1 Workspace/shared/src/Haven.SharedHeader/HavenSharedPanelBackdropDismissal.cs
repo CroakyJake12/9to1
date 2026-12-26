@@ -9,10 +9,10 @@ namespace Haven.SharedHeader;
 /// <summary>
 /// One implementation of the shared-panel backdrop's root-popover dismissal rule, wired by
 /// every host of the authored <c>HavenSharedPanelShell</c> backdrop. While the compact model
-/// picker is mounted as the anchored root popover, a left-press anywhere on the backdrop and
+/// picker or notification list is anchored, a left-press anywhere on the backdrop and
 /// outside the mounted panel retires it through the SAME owner as the Close button. Presses
 /// inside the panel are ordinary interactions and never dismiss. Full decision panels
-/// (model settings, notifications, profile) are not root popovers: they keep their own
+/// (model settings and profile) keep their own
 /// explicit Close/Esc semantics. The dismissing press is consumed, so it can never click
 /// through to a control behind the backdrop.
 /// </summary>

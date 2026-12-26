@@ -362,7 +362,7 @@ public static class CuiPropertyPresentation
             // Scrollbar/slider rail buttons are compact template parts. Their inherited
             // Button metric watches fire after this configuration and must not restore
             // ordinary button padding or minimum height.
-            if (part is TemplatePart.RailButton or TemplatePart.DisclosureButton)
+            if (part == TemplatePart.RailButton)
             {
                 Set("Padding",new Thickness(0),CuiPropertyLevel.Theme,source,2);
                 Set("MinHeight",0d,CuiPropertyLevel.Theme,source,2);
@@ -399,6 +399,7 @@ public static class CuiPropertyPresentation
             {
                 Watch("CuiFloatingMenuItemMinHeight", "MinHeight", source, 1);
                 Watch("CuiFloatingMenuItemPadding", "Padding", source, 1);
+                Watch("CuiMenuLabelWeight", "FontWeight", source, 1);
             }
             if (part == TemplatePart.ScrollBar && _control is ScrollBar bar)
             {
@@ -591,7 +592,8 @@ public static class CuiPropertyPresentation
                     State("Background", "CuiNavigationSelectionBrush");
                     State("Foreground", "CuiNavigationSelectionForegroundBrush");
                 }
-                else if (_control is not MenuItem)
+                else if (_control is not MenuItem && (_control is not ComboBoxItem ||
+                    _resources.GetValueOrDefault("CuiHighContrast") is true))
                 {
                     State("Background", _control is ListBoxItem ? "CuiMenuSelectionBrush" : "CuiSelectionBrush");
                     // The selection fill can be dark (e.g. Bubble Light AccentSoft);

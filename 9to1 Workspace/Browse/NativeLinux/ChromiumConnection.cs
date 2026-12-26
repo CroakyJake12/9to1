@@ -64,7 +64,17 @@ internal sealed class ChromiumConnection : IChromiumEndpoint
 
         var endpoint = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var process = _process = Process.Start(start) ?? throw new InvalidOperationException("Chromium refused to start.");
-        var stderr = _stderrDrain = DrainAsync(process.StandardError, line => TryCaptureEndpoint(line, endpoint), _lifetime.Token);
+        // Keep a bounded category only. Engine output may contain local
+        // paths or page details and must never become UI or telemetry.
+        var sandboxUnavailable = false;
+        var stderr = _stderrDrain = DrainAsync(process.StandardError, line =>
+        {
+            if (endpoint.Task.IsCompleted) return;
+            if (line.Contains("No usable sandbox", StringComparison.OrdinalIgnoreCase) ||
+                line.Contains("SUID sandbox helper binary was found", StringComparison.OrdinalIgnoreCase))
+                sandboxUnavailable = true;
+            TryCaptureEndpoint(line, endpoint);
+        }, _lifetime.Token);
         _stdoutDrain = DrainAsync(process.StandardOutput, static _ => { }, _lifetime.Token);
 
         using var startupCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
@@ -89,7 +99,7 @@ internal sealed class ChromiumConnection : IChromiumEndpoint
                 throw new AggregateException("Chromium startup and its owned cleanup failed.", failure, cleanup);
             }
             cancellationToken.ThrowIfCancellationRequested();
-            if (drainedNaturally) throw new ChromiumPreHandshakeUnavailable(failure);
+            if (drainedNaturally) throw new ChromiumPreHandshakeUnavailable(failure, sandboxUnavailable);
             // A bounded stop of a still-running process is not proof that
             // every descendant already retired. Keep the original fault.
             throw failure;

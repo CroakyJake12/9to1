@@ -22,6 +22,8 @@ public sealed partial class BrowseNativeWorkspace
     private string EngineCardMessage(BrowseTabSnapshot tab)
     {
         if (!NeedsEngineCard(tab)) return string.Empty;
+        if (tab.EngineState == BrowseEngineState.Unsupported && !string.IsNullOrWhiteSpace(tab.Status))
+            return tab.Status;
         if (!_chrome.QueryEngineCapability(BrowseEngineKind.Gecko) && !_chrome.QueryEngineCapability(BrowseEngineKind.Chromium))
             return "No supported engine is available. Your address is still in this tab. Open Browser settings to review your options.";
         if (ChoosingDefault(tab)) return "Your choice opens this page and future web tabs. Change it any time in Browser settings.";

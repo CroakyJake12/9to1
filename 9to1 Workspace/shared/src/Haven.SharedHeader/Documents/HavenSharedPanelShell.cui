@@ -16,7 +16,7 @@
                      HorizontalAlignment="{Binding PanelHorizontalAlignment, fallback=Stretch}" VerticalAlignment="{Binding PanelVerticalAlignment, fallback=Stretch}"
                      Margin="{Binding PanelMargin, fallback=16}" MinWidth="{Binding PanelMinWidth, fallback=0}"
                      MaxWidth="{Binding PanelMaxWidth, fallback=880}" MaxHeight="{Binding PanelMaxHeight, fallback=720}"
-                     Background="{Resource CuiBackgroundBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="12">
+                     Background="{Resource CuiPopupSurfaceBrush}" BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}" CornerRadius="{Resource CuiMenuRadius}">
             <Container Type="Grid" ColumnSizes="1fr Auto" Margin="0 0 0 12" IsVisible="{Binding PanelShowHeaderClose, fallback=True}">
               <Button id="shared-panel-close" Column="1" action="CloseSharedPanel" CancelAction="True" AccessibleName="Close shared panel" Tooltip="Close panel (Esc)" MinHeight="36" Padding="12 6" CornerRadius="8">Close</Button>
             </Container>
