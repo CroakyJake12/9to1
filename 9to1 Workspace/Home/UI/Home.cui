@@ -186,7 +186,7 @@
                           </Container>
                         </Container>
                         <Container id="library-advanced-filters" Type="Wrap" CellGap="8" IsVisible="{Binding ShowLibraryFilters, fallback=false}">
-                          <Input id="library-type-filter" PlaceholderText="Item type" AccessibleName="Filter Library by item type" Width="160" Type="Text" />
+                          <Input id="library-type-filter" MinHeight="38" PlaceholderText="Item type" AccessibleName="Filter Library by item type" Width="160" Type="Text" />
                           <Input id="library-sort" Type="Select" AccessibleName="Sort items" Width="202" MinHeight="38" FontSize="13" />
                           <Input id="library-pinned-filter" Type="Select" AccessibleName="Filter favourite membership" Width="170" MinHeight="38" FontSize="13" />
                           <Input id="library-shared-filter" Type="Select" AccessibleName="Filter shared items" Width="158" MinHeight="38" FontSize="13" />
@@ -301,26 +301,30 @@
                       </Container>
                     </If>
                     <If Condition="{Binding IsDashboardLibrary, fallback=false}">
-                      <Container id="dashboard-library-cards" Type="Grid" ColumnSizes="{Binding LibraryCardColumns}" RowSizes="{Binding LibraryCardRows}" CellGap="12">
+                      <Container id="dashboard-library-cards" Type="Grid" ColumnSizes="{Binding LibraryCardColumns}" RowSizes="{Binding LibraryCardRows}" CellGap="8">
                         <Repeat id="dashboard-library-card-rows" Source="{Binding LibraryRows}" As="artifact" Key="{Binding artifact.Key}" ItemRow="{Binding artifact.CardRow}" ItemColumn="{Binding artifact.CardColumn}">
-                          <Button id="dashboard-library-item" Action="OpenHomeLibraryArtifact" AccessibleName="{Binding artifact.DisplayName}" IsEnabled="{Binding CanOpenHomeLibraryArtifact, fallback=false}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" Padding="18" MinHeight="168" CornerRadius="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
-                            <Container Type="Vertical Stack" CellGap="10" HorizontalAlignment="Stretch">
-                              <Container Type="Horizontal Stack" CellGap="10" VerticalAlignment="Center">
-                                <Image Source="{Binding artifact.IconSource, fallback=icon:file}" Width="28" Height="28" />
-                                <Text Text="{Binding artifact.AppName}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                          <Button id="dashboard-library-item" Action="OpenHomeLibraryArtifact" AccessibleName="{Binding artifact.DisplayName}"
+                                  IsEnabled="{Binding CanOpenHomeLibraryArtifact, fallback=false}" HorizontalContentAlignment="Stretch" Padding="14 10"
+                                  MinHeight="60" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderWidth="0">
+                            <Container Type="Grid" ColumnSizes="24 1fr Auto 16" CellGap="14" VerticalAlignment="Center" IsHitTestVisible="False">
+                              <Image Source="{Binding artifact.IconSource, fallback=icon:file}" Width="23" Height="23" VerticalAlignment="Center" />
+                              <Container Type="Vertical Stack" Column="1" CellGap="5" VerticalAlignment="Center">
+                                <Text Text="{Binding artifact.DisplayName}" FontSize="14" FontWeight="700" TextTrimming="CharacterEllipsis" />
+                                <Container Type="Wrap" CellGap="10">
+                                  <Text Text="{Binding artifact.AppName}" FontSize="12" FontWeight="600" />
+                                  <Text id="dashboard-library-location" Text="{Binding artifact.Location}" FontSize="12" FontWeight="500" TextTrimming="CharacterEllipsis" />
+                                  <Text Text="{Binding artifact.Availability}" FontSize="12" FontWeight="500" />
+                                </Container>
                               </Container>
-                              <Text Text="{Binding artifact.DisplayName}" FontSize="16" FontWeight="750" TextWrapping="Wrap" />
-                              <Text id="dashboard-library-location" Text="{Binding artifact.Location}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                              <Container Type="Wrap" CellGap="5">
-                                <Text Text="Modified" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
-                                <Text Text="{Binding artifact.LastModified}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                              </Container>
+                              <Text Column="2" Text="{Binding artifact.LastModified}" FontSize="12" FontWeight="500" VerticalAlignment="Center"
+                                    IsVisible="{Binding LibraryWide, fallback=false}" />
+                              <Image Column="3" Source="icon:arrow-up-right" Width="16" Height="16" VerticalAlignment="Center" />
                             </Container>
                           </Button>
                         </Repeat>
                       </Container>
                     </If>
-                    <Text id="library-empty" Text="No items match these filters." IsVisible="{Binding HasLibraryEmpty}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text id="library-empty" Text="{Binding LibraryEmptyMessage, fallback=No items match these filters.}" IsVisible="{Binding HasLibraryEmpty}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                     <If Condition="{Binding IsLibraryBrowseMode}">
                       <Container Type="Wrap" CellGap="8" IsVisible="{Binding LibraryHasPages, fallback=false}">
                         <Button id="library-previous" Action="PreviousLibraryPage" Content="Previous" IsEnabled="{Binding CanPreviousLibraryPage, fallback=false}" />
