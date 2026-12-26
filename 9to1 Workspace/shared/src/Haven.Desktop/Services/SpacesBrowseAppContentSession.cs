@@ -132,7 +132,22 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
     }
 
     public AppContentAddress Address => _address;
-    public string Title => "Spaces";
+    public string Title
+    {
+        get
+        {
+            lock (_gate)
+            {
+                var page = _publishedChatRoute?.Page;
+                return page is { HasSavedConversationRoute: true } && !string.IsNullOrWhiteSpace(page.CurrentConversation.Title)
+                    ? page.CurrentConversation.Title : "Spaces";
+            }
+        }
+    }
+    public bool CanSaveLocation
+    {
+        get { lock (_gate) return _publishedChatRoute is null || _publishedChatRoute.Page.HasSavedConversationRoute; }
+    }
     public string IconKey => "spaces";
     public event EventHandler? StateChanged;
     public bool IsPublicationCurrent => _published && !_closing && !_token.IsCancellationRequested && _page is not null;

@@ -88,6 +88,8 @@ public interface IBrowseNavigationBriefSource
 public interface IBrowseAppContentSession
 {
     AppContentAddress Address { get; }
+    /// <summary>Owners with an ephemeral selection can decline a bookmark.</summary>
+    bool CanSaveLocation => true;
     string Title { get; }
     string IconKey { get; }
     event EventHandler? StateChanged;

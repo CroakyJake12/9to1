@@ -147,7 +147,11 @@ public sealed partial class PresentPage : UserControl, IDisposable
     internal HavenSceneControl SceneHost => Scene;
     internal Haven.UI.Components.Page SceneRoot => _route.Root;
 
-    public Task InitializeAsync(CancellationToken cancellationToken = default) => RunOriginalPresentAsync(async () =>
+    internal event Action<Guid?, string?>? DocumentLocationChanged;
+
+    public Task InitializeAsync(CancellationToken cancellationToken = default) => InitializeDocumentAsync(null, cancellationToken);
+
+    internal Task InitializeDocumentAsync(Guid? target, CancellationToken cancellationToken) => RunOriginalPresentAsync(async () =>
     {
         if (_initialized || _disposed || _closePreparing) return;
         _originalInitializationFailure = null;
@@ -155,7 +159,16 @@ public sealed partial class PresentPage : UserControl, IDisposable
         try
         {
             await RefreshDocumentsAsync(cancellationToken);
-            if (_documents.Count == 0) await CreateDeckAsync(cancellationToken);
+            if (target is { } documentId)
+            {
+                // Never use IndexOfDocument's first-item fallback for a saved location.
+                var index = _documents.ToList().FindIndex(document => document.Id == documentId);
+                if (index < 0) throw new FileNotFoundException("This presentation is no longer in your library.");
+                await OpenDeckAtAsync(index, cancellationToken, false);
+                if (Document?.Id != documentId)
+                    throw new FileNotFoundException("The saved presentation is no longer available.");
+            }
+            else if (_documents.Count == 0) await CreateDeckAsync(cancellationToken);
             else await OpenDeckAtAsync(0, cancellationToken, false);
             StartOriginalPresentAutosave(); PublishOriginalPresentSource(() => _bus.Fire("Present.Opened"));
         }
@@ -590,7 +603,11 @@ public sealed partial class PresentPage : UserControl, IDisposable
         PublishOriginalPresentSource(() => _route.SetWorkspaceDocument(Document, _slideIndex));
         PublishOriginalPresentSource(() => _route.SetWorkspaceSelection(Document, _slideIndex, _editor!.Selection.ElementIds));
         PublishSharedInkState(); RefreshFreehandMount();
-        PublishOriginalPresentSource(() => RefreshSaveIndicator());
+        PublishOriginalPresentSource(() =>
+        {
+            RefreshSaveIndicator();
+            DocumentLocationChanged?.Invoke(Document.Id, Document.Title);
+        });
     }
     private async Task RefreshDocumentsAsync(CancellationToken cancellationToken) => _documents = await AwaitOriginalPresentSource(() => _repository.ListAsync(cancellationToken));
     private int IndexOfDocument(Guid id) { for (var index = 0; index < _documents.Count; index++) if (_documents[index].Id == id) return index; return 0; }

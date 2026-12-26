@@ -20,6 +20,9 @@ internal sealed partial class ChatHavenScene
     internal global::Haven.UI.Components.NativeHost ToolsHost { get; private set; } = null!;
     internal Container ConversationViewport { get; private set; } = null!;
     internal Container ConversationBody { get; private set; } = null!;
+    private Container _readingInset = null!;
+    private double _readingClearance = 108d;
+    internal void UseHostModelPicker() => _headerBindings.UseHostModelPicker();
     internal Task HeaderInitialization => _headerInitialization!;
     internal bool IsFollowingLatest => ChatTranscriptScrollPolicy.ShouldFollow(
         ConversationViewport.MaxScrollY, ConversationViewport.ScrollY);
@@ -30,6 +33,7 @@ internal sealed partial class ChatHavenScene
         ToolsHost = Root.DescendantsAndSelf().OfType<global::Haven.UI.Components.NativeHost>().Single(item => item.Name == "ConversationToolsHost");
         ConversationViewport = Root.DescendantsAndSelf().OfType<Container>().Single(item => item.Name == "ConversationViewport");
         ConversationBody = Root.DescendantsAndSelf().OfType<Container>().Single(item => item.Name == "ConversationBody");
+        _readingInset = Root.DescendantsAndSelf().OfType<Container>().Single(item => item.Name == "ReadingInset");
         HeaderView = new ChatConversationHeaderCuiView(_headerBindings);
         ToolsView = new ChatConversationToolsCuiView(_headerBindings, ComposerView);
         _headerBindings.ReturnToLatest = ScrollToEnd;
@@ -76,10 +80,19 @@ internal sealed partial class ChatHavenScene
     {
         if (_headerClose is not null) return;
         var bounds = ConversationViewport.Bounds;
+        // Reserve ordinary expansion once. Only genuinely taller drafts and
+        // recovery panels need more scroll range below the last response.
+        var footer = ComposerHost.Parent!.Bounds;
+        var clearance = Math.Max(108d, Math.Ceiling(footer.Height + 12d));
+        if (_readingClearance != clearance)
+        {
+            _readingClearance = clearance;
+            _readingInset.SetValue(HavenProperties.Height, HavenLength.Px(clearance));
+        }
         ToolsView.SetWorkspaceSize(bounds.Width, bounds.Height);
         var scale = ToolsView.InterfaceScale;
-        var width = (ToolsView.HorizontalBubbles ? 128 : 40) * scale;
-        var height = (ToolsView.HorizontalBubbles ? 36 : 140) * scale;
+        var width = 124 * scale;
+        var height = 36 * scale;
         // Only the three affordances occupy native input space. There is no invisible overlay
         // above the rest of the transcript and no extra layout column.
         if (_toolsHostWidth != width) { _toolsHostWidth = width; ToolsHost.SetValue(HavenProperties.Width, HavenLength.Px(width)); }

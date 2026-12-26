@@ -121,22 +121,83 @@ public sealed class HomeDulcheLinuxBrokerAdapter : IHomeDulcheBrokerAdapter
     /// stdout and exit observation. The owned lookup child is ALWAYS terminated and reaped and its
     /// redirected readers joined on every exit path (normal, cancellation, timeout, failure); cleanup
     /// failures are surfaced truthfully instead of swallowed. It never touches the borrowed broker.</summary>
-    private async Task<long?> DefaultBrokerPidSourceAsync(CancellationToken cancellationToken)
+    private async Task<long?> DefaultBrokerPidSourceAsync(CancellationToken cancellationToken) =>
+        ParsePid(await ReadUnitAsync(BrokerUnitName, true, _commandTimeout, cancellationToken, "-p", "MainPID", "--value").ConfigureAwait(false));
+
+    private static long? ParsePid(string? output) =>
+        long.TryParse(output?.Trim(), out var pid) && pid > 0 ? pid : null;
+
+    /// <summary>The installed per-user Dulche endpoint is socket activated. Its
+    /// listener belongs to the user manager, not the Python worker. Check the
+    /// same connected socket that will carry the request, with a held kernel
+    /// peer lifetime and the registered Listen/Triggers values. A path supplied
+    /// by a caller, a status document or an IsLocal flag is insufficient.</summary>
+    public static async Task<NetworkStream> ConnectVerifiedLocalModelAsync(string path, CancellationToken token)
+    {
+        if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
+        var principal = await new OperatingSystemPrincipalSource().GetPrincipalAsync(token).ConfigureAwait(false);
+        if (principal is null || !principal.StartsWith("unix-euid:", StringComparison.Ordinal) ||
+            !uint.TryParse(principal["unix-euid:".Length..], out var uid))
+            throw new UnauthorizedAccessException("The local device identity is unavailable.");
+        var runtime = $"/run/user/{uid}";
+        var directory = runtime + "/9to1-dulche";
+        if (path != directory + "/api.sock" || new DirectoryInfo(runtime).LinkTarget is not null ||
+            new DirectoryInfo(directory).LinkTarget is not null || new FileInfo(path).LinkTarget is not null ||
+            File.GetUnixFileMode(path) != (UnixFileMode.UserRead | UnixFileMode.UserWrite) ||
+            (File.GetUnixFileMode(directory) & (UnixFileMode.GroupRead | UnixFileMode.GroupWrite |
+                UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute)) != 0)
+            throw new UnauthorizedAccessException("The private device endpoint is unavailable. Check Dulche in Settings.");
+
+        var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        try
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var limit = TimeSpan.FromSeconds(3);
+            deadline.CancelAfter(limit);
+            await socket.ConnectAsync(new UnixDomainSocketEndPoint(path), deadline.Token).ConfigureAwait(false);
+            using var lifetime = HomeNativeLinuxPeerProcess.CaptureControlledLifetime(socket)
+                ?? throw new UnauthorizedAccessException("The connected device service is unavailable.");
+            if (lifetime.Observe() is not { } peer || peer.OperatingSystemPrincipalId != principal)
+                throw new UnauthorizedAccessException("The device model service belongs to another identity.");
+            var manager = await ReadUnitAsync($"user@{uid}.service", false, limit, deadline.Token,
+                "-p", "MainPID", "--value").ConfigureAwait(false);
+            if (ParsePid(manager) != peer.ProcessId)
+                throw new UnauthorizedAccessException("The private model socket is not held by the user service manager.");
+            var unit = await ReadUnitAsync("dulche-backend.socket", true, limit, deadline.Token,
+                "-p", "ActiveState", "-p", "Listen", "-p", "Triggers").ConfigureAwait(false);
+            var lines = unit?.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (lines is not { Length: 3 } || !lines.Contains("ActiveState=active") ||
+                !lines.Contains($"Listen={path} (Stream)") || !lines.Contains("Triggers=dulche-backend.service") ||
+                lifetime.Observe() != peer)
+                throw new UnauthorizedAccessException("The registered local model service could not be verified.");
+            deadline.Token.ThrowIfCancellationRequested();
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch { socket.Dispose(); throw; }
+    }
+
+    private static async Task<string?> ReadUnitAsync(string unit, bool user, TimeSpan limit,
+        CancellationToken cancellationToken, params string[] properties)
     {
         if (!OperatingSystem.IsLinux()) return null;
-        var psi = new ProcessStartInfo("systemctl")
+        var psi = new ProcessStartInfo("/usr/bin/systemctl")
         {
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
-        psi.ArgumentList.Add("--user");
+        // No alternative system bus, pager, executable or remote manager.
+        var runtime = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
+        psi.Environment.Clear();
+        psi.Environment["PATH"] = "/usr/bin:/bin";
+        psi.Environment["LANG"] = "C";
+        if (user && !string.IsNullOrWhiteSpace(runtime)) psi.Environment["XDG_RUNTIME_DIR"] = runtime;
+        psi.ArgumentList.Add(user ? "--user" : "--system");
+        psi.ArgumentList.Add("--no-pager");
         psi.ArgumentList.Add("show");
-        psi.ArgumentList.Add(BrokerUnitName);
-        psi.ArgumentList.Add("-p");
-        psi.ArgumentList.Add("MainPID");
-        psi.ArgumentList.Add("--value");
+        psi.ArgumentList.Add(unit);
+        foreach (var argument in properties) psi.ArgumentList.Add(argument);
 
         using var process = new Process { StartInfo = psi };
         try
@@ -149,7 +210,7 @@ public sealed class HomeDulcheLinuxBrokerAdapter : IHomeDulcheBrokerAdapter
         }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(_commandTimeout);
+        timeout.CancelAfter(limit);
 
         var failures = new List<Exception>();
         var outputTask = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
@@ -194,8 +255,7 @@ public sealed class HomeDulcheLinuxBrokerAdapter : IHomeDulcheBrokerAdapter
         catch (Exception error) { failures.Add(error); }
         if (failures.Count != 0)
             throw new AggregateException("The broker identity lookup did not settle cleanly.", failures);
-        if (!exitedNormally) return null;
-        return long.TryParse(output?.Trim(), out var pid) && pid > 0 ? pid : null;
+        return exitedNormally ? output : null;
     }
 
     /// <summary>Terminates ONLY the owned lookup child if it is still alive and reaps it, recording

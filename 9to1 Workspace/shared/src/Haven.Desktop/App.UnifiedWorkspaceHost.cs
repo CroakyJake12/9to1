@@ -138,6 +138,7 @@ public sealed partial class App
         private readonly HashSet<Task> _sources = new(ReferenceEqualityComparer.Instance);
         private CuiSceneHost? _scene;
         private NativeHomeThemePreferences? _homeTheme;
+        internal CuiThemePreferenceContext? RecoveryTheme => _homeTheme?.Context;
         private CuiControlLoader? _startupLoadingLoader;
         private Task? _initialization, _close, _pendingClose, _workspaceClose, _sceneClose, _sessionClose;
         private readonly List<Task> _closeAttempts = [];
@@ -712,10 +713,13 @@ public sealed partial class App
             return new Haven.Desktop.Views.Pages.Create.CreateWorkspaceTarget(title, "current");
         }
 
-        private Haven.Desktop.Views.Pages.Work.WorkDocumentSnapshot? CaptureActiveWorkDocument()
+        private Haven.Desktop.Views.Pages.Work.WorkDocumentSnapshot? CaptureActiveWorkDocument() =>
+            _chrome is null ? null : CaptureWorkDocument(_chrome.State.SelectedTab);
+
+        private Haven.Desktop.Views.Pages.Work.WorkDocumentSnapshot? CaptureWorkDocument(BrowseTabSnapshot tab)
         {
-            if (_chrome is null || _workspace is null) return null;
-            var tab = _chrome.State.SelectedTab;
+            if (_chrome is null || _workspace is null || tab.Privacy != BrowserTabPrivacy.Standard ||
+                tab.ProfileId != _actor?.ProfileId) return null;
             var authority = tab.Address.Authority?.ToLowerInvariant() ?? string.Empty;
             var app = authority switch
             {
@@ -781,11 +785,22 @@ public sealed partial class App
         }
 
         private const string HavenTabLogo = "avares://HavenOS.Apps.Browse.NativeUI/Assets/9to1-logo.png";
+        private const string LocationIcons = "avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-";
 
         private static string? TabIconSource(AppContentAddress address)
         {
-            if (address.Namespace == AppContentNamespace.Browse && address.Authority is "home" or "newtab")
-                return HavenTabLogo;
+            if (address.Namespace == AppContentNamespace.Browse)
+                return LocationIcons + (address.Authority switch
+                {
+                    "newtab" or "private-newtab" => "newtab",
+                    "bookmarks" or "history" or "downloads" => "utility",
+                    "settings" => "settings",
+                    _ => address.ResourceSegments.FirstOrDefault() switch
+                    {
+                        "settings" => "settings", "library" => "library", "models" => "apps",
+                        "dashboard" => "home", _ => "apps"
+                    }
+                }) + ".svg";
             if (address.Namespace != AppContentNamespace.NativeApp) return null;
             if (address.Authority == "mesh") return "avares://Haven/Assets/HomeRail/home-rail-mesh.svg";
             var mode = BuiltInModeSeed.Modes.FirstOrDefault(item => item.Key == address.Authority);
@@ -1038,7 +1053,27 @@ public sealed partial class App
                 origin.Address.Authority != "newtab" || owner is null)
                 throw new UnauthorizedAccessException("Open a standard New Tab to prepare a Spaces draft.");
 
+            return await CreateChatDraftAsync(origin, prompt, () =>
+                ReferenceEquals(chrome.ObserveOriginalAppContent(origin.TabId), owner) && owner.IsPublicationCurrent, token);
+        }
+
+        private async Task<AppContentAddress> CreateChatDraftAsync(BrowseAppContentRequest origin, string prompt,
+            Func<bool> originCurrent, CancellationToken token)
+        {
+            var chrome = _chrome ?? throw new UnauthorizedAccessException("This workspace is no longer open.");
+            if (origin.Privacy != BrowserTabPrivacy.Standard || !originCurrent())
+                throw new UnauthorizedAccessException("Use a current, standard tab to ask in Spaces.");
             await AdmitHomeAsync(origin, token);
+            // The registry seeds the built-in Chat Space on its first read.
+            // Ask and New Tab can reach it before Spaces has ever been opened.
+            // Give Home the same chance to bind a genuinely new, empty store.
+            // Existing stores still require their actual ownership receipt.
+            var setup = _services.GetRequiredService<SpacesOriginalStoreSetupBackend>();
+            var storage = await setup.EnsureOriginalNewEmptyStoreAsync(token);
+            if (storage.Actor != _actor || !storage.IsOwned)
+                throw new UnauthorizedAccessException("Review Spaces storage in Settings under Security & Privacy → Permissions before starting a new conversation.");
+            await AdmitHomeAsync(origin, token);
+            if (!originCurrent()) throw new UnauthorizedAccessException("Return to the original tab before starting a conversation.");
             var registry = _services.GetRequiredService<SpaceRegistry>();
             var chat = await registry.GetAsync(SpaceRegistry.ChatSpaceId, token);
             if (chat is not { IsBuiltIn: true, IsArchived: false, Kind: SpaceKind.Chat })
@@ -1049,14 +1084,14 @@ public sealed partial class App
                 await AdmitHomeAsync(origin, cancellation).ConfigureAwait(false);
                 var current = await registry.ReadExistingAsync(chat.Id, cancellation).ConfigureAwait(false);
                 if (current is not { IsBuiltIn: true, IsArchived: false, Kind: SpaceKind.Chat } || current.Revision != chat.Revision)
-                    throw new UnauthorizedAccessException("The Chat Space changed. Reopen New Tab to try again.");
+                    throw new UnauthorizedAccessException("The Chat Space changed. Reopen it to try again.");
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
                     cancellation.ThrowIfCancellationRequested();
                     DemandCurrent();
                     if (chrome.State.SelectedTabId != origin.TabId || chrome.State.SelectedTab.Address != origin.Address ||
-                        !ReferenceEquals(chrome.ObserveOriginalAppContent(origin.TabId), owner) || !owner.IsPublicationCurrent)
-                        throw new UnauthorizedAccessException("The original New Tab is no longer selected.");
+                        !originCurrent())
+                        throw new UnauthorizedAccessException("The original tab is no longer selected.");
                 });
             }
 

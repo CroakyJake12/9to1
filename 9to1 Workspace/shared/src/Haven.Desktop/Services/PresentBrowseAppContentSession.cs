@@ -42,10 +42,27 @@ internal sealed class PresentBrowseAppContentSession : IBrowseNativeAppContentSe
         CancellationTokenSource lifetime)
     {
         _request = request; _provider = provider; _home = home;
+        _location = new(request.Address, "Present");
         _appLifetime = appLifetime; _hostLifetime = hostLifetime; _lifetime = lifetime; _token = lifetime.Token;
     }
-    public AppContentAddress Address => _request.Address;
-    public string Title => "Present";
+    private sealed record Location(AppContentAddress Address, string Title);
+    private volatile Location _location;
+    public AppContentAddress Address => _location.Address;
+    public string Title => _location.Title;
+    public bool CanSaveLocation => IsPublicationCurrent && Address.ResourceSegments.Count > 0;
+
+    private void OnDocumentLocation(Guid? id, string? title)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (!CanAdmitPageSource()) return;
+        var location = id is { } saved
+            ? new Location(AppContentAddress.Parse($"9to1://present/document/{saved:D}"),
+                string.IsNullOrWhiteSpace(title) ? "Untitled presentation" : title.Trim())
+            : new Location(AppContentAddress.Parse("9to1://present"), "Present");
+        if (location == _location) return;
+        _location = location;
+        if (IsPublicationCurrent) RunWithinOriginalSource(() => StateChanged?.Invoke(this, EventArgs.Empty));
+    }
     public string IconKey => "present";
     public event EventHandler? StateChanged;
     public Task? OriginalInitialization { get { lock (_gate) return _initialization; } }
@@ -174,11 +191,13 @@ internal sealed class PresentBrowseAppContentSession : IBrowseNativeAppContentSe
                     {
                         _page = page; // Retain before any later constructor/UI callback can fail.
                         page.BindOriginalBrowsePresentation(RunWithinOriginalSource, CanAdmitPageSource);
+                        page.DocumentLocationChanged += OnDocumentLocation;
                     }, sharedInkEngine: _home.Productivity.Engine);
                 return true;
             });
             var original = _page ?? throw new InvalidOperationException("The actual Present page was not retained.");
-            _actualPageInitialization = originals.Invoke(() => original.InitializeAsync(linked.Token));
+            Guid? target = _request.Address.ResourceSegments is ["document", var id] ? Guid.ParseExact(id, "D") : null;
+            _actualPageInitialization = originals.Invoke(() => original.InitializeDocumentAsync(target, linked.Token));
             await originals.AwaitAsync(_actualPageInitialization);
             originals.Invoke(() => { original.DemandOriginalInitializedDocument(); return true; });
             await RevalidateHomeAsync(originals, linked.Token);
@@ -300,6 +319,7 @@ internal sealed class PresentBrowseAppContentSession : IBrowseNativeAppContentSe
         {
             if (_page is { } page)
             {
+                page.DocumentLocationChanged -= OnDocumentLocation;
                 var wasPublished = _everPublished || _published;
                 Task? returned = null, reported = null;
                 try

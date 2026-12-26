@@ -10,6 +10,8 @@ public sealed partial class NewChatPage
     private IReadOnlyList<ChatAttachmentChip> BuildAttachmentChips()
     {
         var chips = new List<ChatAttachmentChip>();
+        chips.AddRange(_appReferences.Select(item =>
+            new ChatAttachmentChip($"tab:{item.TabId:D}", item.Title, "file")));
         if (_activeAgent is { } agent)
             chips.Add(new ChatAttachmentChip($"agent:{agent.Id:D}", agent.Name, string.IsNullOrWhiteSpace(agent.IconKey) ? "agents" : agent.IconKey));
         chips.AddRange(_activeInstructions.Select(item =>
@@ -70,6 +72,8 @@ public sealed partial class NewChatPage
                 _attachedContext.Remove(path);
             }
         }
+        else if (TryReadGuid(id, "tab:", out var tabId))
+            changed = _appReferences.RemoveAll(item => item.TabId == tabId) > 0;
         else if (TryReadGuid(id, "capability:", out var capabilityId))
             changed = _taskAttachments.RemoveCapability(capabilityId);
         else if (TryReadGuid(id, "app:", out var appId))

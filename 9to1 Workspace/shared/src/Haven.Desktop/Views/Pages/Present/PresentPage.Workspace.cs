@@ -168,7 +168,11 @@ public sealed partial class PresentPage : HavenOS.Apps.Browse.IBrowseDocumentAss
         Document = null; _editor = null; _playback = null; _slideIndex = 0; _dirty = false;
         await RefreshDocumentsAsync(CancellationToken.None);
         PublishOriginalPresentSource(() => _route.SetLibrary(_documents));
-        PublishOriginalPresentSource(() => _bus.Fire("Present.Library.Opened"));
+        PublishOriginalPresentSource(() =>
+        {
+            DocumentLocationChanged?.Invoke(null, null);
+            _bus.Fire("Present.Library.Opened");
+        });
     }
 
     private void OnAiCreateRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>

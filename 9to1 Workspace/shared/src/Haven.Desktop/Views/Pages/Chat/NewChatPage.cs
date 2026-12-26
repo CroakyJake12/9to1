@@ -254,6 +254,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     /// <summary>The exact actual discovery cause retained for inspection when
     /// <see cref="ModelAvailability"/> is Unavailable. Never a retirement failure.</summary>
     public Exception? ModelAvailabilityCause => _modelAvailabilityCause;
+    internal void UseHostModelPicker() => _scene.UseHostModelPicker();
     public Guid ConversationId => _conversation.Id;
     public Conversation CurrentConversation => _conversation;
     internal bool IsAssistantCatalogueOpen => !_disposed && !_originalWork.IsRetiring && _scene.IsAssistantCatalogueOpen;
@@ -497,7 +498,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     }
 
     private const string ModelUnavailableStatus =
-        "Local models are unavailable. Open the model manager to install or repair the safe local artifacts.";
+        "Couldn’t reach a local model. Your draft will stay here.";
 
     private const string NoLocalModelStatus = "No local model is available.";
 
@@ -775,6 +776,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _effortOverride = null;
         _attachedImages.Clear();
         _attachedContext.Clear();
+        _appReferences.Clear();
         _pendingAttachmentIds.Clear();
         _persistedAttachments.Clear();
         _attachmentSourcePaths.Clear();
@@ -1639,7 +1641,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         var acceptedSend = regeneration is null
             ? CaptureOriginalAcceptedSend(draftOwner, sendRevision, _composerInput.Text, _pendingAttachmentIds)
             : null; // Regeneration reuses persisted input and never consumes the composer draft.
-        if (originalConversation.IsTemporary && (_attachedImages.Count != 0 || _attachedContext.Count != 0 ||
+        if (originalConversation.IsTemporary && (_appReferences.Count != 0 || _attachedImages.Count != 0 || _attachedContext.Count != 0 ||
             _pendingAttachmentIds.Count != 0 || !_taskAttachments.IsEmpty))
             _temporaryAttachmentUse.TryAdd(originalConversation.Id, 0);
         void RestoreUnsentOriginalInstructionIfUnchanged()
@@ -1764,7 +1766,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 var actualImages = _attachedImages.Count == 0 ? null : _attachedImages.ToArray();
                 var actualPrompts = _activeInstructions.Select(item => new ActivePrompt(item.Name, item.IconKey, item.Persists, item.Instructions)).ToArray();
                 var actualRegisteredContext = BuildRegisteredContext();
-                var actualGenerationOptions = _preferences.GenerationOptions with { SpecialistId = _activeAgent?.Id };
+                var actualGenerationOptions = WithAppReferences(
+                    _preferences.GenerationOptions with { SpecialistId = _activeAgent?.Id });
                 var actualFilePermission = _preferences.FilePermission;
                 var actualCommandPermission = _preferences.CommandPermission;
                 var actualBrowserPermission = _preferences.BrowserPermission;
@@ -1809,7 +1812,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                                originalSendToken,
                                prompts: _activeInstructions.Select(item => new ActivePrompt(item.Name, item.IconKey, item.Persists, item.Instructions)).ToArray(),
                                registeredContext: regeneration is null ? BuildRegisteredContext() : BuildRegisteredContext(regeneration.AttachmentContext),
-                               generationOptions: CaptureCompactionGenerationOptions(originalConversation),
+                               generationOptions: WithAppReferences(CaptureCompactionGenerationOptions(originalConversation)),
                                filePermission: _preferences.FilePermission,
                                commandPermission: _preferences.CommandPermission,
                                browserPermission: _preferences.BrowserPermission,
@@ -2375,7 +2378,16 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             _streamingMessages.Contains(message.Id),
             thinking,
             ReadToolActivities(message),
-            message.ModelName);
+            MessageModelLabel(message.ModelName));
+    }
+
+    private string? MessageModelLabel(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        var label = _admittedCatalogue.FirstOrDefault(model => model.Name.Equals(name, StringComparison.Ordinal))?.Label;
+        if (!string.IsNullOrWhiteSpace(label) && label != name) return label;
+        // Never substitute the currently selected model for an earlier turn.
+        return name.StartsWith("dulche-local:", StringComparison.Ordinal) || Guid.TryParse(name, out _) ? null : name;
     }
 
     private void RefreshGeneratedContent(ChatMessage message)
@@ -2958,6 +2970,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _effortOverride = null;
         _attachedImages.Clear();
         _attachedContext.Clear();
+        _appReferences.Clear();
         _pendingAttachmentIds.Clear();
         _persistedAttachments.Clear();
         _attachmentSourcePaths.Clear();

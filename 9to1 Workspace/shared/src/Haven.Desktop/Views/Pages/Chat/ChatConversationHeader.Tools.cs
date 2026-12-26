@@ -11,7 +11,7 @@ internal sealed partial class ChatConversationHeaderBindings
     private ChatActionGraphPalette? _graphPalette;
     private ChatActionGraphImage? _graphImage;
     private double _graphWidth = 300, _graphScale = 1;
-    private bool _toolsHorizontal, _summaryPinned, _toolPanelFocusRequested;
+    private bool _summaryPinned, _toolPanelFocusRequested;
     internal string? PanelKey => _panel;
     internal string ToolBubble => _panel is "pinned" ? "pinned" : _panel is "options" ? "options" : "advanced";
     internal Func<ValueTask>? OpenConversationOptions { get; set; }
@@ -74,14 +74,6 @@ internal sealed partial class ChatConversationHeaderBindings
         ? _graphImage ??= _actionGraph.Draw(palette, _graphWidth, _graphScale)
         : ChatActionGraphImage.Empty;
 
-    internal void SetToolsGeometry(double width, double height)
-    {
-        var horizontal = width < 620 || height < 150;
-        if (_toolsHorizontal == horizontal) return;
-        _toolsHorizontal = horizontal;
-        Refresh();
-    }
-
     internal void ObserveConversationOptions(bool open)
     {
         if (_retired) return;
@@ -118,13 +110,13 @@ internal sealed partial class ChatConversationHeaderBindings
 
     private object? ToolValue(string path) => path switch
     {
-        "Tools.Columns" => _toolsHorizontal ? "Auto Auto Auto" : "Auto",
-        "Tools.Rows" => _toolsHorizontal ? "Auto" : "Auto Auto Auto",
-        "Tools.OptionsColumn" => _toolsHorizontal ? 1 : 0,
-        "Tools.AdvancedColumn" => _toolsHorizontal ? 2 : 0,
-        "Tools.OptionsRow" => _toolsHorizontal ? 0 : 1,
-        "Tools.AdvancedRow" => _toolsHorizontal ? 0 : 2,
-        "Tools.BubbleSize" => _toolsHorizontal ? 36 : 40,
+        "Tools.Columns" => "Auto Auto Auto",
+        "Tools.Rows" => "Auto",
+        "Tools.OptionsColumn" => 1,
+        "Tools.AdvancedColumn" => 2,
+        "Tools.OptionsRow" => 0,
+        "Tools.AdvancedRow" => 0,
+        "Tools.BubbleSize" => 36,
         "Tools.PinnedSelected" => _panel == "pinned",
         "Tools.OptionsSelected" => _panel == "options",
         "Tools.AdvancedSelected" => _panel is "advanced" or "graph" or "work" or "summary" or "delegated" or "outputs",

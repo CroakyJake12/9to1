@@ -32,6 +32,12 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
     private readonly List<Exception> _sourceFailures = [];
     private string? _targetId, _sessionId;
     private Uri? _committedAddress;
+    private Uri? _loadingMainFrame;
+    private Uri? _completedMainFrame;
+    public Uri? CompletedMainFrame
+    {
+        get { lock (_gate) return _disposed || _retiring || _state.IsLoading ? null : _completedMainFrame; }
+    }
     private bool _navigationBlocked;
     private BrowserSnapshot _state;
     private bool _retiring, _disposed;
@@ -327,6 +333,7 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
         ThrowIfDisposed();
         var assessment = ChromiumNavigationPolicy.Assess(address);
         if (!assessment.IsAllowed) throw new ArgumentException(assessment.Reason, nameof(address));
+        lock (_gate) _loadingMainFrame = _completedMainFrame = null;
         Publish(State with { Address = address, IsLoading = true, Status = "Loading…" });
         var result = await SendCommandAsync("Page.navigate", new Dictionary<string, object?> { ["url"] = address.AbsoluteUri }, cancellationToken).ConfigureAwait(false);
         if (result.TryGetProperty("errorText", out var error) && error.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(error.GetString()))
@@ -438,6 +445,7 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
         if (!frame.TryGetProperty("url", out var urlElement) || urlElement.ValueKind != JsonValueKind.String) return;
         if (!Uri.TryCreate(urlElement.GetString(), UriKind.Absolute, out var uri)) return;
 
+        lock (_gate) _loadingMainFrame = _completedMainFrame = null;
         var assessment = ChromiumNavigationPolicy.Assess(uri);
         if (!assessment.IsAllowed)
         {
@@ -450,6 +458,7 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
 
         _navigationBlocked = false;
         _committedAddress = uri;
+        lock (_gate) _loadingMainFrame = uri;
         Publish(State with
         {
             Address = uri,
@@ -468,7 +477,13 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
             return;
         }
 
-        var address = _committedAddress ?? State.Address;
+        Uri address;
+        lock (_gate)
+        {
+            if (_loadingMainFrame is not { Scheme: "http" or "https" } frame || _state.Address != frame) return;
+            _completedMainFrame = address = frame;
+            _loadingMainFrame = null;
+        }
         var snapshot = State with
         {
             Address = address,

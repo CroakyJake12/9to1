@@ -51,6 +51,7 @@ public sealed record BrowseTabSnapshot(
     public string ProfileId { get; init; } = string.Empty;
     public string IconKey { get; init; } = "web";
     public bool IsHome { get; init; }
+    public bool CanSaveLocation { get; init; }
     public bool IsPinned { get; init; }
     public bool IsCloseable { get; init; } = true;
     public Guid? GroupId { get; init; }
@@ -616,6 +617,16 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         return OpenContentAsync(AppContentAddress.Parse(web.AbsoluteUri), openInNewTab: false, cancellationToken: cancellationToken);
     }
 
+    /// <summary>Pure destination check, before creating a navigation or any
+    /// app owner. Native app factories still perform their own admission.</summary>
+    public bool RecognizesLocation(AppContentAddress address)
+    {
+        var target = AppContentRouteMigration.Canonicalize(address);
+        return target.Namespace != AppContentNamespace.Cui &&
+            (target.Namespace != AppContentNamespace.Browse || IsOwnedCanvas(target) ||
+             BrowserNativePages.TryResolve(target.Value, out _));
+    }
+
     /// <summary>Opens an exact typed route in a canonical tab. Queued app actions
     /// supply their original source identity so a later selection cannot redirect them.</summary>
     public Task<BrowseChromeSnapshot> OpenContentAsync(AppContentAddress address, bool openInNewTab = true,
@@ -623,8 +634,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
     {
         ThrowIfCannotAccept(); cancellationToken.ThrowIfCancellationRequested(); ArgumentNullException.ThrowIfNull(address);
         address = AppContentRouteMigration.Canonicalize(address);
-        if (address.Namespace == AppContentNamespace.Cui || address.Namespace == AppContentNamespace.Browse &&
-            !IsOwnedCanvas(address) && !BrowserNativePages.TryResolve(address.Value, out _))
+        if (!RecognizesLocation(address))
             throw new NotSupportedException("The content route is not registered in this host.");
         return RetainContentTransition(() => OpenContentCoreAsync(address, openInNewTab, sourceTabId, cancellationToken), cancellationToken, !address.IsWeb);
     }
@@ -643,8 +653,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
     {
         ThrowIfCannotAccept(); cancellationToken.ThrowIfCancellationRequested(); ArgumentNullException.ThrowIfNull(address);
         address = AppContentRouteMigration.Canonicalize(address);
-        if (address.Namespace == AppContentNamespace.Cui || address.Namespace == AppContentNamespace.Browse &&
-            !IsOwnedCanvas(address) && !BrowserNativePages.TryResolve(address.Value, out _))
+        if (!RecognizesLocation(address))
             throw new NotSupportedException("The content route is not registered in this host.");
         var source = RequireTab(sourceTabId ?? _selectedTabId);
         await EnsureRestoredTabInitializedAsync(source, cancellationToken).ConfigureAwait(false);
@@ -786,13 +795,31 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         return Publish();
     }
 
+    private IReadOnlyList<BrowserBookmark> BookmarksFor(TabRuntime tab) =>
+        _data.BookmarksForProfile(tab.Privacy == BrowserTabPrivacy.Standard && tab.ProfileId == _homeProfileId
+            ? tab.ProfileId : null);
+
+    private bool CanBookmarkApp(TabRuntime tab) =>
+        tab.Privacy == BrowserTabPrivacy.Standard && !string.IsNullOrWhiteSpace(tab.ProfileId) &&
+        tab.ProfileId == _homeProfileId && tab.Address.Namespace is AppContentNamespace.NativeApp or AppContentNamespace.Browse &&
+        tab.Address.Authority != "newtab" &&
+        (tab.NativePage != BrowserNativePage.None ||
+         tab.AppOwner is { Published: true, Session: { IsPublicationCurrent: true, CanSaveLocation: true } session } &&
+         session.Address == tab.Address);
+
     public async Task<BrowseChromeSnapshot> ToggleBookmarkAsync(CancellationToken cancellationToken = default)
     {
         ThrowIfCannotAccept();
         var tab = SelectedRuntime();
-        EnsureWebAddress(tab.Address);
-        var added = await _data.ToggleBookmarkAsync(tab.Title, tab.Address.ToString(), "Bookmarks", cancellationToken).ConfigureAwait(false);
-        _status = added ? "Bookmark saved locally." : "Bookmark removed locally.";
+        bool added;
+        if (tab.Address.IsWeb)
+            added = await _data.ToggleBookmarkAsync(tab.Title, tab.Address.Value, "Bookmarks", cancellationToken).ConfigureAwait(false);
+        else
+        {
+            if (!CanBookmarkApp(tab)) throw new InvalidOperationException("Wait for the app to finish opening before saving this location.");
+            added = await _data.ToggleAppBookmarkAsync(tab.Title, tab.Address, tab.ProfileId, cancellationToken).ConfigureAwait(false);
+        }
+        _status = added ? "Added to favourites." : "Removed from favourites.";
         return Publish();
     }
 
@@ -1159,6 +1186,9 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             committed.PageCommitted += tab.NativeCommitHandler = (_, snapshot) => CaptureOriginalPageCommit(tab, host, snapshot);
         ApplyHostState(tab, host.State);
         tab.EngineState = BrowseEngineState.Ready;
+        if (host is IBrowseOriginalPageCommitSource { CompletedMainFrame: { } finished } &&
+            !tab.IsLoading && finished.AbsoluteUri == tab.Address.WebUri?.AbsoluteUri)
+            tab.HasOriginalCommittedPage = true;
     }
 
     private async Task HandlePopupFromAsync(TabRuntime opener, Uri address)
@@ -1275,7 +1305,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             tab.Id, tab.Title, tab.Address, tab.Privacy, tab.EngineState,
             tab.CanGoBack, tab.CanGoForward, tab.IsLoading, tab.Status)
             { Engine = tab.Engine, NativePage = tab.NativePage, ProfileId = tab.ProfileId, IconKey = tab.IconKey,
-                IsHome = tab.IsHome, IsPinned = tab.IsPinned, IsCloseable = !tab.IsHome,
+                IsHome = tab.IsHome, CanSaveLocation = tab.Address.IsWeb || CanBookmarkApp(tab), IsPinned = tab.IsPinned, IsCloseable = !tab.IsHome,
                 GroupId = TryGetGroupId(tab.Group, out var groupId) ? groupId : null,
                 GroupName = GroupFor(tab.Group)?.Name ?? string.Empty,
                 IsGroupCollapsed = GroupFor(tab.Group)?.IsCollapsed ?? false }).ToArray();
@@ -1283,7 +1313,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         return new BrowseChromeSnapshot(
             tabs,
             selected.Id,
-            _data.Bookmarks,
+            BookmarksFor(selected),
             _data.History,
             PermissionStoreFor(selected.ProfileId).Permissions,
             new BrowseDownloadSnapshot(
@@ -1317,7 +1347,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         ? new(BrowseTransportSecurity.NoPage, "No committed web page", "Transport security is available after the actual native page commits.")
         : tab.Address.WebUri?.Scheme switch
     {
-        "https" => new(BrowseTransportSecurity.SecureTransport, "HTTPS", "Transport is encrypted. Browse does not claim that encryption verifies the site's trustworthiness."),
+        "https" => new(BrowseTransportSecurity.SecureTransport, "HTTPS", "The connection to this site is encrypted. HTTPS alone cannot confirm that the site is trustworthy."),
         "http" => new(BrowseTransportSecurity.InsecureTransport, "Not secure", "This page uses unencrypted HTTP transport."),
         _ => new(BrowseTransportSecurity.NoPage, "No web page", "No HTTP or HTTPS page is active.")
     };

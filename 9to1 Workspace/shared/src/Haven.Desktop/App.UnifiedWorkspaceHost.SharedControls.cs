@@ -47,7 +47,7 @@ public sealed partial class App
         /// actor, and the automation gateway opens the real Home-owned library surface.
         /// Storage/usage windows are omitted when no canonical account-level service exists —
         /// they are never invented or claimed as globally un-tracked.</summary>
-        private sealed class SharedHostContext(UnifiedWorkspaceHost host) : IHavenHostContext, IHavenProfileDataContext,
+        private sealed partial class SharedHostContext(UnifiedWorkspaceHost host) : IHavenHostContext, IHavenProfileDataContext,
             IHavenHostMenusContext, IHavenResourceMonitorContext
         {
             private readonly UnifiedWorkspaceHost _host = host;

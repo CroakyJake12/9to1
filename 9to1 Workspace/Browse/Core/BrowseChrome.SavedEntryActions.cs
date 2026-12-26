@@ -7,17 +7,25 @@ public sealed partial class BrowseChrome
     public Task<BrowseChromeSnapshot> OpenBookmarkAsync(Guid originalEntryId, CancellationToken token = default)
     {
         ThrowIfCannotAccept(); token.ThrowIfCancellationRequested();
-        var original = _data.Bookmarks.SingleOrDefault(entry => entry.Id == originalEntryId)
+        var original = BookmarksFor(SelectedRuntime()).SingleOrDefault(entry => entry.Id == originalEntryId)
             ?? throw new ArgumentException("The original saved bookmark is no longer present.", nameof(originalEntryId));
+        if (original.AppProfileId is not null)
+        {
+            var source = SelectedRuntime();
+            var target = Haven.Core.AppContentAddress.Parse(original.Address);
+            // The location is data only. Open through normal profile, content
+            // owner and unsaved-work admission, never a web navigation.
+            return OpenContentAsync(target, false, source.Id, token);
+        }
         return NavigateAsync(original.Address, token);
     }
     /// <summary>Removes the identified saved bookmark without navigating or changing tabs.</summary>
     public async Task<BrowseChromeSnapshot> RemoveBookmarkAsync(Guid originalEntryId, CancellationToken token = default)
     {
         ThrowIfCannotAccept(); token.ThrowIfCancellationRequested();
-        var original = _data.Bookmarks.SingleOrDefault(entry => entry.Id == originalEntryId)
+        var original = BookmarksFor(SelectedRuntime()).SingleOrDefault(entry => entry.Id == originalEntryId)
             ?? throw new ArgumentException("The original saved bookmark is no longer present.", nameof(originalEntryId));
-        await _data.RemoveBookmarkAsync(original.Id, token).ConfigureAwait(false);
+        await _data.RemoveBookmarkAsync(original.Id, original.AppProfileId, token).ConfigureAwait(false);
         _status = "Bookmark removed locally.";
         return Publish();
     }

@@ -2,8 +2,6 @@ using System.ComponentModel;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
-using Avalonia.Animation;
-using Avalonia.Animation.Easings;
 using Avalonia.Media;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -157,8 +155,8 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     private bool _settingsOpen;
     private bool _floatingOptionsEntryPoint;
     private object? _optionsTarget;
-    private bool _optionsExpanded;
     private bool _optionsFormatting;
+    private bool _optionsExpanded;
     private long? _savingOptionsGeneration;
     private long _optionsGeneration;
     private ChatActionMode _draftActionMode;
@@ -233,18 +231,28 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         _floatingOptionsEntryPoint = value; Refresh();
     }
 
-    // Opening Attach must not move its anchor when the pointer briefly takes focus.
-    private bool IsExpanded => _focused || _source.IsAttachOpen || _source.HasPendingMessage ||
-        _source.Chips.Count > 0 || _source.IsSending || _emojiOpen;
-    private bool IsLayoutExpanded => (_settingsOpen ? _optionsExpanded : IsExpanded) ||
-        (_narrow && EligibleShelfActions().Count > 0);
+    internal double ControlSize => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() ? 44d : 36d;
+    internal bool IsLayoutExpanded => _settingsOpen ? _optionsExpanded :
+        _focused || _source.IsAttachOpen || _source.HasPendingMessage || _source.IsSending ||
+        _source.Chips.Count > 0 || _emojiOpen || _source.HavenContext is { HasContext: true } ||
+        _source.HasSendModePreference || _source.IsEditing;
+
+    // The retained input only needs provisional clearances for the first measure.
+    // Its side controls supply their actual measured widths once arranged.
+    internal Thickness EditorInsets(double expansion, double left, double right)
+    {
+        var shift = Math.Clamp((expansion - .43) / .57, 0d, 1d);
+        var side = 1d - shift * shift * (3 - 2 * shift);
+        return new Thickness(4 + left * side, 0, 4 + right * side, (ControlSize + 1) * expansion);
+    }
+
     private bool ShowFormatting => !_source.IsSafetyLocked && _source.HasFormatting && _expanded && (_focused || _emojiOpen);
 
     internal void SetViewportWidth(double width)
     {
         if (!double.IsFinite(width) || width <= 0) return;
         var narrow = width < 420;
-        var compactPermissionSummary = width < 720;
+        var compactPermissionSummary = width < 540;
         if (_narrow == narrow && _compactPermissionSummary == compactPermissionSummary) return;
         _narrow = narrow;
         _compactPermissionSummary = compactPermissionSummary;
@@ -281,14 +289,22 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             case "Composer.CanRefreshTaskControls": value = _source.CanRefreshTaskControls; return true;
             case "Composer.ActionShelf": value = EligibleShelfActions(); return true;
             case "Composer.HasActionShelf": value = EligibleShelfActions().Count > 0; return true;
-            case "Composer.EditorRows": value = IsLayoutExpanded ? "Auto Auto" : "Auto"; return true;
-            // Atlas compact grid / expanded vertical editor geometry. Keep one input alive.
-            case "Composer.SurfacePadding": value = _narrow ? new Thickness(12, 10) : IsLayoutExpanded ? new Thickness(16, 8, 16, 8) : new Thickness(16, 10); return true;
-            case "Composer.SurfaceRadius": value = new CornerRadius(IsLayoutExpanded ? 24 : 27); return true;
-            case "Composer.DraftPadding": value = IsLayoutExpanded ? new Thickness(3, 1, 3, 3) : new Thickness(4); return true;
-            case "Composer.DraftMinimumHeight": value = 32d; return true;
-            case "Composer.EditorGap": value = _narrow ? 4d : IsLayoutExpanded ? 5d : 6d; return true;
-            case "Composer.ControlGap": value = _narrow ? 0d : 6d; return true;
+            case "Composer.IsExpanded": value = IsLayoutExpanded; return true;
+            case "Composer.ControlSize": value = ControlSize; return true;
+            case "Composer.ActionRadius": value = new CornerRadius(ControlSize / 2); return true;
+            case "Composer.ActionWidth": value = EligibleShelfActions().Count > 1 ? ControlSize + 78 : ControlSize; return true;
+            case "Composer.ActionInset": value = EligibleShelfActions().Count > 1 ? 28d : 0d; return true;
+            case "Composer.PreviewInset": value = ControlSize + 30; return true;
+            case "Composer.NextInset": value = ControlSize + 52; return true;
+            case "Composer.PreviewTop": value = (ControlSize - 26) / 2; return true;
+            case "Composer.DotsTop": value = ControlSize - 10; return true;
+            case "Composer.InitialInsets": value = EditorInsets(IsLayoutExpanded ? 1 : 0,
+                _source.HasAdd ? ControlSize : 0, _compactPermissionSummary ? 88 : 210); return true;
+            case "Composer.SurfacePadding": value = new Thickness(6, 4, 6, 4); return true;
+            case "Composer.SurfaceRadius": value = new CornerRadius(23); return true;
+            case "Composer.DraftPadding": value = new Thickness(5, 6); return true;
+            case "Composer.DraftMinimumHeight": value = ControlSize; return true;
+            case "Composer.ControlGap": value = _narrow ? 0d : 3d; return true;
             case "Composer.Draft":
                 value = _source.Draft;
                 return true;
@@ -297,9 +313,6 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 return true;
             case "Composer.CanEditDraft": value = !_source.IsSafetyLocked; return true;
             case "Composer.CanAdd": value = !_source.IsSafetyLocked && _source.HasAdd; return true;
-            case "Composer.IsExpanded":
-                value = IsLayoutExpanded;
-                return true;
             case "Composer.HasChips":
                 value = _source.Chips.Count > 0;
                 return true;
@@ -601,7 +614,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         var conversationOwner = _optionsConversationOwner = _source.ConversationActions;
         _openingApproval = null;
         _permissionsExpanded = permissions;
-        _optionsExpanded = IsExpanded;
+        _optionsExpanded = IsLayoutExpanded;
         _optionsFormatting = ShowFormatting;
         _settingsOpen = true;
         _emojiOpen = false;
@@ -914,7 +927,6 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
 {
     private readonly CuiSceneHost _host;
     private readonly Panel _optionsSlot = new();
-    private readonly ScaleTransform _composerResize = new(1, 1);
     private Popup? _optionsPopup;
     internal Popup? OptionsPopup => _optionsPopup;
     private readonly ChatComposerBindings _bindings;
@@ -960,6 +972,7 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
         _bindings.OptionsVisibilityChanged += ShowOptions;
         DetachedFromVisualTree += (_, _) =>
         {
+            StopComposerMotion();
             _bindings.DismissOptions();
             DismissLinkFormatting(restoreFocus: false);
         };
@@ -969,8 +982,6 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
         HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
         VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch;
         SizeChanged += OnComposerSizeChanged;
-        RenderTransformOrigin = new RelativePoint(.5, 1, RelativeUnit.Relative);
-        RenderTransform = _composerResize;
         Content = _host;
         _input = new CuiComposerInputPort(() => FindComposerTextBox(), focused => _bindings.IsFocused = focused);
         _bindings.OpenLinkFormatting = OpenLinkFormattingAsync;
@@ -990,31 +1001,8 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
     private void OnComposerSizeChanged(object? sender, SizeChangedEventArgs args)
     {
         if (_closing) return;
-        _bindings.SetViewportWidth(args.NewSize.Width);
-        // Only animate the visual presentation; CUI remains the sole layout owner.
-        // No input reparenting, focus change, or measured-size feedback.
-        var scale = ComposerResizeStart(args.PreviousSize.Height, args.NewSize.Height,
-            Haven.Desktop.Services.MotionPreferencesService.Current.ReduceAnimations ||
-            _bindings.Source.IsAttachOpen ||
-            this.TryFindResource("CuiReduceMotion", out var reduced) && reduced is true ||
-            this.TryFindResource("CuiHighContrast", out var contrast) && contrast is true ||
-            this.TryFindResource("CuiMotionDurationScale", out var motionScale) && motionScale is double durationScale && durationScale <= 0);
-        _composerResize.Transitions = null;
-        _composerResize.ScaleY = scale;
-        if (scale == 1 || !this.IsAttachedToVisualTree()) { _composerResize.ScaleY = 1; return; }
-        _composerResize.Transitions = new Transitions
-        {
-            new DoubleTransition { Property = ScaleTransform.ScaleYProperty, Duration = TimeSpan.FromMilliseconds(140), Easing = new CubicEaseOut() }
-        };
-        _composerResize.ScaleY = 1;
-    }
-
-    internal void SettleResizeAnimation()
-    {
-        // Anchored native popups must measure the settled layout box rather than an
-        // in-flight ScaleY resize transform that shifts TranslatePoint each frame.
-        _composerResize.Transitions = null;
-        _composerResize.ScaleY = 1;
+        _bindings.SetViewportWidth(args.NewSize.Width / CuiInterfaceScale.For(_host));
+        ApplyComposerFrame();
     }
 
     internal static double ComposerResizeStart(double before, double after, bool reduceMotion) =>
@@ -1137,10 +1125,10 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
         {
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
+                StopComposerMotion();
+                _bindings.PropertyChanged -= ObserveComposerState;
                 _input.Detach();
                 SizeChanged -= OnComposerSizeChanged;
-                _composerResize.Transitions = null;
-                _composerResize.ScaleY = 1;
             }).GetTask().ConfigureAwait(false);
         }
 
@@ -1153,6 +1141,7 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
         var box = FindComposerTextBox();
         if (box is null) return;
         _input.Attach(box);
+        ConnectComposerMotion();
     }
 
     // The normal scene loader owns the authored options tree and all its commands. Move the

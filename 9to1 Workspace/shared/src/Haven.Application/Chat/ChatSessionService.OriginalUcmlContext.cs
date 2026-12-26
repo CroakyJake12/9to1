@@ -25,13 +25,14 @@ public sealed partial class ChatSessionService
     }
 
     private sealed class OriginalUcmlDispatchGuard(IChatOriginalUcmlContext selection,
-        ChatOrdinaryOriginalInvocation ordinary) : IOriginalPrivateContextDispatchGuard
+        ChatOrdinaryOriginalInvocation ordinary, IOriginalPrivateContextDispatchGuard? prior) : IOriginalPrivateContextDispatchGuard
     {
-        public Task ValidateAsync(bool actualProviderIsLocal, CancellationToken token)
+        public async Task ValidateAsync(bool actualProviderIsLocal, CancellationToken token)
         {
             if (!actualProviderIsLocal) throw new UnauthorizedAccessException("UCML disclosure is restricted to a local model.");
+            if (prior is not null) await prior.ValidateAsync(actualProviderIsLocal, token).ConfigureAwait(false);
             var source = new OriginalMemorySourceScope(ordinary, null, maximumChildren: 4096);
-            return source.Read(() => selection.ValidateOriginalWithinSourceAsync(source.Run, source.Retain, token));
+            await source.Read(() => selection.ValidateOriginalWithinSourceAsync(source.Run, source.Retain, token)).ConfigureAwait(false);
         }
     }
 }

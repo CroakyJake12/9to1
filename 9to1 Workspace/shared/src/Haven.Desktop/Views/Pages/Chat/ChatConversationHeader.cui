@@ -10,21 +10,21 @@
     <Action name="EndPass" command="chat.header.task-end-pass" parameter="{Binding Header.TaskTarget}" />
     <Action name="ClosePanel" command="chat.header.close-panel" parameter="{Binding Header.Target}" />
   </Actions>
-  <Container id="chat-conversation-header" Type="Vertical Stack" OwnsBackdrop="True" Background="{Resource CuiTransparentBrush}" CellGap="8">
-    <Container id="chat-conversation-heading" Type="Grid" ColumnSizes="{Binding Header.Columns}" RowSizes="{Binding Header.Rows}" CellGap="8">
+  <Container id="chat-conversation-header" Type="Vertical Stack" OwnsBackdrop="True" Background="{Resource CuiTransparentBrush}" CellGap="0">
+    <Container id="chat-conversation-heading" Type="Grid" MinHeight="40" VerticalAlignment="Center" ColumnSizes="{Binding Header.Columns}" RowSizes="{Binding Header.Rows}" CellGap="8">
       <Container id="chat-conversation-identity" Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
-        <Text id="chat-conversation-title" Text="{Binding Header.Title}" FontSize="20" FontRole="SectionTitle" TextWrapping="Wrap" AccessibleName="Conversation title" />
-        <Text id="chat-conversation-model" Text="{Binding Header.Model}" FontSize="13" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Selected model for future messages" />
+        <Text id="chat-conversation-title" Text="{Binding Header.Title}" FontSize="17" FontRole="SectionTitle" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxLines="1" Tooltip="{Binding Header.Title}" AccessibleName="Conversation title" />
+        <Text id="chat-conversation-model" IsVisible="{Binding Header.ShowModel}" Text="{Binding Header.Model}" FontSize="12" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Selected model for future messages" />
       </Container>
       <Container id="chat-conversation-controls" Type="Wrap" Column="{Binding Header.ControlsColumn}" Row="{Binding Header.ControlsRow}" CellGap="8" VerticalAlignment="Center">
-        <Container id="chat-conversation-temporary-group" Type="Horizontal Stack" CellGap="8" VerticalAlignment="Center" IsVisible="{Binding Header.TemporaryAvailable}">
-          <Text id="chat-conversation-temporary-label" Text="Temporary" FontSize="12" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+        <Container id="chat-conversation-temporary-group" Type="Horizontal Stack" CellGap="10" Margin="0 0 8 0" VerticalAlignment="Center" IsVisible="{Binding Header.TemporaryAvailable}">
+          <Text id="chat-conversation-temporary-label" Text="Temporary" FontSize="13" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
           <Input id="chat-conversation-temporary" Type="Switch" Content="Temporary" Checked="{Binding Header.Temporary}" Action="Temporary" IsVisible="{Binding Header.TemporaryAvailable}" Interactive="{Binding Header.CanToggleTemporary}" AccessibleName="{Binding Header.TemporaryAccessibleName}" Tooltip="Temporary Chat changes only after its owning conversation accepts the request" />
         </Container>
         <Button id="chat-conversation-latest" Content="Latest ↓" Action="Latest" IsVisible="{Binding Header.ShowLatest}" MinHeight="30" Padding="9 5" AccessibleName="Return to latest message" />
       </Container>
     </Container>
-    <Container id="chat-conversation-task-controls" Type="Wrap" CellGap="8" IsVisible="{Binding Header.HasTaskControls}">
+    <Container id="chat-conversation-task-controls" Margin="0 8 0 0" Type="Wrap" CellGap="8" IsVisible="{Binding Header.HasTaskControls}">
       <Button id="chat-conversation-task-pause" Action="PauseTask" IsVisible="{Binding Header.PauseVisible}" Interactive="{Binding Header.CanPauseTask}" MinHeight="{Binding Header.ControlHeight}" Padding="12 6" BorderWidth="0" AccessibleName="{Binding Header.PauseLabel}" Tooltip="Pause this task at its supported boundary">
         <Container id="conversation-header-container-001" Type="Horizontal Stack" CellGap="6">
           <Image id="conversation-header-image-002" Source="avares://Haven/Assets/composer-pause.svg" Width="16" Height="16" />
@@ -50,6 +50,6 @@
         </Container>
       </Button>
     </Container>
-    <Text id="chat-conversation-header-notice" Text="{Binding Header.Notice}" IsVisible="{Binding Header.HasNotice}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+    <Text id="chat-conversation-header-notice" Margin="0 8 0 0" Text="{Binding Header.Notice}" IsVisible="{Binding Header.HasNotice}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
   </Container>
 </Cui>

@@ -31,6 +31,13 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
     internal event EventHandler<string>? RestoreFocusRequested;
     public event PropertyChangedEventHandler? PropertyChanged;
     internal bool Temporary => _temporary;
+    private bool _hostHasModelPicker;
+    internal void UseHostModelPicker()
+    {
+        if (_hostHasModelPicker) return;
+        _hostHasModelPicker = true;
+        Refresh();
+    }
 
     internal void UpdateConversation(object context, string? title, string? model)
     {
@@ -93,7 +100,7 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
 
     internal void SetWidth(double width)
     {
-        var narrow = width < 640;
+        var narrow = width < 335;
         if (_narrow == narrow) return;
         _narrow = narrow; Refresh();
     }
@@ -104,6 +111,7 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
         {
             "Header.Target" => _target,
             "Header.Title" => _title, "Header.Model" => _model,
+            "Header.ShowModel" => !_hostHasModelPicker,
             "Header.Columns" => _narrow ? "1fr" : "1fr Auto",
             "Header.Rows" => _narrow ? "Auto Auto" : "Auto",
             "Header.ControlsColumn" => _narrow ? 0 : 1,

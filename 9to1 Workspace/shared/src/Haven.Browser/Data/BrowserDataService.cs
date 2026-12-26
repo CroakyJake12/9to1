@@ -18,7 +18,12 @@ namespace Haven.Browser;
 /// <summary>
 /// Represents browser bookmark and keeps its related state and behavior together.
 /// </summary>
-public sealed record BrowserBookmark(Guid Id, string Title, string Address, string Group, DateTimeOffset CreatedAt);
+public sealed record BrowserBookmark(Guid Id, string Title, string Address, string Group, DateTimeOffset CreatedAt)
+{
+    // Legacy web entries have no profile field. App locations are meaningful
+    // only in the standard Home profile that admitted the original owner.
+    public string? AppProfileId { get; init; }
+}
 /// <summary>
 /// Represents browser history entry and keeps its related state and behavior together.
 /// </summary>
@@ -117,7 +122,37 @@ public sealed class BrowserDataService : IDisposable
     /// <summary>
     /// Gets or updates bookmarks, the bindable or domain state represented by this property.
     /// </summary>
-    public IReadOnlyList<BrowserBookmark> Bookmarks => _data.Bookmarks.OrderBy(item => item.Group).ThenBy(item => item.Title).ToArray();
+    public IReadOnlyList<BrowserBookmark> Bookmarks => BookmarksForProfile(null);
+    public IReadOnlyList<BrowserBookmark> BookmarksForProfile(string? profileId) => _data.Bookmarks
+        .Where(entry => AppContentAddress.TryParse(entry.Address, out var location) && location is not null &&
+            (entry.AppProfileId is null ? location.IsWeb :
+             !string.IsNullOrWhiteSpace(profileId) && entry.AppProfileId == profileId && IsAppBookmark(location)))
+        .OrderBy(item => item.Group).ThenBy(item => item.Title).ToArray();
+
+    private static bool IsAppBookmark(AppContentAddress address) =>
+        address.Namespace == AppContentNamespace.NativeApp ||
+        address.Namespace == AppContentNamespace.Browse && address.Authority != "newtab";
+
+    public async Task<bool> ToggleAppBookmarkAsync(string title, AppContentAddress address, string profileId,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(profileId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        if (!IsAppBookmark(address)) throw new ArgumentException("Choose a saved app location.", nameof(address));
+        var added = false;
+        await MutateAndSaveAsync(data =>
+        {
+            var existing = data.Bookmarks.FirstOrDefault(bookmark =>
+                bookmark.AppProfileId == profileId && bookmark.Address == address.Value);
+            if (existing is not null)
+                return data with { Bookmarks = data.Bookmarks.Where(item => item.Id != existing.Id).ToArray() };
+            added = true;
+            var entry = new BrowserBookmark(Guid.NewGuid(), title.Trim(), address.Value, "Apps", DateTimeOffset.UtcNow)
+                { AppProfileId = profileId };
+            return data with { Bookmarks = data.Bookmarks.Append(entry).ToArray() };
+        }, cancellationToken).ConfigureAwait(false);
+        return added;
+    }
     /// <summary>
     /// Gets or updates history, the bindable or domain state represented by this property.
     /// </summary>
@@ -188,7 +223,13 @@ public sealed class BrowserDataService : IDisposable
     }
 
     public Task RemoveBookmarkAsync(Guid id, CancellationToken cancellationToken) =>
-        MutateAndSaveAsync(data => data with { Bookmarks = data.Bookmarks.Where(item => item.Id != id).ToArray() }, cancellationToken);
+        RemoveBookmarkAsync(id, null, cancellationToken);
+
+    public Task RemoveBookmarkAsync(Guid id, string? profileId, CancellationToken cancellationToken) =>
+        MutateAndSaveAsync(data => data with
+        {
+            Bookmarks = data.Bookmarks.Where(item => item.Id != id || item.AppProfileId != profileId).ToArray()
+        }, cancellationToken);
 
     /// <summary>
     /// Performs record visit asynchronously so I/O does not block the caller's thread.

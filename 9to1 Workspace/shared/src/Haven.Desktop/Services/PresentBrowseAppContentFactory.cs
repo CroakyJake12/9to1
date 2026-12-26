@@ -34,8 +34,10 @@ internal sealed class PresentBrowseAppContentFactory : IBrowseAppContentFactory
         if (request.Privacy != BrowserTabPrivacy.Standard)
             throw new NotSupportedException("The device-local Present workspace is unavailable in a private browser session.");
         if (request.Address.Namespace != AppContentNamespace.NativeApp || request.Address.Authority != "present" ||
-            request.Address.ResourceSegments.Count != 0)
-            throw new NotSupportedException("Open the canonical 9to1://present workspace; saved-document deep links are not supported by this route yet.");
+            request.Address.ResourceSegments.Count != 0 &&
+            (request.Address.ResourceSegments is not ["document", var id] ||
+             !Guid.TryParseExact(id, "D", out var target) || target == Guid.Empty))
+            throw new NotSupportedException("Choose a saved presentation or open the presentation library.");
         WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(_provider, _home);
         var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_appLifetime, _hostLifetime);
         try { return new PresentBrowseAppContentSession(request, _provider, _home, _appLifetime, _hostLifetime, lifetime); }

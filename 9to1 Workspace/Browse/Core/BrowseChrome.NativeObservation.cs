@@ -20,6 +20,10 @@ public interface IBrowseEngineRetirementGuard
 public interface IBrowseOriginalPageCommitSource
 {
     event EventHandler<BrowserSnapshot>? PageCommitted;
+
+    /// <summary>A page can finish loading before a newly launched host is attached.
+    /// Return only a completed, still-current main-frame address, never an intent.</summary>
+    Uri? CompletedMainFrame => null;
 }
 
 public sealed partial class BrowseChrome

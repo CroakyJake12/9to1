@@ -12,7 +12,7 @@ using HavenOS.Apps.Dev.Autonomous;
 namespace Haven.Desktop.Services;
 
 /// <summary>Catalogue and inference through the same supervised device-local Dulche owner.</summary>
-internal sealed class DulcheSocketModelProvider(DulcheLocalClient client) : IModelProvider
+internal sealed class DulcheSocketModelProvider(DulcheLocalClient client) : IOriginalPrivateContextModelProvider
 {
     internal const string ProviderId = "dulche-local";
     private static readonly IReadOnlySet<ToolCapability> TextCapabilities =
@@ -89,6 +89,13 @@ internal sealed class DulcheSocketModelProvider(DulcheLocalClient client) : IMod
         }
     }
 
+    private Func<CancellationToken, Task>? PrivateDispatch(GenerationOptions? options)
+    {
+        if (!OriginalPrivateContextDispatch.RequiresGuard(options)) return null;
+        OriginalPrivateContextDispatch.ValidateProviderRoute(options, this);
+        return token => OriginalPrivateContextDispatch.ValidateProviderAsync(options, this, token);
+    }
+
     public async IAsyncEnumerable<string> StreamChatAsync(OllamaChatRequest request,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
@@ -107,7 +114,7 @@ internal sealed class DulcheSocketModelProvider(DulcheLocalClient client) : IMod
             model = request.Model, messages, stream = true,
             specialist_id = request.Options?.SpecialistId?.ToString("D"),
             temperature = Math.Clamp(request.Options?.Temperature ?? 0.7, 0, 2),
-        }, cancellationToken).ConfigureAwait(false)) yield return piece;
+        }, cancellationToken, PrivateDispatch(request.Options)).ConfigureAwait(false)) yield return piece;
     }
 
     public async Task<string> CompleteAsync(OllamaChatRequest request, CancellationToken cancellationToken)
@@ -171,7 +178,7 @@ internal sealed class DulcheSocketModelProvider(DulcheLocalClient client) : IMod
             tool_choice = "auto", stream = true,
             temperature = Math.Clamp(request.Options?.Temperature ?? 0.7, 0, 2),
         };
-        await foreach (var delta in client.StreamLocalToolModelAsync(payload, Observe, cancellationToken).ConfigureAwait(false))
+        await foreach (var delta in client.StreamLocalToolModelAsync(payload, Observe, cancellationToken, PrivateDispatch(request.Options)).ConfigureAwait(false))
             content.Append(delta);
         if ((calls.Count > 0) != (finish == "tool_calls"))
             throw new InvalidDataException("Dulche's tool response and terminal reason disagree.");

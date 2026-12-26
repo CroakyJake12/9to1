@@ -122,6 +122,8 @@ internal sealed partial class ChatHavenScene : IDisposable
         NewTask = (HavenButton)Root.DescendantsAndSelf().Single(element => element.Name == "NewTask");
         TaskHistory = (HavenButton)Root.DescendantsAndSelf().Single(element => element.Name == "TaskHistory");
         ResolveProblems = (HavenButton)Root.DescendantsAndSelf().Single(element => element.Name == "ResolveProblems");
+        ResolveProblems.Accessibility.AccessibleName = "Recover conversation";
+        ResolveProblems.Accessibility.Description = "Help with a stuck response";
         ContextCard = Root.DescendantsAndSelf().OfType<Container>().Single(element => element.Name == "ContextCard");
         ContextToggle = (HavenButton)Root.DescendantsAndSelf().Single(element => element.Name == "ContextToggle");
         ContextSummaryText = (HavenText)Root.DescendantsAndSelf().Single(element => element.Name == "ContextSummary");
@@ -316,9 +318,8 @@ internal sealed partial class ChatHavenScene : IDisposable
         if (texts.Length >= 2)
         {
             texts[0].Content = enabled ? "What task should I work on?" : "How can I help?";
-            texts[1].Content = enabled
-                ? "Describe a goal, attach context, and review progress and approvals as it runs."
-                : "Start a conversation or attach context below.";
+            texts[1].Content = enabled ? "Describe your goal and attach any relevant files." : string.Empty;
+            texts[1].SetValue(HavenProperties.Visibility, enabled ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         }
     }
 
@@ -425,6 +426,10 @@ internal sealed partial class ChatHavenScene : IDisposable
 
     public void SetHasMessages(bool hasMessages)
     {
+        // Move the same editor when the first turn appears. The draft, native
+        // caret and action shelf survive without mounting an empty-state copy.
+        var footer = ComposerHost.Parent!;
+        footer.SetValue(HavenProperties.VerticalAlignment, hasMessages ? HavenVerticalAlignment.End : HavenVerticalAlignment.Center);
         EmptyState.SetValue(HavenProperties.Visibility, hasMessages ? HavenVisibility.Collapsed : HavenVisibility.Visible);
         Messages.SetValue(HavenProperties.Visibility, hasMessages ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         ResolveProblems.SetValue(HavenProperties.Visibility, hasMessages ? HavenVisibility.Visible : HavenVisibility.Collapsed);
@@ -843,18 +848,22 @@ internal sealed partial class ChatHavenScene : IDisposable
     {
         const string markup = """
             <Page Name="ChatRoot" Layout="Overlay" Background="Transparent">
-              <Container Name="Workspace" Layout="Grid" Width="100%" Height="100%" Rows="Auto 1fr Auto" Padding="10px 20px 10px 20px" Gap="12px">
-                <NativeHost Name="ConversationHeaderHost" Row="0" Width="100%" MinHeight="52px" />
-                <Container Name="ConversationBody" Row="1" RowSpan="2" Layout="Overlay" Background="Surface" Radius="16px" />
-                <Container Name="ConversationViewport" Row="1" Layout="Overlay" Width="100%" Margin="24px 24px 0px 24px" Overflow="Scroll" Clip="true">
-                  <Container Name="EmptyState" Layout="Vertical" HorizontalAlignment="Center" VerticalAlignment="Center" Gap="10px">
-                    <Text Content="How can I help?" Level="H1" HorizontalAlignment="Center" />
-                    <Text Content="Start a conversation or attach context below." FontSize="13" Foreground="TextSecondary" HorizontalAlignment="Center" />
-                  </Container>
-                  <DynamicUIRuntime Name="Messages" Width="100%" MaxWidth="820px" HorizontalAlignment="Center" />
+              <Container Name="Workspace" Layout="Grid" Width="100%" Height="100%" Rows="Auto 1fr" Padding="10px 22px 16px 22px" Gap="6px">
+                <Container Name="ConversationTop" Layout="Grid" Width="100%" Columns="1fr Auto Auto" Rows="Auto" Gap="8px">
+                  <NativeHost Name="ConversationHeaderHost" Column="0" MinHeight="40px" VerticalAlignment="Center" />
+                  <Button Name="ResolveProblems" Column="1" Variant="Ghost" IconKey="life-ring" Width="36px" Height="36px" MinHeight="36px" Padding="0px" Radius="10px" VerticalAlignment="Center" Visibility="Collapsed" />
+                  <NativeHost Name="ConversationToolsHost" Column="2" Width="124px" Height="36px" VerticalAlignment="Center" />
                 </Container>
-                <NativeHost Name="ConversationToolsHost" Row="1" Width="40px" Height="140px" Margin="24px 24px 0px 24px" HorizontalAlignment="End" VerticalAlignment="Start" ZIndex="20" />
-                <Container Name="Footer" Row="2" Layout="Vertical" Width="100%" MaxWidth="820px" Margin="0px 24px 16px 24px" HorizontalAlignment="Center" Gap="7px">
+                <Container Name="ConversationBody" Row="1" Layout="Overlay" Width="100%" Height="100%">
+                  <Container Name="ConversationViewport" Layout="Vertical" Width="100%" Height="100%" Margin="8px 0px 0px 0px" Overflow="Scroll" Clip="true">
+                    <DynamicUIRuntime Name="Messages" Width="100%" MaxWidth="736px" HorizontalAlignment="Center" />
+                    <Container Name="ReadingInset" Height="108px" PointerEvents="None" />
+                  </Container>
+                  <Container Name="EmptyState" Layout="Vertical" LayoutParticipation="Overlay" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0px 0px 212px 0px" Gap="8px">
+                    <Text Content="How can I help?" Level="H1" FontSize="24" FontWeight="650" HorizontalAlignment="Center" />
+                    <Text Content="" FontSize="13" FontWeight="500" Foreground="TextSecondary" HorizontalAlignment="Center" Visibility="Collapsed" />
+                  </Container>
+                  <Container Name="Footer" Layout="Vertical" LayoutParticipation="Overlay" Width="100%" MaxWidth="736px" HorizontalAlignment="Center" VerticalAlignment="End" Gap="6px" ZIndex="10">
                   <Container Name="ContextCard" Layout="Vertical" Width="100%" HorizontalAlignment="Center" Gap="6px" Padding="12px 14px" Visibility="Collapsed">
                     <Container Name="ContextHeaderRow" Layout="Horizontal" Width="100%" Gap="8px">
                       <Button Name="ContextToggle" Variant="Ghost" Content="Show context" MinHeight="30px" />
@@ -867,7 +876,6 @@ internal sealed partial class ChatHavenScene : IDisposable
                     <Button Name="NewTask" Variant="Ghost" Content="New task" MinHeight="34px" />
                     <Button Name="TaskHistory" Variant="Ghost" Content="Task history" MinHeight="34px" />
                   </Container>
-                  <Button Name="ResolveProblems" Variant="Ghost" Content="Recover conversation" FontSize="12" MinHeight="30px" Padding="12px 6px" Background="SurfaceRaised" BorderColor="Border" BorderWidth="1px" Radius="12px" HorizontalAlignment="End" Visibility="Collapsed" />
                   <Text Name="Status" Content="" FontSize="12" Foreground="TextSecondary" HorizontalAlignment="Center" Visibility="Collapsed" />
                   <NativeHost Name="RecoveryHost" Width="100%" MinHeight="32px" HorizontalAlignment="Center" Visibility="Collapsed" />
                   <Text Name="AttachmentStatus" Content="" FontSize="12" Foreground="TextSecondary" HorizontalAlignment="Center" Visibility="Collapsed" />
@@ -876,6 +884,7 @@ internal sealed partial class ChatHavenScene : IDisposable
                     <Text Name="QueuedMessagesLabel" Content="" FontSize="12" FontWeight="600" Foreground="TextPrimary" />
                   </Container>
                   <NativeHost Name="ComposerHost" Width="100%" MinHeight="44px" />
+                  </Container>
                 </Container>
               </Container>
               <Button Name="TemporaryToggle" Variant="Ghost" Content="Temporary Chat" Visibility="Collapsed" />

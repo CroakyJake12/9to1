@@ -691,6 +691,14 @@ public sealed partial class ChatSessionService(
         if (ordinaryOriginal is not null && conversation.SpaceId is not null &&
             generationOptions?.RequestedRoutingConstraints is null)
             throw new InvalidOperationException("This original source requires explicit constrained routing before provider discovery.");
+        var appReferences = generationOptions?.OriginalPrivateContext as ChatAppReferenceGuard;
+        if (appReferences is not null)
+        {
+            if (ollama is not IOriginalPrivateContextModelClient || originalSpacePolicy?.Snapshot.CapturedContext is not null ||
+                generationOptions?.RequestedRoutingConstraints is not { AllowCloud: false, AllowFallback: false })
+                throw new UnauthorizedAccessException("This conversation cannot use the attached app references. Choose a local model or remove them.");
+            await appReferences.RevalidateAsync(cancellationToken).ConfigureAwait(false);
+        }
         ModelDescriptor etaModel = model;
 
         async Task<string?> EstimateEtaAsync(
@@ -1082,7 +1090,8 @@ public sealed partial class ChatSessionService(
                 : personalityDirective + "\n\n" + originalUcml.Context;
             generationOptions = generationOptions! with
             {
-                OriginalPrivateContext = new OriginalUcmlDispatchGuard(originalUcml, ordinaryOriginal!),
+                OriginalPrivateContext = new OriginalUcmlDispatchGuard(originalUcml, ordinaryOriginal!,
+                    generationOptions.OriginalPrivateContext),
                 RequireOriginalPrivateContext = true
             };
         }
@@ -1274,6 +1283,9 @@ public sealed partial class ChatSessionService(
                     ["trace"] = System.Text.Json.JsonSerializer.Serialize(userMessageDerivation.Trace)
                 }));
         }
+        // The saved message is the user's question. Live document text is
+        // attached only to this user turn, never to instructions or history.
+        if (appReferences is not null) originalWirePrompt = appReferences.WithUserContent(originalWirePrompt);
         var contextMessages = ChatContextWindow.Build(selectedContext.Messages, selectedContext.MessageBudget);
         var requestMessages = contextMessages
             .Where(message => message.Role is MessageRole.User or MessageRole.Assistant)
@@ -1288,7 +1300,7 @@ public sealed partial class ChatSessionService(
         {
             requestMessages.Add(new OllamaMessage("user", originalWirePrompt, images));
         }
-        else if (images is { Count: > 0 } || originalAttachmentContext is not null || userMessageDerivation is not null)
+        else if (images is { Count: > 0 } || originalAttachmentContext is not null || appReferences is not null || userMessageDerivation is not null)
         {
             requestMessages[^1] = new OllamaMessage("user", originalWirePrompt, images);
         }

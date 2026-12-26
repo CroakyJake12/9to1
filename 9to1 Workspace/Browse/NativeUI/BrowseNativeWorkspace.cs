@@ -110,7 +110,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         _integrationsView = integrationsView;
         _chrome = originalChrome ?? throw new ArgumentNullException(nameof(originalChrome));
         _originalActionAvailability = originalActionAvailability ?? throw new ArgumentNullException(nameof(originalActionAvailability));
-        _snapshot = _chrome.State; _observedPageTab = _snapshot.SelectedTabId; _address = _snapshot.SelectedTab.Address.ToString(); _status = _snapshot.Status;
+        _snapshot = _chrome.State; _observedPageTab = _snapshot.SelectedTabId; _address = CommittedAddress(_snapshot.SelectedTab); _status = _snapshot.Status;
         _omniboxMode = sharedContext?.IsEmbedded == true ? OmniboxMode.Home : OmniboxMode.Web;
         ApplyOmniboxLocation(_snapshot.SelectedTab);
         IssueCurrentRows(); IssueGroupRows(); IssueSavedEntryRows(); IssuePendingDownloadRows(); _chrome.StateChanged += OnChromeStateChanged;
@@ -253,6 +253,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (path.StartsWith("Can.", StringComparison.Ordinal))
         { value = IsActionAvailable("9to1.Browse." + path[4..]) == true; return true; }
         if (TryGetCaptionSearchBinding(path, out value)) return true;
+        if (TryGetAskBinding(path, out value) || TryGetLocationBinding(path, out value)) return true;
         if (TryGetNavigationBriefBinding(path, out value)) return true;
         if (TryGetDownloadFilesBinding(path, out value)) return true;
         if (TryGetPendingDownloadBinding(path, out value)) return true;
@@ -281,14 +282,16 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 "9to1.Browse.TabContextRenameGroup" => "Rename tab group",
                 _ => "Rename tab"
             },
-            "Browse.TabStripMinimumHeight" => 48d,
-            "Browse.TabControlHeight" => 36d,
-            "Browse.NavigationMinimumHeight" => 52d,
-            "Browse.TabStripPadding" => _wideHostChrome ? "15 6 15 6" : "9 6 9 6",
-            "Browse.NavigationPadding" => _wideHostChrome ? "15 4 15 10" : "9 4 9 10",
-            "Browse.NavigationGap" => _wideHostChrome ? 9d : 6d,
+            "Browse.TabStripMinimumHeight" => 42d,
+            "Browse.TabControlHeight" => 34d,
+            "Browse.NavigationMinimumHeight" => 47d,
+            "Browse.TabStripPadding" => _wideHostChrome ? "12 4" : "8 4",
+            "Browse.NavigationPadding" => _wideHostChrome ? "12 5 12 6" : "8 5 8 6",
+            "Browse.NavigationGap" => _wideHostChrome ? 6d : 4d,
             "Browse.TabMargin" => _wideHostChrome ? "0 0 6 0" : "0 0 5 0",
-            "Browse.TabMinimumWidth" => _wideHostChrome ? 110d : 88d,
+            "Browse.TabMinimumWidth" => _wideHostChrome ? 96d : 82d,
+            "Browse.TabMaximumWidth" => Math.Clamp(Math.Floor((_searchViewportWidth - 300) /
+                Math.Max(1, _tabRows.Length)) - 6, _wideHostChrome ? 126d : 108d, 244d),
             "Browse.HistoryControlsVisible" => _wideHostChrome,
             "Browse.ReloadVisible" => _wideHostChrome && !selected.IsLoading,
             "Browse.StopVisible" => _wideHostChrome && selected.IsLoading,
@@ -347,10 +350,10 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "EmptyHistory" => _snapshot.History.Count == 0,
             "EmptyHistoryResults" => _snapshot.History.Count > 0 && _historyRows.Length == 0,
             "EmptyDownloads" => _downloadRows.Length == 0,
-            "Address" => _address, "AddressDisplay" => _addressDraft ? _address : ResolveAddressDisplay(selected), "FindQuery" => _find, "Status" => _status,
+            "Address" or "AddressDisplay" => _addressDraft ? _address : AtNewTab ? string.Empty : ResolveAddressDisplay(selected), "FindQuery" => _find, "Status" => _status,
             "OfferWeb" => OffersWeb,
             "WebHint" => _searchViewportWidth >= 890 ? "Tab to switch to Web" : "Tab → Web",
-            "ShowAddressError" => _addressError is not null,
+            "ShowAddressError" => !IsAsking && _addressError is not null,
             "AddressError" => _addressError ?? string.Empty,
             "SearchModeLabel" => "Search " + OmniboxModeLabel + " · choose Explore, Web, Files or Ask",
             "SearchModeShortLabel" => OmniboxModeLabel,
@@ -358,7 +361,13 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "IsSearchHomeMode" => _omniboxMode == OmniboxMode.Home,
             "IsSearchWebMode" => _omniboxMode == OmniboxMode.Web,
             "IsSearchFilesMode" => _omniboxMode == OmniboxMode.Files,
-            "AddressHint" => "Search " + OmniboxModeLabel + " or enter a web address",
+            "AddressHint" => _omniboxMode switch
+            {
+                OmniboxMode.Ask => "Ask a question or type @ to add context",
+                OmniboxMode.Home => "Search 9to1 or enter a web address",
+                OmniboxMode.Files => "Search files",
+                _ => "Search the web or enter an address"
+            },
             "Security" => _snapshot.Security.Label + " · " + _snapshot.Security.Explanation,
             "Profile" => selected.Privacy == BrowserTabPrivacy.Private ? "Private tab · isolated temporary profile" : "Standard profile",
             "Engine" => selected.Engine == BrowseEngineKind.Gecko ? "Firefox" : "Chromium",
@@ -385,8 +394,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "DefaultIsChromium" => _chrome.ChosenDefault == BrowseEngineKind.Chromium,
             "Bookmarks" => _bookmarkRows,
             "IsBookmarked" => SelectedPageIsBookmarked(_snapshot),
-            "BookmarkGlyph" => SelectedPageIsBookmarked(_snapshot) ? "★" : "☆",
-            "BookmarkLabel" => SelectedPageIsBookmarked(_snapshot) ? "Remove bookmark for this page" : "Bookmark page",
+            "BookmarkIcon" => ChromeIcon(SelectedPageIsBookmarked(_snapshot) ? "favourite" : "heart"),
+            "BookmarkLabel" => !selected.CanSaveLocation ? "Open a saved location to add a favourite" :
+                SelectedPageIsBookmarked(_snapshot) ? "Remove from favourites" : "Add to favourites",
             "History" => _historyRows,
             "HistoryQuery" => _historyQuery,
             "HasHistoryQuery" => _historyQuery.Length > 0,
@@ -402,7 +412,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 ? unread > 99 ? "99+" : unread.ToString(System.Globalization.CultureInfo.InvariantCulture) : "",
             "Haven.NotificationsAccessibleName" => _hostContext?.NotificationsUnreadCount is { } unreadCount && unreadCount > 0
                 ? $"Notifications, {unreadCount} unread" : "Notifications",
-            "Haven.ContextAgentAvailable" => _contextualAgent is not null,
+            "Haven.ContextAgentAvailable" => _contextualAgent is not null && CanSearchLocal,
             "Haven.ContextAgentOpen" => _contextualAgent?.IsOpen == true,
             "Haven.ContextAgentStatus" => _contextualAgent?.Status ?? string.Empty,
             "Haven.ContextAgentToggleLabel" => "Ask",
@@ -599,7 +609,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (command == "9to1.Browse.ApplyTabName") return CanApplyTabName();
         if (command == "9to1.Browse.CancelTabName") return TabNameOpen || TabGroupMoveOpen;
         if (command == "9to1.Browse.JoinContextGroup") return _tabGroupRows.Any(row => CanJoinContextGroup(row.Target));
-        if (command == "9to1.Browse.ToggleContextAgent") return _contextualAgent is not null;
+        if (command == "9to1.Browse.ToggleContextAgent") return _contextualAgent is not null && CanSearchLocal;
         if (command == "9to1.Browse.CloseContextAgent") return _contextualAgent?.IsOpen == true;
         if (command == "9to1.Browse.ToggleOrganiseConversation") return _organiseConversationView is not null;
         if (command == "9to1.Browse.ToggleTaskEffects") return _taskEffectsView is not null;
@@ -621,12 +631,17 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "9to1.Browse.Forward" => interactive && tab.CanGoForward,
             "9to1.Browse.SearchHome" or "9to1.Browse.SearchFiles" => CanSearchLocal,
             "9to1.Browse.SearchWeb" => true,
+            "9to1.Browse.SearchAsk" => CanAsk && !_askChoosingFile,
+            "9to1.Browse.AskPickFiles" or "9to1.Browse.AskReferences" or
+                "9to1.Browse.AskAdd" or "9to1.Browse.AskRemove" => IsAsking && !_askChoosingFile,
+            "9to1.Browse.Navigate" when IsAsking => CanAsk && !_askChoosingFile && !_submittingQuestion,
             "9to1.Browse.Navigate" or "9to1.Browse.OpenBookmark" or "9to1.Browse.OpenHistory" => tab.EngineState != BrowseEngineState.Crashed,
             "9to1.Browse.Reload" => !tab.Address.IsWeb || interactive,
             "9to1.Browse.OpenFind" or "9to1.Browse.FindNext" or "9to1.Browse.FindPrevious" or
                 "9to1.Browse.ZoomIn" or "9to1.Browse.ZoomOut" or "9to1.Browse.ZoomReset" or "9to1.Browse.DevTools" => interactive,
             "9to1.Browse.Stop" => interactive && tab.IsLoading,
-            "9to1.Browse.Bookmark" or "9to1.Browse.AllowPopups" or "9to1.Browse.DenyPopups" => tab.Address.IsWeb,
+            "9to1.Browse.Bookmark" => tab.CanSaveLocation,
+            "9to1.Browse.AllowPopups" or "9to1.Browse.DenyPopups" => tab.Address.IsWeb,
             "9to1.Browse.FirefoxSite" => tab.Address.IsWeb && tab.Privacy == BrowserTabPrivacy.Standard && _chrome.QueryEngineCapability(BrowseEngineKind.Gecko),
             "9to1.Browse.ChromiumSite" => tab.Address.IsWeb && tab.Privacy == BrowserTabPrivacy.Standard && _chrome.QueryEngineCapability(BrowseEngineKind.Chromium),
             "9to1.Browse.ResetSiteEngine" => tab.Address.IsWeb && tab.Privacy == BrowserTabPrivacy.Standard,
@@ -673,7 +688,10 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 "9to1.Browse.OpenDownloadsPage" or "9to1.Browse.OpenSettingsPage" or
                 "9to1.Browse.EnableHistory" or "9to1.Browse.DisableHistory" or
                 "9to1.Browse.EnableTabRestore" or "9to1.Browse.DisableTabRestore" => true,
-            "9to1.Browse.DiscardAddress" => _addressDraft,
+            "9to1.Browse.DiscardAddress" => _addressDraft || _addressEditing,
+            "9to1.Browse.SiteInformation" => (tab.Address.IsWeb || IsUtility) && !ShowModeSwitcher,
+            "9to1.Browse.Home" => IsEmbeddedHost,
+            "9to1.Browse.OpenLayout" => CanSearchLocal,
             "9to1.Browse.ToggleTools" or "9to1.Browse.ToggleManagePage" or "9to1.Browse.ToggleStoragePanel" or "9to1.Browse.ToggleWorkspaceTools" or "9to1.Browse.ToggleEngineOptions" or "9to1.Browse.ToggleDiagnostics" or "9to1.Browse.ToggleFindPage" or "9to1.Browse.ToggleTabLayout" or "9to1.Browse.ToggleSplitOptions" or "9to1.Browse.ToggleTabActions" or "9to1.Browse.ToggleTabSearch" => true,
             "9to1.Browse.CloseTabSearch" => _tabSearchOpen,
             "9to1.Browse.RunPageCommand" => CanRunPageCommand(_pageCommand),
@@ -697,6 +715,23 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     {
         Dispatcher.UIThread.VerifyAccess(); token.ThrowIfCancellationRequested();
         if (IsActionAvailable(command) != true) return ValueTask.CompletedTask;
+        if (command == "9to1.Browse.SiteInformation")
+        {
+            _siteInformation = !_siteInformation;
+            Changed();
+            return ValueTask.CompletedTask;
+        }
+        if (command == "9to1.Browse.Navigate" && !_addressDraft && !IsAsking &&
+            !_snapshot.SelectedTab.Address.IsWeb && !BrowseOmniboxSearchRoute.TryParse(_snapshot.SelectedTab.Address, out _, out _))
+        {
+            AddressEditRequested?.Invoke();
+            return ValueTask.CompletedTask;
+        }
+        if (command == "9to1.Browse.Navigate" && HasAskPicker)
+        {
+            HandleAskPickerKey(Avalonia.Input.Key.Enter);
+            return ValueTask.CompletedTask;
+        }
         if (command == "9to1.Browse.Navigate" && ValidateAddress(_address.Trim()) is { } error)
         {
             _addressError = error;
@@ -733,10 +768,40 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         }
         if (command == "9to1.Browse.ToggleTabSearch") { ToggleTabSearch(); return ValueTask.CompletedTask; }
         if (command == "9to1.Browse.CloseTabSearch") { CloseTabSearch(restoreFocus: true); return ValueTask.CompletedTask; }
-        if (command is "9to1.Browse.SearchHome" or "9to1.Browse.SearchFiles" or "9to1.Browse.SearchWeb")
+        if (IsAsking && _hostContext is IBrowseAskHost askHost)
+        {
+            switch (command)
+            {
+                case "9to1.Browse.AskReferences":
+                    if (_showAskChoices) EndReferencePicker();
+                    else OfferAskReferences(askHost);
+                    Changed();
+                    AddressEditRequested?.Invoke();
+                    return ValueTask.CompletedTask;
+                case "9to1.Browse.AskPickFiles":
+                    lock (_sourceGate) CheckAdmission(_originalOperations);
+                    var originalPick = PickAskFilesAsync(askHost, token);
+                    lock (_sourceGate) Retain(_originalOperations, originalPick);
+                    return new(originalPick);
+                case "9to1.Browse.AskAdd":
+                    if (parameter is BrowseAskReference candidate) SelectAskReference(candidate);
+                    return ValueTask.CompletedTask;
+                case "9to1.Browse.AskRemove":
+                    if (_askReferences.RemoveAll(entry => ReferenceEquals(entry, parameter)) != 0)
+                    {
+                        RememberAskDraft();
+                        EndReferencePicker();
+                        Changed();
+                        AddressEditRequested?.Invoke();
+                    }
+                    return ValueTask.CompletedTask;
+            }
+        }
+        if (command is "9to1.Browse.SearchHome" or "9to1.Browse.SearchFiles" or "9to1.Browse.SearchWeb" or "9to1.Browse.SearchAsk")
         {
             SetAddressMode(command == "9to1.Browse.SearchHome" ? OmniboxMode.Home :
-                command == "9to1.Browse.SearchFiles" ? OmniboxMode.Files : OmniboxMode.Web);
+                command == "9to1.Browse.SearchFiles" ? OmniboxMode.Files :
+                command == "9to1.Browse.SearchAsk" ? OmniboxMode.Ask : OmniboxMode.Web);
             return ValueTask.CompletedTask;
         }
         if (command == "9to1.Browse.ToggleOrganiseConversation")
@@ -907,16 +972,54 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 case "9to1.Browse.OpenDownloadsPage":
                     await Operation(() => _chrome.OpenNativePageAsync(BrowserNativePage.Downloads, token)); _addressDraft = false;
                     if (_snapshot.Downloads.IsSupported) await Operation(() => _chrome.RefreshDownloadsAsync(token)); break;
+                case "9to1.Browse.Home":
+                {
+                    var active = _snapshot.SelectedTab;
+                    var privateTab = active.Privacy == BrowserTabPrivacy.Private;
+                    if (AtNewTab)
+                    {
+                        _addressDraft = false;
+                        _omniboxMode = privateTab ? OmniboxMode.Web : OmniboxMode.Home;
+                        EndReferencePicker();
+                        AddressEditRequested?.Invoke();
+                        break;
+                    }
+                    if (active.Address.IsWeb)
+                    {
+                        var startPage = privateTab ? BrowserNativePages.Address(BrowserNativePage.PrivateNewTab).AbsoluteUri
+                            : "browse://newtab";
+                        await Operation(() => _chrome.OpenContentAsync(AppContentAddress.Parse(startPage), false, tabId, token));
+                    }
+                    else await Operation(() => _chrome.NewTabAsync(privateTab, token));
+                    _addressDraft = false;
+                    break;
+                }
+                case "9to1.Browse.OpenLayout":
                 case "9to1.Browse.OpenAppearance":
                 case "9to1.Browse.OpenAllSettings":
                     DismissTransientMenus();
-                    var settings = command == "9to1.Browse.OpenAppearance"
-                        ? "browse://home/settings/appearance" : "browse://home/settings/settings-general";
-                    await Operation(() => _chrome.OpenContentAsync(AppContentAddress.Parse(settings),
+                    var settings = command switch
+                    {
+                        "9to1.Browse.OpenLayout" => "browse://home/settings/settings-layout",
+                        "9to1.Browse.OpenAppearance" => "browse://home/settings/appearance",
+                        _ => "browse://home/settings/settings-general"
+                    };
+                    // Refuse missing links before an operation is admitted.
+                    // A genuine failure after admission stays on the close ledger.
+                    var destination = AppContentAddress.Parse(settings);
+                    if (!_chrome.RecognizesLocation(destination))
+                    {
+                        _addressError = "This Settings page is unavailable. Open Settings from Apps to continue.";
+                        break;
+                    }
+                    await Operation(() => _chrome.OpenContentAsync(destination,
                         openInNewTab: true, cancellationToken: token));
                     _addressDraft = false;
                     break;
                 case "9to1.Browse.OpenSettingsPage": await Operation(() => _chrome.OpenNativePageAsync(BrowserNativePage.Settings, token)); _addressDraft = false; break;
+                case "9to1.Browse.Navigate" when IsAsking:
+                    await SendQuestionAsync(token);
+                    break;
                 case "9to1.Browse.Navigate": await Operation(() => NavigateOmniboxAsync(token)); _addressDraft = false; break;
                 case "9to1.Browse.Back": await Operation(() => _chrome.BackAsync(token)); break;
                 case "9to1.Browse.Forward": await Operation(() => _chrome.ForwardAsync(token)); break;
@@ -1082,7 +1185,18 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     var originalTools = engine.OpenDeveloperToolsAsync(token) ?? throw new InvalidOperationException("The tab engine did not produce its original developer-tools task.");
                     lock (_sourceGate) Retain(_originalOperations, originalTools);
                     await originalTools; break;
-                case "9to1.Browse.DiscardAddress": _addressDraft = false; break;
+                case "9to1.Browse.DiscardAddress":
+                    _addressEditing = false;
+                    if (IsAsking)
+                    {
+                        _askDrafts.Remove(tabId);
+                        _askReferences.Clear();
+                        EndReferencePicker();
+                        _lastLocation = null;
+                        _omniboxMode = OmniboxMode.Home;
+                    }
+                    _addressDraft = false;
+                    break;
                 case "9to1.Browse.ToggleTools":
                     CloseResourceMonitor();
                     _workspaceToolsOpen = false;
@@ -1151,7 +1265,16 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         {
             if (command == "9to1.Browse.SelectTab") _pendingTabSelections--;
             _busy = _pendingTabSelections > 0;
-            try { Changed(); } catch (Exception failure) { failures.Add(failure); }
+            try
+            {
+                Changed();
+                if (command == "9to1.Browse.Navigate" && failures.Count == 0 && !_addressDraft && IsReady)
+                {
+                    ObserveAddressFocus(false);
+                    AddressCommitted?.Invoke();
+                }
+            }
+            catch (Exception failure) { failures.Add(failure); }
             try
             {
                 restoreTabFocus?.Invoke(failures.Count == 0 && IsReady && _snapshot.SelectedTabId == tabFocusTarget
@@ -1186,6 +1309,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         {
             _windowControls?.SetCaptionReady(false);
             CloseResourceMonitor();
+            EndReferencePicker();
+            _askDrafts.Clear();
+            _askReferences.Clear();
             _navigationBriefs.Clear();
             ObservePageCommand(); Changed();
         }).GetTask();
@@ -1225,6 +1351,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         {
             if (_profileMenuOpen || _manageUsersOpen) DismissTransientMenus();
         }
+        OnAskTabChanged(snapshot);
         _snapshot = snapshot; RefreshNavigationBriefs(); ObservePageCommand(); IssueCurrentRows(); IssueGroupRows(); IssueSavedEntryRows(); IssuePendingDownloadRows();
         if (!_addressDraft) ApplyOmniboxLocation(snapshot.SelectedTab);
         _status = snapshot.Status; Changed();
@@ -1235,6 +1362,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     /// admitted content-session title when one is published; otherwise the canonical address is
     /// retained rather than an invented friendly name or a GUID route leak. The raw writable
     /// Address port is never replaced by this presentation value.</summary>
+    private static string ChromeIcon(string name) => $"avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-{name}.svg";
+
     private string ResolveAddressDisplay(BrowseTabSnapshot tab)
     {
         if (BrowseOmniboxSearchRoute.TryParse(tab.Address, out var searchText, out _)) return searchText;
@@ -1245,8 +1374,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         // exists surface the top-level surface address (scheme://authority) — never the raw route,
         // which can carry opaque GUID segments.
         var title = tab.Title;
-        if (!string.IsNullOrWhiteSpace(title)) return title;
-        return SurfaceAddress(tab.Address);
+        if (!string.IsNullOrWhiteSpace(title) && !AppContentAddress.IsReserved(title)) return title;
+        return System.Globalization.CultureInfo.CurrentUICulture.TextInfo.ToTitleCase(tab.Address.Authority);
     }
 
     private static string SurfaceAddress(AppContentAddress address) =>
@@ -1268,7 +1397,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         return original;
     }
 
-    internal bool HasOpenTransientMenu => _profileMenuOpen || _manageUsersOpen || _tabSearchOpen || _windowMenuOpen || TabNameOpen || TabGroupMoveOpen;
+    internal bool HasOpenTransientMenu => _siteInformation || _profileMenuOpen || _manageUsersOpen || _tabSearchOpen || _windowMenuOpen || TabNameOpen || TabGroupMoveOpen;
 
     // Presentation-only dismissal is also available while an original command is busy.
     // It neither cancels that command nor acquires/discards document or account authority.
@@ -1276,6 +1405,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     {
         Dispatcher.UIThread.VerifyAccess();
         if (!HasOpenTransientMenu) return;
+        _siteInformation = false;
         var backToProfile = returnFromSubmenu && _manageUsersOpen;
         _manageUsersOpen = false; _profileMenuOpen = backToProfile; _windowMenuOpen = false; _tabNameEdit = null; _tabGroupMoveTabId = null;
         CloseResourceMonitor();
@@ -1424,9 +1554,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 if (tab.IsPinned) membership.Add("Pinned");
                 return (Id: tab.Id, Key: tab.Id.ToString("D"),
                     Label: tab.Title + (tab.Privacy == BrowserTabPrivacy.Private ? " · Private" : string.Empty),
-                    Description: tab.Title + (membership.Count > 0 ? " · " + string.Join(" · ", membership) : string.Empty) + " · " + (tab.Address.IsWeb
+                    Description: string.Join(" · ", new[] { tab.Title, tab.Address.IsWeb
                         ? (tab.Engine == BrowseEngineKind.Chromium ? "Chromium" : "Firefox")
-                        : tab.IsHome ? "Home" : tab.Address.Authority) + (selected ? " · Selected tab" : string.Empty),
+                        : AppLocationLabel(tab.Address) }.Concat(membership).Distinct(StringComparer.OrdinalIgnoreCase)),
                     IconSource: _tabIconSource?.Invoke(tab.Address),
                     SearchDestination: ResolveAddressDisplay(tab),
                     SearchDetail: "This window" + (membership.Count > 0 ? " · " + string.Join(" · ", membership) : string.Empty) +
@@ -1549,6 +1679,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     }
     public bool TryGetItemValue(object item, string path, out object? value)
     {
+        if (AskItemValue(item, path, out value)) return true;
         if (TryGetDownloadDestinationItem(item, path, out value)) return true;
         if (TryGetPendingDownloadItem(item, path, out value)) return true;
         value = null;
@@ -1563,7 +1694,6 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         else if (item is TabRow row && _allTabRows.Any(current => ReferenceEquals(current, row)))
             value = path switch { "Key" => row.Key, "Label" => row.Label, "Target" => row.Target, "Selected" => row.Selected,
                 "IconSource" => row.IconSource, "HasIcon" => row.IconSource is not null,
-                "TitlePadding" => row.IconSource is null ? "12 0 8 0" : "38 0 8 0",
                 "TitleRole" => row.Selected ? "SelectedNavigation" : "Navigation",
                 "Description" => row.Description, "SearchDestination" => row.SearchDestination, "SearchDetail" => row.SearchDetail,
                 "CanClose" => row.CanClose, "CloseLabel" => "Close " + row.Label,
@@ -1584,7 +1714,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     private sealed record SavedEntrySelection(BrowseNativeWorkspace Owner, SavedEntryKind Kind, Guid Id, long Epoch);
     private void IssueSavedEntryRows()
     {
-        var bookmarks = _snapshot.Bookmarks.Select(entry => (entry.Id, Label: entry.Title, Detail: entry.Address)).ToArray();
+        var bookmarks = _snapshot.Bookmarks.Select(entry => (entry.Id, Label: entry.Title,
+            Detail: entry.AppProfileId is null ? entry.Address : AppLocationLabel(AppContentAddress.Parse(entry.Address)))).ToArray();
         var query = _historyQuery.Trim();
         var history = _snapshot.History.Where(entry => query.Length == 0 ||
                 entry.Title.Contains(query, StringComparison.OrdinalIgnoreCase) || entry.Address.Contains(query, StringComparison.OrdinalIgnoreCase))
@@ -1637,7 +1768,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         Changed();
     }
 
-    internal void SetHostTabColours(Color chrome, Color text, Color secondary, bool highContrast)
+    internal void SetHostTabColours(Color chrome, Color text, Color secondary, bool highContrast, Color? selected = null, Color? shade = null, Color? selectedInk = null)
     {
         var channel = (byte)Math.Max(230, (text.R + text.G + text.B) / 3);
         var neutral = Color.FromRgb(channel, channel, channel);
@@ -1646,12 +1777,12 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             ? (CuiContrast.Ratio(Colors.Black, surface) >= 7 ? Colors.Black : Colors.White)
             : Color.Parse("#18202D");
         if (highContrast) surface = CuiContrast.EnsureForegroundContrast(surface, ink, 7);
-        // Atlas V6 Professional dark uses panel2 at 55% opacity for inactive tabs.
-        // Do not impose the Professional palette on other themes or high contrast.
-        var inactiveSurface = !highContrast && CuiSurfacePaletteCatalog.ActiveTheme == CuiTheme.Professional &&
-            CuiContrast.Ratio(Colors.White, chrome) > CuiContrast.Ratio(Colors.Black, chrome)
-            ? Color.FromArgb(140, 43, 46, 53) : Colors.Transparent;
-        var colours = (text, secondary, surface, ink, inactiveSurface);
+        if (!highContrast && selected is { } active)
+        {
+            surface = active;
+            ink = CuiContrast.EnsureForegroundContrast(selectedInk ?? text, surface, 4.5);
+        }
+        var colours = (text, secondary, surface, ink, highContrast ? Colors.Transparent : shade ?? Colors.Transparent);
         if (_hostTabColours == colours) return;
         _hostTabColours = colours;
         IssueCurrentRows();
@@ -1809,8 +1940,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
 
     /// <summary>Uses the same canonical URL comparison as the owning bookmark store.</summary>
     private static bool SelectedPageIsBookmarked(BrowseChromeSnapshot snapshot) =>
-        snapshot.SelectedTab.Address.WebUri is { } address && snapshot.Bookmarks.Any(bookmark =>
-            string.Equals(bookmark.Address, address.ToString(), StringComparison.OrdinalIgnoreCase));
+        snapshot.Bookmarks.Any(bookmark => snapshot.SelectedTab.Address.WebUri is { } address
+            ? bookmark.AppProfileId is null && string.Equals(bookmark.Address, address.ToString(), StringComparison.OrdinalIgnoreCase)
+            : bookmark.AppProfileId == snapshot.SelectedTab.ProfileId && bookmark.Address == snapshot.SelectedTab.Address.Value);
 
     /// <summary>The only percentage shown on the top-bar model control is the real selected
     /// reasoning-effort tier (<see cref="HavenTopBarModelInfo.EffortPercent"/>), never usage,

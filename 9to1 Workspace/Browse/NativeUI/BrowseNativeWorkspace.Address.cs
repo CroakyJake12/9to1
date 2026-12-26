@@ -5,12 +5,85 @@ namespace HavenOS.Apps.Browse;
 
 public sealed partial class BrowseNativeWorkspace
 {
-    private enum OmniboxMode { Home, Files, Web }
+    private enum OmniboxMode { Home, Files, Web, Ask }
     private bool _offerWeb;
+    private bool _addressEditing, _siteInformation;
+    private bool AtNewTab => _snapshot.SelectedTab.NativePage == BrowserNativePage.PrivateNewTab ||
+        _snapshot.SelectedTab.Address is { Namespace: AppContentNamespace.Browse, Authority: "newtab", ResourceSegments.Count: 0 };
+    private bool IsUtility => _snapshot.SelectedTab.NativePage is BrowserNativePage.History
+        or BrowserNativePage.Bookmarks or BrowserNativePage.Downloads or BrowserNativePage.Settings;
+    private bool ShowModeSwitcher => AtNewTab || _addressEditing || _addressDraft || IsAsking;
+
+    internal void ObserveAddressFocus(bool editing)
+    {
+        if (_addressEditing == editing || _retiring || _disposed) return;
+        _addressEditing = editing;
+        if (editing) _siteInformation = false;
+        Changed();
+    }
+
+    private static string AppLocationLabel(AppContentAddress address)
+    {
+        if (address.Namespace == AppContentNamespace.Browse && address.Authority == "newtab") return "New Tab";
+        if (address.Namespace == AppContentNamespace.Browse && address.Authority == "home")
+            return address.ResourceSegments.FirstOrDefault() switch
+            {
+                "settings" => "Settings", "library" => "Library", "models" => "Models",
+                "dashboard" => "Dashboard", "events" => "Events", _ => "Home"
+            };
+        return System.Globalization.CultureInfo.CurrentUICulture.TextInfo.ToTitleCase(address.Authority);
+    }
+
+    private string LocationIcon(BrowseTabSnapshot tab)
+    {
+        if (tab.Address.IsWeb)
+            return ChromeIcon(_snapshot.Security.Transport switch
+            {
+                BrowseTransportSecurity.SecureTransport => "https",
+                BrowseTransportSecurity.InsecureTransport => "http",
+                _ => "site"
+            });
+        return tab.NativePage switch
+        {
+            BrowserNativePage.History or BrowserNativePage.Bookmarks or BrowserNativePage.Settings
+                or BrowserNativePage.Downloads => ChromeIcon("utility"),
+            _ => _tabIconSource?.Invoke(tab.Address) ?? ChromeIcon("apps")
+        };
+    }
+
+    private bool TryGetLocationBinding(string path, out object? value)
+    {
+        var tab = _snapshot.SelectedTab;
+        value = path switch
+        {
+            "ShowModeSwitcher" => ShowModeSwitcher,
+            "ShowPageLocation" => !ShowModeSwitcher,
+            "ShowSiteControl" => !ShowModeSwitcher && (tab.Address.IsWeb || IsUtility),
+            "ShowAppMark" => !ShowModeSwitcher && !tab.Address.IsWeb && !IsUtility,
+            "LocationIcon" => LocationIcon(tab),
+            "LocationName" => AppLocationLabel(tab.Address),
+            "SiteHeading" => IsUtility ? "Haven Utility" : tab.Address.WebUri?.IdnHost ?? string.Empty,
+            "SiteDetailsOpen" => _siteInformation && (tab.Address.IsWeb || IsUtility) && !ShowModeSwitcher,
+            "SiteControlHint" => IsUtility ? "Haven Utility" : _snapshot.Security.Label + " · Site information",
+            "SiteProtocol" => _snapshot.Security.Transport switch
+            {
+                BrowseTransportSecurity.SecureTransport => "HTTPS",
+                BrowseTransportSecurity.InsecureTransport => "HTTP",
+                _ => string.Empty
+            },
+            "ShowProtocol" => _searchViewportWidth >= 860 && _snapshot.Security.Transport != BrowseTransportSecurity.NoPage,
+            "SiteDescription" => IsUtility ? $"{tab.Title} is part of Haven and runs on this device." :
+                _snapshot.Security.Transport == BrowseTransportSecurity.NoPage
+                ? "Connection details will appear when this page finishes loading." : _snapshot.Security.Explanation,
+            _ => null
+        };
+        return value is not null;
+    }
     private string? _addressError;
     private Guid _addressTab;
     private AppContentAddress? _lastLocation;
     internal event Action? AddressEditRequested;
+    internal event Action? AddressCommitted;
     internal bool OffersWeb => _offerWeb && _addressDraft && _omniboxMode != OmniboxMode.Web && IsReady && !_busy;
 
     internal bool DismissAddressSuggestion()
@@ -23,20 +96,34 @@ public sealed partial class BrowseNativeWorkspace
 
     private void EditAddress(string value)
     {
-        if (value == _address) return;
+        // An input presentation refresh may echo its friendly title. It is
+        // never a typed query and never replaces the canonical location.
+        if (value == _address || !_addressDraft && (value == ResolveAddressDisplay(_snapshot.SelectedTab) ||
+            AtNewTab && value.Length == 0)) return;
         var hadPrefix = _addressDraft && BrowserAddressIntent.HasWebPrefix(_address);
         _address = value;
         _addressError = null;
         _addressDraft = value != CommittedAddress(_snapshot.SelectedTab);
         // An explicit manual choice made after entering the prefix wins.
         if (!hadPrefix && BrowserAddressIntent.HasWebPrefix(value))
+        {
+            EndReferencePicker();
             _omniboxMode = OmniboxMode.Web;
+        }
+        if (IsAsking)
+        {
+            _addressDraft = true;
+            UpdateMention();
+            RememberAskDraft();
+        }
         _offerWeb = _addressDraft && _omniboxMode != OmniboxMode.Web && BrowserAddressIntent.LooksLikeSite(value);
     }
 
     private void SetAddressMode(OmniboxMode mode)
     {
+        if (IsAsking && mode != OmniboxMode.Ask) EndReferencePicker();
         _omniboxMode = mode;
+        if (mode == OmniboxMode.Ask) BeginAsk();
         _offerWeb = false;
         _addressError = null;
         Changed();
@@ -48,10 +135,11 @@ public sealed partial class BrowseNativeWorkspace
 
     private string? ValidateAddress(string text)
     {
-        if (text.Length == 0) return "Enter a location or search first.";
+        if (text.Length == 0) return IsAsking ? "Enter a question first." : "Enter a location or search first.";
         if (text.Any(char.IsControl)) return "Use a single line without control characters.";
+        if (IsAsking) return null;
         if (AppContentAddress.IsReserved(text))
-            return AppContentAddress.TryParse(text, out var route) && route!.Namespace != AppContentNamespace.Cui
+            return AppContentAddress.TryParse(text, out var route) && _chrome.RecognizesLocation(route!)
                 ? null : "This 9to1 address is invalid or cannot be opened here.";
         if (BrowserAddressIntent.HasWebPrefix(text))
             return AppContentAddress.TryParse(text, out var web) && web!.IsWeb
@@ -71,11 +159,12 @@ public sealed partial class BrowseNativeWorkspace
 
     private OmniboxMode _omniboxMode = OmniboxMode.Web;
     private bool CanSearchLocal => _hostContext?.IsEmbedded == true && _snapshot.SelectedTab.Privacy == BrowserTabPrivacy.Standard;
-    private string OmniboxModeLabel => _omniboxMode switch { OmniboxMode.Home => "Explore", OmniboxMode.Files => "Files", _ => "Web" };
+    private string OmniboxModeLabel => _omniboxMode switch { OmniboxMode.Home => "Explore", OmniboxMode.Files => "Files", OmniboxMode.Ask => "Ask", _ => "Web" };
     private string OmniboxModeIcon => _omniboxMode switch
     {
         OmniboxMode.Home => "avares://HavenOS.Apps.Browse.NativeUI/Assets/mode-explore.svg",
         OmniboxMode.Files => "avares://HavenOS.Apps.Browse.NativeUI/Assets/mode-files.svg",
+        OmniboxMode.Ask => "avares://HavenOS.Apps.Browse.NativeUI/Assets/mode-ask.svg",
         _ => "avares://HavenOS.Apps.Browse.NativeUI/Assets/mode-web.svg"
     };
 
@@ -96,6 +185,11 @@ public sealed partial class BrowseNativeWorkspace
     {
         var changedTab = _addressTab != tab.Id;
         var changedLocation = changedTab || _lastLocation != tab.Address;
+        if (changedLocation)
+        {
+            _siteInformation = false;
+            _addressEditing = false;
+        }
         _addressTab = tab.Id;
         _lastLocation = tab.Address;
         _offerWeb = false;

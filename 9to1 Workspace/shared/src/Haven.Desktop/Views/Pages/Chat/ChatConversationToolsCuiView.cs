@@ -41,8 +41,8 @@ internal sealed class ChatConversationToolsCuiView : ContentControl, IDisposable
     internal event EventHandler? LayoutObserved;
     internal Popup? ActivePopup => _popup;
     internal double InterfaceScale => CuiInterfaceScale.For(_host);
-    internal bool HorizontalBubbles => CuiInterfaceScale.LogicalWidth(_workspaceWidth, InterfaceScale) < 620 ||
-        CuiInterfaceScale.LogicalWidth(_workspaceHeight, InterfaceScale) < 150;
+    // All tools share the heading row at every desktop width.
+    internal bool HorizontalBubbles => true;
 
     internal ChatConversationToolsCuiView(ChatConversationHeaderBindings bindings, ChatComposerCuiView composer)
     {
@@ -144,8 +144,6 @@ internal sealed class ChatConversationToolsCuiView : ContentControl, IDisposable
         if (_workspaceWidth == width && _workspaceHeight == height && _lastScale == scale) return;
         _lastScale = scale;
         _workspaceWidth = Math.Max(0, width); _workspaceHeight = Math.Max(0, height);
-        _bindings.SetToolsGeometry(CuiInterfaceScale.LogicalWidth(_workspaceWidth, InterfaceScale),
-            CuiInterfaceScale.LogicalWidth(_workspaceHeight, InterfaceScale));
         if (_popup is not null) FitPanel();
         _composer.RefitExternalOptions();
     }
@@ -258,9 +256,9 @@ internal sealed class ChatConversationToolsCuiView : ContentControl, IDisposable
             TopLevel.GetTopLevel(this) is not { } owner || this.TranslatePoint(default, owner) is not { } origin) return;
         var scale = InterfaceScale;
         var gap = 8 * scale;
-        var width = Math.Max(1, Math.Min(340 * scale, workspace.Width - (HorizontalBubbles ? 0 : Bounds.Width + gap)));
-        var verticalOffset = HorizontalBubbles ? Bounds.Height + gap : 0;
-        var horizontalOffset = HorizontalBubbles ? Bounds.Width - width : -width - gap;
+        var width = Math.Max(1, Math.Min(340 * scale, workspace.Width));
+        var verticalOffset = Bounds.Height + gap;
+        var horizontalOffset = Bounds.Width - width;
         var left = Math.Max(workspace.Left, Math.Min(origin.X + horizontalOffset, workspace.Right - width));
         var top = Math.Max(workspace.Top, origin.Y + verticalOffset);
         CuiPropertyPresentation.Set(panel, "Width", width, CuiPropertyLevel.Overlay, "Conversation tools viewport");

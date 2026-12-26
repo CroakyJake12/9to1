@@ -1,5 +1,7 @@
 <Cui id="9to1.Browse.Workspace" version="1">
   <Actions>
+    <Action name="AddAskReference" command="9to1.Browse.AskAdd" parameter="{Binding candidate.Target}" />
+    <Action name="RemoveAskReference" command="9to1.Browse.AskRemove" parameter="{Binding refItem.Target}" />
     <Action name="BackToExplore" command="9to1.Browse.BackToExplore" parameter="{Binding ExploreBriefTarget}" />
     <Action name="DismissExploreBrief" command="9to1.Browse.DismissExploreBrief" parameter="{Binding ExploreBriefTarget}" />
     <Action name="SelectSearchTab" command="9to1.Browse.SelectTab" parameter="{Binding searchTab.Target}" />
@@ -47,15 +49,20 @@
         <Container Type="Grid" ColumnSizes="Auto 1fr Auto" VerticalAlignment="Center" Padding="{Binding Browse.TabStripPadding}">
         <Container id="BrowseTabCluster" Type="Grid" ColumnSizes="Auto 1fr 34" MaxWidth="{Binding Browse.TabClusterMaximumWidth}" HorizontalAlignment="Left" VerticalAlignment="Center">
           <If Condition="{Binding Haven.HostMarkVisible}">
-            <Image id="HavenHostMark" Width="28" Height="28" Margin="0 0 12 0" VerticalAlignment="Center" AccessibleName="9to1 Haven" IsHitTestVisible="False" />
+            <Image id="HavenHostMark" Width="25" Height="25" Margin="0 0 10 0" VerticalAlignment="Center" AccessibleName="9to1 Haven" IsHitTestVisible="False" />
           </If>
           <Container id="BrowseTabViewport" Type="Overlay" Column="1" ClipToBounds="True" HorizontalScrolling="True" HorizontalOverflowArrows="True" VerticalScrolling="False">
             <Repeat Source="{Binding TabStripGroups}" As="stripGroup" Key="{Binding stripGroup.Key}" Panel="Horizontal Stack">
               <Container id="BrowseTabPresentationGroup" Type="Horizontal Stack" CellGap="0" Margin="{Binding Browse.TabMargin}" Padding="{Binding stripGroup.Padding}" CornerRadius="11" Background="{Binding stripGroup.Background}" AccessibleDescription="{Binding stripGroup.Description}">
               <Repeat Source="{Binding stripGroup.Tabs}" As="tab" Key="{Binding tab.Key}" Panel="Horizontal Stack">
-              <Container id="BrowseTabRow" Type="Grid" ColumnSizes="1fr Auto" MinWidth="{Binding Browse.TabMinimumWidth}" MaxWidth="260" CornerRadius="9" Background="{Binding tab.Background}" Class="cui-hover-surface" BringIntoView="{Binding tab.Selected}">
-                <Button id="BrowseTabButton" HorizontalContentAlignment="Left" action="SelectTab" AccessibleName="{Binding tab.Label}" AccessibleDescription="{Binding tab.Description}" Tooltip="{Binding tab.Description}" Interactive="{Binding Can.SelectTab}" Height="{Binding Browse.TabControlHeight}" MinHeight="36" Padding="{Binding tab.TitlePadding}" FontSize="14" FontRole="{Binding tab.TitleRole}" Chromeless="True" Background="Transparent" Color="{Binding tab.Foreground}" BorderWidth="0" CornerRadius="9">
-                  <Text Text="{Binding tab.Label}" TextTrimming="CharacterEllipsis" MaxLines="1" FontSize="14" FontRole="{Binding tab.TitleRole}" Foreground="{Binding tab.Foreground}" VerticalAlignment="Center" IsHitTestVisible="False" />
+              <Container id="BrowseTabRow" Type="Grid" ColumnSizes="1fr Auto" MinWidth="{Binding Browse.TabMinimumWidth}" MaxWidth="{Binding Browse.TabMaximumWidth}" CornerRadius="9" Background="{Binding tab.Background}" Class="cui-hover-surface" BringIntoView="{Binding tab.Selected}">
+                <Button id="BrowseTabButton" HorizontalContentAlignment="Stretch" action="SelectTab" AccessibleName="{Binding tab.Label}" AccessibleDescription="{Binding tab.Description}" Tooltip="{Binding tab.Description}" Interactive="{Binding Can.SelectTab}" Height="{Binding Browse.TabControlHeight}" MinHeight="34" Padding="11 0 6 0" FontSize="13" FontRole="{Binding tab.TitleRole}" Chromeless="True" Background="Transparent" Color="{Binding tab.Foreground}" BorderWidth="0" CornerRadius="9">
+                  <Container Type="Grid" ColumnSizes="Auto 1fr" IsHitTestVisible="False" VerticalAlignment="Center">
+                    <If Condition="{Binding tab.HasIcon}">
+                      <Image id="BrowseTabIconSlot" Source="{Binding tab.IconSource}" Width="17" Height="17" Margin="0 0 8 0" VerticalAlignment="Center" />
+                    </If>
+                    <Text Column="1" Text="{Binding tab.Label}" TextTrimming="CharacterEllipsis" MaxLines="1" FontSize="13" FontRole="{Binding tab.TitleRole}" Foreground="{Binding tab.Foreground}" VerticalAlignment="Center" />
+                  </Container>
                 </Button>
                   <Container Type="Context Menu" AccessibleName="Tab actions">
                     <Button Type="Menu Item" Content="New tab" action="9to1.Browse.NewTab" Interactive="{Binding Can.NewTab}" />
@@ -79,12 +86,7 @@
                     <Button Type="Menu Item" Content="Close tabs to the right" action="TabContextCloseRight" IsVisible="{Binding tab.CanContextCloseRight}" Interactive="{Binding tab.CanContextCloseRight}" />
                     <Button Type="Menu Item" Content="Close tab" action="CloseTabRow" Interactive="{Binding tab.ContextCanClose}" />
                   </Container>
-                <If Condition="{Binding tab.HasIcon}">
-                  <Container id="BrowseTabIconSlot" Type="Overlay" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12 0 0 0">
-                    <Image Source="{Binding tab.IconSource}" Width="17" Height="17" />
-                  </Container>
-                </If>
-                <Button id="BrowseCloseTabRowButton" action="CloseTabRow" Column="1" IsVisible="{Binding tab.CanClose}" Interactive="{Binding Can.CloseTabRow}" AccessibleName="{Binding tab.CloseLabel}" Tooltip="Close tab" Height="24" MinHeight="24" Width="24" MinWidth="24" Margin="0 0 6 0" VerticalAlignment="Center" Padding="0" FontSize="15" Chromeless="True" Background="Transparent" Color="{Binding tab.CloseForeground}" BorderWidth="0" CornerRadius="6">×</Button>
+                <Button id="BrowseCloseTabRowButton" action="CloseTabRow" Column="1" IsVisible="{Binding tab.CanClose}" Interactive="{Binding Can.CloseTabRow}" AccessibleName="{Binding tab.CloseLabel}" Tooltip="Close tab" Height="24" MinHeight="24" Width="24" MinWidth="24" Margin="0 0 5 0" VerticalAlignment="Center" Padding="0" Background="Transparent" Color="{Binding tab.CloseForeground}" BorderWidth="0" CornerRadius="6"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
                 <Container Type="Overlay" ColumnSpan="2" IsHitTestVisible="False">
                   <Container id="BrowseTabDropSwapBeforeIndicator" Type="Overlay" IsVisible="{Binding tab.DropSwapBefore}" HorizontalAlignment="Left" Width="4" Background="{Binding tab.DropEdgeBrush}" CornerRadius="2" />
                   <Container id="BrowseTabDropSwapAfterIndicator" Type="Overlay" IsVisible="{Binding tab.DropSwapAfter}" HorizontalAlignment="Right" Width="4" Background="{Binding tab.DropEdgeBrush}" CornerRadius="2" />
@@ -102,71 +104,80 @@
               </Container>
             </Repeat>
           </Container>
-            <Button id="BrowseNewTabButton" Column="2" action="9to1.Browse.NewTab" Interactive="{Binding Can.NewTab}" AccessibleName="New tab" Tooltip="New tab (Ctrl+T)" Height="34" MinHeight="34" Width="34" MinWidth="34" VerticalAlignment="Center" Padding="4" FontSize="18" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="12">+</Button>
+            <Button id="BrowseNewTabButton" Column="2" action="9to1.Browse.NewTab" Interactive="{Binding Can.NewTab}" AccessibleName="New tab" Tooltip="New tab (Ctrl+T)" Height="34" MinHeight="34" Width="34" MinWidth="34" VerticalAlignment="Center" Padding="4" FontSize="18" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="12"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-add.svg" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
         </Container>
           <Container id="BrowseCaptionDragRegion" Type="Overlay" Column="1" MinWidth="24" Height="36" Background="Transparent" IsVisible="{Binding WindowControlsVisible}" AccessibleName="Window title area" AccessibleDescription="Drag to move the window. Double-click to maximize or restore. Right-click for window actions; Alt+Space opens the operating-system menu where supported." />
           <Container Type="Horizontal Stack" Column="2" CellGap="4" VerticalAlignment="Center">
             <Button id="BrowseTabSearchButton" action="9to1.Browse.ToggleTabSearch" Interactive="{Binding Can.ToggleTabSearch}" AccessibleName="Search open tabs" Tooltip="{Binding TabSearchTooltip}" Width="34" Height="32" MinHeight="32" MinWidth="34" Padding="6" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="12"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/search-mode.svg" Width="18" Height="18" /></Button>
-            <Button id="BrowseOverflowButton" action="9to1.Browse.ToggleProfileMenu" Interactive="{Binding Can.ToggleProfileMenu}" AccessibleName="More tools and account" Tooltip="More tools and account" Height="30" MinHeight="30" Width="30" MinWidth="30" Padding="4" FontSize="18" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="15">⋯</Button>
+            <Button id="BrowseOverflowButton" action="9to1.Browse.ToggleProfileMenu" Interactive="{Binding Can.ToggleProfileMenu}" AccessibleName="More tools and account" Tooltip="More tools and account" Height="30" MinHeight="30" Width="30" MinWidth="30" Padding="4" FontSize="18" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="15"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-more.svg" Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
             <Container Type="Horizontal Stack" CellGap="0" Margin="6 0 0 0" IsVisible="{Binding WindowControlsVisible}">
-              <Button id="BrowseWindowMinimizeButton" Interactive="{Binding WindowCanMinimize}" AccessibleName="Minimize window" Tooltip="Minimize window" Height="36" MinHeight="36" Width="30" MinWidth="30" Padding="4" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="6">−</Button>
-              <Button id="BrowseWindowMaximizeButton" Interactive="{Binding WindowCanMaximize}" AccessibleName="{Binding WindowMaximizeLabel}" Tooltip="{Binding WindowMaximizeLabel}" Text="{Binding WindowMaximizeGlyph}" Height="36" MinHeight="36" Width="30" MinWidth="30" Padding="4" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="6" />
-              <Button id="BrowseWindowCloseButton" Interactive="{Binding WindowCanClose}" AccessibleName="Close window" Tooltip="Close window · pending edits are checked first" Height="36" MinHeight="36" Width="30" MinWidth="30" Padding="4" FontSize="18" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="6">×</Button>
+              <Button id="BrowseWindowMinimizeButton" Interactive="{Binding WindowCanMinimize}" AccessibleName="Minimize window" Tooltip="Minimize window" Height="36" MinHeight="36" Width="30" MinWidth="30" Padding="4" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="6"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-minimize.svg" Width="17" Height="17" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
+              <Button id="BrowseWindowMaximizeButton" Interactive="{Binding WindowCanMaximize}" AccessibleName="{Binding WindowMaximizeLabel}" Tooltip="{Binding WindowMaximizeLabel}" Height="36" MinHeight="36" Width="30" MinWidth="30" Padding="4" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="6"><Image Source="{Binding WindowMaximizeIcon}" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
+              <Button id="BrowseWindowCloseButton" Interactive="{Binding WindowCanClose}" AccessibleName="Close window" Tooltip="Close window · pending edits are checked first" Height="36" MinHeight="36" Width="30" MinWidth="30" Padding="4" FontSize="18" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="6"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
             </Container>
           </Container>
         </Container>
       </Container>
       <Container id="BrowseNavigationBar" Type="Overlay" Row="1" Column="0" MinHeight="{Binding Browse.NavigationMinimumHeight}" Background="{Resource CuiChromeMaterial}">
-        <Container Type="Grid" ColumnSizes="Auto Auto Auto 1fr Auto Auto Auto Auto" CellGap="{Binding Browse.NavigationGap}" Padding="{Binding Browse.NavigationPadding}" VerticalAlignment="Center">
-          <Button id="BrowseBackButton" action="9to1.Browse.Back" AccessibleName="Go back" Tooltip="Go back (Alt+Left)" Interactive="{Binding CanBack}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="8" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="17"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-back.svg" Width="18" Height="18" /></Button>
-          <Button id="BrowseForwardButton" action="9to1.Browse.Forward" Column="1" IsVisible="{Binding Browse.HistoryControlsVisible}" AccessibleName="Go forward" Tooltip="Go forward (Alt+Right)" Interactive="{Binding CanForward}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="8" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="17"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-forward.svg" Width="18" Height="18" /></Button>
+        <Container Type="Grid" ColumnSizes="Auto Auto Auto Auto 1fr Auto Auto Auto" CellGap="{Binding Browse.NavigationGap}" Padding="{Binding Browse.NavigationPadding}" VerticalAlignment="Center">
+          <Button id="BrowseBackButton" action="9to1.Browse.Back" AccessibleName="Go back" Tooltip="Go back (Alt+Left)" Interactive="{Binding CanBack}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="7" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="17"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-back.svg" Width="20" Height="20" /></Button>
+          <Button id="BrowseForwardButton" action="9to1.Browse.Forward" Column="1" IsVisible="{Binding Browse.HistoryControlsVisible}" AccessibleName="Go forward" Tooltip="Go forward (Alt+Right)" Interactive="{Binding CanForward}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="7" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="17"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-forward.svg" Width="20" Height="20" /></Button>
           <Container Type="Overlay" Column="2" IsVisible="{Binding Browse.HistoryControlsVisible}">
-            <Button id="BrowseReloadButton" action="9to1.Browse.Reload" IsVisible="{Binding Browse.ReloadVisible}" AccessibleName="Reload page" Tooltip="Reload page · pending edits are checked first" Interactive="{Binding Can.Reload}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="8" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="17"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-reload.svg" Width="18" Height="18" /></Button>
-            <Button id="BrowseStopButton" action="9to1.Browse.Stop" IsVisible="{Binding Browse.StopVisible}" AccessibleName="Stop loading" Tooltip="Stop loading" Interactive="{Binding Can.Stop}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="8" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="17"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-stop.svg" Width="18" Height="18" /></Button>
+            <Button id="BrowseReloadButton" action="9to1.Browse.Reload" IsVisible="{Binding Browse.ReloadVisible}" AccessibleName="Reload page" Tooltip="Reload page · pending edits are checked first" Interactive="{Binding Can.Reload}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="8" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="17"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-reload.svg" Width="16" Height="16" /></Button>
+            <Button id="BrowseStopButton" action="9to1.Browse.Stop" IsVisible="{Binding Browse.StopVisible}" AccessibleName="Stop loading" Tooltip="Stop loading" Interactive="{Binding Can.Stop}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="7" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="17"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-stop.svg" Width="20" Height="20" /></Button>
           </Container>
-          <Container id="BrowseOmnibox" Type="Grid" Column="3" ColumnSizes="Auto 1fr Auto Auto" Height="36" MinHeight="36" Background="{Resource CuiInputSurfaceBrush}" BorderColor="{Resource CuiControlBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}" CornerRadius="18">
-            <Container Type="Menu" id="BrowseSearchModeMenu" Background="Transparent" VerticalAlignment="Center">
-              <Button Type="Menu Item" id="BrowseSearchModeButton" Content="{Binding SearchModeShortLabel}" IconSource="{Binding SearchModeIcon}" IconOnly="False" IconSize="15" Height="28" MinHeight="28" MinWidth="84" Margin="4 0 4 0" Padding="10 0" FontSize="12" FontWeight="650" Background="{Resource CuiPanel2Brush}" BorderWidth="0" CornerRadius="14" AccessibleName="{Binding SearchModeLabel}" Tooltip="{Binding SearchModeLabel}">
+          <Button id="BrowseHomeButton" action="9to1.Browse.Home" Column="3" IsVisible="{Binding Haven.Embedded}" AccessibleName="Home" Tooltip="Home · Go to New Tab" Interactive="{Binding Can.Home}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="8" Background="Transparent" BorderWidth="0" CornerRadius="17">
+            <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-home.svg" Width="17" Height="17" />
+          </Button>
+          <Container id="BrowseOmnibox" Type="Grid" Class="cui-hover-surface" CompoundFocus="True" Column="4" ColumnSizes="Auto 1fr Auto Auto" Height="36" MinHeight="36" Background="{Resource CuiInputSurfaceBrush}" BorderColor="{Resource CuiControlBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}" CornerRadius="18">
+            <Container Type="Menu" id="BrowseSearchModeMenu" IsVisible="{Binding ShowModeSwitcher}" Background="Transparent" VerticalAlignment="Center">
+              <Button Type="Menu Item" id="BrowseSearchModeButton" Content="{Binding SearchModeShortLabel}" IconSource="{Binding SearchModeIcon}" IconOnly="False" IconSize="15" Height="28" MinHeight="28" MinWidth="84" Margin="4 0 4 0" Padding="10 0" FontSize="12" FontWeight="600" Background="{Resource CuiChromeInsetBrush}" BorderWidth="0" CornerRadius="14" AccessibleName="{Binding SearchModeLabel}" Tooltip="{Binding SearchModeLabel}">
                 <Button Type="Menu Item" id="BrowseSearchHomeMode" Content="Explore" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/mode-explore.svg" IconSize="16" ToggleType="Radio" Checked="{Binding IsSearchHomeMode}" Tooltip="Search saved items across 9to1" action="9to1.Browse.SearchHome" Interactive="{Binding Can.SearchHome}" />
                 <Button Type="Menu Item" id="BrowseSearchWebMode" Content="Web" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/mode-web.svg" IconSize="16" ToggleType="Radio" Checked="{Binding IsSearchWebMode}" Tooltip="Search or browse the web" action="9to1.Browse.SearchWeb" Interactive="{Binding Can.SearchWeb}" />
                 <Button Type="Menu Item" id="BrowseSearchFilesMode" Content="Files" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/mode-files.svg" IconSize="16" ToggleType="Radio" Checked="{Binding IsSearchFilesMode}" Tooltip="Search your files" action="9to1.Browse.SearchFiles" Interactive="{Binding Can.SearchFiles}" />
-                <Button Type="Menu Item" id="BrowseSearchAskMode" Content="Ask" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/mode-ask.svg" IconSize="16" Tooltip="Ask about the current page or tab" action="9to1.Browse.ToggleContextAgent" Interactive="{Binding Can.ToggleContextAgent}" />
+                <Button Type="Menu Item" id="BrowseSearchAskMode" Content="Ask" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/mode-ask.svg" IconSize="16" ToggleType="Radio" Checked="{Binding Asking}" Tooltip="Ask in a new conversation (Alt+4)" action="9to1.Browse.SearchAsk" Interactive="{Binding Can.SearchAsk}" />
               </Button>
             </Container>
-            <Input Type="Text" id="BrowseAddressBox" Column="1" Interactive="{Binding CanEdit}" AccessibleName="{Binding AddressHint}" PlaceholderText="{Binding AddressHint}" Value="{Binding Address, mode=TwoWay}" DisplayValue="{Binding AddressDisplay}" Height="34" MinHeight="34" MinWidth="64" Padding="8 4" FontSize="13" FontWeight="600" VerticalContentAlignment="Center" Background="Transparent" BorderWidth="0" CornerRadius="17" />
+            <Button id="BrowseSiteControl" action="9to1.Browse.SiteInformation" IsVisible="{Binding ShowSiteControl}" AccessibleName="{Binding SiteControlHint}" Tooltip="{Binding SiteControlHint}" Height="28" MinHeight="28" Margin="4 0 0 0" Padding="8 0" CornerRadius="14" BorderWidth="0" Background="{Resource CuiChromeInsetBrush}">
+              <Container Type="Horizontal Stack" CellGap="5" IsHitTestVisible="False">
+                <Image Source="{Binding LocationIcon}" Width="17" Height="17" VerticalAlignment="Center" />
+                <Text Text="{Binding SiteProtocol}" FontSize="11" FontWeight="600" IsVisible="{Binding ShowProtocol}" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Image id="BrowseCurrentAppIcon" Source="{Binding LocationIcon}" IsVisible="{Binding ShowAppMark}" Width="18" Height="18" Margin="12 0 1 0" VerticalAlignment="Center" AccessibleName="{Binding LocationName}" />
+            <Input Type="Text" id="BrowseAddressBox" Column="1" EmbeddedInput="True" Interactive="{Binding CanEdit}" AccessibleName="{Binding AddressHint}" PlaceholderText="{Binding AddressHint}" Value="{Binding Address, mode=TwoWay}" DisplayValue="{Binding AddressDisplay}" Height="34" MinHeight="34" MinWidth="64" Padding="8 4" FontSize="12.5" FontWeight="600" VerticalContentAlignment="Center" Background="Transparent" BorderWidth="0" CornerRadius="0" />
             <Button id="BrowseSwitchToWeb" action="9to1.Browse.SearchWeb" Column="2" IsVisible="{Binding OfferWeb}" Content="{Binding WebHint}" AccessibleName="Switch to Web without submitting, Tab" Tooltip="Switch to Web (Tab)" VerticalAlignment="Center" Height="26" MinHeight="26" Padding="9 0" FontSize="12" FontWeight="SemiBold" Background="{Resource CuiAccentSoftBrush}" Color="{Resource CuiTextBrush}" CornerRadius="13" BorderWidth="0" />
-            <Button id="BrowseNavigateButton" action="9to1.Browse.Navigate" Column="3" AccessibleName="Go to address or search" Tooltip="Go to address or search" Interactive="{Binding Can.Navigate}" Height="30" MinHeight="30" Width="30" MinWidth="30" Padding="6" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="15"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-forward.svg" Width="16" Height="16" /></Button>
+            <Button id="BrowseNavigateButton" IsVisible="{Binding ShowModeSwitcher}" action="9to1.Browse.Navigate" Column="3" AccessibleName="{Binding NavigateLabel}" Tooltip="{Binding NavigateLabel}" Interactive="{Binding Can.Navigate}" Height="30" MinHeight="30" Width="30" MinWidth="30" Padding="6" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="15"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-forward.svg" Width="16" Height="16" /></Button>
+            <Button id="BrowseBookmarkButton" Column="3" action="9to1.Browse.Bookmark" IsVisible="{Binding ShowPageLocation}" Interactive="{Binding Can.Bookmark}" AccessibleName="{Binding BookmarkLabel}" Tooltip="{Binding BookmarkLabel}" Width="32" Height="32" MinWidth="32" MinHeight="32" Margin="0 0 3 0" Padding="5" Background="Transparent" BorderWidth="0" CornerRadius="16">
+              <Image Source="{Binding BookmarkIcon}" Width="17" Height="17" IsHitTestVisible="False" />
+            </Button>
           </Container>
-          <Button id="BrowsePrimaryPageCommand" Column="4" Action="RunPageCommand" AccessibleName="{Binding PageCommandLabel}" IsVisible="{Binding PageCommandInBar}" Interactive="{Binding Can.RunPageCommand}" AccentRole="Primary" Padding="14 4" CornerRadius="18" Height="36">
+          <Button id="BrowsePrimaryPageCommand" Column="5" Action="RunPageCommand" AccessibleName="{Binding PageCommandLabel}" IsVisible="{Binding PageCommandInBar}" Interactive="{Binding Can.RunPageCommand}" AccentRole="Primary" Padding="14 4" CornerRadius="18" Height="36">
             <Container Type="Horizontal Stack" CellGap="7" VerticalAlignment="Center" IsHitTestVisible="False">
               <Image id="BrowsePrimaryPageCommandIcon" Source="{Binding PageCommandIcon}" IsVisible="{Binding PageCommandHasIcon}" Width="16" Height="16" VerticalAlignment="Center" />
               <Text Text="{Binding PageCommandLabel}" FontSize="13" FontWeight="750" VerticalAlignment="Center" />
             </Container>
           </Button>
-          <Container id="HavenSharedCluster" Type="Horizontal Stack" Column="5" CellGap="6" VerticalAlignment="Center" IsVisible="{Binding Haven.Embedded}" AccessibleName="Haven model and notifications">
-            <Button id="BrowseContextAgentButton" action="9to1.Browse.ToggleContextAgent" IsVisible="{Binding Haven.ContextAgentAvailable}" accessible-name="Contextual agent" Tooltip="Ask about the current page or tab" Interactive="{Binding Can.ToggleContextAgent}" Selected="{Binding Haven.ContextAgentOpen}" Height="34" MinHeight="34" Padding="10 0" Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="17" FontSize="12" FontWeight="700" Content="{Binding Haven.ContextAgentToggleLabel}" />
-            <Button id="HavenModelButton" action="9to1.Haven.OpenModel" accessible-name="{Binding Haven.ModelAccessibleName}" Tooltip="{Binding Haven.ModelTooltip}" Interactive="{Binding Haven.ModelAvailable}" Height="36" MinHeight="36" MinWidth="35" MaxWidth="{Binding Browse.ModelMaximumWidth}" Padding="{Binding Browse.ModelPadding}" HorizontalAlignment="Center" AccentRole="Primary" BorderWidth="0" CornerRadius="18">
+          <Container id="HavenSharedCluster" Type="Horizontal Stack" Column="6" CellGap="6" VerticalAlignment="Center" IsVisible="{Binding Haven.Embedded}" AccessibleName="Haven model and notifications">
+            <Button id="HavenModelButton" action="9to1.Haven.OpenModel" accessible-name="{Binding Haven.ModelAccessibleName}" Tooltip="{Binding Haven.ModelTooltip}" Interactive="{Binding Haven.ModelAvailable}" Height="36" MinHeight="36" MinWidth="35" MaxWidth="{Binding Browse.ModelMaximumWidth}" Padding="{Binding Browse.ModelPadding}" HorizontalAlignment="Center" Background="Transparent" BorderWidth="0" CornerRadius="18">
               <Container Type="Horizontal Stack" CellGap="6" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
                 <Image Source="avares://Haven/Assets/haven-model.svg" Width="17" Height="17" VerticalAlignment="Center" />
                 <Container Type="Horizontal Stack" CellGap="6" Margin="0 0 4 0" VerticalAlignment="Center" IsVisible="{Binding Haven.ModelDetailsVisible}">
-                  <Text id="HavenModelLabel" Text="{Binding Haven.ModelDisplayName}" Foreground="{Resource CuiAccentPrimaryForegroundBrush}" FontSize="14" FontWeight="800" MaxWidth="144" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  <Text id="HavenModelLabel" Text="{Binding Haven.ModelDisplayName}" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="600" MaxWidth="144" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                   <Container Type="Separator" IsVisible="{Binding Haven.EffortKnown}" VerticalAlignment="Center" Margin="2 0 0 0" />
-                  <Text id="HavenModelEffort" Text="{Binding Haven.EffortPercent}" Foreground="{Resource CuiAccentPrimaryForegroundBrush}" FontSize="12" FontWeight="750" IsVisible="{Binding Haven.EffortKnown}" VerticalAlignment="Center" />
+                  <Text id="HavenModelEffort" Text="{Binding Haven.EffortPercent}" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" FontWeight="500" IsVisible="{Binding Haven.EffortKnown}" VerticalAlignment="Center" />
                   <Image id="HavenModelDisclosure" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/model-disclosure.svg" Width="12" Height="12" VerticalAlignment="Center" />
                 </Container>
               </Container>
             </Button>
-            <Button id="HavenNotificationsButton" action="9to1.Haven.OpenNotifications" IsVisible="{Binding Browse.HeaderExtrasVisible}" accessible-name="{Binding Haven.NotificationsAccessibleName}" Tooltip="Open notifications" Interactive="{Binding Haven.NotificationsAvailable}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="8" HorizontalAlignment="Center" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="17">
+            <Button id="HavenNotificationsButton" action="9to1.Haven.OpenNotifications" IsVisible="{Binding Browse.HeaderExtrasVisible}" accessible-name="{Binding Haven.NotificationsAccessibleName}" Tooltip="{Binding Haven.NotificationsAccessibleName}" Interactive="{Binding Haven.NotificationsAvailable}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="8" HorizontalAlignment="Center" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="17">
               <Container Type="Grid" ColumnSizes="1fr" Width="18" Height="18">
                 <Image Source="avares://Haven/Assets/haven-notifications.svg" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                <Container Type="Horizontal Stack" IsVisible="{Binding Haven.NotificationsUnreadVisible}" Background="{Resource CuiAccentPrimaryBrush}" CornerRadius="7" Padding="3 0" MinWidth="14" HorizontalAlignment="Right" VerticalAlignment="Top">
-                  <Text id="HavenNotificationBadge" Text="{Binding Haven.NotificationBadge}" FontSize="12" FontWeight="800" Foreground="{Resource CuiAccentPrimaryForegroundBrush}" TextAlignment="Center" />
-                </Container>
+                <Container id="HavenNotificationBadge" Type="Overlay" IsVisible="{Binding Haven.NotificationsUnreadVisible}" Width="7" Height="7" CornerRadius="4" Background="{Resource CuiAccentBrush}" BorderColor="{Resource CuiPanelBrush}" BorderWidth="1" HorizontalAlignment="Right" VerticalAlignment="Top" IsHitTestVisible="False" />
               </Container>
             </Button>
           </Container>
-          <Button id="BrowseBookmarkButton" action="9to1.Browse.Bookmark" Column="6" IsVisible="{Binding Browse.HeaderExtrasVisible}" AccessibleName="{Binding BookmarkLabel}" Tooltip="{Binding BookmarkLabel}" Text="{Binding BookmarkGlyph}" Selected="{Binding IsBookmarked}" Interactive="{Binding Can.Bookmark}" Height="30" MinHeight="30" Width="28" MinWidth="28" Padding="4" FontSize="18" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="15" />
-          <Button id="HavenProfileButton" action="9to1.Browse.ToggleProfileMenu" Column="7" IsVisible="{Binding Browse.HeaderExtrasVisible}" AccessibleName="Account, profile and browser tools" Tooltip="Open the profile menu" Selected="{Binding ProfileMenuOpen}" Height="28" MinHeight="28" Width="28" MinWidth="28" Padding="4" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="14">
+          <Button id="HavenProfileButton" action="9to1.Browse.ToggleProfileMenu" Column="7" IsVisible="{Binding Browse.HeaderExtrasVisible}" AccessibleName="Account, profile and browser tools" Tooltip="Open the profile menu" Selected="{Binding ProfileMenuOpen}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="8" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="14">
             <Image Source="avares://Haven/Assets/haven-profile.svg" Width="18" Height="18" />
           </Button>
         </Container>
@@ -201,7 +212,7 @@
               <Text Text="Haven contextual agent" FontSize="16" FontWeight="750" />
               <Text Text="Explicit page, group, workspace and artifact context in the shared composer." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
-            <Button id="BrowseContextAgentCloseButton" Column="1" action="9to1.Browse.CloseContextAgent" AccessibleName="Close contextual agent" Tooltip="Close contextual agent" Interactive="{Binding Can.CloseContextAgent}" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="10" FontSize="16">×</Button>
+            <Button id="BrowseContextAgentCloseButton" Column="1" action="9to1.Browse.CloseContextAgent" AccessibleName="Close contextual agent" Tooltip="Close contextual agent" Interactive="{Binding Can.CloseContextAgent}" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="10" FontSize="16"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
           </Container>
           <Text id="BrowseContextAgentStatus" Text="{Binding Haven.ContextAgentStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           <Object Type="contextual.agent" id="BrowseContextAgentComposer" MinHeight="180" AccessibleName="Haven contextual agent shared composer" />
@@ -329,6 +340,42 @@
       </Container>
     </Container>
 
+    <Container id="BrowseSiteDetails" IsVisible="{Binding SiteDetailsOpen}" Type="Vertical Stack" HorizontalAlignment="Left" VerticalAlignment="Top" MaxWidth="354" Margin="84 84 12 12" Padding="18" CellGap="9" CornerRadius="16" Background="{Resource CuiPopupSurfaceBrush}" AccessibleName="{Binding SiteControlHint}">
+      <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
+        <Text Text="{Binding SiteHeading}" FontWeight="700" FontSize="15" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+        <Button Column="1" action="9to1.Browse.CloseProfileMenu" AccessibleName="Close site information" Tooltip="Close" Width="28" Height="28" MinWidth="28" MinHeight="28" Padding="4" Background="Transparent" BorderWidth="0" CornerRadius="14">
+          <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" Width="16" Height="16" />
+        </Button>
+      </Container>
+      <Text Text="{Binding SiteDescription}" FontSize="13" TextWrapping="Wrap" />
+    </Container>
+    <Container id="BrowseAskPanel" Type="Vertical Stack" IsVisible="{Binding Asking}" Width="{Binding AskPanelWidth}" MaxHeight="{Binding AskPanelHeight}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="12 89 12 12" CellGap="9" Padding="14" CornerRadius="16" Background="{Resource CuiPanelBrush}" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" VerticalScrolling="True" HorizontalScrolling="False" AccessibleName="Ask in Spaces">
+      <Container Type="Wrap" CellGap="6">
+        <Button id="BrowseAskSources" action="9to1.Browse.AskReferences" Interactive="{Binding Can.AskReferences}" Selected="{Binding AskChoicesOpen}" AccessibleName="Add a tab, action or connector" Tooltip="Choose an open tab, action or connector" Height="32" MinHeight="32" Padding="12 0" CornerRadius="16" FontSize="13" Background="{Resource CuiAccentSoftBrush}">@ Reference</Button>
+        <Button id="BrowseAskFiles" action="9to1.Browse.AskPickFiles" Interactive="{Binding Can.AskPickFiles}" AccessibleName="Attach files to the new conversation" Height="32" MinHeight="32" Padding="12 0" CornerRadius="16" FontSize="13" Background="{Resource CuiPanel2Brush}">+ Files</Button>
+        <Repeat Source="{Binding AskReferences}" As="refItem" Key="{Binding refItem.Key}" Panel="Wrap">
+          <Button action="RemoveAskReference" Interactive="{Binding Can.AskRemove}" AccessibleName="{Binding refItem.Hint}" Tooltip="{Binding refItem.Hint}" MaxWidth="294" Height="32" MinHeight="32" Margin="0 0 5 0" Padding="12 0 10 0" CornerRadius="16" Background="{Resource CuiAccentSoftBrush}">
+            <Container Type="Horizontal Stack" CellGap="8">
+              <Text Text="{Binding refItem.Label}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="240" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+            </Container>
+          </Button>
+        </Repeat>
+      </Container>
+      <Text id="BrowseAskInfo" Text="{Binding AskInfo}" Color="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
+      <Container Type="Vertical Stack" IsVisible="{Binding AskChoicesOpen}" CellGap="3" MaxHeight="252" VerticalScrolling="True" HorizontalScrolling="False">
+        <Text Text="No matching references. Try a different name or choose Files." IsVisible="{Binding AskEmpty}" FontSize="13" TextWrapping="Wrap" />
+        <Repeat Source="{Binding AskCandidates}" As="candidate" Key="{Binding candidate.Key}">
+          <Button id="BrowseAskChoice" action="AddAskReference" Interactive="{Binding Can.AskAdd}" Selected="{Binding candidate.Current}" AccessibleName="{Binding candidate.Hint}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="10" MinHeight="36" Padding="10 5" Background="{Resource CuiPanel2Brush}" BorderWidth="0">
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+              <Text Text="{Binding candidate.Label}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              <Text Text="{Binding candidate.Kind}" Column="1" Color="{Resource CuiTextSoftBrush}" FontSize="12" VerticalAlignment="Center" />
+            </Container>
+          </Button>
+        </Repeat>
+      </Container>
+    </Container>
+
     <Container id="BrowseAddressMessage" Type="Vertical Stack" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="16 104 16 0" MaxWidth="520" Padding="16 12" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="12" IsVisible="{Binding ShowAddressError}" AccessibleName="Address problem">
       <Text Text="{Binding AddressError}" TextWrapping="Wrap" FontSize="13" />
     </Container>
@@ -338,7 +385,7 @@
           <Text Text="Open tabs" FontSize="18" FontRole="SectionTitle" Foreground="{Resource CuiTextBrush}" />
           <Text Text="{Binding TabSearchSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
-        <Button id="BrowseTabSearchClose" Column="1" action="9to1.Browse.CloseTabSearch" AccessibleName="Close tab search" Tooltip="Close tab search (Escape)" Interactive="{Binding Can.CloseTabSearch}" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="4" Background="Transparent" BorderWidth="0" Color="{Resource CuiTextBrush}">×</Button>
+        <Button id="BrowseTabSearchClose" Column="1" action="9to1.Browse.CloseTabSearch" AccessibleName="Close tab search" Tooltip="Close tab search (Escape)" Interactive="{Binding Can.CloseTabSearch}" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="4" Background="Transparent" BorderWidth="0" Color="{Resource CuiTextBrush}"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
       </Container>
       <Input id="BrowseTabSearchQuery" Row="1" Type="Text" Value="{Binding TabSearchQuery, mode=TwoWay}" PlaceholderText="Search tab titles or destinations" AccessibleName="Search tab titles or destinations" Interactive="{Binding Can.ToggleTabSearch}" MinHeight="40" Margin="20 0 20 0" />
       <Container Type="Overlay" Row="2" VerticalScrolling="True" HorizontalScrolling="False" Margin="10 0">
@@ -361,7 +408,7 @@
                   <Button Type="Menu Item" Content="{Binding searchTab.CloseLabel}" action="CloseSearchTab" Interactive="{Binding Can.CloseTabRow}" IsVisible="{Binding searchTab.CanClose}" />
                 </Container>
               </Button>
-              <Button id="BrowseTabSearchCloseResult" Column="1" action="CloseSearchTab" IsVisible="{Binding searchTab.CanClose}" Interactive="{Binding Can.CloseTabRow}" AccessibleName="{Binding searchTab.CloseLabel}" Tooltip="Close this tab without selecting it" Width="24" MinWidth="24" Height="24" MinHeight="24" VerticalAlignment="Center" Margin="0 6 0 0" Padding="0" CornerRadius="6" Background="Transparent" Color="{Binding searchTab.CloseForeground}" BorderWidth="0">×</Button>
+              <Button id="BrowseTabSearchCloseResult" Column="1" action="CloseSearchTab" IsVisible="{Binding searchTab.CanClose}" Interactive="{Binding Can.CloseTabRow}" AccessibleName="{Binding searchTab.CloseLabel}" Tooltip="Close this tab without selecting it" Width="24" MinWidth="24" Height="24" MinHeight="24" VerticalAlignment="Center" Margin="0 6 0 0" Padding="0" CornerRadius="6" Background="Transparent" Color="{Binding searchTab.CloseForeground}" BorderWidth="0"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
             </Container>
           </Repeat>
           <Container Type="Vertical Stack" IsVisible="{Binding TabSearchEmpty}" CellGap="8" Padding="4 10">
@@ -392,18 +439,18 @@
               </Container>
               <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
                 <Text Text="{Binding ProfilePrincipalLabel}" FontWeight="Bold" FontSize="15" />
-                <Text Text="Account ›" FontSize="12" Color="{Resource CuiTextSoftBrush}" />
+                <Text Text="Account" FontSize="12" Color="{Resource CuiTextSoftBrush}" />
               </Container>
             </Container>
           </Button>
-          <Button id="BrowseCloseProfileMenuButton" Column="1" action="9to1.Browse.CloseProfileMenu" AccessibleName="Close menu" Tooltip="Close menu" Width="28" Height="28" MinWidth="28" MinHeight="28" Padding="0" CornerRadius="14" VerticalAlignment="Top" Chromeless="True">×</Button>
+          <Button id="BrowseCloseProfileMenuButton" Column="1" action="9to1.Browse.CloseProfileMenu" AccessibleName="Close menu" Tooltip="Close menu" Width="28" Height="28" MinWidth="28" MinHeight="28" Padding="0" CornerRadius="14" VerticalAlignment="Top" Chromeless="True"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
         </Container>
 
         <Button id="BrowseSwitchUsersButton" action="9to1.Browse.OpenManageUsers" Interactive="{Binding Can.OpenManageUsers}" AccessibleName="Switch &amp; Manage Users" HorizontalContentAlignment="Stretch" Height="38" MinHeight="38" Padding="10 0" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
           <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
             <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/menu-profiles.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
             <Text Column="1" Text="Profiles" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
-            <Text Column="2" Text="›" FontSize="15" Color="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+            <Image Column="2" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-right.svg" Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
           </Container>
         </Button>
 
@@ -417,6 +464,7 @@
           </Container>
         </Button>
         <Container id="BrowseWebToolsGroup" Type="Vertical Stack" CellGap="2" IsVisible="{Binding ToolsOpen}" Padding="8 2 6 6">
+          <Button id="BrowsePageContextButton" action="9to1.Browse.ToggleContextAgent" IsVisible="{Binding Haven.ContextAgentAvailable}" Interactive="{Binding Can.ToggleContextAgent}" Selected="{Binding Haven.ContextAgentOpen}" HorizontalContentAlignment="Left" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">Page assistant</Button>
           <Button id="BrowseBrowserSettingsButton" action="9to1.Browse.OpenSettingsPage" Interactive="{Binding Can.OpenSettingsPage}" HorizontalContentAlignment="Left" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">Browser settings</Button>
           <Button id="BrowseAutomationsButton" action="9to1.Browse.OpenWebAutomations" Interactive="{Binding Can.OpenWebAutomations}" HorizontalContentAlignment="Left" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">Web Automations</Button>
           <Button id="BrowseDevToolsButton" action="9to1.Browse.DevTools" Interactive="{Binding Can.DevTools}" HorizontalContentAlignment="Left" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">Developer tools</Button>
@@ -615,17 +663,23 @@
           <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
             <Image Source="avares://Haven/Assets/haven-model.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
             <Text Column="1" Text="AI &amp; models" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
-            <Text Column="2" Text="›" FontSize="15" Color="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+            <Image Column="2" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-right.svg" Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
           </Container>
         </Button>
 
         <Container Type="Grid" Height="1" Margin="8 6 8 4" Background="{Resource CuiLineBrush}" IsVisible="{Binding Haven.Embedded}"/>
         <Text Text="Preferences" FontSize="12" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" Margin="10 5 0 2" IsVisible="{Binding Haven.Embedded}"/>
+        <Button id="BrowseCustomiseToolbar" action="9to1.Browse.OpenLayout" IsVisible="{Binding Haven.Embedded}" Interactive="{Binding Can.OpenLayout}" HorizontalContentAlignment="Stretch" Height="38" MinHeight="38" Padding="10 0" Background="Transparent" BorderWidth="0" CornerRadius="9" AccessibleName="Customise toolbar">
+          <Container Type="Grid" ColumnSizes="18 1fr" CellGap="11" VerticalAlignment="Center" IsHitTestVisible="False">
+            <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-site.svg" Width="18" Height="18" />
+            <Text Column="1" Text="Customise toolbar" FontSize="13" FontWeight="600" VerticalAlignment="Center" />
+          </Container>
+        </Button>
         <Button id="BrowseAppearanceButton" action="9to1.Browse.OpenAppearance" IsVisible="{Binding Haven.Embedded}" Interactive="{Binding Can.OpenAppearance}" HorizontalContentAlignment="Stretch" Height="38" MinHeight="38" Padding="10 0" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
           <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
             <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/menu-appearance.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
             <Text Column="1" Text="Appearance" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
-            <Text Column="2" Text="›" FontSize="15" Color="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+            <Image Column="2" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-right.svg" Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
           </Container>
         </Button>
 
@@ -654,7 +708,7 @@
           <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
             <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/menu-settings.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
             <Text Column="1" Text="All settings" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
-            <Text Column="2" Text="›" FontSize="15" Color="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+            <Image Column="2" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-right.svg" Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
           </Container>
         </Button>
       </Container>

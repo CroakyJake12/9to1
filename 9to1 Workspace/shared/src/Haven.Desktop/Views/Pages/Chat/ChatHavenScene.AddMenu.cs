@@ -231,11 +231,9 @@ internal sealed partial class ChatHavenScene
         // once per opening; live mention-query updates above keep their input/caret and do not
         // force a fresh layout on every edit.
         ComposerView.RefreshSurface();
-        ComposerView.SettleResizeAnimation();
-        // Explicit Attach queries focus the actual draft before capturing the anchor.
-        // Otherwise the first popup layout is measured with the compact composer and
-        // immediately invalidated by the expanded draft receiving focus.
+        // Capture the settled anchor without replaying motion as results arrive.
         FocusAttachQueryInput();
+        ComposerView.StopComposerMotion();
         ComposerView.UpdateLayout();
 
         var addButton = FindComposerAddButton();

@@ -36,6 +36,7 @@ public sealed partial class App
     // on the error surface with no way back; the content to restore is held here across attempts).
     private object? _shutdownRecoveryPrevious;
     private Avalonia.Controls.Control? _shutdownRecoveryRoot;
+    private CakeOS.Cui.Runtime.CuiControlLoader? _shutdownRecoveryLoader;
     private IClassicDesktopStyleApplicationLifetime? _actualDesktop;
     private MainWindow? _actualPrimaryWindow;
     private IReadOnlyList<object> _actualDesktopBorrowers = [];
@@ -1281,48 +1282,79 @@ public sealed partial class App
     /// </summary>
     private void ShowOriginalShutdownRecovery(Exception failure)
     {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => ShowOriginalShutdownRecovery(failure));
+            return;
+        }
         try
         {
             if (_actualDesktop is not { } desktop) return;
             var window = desktop.MainWindow ?? desktop.Windows.OfType<MainWindow>().FirstOrDefault();
             if (window is null) return;
-            var loader = new CakeOS.Cui.Runtime.CuiControlLoader();
+            var registry = new CakeOS.Cui.Runtime.CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
+            var loader = new CakeOS.Cui.Runtime.CuiControlLoader(registry);
+            loader.SetSurface("Home");
+#if !ANDROID
+            // Borrow the window's resolved appearance. The context retains
+            // its last snapshot even when the owning store has stopped.
+            if (_actualUnifiedWorkspace?.RecoveryTheme is { } theme)
+                loader.SetThemePreferenceContext(theme);
+#endif
             var status = new CakeOS.Cui.Runtime.CuiViewModel();
             var presentation = ShutdownFailurePresentation.From(failure);
-            status.Set("RecoveryMessage", presentation.Summary);
+            var canReturn = _actualShutdownDelivery is null && !_originalAppWork.IsRetiring;
+            status.Set("CanResume", canReturn);
+            status.Set("RecoveryTitle", canReturn ? "Something needs attention before you close" : "9to1 couldn’t finish closing");
+            status.Set("RecoveryMessage", canReturn
+                ? "Return to your workspace to check your changes. You can try closing again when you’re ready."
+                : "Part of the workspace has already stopped. Check the details before you quit.");
             status.Set("RecoveryDetails", presentation.Details);
             loader.SetBindingContext(status);
-            // A veto is an ordinary refusal the owner must be able to walk back out of: the host is
-            // explicitly still usable ("may attempt close again" is the exception's own contract).
-            // Measured on 21 November this surface was a dead end - it replaced the whole window with
-            // no control returning to the app, so the owner could neither continue working nor retry,
-            // and the copy had to be signal-killed. These two actions restore both.
             var actions = new ShutdownRecoveryActions();
             loader.SetActionDispatcher(actions);
             var document = new CakeOS.Cui.Language.CuiRichParser().Parse("""
                 <Cui>
                   <Variable Type="bool" ID="ShowDetails">false</Variable>
-                  <Actions><Action name="show-details"><Set Target="ShowDetails" Value="true" /></Action></Actions>
+                  <Variable Type="bool" ID="ConfirmQuit">false</Variable>
+                  <Actions>
+                    <Action name="show-details"><Toggle Target="ShowDetails" /></Action>
+                    <Action name="review-quit"><Set Target="ConfirmQuit" Value="true" /></Action>
+                    <Action name="cancel-quit"><Set Target="ConfirmQuit" Value="false" /></Action>
+                  </Actions>
                   <Theme Name="user_preference">
-                    <Container Type="Vertical Stack" MaxWidth="720" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="32" CellGap="16">
-                      <Text Text="Shutdown did not complete" FontWeight="Bold" FontSize="24" />
-                      <Text Text="{Binding RecoveryMessage}" TextWrapping="Wrap" />
-                      <Button action="show-details" Content="Show details" HorizontalAlignment="Left" />
-                      <If condition="{Binding ShowDetails}">
-                        <Container Type="Vertical Stack" MaxHeight="300" VerticalScrolling="True" HorizontalScrolling="False" Padding="16" Background="{Resource CuiPanelBrush}" CornerRadius="12">
-                          <Text Text="{Binding RecoveryDetails}" TextWrapping="Wrap" />
+                    <Container Type="Overlay" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}" Padding="18">
+                      <Container Type="Vertical Stack" MaxWidth="536" HorizontalAlignment="Center" VerticalAlignment="Center"
+                          VerticalScrolling="True" HorizontalScrolling="False" Padding="24" CellGap="14" CornerRadius="20"
+                          Background="{Resource CuiPanelBrush}" AccessibleName="Close 9to1">
+                        <Text Text="{Binding RecoveryTitle}" FontRole="SectionTitle" FontSize="20" TextWrapping="Wrap" />
+                        <Text Text="{Binding RecoveryMessage}" TextWrapping="Wrap" FontSize="14" Foreground="{Resource CuiTextSoftBrush}" />
+                        <Button ID="ShutdownRecoveryDetails" Action="show-details" Content="Details" AccentRole="Text"
+                            AccessibleName="Show or hide closing details" HorizontalAlignment="Left" CornerRadius="18" />
+                        <If Condition="{Binding ShowDetails}">
+                          <Container Type="Vertical Stack" MaxHeight="186" VerticalScrolling="True" HorizontalScrolling="False"
+                              Padding="12" Background="{Resource CuiWorkspaceBrush}" CornerRadius="10">
+                            <Text Text="{Binding RecoveryDetails}" TextWrapping="Wrap" FontSize="13" />
+                          </Container>
+                        </If>
+                        <Container Type="Wrap" CellGap="8" HorizontalAlignment="Left" IsVisible="{Binding CanResume}">
+                          <Button ID="ShutdownRecoveryReturn" Action="shutdown-recovery-return" Content="Return to workspace" AccentRole="Primary" CornerRadius="18" />
+                          <Button ID="ShutdownRecoveryRetry" Action="shutdown-recovery-retry" Content="Try closing again" CornerRadius="18" />
                         </Container>
-                      </If>
-                      <Container Type="Horizontal Stack" CellGap="8" HorizontalAlignment="Left">
-                        <Button ID="ShutdownRecoveryReturn" action="shutdown-recovery-return" Content="Return to app"
-                                AccessibleName="Return to the app - nothing was lost, the window stays open" />
-                        <Button ID="ShutdownRecoveryRetry" action="shutdown-recovery-retry" Content="Try closing again"
-                                AccessibleName="Try closing the app again" />
-                        <Button ID="ShutdownRecoveryForce" action="shutdown-recovery-force" Content="Force quit"
-                                AccessibleName="Force quit - closes now but unsaved changes may be lost" />
+                        <If Condition="!{Binding ConfirmQuit}">
+                          <Button ID="ShutdownRecoveryReview" Action="review-quit" Content="Force quit…" HorizontalAlignment="Left" CornerRadius="18" />
+                        </If>
+                        <If Condition="{Binding ConfirmQuit}">
+                          <Container Type="Vertical Stack" CellGap="10">
+                            <Text Text="Force quitting may lose unsaved changes. 9to1 will check for recovery on the next start." FontSize="13" TextWrapping="Wrap" />
+                            <Container Type="Wrap" CellGap="8">
+                              <Button Action="cancel-quit" Content="Cancel" CornerRadius="18" />
+                              <Button ID="ShutdownRecoveryForce" Action="shutdown-recovery-force" Content="Force quit" AccentRole="Negative"
+                                  AccessibleName="Force quit and risk losing unsaved changes" CornerRadius="18" />
+                            </Container>
+                          </Container>
+                        </If>
                       </Container>
-                      <Text Text="Force quit ends the app immediately, like ending a frozen program: databases stay consistent, but anything the content still wanted to save is lost. The next start reports the unclean exit." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" />
-                      <Text Text="The refusal and every recovery action are recorded in the application close diagnostic log." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                     </Container>
                   </Theme>
                 </Cui>
@@ -1334,25 +1366,35 @@ public sealed partial class App
             // workspace captured BEFORE the first one, never the previous recovery root itself.
             var previous = ReferenceEquals(window.Content, _shutdownRecoveryRoot) ? _shutdownRecoveryPrevious : window.Content;
             var recoveryRoot = loaded.Root;
+            var previousLoader = _shutdownRecoveryLoader;
             _shutdownRecoveryPrevious = previous;
             _shutdownRecoveryRoot = recoveryRoot;
+            _shutdownRecoveryLoader = loader;
             actions.Return = () => Dispatcher.UIThread.Post(() =>
             {
-                if (!ReferenceEquals(window.Content, _shutdownRecoveryRoot)) return;
+                if (!canReturn || _actualShutdownDelivery is not null || _originalAppWork.IsRetiring ||
+                    !ReferenceEquals(window.Content, recoveryRoot)) return;
                 window.Content = _shutdownRecoveryPrevious;
                 _shutdownRecoveryRoot = null;
                 _shutdownRecoveryPrevious = null;
+                _shutdownRecoveryLoader = null;
+                loader.Dispose();
             });
-            actions.Retry = RequestOriginalDocumentClosePreflight;
+            actions.Retry = () =>
+            {
+                if (canReturn && ReferenceEquals(window.Content, recoveryRoot)) RequestOriginalDocumentClosePreflight();
+            };
             // Owner directive 21 Nov, on the live refusal screen: "should be a force quit option".
             // Deliberately not a drain: it is the documented escape hatch for a refusal loop. The
             // unclean-start ledger (startup-recovery.json) will see and honestly report it.
             actions.Force = () =>
             {
+                if (!ReferenceEquals(window.Content, recoveryRoot)) return;
                 WriteOriginalCloseDiagnostic("shutdown recovery: owner elected FORCE QUIT; terminating without owner drain - unsaved content may be lost");
                 Environment.Exit(1);
             };
-            Dispatcher.UIThread.Invoke(() => { window.Content = recoveryRoot; });
+            window.Content = recoveryRoot;
+            previousLoader?.Dispose();
         }
         catch (Exception diagnosticFailure)
         {

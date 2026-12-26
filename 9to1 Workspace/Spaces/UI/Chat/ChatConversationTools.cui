@@ -19,15 +19,15 @@
     <Action name="outputs" command="chat.tools.outputs" parameter="{Binding Header.Target}" />
     <Action name="delegated" command="chat.tools.delegated" parameter="{Binding Header.Target}" />
   </Actions>
-  <Container id="conversation-tools" Type="Overlay" Background="{Resource CuiTransparentBrush}">
-    <Container id="conversation-tool-bubbles" Type="Grid" ColumnSizes="{Binding Tools.Columns}" RowSizes="{Binding Tools.Rows}" CellGap="10">
-      <Button id="chat-tools-pinned" Action="Pinned" Selected="{Binding Tools.PinnedSelected}" Width="{Binding Tools.BubbleSize}" Height="{Binding Tools.BubbleSize}" Padding="0" CornerRadius="14" BorderWidth="0" Background="{Resource CuiPanelBrush}" AccessibleName="Pinned Summary" Tooltip="Pinned Summary">
+  <Container id="conversation-tools" Type="Overlay" OwnsBackdrop="True" Background="{Resource CuiTransparentBrush}">
+    <Container id="conversation-tool-bubbles" Type="Grid" ColumnSizes="{Binding Tools.Columns}" RowSizes="{Binding Tools.Rows}" CellGap="8">
+      <Button id="chat-tools-pinned" Action="Pinned" Selected="{Binding Tools.PinnedSelected}" Width="{Binding Tools.BubbleSize}" Height="{Binding Tools.BubbleSize}" MinHeight="36" MinWidth="36" Padding="0" CornerRadius="10" BorderWidth="0" Background="{Resource CuiTransparentBrush}" AccessibleName="Pinned Summary" Tooltip="Pinned Summary">
         <Image id="conversation-tools-image-001" Source="avares://Haven/Assets/conversation-summary.svg" Width="20" Height="20" />
       </Button>
-      <Button id="chat-tools-options" Column="{Binding Tools.OptionsColumn}" Row="{Binding Tools.OptionsRow}" Action="Options" Selected="{Binding Tools.OptionsSelected}" Width="{Binding Tools.BubbleSize}" Height="{Binding Tools.BubbleSize}" Padding="0" CornerRadius="14" BorderWidth="0" Background="{Resource CuiPanelBrush}" AccessibleName="Conversation Options" Tooltip="Conversation Options">
+      <Button id="chat-tools-options" Column="{Binding Tools.OptionsColumn}" Row="{Binding Tools.OptionsRow}" Action="Options" Selected="{Binding Tools.OptionsSelected}" Width="{Binding Tools.BubbleSize}" Height="{Binding Tools.BubbleSize}" MinHeight="36" MinWidth="36" Padding="0" CornerRadius="10" BorderWidth="0" Background="{Resource CuiTransparentBrush}" AccessibleName="Conversation Options" Tooltip="Conversation Options">
         <Image id="conversation-tools-image-002" Source="avares://Haven/Assets/composer-settings.svg" Width="20" Height="20" />
       </Button>
-      <Button id="chat-tools-advanced" Column="{Binding Tools.AdvancedColumn}" Row="{Binding Tools.AdvancedRow}" Action="Advanced" Selected="{Binding Tools.AdvancedSelected}" Width="{Binding Tools.BubbleSize}" Height="{Binding Tools.BubbleSize}" Padding="0" CornerRadius="14" BorderWidth="0" Background="{Resource CuiPanelBrush}" AccessibleName="Advanced Options" Tooltip="Advanced Options">
+      <Button id="chat-tools-advanced" Column="{Binding Tools.AdvancedColumn}" Row="{Binding Tools.AdvancedRow}" Action="Advanced" Selected="{Binding Tools.AdvancedSelected}" Width="{Binding Tools.BubbleSize}" Height="{Binding Tools.BubbleSize}" MinHeight="36" MinWidth="36" Padding="0" CornerRadius="10" BorderWidth="0" Background="{Resource CuiTransparentBrush}" AccessibleName="Advanced Options" Tooltip="Advanced Options">
         <Image id="conversation-tools-image-003" Source="avares://Haven/Assets/conversation-more.svg" Width="20" Height="20" />
       </Button>
     </Container>

@@ -122,6 +122,7 @@ internal sealed partial class SpacesBrowseAppContentSession
     private void ObserveConversationRoute(NewChatPage chat)
     {
         if (_conversationRouteHandlers.ContainsKey(chat)) return;
+        chat.UseHostModelPicker();
         EventHandler handler = (_, _) =>
         {
             bool refreshSavedHistory;

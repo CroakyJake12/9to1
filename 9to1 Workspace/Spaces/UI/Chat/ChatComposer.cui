@@ -1,7 +1,5 @@
 <Cui id="spaces.chat.composer" version="1">
   <Actions>
-    <Action name="composer.layout-expand"><Set Target="InputColumn" Value="0" /><Set Target="InputSpan" Value="3" /><Set Target="ControlsRow" Value="1" /></Action>
-    <Action name="composer.layout-compact"><Set Target="InputColumn" Value="1" /><Set Target="InputSpan" Value="1" /><Set Target="ControlsRow" Value="0" /></Action>
     <Action name="shelf.activate" command="shelf.activate" />
     <Action name="shelf.next" command="shelf.next" />
     <Action name="shelf.previous" command="shelf.previous" />
@@ -44,32 +42,29 @@
     <Action name="composer.emoji-next" command="query.next" />
   </Actions>
   <Effects>
-    <Effect name="expand-composer" Condition="{Binding Composer.IsExpanded}" Action="composer.layout-expand" />
-    <Effect name="compact-composer" Condition="!{Binding Composer.IsExpanded}" Action="composer.layout-compact" />
     <Effect name="attach-closes-formatting" Condition="{Binding Composer.IsAttachOpen}" Action="composer.close-formatting" />
     <Effect name="formatting-closes-attach" Condition="{Binding FormattingOpen}" Action="composer.close-attach" />
     <Effect name="emoji-closes-formatting" Condition="{Binding Composer.ShowEmoji}" Action="composer.close-formatting" />
     <Effect name="formatting-closes-emoji" Condition="{Binding FormattingOpen}" Action="composer.close-emoji" />
     <Effect name="formatting-close-focus" Condition="{Binding FormatFocusRequested}" Action="composer.focus-draft" />
   </Effects>
-  <Variable Type="integer" ID="InputColumn">1</Variable>
-  <Variable Type="integer" ID="InputSpan">1</Variable>
-  <Variable Type="integer" ID="ControlsRow">0</Variable>
   <Variable Type="bool" ID="FormattingOpen">False</Variable>
   <Variable Type="bool" ID="FormatFocusRequested">False</Variable>
   <Variable Type="bool" ID="SendModeOpen">False</Variable>
   <Variable Type="bool" ID="OptionsPolicyOpen">False</Variable>
   <Variable Type="string" ID="EmojiIcon" Source="{Binding Composer.EmojiIconCandidates}" Selection="RandomOnce" />
-  <Container id="composer-surface" Type="Overlay Float" Padding="{Binding Composer.SurfacePadding}"
-        Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="{Binding Composer.SurfaceRadius}" accessible-name="Message composer"
+  <Container id="composer-surface" Class="cui-tint-focus" Type="Overlay Float" Padding="{Binding Composer.SurfacePadding}"
+        Background="{Resource CuiPanelBrush}" CornerRadius="{Binding Composer.SurfaceRadius}"
+        BorderColor="{Resource CuiControlBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}" accessible-name="Message composer"
         compound-focus="true" owns-backdrop="true">
-    <Container id="composer-body" Type="Vertical Stack" CellGap="8">
-    <!-- Atlas sp-composer: a single draft in the middle column when compact,
-         full-width draft + reference pills above the two control groups when expanded. -->
-    <Container id="composer-editor-grid" Type="Grid" ColumnSizes="Auto 1fr Auto" RowSizes="{Binding Composer.EditorRows}" CellGap="{Binding Composer.EditorGap}">
-    <Container id="input-column" Column="{Binding InputColumn}" ColumnSpan="{Binding InputSpan}" VerticalAlignment="Center" Type="Vertical Stack" CellGap="6">
-      <Container id="haven-context-row" Type="Vertical Stack" CellGap="6" IsVisible="{Binding Composer.HasHavenContext}" accessible-name="Haven browser context">
-        <Container id="haven-context-pills" Type="Wrap" CellGap="6" MaxHeight="168" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Composer.HasHavenContextPills}">
+    <Container id="composer-body" Type="Vertical Stack" CellGap="0">
+    <!-- One persistent draft owns both rows, including during attachment and options menus. -->
+    <Container id="composer-editor-grid" Type="Grid" ColumnSizes="Auto 1fr Auto" RowSizes="Auto" CellGap="0">
+    <Container id="input-column" Column="0" ColumnSpan="3" Margin="{Binding Composer.InitialInsets}" VerticalAlignment="Center" Type="Vertical Stack" CellGap="0">
+      <If Condition="{Binding Composer.HasHavenContext}">
+      <Container id="haven-context-row" Type="Vertical Stack" CellGap="6" Margin="0 4 0 4" accessible-name="Haven browser context">
+        <If Condition="{Binding Composer.HasHavenContextPills}">
+        <Container id="haven-context-pills" Type="Wrap" CellGap="6" MaxHeight="168" VerticalScrolling="True" HorizontalScrolling="False">
           <Repeat Source="{Binding Composer.HavenContextPills}" As="pill" Key="{Binding pill.PillId}">
             <Container id="haven-context-pill" Type="Horizontal Stack" CellGap="6" Padding="10 5" CornerRadius="15" Background="{Resource CuiAccentSoftBrush}" accessible-name="{Binding pill.AccessibleName}">
               <Image Source="{Binding pill.IconSource}" Width="14" Height="14" VerticalAlignment="Center" />
@@ -80,7 +75,10 @@
             </Container>
           </Repeat>
         </Container>
-        <Text id="haven-context-stale-message" Text="{Binding Composer.HavenContextStaleMessage}" IsVisible="{Binding Composer.ShowHavenContextStaleMessage}" FontSize="12" FontWeight="600" TextWrapping="Wrap" Foreground="{Resource CuiAccentPrimaryBrush}" />
+        </If>
+        <If Condition="{Binding Composer.ShowHavenContextStaleMessage}">
+        <Text id="haven-context-stale-message" Text="{Binding Composer.HavenContextStaleMessage}" FontSize="12" FontWeight="600" TextWrapping="Wrap" Foreground="{Resource CuiAccentPrimaryBrush}" />
+        </If>
         <If Condition="{Binding Composer.HavenContextAttachOpen}">
           <Container id="haven-context-attach" Type="Vertical Stack" CellGap="5" Padding="10" Background="{Resource CuiPanelBrush}" CornerRadius="12" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" accessible-name="Attach browser context target">
             <Container id="haven-context-attach-header" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
@@ -88,8 +86,11 @@
               <Button id="haven-context-attach-close" Column="1" action="composer.close-attach" content="×" FontSize="16" Width="28" Height="28" MinWidth="0" MinHeight="0" Padding="2" CornerRadius="9" Chromeless="True" accessible-name="Close attach browser context" />
             </Container>
             <Input id="haven-context-attach-search" Type="Text" Value="{Binding Composer.HavenContextAttachQuery}" placeholdertext="Filter open tabs, groups, workspace or artifacts" MinHeight="32" accessible-name="Filter browser context targets to attach" />
-            <Text id="haven-context-attach-message" Text="{Binding Composer.HavenContextAttachMessage}" IsVisible="{Binding Composer.ShowHavenContextAttachMessage}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-            <Container id="haven-context-attach-list" Type="Vertical Stack" CellGap="3" MaxHeight="150" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Composer.HasHavenContextAttachChoices}">
+            <If Condition="{Binding Composer.ShowHavenContextAttachMessage}">
+            <Text id="haven-context-attach-message" Text="{Binding Composer.HavenContextAttachMessage}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </If>
+            <If Condition="{Binding Composer.HasHavenContextAttachChoices}">
+            <Container id="haven-context-attach-list" Type="Vertical Stack" CellGap="3" MaxHeight="150" VerticalScrolling="True" HorizontalScrolling="False">
               <Repeat id="haven-context-attach-repeat" Source="{Binding Composer.HavenContextAttachChoices}" As="choice" Key="{Binding choice.ChoiceId}">
                 <Button id="haven-context-attach-add" action="composer.haven-context-add.ChoiceId" HorizontalContentAlignment="Stretch" MinHeight="34" Padding="8 4" CornerRadius="10" accessible-name="{Binding choice.AccessibleName}">
                   <Container id="haven-context-attach-option-row" Type="Horizontal Stack" CellGap="6">
@@ -102,14 +103,17 @@
                 </Button>
               </Repeat>
             </Container>
+            </If>
           </Container>
         </If>
       </Container>
+      </If>
       <Input id="composer-input" Type="Text" AcceptsReturn="True" SubmitAction="composer.submit" Value="{Binding Composer.Draft}"
              IsEnabled="{Binding Composer.CanEditDraft}"
              placeholdertext="{Binding Composer.Placeholder}" embedded-input="true" BorderWidth="0"
-             background="Transparent" Padding="{Binding Composer.DraftPadding}" FontSize="15" FontWeight="500" TextWrapping="Wrap" MinHeight="{Binding Composer.DraftMinimumHeight}" MaxHeight="176" accessible-name="Message" />
-      <Container id="chips-row" Type="Wrap" CellGap="4" MaxHeight="84" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Composer.HasChips}">
+             background="Transparent" Padding="{Binding Composer.DraftPadding}" FontSize="14" FontWeight="600" VerticalContentAlignment="Center" TextWrapping="Wrap" MinHeight="{Binding Composer.DraftMinimumHeight}" MaxHeight="176" accessible-name="Message" />
+      <If Condition="{Binding Composer.HasChips}">
+      <Container id="chips-row" Type="Wrap" CellGap="4" Margin="0 3 0 4" MaxHeight="84" VerticalScrolling="True" HorizontalScrolling="False">
         <Repeat Source="{Binding Composer.Chips}" As="chip" Key="{Binding chip.Id}">
           <Container Type="Horizontal Stack" CellGap="6" padding="7 3" background="{Resource CuiAccentSoftBrush}" CornerRadius="9">
             <Button action="composer.invoke-chip.Id" content="{Binding chip.Label}" font-size="12" FontWeight="650" MinHeight="18" Padding="0" Chromeless="True" Background="Transparent" BorderWidth="0" Interactive="{Binding chip.Invokable}" accessible-name="{Binding chip.Label}" />
@@ -117,57 +121,58 @@
           </Container>
         </Repeat>
       </Container>
+      </If>
     </Container>
 
 
 
-      <Container id="left-controls" Row="{Binding ControlsRow}" Column="0" VerticalAlignment="Center" Type="Horizontal Stack" CellGap="{Binding Composer.ControlGap}">
-        <Button id="add-button" action="composer.add" IsVisible="{Binding Composer.HasAdd}" IsEnabled="{Binding Composer.CanAdd}" Selected="{Binding Composer.IsAttachOpen}" Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="6" CornerRadius="16"
-                Background="{Resource CuiTextBrush}" Foreground="{Resource CuiBackgroundBrush}" BorderWidth="0"
+      <Container id="left-controls" Row="0" Column="0" VerticalAlignment="Bottom" Type="Horizontal Stack" CellGap="{Binding Composer.ControlGap}">
+        <Button id="add-button" action="composer.add" IsVisible="{Binding Composer.HasAdd}" IsEnabled="{Binding Composer.CanAdd}" Selected="{Binding Composer.IsAttachOpen}" Width="{Binding Composer.ControlSize}" Height="{Binding Composer.ControlSize}" MinWidth="{Binding Composer.ControlSize}" MinHeight="{Binding Composer.ControlSize}" Padding="6" CornerRadius="{Binding Composer.ActionRadius}"
+                Background="Transparent" Foreground="{Resource CuiTextBrush}" BorderWidth="0" Chromeless="true"
                 accessible-name="Add files or actions" tooltip="Add files or actions">
           <Image Source="avares://Haven/Assets/plus.svg" Width="17" Height="17" />
         </Button>
-        <Button id="format-button" action="composer.toggle-formatting" content="Aa" Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="5"
-                CornerRadius="7" FontSize="14" FontWeight="750" background="Transparent" Chromeless="true"
+        <Button id="format-button" action="composer.toggle-formatting" content="Aa" Width="{Binding Composer.ControlSize}" Height="{Binding Composer.ControlSize}" MinWidth="{Binding Composer.ControlSize}" MinHeight="{Binding Composer.ControlSize}" Padding="5"
+                CornerRadius="7" FontSize="14" FontWeight="600" background="Transparent" Chromeless="true"
                 Selected="{Binding FormattingOpen}" IsVisible="{Binding Composer.ShowFormatting}"
                 accessible-name="Open formatting toolbar" tooltip="Formatting" />
         <Button id="emoji-button" action="composer.emoji" IsVisible="{Binding Composer.ShowFormatting}"
                 content="{Binding EmojiIcon}" font-size="19" font-family="{Binding Composer.EmojiFontFamily}"
-                background="Transparent" Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="5"
+                background="Transparent" Width="{Binding Composer.ControlSize}" Height="{Binding Composer.ControlSize}" MinWidth="{Binding Composer.ControlSize}" MinHeight="{Binding Composer.ControlSize}" Padding="5"
                 CornerRadius="17" Selected="{Binding Composer.ShowEmoji}" Chromeless="true"
                 accessible-name="Insert emoji" tooltip="Insert emoji" />
-        <Button id="settings-button" action="composer.settings" IsVisible="{Binding Composer.HasSettings}" Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="5" CornerRadius="17"
+        <Button id="settings-button" action="composer.settings" IsVisible="{Binding Composer.HasSettings}" Width="{Binding Composer.ControlSize}" Height="{Binding Composer.ControlSize}" MinWidth="{Binding Composer.ControlSize}" MinHeight="{Binding Composer.ControlSize}" Padding="5" CornerRadius="17"
                 background="Transparent" Chromeless="true" Selected="{Binding Composer.ShowSettings}"
                 accessible-name="Options" tooltip="Options for responses and allowed actions">
           <Image Source="avares://Haven/Assets/composer-settings.svg" Width="18" Height="18" />
         </Button>
       </Container>
-      <Container id="right-controls" Row="{Binding ControlsRow}" Column="2" VerticalAlignment="Center" Type="Horizontal Stack" CellGap="{Binding Composer.ControlGap}">
+      <Container id="right-controls" Row="0" Column="2" VerticalAlignment="Bottom" Type="Horizontal Stack" CellGap="{Binding Composer.ControlGap}">
         <!-- This is the actual conversation action scope, not a claim that an
              independent automatic-approval policy has been installed. -->
         <If Condition="{Binding Composer.HasPermissionSummary}">
-          <Button id="permissions-button" action="composer.permissions" MinWidth="34" MinHeight="36" MaxWidth="190" Padding="8 0" CornerRadius="18" BorderWidth="0"
+          <Button id="permissions-button" action="composer.permissions" MinWidth="34" MinHeight="36" MaxWidth="190" Padding="6 0" CornerRadius="18" BorderWidth="0"
                   background="{Resource CuiTransparentBrush}" Chromeless="true"
                   accessible-name="{Binding Composer.PermissionSummaryAccessibleName}" tooltip="{Binding Composer.PermissionSummaryAccessibleName}">
-            <Container Type="Horizontal Stack" CellGap="6" VerticalAlignment="Center">
+            <Container Type="Horizontal Stack" CellGap="5" VerticalAlignment="Center">
               <Image Source="{Binding Composer.PermissionIcon}" Width="16" Height="16" />
-              <Text id="composer-permission-summary" Text="{Binding Composer.PermissionLabel}" FontSize="14" FontWeight="750" IsVisible="{Binding Composer.ShowPermissionSummaryText}" VerticalAlignment="Center" />
+              <Text id="composer-permission-summary" Text="{Binding Composer.PermissionLabel}" FontSize="13" FontWeight="600" IsVisible="{Binding Composer.ShowPermissionSummaryText}" VerticalAlignment="Center" />
               <Image Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Rotate="90" Width="13" Height="13" IsVisible="{Binding Composer.ShowPermissionSummaryText}" />
             </Container>
           </Button>
         </If>
         <Button id="send-mode-button" action="composer.toggle-send-mode" content="{Binding Composer.PreferredSendModeLabel}"
-                IsVisible="{Binding Composer.HasSendModePreference}" MinHeight="44" CornerRadius="22"
+                IsVisible="{Binding Composer.HasSendModePreference}" MinHeight="{Binding Composer.ControlSize}" CornerRadius="{Binding Composer.ActionRadius}"
                 background="Transparent" Chromeless="true" accessible-name="Preferred Space send action"
                 tooltip="Enter uses this Space's saved action; Alt+Enter uses the opposite action once" />
-        <Button id="cancel-edit-button" action="composer.cancel-edit" content="Cancel" MinHeight="44" IsVisible="{Binding Composer.IsEditing}" accessible-name="Cancel editing" />
+        <Button id="cancel-edit-button" action="composer.cancel-edit" content="Cancel" MinHeight="{Binding Composer.ControlSize}" IsVisible="{Binding Composer.IsEditing}" accessible-name="Cancel editing" />
         <!-- Separate chevrons browse only. The smaller rear circle is a noninteractive
              preview; the sole front button retains the original source command identity. -->
         <Container id="conversation-actions" Type="ActionShelf" Source="{Binding Composer.ActionShelf}"
-                   Width="128" Height="44" IsVisible="{Binding Composer.HasActionShelf}" accessible-name="Conversation actions">
+                   Width="{Binding Composer.ActionWidth}" Height="{Binding Composer.ControlSize}" IsVisible="{Binding Composer.HasActionShelf}" accessible-name="Conversation actions">
           <Layer ZIndex="0" Interactive="false">
             <Container id="action-shelf-preview" Type="Overlay" IsVisible="{Binding Shelf.HasNext}"
-                       Width="24" Height="24" TranslateX="74" TranslateY="10" Padding="0" CornerRadius="12" BorderWidth="1" BorderColor="{Resource CuiLineBrush}"
+                       Width="20" Height="20" TranslateX="{Binding Composer.PreviewInset}" TranslateY="{Binding Composer.PreviewTop}" Padding="0" CornerRadius="12" BorderWidth="1" BorderColor="{Resource CuiLineBrush}"
                        HorizontalAlignment="Left" VerticalAlignment="Top" background="{Resource CuiPanelBrush}"
                        tooltip="{Binding Shelf.RearAnnouncement}">
               <Image Source="{Binding Shelf.RearIcon}" Width="11" Height="11" HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -175,21 +180,21 @@
           </Layer>
           <Layer ZIndex="1">
             <Button id="action-shelf-previous" action="shelf.previous" IsVisible="{Binding Shelf.HasNext}"
-                    Width="26" Height="44" MinWidth="0" MinHeight="0" Padding="0" CornerRadius="12"
+                    Width="26" Height="{Binding Composer.ControlSize}" MinWidth="0" MinHeight="0" Padding="0" CornerRadius="12"
                     HorizontalAlignment="Left" VerticalAlignment="Top" background="Transparent" Chromeless="true"
                     accessible-name="Previous action" tooltip="Previous action · Browse without activating">
               <Image Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Rotate="180" Width="13" Height="13" />
             </Button>
             <Button id="send-button" action="shelf.activate" IsVisible="{Binding Shelf.HasFront}"
                     IsEnabled="{Binding Shelf.CanActivate}" Opacity="{Binding Shelf.FrontOpacity}"
-                    Width="44" Height="44" MinWidth="44" MinHeight="44" TranslateX="28" Padding="0" CornerRadius="22" BorderWidth="0"
+                    Width="{Binding Composer.ControlSize}" Height="{Binding Composer.ControlSize}" MinWidth="{Binding Composer.ControlSize}" MinHeight="{Binding Composer.ControlSize}" TranslateX="{Binding Composer.ActionInset}" Padding="0" CornerRadius="{Binding Composer.ActionRadius}" BorderWidth="0"
                     HorizontalAlignment="Left" VerticalAlignment="Top"
-                    Background="{Resource CuiTextBrush}" Foreground="{Resource CuiBackgroundBrush}" accessible-name="{Binding Shelf.FrontAnnouncement}"
+                    Background="{Resource CuiAccentPrimaryBrush}" Foreground="{Resource CuiAccentPrimaryForegroundBrush}" accessible-name="{Binding Shelf.FrontAnnouncement}"
                     tooltip="{Binding Shelf.FrontTooltip}">
               <Image Source="{Binding Shelf.FrontIcon}" Width="18" Height="18" />
             </Button>
             <Button id="action-shelf-next" action="shelf.next" IsVisible="{Binding Shelf.HasNext}"
-                    Width="26" Height="44" MinWidth="0" MinHeight="0" TranslateX="100" Padding="0" CornerRadius="12"
+                    Width="26" Height="{Binding Composer.ControlSize}" MinWidth="0" MinHeight="0" TranslateX="{Binding Composer.NextInset}" Padding="0" CornerRadius="12"
                     HorizontalAlignment="Left" VerticalAlignment="Top" background="Transparent" Chromeless="true"
                     accessible-name="Next action" tooltip="Next action · Browse without activating">
               <Image Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Width="13" Height="13" />
@@ -197,7 +202,7 @@
           </Layer>
           <Layer ZIndex="2" Interactive="false">
             <Text id="action-shelf-position" text="{Binding Shelf.Dots}" IsVisible="{Binding Shelf.HasNext}"
-                  Width="24" TranslateX="74" TranslateY="34" font-size="9" TextAlignment="Center" HorizontalAlignment="Left" VerticalAlignment="Top" Foreground="{Resource CuiTextSoftBrush}" />
+                  Width="20" TranslateX="{Binding Composer.PreviewInset}" TranslateY="{Binding Composer.DotsTop}" font-size="9" TextAlignment="Center" HorizontalAlignment="Left" VerticalAlignment="Top" Foreground="{Resource CuiTextSoftBrush}" />
           </Layer>
         </Container>
       </Container>
@@ -254,8 +259,11 @@
           <Container id="haven-context-fresh" Type="Vertical Stack" CellGap="5" accessible-name="Choose a fresh context target">
             <Text Text="Choose a fresh target" FontSize="12" FontWeight="650" Foreground="{Resource CuiAccentPrimaryBrush}" />
             <Input id="haven-context-fresh-search" Type="Text" Value="{Binding Composer.HavenContextFreshQuery}" placeholdertext="Filter open tabs, groups, workspace or artifacts" MinHeight="32" accessible-name="Filter fresh context targets" />
-            <Text id="haven-context-fresh-message" Text="{Binding Composer.HavenContextFreshMessage}" IsVisible="{Binding Composer.ShowHavenContextFreshMessage}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-            <Container id="haven-context-fresh-list" Type="Vertical Stack" CellGap="3" IsVisible="{Binding Composer.HasHavenContextFreshChoices}">
+            <If Condition="{Binding Composer.ShowHavenContextFreshMessage}">
+            <Text id="haven-context-fresh-message" Text="{Binding Composer.HavenContextFreshMessage}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </If>
+            <If Condition="{Binding Composer.HasHavenContextFreshChoices}">
+            <Container id="haven-context-fresh-list" Type="Vertical Stack" CellGap="3">
               <Repeat Source="{Binding Composer.HavenContextFreshChoices}" As="choice" Key="{Binding choice.ChoiceId}">
                 <Button id="haven-context-fresh-pick" action="composer.haven-context-pick.ChoiceId" HorizontalContentAlignment="Stretch" MinHeight="34" Padding="8 4" CornerRadius="10" accessible-name="{Binding choice.AccessibleName}">
                   <Container Type="Horizontal Stack" CellGap="6">
@@ -268,13 +276,16 @@
                 </Button>
               </Repeat>
             </Container>
+            </If>
           </Container>
         </If>
     <If Condition="{Binding Composer.HasSendModePreference}">
-      <Container id="send-mode-panel" Type="Horizontal Stack" CellGap="8" IsVisible="{Binding SendModeOpen}" accessible-name="Preferred Space send action choices">
+      <If Condition="{Binding SendModeOpen}">
+      <Container id="send-mode-panel" Type="Horizontal Stack" CellGap="8" accessible-name="Preferred Space send action choices">
         <Button action="composer.prefer-steer" content="Steer" MinHeight="44" accessible-name="Use Steer by default in this Space" />
         <Button action="composer.prefer-queue" content="Queue" MinHeight="44" accessible-name="Use Queue by default in this Space" />
       </Container>
+      </If>
     </If>
 
     </Container>

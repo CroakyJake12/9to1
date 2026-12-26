@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using HavenOS.Home.Core;
 
 namespace Haven.Desktop.Services;
 
@@ -10,6 +11,7 @@ namespace Haven.Desktop.Services;
 public sealed partial class DulcheLocalClient
 {
     private readonly HttpClient _http;
+    private readonly bool _useInstalledService;
     private readonly Guid _session = Guid.NewGuid();
     private readonly SemaphoreSlim _connection = new(1);
     private readonly SemaphoreSlim _policyWrites = new(1);
@@ -64,6 +66,7 @@ public sealed partial class DulcheLocalClient
     internal DulcheLocalClient(UserPreferencesService preferences, string? socketPath)
     {
         _preferences = preferences;
+        _useInstalledService = socketPath is null && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DULCHE_SOCKET"));
         var handler = new SocketsHttpHandler
         {
             UseProxy = false,
@@ -201,15 +204,69 @@ public sealed partial class DulcheLocalClient
         Action<string> runStarted, CancellationToken token) =>
         StreamDirectChatAsync(new { model, messages, stream = true }, runStarted, token);
 
-    internal IAsyncEnumerable<string> StreamLocalModelAsync(object payload, CancellationToken token) =>
-        StreamChatAsync(payload, null, ownsIncompleteRun: true, token);
+    internal IAsyncEnumerable<string> StreamLocalModelAsync(object payload, CancellationToken token,
+        Func<CancellationToken, Task>? guard = null) =>
+        StreamChatAsync(payload, null, ownsIncompleteRun: true, token, validatePrivate: guard);
 
-    internal IAsyncEnumerable<string> StreamLocalToolModelAsync(object payload, Action<JsonNode> observe, CancellationToken token) =>
-        StreamChatAsync(payload, null, ownsIncompleteRun: true, token, observe, allowToolCalls: true);
+    internal IAsyncEnumerable<string> StreamLocalToolModelAsync(object payload, Action<JsonNode> observe, CancellationToken token,
+        Func<CancellationToken, Task>? guard = null) =>
+        StreamChatAsync(payload, null, ownsIncompleteRun: true, token, observe, allowToolCalls: true, validatePrivate: guard);
+
+    private async Task<HttpClient> OpenPrivateTransportAsync(Func<CancellationToken, Task> validate, CancellationToken token)
+    {
+        var runtime = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
+        if (!_useInstalledService || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DULCHE_SOCKET")) ||
+            string.IsNullOrWhiteSpace(runtime))
+            throw new UnauthorizedAccessException("Private references require the installed local Dulche service.");
+        // No pooled connection, injected transport, redirects, proxy, or fallback
+        // can replace the concrete endpoint after the last provenance check.
+        var stream = await HomeDulcheLinuxBrokerAdapter.ConnectVerifiedLocalModelAsync(
+            Path.Combine(runtime, "9to1-dulche", "api.sock"), token).ConfigureAwait(false);
+        try
+        {
+            await validate(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return new PrivateHttpClient(stream);
+        }
+        catch { stream.Dispose(); throw; }
+    }
+
+    private sealed class PrivateHttpClient : HttpClient
+    {
+        private readonly Stream _stream;
+        internal PrivateHttpClient(Stream stream) : base(CreateHandler(stream))
+        {
+            _stream = stream;
+            BaseAddress = new Uri("http://localhost/");
+            Timeout = System.Threading.Timeout.InfiniteTimeSpan;
+        }
+
+        private static SocketsHttpHandler CreateHandler(Stream stream)
+        {
+            var handedOff = 0;
+            return new SocketsHttpHandler
+            {
+                UseProxy = false, AllowAutoRedirect = false, UseCookies = false,
+                ConnectCallback = (_, token) =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (Interlocked.Exchange(ref handedOff, 1) != 0)
+                        throw new IOException("The verified model connection was lost.");
+                    return ValueTask.FromResult(stream);
+                }
+            };
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            try { base.Dispose(disposing); }
+            finally { if (disposing) _stream.Dispose(); }
+        }
+    }
 
     private async IAsyncEnumerable<string> StreamChatAsync(object payload, Action<string>? runStarted,
         bool ownsIncompleteRun, [EnumeratorCancellation] CancellationToken token,
-        Action<JsonNode>? observe = null, bool allowToolCalls = false)
+        Action<JsonNode>? observe = null, bool allowToolCalls = false, Func<CancellationToken, Task>? validatePrivate = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "v1/chat/completions")
         {
@@ -218,9 +275,11 @@ public sealed partial class DulcheLocalClient
         // A cancellation already present cannot have dispatched this request. After the
         // attempt begins, transport failure alone cannot disprove daemon job admission.
         token.ThrowIfCancellationRequested();
+        using var guarded = validatePrivate is null ? null :
+            await OpenPrivateTransportAsync(validatePrivate, token).ConfigureAwait(false);
         using var activity = new GenerationActivity(this);
         HttpResponseMessage response;
-        try { response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false); }
+        try { response = await (guarded ?? _http).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false); }
         catch (Exception failure) when (ownsIncompleteRun && (failure is HttpRequestException or IOException or OperationCanceledException))
         {
             throw new DulcheRunStopUnconfirmedException(null,

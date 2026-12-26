@@ -166,6 +166,8 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
             }
         }
         public string Title => IsPublicationCurrent ? _inner!.Title : _title;
+        public bool CanSaveLocation => IsPublicationCurrent && _inner!.CanSaveLocation &&
+            _inner is not IBrowseOriginalStacksFilePublication;
         public string IconKey => IsPublicationCurrent ? _inner!.IconKey : _icon;
         public string? UnavailableStatus => _published && !_retiring && _inner is IBrowseAppUnavailableStatus status
             ? status.UnavailableStatus : null;

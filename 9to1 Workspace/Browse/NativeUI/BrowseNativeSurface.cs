@@ -345,9 +345,11 @@ internal sealed partial class BrowseEngineViewport : ContentControl
             _findKeyScope.AddHandler(KeyDownEvent, OnTabStripKeyDown, RoutingStrategies.Tunnel);
             _findKeyScope.AddHandler(KeyDownEvent, OnAddressHintKey, RoutingStrategies.Tunnel);
             _workspace.AddressEditRequested += OnAddressEditRequested;
+            _workspace.AddressCommitted += OnAddressCommitted;
             _findKeyScope.AddHandler(KeyDownEvent, OnTabSearchKeyDown, RoutingStrategies.Bubble);
             _findKeyScope.AddHandler(InputElement.PointerPressedEvent, OnCaptionPointerPressed, RoutingStrategies.Bubble);
             _findKeyScope.AddHandler(GotFocusEvent, OnTabStripGotFocus, RoutingStrategies.Bubble, handledEventsToo: true);
+            _findKeyScope.AddHandler(LostFocusEvent, OnAddressLostFocus, RoutingStrategies.Bubble, handledEventsToo: true);
             UpdateTabStops(CurrentSceneFocus());
         }
         _findKeyScope?.AddHandler(KeyDownEvent, OnFindKeyDown, RoutingStrategies.Tunnel);
@@ -378,6 +380,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
             _menuWindow.RemoveHandler(KeyDownEvent, OnAddressShortcut);
         }
         _workspace.AddressEditRequested -= OnAddressEditRequested;
+        _workspace.AddressCommitted -= OnAddressCommitted;
         _menuWindow = null;
         if (_findKeyScope is not null)
         {
@@ -392,6 +395,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         _findKeyScope?.RemoveHandler(KeyDownEvent, OnTabSearchKeyDown);
         _findKeyScope?.RemoveHandler(InputElement.PointerPressedEvent, OnCaptionPointerPressed);
         _findKeyScope?.RemoveHandler(GotFocusEvent, OnTabStripGotFocus);
+        _findKeyScope?.RemoveHandler(LostFocusEvent, OnAddressLostFocus);
         _findKeyScope?.RemoveHandler(InputElement.PointerPressedEvent, OnTabPointerPressed);
         _findKeyScope?.RemoveHandler(InputElement.PointerMovedEvent, OnTabPointerMoved);
         _findKeyScope?.RemoveHandler(InputElement.PointerReleasedEvent, OnTabPointerReleased);
@@ -425,6 +429,23 @@ internal sealed partial class BrowseEngineViewport : ContentControl
                 control.IsEffectivelyEnabled && !control.IsReadOnly);
     }
 
+    private void OnAddressCommitted()
+    {
+        var tab = _workspace.State.SelectedTabId;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_findKeyScope is null || !_workspace.IsReady || _workspace.State.SelectedTabId != tab ||
+                _workspace.HasOpenTransientMenu || AddressControl() is not { IsFocused: true } current ||
+                !_workspace.TryGetValue("HasAddressDraft", out var draft) || draft is not false) return;
+            current.SelectionStart = current.SelectionEnd = current.Text?.Length ?? 0;
+            // Never steal focus from a newly mounted app, a dialog or a newer edit.
+            if (_workspace.State.SelectedTab.Address.IsWeb &&
+                _workspace.OriginalChrome.ObserveOriginalEngine(tab) is IBrowseNativeEngineTab engine &&
+                engine.OriginalNativeView.Focus()) return;
+            TopLevel.GetTopLevel(current)?.FocusManager?.Focus(null);
+        }, DispatcherPriority.Loaded);
+    }
+
     private void OnAddressEditRequested()
     {
         var tab = _workspace.State.SelectedTabId;
@@ -444,6 +465,13 @@ internal sealed partial class BrowseEngineViewport : ContentControl
 
     private async void OnAddressHintKey(object? sender, KeyEventArgs args)
     {
+        if (!args.Handled && args.KeyModifiers == KeyModifiers.None && _workspace.HasAskPicker &&
+            args.Source is TextBox { Name: "BrowseAddressBox", IsFocused: true } query &&
+            ReferenceEquals(query, AddressControl()) && _workspace.HandleAskPickerKey(args.Key))
+        {
+            args.Handled = true;
+            return;
+        }
         if (!args.Handled && _workspace.IsEmbeddedHost && args.Key == Key.Tab &&
             IsBrowserTabGesture(args.KeyModifiers) && !_workspace.HasOpenTransientMenu && _workspace.IsReady)
         {
@@ -480,6 +508,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
             Key.D1 => "9to1.Browse.SearchHome",
             Key.D2 => "9to1.Browse.SearchWeb",
             Key.D3 => "9to1.Browse.SearchFiles",
+            Key.D4 => "9to1.Browse.SearchAsk",
             _ => null
         } : null;
         if (args.Handled || !(focusAddress || discardDraft || mode is not null) || !_workspace.IsReady ||
@@ -508,7 +537,12 @@ internal sealed partial class BrowseEngineViewport : ContentControl
             const string discard = "9to1.Browse.DiscardAddress";
             if (!ReferenceEquals(source, address) || _workspace.IsActionAvailable(discard) != true) return;
             args.Handled = true;
-            try { await _workspace.DispatchAsync(discard, null); }
+            try
+            {
+                await _workspace.DispatchAsync(discard, null);
+                if (address.IsFocused)
+                    TabTitles().FirstOrDefault(title => TabStableKey(title) == _workspace.State.SelectedTabId.ToString("D"))?.Focus();
+            }
             catch (Exception failure) { System.Diagnostics.Trace.TraceError("Browse could not discard the address draft: {0}", failure); }
             return;
         }
@@ -525,7 +559,14 @@ internal sealed partial class BrowseEngineViewport : ContentControl
             !scope.TryFindResource("CuiTextBrush", out var text) || text is not ISolidColorBrush ink ||
             !scope.TryFindResource("CuiTextSoftBrush", out var secondary) || secondary is not ISolidColorBrush softInk) return;
         var highContrast = scope.TryFindResource("CuiHighContrast", out var contrast) && contrast is true;
-        _workspace.SetHostTabColours(backing.Color, ink.Color, softInk.Color, highContrast);
+        var professional = scope.TryFindResource("CuiTheme", out var theme) && theme is CuiTheme.Professional;
+        var selected = scope.TryFindResource(professional ? "CuiAccentPrimaryBrush" : "CuiSelectionBrush", out var fill) &&
+            fill is ISolidColorBrush selectedBrush ? selectedBrush.Color : (Color?)null;
+        var activeText = professional && scope.TryFindResource("CuiAccentPrimaryForegroundBrush", out var foreground) &&
+            foreground is ISolidColorBrush activeInk ? activeInk.Color : (Color?)null;
+        var shade = scope.TryFindResource("CuiChromeInsetBrush", out var inset) && inset is ISolidColorBrush shadeBrush
+            ? shadeBrush.Color : Colors.Transparent;
+        _workspace.SetHostTabColours(backing.Color, ink.Color, softInk.Color, highContrast, selected, shade, activeText);
     }
 
     private Action<Guid?>? CaptureTabTransitionFocus(Guid? closingTab)
@@ -576,7 +617,29 @@ internal sealed partial class BrowseEngineViewport : ContentControl
             ?? Enumerable.Empty<Button>();
     }
 
-    private void OnTabStripGotFocus(object? sender, FocusChangedEventArgs args) => UpdateTabStops(args.Source as Control);
+    private void OnTabStripGotFocus(object? sender, FocusChangedEventArgs args)
+    {
+        if (args.Source is TextBox { Name: "BrowseAddressBox" } box && ReferenceEquals(box, AddressControl()))
+        {
+            _workspace.ObserveAddressFocus(true);
+            if (!_workspace.State.SelectedTab.Address.IsWeb &&
+                _workspace.TryGetValue("HasAddressDraft", out var draft) && draft is false)
+                box.SelectAll();
+        }
+        UpdateTabStops(args.Source as Control);
+    }
+
+    private void OnAddressLostFocus(object? sender, FocusChangedEventArgs args)
+    {
+        if (args.Source is not TextBox { Name: "BrowseAddressBox" }) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_findKeyScope is null || !_workspace.IsReady) return;
+            var focus = CurrentSceneFocus();
+            var inBar = focus?.GetSelfAndVisualAncestors().OfType<Control>().Any(c => c.Name == "BrowseOmnibox") == true;
+            if (!inBar) _workspace.ObserveAddressFocus(false);
+        }, DispatcherPriority.Input);
+    }
 
     private void UpdateTabStops(Control? focus)
     {
@@ -619,7 +682,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         // the visual tree. Check both; never treat an inside submenu press as outside.
         var controls = source is null ? Enumerable.Empty<Control>() :
             source.GetVisualAncestors().OfType<Control>().Concat(source.GetLogicalAncestors().OfType<Control>()).Prepend(source);
-        if (controls.Any(control => control.Name is "BrowseProfileOverlay" or "BrowseManageUsersOverlay" or "HavenProfileButton" or "BrowseOverflowButton"
+        if (controls.Any(control => control.Name is "BrowseSiteDetails" or "BrowseSiteControl" or "BrowseProfileOverlay" or "BrowseManageUsersOverlay" or "HavenProfileButton" or "BrowseOverflowButton"
             or "BrowseTabSearchOverlay" or "BrowseTabSearchButton" or "BrowseWindowMenu" or "BrowseCaptionDragRegion" or "BrowseTabNameOverlay" or "BrowseTabGroupMoveOverlay")) return;
         _workspace.DismissTransientMenus();
         // Preserve the original pointer target/default action and its focus/caret.
@@ -906,7 +969,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
             _workspace.OriginalChrome.ObserveOriginalAppContent(_workspace.State.SelectedTabId) is not
                 IBrowseNativeAppContentSession { IsPublicationCurrent: true } owner ||
             !ReferenceEquals(sender, owner.OriginalNativeView)) return;
-        try { await _workspace.DispatchAsync("9to1.Browse.ToggleWork", null); }
+        try { await _workspace.DispatchAsync("9to1.Browse.SearchAsk", null); }
         catch (Exception failure) { System.Diagnostics.Trace.TraceError("Could not show document assistant: {0}", failure); }
     }
 
