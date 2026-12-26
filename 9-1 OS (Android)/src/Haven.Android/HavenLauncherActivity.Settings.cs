@@ -43,10 +43,14 @@ public sealed partial class HavenLauncherActivity
         container.AddView(LabeledControl("Columns", columns));
         container.AddView(labels);
         container.AddView(packages);
+        AddHomeRoleSection(container);
+
+        var scroller = new ScrollView(this);
+        scroller.AddView(container);
 
         var dialog = new AlertDialog.Builder(this);
         dialog.SetTitle("9to1 Launcher");
-        dialog.SetView(container);
+        dialog.SetView(scroller);
         dialog.SetPositiveButton("Save", (_, _) =>
         {
             var editor = Preferences.Edit();
@@ -83,6 +87,137 @@ public sealed partial class HavenLauncherActivity
         row.AddView(text);
         row.AddView(control);
         return row;
+    }
+
+    private void AddHomeRoleSection(LinearLayout container)
+    {
+        var heading = new TextView(this)
+        {
+            Text = "Home screen",
+            TextSize = 16,
+            Typeface = Typeface.DefaultBold
+        };
+        heading.SetPadding(0, Dp(12), 0, Dp(2));
+        container.AddView(heading);
+
+        var held = IsHavenLauncherHeldAsHome();
+        var summary = new TextView(this)
+        {
+            Text = held
+                ? "9to1 Launcher is your current home screen."
+                : "Offer 9to1 Launcher as this device's home screen through Android's role chooser. Your current home app and saved launcher layout are preserved.",
+            TextSize = 12
+        };
+        summary.SetPadding(0, 0, 0, Dp(8));
+        container.AddView(summary);
+
+        var button = new HavenNativeButton(this)
+        {
+            Text = held ? "Home screen settings" : "Use 9to1 as home screen",
+            ContentDescription = held
+                ? "Open Android home screen settings"
+                : "Offer 9to1 Launcher as the Android home screen",
+            TextSize = 13,
+            LayoutParameters = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WrapContent,
+                Dp(46))
+            {
+                BottomMargin = Dp(8)
+            }
+        };
+        button.SetMinWidth(0);
+        button.SetMinHeight(0);
+        button.SetPadding(Dp(14), 0, Dp(14), 0);
+        button.Click += (_, _) => OfferHomeRole();
+        container.AddView(button);
+    }
+
+    private bool IsHavenLauncherHeldAsHome()
+    {
+        if (!OperatingSystem.IsAndroidVersionAtLeast(29))
+            return false;
+
+        try
+        {
+            var manager = GetSystemService("role") as RoleManager;
+            return manager is not null
+                && manager.IsRoleAvailable("android.app.role.HOME")
+                && manager.IsRoleHeld("android.app.role.HOME");
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void OfferHomeRole()
+    {
+        var held = IsHavenLauncherHeldAsHome();
+        if (held)
+        {
+            OpenHomeSettings();
+            return;
+        }
+
+        var dialog = new AlertDialog.Builder(this);
+        dialog.SetTitle("Use 9to1 Launcher as your home screen?");
+        dialog.SetMessage(
+            "9to1 Launcher will become the home screen for this device. Your current home app stays installed, "
+            + "and you can switch back in Android Settings. Your saved launcher layout, apps and widgets stay intact.");
+        dialog.SetPositiveButton("Continue", (_, _) => RequestHomeRole());
+        dialog.SetNegativeButton("Cancel", (_, _) => { });
+        dialog.Show();
+    }
+
+    private void RequestHomeRole()
+    {
+        try
+        {
+            if (OperatingSystem.IsAndroidVersionAtLeast(29))
+            {
+                var manager = GetSystemService("role") as RoleManager;
+                if (manager is not null && manager.IsRoleAvailable("android.app.role.HOME"))
+                {
+                    if (manager.IsRoleHeld("android.app.role.HOME"))
+                    {
+                        OpenHomeSettings();
+                        return;
+                    }
+                    StartActivity(manager.CreateRequestRoleIntent("android.app.role.HOME"));
+                    return;
+                }
+            }
+            OpenHomeSettings();
+        }
+        catch (Exception exception)
+        {
+            Toast.MakeText(
+                this,
+                "Android could not open the home-screen chooser: " + exception.Message,
+                ToastLength.Long)?.Show();
+        }
+    }
+
+    private void OpenHomeSettings()
+    {
+        try
+        {
+            StartActivity(new Intent("android.settings.HOME_SETTINGS"));
+        }
+        catch (Exception first)
+        {
+            try
+            {
+                StartActivity(new Intent(global::Android.Provider.Settings.ActionSettings));
+            }
+            catch (Exception second)
+            {
+                global::Android.Util.Log.Warn(
+                    "HavenLauncher",
+                    "Could not open Android home settings: " + first.Message + " / " + second.Message);
+                Toast.MakeText(this, "Android home-screen settings are unavailable.", ToastLength.Long)?.Show();
+            }
+        }
     }
 
     private void ChooseWallpaper()

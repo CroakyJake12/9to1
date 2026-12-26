@@ -83,6 +83,17 @@ public sealed partial class MainView
         };
         _mobileDrawerContent.Children.Add(mesh);
 
+        var launcher = MobileListButton(
+            "9to1 Launcher",
+            "Home pages, app grid, widgets, and home-screen setup",
+            "all-modes");
+        launcher.Click += (_, _) =>
+        {
+            CloseMobileDrawer();
+            LaunchAndroidHomeChooser();
+        };
+        _mobileDrawerContent.Children.Add(launcher);
+
         AddDrawerHeading(_mobileDrawerContent, "9to1 apps");
 
         var modes = await _modeRegistry.GetModesAsync(CancellationToken.None);

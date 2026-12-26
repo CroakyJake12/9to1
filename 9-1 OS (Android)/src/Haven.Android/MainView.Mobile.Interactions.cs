@@ -113,7 +113,11 @@ public sealed partial class MainView
         Dispatcher.UIThread.Post(() =>
         {
             if (e.PropertyName == nameof(CurrentSurface))
+            {
                 HavenUiResourceApplier.Apply(SurfacePaletteCatalog.For(CurrentSurface, _preferences.Appearance));
+                if (CurrentSurface == HavenSurface.Mesh)
+                    global::Haven.Android.AndroidMeshLanDiscovery.EnsureMulticastLock();
+            }
             RefreshMobileChrome();
         });
     }

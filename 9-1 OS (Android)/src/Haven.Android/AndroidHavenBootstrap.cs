@@ -244,7 +244,9 @@ internal static class AndroidHavenBootstrap
             {
                 try
                 {
-                    await mesh.WarmupTrustedPeersAsync(CancellationToken.None).ConfigureAwait(false);
+                    var activation = await mesh.WarmupTrustedPeersAsync(CancellationToken.None).ConfigureAwait(false);
+                    if (activation is MeshAutomaticStartResult.Started or MeshAutomaticStartResult.AlreadyRunning)
+                        AndroidMeshLanDiscovery.EnsureMulticastLock();
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
