@@ -1,4 +1,3 @@
-#if !ANDROID
 using Avalonia.Threading;
 using Haven.Application;
 using Haven.Core;
@@ -112,21 +111,26 @@ internal sealed class OverlayChatSessionFactory(
         }
     }
 
+#if !ANDROID
     public async Task<CapabilityDefinition?> FindCapabilityAsync(OverlayContextActionDescriptor action, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(action.ImplementationKey)) return null;
-        var available = await capabilities.DiscoverAsync(OperatingSystem.IsWindows() ? CapabilityPlatform.Windows : CapabilityPlatform.Linux, cancellationToken);
+        var available = await capabilities.DiscoverAsync(CurrentCapabilityPlatform(), cancellationToken);
         return available.FirstOrDefault(capability =>
             capability.ImplementationKey.Equals(action.ImplementationKey, StringComparison.OrdinalIgnoreCase));
     }
+#endif
 
     private async Task PopulateCatalogueAsync(NewChatPage page, CancellationToken cancellationToken)
     {
         var agents = await catalog.GetAgentsAsync(cancellationToken);
         var prompts = await catalog.GetPromptsAsync(cancellationToken);
-        var availableCapabilities = await capabilities.DiscoverAsync(OperatingSystem.IsWindows() ? CapabilityPlatform.Windows : CapabilityPlatform.Linux, cancellationToken);
+        var availableCapabilities = await capabilities.DiscoverAsync(CurrentCapabilityPlatform(), cancellationToken);
         var apps = await modes.GetModesAsync(cancellationToken);
         page.SetAddCatalogue(agents, availableCapabilities, prompts, apps);
     }
+
+    private static CapabilityPlatform CurrentCapabilityPlatform() =>
+        OperatingSystem.IsAndroid() ? CapabilityPlatform.Android :
+        OperatingSystem.IsWindows() ? CapabilityPlatform.Windows : CapabilityPlatform.Linux;
 }
-#endif

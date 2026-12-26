@@ -1,4 +1,3 @@
-#if !ANDROID
 using HavenOS.Apps.Assistants.Canonical;
 
 namespace Haven.Desktop.Services;
@@ -124,4 +123,3 @@ internal sealed class OriginalAssistantConversationProcessOwner :
             throw new AggregateException("The actual ordinary Chat process did not settle cleanly.", failures);
     }
 }
-#endif
