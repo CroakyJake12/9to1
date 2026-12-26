@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
@@ -381,7 +382,37 @@ public sealed class SecureLanMeshTransport(IMeshCapabilitySource capabilities) :
     {
         try
         {
-            return Dns.GetHostEntry(Dns.GetHostName()).AddressList.FirstOrDefault(address => address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(address) && IsPrivate(address)) ?? IPAddress.Loopback;
+            // Android commonly resolves its own host name to loopback only. Read the active
+            // network interfaces first so pairing offers advertise a reachable private LAN
+            // address; fall back to DNS and finally loopback.
+            IPAddress? linkLocal = null;
+            foreach (var network in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (network.OperationalStatus != OperationalStatus.Up ||
+                    network.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
+                    continue;
+                IPInterfaceProperties properties;
+                try { properties = network.GetIPProperties(); }
+                catch { continue; }
+                foreach (var unicast in properties.UnicastAddresses)
+                {
+                    var address = unicast.Address;
+                    if (address.AddressFamily != AddressFamily.InterNetwork ||
+                        IPAddress.IsLoopback(address) || !IsPrivate(address))
+                        continue;
+                    var bytes = address.GetAddressBytes();
+                    if (bytes[0] == 169 && bytes[1] == 254)
+                    {
+                        linkLocal ??= address;
+                        continue;
+                    }
+                    return address;
+                }
+            }
+            if (linkLocal is not null) return linkLocal;
+            return Dns.GetHostEntry(Dns.GetHostName()).AddressList.FirstOrDefault(address =>
+                address.AddressFamily == AddressFamily.InterNetwork &&
+                !IPAddress.IsLoopback(address) && IsPrivate(address)) ?? IPAddress.Loopback;
         }
         catch { return IPAddress.Loopback; }
     }
