@@ -607,7 +607,7 @@ internal sealed partial class ChatHavenScene : IDisposable
         _activeMessagePopup?.Dismiss();
         foreach (var existing in Root.Children.OfType<PopupMenu>().ToArray()) existing.Dismiss();
         var actions = choices.Select(choice => new PopupMenuItem(choice.Label, choice.Action)).ToArray();
-        var popup = new PopupMenu(anchor, Root, actions, width, title);
+        var popup = new PopupMenu(anchor, Root, actions, width, title, ToolsView.InterfaceScale);
         popup.Dismissed += (_, _) =>
         {
             if (ReferenceEquals(_activeMessagePopup, popup)) _activeMessagePopup = null;
@@ -903,7 +903,7 @@ internal sealed partial class ChatHavenScene : IDisposable
                     {{(_content is null ? "" : "<NativeHost Name=\"OwnerAvatar\" Column=\"0\" Width=\"32px\" Height=\"32px\" VerticalAlignment=\"Center\" />")}}
                     <NativeHost Name="ConversationHeaderHost" Column="{{(_content is null ? 0 : 1)}}" MinHeight="40px" VerticalAlignment="Center" />
                   </Container>
-                  <Button Name="ResolveProblems" Column="1" Variant="Ghost" IconKey="life-ring" Width="36px" Height="36px" MinHeight="36px" Padding="0px" Radius="10px" VerticalAlignment="Center" Visibility="Collapsed" />
+                  <Button Name="ResolveProblems" Column="1" Variant="Ghost" IconKey="life-ring" Width="36px" Height="36px" MinHeight="36px" Padding="0px" Radius="18px" VerticalAlignment="Center" Visibility="Collapsed" />
                   <NativeHost Name="ConversationToolsHost" Column="2" Width="124px" Height="36px" VerticalAlignment="Center" />
                 </Container>
                 <Container Name="ConversationBody" Row="1" Layout="Overlay" Width="100%" Height="100%">

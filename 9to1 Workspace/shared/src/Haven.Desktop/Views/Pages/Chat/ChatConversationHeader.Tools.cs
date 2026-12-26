@@ -140,9 +140,9 @@ internal sealed partial class ChatConversationHeaderBindings
         "Tools.ShowBack" => _panel is "graph" or "work" or "summary" or "delegated" or "outputs",
         "Tools.PanelTitle" => _panel switch
         {
-            "pinned" => "Pinned Summary", "options" => "Conversation Options", "graph" => "Action graph",
+            "pinned" => "Pinned summary", "options" => "Conversation options", "graph" => "Action graph",
             "work" => "Recorded work", "summary" => "Saved context summaries", "delegated" => "Delegated work",
-            "outputs" => "Outputs", _ => "Advanced Options"
+            "outputs" => "Outputs", _ => "More options"
         },
         "Tools.SummaryTitle" => _toolTask?.PromptSummary ?? _title,
         "Tools.SummaryPinned" => _summaryPinned,

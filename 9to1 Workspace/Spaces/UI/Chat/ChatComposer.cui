@@ -300,8 +300,8 @@
     </Container>
 
     <Container id="options-popup-slot" Type="Vertical Stack" IsVisible="False">
-      <Container id="settings-panel" Type="Grid" Width="{Binding Composer.OptionsPanelWidth}" RowSizes="Auto 1fr Auto" CellGap="12" Padding="16" CornerRadius="20"
-                 Background="{Resource CuiPopupSurfaceBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1"
+      <Container id="settings-panel" Type="Grid" Width="{Binding Composer.OptionsPanelWidth}" RowSizes="Auto 1fr Auto" CellGap="16" Padding="18" CornerRadius="{Resource CuiMenuRadius}"
+                 Background="{Resource CuiPopupSurfaceBrush}" BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}"
                  accessible-name="Conversation options">
         <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="8">
           <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
@@ -311,7 +311,7 @@
           <Text Column="1" Text="Sandbox · inherited" IsVisible="{Binding Composer.ShowApprovalMenu}" FontSize="12"
                 Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center"
                 tooltip="Approval choices retain the existing sandbox and permitted source scope." />
-          <Button id="options-close" Column="2" action="composer.cancel-options" FontSize="18" Width="44" Height="44"
+          <Button id="options-close" Column="2" action="composer.cancel-options" Padding="8" CornerRadius="16" MinWidth="32" MinHeight="32" Width="32" Height="32"
                   accessible-name="Close options" Chromeless="True" ><Image id="options-close-mark" Source="icon:close" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
         </Container>
         <Container id="options-scroll-body" Row="1" Type="Vertical Stack" CellGap="12" MinHeight="0"

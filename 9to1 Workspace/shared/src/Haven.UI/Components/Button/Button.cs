@@ -56,8 +56,17 @@ public sealed class Button : HavenElement, IHavenKeyboardInputTarget
 
     // Measurement and painting must agree on the room reserved before a
     // command label. Compact controls still keep their full hit area.
-    public double IconSize => GetValue(HavenProperties.MinHeight) is { Unit: HavenLengthUnit.Pixel, Value: <= 36 } ? 18d : 20d;
-    public double IconGap => IconSize == 18d ? 6d : 10d;
+    private static readonly HavenProperty<double> CommandScaleProperty = HavenPropertyRegistry.Register(
+        new HavenProperty<double>("Button.CommandScale", 0));
+    /// <summary>Opt into the shared compact command metrics without shrinking the pointer target.</summary>
+    public double CommandScale
+    {
+        get => GetValue(CommandScaleProperty);
+        set => SetValue(CommandScaleProperty, value > 0 && double.IsFinite(value) ? value : 0);
+    }
+    public double IconSize => CommandScale > 0 ? 18 * CommandScale :
+        GetValue(HavenProperties.MinHeight) is { Unit: HavenLengthUnit.Pixel, Value: <= 36 } ? 18d : 20d;
+    public double IconGap => CommandScale > 0 ? 12 * CommandScale : IconSize == 18d ? 6d : 10d;
     public double IconAdvance => string.IsNullOrWhiteSpace(IconKey) ? 0d : IconSize + IconGap;
 
     public string Content

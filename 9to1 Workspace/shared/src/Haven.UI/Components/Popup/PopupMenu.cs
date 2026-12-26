@@ -15,14 +15,19 @@ public sealed record PopupMenuItem(
 public sealed class PopupMenu : Container
 {
     private const double Edge = 8d;
-    private const double AnchorGap = 2d;
+    private const double AnchorGap = 6d;
+    private const double Inset = 9, RowHeight = 42;
+    public double Scale { get; }
+    public double NaturalHeight(int rows) => (2 * Inset + Math.Max(1, rows) * RowHeight) * Scale;
 
-    public PopupMenu(HavenElement anchor, HavenElement sceneRoot, IReadOnlyList<PopupMenuItem> items, double menuWidth = 220d, string accessibleName = "Actions menu")
+    public PopupMenu(HavenElement anchor, HavenElement sceneRoot, IReadOnlyList<PopupMenuItem> items, double menuWidth = 220d, string accessibleName = "Actions menu", double scale = 1)
     {
         ArgumentNullException.ThrowIfNull(anchor);
         ArgumentNullException.ThrowIfNull(sceneRoot);
         ArgumentNullException.ThrowIfNull(items);
         Anchor = anchor;
+        Scale = double.IsFinite(scale) && scale > 0 ? scale : 1;
+        menuWidth *= Scale;
 
         Layout = HavenLayout.Canvas;
         Name = "PopupMenuOverlay";
@@ -51,10 +56,10 @@ public sealed class PopupMenu : Container
         Card.SetValue(HavenProperties.MaxWidth, HavenLength.Percent(92));
         Card.SetValue(HavenProperties.Background, "SurfaceRaised");
         Card.SetValue(HavenProperties.BorderColor, "Border");
-        Card.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
-        Card.SetValue(HavenProperties.Padding, HavenThickness.Uniform(HavenLength.Px(6)));
-        Card.SetValue(HavenProperties.Gap, HavenLength.Px(2));
-        Card.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(14)));
+        Card.SetValue(HavenProperties.BorderWidth, HavenLength.Px(0));
+        Card.SetValue(HavenProperties.Padding, HavenThickness.Uniform(HavenLength.Px(Inset * Scale)));
+        Card.SetValue(HavenProperties.Gap, HavenLength.Px(0));
+        Card.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(20 * Scale)));
         Card.SetValue(HavenProperties.Shadow, "Card");
         Card.SetValue(HavenProperties.ZIndex, 1);
 
@@ -64,13 +69,18 @@ public sealed class PopupMenu : Container
             {
                 Content = item.Label,
                 IconKey = item.IconKey,
-                Variant = item.Destructive ? ButtonVariant.Danger : ButtonVariant.Navigation
+                CommandScale = Scale,
+                Variant = ButtonVariant.Navigation
             };
             menuItem.SetValue(HavenProperties.Width, HavenLength.Percent(100));
-            menuItem.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
-            menuItem.SetValue(HavenProperties.Padding, HavenThickness.Parse("7px 10px"));
-            menuItem.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(10)));
-            menuItem.SetValue(HavenProperties.FontSize, 13d);
+            menuItem.SetValue(HavenProperties.MinHeight, HavenLength.Px(RowHeight * Scale));
+            var horizontal = HavenLength.Px(14 * Scale);
+            var vertical = HavenLength.Px(8 * Scale);
+            menuItem.SetValue(HavenProperties.Padding, new HavenThickness(horizontal, vertical, horizontal, vertical));
+            menuItem.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(10 * Scale)));
+            menuItem.SetValue(HavenProperties.FontSize, 14d * Scale);
+            menuItem.SetValue(HavenProperties.FontWeight, 550);
+            if (item.Destructive) menuItem.SetValue(HavenProperties.Foreground, "Danger");
             menuItem.SetValue(HavenProperties.Enabled, item.Enabled);
             menuItem.SetState(HavenElementState.Disabled, !item.Enabled);
             menuItem.Invoked += (_, _) =>
@@ -104,7 +114,7 @@ public sealed class PopupMenu : Container
         var anchorTop = anchor.Bounds.Y - sceneRoot.Bounds.Y;
         var anchorRight = anchor.Bounds.Right - sceneRoot.Bounds.X;
         var anchorBottom = anchor.Bounds.Bottom - sceneRoot.Bounds.Y;
-        var estimatedHeight = 12d + Math.Max(1, itemCount) * 36d;
+        var estimatedHeight = NaturalHeight(itemCount);
 
         var left = Math.Clamp(anchorRight - menuWidth, Edge, Math.Max(Edge, rootWidth - menuWidth - Edge));
         var top = anchorBottom + AnchorGap;

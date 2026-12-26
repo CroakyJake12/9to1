@@ -212,7 +212,7 @@ internal sealed class ChatConversationHeaderCuiView : ContentControl, IDisposabl
     {
         _bindings = bindings;
         var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
-        registry.RegisterImageSourceResolver(HavenPackagedSvgResolver.Resolve);
+        NineToOne.Web.BrowserCanonicalIcons.Register(registry, HavenPackagedSvgResolver.Resolve);
         // The typed native seam retains this authored switch even while the
         // availability binding removes its cell from the visible layout.
         registry.BindAuthoredControl("chat-conversation-temporary", _ => _temporarySwitch = new ToggleSwitch());

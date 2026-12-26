@@ -15,10 +15,10 @@
         <Text Name="ActivityOutcome" Content="" FontSize="12" Foreground="TextSecondary" VerticalAlignment="Center" />
       </Container>
       <Container Name="MessageActions" Layout="Wrap" Gap="4px" HorizontalAlignment="Start">
-        <Button Name="MessageCopy" Variant="Ghost" IconKey="copy" Content="" Width="34px" Height="34px" MinHeight="34px" Padding="0px" Radius="12px" Foreground="TextSecondary" />
-        <Button Name="MessageRead" Variant="Ghost" IconKey="volume" Content="" Width="34px" Height="34px" MinHeight="34px" Padding="0px" Radius="12px" Foreground="TextSecondary" />
-        <Button Name="MessageRetry" Variant="Ghost" IconKey="retry" Content="" Width="34px" Height="34px" MinHeight="34px" Padding="0px" Radius="12px" Foreground="TextSecondary" />
-        <Button Name="MessageMenu" Variant="Ghost" IconKey="more" Content="" Width="34px" Height="34px" MinHeight="34px" Padding="0px" Radius="12px" Foreground="TextSecondary" />
+        <Button Name="MessageCopy" Variant="Ghost" IconKey="copy" Content="" Width="36px" Height="36px" MinHeight="36px" Padding="0px" Radius="18px" Foreground="TextSecondary" />
+        <Button Name="MessageRead" Variant="Ghost" IconKey="volume" Content="" Width="36px" Height="36px" MinHeight="36px" Padding="0px" Radius="18px" Foreground="TextSecondary" />
+        <Button Name="MessageRetry" Variant="Ghost" IconKey="refresh" Content="" Width="36px" Height="36px" MinHeight="36px" Padding="0px" Radius="18px" Foreground="TextSecondary" />
+        <Button Name="MessageMenu" Variant="Ghost" IconKey="more" Content="" Width="36px" Height="36px" MinHeight="36px" Padding="0px" Radius="18px" Foreground="TextSecondary" />
       </Container>
     </Container>
   </Container>

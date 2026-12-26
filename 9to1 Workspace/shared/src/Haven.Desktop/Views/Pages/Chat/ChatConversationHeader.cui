@@ -25,27 +25,27 @@
       </Container>
     </Container>
     <Container id="chat-conversation-task-controls" Margin="0 8 0 0" Type="Wrap" CellGap="8" IsVisible="{Binding Header.HasTaskControls}">
-      <Button id="chat-conversation-task-pause" Action="PauseTask" IsVisible="{Binding Header.PauseVisible}" Interactive="{Binding Header.CanPauseTask}" MinHeight="{Binding Header.ControlHeight}" Padding="12 6" BorderWidth="0" AccessibleName="{Binding Header.PauseLabel}" Tooltip="Pause this task at its supported boundary">
+      <Button id="chat-conversation-task-pause" Action="PauseTask" IsVisible="{Binding Header.PauseVisible}" Interactive="{Binding Header.CanPauseTask}" MinHeight="{Binding Header.ControlHeight}" Padding="13 7" CornerRadius="18" FontSize="13" FontWeight="600" BorderWidth="0" AccessibleName="{Binding Header.PauseLabel}" Tooltip="Pause this task at its supported boundary">
         <Container id="conversation-header-container-001" Type="Horizontal Stack" CellGap="6">
-          <Image id="conversation-header-image-002" Source="avares://Haven/Assets/composer-pause.svg" Width="16" Height="16" />
+          <Image id="conversation-header-image-002" Source="icon:pause" Width="16" Height="16" />
           <Text id="conversation-header-text-003" Text="{Binding Header.PauseLabel}" />
         </Container>
       </Button>
-      <Button id="chat-conversation-task-resume" Action="ResumeTask" IsVisible="{Binding Header.ResumeVisible}" Interactive="{Binding Header.CanResumeTask}" MinHeight="{Binding Header.ControlHeight}" Padding="12 6" BorderWidth="0" AccessibleName="{Binding Header.ResumeLabel}" Tooltip="Resume this same task from its acknowledged continuation">
+      <Button id="chat-conversation-task-resume" Action="ResumeTask" IsVisible="{Binding Header.ResumeVisible}" Interactive="{Binding Header.CanResumeTask}" MinHeight="{Binding Header.ControlHeight}" Padding="13 7" CornerRadius="18" FontSize="13" FontWeight="600" BorderWidth="0" AccessibleName="{Binding Header.ResumeLabel}" Tooltip="Resume this same task from its acknowledged continuation">
         <Container id="conversation-header-container-004" Type="Horizontal Stack" CellGap="6">
-          <Image id="conversation-header-image-005" Source="avares://Haven/Assets/composer-resume.svg" Width="16" Height="16" />
+          <Image id="conversation-header-image-005" Source="icon:play" Width="16" Height="16" />
           <Text id="conversation-header-text-006" Text="{Binding Header.ResumeLabel}" />
         </Container>
       </Button>
-      <Button id="chat-conversation-task-stop" Action="StopTask" Interactive="{Binding Header.CanStopTask}" MinHeight="{Binding Header.ControlHeight}" Padding="12 6" BorderWidth="0" AccessibleName="{Binding Header.StopLabel}" Tooltip="Stop this task and retain its recorded work">
+      <Button id="chat-conversation-task-stop" Action="StopTask" Interactive="{Binding Header.CanStopTask}" MinHeight="{Binding Header.ControlHeight}" Padding="13 7" CornerRadius="18" FontSize="13" FontWeight="600" BorderWidth="0" AccessibleName="{Binding Header.StopLabel}" Tooltip="Stop this task and retain its recorded work">
         <Container id="conversation-header-container-007" Type="Horizontal Stack" CellGap="6">
-          <Image id="conversation-header-image-008" Source="avares://Haven/Assets/composer-stop.svg" Width="16" Height="16" />
+          <Image id="conversation-header-image-008" Source="icon:stop" Width="16" Height="16" />
           <Text id="conversation-header-text-009" Text="{Binding Header.StopLabel}" />
         </Container>
       </Button>
-      <Button id="chat-conversation-task-end-pass" Action="EndPass" IsVisible="{Binding Header.EndPassVisible}" Interactive="{Binding Header.CanEndPass}" MinHeight="{Binding Header.ControlHeight}" Padding="12 6" BorderWidth="0" AccessibleName="{Binding Header.EndPassLabel}" Tooltip="End this acknowledged paused pass">
+      <Button id="chat-conversation-task-end-pass" Action="EndPass" IsVisible="{Binding Header.EndPassVisible}" Interactive="{Binding Header.CanEndPass}" MinHeight="{Binding Header.ControlHeight}" Padding="13 7" CornerRadius="18" FontSize="13" FontWeight="600" BorderWidth="0" AccessibleName="{Binding Header.EndPassLabel}" Tooltip="End this acknowledged paused pass">
         <Container id="conversation-header-container-010" Type="Horizontal Stack" CellGap="6">
-          <Image id="conversation-header-image-011" Source="avares://Haven/Assets/composer-stop.svg" Width="16" Height="16" />
+          <Image id="conversation-header-image-011" Source="icon:stop" Width="16" Height="16" />
           <Text id="conversation-header-text-012" Text="{Binding Header.EndPassLabel}" />
         </Container>
       </Button>

@@ -10,6 +10,7 @@ internal sealed partial class ChatHavenScene
     private readonly Dictionary<Guid, ChatSceneMessage> _presentedMessages = [];
     private const string ReadAloudUnavailableReason = "Read aloud is not available in this chat yet.";
     private bool _compactMessageActions;
+    private double _messageScale = 1;
     private HavenElement? _messagePopupAnchor;
     private int _messagePopupRows;
 
@@ -69,9 +70,11 @@ internal sealed partial class ChatHavenScene
             SetEnabled("MessageRetry", !_safetyLocked && !_isSending && !message.IsStreaming && _modelAvailable);
         }
         else SetEnabled("MessageEdit", !_safetyLocked && !_isSending);
-        var size = _compactMessageActions ? 44d : 34d;
+        var size = (_compactMessageActions ? 44d : 36d) * _messageScale;
         foreach (var button in item.GetComponent<Container>("MessageActions").Children.OfType<HavenButton>())
         {
+            button.CommandScale = _messageScale;
+            button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(size / 2)));
             button.SetValue(HavenProperties.Width, HavenLength.Px(size));
             button.SetValue(HavenProperties.Height, HavenLength.Px(size));
             button.SetValue(HavenProperties.MinHeight, HavenLength.Px(size));
@@ -102,8 +105,15 @@ internal sealed partial class ChatHavenScene
     {
         if (_disposed) return;
         var compact = Root.Bounds.Width > 0 && Root.Bounds.Width / Math.Max(.5, ToolsView.InterfaceScale) <= 640;
-        if (compact != _compactMessageActions)
+        if (compact != _compactMessageActions || _messageScale != ToolsView.InterfaceScale)
         {
+            _messageScale = ToolsView.InterfaceScale;
+            ResolveProblems.CommandScale = _messageScale;
+            var size = 36d * _messageScale;
+            ResolveProblems.SetValue(HavenProperties.Width, HavenLength.Px(size));
+            ResolveProblems.SetValue(HavenProperties.Height, HavenLength.Px(size));
+            ResolveProblems.SetValue(HavenProperties.MinHeight, HavenLength.Px(size));
+            ResolveProblems.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(size / 2)));
             _compactMessageActions = compact;
             RefreshMessageActionAvailability();
         }
@@ -144,11 +154,11 @@ internal sealed partial class ChatHavenScene
             actions.Add(Item("Read aloud", ChatMessageAction.ReadAloud, "volume"));
             actions.Add(Item("Retry", ChatMessageAction.Regenerate, "retry"));
         }
-        else actions.Add(Item("Edit", ChatMessageAction.Edit, "pen"));
-        actions.Add(Item("Branch", ChatMessageAction.Branch, "chat"));
+        else actions.Add(Item("Edit", ChatMessageAction.Edit, "edit"));
+        actions.Add(Item("Branch chat", ChatMessageAction.Branch, "workflow"));
         actions.Add(Item("Sources", ChatMessageAction.Sources, "book"));
-        if (role == MessageRole.User) actions.Add(Item("Delete message", ChatMessageAction.Delete, "close", true));
-        var popup = new PopupMenu(anchor, Root, actions, 236d, "Message actions");
+        if (role == MessageRole.User) actions.Add(Item("Delete message", ChatMessageAction.Delete, "delete", true));
+        var popup = new PopupMenu(anchor, Root, actions, 236d, "Message actions", _messageScale);
         popup.Dismissed += (_, _) =>
         {
             if (!ReferenceEquals(_activeMessagePopup, popup)) return;
@@ -174,12 +184,12 @@ internal sealed partial class ChatHavenScene
     private void PositionMessagePopup(PopupMenu popup, HavenElement anchor, int rows)
     {
         const double edge = 8, gap = 6;
-        var width = Math.Max(1, Math.Min(236, Root.Bounds.Width - edge * 2));
+        var width = Math.Max(1, Math.Min(236 * popup.Scale, Root.Bounds.Width - edge * 2));
         var topLimit = Math.Max(edge, ConversationViewport.Bounds.Y - Root.Bounds.Y);
         var bottomLimit = Math.Max(topLimit + 1, Math.Min(ConversationViewport.Bounds.Bottom, ComposerHost.Bounds.Y - edge) - Root.Bounds.Y);
         var anchorTop = anchor.Bounds.Y - Root.Bounds.Y;
         var anchorBottom = anchor.Bounds.Bottom - Root.Bounds.Y;
-        var natural = 12 + rows * 36d;
+        var natural = popup.NaturalHeight(rows);
         var below = Math.Max(0, bottomLimit - anchorBottom - gap);
         var above = Math.Max(0, anchorTop - topLimit - gap);
         var downward = natural <= below || below >= above;

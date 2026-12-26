@@ -48,7 +48,7 @@ internal sealed class ChatConversationToolsCuiView : ContentControl, IDisposable
     {
         _bindings = bindings; _composer = composer;
         var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
-        registry.RegisterImageSourceResolver(HavenPackagedSvgResolver.Resolve);
+        NineToOne.Web.BrowserCanonicalIcons.Register(registry, HavenPackagedSvgResolver.Resolve);
         registry.BindAuthoredControl("conversation-tool-panel-slot", _ => _panelSlot);
         foreach (var key in new[] { "pinned", "options", "advanced" })
         {
