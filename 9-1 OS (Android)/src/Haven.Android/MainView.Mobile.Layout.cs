@@ -42,26 +42,28 @@ public sealed partial class MainView
 
         var body = root.Children
             .OfType<Grid>()
-            .FirstOrDefault(candidate => Grid.GetRow(candidate) == 1)
+            .FirstOrDefault(candidate => candidate.Children.Contains(ContentArea))
             ?? throw new InvalidOperationException("9to1's main content grid was not found.");
-        var contentHost = body.Children
-            .OfType<Grid>()
-            .FirstOrDefault(candidate => Grid.GetColumn(candidate) == 1)
-            ?? throw new InvalidOperationException("9to1's content host was not found.");
 
         TopRail.IsVisible = false;
         SidebarControl.IsVisible = false;
         NativeSidebarHost.IsVisible = false;
         ShellContextBar.IsVisible = false;
+        root.RowDefinitions = new RowDefinitions("Auto,*,Auto");
+        Grid.SetRow(body, 1);
         body.ColumnDefinitions = new ColumnDefinitions("*");
         body.Margin = new Thickness(0);
-        Grid.SetColumn(contentHost, 0);
-        Grid.SetColumnSpan(contentHost, 1);
+        Grid.SetColumn(ContentArea, 0);
+        Grid.SetColumnSpan(ContentArea, 1);
+        Grid.SetColumn(NativeOverlayLayer, 0);
+        Grid.SetColumnSpan(NativeOverlayLayer, 1);
+        Grid.SetColumn(OverlayHost, 0);
+        Grid.SetColumnSpan(OverlayHost, 1);
 
         ContentArea.BorderThickness = new Thickness(0);
         ContentArea.CornerRadius = new CornerRadius(0);
         ContentArea.Background = ResourceBrush("HavenBackgroundBrush");
-        PageContent.Margin = new Thickness(0, 0, 0, 92);
+        PageContent.Margin = new Thickness(0);
 
         _mobileHeader = BuildMobileHeader();
         Grid.SetRow(_mobileHeader, 0);
@@ -69,12 +71,12 @@ public sealed partial class MainView
         root.Children.Add(_mobileHeader);
 
         _mobileBottomAffordance = BuildHistoryAffordance();
-        Grid.SetRow(_mobileBottomAffordance, 1);
+        Grid.SetRow(_mobileBottomAffordance, 2);
         _mobileBottomAffordance.ZIndex = 40;
         root.Children.Add(_mobileBottomAffordance);
 
         _mobileHomeFooter = BuildHomeFooter();
-        Grid.SetRow(_mobileHomeFooter, 1);
+        Grid.SetRow(_mobileHomeFooter, 2);
         _mobileHomeFooter.ZIndex = 45;
         root.Children.Add(_mobileHomeFooter);
 
@@ -83,14 +85,14 @@ public sealed partial class MainView
             IsVisible = false,
             Background = new SolidColorBrush(Color.FromArgb(105, 0, 0, 0))
         };
-        Grid.SetRowSpan(_mobileDrawerScrim, 2);
+        Grid.SetRowSpan(_mobileDrawerScrim, 3);
         _mobileDrawerScrim.ZIndex = 90;
         _mobileDrawerScrim.Tapped += (_, _) => CloseMobileDrawer();
         root.Children.Add(_mobileDrawerScrim);
 
         _mobileDrawerContent = new StackPanel { Spacing = 10 };
         _mobileDrawer = BuildDrawer(_mobileDrawerContent);
-        Grid.SetRowSpan(_mobileDrawer, 2);
+        Grid.SetRowSpan(_mobileDrawer, 3);
         _mobileDrawer.ZIndex = 100;
         root.Children.Add(_mobileDrawer);
         SizeChanged += (_, _) => RefreshMobileLayout();
@@ -112,7 +114,7 @@ public sealed partial class MainView
         var compactWidth = width > 0 && width < 420;
         var landscape = width > 0 && height > 0 && width > height;
 
-        PageContent.Margin = new Thickness(0, 0, 0, landscape ? 76 : compactWidth ? 84 : 92);
+        PageContent.Margin = new Thickness(0);
 
         if (_mobileDrawer is not null)
         {

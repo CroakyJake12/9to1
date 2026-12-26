@@ -138,11 +138,7 @@ public sealed partial class MainView
             _mobileBottomAffordance.IsVisible = showChatAffordance;
         if (_mobileHomeFooter is not null)
             _mobileHomeFooter.IsVisible = isHome;
-        PageContent.Margin = isHome
-            ? new Thickness(0, 0, 0, 78)
-            : showChatAffordance
-                ? new Thickness(0, 0, 0, 112)
-                : new Thickness(0);
+        PageContent.Margin = new Thickness(0);
         RefreshMobileTabs();
     }
 
