@@ -4,7 +4,8 @@ public sealed partial class AssistantsCuiBindings
 {
     private AssistantConfigurationDraft? _avatarDraft;
     private long _avatarDraftGeneration;
-    private bool _avatarChooserVisible;
+    private enum IconPage { Avatar, Image, Flat }
+    private IconPage _iconPage;
     private string? _dotPreview, _imageError;
     internal bool CanImportPhoto { get; set; }
     private IReadOnlyList<AvatarRow> _avatarRows = [];
@@ -12,37 +13,34 @@ public sealed partial class AssistantsCuiBindings
     {
         internal AvatarRow(AssistantAvatarCatalogue.Choice original) => Original = original;
         internal AssistantAvatarCatalogue.Choice Original { get; }
-        public string Id => Original.Description + "-" + Original.Key;
+        public string Id => Original.Key;
         public string IconKey => Original.Key;
         public string Label => Original.Label;
         public string Description => Original.Description;
     }
     private bool CanChooseAvatar => Current && !_unavailable && !_snapshot.IsRetiring &&
         _route == "configuration" && _draft is not null && !Busy;
-    private bool HasCurrentAvatarRows => CanChooseAvatar && _avatarChooserVisible &&
+    private bool HasCurrentAvatarRows => CanChooseAvatar && _iconPage != IconPage.Image &&
         ReferenceEquals(_draft, _avatarDraft) && _draft!.OriginalGeneration == _avatarDraftGeneration;
-    internal void ShowAvatarChooser()
+
+    internal void SwitchIconPage(string command)
     {
         if (!CanChooseAvatar) return;
-        _avatarDraft = _draft; _avatarDraftGeneration = _draft!.OriginalGeneration;
-        _dotPreview = AssistantAvatarCatalogue.DisplayKey(_draft.Configuration.IconResourceId, _draft.Configuration.Name);
-        if (!AssistantAvatarCatalogue.TryDot(_dotPreview, out _, out _)) _dotPreview = AssistantAvatarCatalogue.DisplayKey(null, _draft.Configuration.Name);
-        BuildAvatarPalette();
-        _avatarChooserVisible = true; Refresh();
+        _iconPage = command switch
+        {
+            "assistants.avatar.image" => IconPage.Image,
+            "assistants.avatar.flat" => IconPage.Flat,
+            _ => IconPage.Avatar
+        };
+        RefreshAvatarConfiguration();
     }
-    internal void CancelAvatarChooser() { _avatarChooserVisible = false; _avatarRows = []; Refresh(); }
+
     internal void ChooseOriginalAvatar(object? parameter)
     {
         if (!IsCurrentAvatarRow(parameter) || parameter is not AvatarRow row) return;
-        if (AssistantAvatarCatalogue.TryDot(row.Original.Key, out _, out _))
-        {
-            _dotPreview = row.Original.Key;
-            BuildAvatarPalette();
-            RefreshAvatarConfiguration();
-            return;
-        }
         SetDraftAvatar(row.Original.Key);
     }
+
     private void BuildAvatarPalette()
     {
         AssistantAvatarCatalogue.TryDot(_dotPreview, out var colour, out var face);
@@ -53,20 +51,17 @@ public sealed partial class AssistantsCuiBindings
         _avatarRows = Array.AsReadOnly(tones.Concat(faces)
             .Concat(AssistantAvatarCatalogue.Choices.Select(c => new AvatarRow(c))).ToArray());
     }
-    internal void AcceptDot()
-    {
-        if (HasCurrentAvatarRows && AssistantAvatarCatalogue.TryDot(_dotPreview, out _, out _)) SetDraftAvatar(_dotPreview!);
-    }
     internal void SetPhotoError(string? message) { _imageError = message; RefreshAvatarConfiguration(); }
     internal void SetDraftAvatar(string key)
     {
         if (!CanChooseAvatar || _draft is not { } draft) return;
         _imageError = null;
         draft.SetConfiguration(draft.Configuration with { IconResourceId = key });
-        _avatarChooserVisible = false; _avatarRows = []; Refresh();
+        Refresh();
     }
     private bool IsCurrentAvatarRow(object? value) => HasCurrentAvatarRows && value is AvatarRow row &&
-        _avatarRows.Any(original => ReferenceEquals(original, row));
+        _avatarRows.Any(original => ReferenceEquals(original, row)) &&
+        (_iconPage == IconPage.Avatar) == AssistantAvatarCatalogue.TryDot(row.IconKey, out _, out _);
     private bool TryGetAvatarItemValue(object item, string path, out object? value)
     {
         value = null;
@@ -76,18 +71,34 @@ public sealed partial class AssistantsCuiBindings
     }
     private void RefreshAvatarConfiguration()
     {
-        if (_avatarChooserVisible && (_route != "configuration" || !ReferenceEquals(_draft, _avatarDraft) ||
-            _draft?.OriginalGeneration != _avatarDraftGeneration)) { _avatarChooserVisible = false; _avatarRows = []; }
-        var key = _avatarChooserVisible && _dotPreview is not null ? _dotPreview :
-            AssistantAvatarCatalogue.DisplayKey(_draft?.Configuration.IconResourceId, _draft?.Configuration.Name);
+        var saved = _draft?.Configuration.IconResourceId;
+        var key = AssistantAvatarCatalogue.DisplayKey(saved, _draft?.Configuration.Name);
+        if (!ReferenceEquals(_avatarDraft, _draft))
+        {
+            _avatarDraft = _draft;
+            _imageError = null;
+            _iconPage = saved?.StartsWith("photo-", StringComparison.Ordinal) == true ? IconPage.Image :
+                AssistantAvatarCatalogue.TryDot(key, out _, out _) ? IconPage.Avatar : IconPage.Flat;
+        }
+        _avatarDraftGeneration = _draft?.OriginalGeneration ?? 0;
+        var dot = AssistantAvatarCatalogue.TryDot(key, out _, out _) ? key :
+            AssistantAvatarCatalogue.DisplayKey(null, _draft?.Configuration.Name);
+        if (_dotPreview != dot || _avatarRows.Count == 0)
+        {
+            _dotPreview = dot;
+            BuildAvatarPalette();
+        }
+        Set("DesigningAvatar", _iconPage == IconPage.Avatar);
+        Set("ChoosingImage", _iconPage == IconPage.Image);
+        Set("ChoosingIcon", _iconPage == IconPage.Flat);
         Set("CanChooseAvatar", CanChooseAvatar);
         Set("CanUploadPhoto", CanImportPhoto);
         Set("DraftAvatarKey", key);
         Set("DraftAvatarLabel", AssistantAvatarCatalogue.Label(key));
         Set("ShowPhotoError", _imageError is not null);
         Set("AvatarResourceStatus", _imageError ?? "");
-        Set("ShowAvatarChooser", _avatarChooserVisible); Set("CanSelectAvatar", HasCurrentAvatarRows);
-        if (HasCurrentAvatarRows)
+        Set("CanSelectAvatar", HasCurrentAvatarRows);
+        if (_draft is not null && _route == "configuration")
         {
             Set("AvatarColours", _avatarRows.Where(row => row.Description == "Colour").ToArray());
             Set("AvatarFaces", _avatarRows.Where(row => row.Description == "Expression").ToArray());

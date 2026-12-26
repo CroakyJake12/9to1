@@ -543,10 +543,10 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
             case "assistants.configuration.effort.choose" when parameter is AssistantsCuiBindings.EffortRow effort:
                 PublishSynchronous(() => Bindings.ChooseConfiguredEffort(effort.Original)); break;
             case "assistants.avatar.photo": await ImportAvatarAsync(token); break;
-            case "assistants.avatar.apply": PublishSynchronous(Bindings.AcceptDot); break;
-            case "assistants.avatar.choose": PublishSynchronous(Bindings.ShowAvatarChooser); break;
+            case "assistants.avatar.choose":
+            case "assistants.avatar.flat":
+            case "assistants.avatar.image": PublishSynchronous(() => Bindings.SwitchIconPage(command)); break;
             case "assistants.avatar.select": PublishSynchronous(() => Bindings.ChooseOriginalAvatar(parameter)); break;
-            case "assistants.avatar.cancel": PublishSynchronous(Bindings.CancelAvatarChooser); break;
             case "assistants.configuration.save": await SaveConfigurationAsync(token); break;
             case "assistants.refresh": await SourceAsync(() => _controller.InitializeAsync(token)); break;
             case "assistants.open" when parameter is AssistantsCuiBindings.AssistantRow assistant:

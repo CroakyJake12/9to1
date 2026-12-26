@@ -16,15 +16,20 @@
           <Button id="configuration-back" Column="1" action="assistants.configuration.back" Interactive="{Binding CanLeaveConfiguration}" Background="Transparent" BorderWidth="0" MinHeight="34" Padding="12,6">Back</Button>
         </Container>
         <Text Text="{Binding ConfigurationIdentityLabel}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="13" Margin="0,0,0,8" />
-        <Container Type="Grid" ColumnSizes="64 1fr" CellGap="16">
-          <Object Type="AssistantAvatar" Text="{Binding DraftAvatarKey}" Width="64" Height="64" AccessibleName="{Binding DraftAvatarLabel}" />
-          <Container Column="1" Type="Wrap" CellGap="8" VerticalAlignment="Center">
-            <Button action="assistants.avatar.choose" Interactive="{Binding CanChooseAvatar}" Padding="12,7" CornerRadius="16">Design avatar</Button>
-            <Button action="assistants.avatar.photo" Active="{Binding CanUploadPhoto}" Interactive="{Binding CanChooseAvatar}" Padding="12,7" CornerRadius="16" Tooltip="Choose a PNG, JPEG or WebP image on this device">Upload image</Button>
+        <Text FontWeight="700">Name</Text>
+        <Input id="assistant-name" Type="Text" MinHeight="36" AccessibleName="Assistant name" PlaceholderText="For example, Robin" Value="{Binding DraftName, Mode=TwoWay}" Interactive="{Binding CanEditConfiguration}" />
+        <Container Type="Grid" ColumnSizes="60 1fr" CellGap="16" Margin="0,3,0,0">
+          <Object id="assistant-avatar-preview" Type="AssistantAvatar" Text="{Binding DraftAvatarKey}" Width="60" Height="60" AccessibleName="{Binding DraftAvatarLabel}" VerticalAlignment="Center" />
+          <Container Type="Vertical Stack" Column="1" CellGap="6">
+            <Text FontWeight="700">Icon</Text>
+            <Container id="assistant-icon-tabs" Type="Grid" ColumnSizes="Auto Auto Auto" HorizontalAlignment="Left" CellGap="2" Padding="3" CornerRadius="20" Background="{Resource CuiPanelBrush}">
+              <Button id="assistant-icon-tab-choose" Column="0" action="assistants.avatar.choose" Interactive="{Binding CanChooseAvatar}" Selected="{Binding DesigningAvatar}" SelectionRole="Navigation" Padding="7,5" MinHeight="31" CornerRadius="16" Background="Transparent" BorderWidth="0" FontSize="13" FontWeight="650">Avatar</Button>
+              <Button id="assistant-icon-tab-image" Column="1" action="assistants.avatar.image" Interactive="{Binding CanChooseAvatar}" Selected="{Binding ChoosingImage}" SelectionRole="Navigation" Padding="7,5" MinHeight="31" CornerRadius="16" Background="Transparent" BorderWidth="0" FontSize="13" FontWeight="650">Image</Button>
+              <Button id="assistant-icon-tab-flat" Column="2" action="assistants.avatar.flat" Interactive="{Binding CanChooseAvatar}" Selected="{Binding ChoosingIcon}" SelectionRole="Navigation" Padding="7,5" MinHeight="31" CornerRadius="16" Background="Transparent" BorderWidth="0" FontSize="13" FontWeight="650">Flat Icon</Button>
+            </Container>
           </Container>
         </Container>
-        <Text Text="{Binding AvatarResourceStatus}" Active="{Binding ShowPhotoError}" TextWrapping="Wrap" />
-        <Container Type="Vertical Stack" CellGap="10" Active="{Binding ShowAvatarChooser}">
+        <Container id="assistant-build-avatar" Type="Vertical Stack" Active="{Binding DesigningAvatar}" CellGap="6">
           <Text FontWeight="650" FontSize="13">Colour</Text>
           <Container id="assistant-avatarcolours-container" Type="Wrap" CellGap="5">
             <Repeat id="assistant-avatarcolours-repeat" Source="{Binding AvatarColours}" As="avatar" Key="{Binding avatar.Id}">
@@ -41,7 +46,13 @@
               </Button>
             </Repeat>
           </Container>
-          <Text FontWeight="650" FontSize="13">Icons</Text>
+        </Container>
+        <Container id="assistant-use-image" Type="Vertical Stack" Active="{Binding ChoosingImage}" CellGap="8">
+          <Button id="assistant-upload-image" action="assistants.avatar.photo" Interactive="{Binding CanUploadPhoto}" HorizontalAlignment="Left" Padding="14,7" CornerRadius="17">Upload image</Button>
+          <Text FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}">Choose a PNG, JPEG or WebP. A cropped copy stays on this device.</Text>
+          <Text Text="{Binding AvatarResourceStatus}" Active="{Binding ShowPhotoError}" TextWrapping="Wrap" />
+        </Container>
+        <Container id="assistant-use-icon" Type="Vertical Stack" Active="{Binding ChoosingIcon}">
           <Container id="assistant-avatarchoices-container" Type="Wrap" CellGap="5">
             <Repeat id="assistant-avatarchoices-repeat" Source="{Binding AvatarChoices}" As="avatar" Key="{Binding avatar.Id}">
               <Button id="assistant-avatarchoices-button" action="ChooseAssistantAvatar" Interactive="{Binding CanSelectAvatar}" AccessibleName="{Binding avatar.Label}" Tooltip="{Binding avatar.Label}" Padding="5" CornerRadius="12" Background="Transparent" BorderWidth="0">
@@ -49,13 +60,7 @@
               </Button>
             </Repeat>
           </Container>
-          <Container Type="Wrap" CellGap="8">
-            <Button action="assistants.avatar.apply" Interactive="{Binding CanSelectAvatar}" AccentRole="Primary">Use avatar</Button>
-            <Button action="assistants.avatar.cancel" Interactive="{Binding CanChooseAvatar}" Background="Transparent" BorderWidth="0">Cancel</Button>
-          </Container>
         </Container>
-        <Text FontWeight="700">Name</Text>
-        <Input id="assistant-name" Type="Text" MinHeight="36" AccessibleName="Assistant name" PlaceholderText="For example, Robin" Value="{Binding DraftName, Mode=TwoWay}" Interactive="{Binding CanEditConfiguration}" />
         <Text FontWeight="700">Description (optional)</Text>
         <Input id="assistant-description" Type="Text" MinHeight="36" AccessibleName="Assistant description" PlaceholderText="What this Assistant helps you with" Value="{Binding DraftDescription, Mode=TwoWay}" Interactive="{Binding CanEditConfiguration}" />
         <Text FontWeight="700">Instructions (optional)</Text>
