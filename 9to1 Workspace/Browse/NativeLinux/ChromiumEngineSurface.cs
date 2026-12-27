@@ -535,38 +535,6 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         return CanUseClipboard;
     }
 
-    /// <summary>Reads selected text from the owning platform clipboard on the UI thread.
-    /// Only explicit user clipboard gestures call this; it never runs in the background.</summary>
-    internal Task<string?> ReadClipboardTextAsync()
-    {
-        if (!Dispatcher.UIThread.CheckAccess())
-            return Dispatcher.UIThread.InvokeAsync(ReadClipboardTextAsync);
-        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-        if (clipboard is null) return Task.FromResult<string?>(null);
-        return ReadClipboardTextCoreAsync(clipboard);
-    }
-
-    private static async Task<string?> ReadClipboardTextCoreAsync(IClipboard clipboard)
-    {
-        try { return await clipboard.TryGetTextAsync(); }
-        catch (Exception) { return null; }
-    }
-
-    internal Task WriteClipboardTextAsync(string text)
-    {
-        if (!Dispatcher.UIThread.CheckAccess())
-            return Dispatcher.UIThread.InvokeAsync(() => WriteClipboardTextAsync(text));
-        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-        if (clipboard is null) return Task.CompletedTask;
-        return WriteClipboardTextCoreAsync(clipboard, text);
-    }
-
-    private static async Task WriteClipboardTextCoreAsync(IClipboard clipboard, string text)
-    {
-        try { await clipboard.SetTextAsync(text); }
-        catch (Exception) { }
-    }
-
     private void RequestContextMenu()
     {
         Dispatcher.UIThread.Post(() =>

@@ -31,8 +31,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
     private readonly List<string> _history = [];
     private int _historyIndex = -1;
     private bool _pendingExplicitNavigation;
-    private int _capturePump;
-    private long _captureRevision, _capturedRevision;
+    private long _presentationGeneration;
     private readonly HashSet<string> _suppressedKeyUps = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _pressedKeys = new(StringComparer.Ordinal);
     private string? _lastKeyText;
@@ -95,6 +94,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             _viewport = _surface.RequestedViewport;
             await ApplyViewportAsync(_viewport, cancellationToken).ConfigureAwait(false);
             lock (_gate) _viewportReady = true;
+            _frames = CapturePumpAsync(_lifetime.Token);
             Publish(_state with { Status = "Firefox page is ready." });
             await NavigateCoreAsync(_initialAddress, cancellationToken).ConfigureAwait(false);
         }
@@ -120,7 +120,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             ["mobile"] = false
         }, cancellationToken).ConfigureAwait(false);
         await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => _surface.ApplyViewport(viewport)).GetTask().ConfigureAwait(false);
-        lock (_gate) _viewport = viewport;
+        lock (_gate) { _viewport = viewport; _presentationGeneration++; }
     }
 
     private void OnViewportChanged(object? sender, ChromiumViewport viewport)
@@ -140,8 +140,11 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         {
             if (_retiring || _disposed || _pageVisible == visible) return;
             _pageVisible = visible;
+            _presentationGeneration++;
         }
-        if (visible) RequestCapture();
+        if (visible && _context != null)
+            FireAndForget(() => SendVoidAsync("browsingContext.activate", new { context = RequireContext() }, _lifetime.Token));
+        RequestCapture();
     }
 
     private Task Enqueue(Func<Task> action)
@@ -340,7 +343,16 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
     private void HandleNavigationStarted(JsonElement parameters)
     {
         if (!parameters.TryGetProperty("url", out var urlEl) || urlEl.ValueKind != JsonValueKind.String) return;
-        if (!Uri.TryCreate(urlEl.GetString(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return;
+        if (!Uri.TryCreate(urlEl.GetString(), UriKind.Absolute, out var uri)) return;
+        Interlocked.Increment(ref _documentGeneration);
+        _surface.InvalidateDocument();
+        var allowed = GeckoNavigationPolicy.Assess(uri).IsAllowed;
+        lock (_gate) _completedMainFrame = null;
+        if (!allowed)
+        {
+            Publish(State with { IsLoading = false, Status = "Firefox blocked that address." });
+            return;
+        }
         lock (_gate)
         {
             if (_retiring || _disposed) return;
@@ -353,7 +365,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
     {
         if (!parameters.TryGetProperty("url", out var urlEl) || urlEl.ValueKind != JsonValueKind.String) return;
         if (!Uri.TryCreate(urlEl.GetString(), UriKind.Absolute, out var uri)) return;
-        if (uri.Scheme is not ("http" or "https"))
+        if (!GeckoNavigationPolicy.Assess(uri).IsAllowed)
         {
             if (uri.Scheme is "file" or "9to1" or "browse" or "cui")
             {
@@ -362,20 +374,22 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             }
             return;
         }
-        FireAndForget(() => CompleteLoadAsync(uri));
+        var generation = Interlocked.Read(ref _documentGeneration);
+        FireAndForget(() => CompleteLoadAsync(uri, generation));
     }
 
-    private async Task CompleteLoadAsync(Uri eventUri)
+    private async Task CompleteLoadAsync(Uri eventUri, long generation)
     {
         if (_retiring || _disposed) return;
         var title = await EvaluateStringAsync("document.title", _lifetime.Token).ConfigureAwait(false);
         var located = await EvaluateStringAsync("location.href", _lifetime.Token).ConfigureAwait(false);
-        var address = Uri.TryCreate(located, UriKind.Absolute, out var current) && current.Scheme is "http" or "https"
-            ? current : eventUri;
+        if (!Uri.TryCreate(located, UriKind.Absolute, out var address) || !GeckoNavigationPolicy.Assess(address).IsAllowed ||
+            generation != Interlocked.Read(ref _documentGeneration) || !GeckoNavigationPolicy.Assess(eventUri).IsAllowed) return;
         BrowserSnapshot snapshot;
         lock (_gate)
         {
             if (_retiring || _disposed) return;
+            if (generation != Interlocked.Read(ref _documentGeneration)) return;
             var raw = address.AbsoluteUri;
             if (!(_historyIndex >= 0 && _historyIndex < _history.Count &&
                   string.Equals(_history[_historyIndex], raw, StringComparison.Ordinal)))
@@ -414,6 +428,9 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         lock (_gate)
         {
             if (_retiring || _disposed) return;
+            if (!GeckoNavigationPolicy.Assess(uri).IsAllowed || _completedMainFrame == null ||
+                _completedMainFrame.GetLeftPart(UriPartial.Path) != uri.GetLeftPart(UriPartial.Path)) return;
+            _completedMainFrame = uri;
             _state = _state with { Address = uri, IsLoading = false, Status = "Firefox page loaded." };
         }
         Publish(State);
@@ -443,48 +460,71 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
 
     // ---- Frames ----
 
+    // BiDi capture is pull based. One pump per tab sleeps while hidden and
+    // adapts to idle pages so timers, videos and async UI still update with no
+    // input. Multiple requests collapse into one wake-up, even during decode.
+    private readonly SemaphoreSlim _captureWake = new(0, 1);
+    private Task? _frames;
     private void RequestCapture()
     {
-        Interlocked.Increment(ref _captureRevision);
-        if (Interlocked.CompareExchange(ref _capturePump, 1, 0) == 0) _ = ObserveAsync(CapturePumpAsync());
-    }
-
-    private bool CaptureVisible()
-    {
-        lock (_gate) return !_retiring && !_disposed && _pageVisible && _viewportReady && _context is not null;
-    }
-
-    private async Task CapturePumpAsync()
-    {
-        try
+        lock (_gate)
         {
-            while (true)
+            if (!_retiring && !_disposed && _captureWake.CurrentCount == 0)
+                _captureWake.Release();
+        }
+    }
+
+    private async Task CapturePumpAsync(CancellationToken token)
+    {
+        byte[]? previous = null;
+        long presented = -1;
+        var idle = 0;
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            ChromiumViewport viewport;
+            string? context;
+            long generation;
+            lock (_gate)
             {
-                if (!CaptureVisible()) return;
-                var revision = Volatile.Read(ref _captureRevision);
-                if (revision == Interlocked.Read(ref _capturedRevision)) return;
-                await Task.Delay(40, _lifetime.Token).ConfigureAwait(false);
-                if (!CaptureVisible()) return;
-                revision = Volatile.Read(ref _captureRevision);
-                if (revision == Interlocked.Read(ref _capturedRevision)) continue;
-                string context; ChromiumViewport viewport;
-                lock (_gate) { context = _context!; viewport = _viewport; }
-                var png = await CaptureFrameAsync(context, _lifetime.Token).ConfigureAwait(false);
-                Interlocked.Exchange(ref _capturedRevision, revision);
-                if (png is null) continue;
-                if (!CaptureVisible()) return;
-                lock (_gate) if (viewport != _viewport) continue;
-                if (Volatile.Read(ref _captureRevision) != revision) continue;
+                viewport = _viewport;
+                context = _pageVisible && _viewportReady && !_retiring && _completedMainFrame != null ? _context : null;
+                generation = Interlocked.Read(ref _documentGeneration);
+            }
+            if (context == null)
+            {
+                previous = null;
+                idle = 0;
+                await _captureWake.WaitAsync(token).ConfigureAwait(false);
+                continue;
+            }
+            var pause = idle > 6 ? 900 : idle > 2 ? 240 : 40;
+            await _captureWake.WaitAsync(pause, token).ConfigureAwait(false);
+            if (!Current(generation)) { previous = null; continue; }
+            var png = await CaptureFrameAsync(context, token).ConfigureAwait(false);
+            if (png == null)
+            {
+                previous = null;
+                idle = 4;
+                continue;
+            }
+            lock (_gate)
+            {
+                if (!Current(generation) || viewport != _viewport)
+                {
+                    previous = null;
+                    continue;
+                }
+                if (previous != null && presented == _presentationGeneration && previous.AsSpan().SequenceEqual(png))
+                {
+                    idle = Math.Min(idle + 1, 8);
+                    continue;
+                }
+                idle = 0;
+                presented = _presentationGeneration;
+                previous = png;
                 _surface.PresentFrame(png, viewport);
             }
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception fault) { EmitDiagnostic("Gecko frame capture failed kind=" + fault.GetType().Name); }
-        finally
-        {
-            Interlocked.Exchange(ref _capturePump, 0);
-            if (CaptureVisible() && Volatile.Read(ref _captureRevision) != Interlocked.Read(ref _capturedRevision))
-                RequestCapture();
         }
     }
 
@@ -498,9 +538,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
                 ["format"] = new Dictionary<string, object?> { ["type"] = "png" }
             }, cancellationToken).ConfigureAwait(false);
             if (!result.TryGetProperty("data", out var dataEl) || dataEl.ValueKind != JsonValueKind.String) return null;
-            var base64 = dataEl.GetString();
-            if (string.IsNullOrEmpty(base64)) return null;
-            return Convert.FromBase64String(base64);
+            return dataEl.GetBytesFromBase64();
         }
         catch (GeckoBiDiException) { return null; }
         catch (FormatException) { return null; }
@@ -514,7 +552,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             ["target"] = new Dictionary<string, object?> { ["context"] = RequireContext() },
             ["awaitPromise"] = true,
             ["resultOwnership"] = "none",
-            ["userActivation"] = true
+            ["userActivation"] = false
         }, cancellationToken).ConfigureAwait(false);
         if (result.ValueKind != JsonValueKind.Object) return null;
         if (result.TryGetProperty("exceptionDetails", out _)) return null;
@@ -555,11 +593,16 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         (double X, double Y, double X2, double Y2)? syntheticDrop = null;
         if (args.Type == "mouseReleased")
         {
-            if (_pointerPressed && _pointerMoved && _pointerButton == "left" && args.Button == "left")
+            if (_pointerPressed && _pointerMoved && _pointerButton == "left" && args.Button == "left" && args.X >= 0 && args.Y >= 0)
                 syntheticDrop = (_pointerStartX, _pointerStartY, args.X, args.Y);
             _pointerPressed = false;
             _pointerMoved = false;
             _pointerButton = null;
+        }
+        if (args.Type == "mouseReleased" && (args.X < 0 || args.Y < 0))
+        {
+            FireAndForget(() => SendVoidAsync("input.releaseActions", new { context = RequireContext() }, _lifetime.Token));
+            return;
         }
         var button = args.Button switch { "middle" => 1, "right" => 2, "back" => 3, "forward" => 4, _ => 0 };
         object[]? pointerActions = args.Type switch
@@ -634,7 +677,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             "const mk=t=>new DragEvent(t,{bubbles:true,cancelable:true,clientX:ex,clientY:ey,dataTransfer:dt});" +
             "const start=new DragEvent('dragstart',{bubbles:true,cancelable:true,clientX:sx,clientY:sy,dataTransfer:dt});" +
             "if(!draggable.dispatchEvent(start))return false;" +
-            "target.dispatchEvent(mk('dragenter'));target.dispatchEvent(mk('dragover'));target.dispatchEvent(mk('drop'));" +
+            "target.dispatchEvent(mk('dragenter'));if(!target.dispatchEvent(mk('dragover')))target.dispatchEvent(mk('drop'));" +
             "draggable.dispatchEvent(new DragEvent('dragend',{bubbles:true,cancelable:true,clientX:ex,clientY:ey,dataTransfer:dt}));" +
             "try{getSelection().removeAllRanges()}catch(e){}" +
             "return true})()";
@@ -643,7 +686,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
 
     private static Dictionary<string, object?> PointerMove(double x, double y) => new()
     {
-        ["type"] = "pointerMove", ["x"] = x, ["y"] = y, ["origin"] = "viewport"
+        ["type"] = "pointerMove", ["x"] = (int)Math.Floor(x), ["y"] = (int)Math.Floor(y), ["origin"] = "viewport"
     };
 
     private static Dictionary<string, object?> PointerButton(string type, int button) => new()
@@ -660,7 +703,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             if (TryGetClipboardAction(args, out var action))
             {
                 _suppressedKeyUps.Add(args.Key);
-                if (!args.AutoRepeat) FireAndForget(() => HandleClipboardActionAsync(action));
+                if (!args.AutoRepeat) QueueClipboard(action, args.Modifiers == 10);
                 return;
             }
             var value = GeckoKeyMap.ToWebDriverKey(args);
@@ -730,117 +773,153 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
     private void OnContextAction(object? sender, ChromiumContextAction action)
     {
         if (_retiring || _disposed || _context is null) return;
-        FireAndForget(() => HandleClipboardActionAsync(action));
+        QueueClipboard(action, false);
     }
 
-    private async Task HandleClipboardActionAsync(ChromiumContextAction action)
+    // Keep each gesture in its original realm and on its original element. A
+    // navigation or tab switch must invalidate any queued clipboard/file work.
+    private sealed record WebTarget(string Realm, string Node, long Generation);
+
+    private bool Current(long generation)
     {
-        try
+        lock (_gate) return !_retiring && !_disposed && _pageVisible && !_state.IsLoading &&
+            _completedMainFrame != null && generation == Interlocked.Read(ref _documentGeneration);
+    }
+
+    private async Task<WebTarget?> ResolveNodeAsync(string expression, long generation)
+    {
+        if (!Current(generation)) return null;
+        var value = await SendCommandAsync("script.evaluate", new
         {
-            switch (action)
-            {
-                case ChromiumContextAction.Copy:
-                    await CopySelectionAsync(cut: false).ConfigureAwait(false);
-                    break;
-                case ChromiumContextAction.Cut:
-                    await CopySelectionAsync(cut: true).ConfigureAwait(false);
-                    break;
-                case ChromiumContextAction.Paste:
-                    await PasteFromHostClipboardAsync().ConfigureAwait(false);
-                    break;
-                case ChromiumContextAction.SelectAll:
-                    await EvaluateStringAsync(ChromiumClipboard.SelectAllScript, _lifetime.Token).ConfigureAwait(false);
-                    break;
-            }
+            expression, target = new { context = RequireContext() }, awaitPromise = false, resultOwnership = "none",
+            serializationOptions = new { maxDomDepth = 0, maxObjectDepth = 0 }
+        }, _lifetime.Token).ConfigureAwait(false);
+        if (!Current(generation) || !value.TryGetProperty("realm", out var realm) ||
+            !value.TryGetProperty("result", out var result) || !result.TryGetProperty("sharedId", out var id) ||
+            realm.GetString() is not { Length: > 0 } world || id.GetString() is not { Length: > 0 } node) return null;
+        return new(world, node, generation);
+    }
+
+    private async Task<string?> CallNodeAsync(WebTarget node, string function, params string[] arguments)
+    {
+        if (!Current(node.Generation)) return null;
+        var result = await SendCommandAsync("script.callFunction", new Dictionary<string, object?>
+        {
+            ["functionDeclaration"] = function, ["awaitPromise"] = false, ["target"] = new { realm = node.Realm },
+            ["this"] = new { sharedId = node.Node },
+            ["arguments"] = arguments.Select(value => new { type = "string", value }).ToArray(),
+            ["resultOwnership"] = "none"
+        }, _lifetime.Token).ConfigureAwait(false);
+        if (!Current(node.Generation) || !result.TryGetProperty("result", out var remote) ||
+            !remote.TryGetProperty("value", out var data) || data.ValueKind != JsonValueKind.String) return null;
+        return data.GetString();
+    }
+
+    private void QueueClipboard(ChromiumContextAction action, bool plainOnly)
+    {
+        var generation = Interlocked.Read(ref _documentGeneration);
+        FireAndForget(() => HandleClipboardActionAsync(action, generation, plainOnly));
+    }
+
+    private async Task HandleClipboardActionAsync(ChromiumContextAction action, long generation, bool plainOnly)
+    {
+        async Task<bool> Focused() => Current(generation) && await Avalonia.Threading.Dispatcher.UIThread
+            .InvokeAsync(() => _surface.CanUseClipboard).GetTask().ConfigureAwait(false);
+        if (!await Focused().ConfigureAwait(false)) return;
+        var target = await ResolveNodeAsync(ChromiumClipboard.FocusExpression, generation).ConfigureAwait(false);
+        if (target == null || !await Focused().ConfigureAwait(false)) return;
+        const string edit = "function(...args) {return JSON.stringify((" + ChromiumClipboard.EditFunction +
+            ").apply(this, args));}";
+        switch (action)
+        {
+            case ChromiumContextAction.Copy:
+            case ChromiumContextAction.Cut:
+                var cut = action == ChromiumContextAction.Cut;
+                var json = await CallNodeAsync(target, edit, cut ? "cut" : "copy").ConfigureAwait(false);
+                if (string.IsNullOrEmpty(json) || !await Focused().ConfigureAwait(false)) return;
+                using (var doc = JsonDocument.Parse(json))
+                {
+                    var value = doc.RootElement;
+                    if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty("text", out var payload) ||
+                        payload.GetString() is not { Length: > 0 and <= ChromiumClipboard.MaxTextCharacters } text) return;
+                    var copied = await _surface.TryWriteClipboardTextAsync(text).ConfigureAwait(false);
+                    if (cut && copied && value.TryGetProperty("editable", out var editable) &&
+                        editable.ValueKind == JsonValueKind.True && await Focused().ConfigureAwait(false))
+                        await CallNodeAsync(target, edit, "delete", text).ConfigureAwait(false);
+                }
+                break;
+            case ChromiumContextAction.Paste:
+                var data = await _surface.ReadClipboardGestureAsync(plainOnly).ConfigureAwait(false);
+                if (data != null && await Focused().ConfigureAwait(false))
+                    await CallNodeAsync(target, edit, "paste", data.Text ?? "", data.Png ?? "").ConfigureAwait(false);
+                break;
+            case ChromiumContextAction.SelectAll:
+                await CallNodeAsync(target, edit, "select").ConfigureAwait(false);
+                break;
         }
-        catch (OperationCanceledException) when (_retiring || _disposed) { }
-        catch (Exception fault) { EmitDiagnostic("Gecko clipboard failed action=" + action + " kind=" + fault.GetType().Name); }
         RequestCapture();
-    }
-
-    private async Task CopySelectionAsync(bool cut)
-    {
-        var json = await EvaluateStringAsync("JSON.stringify(" + ChromiumClipboard.ReadSelectionScript + ")", _lifetime.Token).ConfigureAwait(false);
-        if (string.IsNullOrEmpty(json)) return;
-        ChromiumSelection? selection = null;
-        try
-        {
-            using var document = JsonDocument.Parse(json);
-            if (document.RootElement.ValueKind == JsonValueKind.Object &&
-                document.RootElement.TryGetProperty("text", out var textEl) && textEl.ValueKind == JsonValueKind.String &&
-                textEl.GetString() is { Length: > 0 } text)
-            {
-                var editable = document.RootElement.TryGetProperty("editable", out var editableEl) &&
-                    editableEl.ValueKind == JsonValueKind.True;
-                selection = new ChromiumSelection(ChromiumClipboard.Bound(text), editable);
-            }
-        }
-        catch (JsonException) { return; }
-        if (selection is null) return;
-        await _surface.WriteClipboardTextAsync(selection.Text).ConfigureAwait(false);
-        if (cut && selection.Editable)
-            await EvaluateStringAsync(ChromiumClipboard.DeleteSelectionScript, _lifetime.Token).ConfigureAwait(false);
-    }
-
-    private async Task PasteFromHostClipboardAsync()
-    {
-        var text = await _surface.ReadClipboardTextAsync().ConfigureAwait(false);
-        if (string.IsNullOrEmpty(text)) return;
-        text = ChromiumClipboard.Bound(text);
-        await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { _surface.Focus(); }).GetTask().ConfigureAwait(false);
-        await InsertTextAsync(text).ConfigureAwait(false);
     }
 
     private void OnHostDrag(object? sender, ChromiumHostDragArgs args)
     {
-        if (_retiring || _disposed || _context is null) return;
-        FireAndForget(() => DispatchHostDragAsync(args));
+        var generation = Interlocked.Read(ref _documentGeneration);
+        if (Current(generation)) FireAndForget(() => DispatchHostDragAsync(args, generation));
     }
 
-    private async Task DispatchHostDragAsync(ChromiumHostDragArgs args)
+    private async Task DispatchHostDragAsync(ChromiumHostDragArgs args, long generation)
     {
-        var files = new List<Dictionary<string, object?>>();
-        if (args.Type == "drop" && args.Files.Count > 0)
+        var point = FormattableString.Invariant($"document.elementFromPoint({args.X},{args.Y})");
+        var target = await ResolveNodeAsync(point, generation).ConfigureAwait(false);
+        if (target == null) return;
+        var files = new List<object>();
+        if (args.Type == "drop")
         {
             long total = 0;
-            foreach (var path in args.Files.Take(16))
+            foreach (var path in args.Files)
             {
-                try
+                if (!Current(generation)) return;
+                var info = new FileInfo(path);
+                if (!info.Exists || info.LinkTarget != null || info.Length > 8 * 1024 * 1024 ||
+                    total + info.Length > 8 * 1024 * 1024 || files.Count >= 16) return;
+                var bytes = new byte[checked((int)info.Length)];
+                total += bytes.Length;
+                await using (var stream = info.OpenRead())
                 {
-                    var info = new FileInfo(path);
-                    if (!info.Exists || info.Length > 8 * 1024 * 1024 || total + info.Length > 8 * 1024 * 1024) continue;
-                    total += info.Length;
-                    files.Add(new Dictionary<string, object?>
-                    {
-                        ["name"] = info.Name,
-                        ["type"] = "application/octet-stream",
-                        ["data"] = Convert.ToBase64String(await File.ReadAllBytesAsync(path, _lifetime.Token).ConfigureAwait(false))
-                    });
+                    await stream.ReadExactlyAsync(bytes, _lifetime.Token).ConfigureAwait(false);
+                    if (stream.Length != bytes.Length) return;
                 }
-                catch (Exception) { }
+                var type = info.Extension.ToLowerInvariant() switch
+                {
+                    ".txt" => "text/plain", ".png" => "image/png", ".jpg" or ".jpeg" => "image/jpeg",
+                    ".webp" => "image/webp", ".pdf" => "application/pdf", ".csv" => "text/csv",
+                    _ => "application/octet-stream"
+                };
+                files.Add(new { name = info.Name, type, data = Convert.ToBase64String(bytes) });
             }
         }
-        var eventName = args.Type switch
+        const string dispatch = """
+            function(payload) {
+              const {x, y, event, text, files} = JSON.parse(payload);
+              if (!this.isConnected || this.ownerDocument.elementFromPoint(x, y) !== this) return '';
+              const dt = new DataTransfer();
+              if (text) dt.setData('text/plain', text);
+              for (const f of files) {
+                const bytes = Uint8Array.from(atob(f.data), c => c.charCodeAt(0));
+                dt.items.add(new File([bytes], f.name, {type: f.type}));
+              }
+              const fire = type => this.dispatchEvent(new DragEvent(type, {
+                bubbles:true, cancelable:true, composed:true, clientX:x, clientY:y, dataTransfer:dt
+              }));
+              if (event === 'dragEnter') fire('dragenter');
+              else if (event === 'dragCancel') fire('dragleave');
+              else if (!fire('dragover') && event === 'drop' && this.isConnected) fire('drop');
+              return 'complete';
+            }
+            """;
+        await CallNodeAsync(target, dispatch, JsonSerializer.Serialize(new
         {
-            "dragEnter" => "dragenter", "dragOver" => "dragover",
-            "dragCancel" => "dragleave", "drop" => "drop", _ => "dragover"
-        };
-        var script = "(()=>{" +
-            "const x=" + JsonSerializer.Serialize(args.X) + ",y=" + JsonSerializer.Serialize(args.Y) + ";" +
-            "const target=document.elementFromPoint(x,y)||document.body;if(!target)return JSON.stringify({ok:false});" +
-            "const dt=new DataTransfer();const text=" + JsonSerializer.Serialize(args.Text ?? "") + ";if(text)dt.setData('text/plain',text);" +
-            "const files=" + JsonSerializer.Serialize(files) + ";" +
-            "for(const f of files){const bin=atob(f.data);const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);dt.items.add(new File([bytes],f.name,{type:f.type}));}" +
-            "const mk=t=>new DragEvent(t,{bubbles:true,cancelable:true,clientX:x,clientY:y,dataTransfer:dt});" +
-            "const et=" + JsonSerializer.Serialize(eventName) + ";" +
-            "if(et==='dragenter'){target.dispatchEvent(mk('dragenter'));return JSON.stringify({ok:true});}" +
-            "if(et==='dragleave'){target.dispatchEvent(mk('dragleave'));return JSON.stringify({ok:true});}" +
-            "const over=mk('dragover');const overAllowed=target.dispatchEvent(over);" +
-            "if(et==='dragover')return JSON.stringify({ok:true,prevented:!overAllowed});" +
-            "const drop=mk('drop');const dropAllowed=target.dispatchEvent(drop);" +
-            "return JSON.stringify({ok:true,prevented:!dropAllowed,files:dt.files.length});" +
-            "})()";
-        await EvaluateStringAsync(script, _lifetime.Token).ConfigureAwait(false);
+            x = args.X, y = args.Y, @event = args.Type, text = args.Text ?? "", files
+        })).ConfigureAwait(false);
         RequestCapture();
     }
 
@@ -871,6 +950,14 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         var failures = new List<Exception>();
         _connection.Event -= OnBiDiEvent;
         _lifetime.Cancel();
+        if (_frames is { } frames)
+        {
+            try { await frames.ConfigureAwait(false); }
+            catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+            catch (Exception error) { failures.Add(error); }
+        }
+        await _surface.CloseFrameDecoderAsync().ConfigureAwait(false);
+        _captureWake.Dispose();
         Task pending;
         lock (_queueGate) pending = _queueTail;
         try { await pending.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }

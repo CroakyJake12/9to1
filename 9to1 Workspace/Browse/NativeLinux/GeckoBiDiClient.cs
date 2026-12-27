@@ -1,5 +1,4 @@
 using System.Net.WebSockets;
-using System.Text;
 using System.Text.Json;
 
 namespace HavenOS.Apps.Browse;
@@ -23,8 +22,8 @@ internal static class GeckoEndpointPolicy
     {
         if (string.IsNullOrWhiteSpace(endpoint) || !Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) ||
             uri.Scheme != "ws") throw new InvalidOperationException("Firefox did not announce a local WebDriver BiDi endpoint.");
-        var host = uri.Host;
-        if (!(host == "127.0.0.1" || host == "::1" || string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)))
+        var host = uri.IdnHost;
+        if (uri.UserInfo.Length > 0 || !uri.IsLoopback || !(host == "127.0.0.1" || host == "::1" || string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("The Firefox WebDriver BiDi endpoint is not loopback.");
         if (uri.Port is < 1 or > 65535)
             throw new InvalidOperationException("The Firefox WebDriver BiDi endpoint port is not valid.");
@@ -52,6 +51,7 @@ internal sealed class GeckoBiDiClient : IAsyncDisposable
 
     public async Task ConnectAsync(Uri endpoint, CancellationToken cancellationToken)
     {
+        _socket.Options.Proxy = null;
         _socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
         await _socket.ConnectAsync(endpoint, cancellationToken).ConfigureAwait(false);
         _receiveLoop = ReceiveLoopAsync(_lifetime.Token);
@@ -63,9 +63,13 @@ internal sealed class GeckoBiDiClient : IAsyncDisposable
         cancellationToken.ThrowIfCancellationRequested();
         if (_closed) throw new GeckoBiDiException("Firefox WebDriver BiDi connection is closed.", method);
         var id = Interlocked.Increment(ref _nextId);
+        var payload = new Dictionary<string, object?>(StringComparer.Ordinal) { ["id"] = id, ["method"] = method };
+        if (parameters is not null) payload["params"] = parameters;
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(payload);
         var completion = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_gate)
         {
+            if (_closed) throw new GeckoBiDiException("Firefox connection is closed.", method);
             if (_pending.Count >= 256) throw new GeckoBiDiException("Firefox retains too many unresolved WebDriver BiDi requests.", method);
             _pending.Add(id, completion);
         }
@@ -76,9 +80,6 @@ internal sealed class GeckoBiDiClient : IAsyncDisposable
                 completion.TrySetCanceled(cancellationToken);
             })
             : default;
-        var payload = new Dictionary<string, object?>(StringComparer.Ordinal) { ["id"] = id, ["method"] = method };
-        if (parameters is not null) payload["params"] = parameters;
-        var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload));
         try
         {
             await _sendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -117,7 +118,7 @@ internal sealed class GeckoBiDiClient : IAsyncDisposable
                 }
                 while (!endOfMessage);
 
-                using var document = JsonDocument.Parse(Encoding.UTF8.GetString(stream.GetBuffer(), 0, (int)stream.Length));
+                using var document = JsonDocument.Parse(stream.GetBuffer().AsMemory(0, checked((int)stream.Length)));
                 var root = document.RootElement;
                 if (root.ValueKind != JsonValueKind.Object) continue;
                 if (root.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.Number &&
@@ -130,13 +131,9 @@ internal sealed class GeckoBiDiClient : IAsyncDisposable
                         pending.TrySetResult(resultEl.Clone());
                     else if (root.TryGetProperty("error", out var errorEl))
                     {
-                        var message = root.TryGetProperty("message", out var msgEl) && msgEl.ValueKind == JsonValueKind.String
-                            ? msgEl.GetString() ?? "" : errorEl.ToString();
-                        if (message.Length > 400) message = message[..400];
-                        var code = errorEl.ValueKind == JsonValueKind.String ? errorEl.GetString() : null;
-                        pending.TrySetException(new GeckoBiDiException(
-                            (string.IsNullOrWhiteSpace(code) ? "Firefox BiDi error" : "Firefox BiDi error: " + code) +
-                            (string.IsNullOrWhiteSpace(message) ? "" : ": " + message)));
+                        // Firefox error strings may quote a script, URL or pasted content.
+                        // Never propagate renderer-supplied text into a host receipt.
+                        pending.TrySetException(new GeckoBiDiException("Firefox could not complete this command."));
                     }
                     else pending.TrySetException(new GeckoBiDiException("Firefox BiDi response had neither result nor error."));
                     continue;

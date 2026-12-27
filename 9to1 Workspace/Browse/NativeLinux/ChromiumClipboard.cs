@@ -87,21 +87,6 @@ internal static class ChromiumClipboard
         }
         """;
 
-    // Gecko evaluates the same single-purpose functions through BiDi.
-    internal static readonly string ReadSelectionScript = InvokeOnFocus("copy");
-    internal static readonly string SelectAllScript = InvokeOnFocus("select");
-
-    internal static string InvokeOnFocus(string action, string? value = null, string? png = null) =>
-        "(target => target ? (" + EditFunction + ").call(target," +
-        JsonSerializer.Serialize(action) + "," + JsonSerializer.Serialize(value) + "," +
-        JsonSerializer.Serialize(png) + ") : false)(" + FocusExpression + ")";
-
-    internal static string Bound(string text)
-    {
-        ArgumentNullException.ThrowIfNull(text);
-        return text.Length <= MaxTextCharacters ? text : text[..MaxTextCharacters];
-    }
-
     internal static ChromiumSelection? ParseSelection(JsonElement response)
     {
         if (response.ValueKind != JsonValueKind.Object ||
@@ -116,6 +101,6 @@ internal static class ChromiumClipboard
         if (string.IsNullOrEmpty(text)) return new ChromiumSelection(string.Empty, false);
         var editable = value.TryGetProperty("editable", out var editableElement) &&
             editableElement.ValueKind == JsonValueKind.True;
-        return new ChromiumSelection(Bound(text), editable);
+        return text.Length <= MaxTextCharacters ? new ChromiumSelection(text, editable) : null;
     }
 }
