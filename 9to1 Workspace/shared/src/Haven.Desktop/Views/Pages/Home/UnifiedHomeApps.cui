@@ -39,21 +39,22 @@
                     MinHeight="40" Padding="16 9" VerticalAlignment="Center" HorizontalAlignment="Left"
                     Background="{Resource CuiPanelBrush}" BorderWidth="0" CornerRadius="{Binding apps.buttonRadius}">
               <Container Type="Horizontal Stack" CellGap="10" VerticalAlignment="Center">
-                <Image Source="home-nav:filter" Width="17" Height="17" />
-                <Text Text="Filters" FontSize="13" FontWeight="750" />
+                <Image Source="icon:filter" Width="16" Height="16" VerticalAlignment="Center" />
+                <Text Text="{Binding apps.filterName, fallback=Filters}" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
+                <Image Source="icon:chevron-down" Width="13" Height="13" VerticalAlignment="Center" />
               </Container>
               <Container id="home-apps-filter-menu" Type="Context Menu" AccessibleName="Filter apps">
-                <Button Type="Menu Item" Content="Installed" Action="FilterInstalled" ToggleType="Radio" Checked="{Binding apps.filterInstalled}" />
-                <Button Type="Menu Item" Content="All apps" Action="FilterAll" ToggleType="Radio" Checked="{Binding apps.filterAll}" />
-                <Button Type="Menu Item" Content="Pinned" Action="FilterPinned" ToggleType="Radio" Checked="{Binding apps.filterPinned}" />
+                <Button Type="Menu Item" Content="Installed" IconSource="icon:monitor" IconSize="16" FontSize="13" FontWeight="600" MinWidth="182" Action="FilterInstalled" ToggleType="Radio" Checked="{Binding apps.filterInstalled}" />
+                <Button Type="Menu Item" Content="All apps" IconSource="icon:apps" IconSize="16" FontSize="13" FontWeight="600" MinWidth="182" Action="FilterAll" ToggleType="Radio" Checked="{Binding apps.filterAll}" />
+                <Button Type="Menu Item" Content="Pinned" IconSource="icon:pin" IconSize="16" FontSize="13" FontWeight="600" MinWidth="182" Action="FilterPinned" ToggleType="Radio" Checked="{Binding apps.filterPinned}" />
               </Container>
             </Button>
             <Button id="home-apps-manage" Row="{Binding apps.manageRow}" Column="{Binding apps.manageColumn}"
                     Action="home.manage-apps" AccessibleName="Manage apps" Tooltip="Manage installed apps"
                     MinHeight="40" Padding="16 9" VerticalAlignment="Center" HorizontalAlignment="Right" CornerRadius="{Binding apps.buttonRadius}" AccentRole="Primary">
               <Container Type="Horizontal Stack" CellGap="10" VerticalAlignment="Center">
-                <Image Source="home-nav:sliders" Width="17" Height="17" />
-                <Text Text="Manage apps" FontSize="13" FontWeight="750" />
+                <Image Source="icon:settings" Width="16" Height="16" VerticalAlignment="Center" />
+                <Text Text="Manage apps" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
               </Container>
             </Button>
           </Container>
@@ -97,7 +98,7 @@
             </Repeat>
           </Container>
         </Container>
-        <Container id="home-apps-catalogue-section" Type="Vertical Stack" CellGap="20" Margin="0 28 0 0">
+        <Container id="home-apps-catalogue-section" Type="Vertical Stack" CellGap="20" Margin="0 18 0 0">
           <Container Type="Grid" ColumnSizes="1fr Auto">
             <Text Text="{Binding apps.catalogueHeading, fallback=ALL APPS}" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
@@ -105,31 +106,30 @@
             <Container id="home-apps-hub" Type="Vertical Stack" CellGap="12" Margin="0 0 0 24">
               <Container Type="Horizontal Stack" CellGap="10">
                 <Text Text="{Binding hub.name}" FontSize="17" FontWeight="750" VerticalAlignment="Center" />
-                <Container Type="Overlay" Background="{Resource CuiPanel2Brush}" CornerRadius="8" MinWidth="23" Height="23" Padding="5 2">
+                <Container Type="Overlay" Background="{Resource CuiPanel2Brush}" CornerRadius="12" MinWidth="23" Height="23" Padding="5 2">
                   <Text Text="{Binding hub.count}" FontSize="12" FontWeight="650" TextAlignment="Center" VerticalAlignment="Center"
                         Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
               </Container>
-              <Container Type="Grid" ColumnSizes="{Binding apps.catalogueColumns}" RowSizes="{Binding hub.rows}" CellGap="10">
+              <Container Type="Grid" ColumnSizes="{Binding apps.catalogueColumns}" RowSizes="{Binding hub.rows}" CellGap="12">
                 <Repeat Source="{Binding hub.apps}" As="app" Key="{Binding app.identity}" ItemRow="{Binding app.row}" ItemColumn="{Binding app.column}">
-                  <Container id="home-app-row" Type="Grid" ColumnSizes="1fr Auto" MinHeight="91" Padding="3"
+                  <Container id="home-app-row" Type="Grid" ColumnSizes="1fr Auto" MinHeight="84" Padding="0"
                              Background="{Resource CuiPanelBrush}" CornerRadius="{Binding apps.rowRadius}">
                     <Button id="home-app-tile" ColumnSpan="2" Action="OpenApp" AccessibleName="{Binding app.openLabel}" Tooltip="{Binding app.detail}"
-                            IsEnabled="{Binding app.canOpen}" HorizontalContentAlignment="Stretch" Padding="14 13 50 13"
+                            IsEnabled="{Binding app.canOpen}" HorizontalContentAlignment="Stretch" Padding="18 14 58 14"
                             Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="{Binding apps.rowRadius}">
-                      <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="11">
+                      <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="13">
                         <Image id="home-app-icon" Source="{Binding app.iconSource}" Width="36" Height="36" VerticalAlignment="Center" />
                         <Container Column="1" Type="Vertical Stack" CellGap="4" VerticalAlignment="Center">
                           <Text id="home-app-name" Text="{Binding app.name}" FontSize="14" FontWeight="750" TextWrapping="Wrap" />
-                          <Text id="home-app-detail" Text="{Binding app.detail}" FontSize="12" FontWeight="600" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                          <Text id="home-app-detail" Text="{Binding app.detail}" FontSize="12" FontWeight="500" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                         </Container>
-                        <Image Column="2" Source="icon:arrow-up-right" IsVisible="{Binding app.canOpen}" Width="14" Height="14" VerticalAlignment="Center" />
                       </Container>
                     </Button>
                     <Button id="home-app-pin" Column="1" Action="PinApp" AccessibleName="{Binding app.pinLabel}"
                             Tooltip="{Binding app.pinLabel}" IsEnabled="{Binding app.canPin}" Selected="{Binding app.isPinned}"
-                            Width="34" Height="34" Padding="4 1" Margin="0 0 8 0" VerticalAlignment="Center" HorizontalAlignment="Right" Chromeless="True" CornerRadius="12">
-                      <Image Source="icon:pin" Width="18" Height="18" />
+                            Width="34" Height="34" Padding="8" Margin="0 0 12 0" VerticalAlignment="Center" HorizontalAlignment="Right" Background="Transparent" BorderWidth="0" CornerRadius="17">
+                      <Image Source="icon:pin" Width="16" Height="16" />
                     </Button>
                   </Container>
                 </Repeat>

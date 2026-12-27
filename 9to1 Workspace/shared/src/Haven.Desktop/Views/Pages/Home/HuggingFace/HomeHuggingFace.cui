@@ -11,7 +11,7 @@
           <Button id="hf-account" Column="1" MinHeight="34" Padding="12 6" CornerRadius="17" Background="Transparent"
                   BorderWidth="0" AccessibleName="Hugging Face access token settings" IsVisible="{Binding SearchMode, fallback=true}">
             <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
-              <Image Source="icon:user" Height="16" Width="16" VerticalAlignment="Center" />
+              <Image Source="icon:account-user" Height="16" Width="16" VerticalAlignment="Center" />
               <Text Text="Access" FontSize="13" FontWeight="600" VerticalAlignment="Center"/>
               <Image Source="{Binding AccessChevron, fallback=icon:chevron-down}" Width="13" Height="13" VerticalAlignment="Center"/>
             </Container>

@@ -35,7 +35,7 @@ internal sealed class OriginalWorkspaceTab : IBrowseNativeAppContentSession, IBr
     private readonly CancellationToken _appLifetime, _hostLifetime, _token;
     private readonly CancellationTokenSource _lifetime;
     private readonly object _gate = new();
-    private Task? _initialization, _close;
+    private Task? _initialization, _close, _pageInitialization;
     private Exception? _retirementFailure;
     private IOriginalWorkspacePage? _page;
     private AuthenticatedResourceActor? _actor;
@@ -138,7 +138,7 @@ internal sealed class OriginalWorkspaceTab : IBrowseNativeAppContentSession, IBr
                 });
                 if (page is not Control || !ReferenceEquals(page, _page))
                     throw new InvalidOperationException("Retain the actual workspace control before publication.");
-                var initialized = originals.Invoke(() => page.InitializeAsync(token));
+                var initialized = _pageInitialization = originals.Invoke(() => page.InitializeAsync(token));
                 await originals.AwaitAsync(initialized);
                 if (!ReferenceEquals(initialized, page.OriginalInitialization))
                     throw new InvalidOperationException("The actual workspace page initialization receipt changed.");
@@ -275,15 +275,25 @@ internal sealed class OriginalWorkspaceTab : IBrowseNativeAppContentSession, IBr
             if (pageClose is not null && !ReferenceEquals(pageClose, page.OriginalClose))
                 failures.Add(new InvalidOperationException("The actual workspace page close receipt changed."));
         }
+        var startupOnly = false;
         if (pageClose is not null)
-            try { await pageClose; } catch (Exception cause) { failures.Add(pageClose.Exception ?? cause); }
+        {
+            try { await pageClose; }
+            catch (Exception cause)
+            {
+                // The diagnosed open failure is already retained by the tab.
+                // Only release a never-published page when its owner proves that
+                // every other operation and the clean-up itself have settled.
+                startupOnly = _initialization is { IsFaulted: true } && _page is LocalWorkspaceContent local &&
+                    local.CanRetireFailedInitialization(_pageInitialization, pageClose);
+                if (!startupOnly) failures.Add(pageClose.Exception ?? cause);
+            }
+        }
         if (_initialization is { } initialization)
             try { await initialization; }
             catch (Exception cause)
             {
-                // A never-published, unacquired view may be retired after the
-                // startup ledger settles. A faulted acquired owner stays retained.
-                if (_page is not null && pageClose?.IsCompletedSuccessfully != true)
+                if (_page is not null && !startupOnly && pageClose?.IsCompletedSuccessfully != true)
                     failures.Add(initialization.Exception ?? cause);
             }
         if (failures.Count > 0) throw new AggregateException("Workspace tab retirement did not settle cleanly.", failures);

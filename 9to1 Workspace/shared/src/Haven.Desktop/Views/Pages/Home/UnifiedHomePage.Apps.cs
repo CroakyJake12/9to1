@@ -134,7 +134,9 @@ internal sealed partial class UnifiedHomePage
     private bool OpenAppFilters()
     {
         if (_section != "apps" || _appFilters is not { IsEffectivelyVisible: true, ContextMenu: { } menu } anchor) return false;
+        if (menu.IsOpen) { menu.Close(); return true; }
         menu.Placement = PlacementMode.Bottom;
+        menu.VerticalOffset = 6;
         anchor.Focus(NavigationMethod.Tab);
         menu.Open(anchor);
         return menu.IsOpen;

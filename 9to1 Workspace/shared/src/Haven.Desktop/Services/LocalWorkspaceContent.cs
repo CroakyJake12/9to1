@@ -24,7 +24,7 @@ internal sealed class LocalWorkspaceContent : UserControl, IOriginalWorkspacePag
     private readonly DesktopOriginalWorkLifetime _work;
     private readonly Func<WorkspaceAction, ILocalWorkspaceContent> _open;
     private ILocalWorkspaceContent? _content;
-    private bool _published;
+    private bool _published, _everPublished;
     private int _admitted;
 
     internal LocalWorkspaceContent(HomeLocalProfileIdentity profiles, AuthenticatedResourceActor actor,
@@ -97,7 +97,7 @@ internal sealed class LocalWorkspaceContent : UserControl, IOriginalWorkspacePag
         _work.RunSynchronous(original =>
         {
             original.DemandPublication();
-            _published = true;
+            _published = _everPublished = true;
             try { callback(); }
             catch { _published = false; throw; }
             original.DemandPublication();
@@ -106,6 +106,10 @@ internal sealed class LocalWorkspaceContent : UserControl, IOriginalWorkspacePag
 
     public bool CanPrepareOriginalBrowseClose() =>
         _published && !_work.IsRetiring && _admitted == 0 && _content is { CanLeave: true };
+
+    internal bool CanRetireFailedInitialization(Task? initialization, Task close) =>
+        !_everPublished && initialization is { IsFaulted: true } && ReferenceEquals(initialization, OriginalInitialization) &&
+        ReferenceEquals(close, OriginalClose) && _work.CanRetireAfterFailedInitialization(initialization, close);
 
     public void RequestRetirement()
     {

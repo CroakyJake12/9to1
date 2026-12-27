@@ -11,7 +11,7 @@ using CakeOS.Cui.Runtime;
 using CakeOS.Cui.Themes;
 using Haven.Application;
 using Haven.Desktop.Services;
-using Haven.Desktop.ViewModels;
+using Haven.Desktop.Views.Pages.Home;
 
 namespace Haven.Desktop.Views.Pages.Training;
 
@@ -28,7 +28,7 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
 
     private readonly DulcheLocalClient _client;
     private readonly TrainServiceSession _session;
-    private readonly CuiControlLoader _loader = new();
+    private readonly CuiControlLoader _loader = new(HomeAppsCuiDocument.CreateControlRegistry());
     private readonly CuiViewModel _bindings = new();
     private readonly Dictionary<string, Control> _ui = new();
     private readonly CancellationTokenSource _lifetime = new();
@@ -73,11 +73,21 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
             Mount(key, button);
             button.Click += async (_, _) => await RunInTab(() => ActObservedAsync(key));
         }
+        Layout();
+        _bindings.Set("Train.MoreLabel", "More");
         _loader.SetBindingContext(_bindings);
         var view = _loader.TryLoad(document);
-        if (view.Root is null || parser.Diagnostics.Diagnostics.Concat(view.Diagnostics)
-            .Any(d => d.Severity == CuiDiagnosticSeverity.Error))
+        var errors = parser.Diagnostics.Diagnostics.Concat(view.Diagnostics)
+            .Where(d => d.Severity == CuiDiagnosticSeverity.Error).ToArray();
+        if (view.Root is null || errors.Length > 0)
+        {
+            // This is the bundled, authored document before any profile data or
+            // training service is read. Keep diagnostic text out of the card.
+            if (Environment.GetEnvironmentVariable("HAVEN_OPERATION_LIVE_SOURCE") is { Length: > 0 })
+                foreach (var error in errors.Take(6)) Console.Error.WriteLine($"[Train CUI] {error}");
+            Dispose();
             throw new InvalidDataException("Train CUI could not be rendered.");
+        }
         _loader.WireBindings(view.Root);
         Content = view.Root;
         foreach (var key in "objective instructions constraints checkpoint-digest ram vram temperature wall power inactivity rows tokens".Split(' '))

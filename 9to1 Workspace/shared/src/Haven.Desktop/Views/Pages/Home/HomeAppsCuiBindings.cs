@@ -310,9 +310,9 @@ public sealed class HomeAppsCuiBindings : ICuiWritableBindingContext, ICuiAction
     private HomeAppsPresentation? _presentation;
     private HomeAppsViewState? _hubsPresentationState;
     private HomeHubsPresentation? _hubsPresentation;
-    private CornerRadius _cardRadius = new(16);
-    private CornerRadius _rowRadius = new(11);
-    private CornerRadius _buttonRadius = new(14);
+    private CornerRadius _cardRadius = new(20);
+    private CornerRadius _rowRadius = new(20);
+    private CornerRadius _buttonRadius = new(20);
 
     public HomeAppsCuiBindings(
         Func<HomeAppsViewState> state,
@@ -376,17 +376,17 @@ public sealed class HomeAppsCuiBindings : ICuiWritableBindingContext, ICuiAction
         var fallback = expression ?? CuiThemeCatalog.Resolve(CuiTheme.Professional);
         var card = expression?.Theme switch
         {
-            CuiTheme.Glow => new CornerRadius(22), CuiTheme.Professional => new CornerRadius(16),
+            CuiTheme.Glow => new CornerRadius(22), CuiTheme.Professional => new CornerRadius(20),
             _ => cardRadius ?? new CornerRadius(Math.Round(CuiThemeExpression.BaseCardRadius * fallback.CardRadiusScale))
         };
         var row = expression?.Theme switch
         {
-            CuiTheme.Glow => new CornerRadius(999), CuiTheme.Professional => new CornerRadius(11),
+            CuiTheme.Glow => new CornerRadius(999), CuiTheme.Professional => new CornerRadius(20),
             _ => controlRadius ?? new CornerRadius(Math.Round(CuiThemeExpression.BaseControlRadius * fallback.ControlRadiusScale))
         };
         var button = expression?.Theme switch
         {
-            CuiTheme.Glow => new CornerRadius(40), CuiTheme.Professional => new CornerRadius(14), _ => row
+            CuiTheme.Glow => new CornerRadius(40), CuiTheme.Professional => new CornerRadius(20), _ => row
         };
         if (_cardRadius == card && _rowRadius == row && _buttonRadius == button) return;
         _cardRadius = card; _rowRadius = row; _buttonRadius = button;
@@ -490,7 +490,8 @@ public sealed class HomeAppsCuiBindings : ICuiWritableBindingContext, ICuiAction
             "apps.catalogueColumns" => Presentation.CatalogueGridColumns,
             "apps.pinnedColumns" => Presentation.PinnedGridColumns,
             "apps.pinnedRows" => Presentation.PinnedGridRows,
-            "apps.filterLabel" => "Filters: " + Presentation.FilterLabel + " selected",
+            "apps.filterName" => Presentation.FilterLabel,
+            "apps.filterLabel" => "Filter apps · " + Presentation.FilterLabel + " selected",
             "apps.catalogueHeading" => snapshot.Filter switch
             {
                 HomeAppsFilter.Installed => "INSTALLED APPS",

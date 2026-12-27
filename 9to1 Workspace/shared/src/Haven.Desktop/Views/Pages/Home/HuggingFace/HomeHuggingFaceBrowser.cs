@@ -15,7 +15,7 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
     private readonly IHuggingFaceModelService? _service;
     private readonly Func<CancellationToken, ValueTask<AuthenticatedResourceActor?>>? _profile;
     private readonly Func<Func<CancellationToken, Task>, CancellationToken, Task> _runOwned;
-    private readonly CuiControlLoader _loader = new();
+    private readonly CuiControlLoader _loader = new(HomeAppsCuiDocument.CreateControlRegistry());
     private readonly CuiViewModel _display = new();
     private readonly Button _access = new();
     private readonly Button _details = new();
