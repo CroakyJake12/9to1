@@ -96,8 +96,15 @@ internal unsafe partial class X11Window
             if (current.Format != IntPtr.Zero && current.Owner != IntPtr.Zero &&
                 TryDropPoint(true, out var point))
             {
-                current.Location = point;
-                current.Target = DropTargetAt(point);
+                var xy = unchecked((int)m.ptr3.ToInt64());
+                var reported = PointToClient(new PixelPoint((short)(xy >> 16), (short)xy));
+                var target = DropTargetAt(point);
+                if (target != null && target == DropTargetAt(reported))
+                {
+                    current.Location = point;
+                    current.Target = target;
+                }
+                else TraceDrop(target == null ? "no enabled drop site" : "pointer outside offered site");
             }
             if (TraceDrops)
                 TraceDrop($"position format={current.Format != IntPtr.Zero} owner={current.Owner != IntPtr.Zero} target={current.Target != null}");
@@ -133,21 +140,17 @@ internal unsafe partial class X11Window
     private bool TryDropPoint(bool held, out Point point)
     {
         point = default;
-        // Trust the actual pointer and topmost window, not message coordinates.
-        var window = _x11.RootWindow;
-        for (var depth = 0; depth < 12 && window != IntPtr.Zero; depth++)
+        // GTK's drag icon is itself an override-redirect window directly over
+        // the pointer. Query this destination in client pixels and match both
+        // the real button transition and the advertised hit-tested control.
+        if (!XQueryPointer(_x11.Display, _handle, out _, out _, out _, out _,
+                out var x, out var y, out var buttons) || ((buttons & (1 << 8)) != 0) != held)
         {
-            if (!XQueryPointer(_x11.Display, window, out _, out var child, out var x, out var y,
-                    out _, out _, out var buttons) || ((buttons & (1 << 8)) != 0) != held)
-                return false;
-            if (window == _handle)
-            {
-                point = PointToClient(new PixelPoint(x, y));
-                return true;
-            }
-            window = child;
+            TraceDrop("pointer state mismatch");
+            return false;
         }
-        return false;
+        point = new Point(x / RenderScaling, y / RenderScaling);
+        return _inputRoot is { } root && new Rect(root.RootElement.Bounds.Size).Contains(point);
     }
 
     private Interactive? DropTargetAt(Point point)
