@@ -17,6 +17,7 @@ public sealed partial class DeveloperSavedProjectsPage
     private bool _showStartDiagnostics, _showTemplateFilters, _startFolderPicking;
     private double _startWidth = 1440;
     private string _projectBrief = "";
+    private string _stacksActionStatus = "";
     private bool HasBuiltInStarters => _templateOptions.Any(option => option.Template.ProviderId == "9to1.starters");
     private bool ShowAdvancedTemplates => _showTemplateFilters || !HasBuiltInStarters;
     private bool IsAiStarter => _selectedTemplateProviderId == "9to1.starters" && _selectedTemplateId == "start-ai";
@@ -74,10 +75,19 @@ public sealed partial class DeveloperSavedProjectsPage
             "StartProjectDetailsRow" => compactCards ? 2 : 1,
             "StartProjectDetailsSpan" => compactCards ? 2 : 3,
             "StartHasProjects" => MergeProjectItems().Length != 0,
+            "HasProjectQuery" => _projectQuery.Length > 0,
+            "StacksActionStatus" => _stacksActionStatus,
+            "StacksActionStatusVisible" => _stacksActionStatus.Length > 0,
             "StartEmptyProjects" => _projectView != "drafts" && MergeProjectItems().Length == 0 && FilteredSetupDrafts().Length == 0,
+            "StartEmptyTitle" => !_metadataAvailable ? "Projects couldn’t be loaded" : !_manualMetadataAvailable ? "Project storage is unavailable" :
+                _projectView == "pinned" ? "Nothing pinned yet" :
+                _projectQuery.Trim().Length > 0 ? "No matching projects" : "Start your first project",
             "StartEmptyMessage" => !_metadataAvailable ? _status : !_manualMetadataAvailable ? _manualCatalogStatus :
-                _projectView == "pinned" ? "No current projects or setup drafts match this pinned view." :
-                _projectQuery.Length > 0 ? "No projects match this search." : "Open an existing folder or choose a template to start.",
+                _projectView == "pinned" ? "Pin a project or setup draft to keep it here. Pinning never changes its files." :
+                _projectQuery.Trim().Length > 0 ? "No saved project or setup draft matches this search. Clear it to see all projects again." :
+                "Create a project from a starting point, or open a folder that already contains your work.",
+            "StartEmptyCanStart" => _metadataAvailable && _manualMetadataAvailable && _projectView != "pinned",
+            "StartEmptyIsSearch" => _metadataAvailable && _projectView != "pinned" && _projectQuery.Trim().Length > 0,
             "StartDiagnosticsVisible" => _showStartDiagnostics,
             "StartDiagnosticsLabel" => _showStartDiagnostics ? "Hide project details" : "Project details",
             "StartTemplateFiltersVisible" => ShowAdvancedTemplates,
@@ -161,7 +171,7 @@ public sealed partial class DeveloperSavedProjectsPage
 
     private static bool IsStartCommand(string command) => command is "dev.start.projects" or "dev.start.new" or
         "dev.start.open" or "dev.start.extension" or "dev.start.details" or "dev.start.diagnostics" or
-        "dev.start.template-filters" or "dev.start.browse-folder";
+        "dev.start.template-filters" or "dev.start.browse-folder" or "dev.start.open-stacks";
 
     private bool IsStartActionAvailable(string command) => !_manualBusy && !_templateBusy && !_startFolderPicking &&
         (_operationLiveTestRoot is null || command is "dev.start.projects" or "dev.start.new" or "dev.start.open" or "dev.start.extension") &&
@@ -175,6 +185,7 @@ public sealed partial class DeveloperSavedProjectsPage
     private ValueTask DispatchStartActionAsync(string command, object? parameter, CancellationToken token)
     {
         if (command == "dev.start.browse-folder") return BrowseStartFolderAsync(token);
+        if (command == "dev.start.open-stacks") return OpenFilesForStacksAsync(token);
         long generation;
         lock (_gate)
         {
@@ -219,6 +230,33 @@ public sealed partial class DeveloperSavedProjectsPage
                 .FirstOrDefault(control => Avalonia.Automation.AutomationProperties.GetAutomationId(control) == "dev-project-name");
             input?.Focus();
         });
+    }
+
+    private ValueTask OpenFilesForStacksAsync(CancellationToken caller)
+    {
+        long generation; lock (_gate) generation = _generation;
+        return new(_work.RunAsync(async original =>
+        {
+            original.BindPublicationGuard(() => IsCurrent(generation));
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(original.Token, caller, _connectionLifetime, _windowLifetime);
+            try
+            {
+                original.DemandPublication();
+                var shell = TopLevel.GetTopLevel(this)?.DataContext as Haven.Desktop.Views.Shell.MainView;
+                if (shell is null)
+                {
+                    await PublishAsync(original, () => _stacksActionStatus = "Open Files from the sidebar, select this project’s registered folder, then choose Open in Stacks.").ConfigureAwait(false);
+                    return;
+                }
+                await original.AwaitAsync(InvokeOriginalSource(() => shell.OpenFilesAsync(false, linked.Token))).ConfigureAwait(false);
+                await PublishAsync(original, () => _stacksActionStatus = "Files opened. Select this project’s registered folder and choose Open in Stacks.").ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
+            catch
+            {
+                await PublishAsync(original, () => _stacksActionStatus = "Open Files from the sidebar, select this project’s registered folder, then choose Open in Stacks.").ConfigureAwait(false);
+            }
+        }));
     }
 
     private ValueTask BrowseStartFolderAsync(CancellationToken caller)

@@ -31,58 +31,84 @@
   </Actions>
   <Page OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
     <Container id="dev-workbench" accessible-name="Development project workspace" Type="Grid" CellGap="0" RowSizes="Auto 1fr" Background="{Resource CuiTransparentBrush}">
-      <Container id="dev-workbench-header" Type="Vertical Stack" CellGap="2" Background="{Resource CuiWorkspaceBrush}" Padding="10 4">
+      <Container id="dev-workbench-header" Type="Vertical Stack" CellGap="8" Background="{Resource CuiWorkspaceBrush}" Padding="12 8" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 1 0">
         <Container Type="Grid" ColumnSizes="{Binding LayoutHeaderColumns}" RowSizes="{Binding LayoutHeaderRows}" CellGap="8">
-          <Container Type="Wrap" CellGap="4">
-            <Button FontSize="13" FontWeight="Medium" CornerRadius="6" id="dev-explorer-toggle" action="dev.layout.toggle-explorer" content="Explorer" MinHeight="36" Padding="8 5" BorderWidth="0" Background="{Resource CuiTransparentBrush}" />
-            <Text id="dev-project-title" Text="{Binding ProjectTitle}" MaxWidth="180" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="6 0" />
-            <Button FontSize="13" FontWeight="Medium" CornerRadius="6" id="dev-run-selected-target" action="dev.run-selected-target" content="Run target" AccessibleName="Run selected target" MinHeight="36" Padding="9 5" Interactive="{Binding CanRunSelectedTarget}" />
-            <Button FontSize="13" FontWeight="Medium" CornerRadius="6" id="dev-mission-stop" action="dev.mission-stop" content="Stop active run" Interactive="{Binding CanStopMission}" IsVisible="{Binding CanStopMission}" />
+          <Container Type="Wrap" CellGap="6" VerticalAlignment="Center">
+            <Button FontSize="13" FontWeight="650" CornerRadius="17" id="dev-explorer-toggle" action="dev.layout.toggle-explorer" MinHeight="34" Padding="11 6" BorderWidth="0" Background="{Resource CuiPanel2Brush}" AccessibleName="Show or hide Explorer" Tooltip="Show or hide the project Explorer">
+              <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
+                <Image Source="icon:folder-open" Width="16" Height="16" VerticalAlignment="Center" id="workbench-icon-1" />
+                <Text Text="Explorer" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Text id="dev-project-title" Text="{Binding ProjectTitle}" MaxWidth="240" FontSize="14" FontWeight="750" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="4 0" />
+            <Button FontSize="13" FontWeight="650" CornerRadius="17" id="dev-run-selected-target" action="dev.run-selected-target" AccessibleName="Run selected target" MinHeight="34" Padding="12 6" Interactive="{Binding CanRunSelectedTarget}" AccentRole="Primary">
+              <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
+                <Image Source="icon:play" Width="15" Height="15" VerticalAlignment="Center" id="workbench-icon-2" />
+                <Text Text="Run target" FontSize="13" FontWeight="700" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Button FontSize="13" FontWeight="650" CornerRadius="17" id="dev-mission-stop" action="dev.mission-stop" Interactive="{Binding CanStopMission}" IsVisible="{Binding CanStopMission}" MinHeight="34" Padding="11 6" AccentRole="Negative" AccessibleName="Stop active run">
+              <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
+                <Image Source="icon:stop" Width="14" Height="14" VerticalAlignment="Center" id="workbench-icon-3" />
+                <Text Text="Stop active run" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
+              </Container>
+            </Button>
           </Container>
-          <Container Type="Wrap" Column="{Binding LayoutHeaderModesColumn}" Row="{Binding LayoutHeaderModesRow}" CellGap="4"
+          <Container Type="Wrap" Column="{Binding LayoutHeaderModesColumn}" Row="{Binding LayoutHeaderModesRow}" CellGap="6"
                      HorizontalAlignment="{Binding LayoutHeaderModesAlignment}" MinWidth="0">
-            <Container Type="Wrap" CellGap="2" Background="{Resource CuiTransparentBrush}" CornerRadius="8" Padding="2">
-              <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Code" Action="dev.layout.code" id="dev-view-code" Selected="{Binding LayoutCodeSelected}" Padding="8 5" MinHeight="36" BorderWidth="0" />
-              <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Visual" Action="dev.layout.preview" id="dev-view-preview" AccessibleName="Open the CUI visual editor" Selected="{Binding LayoutPreviewSelected}" Padding="8 5" MinHeight="36" BorderWidth="0" IsVisible="{Binding CuiDraftPreviewHasSource}" />
-              <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Code + Visual" Action="dev.layout.split-visual"
-                      id="dev-view-code-visual" Selected="{Binding LayoutCodeVisualSelected}" Padding="8 5" MinHeight="36"
+            <Container Type="Horizontal Stack" CellGap="2" Background="{Resource CuiPanel2Brush}" CornerRadius="18" Padding="3">
+              <Button FontSize="13" FontWeight="650" CornerRadius="15" Content="Code" Action="dev.layout.code" id="dev-view-code" Selected="{Binding LayoutCodeSelected}" Padding="11 5" MinHeight="32" BorderWidth="0" />
+              <Button FontSize="13" FontWeight="650" CornerRadius="15" Content="Visual" Action="dev.layout.preview" id="dev-view-preview" AccessibleName="Open the CUI visual editor" Selected="{Binding LayoutPreviewSelected}" Padding="11 5" MinHeight="32" BorderWidth="0" IsVisible="{Binding CuiDraftPreviewHasSource}" />
+              <Button FontSize="13" FontWeight="650" CornerRadius="15" Content="Code + Visual" Action="dev.layout.split-visual"
+                      id="dev-view-code-visual" Selected="{Binding LayoutCodeVisualSelected}" Padding="11 5" MinHeight="32"
                       Tooltip="Edit source beside its rendering. This does not run the app." BorderWidth="0" IsVisible="{Binding CuiDraftPreviewHasSource}" />
-              <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Code + Test" Action="dev.layout.split" id="dev-view-split" Selected="{Binding LayoutSplitSelected}" Padding="8 5" MinHeight="36" BorderWidth="0" />
-              <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Test" Action="dev.layout.test" id="dev-view-test" Selected="{Binding LayoutTestSelected}" Padding="8 5" MinHeight="36" BorderWidth="0" />
+              <Button FontSize="13" FontWeight="650" CornerRadius="15" Content="Code + Test" Action="dev.layout.split" id="dev-view-split" Selected="{Binding LayoutSplitSelected}" Padding="11 5" MinHeight="32" BorderWidth="0" />
+              <Button FontSize="13" FontWeight="650" CornerRadius="15" Content="Test" Action="dev.layout.test" id="dev-view-test" Selected="{Binding LayoutTestSelected}" Padding="11 5" MinHeight="32" BorderWidth="0" />
             </Container>
-            <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Tools" Action="dev.layout.toggle-tools" id="dev-workbench-tools" Selected="{Binding LayoutToolsVisible}" MinHeight="36" Padding="8 5" />
-            <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Source control" Action="dev.layout.project" id="dev-source-control" AccessibleName="Open source control and Git panel" MinHeight="36" Padding="8 5" />
-            <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="AI floating" Action="dev.ai-bar.floating" id="dev-ai-bar-floating" AccessibleName="Show shared AI bar floating" Selected="{Binding AiBarFloatingSelected}" IsVisible="{Binding AiBarAvailable}" MinHeight="36" Padding="8 5" />
-            <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="AI sidebar" Action="dev.ai-bar.sidebar" id="dev-ai-bar-sidebar" AccessibleName="Dock shared AI bar at the side" Selected="{Binding AiBarSidebarSelected}" IsVisible="{Binding AiBarAvailable}" MinHeight="36" Padding="8 5" />
-            <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="AI hidden" Action="dev.ai-bar.hidden" id="dev-ai-bar-hidden" AccessibleName="Hide shared AI bar without ending its session" Selected="{Binding AiBarHiddenSelected}" IsVisible="{Binding AiBarAvailable}" MinHeight="36" Padding="8 5" />
-            <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Edit layout" Action="dev.layout.workspace-edit" id="dev-workspace-edit" AccessibleName="Edit workspace layout" MinHeight="36" Padding="8 5" IsVisible="{Binding WorkspaceInactive}" />
-            <Container Type="Wrap" CellGap="2" IsVisible="{Binding WorkspaceEditing}">
-              <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="{Binding WorkspacePoppedLabel}" Action="dev.layout.workspace-popped" id="dev-workspace-popped" AccessibleName="Popped-out windows" MinHeight="36" Padding="8 5" IsVisible="{Binding WorkspaceHasPopped}" />
-              <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Fixed" Action="dev.layout.workspace-type-fixed" id="dev-workspace-type-fixed" Selected="{Binding WorkspaceTypeFixed}" AccessibleName="Fixed workspace layout" MinHeight="36" Padding="8 5" />
-              <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Adaptive" Action="dev.layout.workspace-type-adaptive" id="dev-workspace-type-adaptive" Selected="{Binding WorkspaceTypeAdaptive}" AccessibleName="Adaptive workspace layout" MinHeight="36" Padding="8 5" />
-              <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Fixed States" Action="dev.layout.workspace-type-fixedstates" id="dev-workspace-type-fixedstates" Selected="{Binding WorkspaceTypeFixedStates}" AccessibleName="Fixed States workspace layout" MinHeight="36" Padding="8 5" />
-              <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Done" Action="dev.layout.workspace-done" id="dev-workspace-done" AccessibleName="Finish editing workspace layout" MinHeight="36" Padding="8 5" />
+            <Button FontSize="13" FontWeight="650" CornerRadius="17" id="dev-workbench-tools" Action="dev.layout.toggle-tools" Selected="{Binding LayoutToolsVisible}" MinHeight="34" Padding="11 6" AccessibleName="Tools" Tooltip="Show project tools">
+              <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
+                <Image Source="icon:sliders" Width="15" Height="15" VerticalAlignment="Center" id="workbench-icon-4" />
+                <Text Text="Tools" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Button FontSize="13" FontWeight="650" CornerRadius="17" Content="Source control" Action="dev.layout.project" id="dev-source-control" AccessibleName="Open source control and Git panel" MinHeight="34" Padding="11 6" />
+            <Container Type="Horizontal Stack" CellGap="2" Background="{Resource CuiPanel2Brush}" CornerRadius="18" Padding="3" IsVisible="{Binding AiBarAvailable}">
+              <Button FontSize="12" FontWeight="600" CornerRadius="15" Content="AI floating" Action="dev.ai-bar.floating" id="dev-ai-bar-floating" AccessibleName="Show shared AI bar floating" Selected="{Binding AiBarFloatingSelected}" MinHeight="30" Padding="10 5" BorderWidth="0" />
+              <Button FontSize="12" FontWeight="600" CornerRadius="15" Content="AI sidebar" Action="dev.ai-bar.sidebar" id="dev-ai-bar-sidebar" AccessibleName="Dock shared AI bar at the side" Selected="{Binding AiBarSidebarSelected}" MinHeight="30" Padding="10 5" BorderWidth="0" />
+              <Button FontSize="12" FontWeight="600" CornerRadius="15" Content="AI hidden" Action="dev.ai-bar.hidden" id="dev-ai-bar-hidden" AccessibleName="Hide shared AI bar without ending its session" Selected="{Binding AiBarHiddenSelected}" MinHeight="30" Padding="10 5" BorderWidth="0" />
+            </Container>
+            <Button FontSize="12" FontWeight="600" CornerRadius="17" Content="Edit layout" Action="dev.layout.workspace-edit" id="dev-workspace-edit" AccessibleName="Edit workspace layout" MinHeight="34" Padding="11 6" IsVisible="{Binding WorkspaceInactive}" />
+            <Container Type="Wrap" CellGap="3" IsVisible="{Binding WorkspaceEditing}">
+              <Button FontSize="12" FontWeight="600" CornerRadius="17" Content="{Binding WorkspacePoppedLabel}" Action="dev.layout.workspace-popped" id="dev-workspace-popped" AccessibleName="Popped-out windows" MinHeight="34" Padding="11 6" IsVisible="{Binding WorkspaceHasPopped}" />
+              <Button FontSize="12" FontWeight="600" CornerRadius="17" Content="Fixed" Action="dev.layout.workspace-type-fixed" id="dev-workspace-type-fixed" Selected="{Binding WorkspaceTypeFixed}" AccessibleName="Fixed workspace layout" MinHeight="34" Padding="11 6" />
+              <Button FontSize="12" FontWeight="600" CornerRadius="17" Content="Adaptive" Action="dev.layout.workspace-type-adaptive" id="dev-workspace-type-adaptive" Selected="{Binding WorkspaceTypeAdaptive}" AccessibleName="Adaptive workspace layout" MinHeight="34" Padding="11 6" />
+              <Button FontSize="12" FontWeight="600" CornerRadius="17" Content="Fixed States" Action="dev.layout.workspace-type-fixedstates" id="dev-workspace-type-fixedstates" Selected="{Binding WorkspaceTypeFixedStates}" AccessibleName="Fixed States workspace layout" MinHeight="34" Padding="11 6" />
+              <Button FontSize="12" FontWeight="650" CornerRadius="17" Content="Done" Action="dev.layout.workspace-done" id="dev-workspace-done" AccessibleName="Finish editing workspace layout" MinHeight="34" Padding="11 6" AccentRole="Primary" />
             </Container>
           </Container>
         </Container>
-        <Container Type="Wrap" CellGap="6" IsVisible="{Binding LayoutToolsVisible}" Padding="0 3">
-          <Button id="dev-refresh" action="dev.refresh" content="Refresh project" />
-          <Button id="dev-tree" action="dev.tree" content="Refresh Explorer" />
-          <Button Content="Agent tasks" Action="dev.layout.mission" id="dev-view-mission" Selected="{Binding LayoutMissionSelected}" MinHeight="36" />
-          <Button Content="Project settings" Action="dev.layout.project" id="dev-view-project" Selected="{Binding LayoutProjectSelected}" MinHeight="36" />
-          <Button Content="Context" Action="dev.context.toggle" id="dev-view-context" Selected="{Binding DevContextPanelOpen}" IsVisible="{Binding DevContextAvailable}" Tooltip="Open the development context conversation beside this project" MinHeight="36" />
-          <Button Content="Review" Action="dev.review.toggle" id="dev-view-review" Selected="{Binding DevReviewPanelOpen}" IsVisible="{Binding DevReviewAvailable}" Tooltip="Open development review changes and verification beside this project" MinHeight="36" />
-          <Button Content="Design" Action="dev.design.toggle" id="dev-view-design" Selected="{Binding DevDesignPanelOpen}" IsVisible="{Binding DevDesignAvailable}" Tooltip="Open Visual Planning, In-Depth Plan, Ping Pong and accepted-design inputs beside this project" MinHeight="36" />
+        <Container Type="Wrap" CellGap="6" IsVisible="{Binding LayoutToolsVisible}" Padding="10" Background="{Resource CuiPanel2Brush}" CornerRadius="14">
+          <Button id="dev-refresh" action="dev.refresh" content="Refresh project" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
+          <Button id="dev-tree" action="dev.tree" content="Refresh Explorer" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
+          <Button Content="Agent tasks" Action="dev.layout.mission" id="dev-view-mission" Selected="{Binding LayoutMissionSelected}" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
+          <Button Content="Project settings" Action="dev.layout.project" id="dev-view-project" Selected="{Binding LayoutProjectSelected}" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
+          <Button Content="Context" Action="dev.context.toggle" id="dev-view-context" Selected="{Binding DevContextPanelOpen}" IsVisible="{Binding DevContextAvailable}" Tooltip="Open the development context conversation beside this project" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
+          <Button Content="Review" Action="dev.review.toggle" id="dev-view-review" Selected="{Binding DevReviewPanelOpen}" IsVisible="{Binding DevReviewAvailable}" Tooltip="Open development review changes and verification beside this project" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
+          <Button Content="Design" Action="dev.design.toggle" id="dev-view-design" Selected="{Binding DevDesignPanelOpen}" IsVisible="{Binding DevDesignAvailable}" Tooltip="Open Visual Planning, In-Depth Plan, Ping Pong and accepted-design inputs beside this project" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
         </Container>
       </Container>
       <Container id="dev-workbench-main" Type="Grid" ColumnSizes="{Binding LayoutMainColumns}" RowSizes="{Binding LayoutMainRows}" Row="1" Background="{Resource CuiTransparentBrush}">
         <Container id="dev-explorer-section" Type="Vertical Stack" CellGap="8" Background="{Resource CuiPanelBrush}" CornerRadius="0" Padding="10 12" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding LayoutExplorerVisible}" RowSpan="{Binding LayoutSideRowSpan}">
           <Container id="dev-explorer-toolbar" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="4" Padding="0 2">
             <Text Text="Explorer" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
-            <Button Column="1" id="dev-explorer-search-toggle" Content="⌕" Action="dev.layout.explorer-search" Selected="{Binding LayoutExplorerSearch}"
-                    AccessibleName="Search project files" ToolTip="Search project files" MinHeight="36" Width="36" FontSize="15" Padding="0" CornerRadius="6" BorderWidth="0" />
-            <Button Column="2" id="dev-explorer-new-file-toggle" Content="+" Action="dev.layout.explorer-create" Selected="{Binding LayoutExplorerCreate}"
-                    AccessibleName="New file" ToolTip="New file" MinHeight="36" Width="36" FontSize="16" Padding="0" CornerRadius="6" BorderWidth="0" />
+            <Button Column="1" id="dev-explorer-search-toggle" Action="dev.layout.explorer-search" Selected="{Binding LayoutExplorerSearch}"
+                    AccessibleName="Search project files" Tooltip="Search project files" MinHeight="34" Width="34" MinWidth="34" Padding="0" CornerRadius="17" BorderWidth="0">
+              <Image Source="icon:search" Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" id="workbench-icon-5" />
+            </Button>
+            <Button Column="2" id="dev-explorer-new-file-toggle" Action="dev.layout.explorer-create" Selected="{Binding LayoutExplorerCreate}"
+                    AccessibleName="New file" Tooltip="New file" MinHeight="34" Width="34" MinWidth="34" Padding="0" CornerRadius="17" BorderWidth="0">
+              <Image Source="icon:plus" Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" id="workbench-icon-6" />
+            </Button>
           </Container>
           <Container id="dev-explorer-new-file-inline" Type="Vertical Stack" CellGap="7" IsVisible="{Binding LayoutExplorerCreate}">
             <Input id="dev-new-file-name" Type="Text" Value="{Binding NewFileName}" placeholdertext="File name" accessible-name="New file name" Interactive="{Binding CanConfigureNewFile}" MinWidth="0" />
@@ -155,7 +181,7 @@
               </Container>
               <Text text="{Binding ProjectExplorerStatus}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
             </Container>
-            <Input id="dev-source-path" placeholdertext="Select an existing project file" accessible-name="Project-relative source file" Type="Text" Value="{Binding SourcePath}" MinWidth="0" MinHeight="36" CornerRadius="10" />
+            <Input id="dev-source-path" placeholdertext="Project file path" accessible-name="Project-relative source file" Type="Text" Value="{Binding SourcePath}" MinWidth="0" MinHeight="36" CornerRadius="10" />
             <Button id="dev-open-source" action="dev.open-source" content="Open / reload file" HorizontalAlignment="Left" Interactive="{Binding CanOpenSource}" />
           </Container>
           <Container id="dev-explorer-outline" Type="Vertical Stack" CellGap="6" IsVisible="{Binding CanAnalyzeCuiDraft}" AccessibleName="CUI source outline">
@@ -272,6 +298,17 @@
                 <Object type="ReadOnlyText" id="dev-pass-before" text="{Binding BeforeText}" font-family="monospace" min-height="80" max-height="200" accessible-name="Exact source before this pass" />
                 <Text text="Proposed" FontWeight="SemiBold" />
                 <Object type="ReadOnlyText" id="dev-pass-after" text="{Binding AfterText}" font-family="monospace" min-height="80" max-height="200" accessible-name="Exact proposed source after this pass" />
+              </Container>
+            </Container>
+            <Container id="dev-empty-editor-state" Type="Vertical Stack" Column="0" Row="0" CellGap="10" MaxWidth="380" Padding="26" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{Resource CuiPanelBrush}" CornerRadius="20" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" IsVisible="{Binding LayoutEmptyEditor}" Role="status">
+              <Container Type="Grid" Width="52" Height="52" CornerRadius="14" Background="{Resource CuiPanel2Brush}" HorizontalAlignment="Center">
+                <Image Source="icon:file-code" Width="25" Height="25" HorizontalAlignment="Center" VerticalAlignment="Center" id="workbench-icon-7" />
+              </Container>
+              <Text Text="Open a file to start" FontSize="17" FontWeight="750" TextAlignment="Center" TextWrapping="Wrap" />
+              <Text Text="Choose a file in Explorer, search the project, or create a new file to begin editing. Your work stays local until you save a reviewed change." FontSize="12" TextWrapping="Wrap" TextAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" />
+              <Container Type="Wrap" CellGap="8" HorizontalAlignment="Center">
+                <Button id="dev-empty-open-search" Content="Search files" Action="dev.layout.explorer-search" MinHeight="34" Padding="14 6" CornerRadius="17" />
+                <Button id="dev-empty-new-file" Content="New file" Action="dev.layout.explorer-create" MinHeight="34" Padding="14 6" CornerRadius="17" />
               </Container>
             </Container>
           </Container>
@@ -597,6 +634,20 @@
             <Button id="dev-create-branch" action="dev.create-branch" content="Create branch" />
             <Button id="dev-switch-branch" action="dev.switch-branch" content="Switch branch" />
           </Container>
+          <Container id="dev-stacks-section" Type="Vertical Stack" CellGap="8" Padding="16" Background="{Resource CuiPanel2Brush}" CornerRadius="16" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" AccessibleName="Stacks for this project">
+            <Container Type="Horizontal Stack" CellGap="8">
+              <Image Source="icon:layers" Width="18" Height="18" VerticalAlignment="Center" id="workbench-icon-8" />
+              <Text Text="Stacks" FontSize="15" FontWeight="750" VerticalAlignment="Center" />
+            </Container>
+            <Text Text="Review protected domains, compare committed changes and resolve conflicts for this registered project in Stacks. Stacks never pushes or changes Main without an explicit review." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+            <Button id="dev-open-stacks" action="dev.open-stacks" Interactive="{Binding CanOpenStacks}" HorizontalAlignment="Left" MinHeight="34" Padding="14 6" CornerRadius="17" AccessibleName="Open Files to reach Stacks for this registered project">
+              <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
+                <Image Source="icon:layers" Width="15" Height="15" VerticalAlignment="Center" id="workbench-icon-9" />
+                <Text Text="Open Files for Stacks" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Text Text="In Files, select this project’s registered folder and choose Open in Stacks. Returning here keeps your unsaved editor drafts." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" />
+          </Container>
         </Container>
         <Container id="dev-context-panel" Type="Vertical Stack" Row="0" Column="{Binding LayoutEditorColumn}" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18" Padding="12" CellGap="7" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding DevContextPanelOpen}" AccessibleName="Development context beside active project">
           <Container id="dev-context-heading" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
@@ -881,14 +932,41 @@
           </Container>
         </Container>
         <Container id="dev-runtime-section" Type="Vertical Stack" CellGap="0" Background="{Resource CuiPanelBrush}" CornerRadius="0" Padding="0" Row="{Binding LayoutOutputRow}" Column="{Binding LayoutOutputColumn}" ColumnSpan="{Binding LayoutConsoleSpan}">
-          <Container id="dev-console-tab-strip" Type="Wrap" CellGap="3" Padding="12 0" MinHeight="36">
-            <Button Content="Output" Action="dev.layout.output" id="dev-output-output" Selected="{Binding LayoutOutputSelected}" FontSize="14" Padding="10 6" MinHeight="38" CornerRadius="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" />
-            <Button Content="Problems" Action="dev.layout.problems" id="dev-output-problems" Selected="{Binding LayoutProblemsSelected}" FontSize="14" Padding="10 6" MinHeight="38" CornerRadius="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" />
-            <Button Content="Terminal" Action="dev.layout.terminal" id="dev-output-terminal" Selected="{Binding LayoutTerminalSelected}" FontSize="14" Padding="10 6" MinHeight="38" CornerRadius="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" />
-            <Button Content="Tests" Action="dev.layout.tests" id="dev-output-tests" Selected="{Binding LayoutTestsSelected}" FontSize="14" Padding="10 6" MinHeight="38" CornerRadius="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" />
-            <Button Content="Tasks" Action="dev.layout.tasks" id="dev-output-tasks" Selected="{Binding LayoutTasksSelected}" FontSize="14" Padding="10 6" MinHeight="38" CornerRadius="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" />
-            <Button Content="Hide" Action="dev.layout.hide-output" id="dev-hide-output" AccessibleName="Hide the output panel" Interactive="{Binding LayoutCanHideOutput}" FontSize="11" Padding="8 6" />
-            <Button id="dev-stop-manual-run" action="dev.stop-manual-run" content="Stop command" HorizontalAlignment="Left" Interactive="{Binding CanStopManualRun}" IsVisible="{Binding CanStopManualRun}" />
+          <Container id="dev-console-tab-strip" Type="Wrap" CellGap="6" Padding="12 8" MinHeight="44" VerticalAlignment="Center">
+            <Container Type="Horizontal Stack" CellGap="2" Background="{Resource CuiPanel2Brush}" CornerRadius="18" Padding="3">
+              <Button Action="dev.layout.output" id="dev-output-output" Selected="{Binding LayoutOutputSelected}" MinHeight="30" Padding="11 5" FontSize="12" FontWeight="650" CornerRadius="15" BorderWidth="0" AccessibleName="Output">
+                <Container Type="Horizontal Stack" CellGap="6" IsHitTestVisible="False">
+                  <Image Source="icon:file" Width="14" Height="14" VerticalAlignment="Center" id="workbench-icon-10" />
+                  <Text Text="Output" FontSize="12" FontWeight="650" VerticalAlignment="Center" />
+                </Container>
+              </Button>
+              <Button Action="dev.layout.problems" id="dev-output-problems" Selected="{Binding LayoutProblemsSelected}" MinHeight="30" Padding="11 5" FontSize="12" FontWeight="650" CornerRadius="15" BorderWidth="0" AccessibleName="Problems">
+                <Container Type="Horizontal Stack" CellGap="6" IsHitTestVisible="False">
+                  <Image Source="icon:info" Width="14" Height="14" VerticalAlignment="Center" id="workbench-icon-11" />
+                  <Text Text="Problems" FontSize="12" FontWeight="650" VerticalAlignment="Center" />
+                </Container>
+              </Button>
+              <Button Action="dev.layout.terminal" id="dev-output-terminal" Selected="{Binding LayoutTerminalSelected}" MinHeight="30" Padding="11 5" FontSize="12" FontWeight="650" CornerRadius="15" BorderWidth="0" AccessibleName="Terminal">
+                <Container Type="Horizontal Stack" CellGap="6" IsHitTestVisible="False">
+                  <Image Source="icon:terminal" Width="14" Height="14" VerticalAlignment="Center" id="workbench-icon-12" />
+                  <Text Text="Terminal" FontSize="12" FontWeight="650" VerticalAlignment="Center" />
+                </Container>
+              </Button>
+              <Button Action="dev.layout.tests" id="dev-output-tests" Selected="{Binding LayoutTestsSelected}" MinHeight="30" Padding="11 5" FontSize="12" FontWeight="650" CornerRadius="15" BorderWidth="0" AccessibleName="Tests">
+                <Container Type="Horizontal Stack" CellGap="6" IsHitTestVisible="False">
+                  <Image Source="icon:check-circle" Width="14" Height="14" VerticalAlignment="Center" id="workbench-icon-13" />
+                  <Text Text="Tests" FontSize="12" FontWeight="650" VerticalAlignment="Center" />
+                </Container>
+              </Button>
+              <Button Action="dev.layout.tasks" id="dev-output-tasks" Selected="{Binding LayoutTasksSelected}" MinHeight="30" Padding="11 5" FontSize="12" FontWeight="650" CornerRadius="15" BorderWidth="0" AccessibleName="Tasks">
+                <Container Type="Horizontal Stack" CellGap="6" IsHitTestVisible="False">
+                  <Image Source="icon:tasks" Width="14" Height="14" VerticalAlignment="Center" id="workbench-icon-14" />
+                  <Text Text="Tasks" FontSize="12" FontWeight="650" VerticalAlignment="Center" />
+                </Container>
+              </Button>
+            </Container>
+            <Button Content="Hide" Action="dev.layout.hide-output" id="dev-hide-output" AccessibleName="Hide the output panel" Interactive="{Binding LayoutCanHideOutput}" FontSize="11" Padding="10 5" MinHeight="30" CornerRadius="15" />
+            <Button id="dev-stop-manual-run" action="dev.stop-manual-run" content="Stop command" HorizontalAlignment="Left" Interactive="{Binding CanStopManualRun}" IsVisible="{Binding CanStopManualRun}" MinHeight="30" Padding="11 5" CornerRadius="15" />
           </Container>
           <Container Type="Vertical Stack" id="dev-output-content" CellGap="8" Height="{Binding LayoutOutputHeight}" IsVisible="{Binding LayoutOutputVisible}" VerticalScrolling="True" HorizontalScrolling="False" Padding="20 12">
             <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding LayoutTerminalSelected}">
@@ -993,9 +1071,9 @@
               <Text text="{Binding StageEditStatus}" text-wrapping="Wrap" />
             </Container>
           </Container>
-          <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="12" Padding="12 4">
-            <Text Text="9# not connected" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
-            <Text Column="1" Text="{Binding Status}" TextTrimming="CharacterEllipsis" AccessibleName="Development operation status" FontSize="12" />
+          <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="9" Padding="12 6" Background="{Resource CuiPanel2Brush}">
+            <Image Source="icon:info" Width="14" Height="14" VerticalAlignment="Center" id="workbench-icon-15" />
+            <Text Column="1" Text="{Binding Status}" TextTrimming="CharacterEllipsis" AccessibleName="Development operation status" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
           </Container>
         </Container>
       </Container>

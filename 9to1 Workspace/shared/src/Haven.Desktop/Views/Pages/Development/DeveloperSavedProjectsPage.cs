@@ -429,6 +429,8 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                 "ManualStatus" => _manualStatus,
                 "RetainedAttempt" => _retainedAttemptState,
                 "ManualBusy" => _manualBusy,
+                "StacksActionStatus" => _stacksActionStatus,
+                "StacksActionStatusVisible" => _stacksActionStatus.Length > 0,
                 "Templates" => FilteredTemplateItems(),
                 "TemplateQuery" => _templateQuery,
                 "TemplateFilterStatus" => TemplateFilterStatus(),
@@ -461,7 +463,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
             };
         }
         return path is "Projects" or "Coverage" or "Status" or "CanRefresh" or "CanOpenSpace" or "CanCreateManual" or
-            "ManualFolderPath" or "ManualStatus" or "RetainedAttempt" or "ManualBusy" or "ProjectQuery" or "ProjectFilterStatus" or "CanPreviousProjectPage" or "CanNextProjectPage" or
+            "ManualFolderPath" or "ManualStatus" or "RetainedAttempt" or "ManualBusy" or "StacksActionStatus" or "StacksActionStatusVisible" or "ProjectQuery" or "ProjectFilterStatus" or "CanPreviousProjectPage" or "CanNextProjectPage" or
             "Templates" or "TemplateQuery" or "TemplateFilterStatus" or
             "TemplateProviderOptions" or "TemplateProviderIndex" or "TemplateProjectTypeOptions" or "TemplateProjectTypeIndex" or
             "TemplateLanguageOptions" or "TemplateLanguageIndex" or "TemplateFrameworkOptions" or "TemplateFrameworkIndex" or
@@ -623,6 +625,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
             return command switch
             {
                 "dev.references.refresh" => true,
+                "dev.references.clear-search" => _projectQuery.Length > 0,
                 "dev.references.open-task" => _metadataAvailable && MergeProjectItems().Length > 0,
                 "dev.references.previous-projects" => _metadataAvailable && _projectPage > 0,
                 "dev.references.next-projects" => _metadataAvailable && (_projectPage + 1) * ProjectPageSize < FilteredProjectItems().Length,
@@ -650,6 +653,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         if (IsSetupCommand(command)) return DispatchSetupActionAsync(command, parameter, cancellationToken);
         if (command.StartsWith("dev.templates.", StringComparison.Ordinal))
             return DispatchTemplateActionAsync(command, parameter, cancellationToken);
+        if (command == "dev.references.clear-search") return ClearProjectQuery();
         if (command is "dev.references.previous-projects" or "dev.references.next-projects") return ChangeProjectPage(command);
         long generation; SpaceDevelopmentReferenceRow? captured = null; DeveloperProjectReference? manualReference = null;
         lock (_gate)
@@ -798,6 +802,18 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
             var enqueued = InvokeOriginalSource(() => _openExistingSpace!(current.Space.Id, original.Task));
             await original.AwaitAsync(enqueued).ConfigureAwait(false);
         }));
+    }
+
+    private ValueTask ClearProjectQuery()
+    {
+        long generation; lock (_gate) generation = _generation;
+        _work.RunSynchronous(original =>
+        {
+            original.BindPublicationGuard(() => IsCurrent(generation)); original.DemandPublication();
+            lock (_gate) { _projectQuery = ""; _projectPage = 0; }
+            NotifyOriginal(original);
+        });
+        return ValueTask.CompletedTask;
     }
 
     // The genuine Home project READ owner refuses an unaccepted per-action decision with this

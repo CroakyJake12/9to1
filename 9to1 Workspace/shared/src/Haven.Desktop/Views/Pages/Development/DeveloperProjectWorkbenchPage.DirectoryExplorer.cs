@@ -67,7 +67,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             case "ProjectExplorerStatus":
                 value = observation.IsLoading ? "Opening folder…" : observation.Refusal is not null
                     ? "Folder unavailable or changed. Use Tools → Refresh Explorer to retry."
-                    : page is null || page.Rows.IsEmpty ? "No files here." : "";
+                    : page is null || page.Rows.IsEmpty ? "No files here yet. Use + to create a new file." : "";
                 return true;
             case "CanProjectFolderUp": value = ready && page?.Target.Folder is { Length: > 0 }; return true;
             case "CanProjectEntriesPrevious": value = false; return true;

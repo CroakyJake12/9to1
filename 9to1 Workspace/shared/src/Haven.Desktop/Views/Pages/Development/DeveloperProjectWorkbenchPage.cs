@@ -437,6 +437,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (TryGetLineEndingValue(path, out value)) return true;
             if (TryGetGitEnrollmentValue(path, out value)) return true;
             if (TryGetGitInspectionValue(path, out value)) return true;
+            if (TryGetStacksValue(path, out value)) return true;
             if (TryGetCuiAnalysisValue(path, out value)) return true;
             if (TryGetCuiPreviewValue(path, out value)) return true;
             if (TryGetCuiLiveReloadValue(path, out value)) return true;
@@ -662,6 +663,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (IsWorkbenchLayoutCommand(command)) return true;
             if (IsAutonomousCommand(command)) return IsAutonomousActionAvailable(command);
             if (command == "dev.stop-manual-run") return _manualRunStop is not null && !_manualRunStop.IsCancellationRequested;
+            if (command == "dev.open-stacks") return !_pending;
             if (_pending) return false;
             if (IsLargeSourceCommand(command)) return IsLargeSourceActionAvailable(command);
             if (HasLargeSectionDraft && command is ("dev.open-source" or "dev.select-source-tab" or "dev.open-build-problem" or
@@ -839,6 +841,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         if (command == "dev.select-run-target") return SelectRunTarget(parameter);
         if (command == "dev.run-selected-target") return RunSelectedTargetAsync(cancellationToken);
         if (command == "dev.stop-manual-run") return StopManualRun();
+        if (command == "dev.open-stacks") return OpenFilesForStacksAsync(cancellationToken);
         if (command == "dev.create-new-source-file") return DispatchNewSourceFileAsync(cancellationToken);
         if (command == "dev.git-connect") return ConnectOriginalGitAsync(cancellationToken);
         if (_manual && command is ("dev.git-status" or "dev.git-diff" or "dev.git-branches")) return InspectManualGitAsync(command, cancellationToken);
