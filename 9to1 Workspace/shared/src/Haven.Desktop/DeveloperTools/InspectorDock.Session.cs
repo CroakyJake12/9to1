@@ -376,6 +376,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
                 case "inspect.reset": await UndoAsync(true, token); break;
                 case "inspect.clear": _log.Clear(); break;
                 case "inspect.query": ExecuteQuery(); break;
+                case "inspect.applyToBuild": await StageInBuildAsync(token); break;
                 case "inspect.submitNote": await SubmitBuildNoteAsync(token); break;
                 case "inspect.copyNote": await CopyAsync(AnnotationText()); break;
                 case "inspect.draftChanges":

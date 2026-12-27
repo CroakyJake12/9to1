@@ -282,7 +282,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         "No configured AI model route is available for the shared Build worker. Choose a model in 9to1 before sending.");
                     return;
                 }
-                sentPrompt = ComposeAnnotationPrompt(prepared.Target!, prepared.Elements!, prepared.Note!);
+                sentPrompt = ComposeAnnotationPrompt(prepared.Elements!, prepared.Note!);
                 before = bar.Turns.Count;
                 bar.Prompt = sentPrompt;
                 submission = bar.SubmitAsync(token);
@@ -399,22 +399,14 @@ public sealed partial class DeveloperProjectWorkbenchPage
         left.DraftRevision == right.DraftRevision &&
         StringComparer.Ordinal.Equals(left.PreviewRevisionIdentity, right.PreviewRevisionIdentity);
 
-    private static string ComposeAnnotationPrompt(BuildAnnotationTargetSnapshot target,
-        IReadOnlyList<BuildAnnotationElement> elements, string note)
+    private static string ComposeAnnotationPrompt(IReadOnlyList<BuildAnnotationElement> elements, string note)
     {
         var builder = new StringBuilder();
-        builder.AppendLine("Build annotation note:");
-        builder.AppendLine(note);
-        builder.AppendLine();
-        builder.AppendLine("Project: " + target.Project.ProjectName);
-        builder.AppendLine(FormattableString.Invariant(
-            $"Source: {target.RelativePath} · draft {target.DraftRevision} · sha256 {target.SourceTextSha256}"));
-        builder.AppendLine("Preview: " + target.PreviewRevisionIdentity);
+        // The project, hashes and draft version are checked privately by Build.
+        builder.AppendLine(note).AppendLine();
         foreach (var element in elements)
-        {
             builder.AppendLine(FormattableString.Invariant(
-                $"Element: {element.Name} [{element.Type}] at {element.Range.RelativePath}:{element.Range.StartLine}:{element.Range.StartColumn} ({element.ElementIdentity})"));
-        }
+                $"{element.Range.RelativePath}:{element.Range.StartLine}:{element.Range.StartColumn} · {element.Type} #{element.AuthoredId}"));
         return builder.ToString().TrimEnd();
     }
 

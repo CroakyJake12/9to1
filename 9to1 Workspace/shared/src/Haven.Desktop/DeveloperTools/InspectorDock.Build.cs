@@ -9,6 +9,46 @@ namespace Haven.Desktop.DeveloperTools;
 
 internal sealed partial class InspectorDock
 {
+    internal sealed record SourceLink(string Id, string Hash, long Revision);
+
+    private SourceLink? BuildLink(Control control)
+    {
+        if (_target is not { } target || BuildPage is not { } page ||
+            !page.TryMapPreview(target.Profile, [control], out var snapshot, out var elements) ||
+            snapshot == null || elements[0].AuthoredId is not { } id) return null;
+        return new(id, snapshot.SourceTextSha256, snapshot.DraftRevision);
+    }
+
+    private bool CanStageInBuild => BuildPage != null && _changes.Count > 0 &&
+        _changes.All(c => c.Source is not null && c.Native is not null);
+
+    private async Task StageInBuildAsync(CancellationToken token)
+    {
+        const string stale = "The source or preview changed. Undo these styles and inspect the current preview.";
+        var generation = _generation;
+        if (!CanStageInBuild || BuildPage is not { } page ||
+            !page.TryGetAnnotationTarget(out var snapshot) || snapshot == null)
+        { Message(stale); return; }
+        var changes = _changes.ToArray();
+        if (changes.Any(c => c.Source!.Hash != snapshot.SourceTextSha256 ||
+            c.Source.Revision != snapshot.DraftRevision || !PaintValues.Valid(c.Rule, false)))
+        { Message(stale); return; }
+        var edits = changes.GroupBy(c => (c.Source!.Id, c.Rule.Property)).Select(g => g.Last())
+            .Select(c => new DeveloperProjectWorkbenchPage.VisualEdit(c.Native!, c.Source!.Id,
+                c.Rule.Property, c.Rule.Value)).ToArray();
+        bool CurrentEdit() => Visible && Current(generation) && ReferenceEquals(BuildPage, page) &&
+            _changes.SequenceEqual(changes);
+        var result = await page.ApplyInspectorEditsAsync(snapshot, edits, CurrentEdit, token);
+        if (!CurrentEdit()) return;
+        if (result.Changed)
+        {
+            ReleaseNativePaint(changes);
+            _changes.Clear();
+            await CaptureAsync(token);
+        }
+        if (Current(generation)) Message(result.Message);
+    }
+
     private sealed record BuildSelection(DeveloperProjectWorkbenchPage Page, BuildAnnotationTargetSnapshot Snapshot,
         Control[] Controls, BuildAnnotationElement[] Elements, AppAiModelOption? Route);
 

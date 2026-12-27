@@ -191,13 +191,24 @@ internal sealed partial class InspectorDock
             if (!new Rect(target.Root.Bounds.Size).Contains(point)) { Message("Select within the current page."); return; }
             if (Area && _lasso.Count >= 3)
             {
-                var matches = _nodes.Where(n =>
+                // Keep the most specific hits. Otherwise a lasso around two labels also
+                // selects the page, its wrappers and the app host behind the preview.
+                var boxes = _nodes.Select(n => (Node: n, Box: CurrentBox(n.Id)))
+                    .Where(hit => hit.Box.Width > 0 && hit.Box.Height > 0).ToArray();
+                var matches = boxes.Where(hit => Inside(hit.Box.Center)).Select(hit => hit.Node).ToArray();
+                if (matches.Length == 0)
+                    matches = boxes.Where(hit => _lasso.Any(p => hit.Box.Contains(p))).Select(hit => hit.Node).ToArray();
+                var parents = _nodes.ToDictionary(n => n.Id, n => n.Parent);
+                var ancestors = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var hit in matches)
                 {
-                    var rect = CurrentBox(n.Id);
-                    return rect.Width > 0 && rect.Height > 0 && Inside(rect.Center);
-                }).OrderByDescending(n => n.Depth).Take(64).ToArray();
+                    var parent = hit.Parent;
+                    while (parent != null && ancestors.Add(parent)) parent = parents.GetValueOrDefault(parent);
+                }
+                var leaves = matches.Where(n => !ancestors.Contains(n.Id)).Take(65).ToArray();
+                if (leaves.Length > 64) { Message("Select a smaller area with up to 64 elements."); return; }
                 _selected.Clear();
-                _selected.AddRange(matches.Select(n => n.Id));
+                _selected.AddRange(leaves.Select(n => n.Id));
                 if (_selected.Count == 0) { Message("Draw around the centre of an element."); return; }
                 _filter.Text = "";
                 RevealSelected(false);

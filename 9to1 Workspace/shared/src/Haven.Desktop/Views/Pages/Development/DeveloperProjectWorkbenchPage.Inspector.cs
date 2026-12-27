@@ -90,7 +90,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             bar.RequestState != AppAiRequestState.Completed || _pending)
             return new(BuildAnnotationAcceptanceStatus.Refused, "Check the Build assistant before adding the note.");
         _inspectorDraft = prepared.Target;
-        bar.Prompt = ComposeAnnotationPrompt(prepared.Target!, prepared.Elements!, prepared.Note!);
+        bar.Prompt = ComposeAnnotationPrompt(prepared.Elements!, prepared.Note!);
         _aiComposer?.RefreshSurface();
         return new(BuildAnnotationAcceptanceStatus.Accepted, "Review the unsent request in Build and choose a model to send it.");
     }

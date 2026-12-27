@@ -98,7 +98,8 @@ internal static class PaintValues
 }
 
 internal sealed record InspectorChange(string Key, PaintRule Rule, string Where, string Before, string After,
-    Control? Native = null, BrowseInspectorTarget? Web = null, string? EditId = null)
+    Control? Native = null, BrowseInspectorTarget? Web = null, string? EditId = null,
+    InspectorDock.SourceLink? Source = null)
 {
     internal string Delta => $"{Rule.Property}    {Before}   →   {After}";
 }
@@ -138,6 +139,7 @@ internal sealed partial class InspectorDock
         var edits = Edits;
         var count = _changes.Count;
         _view.Set("CanUndo", count > 0);
+        _view.Set("CanStageInBuild", CanStageInBuild);
         _view.Set("ChangesLabel", count > 0 ? $"Changes · {count}" : "Changes");
         _view.Set("ChangesHint", count == 0 ? "Changes you make in Rules will appear here." :
             "Only your edits are included. Select one to reveal the element.");
@@ -188,7 +190,7 @@ internal sealed partial class InspectorDock
             "Applied locally. Undo or save the style in Haven Paint.");
     }
 
-    private async Task<bool> ApplyRuleAsync(PaintRule rule, CancellationToken token)
+    private async Task<bool> ApplyRuleAsync(PaintRule rule, CancellationToken token, bool preset = false)
     {
         var target = _target;
         if (target == null || !Current(_generation)) return false;
@@ -256,9 +258,10 @@ internal sealed partial class InspectorDock
             token.ThrowIfCancellationRequested();
             try
             {
+                var source = preset ? null : BuildLink(native.Element);
                 if (!CuiPropertyPresentation.TrySetLiteral(native.Element, rule.Property, rule.Value, CuiPropertyLevel.Overlay,
                     key, 1000L + ++_overlayId)) { Message("This property is read-only."); return false; }
-                _changes.Add(new(key, rule, site, previous, rule.Value, native.Element));
+                _changes.Add(new(key, rule, site, previous, rule.Value, native.Element, Source: source));
             }
             catch (Exception error) when (error is ArgumentException or FormatException or InvalidOperationException or OverflowException)
             {
@@ -469,7 +472,7 @@ internal sealed partial class InspectorDock
         await CaptureAsync(token);
         foreach (var rule in preset.Rules)
         {
-            if (await ApplyRuleAsync(rule, token)) continue;
+            if (await ApplyRuleAsync(rule, token, preset: true)) continue;
             await RevertAsync(0, token);
             return false;
         }

@@ -162,6 +162,8 @@
           <Container id="inspect-changes" Type="Vertical Stack" CellGap="9" IsVisible="{Binding TabChanges}" VerticalScrolling="True" HorizontalScrolling="False" Padding="16 12">
             <Container Type="Wrap" CellGap="7">
               <Button id="inspect-export-changes" Action="inspect.exportText" Content="Export changes…" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" AccentRole="Primary" Interactive="{Binding CanUndo}" />
+              <Button id="inspect-apply-build" Action="inspect.applyToBuild" Content="Apply to Build draft" Tooltip="One undoable edit. Review in Build before saving."
+                      IsVisible="{Binding CanStageInBuild}" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" />
               <Button id="inspect-draft-changes" Action="inspect.draftChanges" Content="Open in Spaces" Tooltip="Open just the changes in an unsent draft"
                       IsVisible="{Binding CanDraft}" Interactive="{Binding CanUndo}" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" />
               <Button id="inspect-copy-changes" Action="inspect.copyText" Content="Copy changes" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Interactive="{Binding CanUndo}" />
