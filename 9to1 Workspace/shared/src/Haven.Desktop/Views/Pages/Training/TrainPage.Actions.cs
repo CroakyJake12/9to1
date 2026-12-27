@@ -114,7 +114,7 @@ public sealed partial class TrainPage
         Label("heading", title); Label("subtitle", subtitle);
         _bindings.Set("Train.Overview", page == "overview");
         _bindings.Set("Train.ShowRuns", page != "setup");
-        _bindings.Set("Train.ShowStart", page == "setup" || _selectedId.Length > 0);
+        UpdateActions();
         _bindings.Set("Train.Setup", page == "setup");
         _bindings.Set("Train.Run", page == "run");
         _bindings.Set("Train.Detail", page is not ("overview" or "setup" or "run"));
@@ -485,6 +485,7 @@ public sealed partial class TrainPage
              _selectedKind == "cycles" && phase is "baseline" or "plan"));
         var resumable = cycle ? phase is "paused" or "interrupted" or "blocked" :
             _selectedKind == "jobs" && phase is "paused" or "interrupted" or "failed" or "blocked";
+        _bindings.Set("Train.CanOfferStart", canStart);
         Enabled("start", free && canStart);
         Enabled("pause", free && HasObservedSelection && !terminalCycle &&
             (cycle || _selectedKind == "jobs") && phase is not ("paused" or "completed" or "cancelled" or "failed"));

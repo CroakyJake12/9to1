@@ -315,6 +315,8 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
                 (_dulche is null || model.Identity.ProviderId != DulcheSocketModelProvider.ProviderId))).ToArray();
         _bindings.Set("models.rows", _visibleModels);
         _bindings.Set("models.discover", _section == "discover");
+        _bindings.Set("models.canFind", _view != "catalogue");
+        _bindings.Set("models.showCatalogueFilters", _view == "discover");
         _bindings.Set("models.downloaded", _section == "downloaded");
         _bindings.Set("models.created", _section == "created");
         _bindings.Set("models.filtersExpanded", _filtersExpanded);
@@ -347,7 +349,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         _bindings.Set("models.empty", _view == "discover" && _visibleModels.Length == 0 || _view == "mine" && _dulche is null && _visibleModels.Length == 0);
         _bindings.Set("models.title", _view == "discover" ? "Models" : PageTitle);
         _bindings.Set("models.headingVisible", _view is not ("details" or "local-details" or "profile" or "new-profile" or "created"));
-        _bindings.Set("models.navigationVisible", _view is not ("details" or "local-details" or "profile" or "new-profile"));
+        _bindings.Set("models.navigationVisible", _view is not ("catalogue" or "details" or "local-details" or "profile" or "new-profile"));
         _bindings.Set("models.subtitle", _view switch
         {
             "mine" => "Models downloaded to this device, plus models saved for later.",
@@ -388,7 +390,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         var padding = details ? 16d : narrow ? 18d : 32d;
         _bindings.Set("models.padding", new Thickness(padding, details ? 16 : narrow ? 20 : 28, padding, details ? 16 : 24));
         _bindings.Set("models.spacing", details ? 8d : 16d);
-        _bindings.Set("models.headingSize", narrow ? 28d : 36d);
+        _bindings.Set("models.headingSize", narrow ? 22d : 25d);
         _bindings.Set("models.navigationFontSize", narrow ? 10.5d : 13d);
         _bindings.Set("models.navigationMinHeight", narrow ? 32d : 38d);
         _bindings.Set("models.navigationPadding", narrow ? new Thickness(4, 6, 4, 6) : new Thickness(14, 9, 14, 9));
@@ -428,8 +430,11 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         if (_disposed || Content is not Control surface) return;
         surface.TryFindResource("CuiEffectiveThemeName", out var name);
         surface.TryFindResource("CuiControlRadius", out var control);
-        _bindings.Set("models.navigationRadius", CuiThemeCatalog.FindBuiltIn(name as string)?.Theme == CuiTheme.Glow
-            ? new CornerRadius(999) : control is CornerRadius radius ? radius : new CornerRadius(12));
+        _bindings.Set("models.navigationRadius", CuiThemeCatalog.FindBuiltIn(name as string)?.Theme switch
+        {
+            CuiTheme.Glow or CuiTheme.Professional => new CornerRadius(20),
+            _ => control is CornerRadius radius ? radius : new CornerRadius(16)
+        });
     }
 
     private sealed class DiscoverThemeObserver(Action changed) : IObserver<object?>

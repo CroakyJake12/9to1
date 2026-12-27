@@ -91,7 +91,7 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
         _loader.WireBindings(view.Root);
         Content = view.Root;
         foreach (var key in "objective instructions constraints checkpoint-digest ram vram temperature wall power inactivity rows tokens".Split(' '))
-            Input(key).TextChanged += (_, _) => Edited();
+            Input(key).TextChanging += (_, _) => Edited();
         foreach (var key in "mentor target reviewer backend promotion workflow device-one device-two starting-kind".Split(' '))
             Select(key).SelectionChanged += (_, _) => { Edited(); PresentReadiness(); };
         Select("runs").SelectionChanged += async (_, _) =>
@@ -188,7 +188,7 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
     {
         if (_assigning || _disposed || !_active) return;
         _dirty = true;
-        Label("saved", "Unsaved changes. The captured configuration of an existing run is unchanged.");
+        Label("saved", "Unsaved changes");
         UpdateActions();
     }
 
@@ -253,7 +253,8 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
             if (Current(generation) && catalogue) Label("status", "");
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception error) { if (Current(generation)) Label("status", error.Message); }
+        catch (Exception error) { if (Current(generation)) Label("status", error is HttpRequestException or IOException
+            ? "Can’t reach Dulche. Check the local service, then refresh." : error.Message); }
         finally
         {
             _refreshing = false;
@@ -321,6 +322,7 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
                 return new Choice(kind + ":" + id, TrainJson.Pretty(state) + " · " + title + " · " + id);
             }));
         Choices("runs", runs, _selectedKind + ":" + _selectedId);
+        _bindings.Set("Train.HasRuns", runs.Count > 0);
         Label("recent", runs.Count == 0 ? "No saved objectives or training runs." :
             string.Join("\n", runs.TakeLast(12).Reverse().Select(x => x.Label)));
         PresentReadiness();

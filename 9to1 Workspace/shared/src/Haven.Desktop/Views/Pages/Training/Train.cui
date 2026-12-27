@@ -21,7 +21,7 @@
           <Button id="train-episodes" Content="Episodes" Selected="{Binding Train.Nav.episodes}" Padding="13 6" CornerRadius="17" MinHeight="34" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
           <Button id="train-candidate" Content="Candidate" Selected="{Binding Train.Nav.candidate}" Padding="13 6" CornerRadius="17" MinHeight="34" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
           <Button id="train-checkpoints" Content="Checkpoints" Selected="{Binding Train.Nav.checkpoints}" Padding="13 6" CornerRadius="17" MinHeight="34" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
-          <Button id="train-more" Content="{Binding Train.MoreLabel}" Selected="{Binding Train.More}" AccessibleName="More training options" />
+          <Button id="train-more" Content="{Binding Train.MoreLabel}" Selected="{Binding Train.More}" AccessibleName="More training options" MinHeight="34" Padding="13 6" CornerRadius="17" BorderWidth="0" />
         </Container>
         <Container Type="Wrap" CellGap="6" AccessibleName="Train secondary navigation" IsVisible="{Binding Train.More, fallback=false}">
           <Button id="train-preferences" Content="Preferences" Selected="{Binding Train.Nav.preferences}" Padding="13 6" CornerRadius="17" MinHeight="34" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
@@ -38,7 +38,7 @@
           <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Train.ShowRuns}">
             <Text Text="Unsaved changes · Return to Setup to save or discard them." IsVisible="{Binding Train.Unsaved, fallback=false}" TextWrapping="Wrap" />
           <Text Text="Saved objectives &amp; runs" FontWeight="700" />
-          <Input id="train-runs" Type="Select" AccessibleName="Saved training objectives and runs" HorizontalAlignment="Stretch" />
+          <Input id="train-runs" IsVisible="{Binding Train.HasRuns, fallback=false}" Type="Select" AccessibleName="Saved training objectives and runs" HorizontalAlignment="Stretch" />
           <Text id="train-run-identity" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Train.Setup}">
@@ -49,7 +49,7 @@
             </Container>
           </Container>
           <Container Type="Wrap" CellGap="8" IsVisible="{Binding Train.ShowStart}">
-            <Button id="train-start" Content="Start run" AccessibleName="Start training workflow" AccentRole="Primary" MinHeight="36" CornerRadius="18" Padding="15 7" />
+            <Button id="train-start" IsVisible="{Binding Train.CanOfferStart, fallback=false}" Content="Start run" AccessibleName="Start training workflow" AccentRole="Primary" MinHeight="36" CornerRadius="18" Padding="15 7" />
             <Button id="train-pause" IsVisible="{Binding Train.HasSelection, fallback=false}" Content="Pause at checkpoint" AccessibleName="Pause training at checkpoint" MinHeight="36" CornerRadius="18" Padding="15 7" />
             <Button id="train-resume" IsVisible="{Binding Train.HasSelection, fallback=false}" Content="Resume from checkpoint" AccessibleName="Resume training from checkpoint" MinHeight="36" CornerRadius="18" Padding="15 7" />
             <Button id="train-cancel" IsVisible="{Binding Train.HasSelection, fallback=false}" AccentRole="Negative" Content="Cancel run" AccessibleName="Cancel training run" MinHeight="36" CornerRadius="18" Padding="15 7" />
