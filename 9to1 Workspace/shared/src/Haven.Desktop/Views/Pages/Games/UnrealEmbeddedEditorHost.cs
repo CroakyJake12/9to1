@@ -167,6 +167,7 @@ internal sealed class UnrealEmbeddedEditorHost : NativeControlHost, IDisposable
     {
         private nint _display, _pidAtom, _netWmNameAtom, _utf8StringAtom, _child, _previousErrorHandler;
         private int _pid;
+        private nint _clientList, _withdrawing;
         private bool _disposed, _suspended;
         private readonly XErrorHandler _errorHandler;
 
@@ -186,6 +187,7 @@ internal sealed class UnrealEmbeddedEditorHost : NativeControlHost, IDisposable
             if (_display == 0) throw new InvalidOperationException("The native X11 connection could not be opened.");
             _previousErrorHandler = XSetErrorHandler(Marshal.GetFunctionPointerForDelegate(_errorHandler));
             _pidAtom = XInternAtom(_display, "_NET_WM_PID", false);
+            _clientList = XInternAtom(_display, "_NET_CLIENT_LIST", false);
             _netWmNameAtom = XInternAtom(_display, "_NET_WM_NAME", false);
             _utf8StringAtom = XInternAtom(_display, "UTF8_STRING", false);
             if (_pidAtom == 0) throw new InvalidOperationException("The native process identity property is unavailable.");
@@ -204,22 +206,36 @@ internal sealed class UnrealEmbeddedEditorHost : NativeControlHost, IDisposable
             _pid = pid;
             var root = XDefaultRootWindow(_display);
             nint chosen = 0;
-            long bestArea = 0;
-            foreach (var window in Children(root))
+            if (_withdrawing != 0)
             {
-                if (Pid(window) != pid) continue;
-                var (w, h) = Geometry(window);
-                if (w < 480 || h < 320) continue;
-                // The main editor window is titled "<Project> - Unreal Editor"; secondary
-                // windows (Message Log, Content Browser, Output Log, dialogs) can be equally
-                // large at startup, so the titled editor window takes precedence.
-                var name = WindowName(window);
-                var score = name.Contains("Unreal Editor", StringComparison.OrdinalIgnoreCase) ? 1_000_000_000_000L + (long)w * h : (long)w * h;
-                if (score > bestArea) { bestArea = score; chosen = window; }
+                if (Pid(_withdrawing) != pid) { _withdrawing = 0; return false; }
+                if (Parent(_withdrawing) != root) return false;
+                chosen = _withdrawing;
+                _withdrawing = 0;
             }
-            if (chosen == 0) return false;
+            else
+            {
+                // Under a reparenting WM the immediate child of root is a decoration,
+                // not the editor. Select only the original live process's named editor.
+                foreach (var window in Clients(root))
+                {
+                    if (Pid(window) != pid || !WindowName(window).EndsWith(" - Unreal Editor", StringComparison.OrdinalIgnoreCase)) continue;
+                    var (w, h) = Geometry(window);
+                    if (w < 480 || h < 320) continue;
+                    chosen = window;
+                    break;
+                }
+                if (chosen == 0 || Pid(chosen) != pid) return false;
+                if (Parent(chosen) != root)
+                {
+                    if (XWithdrawWindow(_display, chosen, XDefaultScreen(_display)) == 0) return false;
+                    _withdrawing = chosen;
+                    XSync(_display, false);
+                    return false;
+                }
+            }
             _child = chosen;
-            if (!AttachTo(pid, host, width, height)) { _child = 0; return false; }
+            if (!AttachTo(pid, host, width, height)) { Detach(); return false; }
             return true;
         }
 
@@ -255,10 +271,11 @@ internal sealed class UnrealEmbeddedEditorHost : NativeControlHost, IDisposable
         {
             if (_disposed || _display == 0) return;
             var root = XDefaultRootWindow(_display);
-            foreach (var window in Children(root))
+            foreach (var window in Clients(root))
             {
-                if (window == _child) continue;
-                if (Pid(window) != pid) continue;
+                if (window == _child || _child == 0 || Pid(window) != pid) continue;
+                // Leave confirmation prompts and unsaved-work dialogs visible.
+                if (WindowName(window) is not ("Content Browser" or "Message Log")) continue;
                 var (w, h) = Geometry(window);
                 if (w < 16 || h < 16) continue;
                 XUnmapWindow(_display, window);
@@ -275,6 +292,12 @@ internal sealed class UnrealEmbeddedEditorHost : NativeControlHost, IDisposable
 
         public void Detach()
         {
+            if (_withdrawing != 0 && _display != 0 && Pid(_withdrawing) == _pid)
+            {
+                XMapWindow(_display, _withdrawing);
+                XFlush(_display);
+            }
+            _withdrawing = 0;
             _suspended = false;
             if (_disposed || _display == 0 || _child == 0) return;
             try
@@ -335,6 +358,22 @@ internal sealed class UnrealEmbeddedEditorHost : NativeControlHost, IDisposable
             return result == 0 ? 0 : parent;
         }
 
+        private nint[] Clients(nint root)
+        {
+            if (_clientList == 0) return Children(root);
+            var result = XGetWindowProperty(_display, root, _clientList, 0, 4096, false, 33 /* XA_WINDOW */,
+                out var type, out var format, out var count, out _, out var data);
+            try
+            {
+                if (result != 0 || type != 33 || format != 32 || count == 0 || count > 4096 || data == 0)
+                    return Children(root);
+                var clients = new HashSet<nint>(Children(root));
+                for (var i = 0; i < (int)count; i++) clients.Add(Marshal.ReadIntPtr(data, i * IntPtr.Size));
+                return clients.ToArray();
+            }
+            finally { if (data != 0) XFree(data); }
+        }
+
         private nint[] Children(nint window)
         {
             var result = XQueryTree(_display, window, out _, out _, out var children, out var count);
@@ -365,6 +404,8 @@ internal sealed class UnrealEmbeddedEditorHost : NativeControlHost, IDisposable
 
         [DllImport("libX11.so.6")] private static extern nint XOpenDisplay(nint displayName);
         [DllImport("libX11.so.6")] private static extern int XCloseDisplay(nint display);
+        [DllImport("libX11.so.6")] private static extern int XDefaultScreen(nint display);
+        [DllImport("libX11.so.6")] private static extern int XWithdrawWindow(nint display, nint window, int screen);
         [DllImport("libX11.so.6")] private static extern nint XDefaultRootWindow(nint display);
         [DllImport("libX11.so.6", CharSet = CharSet.Ansi)] private static extern nint XInternAtom(nint display, string name, bool onlyIfExists);
         [DllImport("libX11.so.6")] private static extern int XGetWindowProperty(nint display, nint window, nint property,

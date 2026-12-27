@@ -156,6 +156,11 @@
                   </Container>
                   <Container Row="2" Type="Vertical Stack" CellGap="10" VerticalScrolling="True" HorizontalScrolling="False" MinHeight="0">
                     <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding Games.DetailTransform}">
+                      <Container Type="Grid" ColumnSizes="1fr 1fr 1fr 52" CellGap="5">
+                        <Text Text="X" FontSize="12" FontWeight="700" TextAlignment="Center" />
+                        <Text Column="1" Text="Y" FontSize="12" FontWeight="700" TextAlignment="Center" />
+                        <Text Column="2" Text="Z" FontSize="12" FontWeight="700" TextAlignment="Center" />
+                      </Container>
                       <Text Text="Position" FontSize="13" FontWeight="650" />
                       <Container Type="Grid" ColumnSizes="1fr 1fr 1fr Auto" CellGap="5">
                         <Input id="games-canonical-position-x" Column="0" Type="Text" AccessibleName="Entity transform position X" PlaceholderText="X" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />

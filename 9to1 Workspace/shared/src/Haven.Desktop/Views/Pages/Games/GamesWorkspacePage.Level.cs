@@ -88,7 +88,7 @@ internal sealed partial class GamesWorkspacePage
                         await ActAsync("projects");
                         return;
                     case "outliner":
-                        _outliner = !(Bounds.Width < 1050 && _details) && _outliner ? false : true;
+                        _outliner = !_outliner || Bounds.Width < 1050 && _details;
                         if (_outliner && Bounds.Width < 1050) _details = false;
                         break;
                     case "inspector": _details = !_details; break;

@@ -47,8 +47,7 @@ internal sealed partial class GamesWorkspacePage
         double ScaleY,
         double ScaleZ)
     {
-        public override string ToString() => Name + (ParentName is null ? " · root" : " · child of " + ParentName) +
-            " · pos x " + FormatPreviewNumber(X) + " y " + FormatPreviewNumber(Y) + " z " + FormatPreviewNumber(Z);
+        public override string ToString() => ParentName == null ? Name : "    ↳ " + Name;
     }
 
     private sealed record CanonicalComponentChoice(
@@ -1496,17 +1495,9 @@ internal sealed partial class GamesWorkspacePage
             Enabled("canonical-components", ready && _canonicalSelectedEntity is not null);
             Enabled("canonical-remove-component", ready && _canonicalSelectedComponent is not null);
             Label("canonical-components-note", _canonicalSelectedComponent is { } inspectedComponent
-                ? "Component " + inspectedComponent.Name + " · id " + inspectedComponent.ComponentId + " · type " +
-                  inspectedComponent.Type + (inspectedComponent.Reference is null ? "" : " · " + inspectedComponent.Reference) +
-                  (inspectedComponent.PropertyCount > 0 ? " · " + inspectedComponent.PropertyCount + " exposed properties" : "") +
-                  (inspectedComponent.BindingCount > 0 ? " · " + inspectedComponent.BindingCount + " HUD bindings" : "") +
-                  " on " + inspectedComponent.EntityName + " in " + inspectedComponent.ScenePath +
-                  ". Remove component deletes only this component from the canonical .scene file; the entity id and other components are preserved; materialized=false and no UE6 object exists."
-                : _canonicalSelectedEntity is null
-                    ? "Choose an entity to inspect its components."
-                    : _canonicalComponentChoices.Count == 0
-                        ? "Selected entity has no components. Add component adds one to this entity."
-                        : "Choose a component on the selected entity to inspect or remove it. HUD-bound targets are refused while referenced.");
+                ? inspectedComponent.Name + " · " + inspectedComponent.Type
+                : _canonicalSelectedEntity == null ? "Select an entity first."
+                : _canonicalComponentChoices.Count == 0 ? "No components yet." : "Choose a component to inspect.");
             // Typed event binding inspector for the selected shared Scene Graph component.
             var bindingList = Select("canonical-bindings");
             GamesCanonicalComponent? selectedSharedComponent = null;
@@ -1601,33 +1592,12 @@ internal sealed partial class GamesWorkspacePage
             Input("canonical-component-name").IsReadOnly = !canAddComponent;
             Input("canonical-component-reference").IsReadOnly = !canAddComponent;
             Enabled("canonical-add-component", canAddComponent);
-            Label("canonical-add-component-note", _canonicalSelectedEntity is { } addTarget
-                ? "Adds one " + chosenComponentType.Type + " component to " + addTarget.Name + " (id " + addTarget.EntityId +
-                  ") in " + addTarget.ScenePath + ". " +
-                  (chosenComponentType.Type == "cui"
-                      ? "Reference must be an existing UI asset listed in project.9to1game (for example ui/main.cui)."
-                      : "Reference is a scripts/… .cs path; an existing script is reused and a missing one gets a starter template with OnSpinClicked.") +
-                  " The new component gets its own stable id; the entity id, parent, transform and other components stay unchanged; materialized=false and no UE6 object exists."
-                : "Choose an entity to add a supported component (csharp or cui) to it.");
-            Label("canonical-hierarchy-note", _canonicalSelectedEntity is { } hierarchyChosen
-                ? "Selected " + hierarchyChosen.Name + " · id " + hierarchyChosen.EntityId + " · parent " +
-                  (hierarchyChosen.ParentId is null ? "none (scene root)" :
-                      hierarchyChosen.ParentName + " (id " + hierarchyChosen.ParentId + ")") +
-                  ". Rename keeps this canonical id; Set parent only within " + hierarchyChosen.ScenePath +
-                  "; both write only the canonical .scene file; materialized=false and no UE6 object exists."
-                : _canonicalEntities.Count == 0
-                    ? "No entities in this scene. Add entity creates one."
-                    : "Choose an entity to rename it or change its parent within this scene. Canonical ids stay stable.");
-            Label("canonical-transform-note", _canonicalSelectedEntity is { } chosen
-                ? "Editing " + chosen.Name + " in " + chosen.ScenePath + ": position x " +
-                  FormatPreviewNumber(chosen.X) + " y " + FormatPreviewNumber(chosen.Y) + " z " + FormatPreviewNumber(chosen.Z) +
-                  " · rotation x " + FormatPreviewNumber(chosen.RotationX) + " y " + FormatPreviewNumber(chosen.RotationY) +
-                  " z " + FormatPreviewNumber(chosen.RotationZ) + " · scale x " + FormatPreviewNumber(chosen.ScaleX) +
-                  " y " + FormatPreviewNumber(chosen.ScaleY) + " z " + FormatPreviewNumber(chosen.ScaleZ) +
-                  ". Position/rotation/scale buttons write only the canonical .scene file; materialized=false and no UE6 object exists."
-                : _canonicalEntities.Count == 0
-                    ? "No entities in the main scene. Add entity creates one."
-                    : "Choose an entity to edit its canonical position, rotation and scale. The scene preview maps position from the .scene file.");
+            Label("canonical-add-component-note", _canonicalSelectedEntity == null ? "Choose an entity first." :
+                chosenComponentType.Type == "cui" ? "Choose a UI file registered in this project." :
+                "Enter a C# script path. Missing scripts get a starter template.");
+            Label("canonical-hierarchy-note", _canonicalSelectedEntity?.ParentName is { } parent ? "Parent · " + parent : "");
+            Label("canonical-transform-note", _canonicalSelectedEntity != null
+                ? "Set saves the change to this scene." : "Select an entity in the Outliner.");
             // Show only the editable configuration properties of the component selected in the
             // Inspector list. Listing every property from every scene made the list long and made
             // it impossible to tell which component an edit would target.

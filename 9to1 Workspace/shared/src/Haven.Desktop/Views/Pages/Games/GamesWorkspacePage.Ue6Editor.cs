@@ -179,8 +179,9 @@ internal sealed partial class GamesWorkspacePage
             _ue6EngineVersion = client.Welcome?.EngineVersion ?? "";
             await EnsureUe6ProjectLevelAsync(client, root, token);
             SetUe6Notice("Connected to Unreal Engine 6. Attaching the real editor window inside the 9to1 surface…");
+            _ue6NativeHost.IsVisible = true;
             var attached = await _ue6NativeHost.AttachAsync(launch.Process, TimeSpan.FromSeconds(25), token);
-            if (_ue6NativeHost is { } && attached)
+            if (attached)
             {
                 _ue6NativeHost.IsVisible = true;
                 _ue6NativeHost.HideSecondaryWindows();
@@ -188,7 +189,8 @@ internal sealed partial class GamesWorkspacePage
             }
             else if (_ue6ViewportPlaceholderText is not null)
             {
-                _ue6ViewportPlaceholderText.Text = "The editor is connected but native X11 embedding did not complete; its window remains a separate Unreal Editor window on this display.";
+                _ue6NativeHost.IsVisible = false;
+                _ue6ViewportPlaceholderText.Text = "Unreal Editor opened in a separate window. You can still use the controls here.";
             }
             if (_ue6RetryButton is not null) _ue6RetryButton.IsVisible = false;
             await RefreshUe6Async(token);
@@ -210,6 +212,7 @@ internal sealed partial class GamesWorkspacePage
             if (launch is not null) await Ue6EditorProcess.StopAsync(launch, bridge, CancellationToken.None);
             else if (bridge is not null) await bridge.DisposeAsync();
             try { _ue6NativeHost.Detach(); } catch (Exception) { }
+            _ue6NativeHost.IsVisible = false;
             _ue6Failure = error.Message;
             _ue6Pid = 0;
             _ue6Playing = false;
@@ -647,9 +650,9 @@ internal sealed partial class GamesWorkspacePage
             HorizontalAlignment = HorizontalAlignment.Center
         };
         placeholderContent.Children.Add(StudioText("Unreal Engine 6", 24, FontWeight.Bold, "CuiTextBrush"));
-        _ue6ViewportPlaceholderText = StudioText("The real UnrealEditor process will be embedded here after it starts and authenticates. Only the editor process launched by this session is adopted by PID.", 13, FontWeight.Normal, "CuiTextSoftBrush", true, maxWidth: 480);
+        _ue6ViewportPlaceholderText = StudioText("Opening the project in Unreal Editor…", 13, FontWeight.Normal, "CuiTextSoftBrush", true, maxWidth: 480);
         placeholderContent.Children.Add(_ue6ViewportPlaceholderText);
-        placeholderContent.Children.Add(StudioText("Real viewport, Scene Graph renderer, selection, transactions and PIE run inside Unreal Engine 6.", 12.5, FontWeight.Medium, "CuiTextSoftBrush", true, maxWidth: 480));
+        placeholderContent.Children.Add(StudioText("The first launch can take several minutes while shaders compile.", 12.5, FontWeight.Medium, "CuiTextSoftBrush", true, maxWidth: 480));
         _ue6RetryButton = StudioButton("Start editor again", true, () => _ = RetryUe6EditorSessionAsync(), "play", compact: true);
         _ue6RetryButton.HorizontalAlignment = HorizontalAlignment.Center;
         _ue6RetryButton.IsVisible = _ue6Failure.Length > 0;
@@ -822,7 +825,9 @@ internal sealed partial class GamesWorkspacePage
         }
         catch (Exception error) when (error is Ue6EditorBridgeException or IOException or OperationCanceledException or InvalidOperationException)
         {
-            SetUe6Notice("Refresh failed: " + error.Message);
+            SetUe6Notice(error.Message.Contains("No level open for editing has a scene graph", StringComparison.Ordinal)
+                ? "Choose Materialize scene to load this project’s entities into the Unreal level."
+                : "Refresh failed. " + error.Message);
         }
     }
 
