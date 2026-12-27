@@ -43,7 +43,9 @@ release_commit() {
 }
 
 verify_release() {
-    local target="$1" manifest="${target}.sha256" revision
+    local target="$1"
+    local manifest="${target}.sha256"
+    local revision
     if [[ -e "$manifest" || -L "$manifest" ]]; then
         [[ -f "$manifest" && ! -L "$manifest" && -O "$manifest" ]] || {
             printf >&2 'Invalid release manifest: %s\n' "$manifest"
