@@ -1476,6 +1476,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         var priorChat = chat ?? _chatPage;
         NativeAssistantsDesktopPage? page = _assistantPage;
         var pageWasAlreadyPublished = page is not null && ReferenceEquals(_publishedAssistantRoute?.Page, page);
+        var pageCreatedThisOperation = false;
         var publishedThisOperation = false;
         try
         {
@@ -1521,6 +1522,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                         throw new InvalidOperationException("The actual Assistant page factory supplied multiple pages.");
                     captured = actual;
                     page = actual;
+                    pageCreatedThisOperation = true;
                     _assistantPage = actual;
                     actualApp.RetainOriginalAssistantsPresentation(acquisition.OriginalController, actual);
                 }
@@ -1613,7 +1615,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             // A page that was already successfully published remains mounted and owned if changing
             // its selected Assistant fails.
             var partial = page ?? _assistantPage;
-            if (partial is not null && !pageWasAlreadyPublished && !publishedThisOperation &&
+            if (pageCreatedThisOperation && partial is not null && !pageWasAlreadyPublished && !publishedThisOperation &&
                 ReferenceEquals(_assistantPage, partial))
             {
                 try { await RetireFailedAssistantOpenOnUiAsync(partial, priorChat); }

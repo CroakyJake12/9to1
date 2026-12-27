@@ -580,7 +580,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         var wasSelected = tab.Id == _selectedTabId;
         BrowseEngineKind? engineOverride = _enginePolicy.TabOverrides.TryGetValue(tab.Id, out var explicitEngine) ? explicitEngine : null;
         await ReleaseContentAsync(tab).ConfigureAwait(false);
-        _tabs.Remove(tab);
+        lock (_nativeSourceGate) _tabs.Remove(tab);
         RemoveSplitViewForClosedTab(tab.Id);
         _enginePolicy.SetTabOverride(tab.Id, null);
         if (_tabs.Count == 0)
@@ -596,7 +596,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             {
                 // Keep a valid canonical owner if the replacement engine cannot
                 // start. The retired original renderer is explicitly recoverable.
-                _tabs.Add(tab); _selectedTabId = tab.Id;
+                lock (_nativeSourceGate) { _tabs.Add(tab); _selectedTabId = tab.Id; }
                 _enginePolicy.SetTabOverride(tab.Id, engineOverride);
                 tab.EngineState = BrowseEngineState.Crashed;
                 tab.Status = "The replacement tab could not start. Recover this tab or retry closing it.";
@@ -1079,8 +1079,11 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         var tab = new TabRuntime(id, title, address, privacy, group, session,
             address.WebUri is { } web ? _enginePolicy.Resolve(web, id) : _enginePolicy.DefaultEngine, profileId ?? _homeProfileId)
             { IsPinned = isPinned, TitleOverride = NormalizeTabTitleOverride(titleOverride) };
-        _tabs.Add(tab);
-        if (!_tabs.Any(item => item.Id == _selectedTabId)) _selectedTabId = tab.Id;
+        lock (_nativeSourceGate)
+        {
+            _tabs.Add(tab);
+            if (!_tabs.Any(item => item.Id == _selectedTabId)) _selectedTabId = tab.Id;
+        }
         try
         {
             if (deferInitialization && !tab.IsHome && !BrowserNativePages.TryResolve(address.Value, out _))
@@ -1096,7 +1099,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         {
             // A refused factory has produced no renderer to retire. Remove the
             // speculative tab while retaining any actually acquired host on failure.
-            if (tab.Host is null && tab.AppOwners.Count == 0) { _tabs.Remove(tab); session.Dispose(); }
+            if (tab.Host is null && tab.AppOwners.Count == 0) { lock (_nativeSourceGate) _tabs.Remove(tab); session.Dispose(); }
             else
             {
                 tab.EngineState = tab.Address.IsWeb ? BrowseEngineState.Crashed : BrowseEngineState.Unsupported;
@@ -1380,11 +1383,50 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         RetainAppSource(original); return original;
     }
 
+    /// <summary>Captures a point-in-time snapshot without throwing when the chrome is retiring,
+    /// disposed, or temporarily between tab replacement steps.</summary>
+    public bool TryCaptureState(out BrowseChromeSnapshot? snapshot)
+    {
+        TabRuntime[] currentTabs;
+        Guid selectedId;
+        lock (_nativeSourceGate)
+        {
+            if (_disposed || _nativeRetiring || _tabs.Count == 0)
+            {
+                snapshot = null;
+                return false;
+            }
+            currentTabs = _tabs.ToArray();
+            selectedId = _selectedTabId;
+        }
+        var selected = currentTabs.FirstOrDefault(tab => tab.Id == selectedId);
+        if (selected is null)
+        {
+            snapshot = null;
+            return false;
+        }
+        snapshot = CaptureStateCore(currentTabs, selected);
+        return true;
+    }
+
     private BrowseChromeSnapshot CaptureState()
     {
-        ThrowIfDisposed();
-        var selected = SelectedRuntime();
-        var tabs = _tabs.Select(tab => new BrowseTabSnapshot(
+        TabRuntime[] currentTabs;
+        Guid selectedId;
+        lock (_nativeSourceGate)
+        {
+            ThrowIfDisposed();
+            currentTabs = _tabs.ToArray();
+            selectedId = _selectedTabId;
+        }
+        var selected = currentTabs.FirstOrDefault(tab => tab.Id == selectedId)
+            ?? throw new ArgumentException("The browser tab does not exist.", nameof(selectedId));
+        return CaptureStateCore(currentTabs, selected);
+    }
+
+    private BrowseChromeSnapshot CaptureStateCore(TabRuntime[] currentTabs, TabRuntime selected)
+    {
+        var tabs = currentTabs.Select(tab => new BrowseTabSnapshot(
             tab.Id, tab.Title, tab.Address, tab.Privacy, tab.EngineState,
             tab.CanGoBack, tab.CanGoForward, tab.IsLoading, tab.Status)
             { Engine = tab.Engine, NativePage = tab.NativePage, ProfileId = tab.ProfileId, IconKey = tab.IconKey,
@@ -1457,8 +1499,12 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 : EngineUnsupportedReason);
         return tab;
     }
-    private TabRuntime RequireTab(Guid id) => _tabs.FirstOrDefault(tab => tab.Id == id)
-        ?? throw new ArgumentException("The browser tab does not exist.", nameof(id));
+    private TabRuntime RequireTab(Guid id)
+    {
+        lock (_nativeSourceGate)
+            return _tabs.FirstOrDefault(tab => tab.Id == id)
+                ?? throw new ArgumentException("The browser tab does not exist.", nameof(id));
+    }
     private static void EnsureWebAddress(AppContentAddress address)
     {
         if (!address.IsWeb)
@@ -1606,8 +1652,13 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         BrowserSitePermissionStore[] permissionStores;
         lock (_permissionStoreGate) permissionStores = _permissionStores.Values.ToArray();
         foreach (var permissions in permissionStores) permissions.Dispose();
-        _data.Dispose(); _tabs.Clear();
-        _disposed = true; GC.SuppressFinalize(this);
+        _data.Dispose();
+        lock (_nativeSourceGate)
+        {
+            _disposed = true;
+            _tabs.Clear();
+        }
+        GC.SuppressFinalize(this);
     }
 
     private sealed class TabRuntime(

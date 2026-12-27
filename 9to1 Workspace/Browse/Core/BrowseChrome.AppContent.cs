@@ -110,6 +110,19 @@ public sealed partial class BrowseChrome
 
     public IBrowseAppContentSession? ObserveOriginalAppContent(Guid tabId)
     { ThrowIfDisposed(); return RequireTab(tabId).AppOwner?.Session; }
+    public bool TryObserveOriginalAppContent(Guid tabId, out IBrowseAppContentSession? session)
+    {
+        lock (_nativeSourceGate)
+        {
+            if (_disposed || _tabs.FirstOrDefault(tab => tab.Id == tabId) is not { } tab)
+            {
+                session = null;
+                return false;
+            }
+            session = tab.AppOwner?.Session;
+            return true;
+        }
+    }
     public bool HasAppContent => _tabs.Any(tab => tab.AppOwner is not null);
 
     private readonly HashSet<Task> _contractSources = [];

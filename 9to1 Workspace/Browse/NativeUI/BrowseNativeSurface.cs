@@ -973,8 +973,8 @@ internal sealed partial class BrowseEngineViewport : ContentControl
     private async void OnDocumentAssistantRequested(object? sender, EventArgs args)
     {
         if (!_workspace.IsReady || _workspace.State.SelectedTab.Privacy != Haven.Core.BrowserTabPrivacy.Standard ||
-            _workspace.OriginalChrome.ObserveOriginalAppContent(_workspace.State.SelectedTabId) is not
-                IBrowseNativeAppContentSession { IsPublicationCurrent: true } owner ||
+            !_workspace.OriginalChrome.TryObserveOriginalAppContent(_workspace.State.SelectedTabId, out var appOwner) ||
+            appOwner is not IBrowseNativeAppContentSession { IsPublicationCurrent: true } owner ||
             !ReferenceEquals(sender, owner.OriginalNativeView)) return;
         try { await _workspace.DispatchAsync("9to1.Browse.SearchAsk", null); }
         catch (Exception failure) { System.Diagnostics.Trace.TraceError("Could not show document assistant: {0}", failure); }
@@ -1018,7 +1018,8 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         var selectedHasView = false;
         foreach (var tab in state.Tabs)
         {
-            if (_workspace.OriginalChrome.ObserveOriginalAppContent(tab.Id) is IBrowseNativeAppContentSession app)
+            if (_workspace.OriginalChrome.TryObserveOriginalAppContent(tab.Id, out var appSession) &&
+                appSession is IBrowseNativeAppContentSession app)
             {
                 currentApps.Add(app);
                 if (app.OriginalInitialization is { IsCompletedSuccessfully: true } && app.IsPublicationCurrent)
@@ -1043,8 +1044,8 @@ internal sealed partial class BrowseEngineViewport : ContentControl
                 }
                 else if (_originalAppViews.TryGetValue(app, out var retained)) retained.IsVisible = false;
             }
-            var original = _workspace.OriginalChrome.ObserveOriginalEngine(tab.Id);
-            if (original is not IBrowseNativeEngineTab native) continue;
+            if (!_workspace.OriginalChrome.TryObserveOriginalEngine(tab.Id, out var original) ||
+                original is not IBrowseNativeEngineTab native) continue;
             current.Add(original);
             var originalView = native.OriginalNativeView ?? throw new InvalidOperationException("The original engine did not supply its native view.");
             if (!_originalViews.TryGetValue(original, out var mounted))

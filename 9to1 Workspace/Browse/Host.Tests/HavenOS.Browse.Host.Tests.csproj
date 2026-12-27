@@ -27,6 +27,7 @@
     <Compile Include="SpacesSidebarContributionRouteTests.cs" />
     <Compile Include="SpacesDetailsRouteTests.cs" />
     <Compile Include="SpaceDetailsPageTests.cs" />
+    <Compile Include="SpaceBuilderClosePreparationRestoreTests.cs" />
     <Compile Include="OverlayGoCreationTests.cs" />
     <Compile Include="../../shared/tests/Haven.Desktop.Tests/NativeAppContentRegistryTests.cs" Link="NativeAppContentRegistryTests.cs" />
     <Compile Include="../../shared/tests/Haven.Desktop.Tests/HavenAppRoutePolicyTests.cs" Link="HavenAppRoutePolicyTests.cs" />

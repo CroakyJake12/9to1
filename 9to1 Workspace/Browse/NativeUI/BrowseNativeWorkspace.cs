@@ -1376,7 +1376,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     else throw new ArgumentOutOfRangeException(nameof(command));
                     break;
             }
-            if (IsOriginalPublicationCurrent) { ApplySnapshot(_chrome.State); _status = presentationStatus ?? _snapshot.Status; }
+            if (IsOriginalPublicationCurrent && _chrome.TryCaptureState(out var completed) && completed is not null)
+            { ApplySnapshot(completed); _status = presentationStatus ?? _snapshot.Status; }
             if (IsOriginalPublicationCurrent && closingTab is { } kept &&
                 tabTransition is { } closed && closed.Tabs.Any(tab => tab.Id == kept && tab.IsCloseable))
                 TabCloseDeclined?.Invoke(kept);
@@ -1387,7 +1388,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         catch (Exception failure)
         {
             failures.Add(failure);
-            try { if (IsOriginalPublicationCurrent) ApplySnapshot(_chrome.State); } catch (Exception observationFailure) { failures.Add(observationFailure); }
+            try { if (IsOriginalPublicationCurrent && _chrome.TryCaptureState(out var observed) && observed is not null) ApplySnapshot(observed); } catch (Exception observationFailure) { failures.Add(observationFailure); }
             _status = "Browse retained the original failed operation: " + failure.Message;
         }
         finally
@@ -1461,7 +1462,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         await start.ConfigureAwait(false);
         var originalUi = Dispatcher.UIThread.InvokeAsync(() =>
         {
-            if (IsOriginalPublicationCurrent) ApplySnapshot(_chrome.State);
+            if (IsOriginalPublicationCurrent && _chrome.TryCaptureState(out var current) && current is not null) ApplySnapshot(current);
         }).GetTask();
         lock (_sourceGate) Retain(_originalUiOperations, originalUi);
         await originalUi.ConfigureAwait(false);

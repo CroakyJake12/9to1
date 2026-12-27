@@ -59,7 +59,7 @@
             </Button>
             <Button id="assistant-row-actions" Column="1" HorizontalAlignment="Left" VerticalAlignment="Center" Width="32" MinWidth="32" Height="32" MinHeight="32" Margin="0" Padding="6" CornerRadius="16" BorderWidth="0" Background="Transparent" AccessibleName="Assistant options" Tooltip="Assistant options">
               <Container Type="Context Menu">
-                <Button Type="Menu Item" action="ViewProfile" Content="View profile" Interactive="{Binding assistant.CanOpen}" />
+                <Button Type="Menu Item" action="ViewProfile" Content="View profile" Interactive="{Binding assistant.CanViewProfile}" />
               </Container>
               <Object id="assistant-row-actions-icon" Type="AssistantChromeIcon" Text="more" Width="18" Height="18" IsHitTestVisible="False" />
             </Button>

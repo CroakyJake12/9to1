@@ -229,4 +229,18 @@ public sealed partial class BrowseChrome
         var tab = RequireTab(tabId);
         return tab.Host;
     }
+
+    public bool TryObserveOriginalEngine(Guid tabId, out IBrowseEngineTab? engine)
+    {
+        lock (_nativeSourceGate)
+        {
+            if (_disposed || _tabs.FirstOrDefault(tab => tab.Id == tabId) is not { } tab)
+            {
+                engine = null;
+                return false;
+            }
+            engine = tab.Host;
+            return true;
+        }
+    }
 }

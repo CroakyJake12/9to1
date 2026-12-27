@@ -39,11 +39,12 @@ public sealed partial class AssistantsCuiBindings
                     "AvatarLabel" => row.AvatarLabel,
                     "ActivityLabel" => row.ActivityLabel,
                     "CanOpen" => row.CanOpen,
+                    "CanViewProfile" => row.CanViewProfile,
                     "IsSelected" => row.Identity == _snapshot.SelectedAssistant?.Identity,
                     "NavigationWeight" => row.Identity == _snapshot.SelectedAssistant?.Identity ? "800" : "700",
                     _ => null
                 };
-                return path is "Id" or "Name" or "Description" or "HasDescription" or "AvatarKey" or "AvatarLabel" or "ActivityLabel" or "CanOpen" or "IsSelected" or "NavigationWeight";
+                return path is "Id" or "Name" or "Description" or "HasDescription" or "AvatarKey" or "AvatarLabel" or "ActivityLabel" or "CanOpen" or "CanViewProfile" or "IsSelected" or "NavigationWeight";
             case ConversationRow row when ContainsOriginalRow(row, "RecentConversations", "SelectedConversations"):
                 value = path switch
                 {

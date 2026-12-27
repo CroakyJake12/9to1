@@ -416,7 +416,13 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     {
         if (!IsCurrentOriginalRepeatAction(command, parameter)) return ValueTask.CompletedTask;
         if (IsActionAvailable(command) != true)
-            return ValueTask.FromException(new InvalidOperationException("This Assistant action is unavailable."));
+        {
+            if (Current && !_unavailable && !_snapshot.IsRetiring)
+                SetConversationStatus(_streaming
+                    ? "Wait for the current reply to finish before using this action."
+                    : "This Assistant action is currently unavailable.");
+            return ValueTask.CompletedTask;
+        }
         if (command.StartsWith("assistant.setup.", StringComparison.Ordinal))
         {
             _publish(() => { if (!cancellationToken.IsCancellationRequested) RunEditorCommand(command); });
@@ -726,7 +732,8 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         PublishAssistantWorkspace();
         Set("Assistants", _snapshot.Assistants.Select(definition => new AssistantRow(definition.Identity,
             $"{Uri.EscapeDataString(definition.Identity.DenId)}/{Uri.EscapeDataString(definition.Identity.NamespaceId)}/{Uri.EscapeDataString(definition.Identity.DefinitionId)}", definition.Configuration.Name, definition.Configuration.Description,
-            definition.Configuration.Archived ? "Archived" : definition.Configuration.Enabled ? "Enabled" : "Disabled", usable && !Busy, definition.Configuration.IconResourceId)).ToArray());
+            definition.Configuration.Archived ? "Archived" : definition.Configuration.Enabled ? "Enabled" : "Disabled", usable && !Busy, definition.Configuration.IconResourceId)
+            { CanViewProfile = usable && !Busy && !_streaming }).ToArray());
         Set("HasAssistants", _snapshot.Assistants.Count != 0);
         var primary = EffectivePrimary();
         Set("RecentConversations", _snapshot.Conversations.Where(conversation => !conversation.IsArchived || conversation.IsMain).OrderByDescending(conversation => conversation.IsMain).ThenByDescending(conversation => conversation.UpdatedAt).Take(8).Select(conversation => new ConversationRow(
@@ -923,6 +930,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     public sealed record AssistantRow(AssistantIdentity Identity, string Id, string Name, string Description, string ActivityLabel, bool CanOpen,
         string? IconResourceId = null)
     {
+        public bool CanViewProfile { get; init; } = CanOpen;
         public string AvatarKey => AssistantAvatarCatalogue.DisplayKey(IconResourceId, Name);
         public string AvatarLabel => "Assistant icon: " + AssistantAvatarCatalogue.Label(AvatarKey);
     }

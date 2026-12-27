@@ -41,7 +41,7 @@ public sealed partial class BrowseChrome
             if (source.IsHome) throw new InvalidOperationException("Home already stays available in this window.");
             var duplicate = await AddRuntimeAsync(Guid.NewGuid(), source.Title, source.Address, source.Privacy,
                 string.Empty, token, source.ProfileId, titleOverride: source.TitleOverride).ConfigureAwait(false);
-            _tabs.Remove(duplicate); _tabs.Insert(_tabs.IndexOf(source) + 1, duplicate);
+            lock (_nativeSourceGate) { _tabs.Remove(duplicate); _tabs.Insert(_tabs.IndexOf(source) + 1, duplicate); }
             NormalizeTabPlacement();
             SelectTabPresentation(duplicate.Id);
             await SaveTabsAsync(token).ConfigureAwait(false);
