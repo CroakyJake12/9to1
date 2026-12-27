@@ -1993,7 +1993,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                                regeneration is null ? (_attachedImages.Count == 0 ? null : _attachedImages.ToArray()) : regeneration.Images,
                                originalSendToken,
                                prompts: _activeInstructions.Select(item => new ActivePrompt(item.Name, item.IconKey, item.Persists, item.Instructions)).ToArray(),
-                               registeredContext: regeneration is null ? BuildRegisteredContext() : BuildRegisteredContext(regeneration.AttachmentContext),
+                               registeredContext: BuildRegisteredContext(regeneration?.AttachmentContext, instruction, translation),
                                generationOptions: WithAppReferences(CaptureCompactionGenerationOptions(originalConversation) with
                                {
                                    RequestedOutcome = outcome,
@@ -2616,8 +2616,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             warning.SetValue(HavenProperties.Foreground, "TextSecondary");
             warning.SetValue(HavenProperties.FontSize, 13d);
             generated.Add(warning);
-            generated.Add(ChatGeneratedContentRecovery.CreateRetryButton(
-                () => _ = RegenerateResponseAsync(message, ResponseRegenerationMode.Here)));
+            if (!_conversation.IsTemporary && _conversation.Mode != HavenMode.Tasks && _conversationProduction is not null)
+                generated.Add(ChatGeneratedContentRecovery.CreateRetryButton(
+                    () => _ = RegenerateResponseAsync(message, ResponseRegenerationMode.NewBranch)));
         }
         if (generated.Count == 0) _scene.ClearGeneratedContent(message.Id);
         else _scene.SetGeneratedContent(message.Id, generated);
@@ -2821,7 +2822,14 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         var index = _messages.FindIndex(message => message.Id == assistantMessage.Id);
         var prompt = index > 0 ? _messages.Take(index).LastOrDefault(message => message.Role == MessageRole.User)?.Content : null;
         if (string.IsNullOrWhiteSpace(prompt)) return responseMode == GenerativeUiResponseMode.PreferVisual;
-        string[] terms = ["generative ui", "generate ui", "generated ui", "interactive ui", "flashcard", "whiteboard", "dashboard", "calculator", "data grid", "interactive form", "quiz", "assessment", "workflow", "task list", "graph", "chart", "visual response"];
+        return RequestsInteractiveResponse(prompt);
+    }
+
+    private static bool RequestsInteractiveResponse(string prompt)
+    {
+        string[] terms = ["ui", "visual", "visualise", "visualize", "interactive", "flashcard", "flashcards", "card deck",
+            "whiteboard", "dashboard", "calculator", "data grid", "form", "quiz", "assessment", "workflow",
+            "task list", "checklist", "graph", "chart", "diagram", "timeline", "table", "plot", "tracker", "kanban", "widget"];
         var words = string.Join(' ', prompt.Split([' ', '\t', '\r', '\n', '.', ',', ';', ':', '!', '?', '-', '(', ')'],
             StringSplitOptions.RemoveEmptyEntries));
         return terms.Any(term => (" " + words + " ").Contains(" " + term + " ", StringComparison.OrdinalIgnoreCase));
@@ -3362,7 +3370,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         return allowed.Select(ActiveCapability.FromDefinition).ToArray();
     }
 
-    private string? BuildRegisteredContext(IEnumerable<string>? attachmentContext = null)
+    private string? BuildRegisteredContext(IEnumerable<string>? attachmentContext = null, string? prompt = null, bool translating = false)
     {
         var sections = new List<string>();
         if (!string.IsNullOrWhiteSpace(_registeredContextOverride)) sections.Add(_registeredContextOverride);
@@ -3374,7 +3382,17 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         if (_taskAttachments.BuildAppContext() is { } appContext) sections.Add(appContext);
         if (_taskAttachments.BuildCapabilityContext() is { } capabilityContext) sections.Add(capabilityContext);
         sections.AddRange((attachmentContext ?? _attachedContext.Values).Where(item => !string.IsNullOrWhiteSpace(item)));
-        sections.Add(GenUiChatDirectiveParser.ModelInstructionFor(_chatGenerativeUiResponseModeOverride ?? GenerativeUiResponseMode.Auto));
+        var responseMode = _chatGenerativeUiResponseModeOverride ?? GenerativeUiResponseMode.Auto;
+        // Avoid sending a full catalogue of interactive schemas alongside a
+        // translation or a simple text question. Keep explicit visual requests
+        // and the user's visual modes on the normal trusted template path.
+        if (!translating)
+        {
+            var rich = prompt is null || responseMode is GenerativeUiResponseMode.PreferVisual or GenerativeUiResponseMode.AlwaysVisual ||
+                RequestsInteractiveResponse(prompt) || responseMode == GenerativeUiResponseMode.Auto && prompt.Length > 320;
+            sections.Add(rich ? GenUiChatDirectiveParser.ModelInstructionFor(responseMode)
+                : "Answer directly in text or Markdown. Keep the answer readable without interactive components.");
+        }
         return sections.Count == 0 ? null : string.Join("\n\n", sections);
     }
 

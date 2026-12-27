@@ -5,7 +5,7 @@ namespace Haven.Desktop.Views.Pages.Chat;
 
 internal static class ChatGeneratedContentRecovery
 {
-    internal const string RetryLabel = "Retry interactive response";
+    internal const string RetryLabel = "Regenerate reply in a new branch";
 
     public static Button CreateRetryButton(Action retry)
     {

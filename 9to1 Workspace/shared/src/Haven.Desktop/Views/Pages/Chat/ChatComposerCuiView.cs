@@ -197,12 +197,21 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         if (!_source.IsSafetyLocked && !_source.IsSending && _source.HasSendAction)
             actions.Add(Item("send", "composer.send", _source.IsEditing ? "Update message" : "Send", "send",
                 _source.IsEditing ? "Update the message being edited" : "Send message"));
-        if (!_source.IsSafetyLocked && _source.HasSteerAction)
-            actions.Add(Item("steer", "composer.steer", "Steer", "steer", "Send this instruction to the current task"));
-        if (!_source.IsSafetyLocked && _source.HasQueueAction)
-            actions.Add(Item("queue", "composer.queue", "Queue", "queue", "Queue this instruction without replacing the current pass"));
-        if (_source.CanStop)
-            actions.Add(Item("stop", "composer.stop", "Stop", "stop", _source.StopTooltip));
+        // Don't put an unavailable action ahead of Stop. As soon as there is
+        // a follow-up, honour the same live preference that determines Enter.
+        var canStop = _source.CanStop;
+        var steer = !_source.IsSafetyLocked && _source.HasSteerAction;
+        var queue = !_source.IsSafetyLocked && _source.HasQueueAction;
+        var canSteer = steer && _source.CanSteer;
+        var canQueue = queue && _source.CanQueue;
+        var stopFirst = canStop && !canQueue && !canSteer;
+        var preferQueue = canQueue && (!canSteer || _source.PreferredSendMode == TaskFollowUpMode.Queue);
+        if (stopFirst) actions.Add(Item("stop", "composer.stop", _source.StopAccessibleName, "stop", _source.StopTooltip));
+        var queued = Item("queue", "composer.queue", "Queue", "queue", "Keep this message for the next turn");
+        if (preferQueue) actions.Add(queued);
+        if (steer) actions.Add(Item("steer", "composer.steer", "Steer", "steer", "Send this instruction to the current task"));
+        if (queue && !preferQueue) actions.Add(queued);
+        if (canStop && !stopFirst) actions.Add(Item("stop", "composer.stop", _source.StopAccessibleName, "stop", _source.StopTooltip));
         if (!_source.IsSafetyLocked && _source.CanEnterVoice)
             actions.Add(new("voice", "composer.voice", "Voice", "avares://Haven/Assets/composer-voice.svg",
                 "Open Voice in this same conversation; capture starts only with its Start command", ContextIdentity: _source.ActionIdentity));

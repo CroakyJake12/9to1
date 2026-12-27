@@ -412,7 +412,9 @@ public sealed partial class App
                     return;
                 }
                 shellLoader.WireBindings(loaded.Root);
-                loaded.Root.AddHandler(KeyDownEvent, OnSharedPanelKeyDown, RoutingStrategies.Tunnel);
+                // A choice may disable itself after commit and send focus back
+                // to the active window. Escape must still reach this panel.
+                _actualWindow.AddHandler(KeyDownEvent, OnSharedPanelKeyDown, RoutingStrategies.Tunnel);
                 // Only anchored popovers light-dismiss. Larger decision panels
                 // retain their explicit close actions and Escape semantics.
                 if (FindNamedContainerRecursive(loaded.Root, SharedBackdropId) is { } sharedBackdrop)

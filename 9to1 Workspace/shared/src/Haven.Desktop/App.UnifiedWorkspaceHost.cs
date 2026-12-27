@@ -2122,6 +2122,7 @@ public sealed partial class App
                     _startupRetirement = true; _close = _pendingClose;
                     lock (_gate) AcceptPreparation(_activePreparation ?? new ClosePreparation(this, captureOwners: false));
                     KeyDown -= OnWorkspaceKeyDown;
+                    _actualWindow.RemoveHandler(KeyDownEvent, OnSharedPanelKeyDown);
                     if (_scene is { } startupScene) startupScene.AttachedToVisualTree -= OnOriginalBrowseSceneAttached;
                     try { _startupCancellation.Cancel(); } catch (Exception error) { AddAppCause(failures, error); }
                     try { _sceneClose = _scene?.CloseOriginalAsync(); } catch (Exception error) { AddAppCause(failures, error); }
@@ -2162,6 +2163,7 @@ public sealed partial class App
                 foreach (var cause in _acceptedPreparationFailures) AddAppCause(failures, cause);
                 foreach (var actual in _acceptedChromeSources.Distinct()) await Join(actual);
                 KeyDown -= OnWorkspaceKeyDown;
+                _actualWindow.RemoveHandler(KeyDownEvent, OnSharedPanelKeyDown);
                 if (_scene is { } scene) scene.AttachedToVisualTree -= OnOriginalBrowseSceneAttached;
                 if (_workspace is not null)
                 {

@@ -386,6 +386,10 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     {
         Dispatcher.UIThread.VerifyAccess();
         if (_work.IsRetiring) return ValueTask.CompletedTask; // Already queued presentation acquires no new business work.
+        // Reject a second gesture captured before the first one refreshed
+        // its disabled state without turning it into a failure at shutdown.
+        if (command.StartsWith("Memory.", StringComparison.Ordinal) && !MemoryAvailable(command))
+            return ValueTask.CompletedTask;
         if (IsActionAvailable(command) != true) throw new InvalidOperationException("This Home Settings action is unavailable.");
         if (command.StartsWith("Fonts.", StringComparison.Ordinal)) return DispatchFonts(command, parameter, cancellationToken);
         if (command.StartsWith("Sidebar.", StringComparison.Ordinal)) return DispatchSidebar(command, parameter, cancellationToken);

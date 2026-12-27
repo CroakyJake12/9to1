@@ -106,7 +106,7 @@
                   <Text Text="Remember new details" FontSize="14" FontWeight="650" />
                   <Container Type="Wrap" CellGap="6">
                     <Repeat id="memory-frequencies" Source="{Binding MemoryFrequencies}" As="frequency" Key="{Binding frequency.Name}">
-                      <Button id="memory-frequency" Action="ChooseMemoryFrequency" Content="{Binding frequency.Name}" Selected="{Binding frequency.Selected}" SelectionRole="Navigation" MinHeight="34" Padding="14 7" CornerRadius="17" />
+                      <Button id="memory-frequency" Interactive="{Binding MemoryCanToggle, fallback=false}" Action="ChooseMemoryFrequency" Content="{Binding frequency.Name}" Selected="{Binding frequency.Selected}" SelectionRole="Navigation" MinHeight="34" Padding="14 7" CornerRadius="17" />
                     </Repeat>
                   </Container>
                   <Text Text="{Binding MemoryHint}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="13" />
@@ -114,7 +114,7 @@
               </Container>
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Margin="4 4 0 0">
                 <Text Text="Saved memories" FontWeight="700" VerticalAlignment="Center" FontSize="16" />
-                <Button id="memory-refresh" Action="Memory.Refresh" Content="Refresh" Column="1" CornerRadius="17" MinHeight="34" Padding="13 7" />
+                <Button id="memory-refresh" IsVisible="{Binding MemoryListVisible, fallback=false}" Action="Memory.Refresh" Content="Refresh" Column="1" CornerRadius="17" MinHeight="34" Padding="13 7" />
               </Container>
               <Text Text="{Binding MemoryStatus}" IsVisible="{Binding MemoryHasStatus, fallback=false}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="13" Margin="4 0" />
               <Container id="memory-edit" Type="Vertical Stack" IsVisible="{Binding MemoryEditing, fallback=false}" Background="{Resource CuiPanelBrush}" CornerRadius="20" Padding="16" CellGap="12">
