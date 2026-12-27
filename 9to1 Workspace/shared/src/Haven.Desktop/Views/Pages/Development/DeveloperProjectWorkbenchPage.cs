@@ -25,7 +25,7 @@ namespace Haven.Desktop.Views.Pages.Development;
 /// </summary>
 public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActivatablePage,
     ICuiWritableBindingContext, ICuiRepeatItemBindingContext, ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged,
-    IDesktopOriginalRetirementParticipant, IDesktopOriginalRetirementJoinGuard, IAsyncDisposable
+    IDesktopOriginalRetirementParticipant, IDesktopOriginalRetirementJoinGuard, IAsyncDisposable, IBuildAnnotationSourceLink
 {
     private readonly DeveloperTaskWorkspaceService _development;
     private readonly DeveloperSourceReviewSession? _review;
@@ -409,7 +409,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     // Withdraw the published bindings synchronously when the enclosing route closes, even if
     // its original picker action is still awaiting metadata settlement. This is only a state
     // fence; the normal owning close still stops timers and drains every original.
-    internal void WithdrawPublication() { lock (_gate) { _active = false; _layoutRemoval = null; _generation++; } }
+    internal void WithdrawPublication() { lock (_gate) { _active = false; _layoutRemoval = null; _generation++; } NotifyAnnotationChanged(); }
     public void Deactivate() { WithdrawPublication(); StopCuiLiveReload(); }
 
     public bool TryGetValue(string path, out object? value)
@@ -1876,6 +1876,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             UpdatePresentationCodeLanguage();
             RefreshCuiLiveReload();
             RefreshCuiResizeHandle();
+            NotifyAnnotationChanged();
 #if HAVEN_OPERATION_LIVE
             RefreshSavedLandingAuthoringSelection();
 #endif

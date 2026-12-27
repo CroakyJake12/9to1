@@ -13,7 +13,7 @@ namespace HavenOS.Apps.Stacks.NativeUI;
 public sealed class StackOwnedReadOnlyScene
 {
     private readonly StackCuiWorkspace _workspace;
-    private readonly CuiSceneHost _host = new();
+    private readonly CuiSceneHost _host;
     private readonly Border _root;
     private readonly CancellationTokenSource _authority;
     private readonly CancellationTokenRegistration _revocation;
@@ -50,9 +50,12 @@ public sealed class StackOwnedReadOnlyScene
         try { _workspace = StackCuiWorkspace.FromBorrowedReadOnly(original, registeredProjectId, _authority.Token, demandBorrowedAuthority); }
         catch { _authority.Dispose(); throw; }
 
+        var registry = StackNativeIcons.CreateRegistry();
+        _host = new CuiSceneHost(registry);
         _root = new Border { Child = _host };
         var readiness = new StackReadiness(_workspace.OriginalInitialization, originalHomeReadiness);
-        var scene = StackNativeSurface.CreateScene(_workspace, readiness, document) with { ThemePreference = interfaceTheme };
+        var scene = StackNativeSurface.CreateScene(_workspace, readiness, document) with
+        { ThemePreference = interfaceTheme, ControlRegistry = registry };
         OriginalShow = _host.ShowAsync(scene, _authority.Token);
         if (openSelectedInBuild is not null)
             _workspace.BindOriginalBuildHandoff((selection, token) => openSelectedInBuild(selection,

@@ -12,12 +12,13 @@ public static class StackNativeSurface
     {
         ArgumentNullException.ThrowIfNull(workspace); ArgumentNullException.ThrowIfNull(originalHomeReadiness);
         return new("stacks", "Stacks", "Dev", document, workspace, workspace, originalHomeReadiness)
-        { IsPublicationCurrent = () => workspace.CanPublishOriginal };
+        { IsPublicationCurrent = () => workspace.CanPublishOriginal, ControlRegistry = StackNativeIcons.CreateRegistry() };
     }
     public static int RunSetupRequired(string[] arguments)
     {
         var bindings = new CuiViewModel();
-        return CuiNativeHost.Run(new("stacks", "Stacks", "Dev", StackCuiWorkspace.LoadDocument(), bindings, bindings, new RequiredHome()), arguments);
+        return CuiNativeHost.Run(new("stacks", "Stacks", "Dev", StackCuiWorkspace.LoadDocument(), bindings, bindings, new RequiredHome())
+        { ControlRegistry = StackNativeIcons.CreateRegistry() }, arguments);
     }
     private sealed class RequiredHome : ICuiSceneReadiness
     {

@@ -1,6 +1,7 @@
 <Cui id="dev.saved-projects" version="1">
   <Actions>
     <Action name="dev.references.open-task" command="dev.references.open-task" parameter="{Binding item.SelectionKey}" />
+    <Action name="dev.references.open-stacks" command="dev.references.open-stacks" parameter="{Binding item.SelectionKey}" />
     <Action name="dev.templates.select" command="dev.templates.select" parameter="{Binding item.SelectionKey}" />
     <Action name="dev.start.details" command="dev.start.details" parameter="{Binding item.SelectionKey}" />
     <Action name="dev.setup.resume" command="dev.setup.resume" parameter="{Binding item.SelectionKey}" />
@@ -307,6 +308,7 @@
                 </Container>
                 <Container Type="Wrap" Column="{Binding StartProjectToolsColumn}" CellGap="6" VerticalAlignment="Center">
                   <Button id="dev-open-task" action="dev.references.open-task" content="{Binding item.OpenLabel}" Interactive="{Binding item.CanOpen}" accessible-name="{Binding item.OpenAccessibleName}" HorizontalAlignment="Left" FontSize="12" MinHeight="32" Padding="11 6" CornerRadius="16" />
+                  <Button id="dev-open-stacks-task" Action="dev.references.open-stacks" Content="Stacks" Interactive="{Binding item.CanOpenStacks}" IsVisible="{Binding item.CanOpenStacks}" AccessibleName="Open this project in Stacks" FontSize="12" MinHeight="32" Padding="10 5" CornerRadius="16" />
                   <Button id="dev-project-pin" Content="{Binding item.PinLabel}" Action="dev.setup.pin-project" IsEnabled="{Binding item.CanPin}" AccessibleName="Pin or unpin this exact project" FontSize="12" MinHeight="32" Padding="10 5" CornerRadius="16" />
                   <Button Content="{Binding item.DetailsLabel}" Action="dev.start.details" AccessibleName="Inspect this project reference" FontSize="12" MinHeight="32" Padding="10 5" CornerRadius="16" />
                 </Container>

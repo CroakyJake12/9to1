@@ -27,8 +27,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
         var manualEditor = _manualEditor;
         if (!_manual || manualEditor is null || _project.Root.EnvironmentId != "local")
             throw new NotSupportedException("Template files require the configured local manual-project CREATE owner.");
-        if (materialization.Files.IsDefaultOrEmpty || materialization.Files.Length > DeveloperProjectTemplateMaterializer.MaximumFiles)
-            throw new InvalidDataException("The reviewed template contains no supported source files.");
+        if (materialization.Files.IsDefault || materialization.Files.Length > DeveloperProjectTemplateMaterializer.MaximumFiles)
+            throw new InvalidDataException("The reviewed template contains too many or invalid source files.");
         var paths = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         foreach (var file in materialization.Files)
         {
@@ -61,6 +61,16 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 var project = await ResolveProjectAsync(original, token).ConfigureAwait(false);
                 if (project.Reference != reference || _project.Reference != reference)
                     throw new InvalidOperationException("The registered project changed before template creation.");
+
+                if (materialization.Files.Length == 0)
+                {
+                    // The empty-workspace starting point intentionally creates no files. The
+                    // registered project is still usable and must still publish to Files/Stacks;
+                    // an empty file list is not a failed import.
+                    await PublishAsync(original, () =>
+                        _templateImportStatus = "Empty workspace ready. No files were created; use Explorer to add files.").ConfigureAwait(false);
+                    return;
+                }
 
                 var created = new List<(DeveloperMaterializedProjectFile File, string Hash, string Text)>();
                 foreach (var file in materialization.Files)

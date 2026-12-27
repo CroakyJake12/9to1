@@ -7,6 +7,7 @@
   <ItemGroup>
     <ProjectReference Include="../HavenOS.Stacks.csproj" />
     <ProjectReference Include="../../shared/src/Haven.Infrastructure/Haven.Infrastructure.csproj" />
+    <ProjectReference Include="../../shared/src/Haven.UI/Haven.UI.csproj" />
     <ProjectReference Include="../../../framework/CUI/Runtime/CakeOS.Cui.Runtime.csproj" />
     <EmbeddedResource Include="UI/*.cui" LogicalName="HavenOS.Stacks.NativeUI.UI.%(Filename)%(Extension)" />
   </ItemGroup>

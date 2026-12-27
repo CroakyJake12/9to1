@@ -10,7 +10,9 @@ using HavenOS.Apps.Browse;
 using HavenOS.Apps.Dev;
 using HavenOS.Apps.Spaces.Development;
 using HavenOS.Apps.Spaces.Tasks;
+using HavenOS.Files;
 using HavenOS.Files.NativeHost;
+using HavenOS.Files.NativeUI;
 using HavenOS.Home.Core;
 using HavenOS.Home.NativeUI;
 using HavenOS.Home.PermissionsTrustNotifications;
@@ -85,10 +87,12 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
     private readonly Func<BrowseNavigationIntent, Task, bool>? _queueNavigation;
     private readonly CuiThemePreferenceContext? _interfaceTheme;
     private readonly Window? _approvalHost;
+    private readonly Func<BrowseAppContentRequest, FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeStackOpenHost?>? _stackHost;
 
     private BuildBrowseAppContentFactory(IServiceProvider services, HomeNativeWindowsComposition home,
         CancellationToken appLifetime, CancellationToken hostLifetime,
-        Func<BrowseNavigationIntent, Task, bool>? queueNavigation, CuiThemePreferenceContext? interfaceTheme, Window? approvalHost)
+        Func<BrowseNavigationIntent, Task, bool>? queueNavigation, CuiThemePreferenceContext? interfaceTheme, Window? approvalHost,
+        Func<BrowseAppContentRequest, FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeStackOpenHost?>? stackHost)
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _home = home ?? throw new ArgumentNullException(nameof(home));
@@ -97,12 +101,14 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
         _queueNavigation = queueNavigation;
         _interfaceTheme = interfaceTheme;
         _approvalHost = approvalHost;
+        _stackHost = stackHost;
     }
 
     internal static BuildBrowseAppContentFactory BindOriginalSameProcess(IServiceProvider originalProvider,
         HomeNativeWindowsComposition sameHome, CancellationToken originalAppLifetime,
         CancellationToken originalHostLifetime, Func<BrowseNavigationIntent, Task, bool>? queueNavigation = null,
-        CuiThemePreferenceContext? interfaceTheme = null, Window? approvalHost = null)
+        CuiThemePreferenceContext? interfaceTheme = null, Window? approvalHost = null,
+        Func<BrowseAppContentRequest, FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeStackOpenHost?>? stackHost = null)
     {
         WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(originalProvider, sameHome);
         ArgumentNullException.ThrowIfNull(originalProvider);
@@ -110,7 +116,7 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
         originalHostLifetime.ThrowIfCancellationRequested();
         if (!originalAppLifetime.CanBeCanceled || !originalHostLifetime.CanBeCanceled)
             throw new ArgumentException("Retain the actual native app and host lifetimes.");
-        return new(originalProvider, sameHome, originalAppLifetime, originalHostLifetime, queueNavigation, interfaceTheme, approvalHost);
+        return new(originalProvider, sameHome, originalAppLifetime, originalHostLifetime, queueNavigation, interfaceTheme, approvalHost, stackHost);
     }
 
     public IBrowseAppContentSession CreateSession(BrowseAppContentRequest request)
@@ -150,6 +156,8 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
             var session = new BuildBrowseAppContentSession(request, location,
                 workspaces, development, coordinator, workbenchFactory,
                 spaces, catalog, lifetime, _queueNavigation, _interfaceTheme, startSettings);
+            session.AttachStacksNavigator((reference, projectName, token) =>
+                OpenRegisteredStacksAsync(request, reference, projectName, token));
 
             // 3) Acquire the native route LAST. If acquisition throws, no route was retained and the
             //    outer lifetime is disposed; nothing leaks. Once acquired, attach it through the
@@ -289,6 +297,59 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
                 }, DispatcherPriority.Normal, token).GetTask().Unwrap();
         }
         catch { lifetime.Dispose(); throw; }
+    }
+
+    // Canonical Build-to-Stacks navigation. The registered Build project is located through
+    // its Files-owned Stacks folder and exact source link; the original Stacks binding then
+    // issues the read lease and opens a new Stacks tab. No path is fabricated and no source
+    // is read or changed until the owner admits the tab.
+    private async Task<string> OpenRegisteredStacksAsync(BrowseAppContentRequest request,
+        DeveloperProjectReference reference, string projectName, CancellationToken token)
+    {
+        if (_stackHost is null)
+            return "Stacks navigation is unavailable in this window. Open Files, select the registered project folder and choose Open in Stacks.";
+        var actor = await _home.Profiles.GetCurrentAsync(token).ConfigureAwait(false);
+        if (actor is null || !StringComparer.Ordinal.Equals(actor.ProfileId, request.ProfileId))
+            throw new UnauthorizedAccessException("The current Home profile changed before opening Stacks.");
+        var files = _services.GetRequiredService<NativeFilesWorkspaceService>();
+        var configuration = await files.GetConfigurationAsync(token).ConfigureAwait(false);
+        if (configuration is null)
+            return "Open Files to set up its workspace, then try Stacks again. No project was opened.";
+        if (!configuration.AppFolders.TryGetValue("stacks", out var stacksRoot) || stacksRoot.Value == Guid.Empty)
+            return "The Files workspace has no Stacks folder yet. Open Files to finish setup, then try Stacks again.";
+        var publisher = _services.GetService<FilesStacksPublisher>();
+        if (publisher is null)
+            return "Stacks publication is unavailable in this host. No project was opened.";
+        var browser = _services.GetRequiredService<FilesNativeBrowserService>();
+        var page = await browser.ListForBrowserAsync(actor, parentID: stacksRoot.Value,
+            token: token, expectedStoreId: configuration.StoreId).ConfigureAwait(false);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var row = page.Items.FirstOrDefault(item => item.Kind == HostedItemKind.Folder &&
+            item.ParentId == stacksRoot && string.Equals(item.Name, projectName, comparison));
+        if (row is null)
+            return "This project is not in the registered Stacks folder yet. Reopen or re-register the project from Build, then try Stacks again.";
+        var observed = await publisher.ObserveStackAsync(row.Id, actor, expectedProjectId: null, token).ConfigureAwait(false);
+        if (!observed.IsSuccess || observed.Value is null)
+            return "Stacks could not verify this project's registration: " + (observed.Error?.Message ?? "the published project is unavailable.") + " No project was opened.";
+        var link = observed.Value.Registration.SourceRegistration;
+        if (link is null || link.SourceProjectId != reference.ProjectId || link.BackingFolderId != row.Id.Value ||
+            link.FilesStoreId != configuration.StoreId)
+            return "The registered Stacks folder is not linked to this exact Build project. No project was opened.";
+        var host = _stackHost(request, browser, actor);
+        if (host is null || !host.IsAvailable)
+            return "Stacks navigation is unavailable in this window. Open Files, select the registered project folder and choose Open in Stacks.";
+        var settlement = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool queued;
+        try
+        {
+            queued = await Dispatcher.UIThread.InvokeAsync<Task<bool>>(() => host.OpenOriginalAsync(page, row, actor,
+                () => !token.IsCancellationRequested, settlement.Task, token), DispatcherPriority.Normal, token)
+                .GetTask().Unwrap().ConfigureAwait(false);
+        }
+        finally { settlement.TrySetResult(); }
+        return queued
+            ? "Opening " + projectName + " in Stacks in a new tab."
+            : "Stacks could not admit this project. Refresh Build or Files and try again. No project was opened.";
     }
 
     private static async Task PublishToStacksAsync(FilesStacksPublisher publisher,

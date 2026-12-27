@@ -56,6 +56,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
     private readonly List<FloatingAiBarState> _aiBarStates = [];
     private Func<CancellationToken, Task<string?>>? _defaultDestinationParent;
     private Func<DeveloperProjectReference, CancellationToken, Task>? _stacksPublisher;
+    private Func<DeveloperProjectReference, string, CancellationToken, Task<string>>? _stacksNavigator;
     private DeveloperProjectCatalog? _templateCatalog;
     private DeveloperProjectTemplateMaterializer? _templateMaterializer;
     private readonly object _gate = new();
@@ -224,6 +225,37 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         lock (_gate) _stacksPublisher = publisher;
     }
 
+    /// <summary>Canonical Build-to-Stacks opener supplied by the same host that owns the
+    /// Files/Stacks registrations. It opens only this already-registered project's Stacks
+    /// folder, rechecks the current actor/revision before and after, and never grants reads.</summary>
+    internal void AttachStacksNavigator(Func<DeveloperProjectReference, string, CancellationToken, Task<string>> navigator)
+    {
+        ArgumentNullException.ThrowIfNull(navigator);
+        lock (_gate) _stacksNavigator = navigator;
+    }
+
+    private Func<DeveloperProjectReference, CancellationToken, Task<string>> StacksOpener()
+    {
+        return async (reference, caller) =>
+        {
+            DemandAlive();
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(caller, _token);
+            var token = linked.Token;
+            await Borrowed.RevalidateOriginalAppContentAsync(_request.ProfileId, token).ConfigureAwait(false);
+            DemandAlive(); token.ThrowIfCancellationRequested();
+            var resolved = await _development.ResolveAsync(reference, token).ConfigureAwait(false);
+            if (!resolved.Succeeded || resolved.Value is not { } project || project.Reference != reference)
+                return "This saved project changed and could not be resolved for Stacks. No project was opened.";
+            Func<DeveloperProjectReference, string, CancellationToken, Task<string>>? navigator;
+            lock (_gate) navigator = _stacksNavigator;
+            if (navigator is null)
+                return "Stacks navigation is unavailable in this window. Open Files, select the registered project folder and choose Open in Stacks.";
+            var message = await navigator(project.Reference, project.Project.Name, token).ConfigureAwait(false);
+            DemandAlive();
+            return message;
+        };
+    }
+
     private IBuildBorrowedResources Borrowed
     {
         get { lock (_gate) return _borrowed ?? throw new InvalidOperationException("The Build borrowed native resources are not attached."); }
@@ -352,6 +384,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
             phase = BuildRouteTiming.Log.Mark(_routeTimingId, "landing-prepublication-revalidation", phase);
             _view.Child = landing;
             landing.BindInterfaceTheme(_interfaceTheme);
+            landing.BindStacksNavigator(StacksOpener());
             if (_startPreferences is { } preferences) landing.ConfigureStartPreferences(preferences);
             await landing.ActivateAsync(token);
             phase = BuildRouteTiming.Log.Mark(_routeTimingId, "landing-activation", phase);
@@ -446,6 +479,8 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         }
         else if (documentPath is not null)
             throw new InvalidOperationException("This Build host cannot open a Haven source tab.");
+        page.BindStacksNavigator(StacksOpener());
+        page.BindAnnotationProfile(_request.ProfileId);
         await BindSharedAiBarIfAvailableAsync(page, token);
         await page.ActivateAsync(token);
         if (documentPath is not null)
@@ -662,6 +697,8 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         }
         else if (documentPath is not null)
             throw new InvalidOperationException("This Build host cannot open a Haven source tab.");
+        page.BindStacksNavigator(StacksOpener());
+        page.BindAnnotationProfile(_request.ProfileId);
         if (documentPath is null && _gitEnrollment is { } enrollment)
             await page.BindOriginalGitEnrollmentAsync(enrollment.Owner, enrollment.Present,
                 next => PublishOriginalGitEnrollmentAddress(page, resolved.Reference, next), token);

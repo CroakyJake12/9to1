@@ -5,6 +5,7 @@ using Avalonia.VisualTree;
 using CakeOS.Cui.Runtime;
 using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Home;
+using HavenOS.Apps.Dev;
 
 namespace Haven.Desktop.Views.Pages.Development;
 
@@ -18,6 +19,53 @@ public sealed partial class DeveloperSavedProjectsPage
     private double _startWidth = 1440;
     private string _projectBrief = "";
     private string _stacksActionStatus = "";
+    private Func<DeveloperProjectReference, CancellationToken, Task<string>>? _stacksNavigator;
+
+    internal void BindStacksNavigator(Func<DeveloperProjectReference, CancellationToken, Task<string>> navigator)
+    {
+        ArgumentNullException.ThrowIfNull(navigator);
+        lock (_gate)
+        {
+            if (_active || _stacksNavigator is not null)
+                throw new InvalidOperationException("Bind the canonical Stacks opener once before landing activation.");
+            _stacksNavigator = navigator;
+        }
+    }
+
+    private ValueTask OpenProjectStacksAsync(object? parameter, CancellationToken caller)
+    {
+        long generation; DeveloperProjectReference? reference;
+        lock (_gate)
+        {
+            generation = _generation;
+            reference = parameter is string key
+                ? MergeProjectItems().OfType<ManualProjectItem>().SingleOrDefault(item => item.SelectionKey == key)?.Reference
+                : null;
+            if (reference is null) throw new InvalidOperationException("Choose a saved project from the current filtered list.");
+        }
+        return new(_work.RunAsync(async original =>
+        {
+            original.BindPublicationGuard(() => IsCurrent(generation));
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(original.Token, caller, _connectionLifetime, _windowLifetime);
+            try
+            {
+                original.DemandPublication();
+                var navigator = _stacksNavigator;
+                if (navigator is null)
+                {
+                    await PublishAsync(original, () => _stacksActionStatus = "Stacks navigation is unavailable in this window. Open Files, select the registered project folder and choose Open in Stacks.").ConfigureAwait(false);
+                    return;
+                }
+                var message = await InvokeOriginalSource(() => navigator(reference, linked.Token));
+                await PublishAsync(original, () => _stacksActionStatus = message).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
+            catch (Exception error)
+            {
+                await PublishAsync(original, () => _stacksActionStatus = "Stacks couldn’t be opened from here: " + error.Message).ConfigureAwait(false);
+            }
+        }));
+    }
     private bool HasBuiltInStarters => _templateOptions.Any(option => option.Template.ProviderId == "9to1.starters");
     private bool ShowAdvancedTemplates => _showTemplateFilters || !HasBuiltInStarters;
     private bool IsAiStarter => _selectedTemplateProviderId == "9to1.starters" && _selectedTemplateId == "start-ai";
@@ -141,6 +189,8 @@ public sealed partial class DeveloperSavedProjectsPage
             "Selected" when item is TemplateItem template => template.ProviderId == _selectedTemplateProviderId && template.TemplateId == _selectedTemplateId,
             "SelectedMark" when item is TemplateItem template => template.ProviderId == _selectedTemplateProviderId && template.TemplateId == _selectedTemplateId ? "Selected" : "",
             "SelectLabel" when item is TemplateItem template => template.ProviderId == _selectedTemplateProviderId && template.TemplateId == _selectedTemplateId ? "Selected" : "Select template",
+            "CanOpenStacks" when item is ManualProjectItem => _stacksNavigator is not null,
+            "CanOpenStacks" when item is ProjectItem => false,
             _ => null
         };
         return value is not null;
@@ -171,13 +221,14 @@ public sealed partial class DeveloperSavedProjectsPage
 
     private static bool IsStartCommand(string command) => command is "dev.start.projects" or "dev.start.new" or
         "dev.start.open" or "dev.start.extension" or "dev.start.details" or "dev.start.diagnostics" or
-        "dev.start.template-filters" or "dev.start.browse-folder" or "dev.start.open-stacks";
+        "dev.start.template-filters" or "dev.start.browse-folder" or "dev.start.open-stacks" or "dev.references.open-stacks";
 
     private bool IsStartActionAvailable(string command) => !_manualBusy && !_templateBusy && !_startFolderPicking &&
         (_operationLiveTestRoot is null || command is "dev.start.projects" or "dev.start.new" or "dev.start.open" or "dev.start.extension") &&
         (command switch
     {
         "dev.start.details" => MergeProjectItems().Length > 0,
+        "dev.references.open-stacks" => _stacksNavigator is not null && MergeProjectItems().OfType<ManualProjectItem>().Any(),
         "dev.start.browse-folder" => TopLevel.GetTopLevel(this)?.StorageProvider.CanPickFolder == true,
         _ => IsStartCommand(command)
     });
@@ -186,6 +237,7 @@ public sealed partial class DeveloperSavedProjectsPage
     {
         if (command == "dev.start.browse-folder") return BrowseStartFolderAsync(token);
         if (command == "dev.start.open-stacks") return OpenFilesForStacksAsync(token);
+        if (command == "dev.references.open-stacks") return OpenProjectStacksAsync(parameter, token);
         long generation;
         lock (_gate)
         {

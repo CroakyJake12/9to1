@@ -1,11 +1,26 @@
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Haven.Desktop.Views.Shell;
+using HavenOS.Apps.Dev;
 
 namespace Haven.Desktop.Views.Pages.Development;
 
 public sealed partial class DeveloperProjectWorkbenchPage
 {
+    private Func<DeveloperProjectReference, CancellationToken, Task<string>>? _stacksNavigator;
+
+    internal void BindStacksNavigator(Func<DeveloperProjectReference, CancellationToken, Task<string>> navigator)
+    {
+        ArgumentNullException.ThrowIfNull(navigator);
+        Dispatcher.UIThread.VerifyAccess();
+        lock (_gate)
+        {
+            if (_active || _stacksNavigator is not null)
+                throw new InvalidOperationException("Bind the canonical Stacks opener once before workbench activation.");
+            _stacksNavigator = navigator;
+        }
+    }
+
     private bool TryGetStacksValue(string path, out object? value)
     {
         if (path != "CanOpenStacks") { value = null; return false; }
@@ -13,12 +28,18 @@ public sealed partial class DeveloperProjectWorkbenchPage
         return true;
     }
 
-    // Files is the owning route for registered Stacks folders. Reaching it through the
-    // existing shell keeps the project's saved registration and grants unchanged; no
-    // Stacks source is opened or read until the user chooses Open in Stacks in Files.
+    // Canonical Build-to-Stacks navigation uses the registered Files folder and the same
+    // owning Stacks binding as Files. Hosts without that binding fall back to the honest
+    // Files guidance rather than fabricating a route or reading source.
     private ValueTask OpenFilesForStacksAsync(CancellationToken caller)
     {
-        long generation; lock (_gate) generation = _generation;
+        long generation; DeveloperProjectReference reference; Func<DeveloperProjectReference, CancellationToken, Task<string>>? navigator;
+        lock (_gate)
+        {
+            generation = _generation;
+            reference = _project.Reference;
+            navigator = _stacksNavigator;
+        }
         return new(_work.RunAsync(async original =>
         {
             original.BindPublicationGuard(() => IsCurrent(generation));
@@ -26,6 +47,13 @@ public sealed partial class DeveloperProjectWorkbenchPage
             try
             {
                 original.DemandPublication();
+                if (navigator is not null)
+                {
+                    var message = await original.AwaitAsync(InvokeOriginalSource(() =>
+                        navigator(reference, linked.Token))).ConfigureAwait(false);
+                    await PublishAsync(original, () => _status = message).ConfigureAwait(false);
+                    return;
+                }
                 var shell = await Dispatcher.UIThread.InvokeAsync(() => TopLevel.GetTopLevel(this)?.DataContext as MainView).GetTask().ConfigureAwait(false);
                 if (shell is null)
                 {
@@ -37,9 +65,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 await PublishAsync(original, () => _status = "Files opened. Select this project’s registered folder and choose Open in Stacks. Your drafts remain here.").ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
-            catch
+            catch (Exception error)
             {
-                await PublishAsync(original, () => _status = "Files couldn’t be opened from here. Open Files from the sidebar, select the registered project folder and choose Open in Stacks.").ConfigureAwait(false);
+                await PublishAsync(original, () => _status = "Stacks couldn’t be opened from here: " + error.Message + " Your drafts remain in this tab.").ConfigureAwait(false);
             }
         }));
     }

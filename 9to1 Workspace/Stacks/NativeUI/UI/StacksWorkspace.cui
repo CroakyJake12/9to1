@@ -288,10 +288,10 @@
               <Text Column="1" Text="{Binding DiffPageLabel}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
             </Container>
             <Container Type="Grid" ColumnSizes="44 1fr 44 1fr" CellGap="8" Padding="10 6" Background="{Resource CuiPanel2Brush}" CornerRadius="10">
-              <Container ColumnSpan="2">
+              <Container Type="Vertical Stack" ColumnSpan="2">
                 <Text Text="Inherited base" FontSize="12" FontWeight="700" />
               </Container>
-              <Container Column="2" ColumnSpan="2">
+              <Container Type="Vertical Stack" Column="2" ColumnSpan="2">
                 <Text Text="Effective source" FontSize="12" FontWeight="700" />
               </Container>
             </Container>
