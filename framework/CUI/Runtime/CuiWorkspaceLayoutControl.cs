@@ -285,11 +285,15 @@ public sealed class CuiWorkspaceLayoutControl : Panel, IDisposable
                 {
                     if (!Editing) { Model.SetActiveTab(capturedAnchor, capturedTool); RebuildTiles(); RaiseLayoutChanged(); }
                 };
-                tab.PointerPressed += (_, e) =>
+                // In layout mode the workspace must own capture before Button handles the press.
+                tab.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
                 {
                     if (Editing) StartDrag(e, capturedTool, capturedAnchor, fromTab: true, fromCatalogue: false);
-                };
-                panel.Children.Add(tab);
+                }, RoutingStrategies.Tunnel);
+                var marker = new Border { Child = tab, BorderThickness = new Thickness(0, 0, 0, 2) };
+                if (isActive)
+                    marker.Bind(Border.BorderBrushProperty, marker.GetResourceObservable("CuiAccentTextForegroundBrush"));
+                panel.Children.Add(marker);
             }
             if (Editing)
             {
@@ -493,7 +497,7 @@ public sealed class CuiWorkspaceLayoutControl : Panel, IDisposable
         if (!drag.Active)
         {
             if (commit && drag.FromCatalogue) { Model.ToggleTool(drag.Tool); RebuildTiles(); RaiseLayoutChanged(); }
-            else if (commit && drag.FromTab && drag.OriginAnchor is { } anchor) { Model.SetActiveTab(anchor, drag.Tool); RebuildTiles(); }
+            else if (commit && drag.FromTab && drag.OriginAnchor is { } anchor) { Model.SetActiveTab(anchor, drag.Tool); RebuildTiles(); RaiseLayoutChanged(); }
             return;
         }
         var inside = point.X >= 0 && point.Y >= 0 && point.X <= Bounds.Width && point.Y <= Bounds.Height;
