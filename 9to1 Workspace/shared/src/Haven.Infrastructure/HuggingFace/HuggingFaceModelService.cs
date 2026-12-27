@@ -70,13 +70,35 @@ public sealed partial class HuggingFaceModelService : IHuggingFaceModelService, 
         return Guard(async () => await DetailsAsync(profileId, repositoryId, null, cancellationToken));
     }
 
-    private async Task<HuggingFaceModelDetails> DetailsAsync(string profileId, string repositoryId, string? commit, CancellationToken ct)
+    public Task<HuggingFaceModelDetails> GetRecommendationAsync(string profileId, LocalModelRecommendation recommendation,
+        CancellationToken cancellationToken)
     {
-        var token = _secrets is UnavailableProviderSecretStore
+        Profile(profileId);
+        if (recommendation?.Repository.ForRecommendation != true ||
+            !ApprovedLocalModels.Contains(recommendation.Repository, recommendation.File))
+            throw Error(HuggingFaceModelError.InvalidRequest);
+        return Guard(() => DetailsAsync(profileId, recommendation.Repository.RepositoryId,
+            recommendation.Repository.CommitSha, cancellationToken, recommendation.File));
+    }
+
+    private static bool PublicReleaseIsClear(JsonElement row) =>
+        row.TryGetProperty("private", out var hidden) && hidden.ValueKind == JsonValueKind.False &&
+        row.TryGetProperty("disabled", out var disabled) && disabled.ValueKind == JsonValueKind.False &&
+        row.TryGetProperty("gated", out var gated) && gated.ValueKind == JsonValueKind.False &&
+        row.TryGetProperty("securityRepoStatus", out var scan) && scan.ValueKind == JsonValueKind.Object &&
+        scan.TryGetProperty("scansDone", out var scanned) && scanned.ValueKind == JsonValueKind.True &&
+        scan.TryGetProperty("filesWithIssues", out var issues) && issues.ValueKind == JsonValueKind.Array &&
+        issues.GetArrayLength() == 0;
+
+    private async Task<HuggingFaceModelDetails> DetailsAsync(string profileId, string repositoryId, string? commit,
+        CancellationToken ct, HuggingFaceModelFile? recommended = null)
+    {
+        var token = recommended is not null || _secrets is UnavailableProviderSecretStore
             ? null
             : await ReadTokenAsync(profileId, ct);
         var route = "https://huggingface.co/api/models/" + RepoRoute(repositoryId) +
-            (commit is null ? "" : "/revision/" + commit) + "?blobs=true";
+            (commit is null ? "" : "/revision/" + commit) + "?blobs=true" +
+            (recommended is null ? "" : "&securityStatus=true");
         using var json = await MetadataAsync(new Uri(route), token, ct);
         var row = json.RootElement;
         var sha = Text(row, "sha");
@@ -101,10 +123,17 @@ public sealed partial class HuggingFaceModelService : IHuggingFaceModelService, 
             if (value.Length is > 0 and <= 128 && !value.Any(char.IsControl)) license = value;
         }
         var task = Text(row, "pipeline_tag");
-        return new(repositoryId, sha.ToLowerInvariant(), license, Gated(row), files.AsReadOnly())
+        var details = new HuggingFaceModelDetails(repositoryId, sha.ToLowerInvariant(), license, Gated(row), files.AsReadOnly())
         {
             PipelineTag = task.Length is > 0 and <= 80 && !task.Any(char.IsControl) ? task : null
         };
+        if (recommended is null) return details;
+        // Reject stale, inaccessible or flagged releases before any staging,
+        // and never promote a sibling file to the recommendation flow.
+        if (!PublicReleaseIsClear(row) || !ApprovedLocalModels.Contains(details, recommended))
+            throw new HuggingFaceModelException(HuggingFaceModelError.InvalidMetadata,
+                "The recommended release could not be verified. Choose a different model.");
+        return details with { Files = Array.AsReadOnly(new[] { recommended }), ForRecommendation = true };
     }
 
     public Task<HuggingFaceInstallResult> InstallAsync(string profileId, HuggingFaceModelDetails model,
@@ -117,7 +146,10 @@ public sealed partial class HuggingFaceModelService : IHuggingFaceModelService, 
             file.Size < 8 || file.Size > MaximumModelBytes) throw Error(HuggingFaceModelError.InvalidRequest);
         return Guard(async () =>
         {
-            var pinned = await DetailsAsync(profileId, model.RepositoryId, model.CommitSha, cancellationToken);
+            if (model.ForRecommendation && !ApprovedLocalModels.Contains(model, file))
+                throw Error(HuggingFaceModelError.InvalidMetadata);
+            var pinned = await DetailsAsync(profileId, model.RepositoryId, model.CommitSha, cancellationToken,
+                model.ForRecommendation ? file : null);
             var selected = pinned.Files.SingleOrDefault(f => f.Path == file.Path);
             if (selected is null || selected.Size != file.Size || !selected.Sha256.Equals(file.Sha256, StringComparison.OrdinalIgnoreCase))
                 throw Error(HuggingFaceModelError.InvalidMetadata);
@@ -128,7 +160,7 @@ public sealed partial class HuggingFaceModelService : IHuggingFaceModelService, 
             try
             {
                 var target = Path.Combine(staging, "download.gguf");
-                var token = _secrets is UnavailableProviderSecretStore
+                var token = pinned.ForRecommendation || _secrets is UnavailableProviderSecretStore
                     ? null
                     : await ReadTokenAsync(profileId, cancellationToken);
                 var uri = new Uri("https://huggingface.co/" + RepoRoute(pinned.RepositoryId) + "/resolve/" + pinned.CommitSha + "/" +

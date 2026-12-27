@@ -25,7 +25,7 @@ internal sealed class HomeModelSuggestions(HomeDashboardModelSource source, Auth
                 "Name" => Model.Name,
                 "Summary" => $"{LocalModelMemoryEstimator.FormatBytes(Model.File.Size)}  ·  " +
                     (Model.Fit.Kind == LocalModelMemoryFit.Gpu ? "GPU fit" : "RAM fit"),
-                "Details" => $"{Model.Publisher}  ·  {Model.Downloads:N0} downloads\n{Model.Fit.Explanation}",
+                "Details" => $"{Model.Publisher}  ·  {Model.Downloads:N0} downloads at review\n{Model.Fit.Explanation}",
                 "Action" => $"Review download for {Model.Name}",
                 "Ticket" => this,
                 _ => null
@@ -100,7 +100,7 @@ internal sealed class HomeModelSuggestions(HomeDashboardModelSource source, Auth
         {
             var snapshot = await source.ReadAsync(lifetime);
             if (!admitted() || actor != snapshot.Actor) return;
-            _rows = snapshot.Models.Where(model => !model.Repository.Gated && model.Downloads > 0)
+            _rows = snapshot.Models.Where(model => ApprovedLocalModels.Contains(model.Repository, model.File))
                 .Select(model => new Row(model)).ToArray();
             _observed = DateTimeOffset.UtcNow;
             _message = _rows.Length != 0 ? "" : snapshot.Models.Count == 0 ? snapshot.Status :
@@ -123,6 +123,13 @@ internal sealed class HomeModelSuggestions(HomeDashboardModelSource source, Auth
         if (!admitted() || _transfer is not null || !ReferenceEquals(selected, _selected) ||
             !_rows.Contains(selected)) return false;
         var model = selected.Model;
+        if (!model.Repository.ForRecommendation || !ApprovedLocalModels.Contains(model.Repository, model.File))
+        {
+            _selected = null;
+            _rows = [];
+            Report("This release is no longer recommended. Refresh to see other models.");
+            return false;
+        }
         using var transfer = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         _transfer = transfer;
         _percent = 0;
@@ -157,6 +164,7 @@ internal sealed class HomeModelSuggestions(HomeDashboardModelSource source, Auth
                 _percent = percent;
                 Report(status);
             });
+            Report("Checking the approved release…");
             var installation = source.Catalogue.InstallAsync(actor.ProfileId, model.Repository, model.File, progress, token);
             while (!installation.IsCompleted)
             {
@@ -168,6 +176,12 @@ internal sealed class HomeModelSuggestions(HomeDashboardModelSource source, Auth
                 }
             }
             var result = await installation;
+            if (result.RepositoryId != model.Repository.RepositoryId || result.CommitSha != model.Repository.CommitSha ||
+                result.FilePath != model.File.Path || result.Size != model.File.Size || result.Sha256 != model.File.Sha256)
+            {
+                _message = "Couldn’t confirm this release. Setup stopped.";
+                return false;
+            }
             installed = true;
             _selected = null;
             _rows = _rows.Where(row => !ReferenceEquals(row, selected)).ToArray();

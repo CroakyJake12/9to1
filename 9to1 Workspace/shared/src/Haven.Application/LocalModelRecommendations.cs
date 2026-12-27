@@ -17,7 +17,7 @@ public sealed record LocalModelRecommendation(HuggingFaceModelDetails Repository
     LocalModelFit Fit, long Downloads)
 {
     public string Key => Repository.RepositoryId + "@" + Repository.CommitSha + ":" + File.Path;
-    public string Name => Repository.RepositoryId.Split('/').Last();
+    public string Name => ApprovedLocalModels.DisplayName(Repository, File) ?? Repository.RepositoryId.Split('/').Last();
     public string Publisher => Repository.RepositoryId.Split('/')[0];
     public string Format => File.Path.Split('/').Last();
     public string DownloadSize => LocalModelMemoryEstimator.FormatBytes(File.Size) + " download";
@@ -78,9 +78,9 @@ public static class LocalModelMemoryEstimator
     {
         if (limit is < 1 or > 12) throw new ArgumentOutOfRangeException(nameof(limit));
         return repositories
-            .Where(item => item.Details.PipelineTag is "text-generation" or "image-text-to-text" or "text2text-generation")
+            .Where(item => !item.Summary.Gated && item.Summary.RepositoryId == item.Details.RepositoryId)
             .SelectMany(item => item.Details.Files
-                .Where(file => IsStandaloneCandidate(item.Details.RepositoryId, file))
+                .Where(file => IsStandaloneCandidate(item.Details.RepositoryId, file) && ApprovedLocalModels.Contains(item.Details, file))
                 .Select(file => new LocalModelRecommendation(item.Details, file, Estimate(file.Size, hardware), item.Summary.Downloads))
                 .Where(item => item.Fit.Kind is LocalModelMemoryFit.Gpu or LocalModelMemoryFit.Cpu)
                 .OrderByDescending(item => item.Fit.Kind)

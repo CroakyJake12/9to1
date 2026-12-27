@@ -176,7 +176,7 @@
                   <If condition="{Binding IsMainRole}">
                     <Container id="device-model-suggestions" Type="Vertical Stack" CellGap="7" Margin="0 9 0 0" IsVisible="{Binding ShowSuggestions, fallback=false}">
                       <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Margin="8 0">
-                        <Text Text="Popular for this device" FontSize="13" FontWeight="700" VerticalAlignment="Center" />
+                        <Text Text="Recommended for this device" FontSize="13" FontWeight="700" VerticalAlignment="Center" />
                         <Button Action="RetrySuggestions" Content="Retry" MinHeight="28" HorizontalAlignment="Right" Column="1"
                                 IsVisible="{Binding SuggestionRetry, fallback=false}" Background="Transparent" BorderWidth="0" Padding="8 4"/>
                       </Container>

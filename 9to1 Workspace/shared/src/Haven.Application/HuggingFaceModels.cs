@@ -6,6 +6,9 @@ public interface IHuggingFaceModelService
 {
     Task<IReadOnlyList<HuggingFaceModelSummary>> SearchAsync(string profileId, string query, CancellationToken cancellationToken);
     Task<HuggingFaceModelDetails> GetDetailsAsync(string profileId, string repositoryId, CancellationToken cancellationToken);
+    Task<HuggingFaceModelDetails> GetRecommendationAsync(string profileId, LocalModelRecommendation recommendation,
+        CancellationToken cancellationToken) => throw new HuggingFaceModelException(
+            HuggingFaceModelError.Unavailable, "This provider cannot verify recommended releases.");
     Task<HuggingFaceInstallResult> InstallAsync(string profileId, HuggingFaceModelDetails model, HuggingFaceModelFile file,
         IProgress<HuggingFaceInstallProgress>? progress, CancellationToken cancellationToken);
     Task<bool> HasTokenAsync(string profileId, CancellationToken cancellationToken);
@@ -19,6 +22,8 @@ public sealed record HuggingFaceModelDetails(string RepositoryId, string CommitS
 {
     /// <summary>Optional upstream task classification, never proof of runtime fit.</summary>
     public string? PipelineTag { get; init; }
+    /// <summary>Requests additional checks. It never grants approval by itself.</summary>
+    public bool ForRecommendation { get; init; }
 }
 public sealed record HuggingFaceModelFile(string Path, long Size, string Sha256);
 public enum HuggingFaceInstallPhase { Downloading, Validating, Importing, Installed }

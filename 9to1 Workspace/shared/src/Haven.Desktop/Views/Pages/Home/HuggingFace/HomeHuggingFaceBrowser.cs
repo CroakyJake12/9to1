@@ -230,22 +230,25 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
                 _boundActor = actor;
                 return;
             }
-            var details = await _service!.GetDetailsAsync(actor.ProfileId, repository.RepositoryId, token);
+            var details = recommendation is null
+                ? await _service!.GetDetailsAsync(actor.ProfileId, repository.RepositoryId, token)
+                : await _service!.GetRecommendationAsync(actor.ProfileId, recommendation, token);
             if (!await IsCurrentActorAsync(actor, token)) { ClearProfileState("The active profile changed. Search again to continue."); return; }
             if (!IsCurrent(generation, token)) return;
+            if (recommendation is not null && (!details.ForRecommendation || details.Files.Count != 1 ||
+                details.CommitSha != recommendation.Repository.CommitSha || details.RepositoryId != recommendation.Repository.RepositoryId ||
+                details.Files[0] != recommendation.File || !ApprovedLocalModels.Contains(details, recommendation.File)))
+            {
+                SetText(_repositoryDetails, "The recommended file could not be verified. Refresh suggestions.");
+                return;
+            }
             _selectedDetails = details;
             _files.ItemsSource = details.Files;
             SetText(_repositoryDetails, $"{details.RepositoryId} · commit {ShortCommit(details.CommitSha)}\nLicense: {details.License} · {(details.Gated ? "Gated: account approval is required" : "Public repository")}. {details.Files.Count} verified GGUF file(s). Gated access is not granted by 9to1.");
             SetText(_browserStatus, details.Gated && !_hasToken
                 ? "This repository is gated. Save a token for an account that already has access before installing."
                 : "Choose the exact GGUF file to install. File size and SHA-256 are verified before import.");
-            if (recommendation is not null)
-            {
-                var file = details.CommitSha == recommendation.Repository.CommitSha
-                    ? details.Files.SingleOrDefault(item => item == recommendation.File) : null;
-                if (file is not null) _files.SelectedItem = file;
-                else SetText(_browserStatus, "This repository changed since the recommendation. Review its current files before choosing a download.");
-            }
+            if (recommendation is not null) _files.SelectedItem = details.Files[0];
             UpdateInstallAvailability();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
