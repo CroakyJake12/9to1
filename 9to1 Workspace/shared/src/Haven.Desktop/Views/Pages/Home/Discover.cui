@@ -1,5 +1,6 @@
 <Cui id="home.discover" version="1">
   <Actions>
+    <Action name="ReviewDownload" command="models.review-suggestion" parameter="{Binding option.Ticket}" />
     <Action name="InspectModel" command="models.details" parameter="{Binding model.target}" />
     <Action name="CompareModel" command="models.compare-selection" parameter="{Binding model.target}" />
     <Action name="InspectSavedModel" command="models.saved-details" parameter="{Binding saved.target}" />
@@ -150,7 +151,7 @@
           </Button>
         </Container>
         <Container Type="Wrap" CellGap="10" IsVisible="{Binding models.backVisible, fallback=false}">
-          <Button id="discover-back" Content="Back to models" Action="models.back" HorizontalAlignment="Left" MinHeight="30" Padding="10 6" Chromeless="True" />
+          <Button id="discover-back" Interactive="{Binding models.canChangeSource, fallback=true}" Content="Back to models" Action="models.back" HorizontalAlignment="Left" MinHeight="30" Padding="10 6" Chromeless="True" />
           <Button id="discover-save-model" Content="{Binding model.saveLabel, fallback=Save model}" Action="models.save" IsVisible="{Binding models.modelActionsVisible, fallback=false}" IsEnabled="{Binding model.canSave, fallback=false}" Tooltip="{Binding model.saveReason}" AccessibleDescription="{Binding model.saveReason}" MinHeight="30" Padding="10 6" />
           <Button id="discover-use-local-model" Content="Use model" Action="models.use" IsVisible="{Binding models.localDetails, fallback=false}" IsEnabled="{Binding model.canUse, fallback=false}" Tooltip="{Binding model.useReason}" AccessibleDescription="{Binding model.useReason}" AccentRole="Primary" MinHeight="30" Padding="10 6" />
         </Container>
@@ -196,9 +197,34 @@
           </Container>
         </Container>
         <Container Type="Wrap" CellGap="3" Background="{Resource CuiPanelBrush}" CornerRadius="21" HorizontalAlignment="Left" Padding="3" IsVisible="{Binding models.catalogue, fallback=false}" AccessibleName="Installation catalogue source">
-          <Button id="discover-local-catalogue" Content="Dulche catalogue" Action="models.catalogue-local" Selected="{Binding models.localCatalogue}" IsVisible="{Binding models.hasDulche, fallback=false}" MinHeight="35" Padding="15 7" CornerRadius="18" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
-          <Button id="discover-huggingface-catalogue" Content="Hugging Face" Action="models.catalogue-huggingface" Selected="{Binding models.huggingFaceCatalogue}" MinHeight="35" Padding="15 7" CornerRadius="18" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
+          <Button id="discover-local-catalogue" Interactive="{Binding models.canChangeSource, fallback=true}" Content="Dulche catalogue" Action="models.catalogue-local" Selected="{Binding models.localCatalogue}" IsVisible="{Binding models.hasDulche, fallback=false}" MinHeight="35" Padding="15 7" CornerRadius="18" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
+          <Button id="discover-huggingface-catalogue" Interactive="{Binding models.canChangeSource, fallback=true}" Content="Hugging Face" Action="models.catalogue-huggingface" Selected="{Binding models.huggingFaceCatalogue}" MinHeight="35" Padding="15 7" CornerRadius="18" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
         </Container>
+        <Container id="discover-shortlist" Type="Vertical Stack" CellGap="9" IsVisible="{Binding models.recommending, fallback=false}">
+          <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" Margin="3 0">
+            <Text Text="Recommended for this device" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Button Column="1" Content="{Binding models.moreOptions}" Action="models.show-more" MinHeight="32" CornerRadius="16" Padding="10 4"
+                    Background="Transparent" BorderWidth="0" FontSize="13" FontWeight="650" IsVisible="{Binding models.hasMoreOptions}" />
+          </Container>
+          <Text Text="{Binding models.suggestionStatus}" IsVisible="{Binding models.noOptions}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+          <Repeat Source="{Binding models.suggestions}" As="option" Key="{Binding option.Key}" Panel="Vertical Stack">
+            <Button Action="ReviewDownload" AccessibleName="{Binding option.Action}" Interactive="{Binding models.canChangeSource, fallback=true}"
+                    Tooltip="{Binding option.Details}" Padding="16 12" Margin="0 0 0 6" CornerRadius="17" Background="{Resource CuiPanelBrush}" BorderWidth="0"
+                    HorizontalContentAlignment="Stretch">
+              <Container Type="Grid" ColumnSizes="23 1fr 20" CellGap="12" IsHitTestVisible="False">
+                <Image Source="icon:cpu" Width="19" Height="19" VerticalAlignment="Center" />
+                <Container Column="1" Type="Vertical Stack" CellGap="4">
+                  <Text Text="{Binding option.Name}" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
+                  <Text Text="{Binding option.Summary}" FontSize="12" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap"/>
+                </Container>
+                <Image Column="2" Source="icon:download" Width="18" Height="18" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+          </Repeat>
+        </Container>
+        <Button Content="Back to recommendations" Action="models.end-review" IsVisible="{Binding models.reviewing, fallback=false}"
+                Interactive="{Binding models.canChangeSource, fallback=true}" HorizontalAlignment="Left" Padding="12 6"
+                MinHeight="33" FontSize="13" FontWeight="650" Background="Transparent" BorderWidth="0" CornerRadius="17" />
         <Container id="discover-dulche-mount" Type="Vertical Stack" IsVisible="{Binding models.dulcheVisible, fallback=false}" AccessibleName="Dulche local models and inference" />
         <Container id="discover-huggingface-mount" Type="Vertical Stack" IsVisible="{Binding models.huggingFaceVisible, fallback=false}" AccessibleName="Hugging Face model search and verified installation" />
         <Container id="discover-model-cards" Type="Vertical Stack" CellGap="12" IsVisible="{Binding models.cardsVisible, fallback=true}">

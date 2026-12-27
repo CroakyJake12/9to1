@@ -62,9 +62,11 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
         IHomeModelAdvancedInferenceSettingsRepository? advancedInferenceSettings = null,
         IHomeModelPermissionSettingsRepository? permissionSettings = null,
         IHomeModelApplicationRepository? modelApplications = null,
-        IHomeModelApplicationSessionSource? applicationSessions = null)
+        IHomeModelApplicationSessionSource? applicationSessions = null,
+        HomeDashboardModelSource? recommendations = null)
     {
         _catalog = catalog;
+        _recommendations = recommendations;
         _openModelPicker = openModelPicker;
         _useModel = useModel;
         _modelProfiles = modelProfiles;
@@ -88,7 +90,8 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
         Func<CancellationToken, ValueTask<AuthenticatedResourceActor?>>? currentProfile = homeProfiles is null
             ? null
             : token => homeProfiles.GetCurrentAsync(token);
-        _huggingFace = new HomeHuggingFaceBrowser(huggingFace, currentProfile, RunDiscoverAsync);
+        _huggingFace = new HomeHuggingFaceBrowser(huggingFace, recommendations?.Profile ?? currentProfile, RunDiscoverAsync);
+        _huggingFace.TransferChanged += busy => _bindings.Set("models.canChangeSource", !busy);
         using var stream = typeof(HomeDiscoverPage).Assembly.GetManifestResourceStream("Haven.Desktop.Home.Discover.cui")
             ?? throw new InvalidDataException("The Home Discover CUI document is missing.");
         using var reader = new StreamReader(stream);
@@ -219,7 +222,9 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
             var problem = offline.Length > 0 ? "Unavailable providers · " + string.Join(", ", offline) : "";
             SetDiscoverValue(_status, "Text", _observedModelCount <= MaximumObservedModels ? problem :
                 $"Showing up to {MaximumObservedModels} of {_observedModelCount} models. Narrow your search and refresh.\n" + problem);
-            if (_view == "catalogue" && _catalogueSource == "huggingface" && !_huggingFaceActivated)
+            if (_view == "catalogue" && _shortlist is null)
+                await ReadRecommendationsAsync(token);
+            if (Current(generation, token) && _view == "catalogue" && _catalogueSource == "huggingface" && !_huggingFaceActivated && !_reviewingDownload)
             {
                 await _huggingFace.ActivateAsync(token);
                 if (Current(generation, token)) _huggingFaceActivated = true;
@@ -276,7 +281,7 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
         $"Architecture: {model.Architecture ?? "Unknown"} · Parameters: {model.ParameterInformation ?? "Unknown"} · Format: {model.QuantizationOrFormat ?? "Unknown"}\n" +
         $"Context: {model.ContextLimit?.ToString() ?? "Unknown"} · Cost: {model.CostClass ?? "Unknown"} · Residency: {model.Residency ?? "Unknown"}\n" +
         $"Capabilities: {(model.Capabilities is { Count: > 0 } ? string.Join(", ", model.Capabilities.Order()) : "Unknown")}";
-    public void Deactivate() { _active = false; _huggingFaceActivated = false; _generation++; _modelDetailsEpoch++; _savedProfilesEpoch++; _readCancellation?.Cancel(); _huggingFace.Deactivate(); _dulche?.Deactivate(); RefreshPresentation(); }
+    public void Deactivate() { _active = false; _shortlist = null; _reviewingDownload = false; _recommendationGeneration++; _huggingFaceActivated = false; _generation++; _modelDetailsEpoch++; _savedProfilesEpoch++; _readCancellation?.Cancel(); _huggingFace.Deactivate(); _dulche?.Deactivate(); RefreshPresentation(); }
     public Task? OriginalClose => _work.OriginalClose;
     public Task<bool> TryPrepareToCloseAsync(CancellationToken cancellationToken)
     {

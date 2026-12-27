@@ -504,6 +504,7 @@ public sealed partial class TrainPage
         Enabled("new", free && !_dirty);
         Enabled("discard", _initialized && !_busy && _dirty);
         _bindings.Set("Train.Unsaved", _dirty);
+        _bindings.Set("Train.HasDataset", _seed is not null);
         _bindings.Set("Train.ShowRuns", _page == "overview" && Select("runs").ItemCount > 0);
         _bindings.Set("Train.CanShowNew", !_dirty);
         _bindings.Set("Train.HasSetup", _dirty || _session.State.Setup is not null);

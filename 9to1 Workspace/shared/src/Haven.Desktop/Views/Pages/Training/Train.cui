@@ -37,7 +37,7 @@
               <Text Text="Saved runs" FontSize="16" FontRole="SectionTitle" VerticalAlignment="Center"/>
               <Text id="train-recent" Column="1" FontSize="12" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
-            <Input id="train-runs" Type="Select" AccessibleName="Open a saved objective or run" HorizontalAlignment="Stretch" MinHeight="38" />
+            <Input id="train-runs" Type="Select" Padding="16 10" AccessibleName="Open a saved objective or run" HorizontalAlignment="Stretch" MinHeight="38" />
             <Button id="train-open-run" Content="View run" IsVisible="{Binding Train.HasSelection}" HorizontalAlignment="Left" CornerRadius="17" MinHeight="34" />
           </Container>
           <Container Type="Wrap" CellGap="6" AccessibleName="Run pages" IsVisible="{Binding Train.ShowRunPages}">
@@ -66,66 +66,66 @@
             </Container>
             <Container id="train-target-card" IsVisible="{Binding Train.Step.goal}" Type="Vertical Stack" CellGap="10">
               <Text Text="What should your model learn?" FontRole="SectionTitle" FontSize="17" />
-              <Input id="train-objective" Type="Text" PlaceholderText="For example, sort book titles by genre" AccessibleName="Training objective" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" MaxHeight="220" />
+              <Input id="train-objective" Type="Text" PlaceholderText="For example, sort book titles by genre" AccessibleName="Training objective" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" MaxHeight="220" Padding="19 16" />
               <Text Text="Instructions" FontSize="15" FontWeight="650" />
-              <Input id="train-instructions" Type="Text" PlaceholderText="Describe a good response and what to avoid" AccessibleName="Training instructions" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="100" MaxHeight="260" />
+              <Input id="train-instructions" Type="Text" PlaceholderText="Describe a good response and what to avoid" AccessibleName="Training instructions" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="100" MaxHeight="260" Padding="19 16" />
             </Container>
             <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding Train.Step.models}">
               <Text Text="Training target" />
-              <Input id="train-target" Type="Select" AccessibleName="Training target" HorizontalAlignment="Stretch" />
+              <Input id="train-target" Type="Select" AccessibleName="Training target" HorizontalAlignment="Stretch" MinHeight="42" Padding="16 10" />
               <Text Text="Mentor model" />
-              <Input id="train-mentor" Type="Select" AccessibleName="Training mentor model" HorizontalAlignment="Stretch" />
+              <Input id="train-mentor" Type="Select" AccessibleName="Training mentor model" HorizontalAlignment="Stretch" MinHeight="42" Padding="16 10" />
               <Text Text="Independent review agent" />
-              <Input id="train-reviewer" Type="Select" AccessibleName="Independent training review model" HorizontalAlignment="Stretch" />
+              <Input id="train-reviewer" Type="Select" AccessibleName="Independent training review model" HorizontalAlignment="Stretch" MinHeight="42" Padding="16 10" />
               <Text Text="Method &amp; backend" />
-              <Input id="train-backend" Type="Select" AccessibleName="Training backend" HorizontalAlignment="Stretch" />
+              <Input id="train-backend" Type="Select" AccessibleName="Training backend" HorizontalAlignment="Stretch" MinHeight="42" Padding="16 10" />
               <Text Text="Registered workflow" />
-              <Input id="train-workflow" Type="Select" AccessibleName="Registered training workflow" HorizontalAlignment="Stretch" />
+              <Input id="train-workflow" Type="Select" AccessibleName="Registered training workflow" HorizontalAlignment="Stretch" MinHeight="42" Padding="16 10" />
               <Text Text="Starting artifact" />
-              <Input id="train-starting-kind" Type="Select" AccessibleName="Starting training artifact" />
-              <Input id="train-checkpoint-digest" Type="Text" AccessibleName="Starting adapter or checkpoint SHA-256" PlaceholderText="Exact SHA-256 for adapter or checkpoint continuation" TextWrapping="Wrap" />
+              <Input id="train-starting-kind" Type="Select" AccessibleName="Starting training artifact" MinHeight="42" Padding="16 10" />
+              <Input id="train-checkpoint-digest" IsVisible="{Binding Train.HasStartingArtifact, fallback=false}" Type="Text" AccessibleName="Starting adapter or checkpoint SHA-256" PlaceholderText="Exact SHA-256 for adapter or checkpoint continuation" TextWrapping="Wrap" MinHeight="42" Padding="16 11" />
               <Text Text="Candidate promotion" FontWeight="700" TextWrapping="Wrap" />
-              <Input id="train-promotion" Type="Select" AccessibleName="Candidate promotion policy" HorizontalAlignment="Stretch" />
+              <Input id="train-promotion" Type="Select" AccessibleName="Candidate promotion policy" HorizontalAlignment="Stretch" MinHeight="42" Padding="16 10" />
               <Text Text="Review each candidate before making it available." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-              <Text id="train-readiness" AccessibleName="Training backend readiness" TextWrapping="Wrap" FontSize="12" />
+              <Text id="train-readiness" IsVisible="{Binding Train.HasBackends, fallback=false}" AccessibleName="Training backend readiness" TextWrapping="Wrap" FontSize="12" />
             </Container>
             <Container id="train-data-card" IsVisible="{Binding Train.Step.data}" Type="Vertical Stack" CellGap="9">
               <Text Text="Training examples" FontSize="17" FontRole="SectionTitle" />
               <Container Type="Wrap" CellGap="8">
                 <Button id="train-choose-data" Content="Choose dataset…" AccessibleName="Choose existing training dataset" />
-                <Button id="train-clear-data" Content="Clear selection" AccessibleName="Clear selected dataset" />
+                <Button id="train-clear-data" IsVisible="{Binding Train.HasDataset, fallback=false}" Content="Clear selection" AccessibleName="Clear selected dataset" />
               </Container>
               <Text id="train-dataset" AccessibleName="Selected training dataset" TextWrapping="Wrap" />
               <Text Text="Choose a JSON file with up to 64 prompt and response pairs, up to 1 MiB." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               <Text Text="Generated candidate rows" />
-              <Input id="train-rows" Type="Text" AccessibleName="Generated candidate rows" />
+              <Input id="train-rows" Type="Text" AccessibleName="Generated candidate rows" MinHeight="42" Padding="16 11" />
               <Text Text="Mentor output token limit" />
-              <Input id="train-tokens" Type="Text" AccessibleName="Mentor output token limit" />
+              <Input id="train-tokens" Type="Text" AccessibleName="Mentor output token limit" MinHeight="42" Padding="16 11" />
               <Text Text="Training constraints" />
-              <Input id="train-constraints" Type="Text" AccessibleName="Training constraints" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="110" MaxHeight="240" />
+              <Input id="train-constraints" Type="Text" AccessibleName="Training constraints" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="110" MaxHeight="240" Padding="19 16" />
             </Container>
             <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Train.Step.limits}">
               <Text Text="Devices and limits" FontSize="17" FontRole="SectionTitle" />
             <Container Type="Grid" ColumnSizes="{Binding Train.Columns}" RowSizes="{Binding Train.Rows}" CellGap="16">
               <Container Type="Vertical Stack" CellGap="8">
                 <Text Text="First device" />
-                <Input id="train-device-one" Type="Select" AccessibleName="First training device" HorizontalAlignment="Stretch" />
+                <Input id="train-device-one" Type="Select" AccessibleName="First training device" HorizontalAlignment="Stretch" MinHeight="42" Padding="16 10" />
                 <Text Text="Host memory ceiling · GiB" />
-                <Input id="train-ram" Type="Text" AccessibleName="Training host memory ceiling GiB" />
+                <Input id="train-ram" Type="Text" AccessibleName="Training host memory ceiling GiB" MinHeight="42" Padding="16 11" />
                 <Text Text="Device memory ceiling · GiB" />
-                <Input id="train-vram" Type="Text" AccessibleName="Training device memory ceiling GiB" />
+                <Input id="train-vram" Type="Text" AccessibleName="Training device memory ceiling GiB" MinHeight="42" Padding="16 11" />
                 <Text Text="Temperature ceiling · °C (maximum 68)" />
-                <Input id="train-temperature" Type="Text" AccessibleName="Training temperature ceiling Celsius" />
+                <Input id="train-temperature" Type="Text" AccessibleName="Training temperature ceiling Celsius" MinHeight="42" Padding="16 11" />
               </Container>
               <Container Type="Vertical Stack" Column="{Binding Train.RightColumn}" Row="{Binding Train.RightRow}" CellGap="8">
                 <Text Text="Second device · optional" />
-                <Input id="train-device-two" Type="Select" AccessibleName="Second training device" HorizontalAlignment="Stretch" />
+                <Input id="train-device-two" Type="Select" AccessibleName="Second training device" HorizontalAlignment="Stretch" MinHeight="42" Padding="16 10" />
                 <Text Text="Maximum wall time · minutes" />
-                <Input id="train-wall" Type="Text" AccessibleName="Training maximum wall time minutes" />
+                <Input id="train-wall" Type="Text" AccessibleName="Training maximum wall time minutes" MinHeight="42" Padding="16 11" />
                 <Text Text="Power ceiling · watts (optional)" />
-                <Input id="train-power" Type="Text" AccessibleName="Training power ceiling watts" />
+                <Input id="train-power" Type="Text" AccessibleName="Training power ceiling watts" MinHeight="42" Padding="16 11" />
                 <Text Text="User inactivity · minutes (optional)" />
-                <Input id="train-inactivity" Type="Text" AccessibleName="Training inactivity threshold minutes" />
+                <Input id="train-inactivity" Type="Text" AccessibleName="Training inactivity threshold minutes" MinHeight="42" Padding="16 11" />
               </Container>
             </Container>
               <Text Text="Saving a setup does not start a run. Limits are checked before training begins." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />

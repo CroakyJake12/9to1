@@ -94,7 +94,12 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
         foreach (var key in "objective instructions constraints checkpoint-digest ram vram temperature wall power inactivity rows tokens".Split(' '))
             Input(key).TextChanging += (_, _) => Edited();
         foreach (var key in "mentor target reviewer backend promotion workflow device-one device-two starting-kind".Split(' '))
-            Select(key).SelectionChanged += (_, _) => { Edited(); PresentReadiness(); };
+            Select(key).SelectionChanged += (_, _) =>
+            {
+                _bindings.Set("Train.HasStartingArtifact", Selected("starting-kind")?.Id is "adapter" or "checkpoint");
+                Edited();
+                PresentReadiness();
+            };
         Select("runs").SelectionChanged += async (_, _) =>
         {
             if (_assigning || Selected("runs") is not { } selected) return;
@@ -305,6 +310,7 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
         Choices("backend", TrainJson.Rows(_capabilities["backends"])
             .Select(row => new Choice(TrainJson.Text(row, "id"), TrainJson.Text(row, "name",
                 TrainJson.Text(row, "id")), row.DeepClone())), Selected("backend")?.Id ?? setup?.BackendId);
+        _bindings.Set("Train.HasBackends", Select("backend").ItemCount > 0);
         Choices("workflow", TrainJson.Rows((await workflowTask)["items"]).Select(row =>
             new Choice(TrainJson.Text(row, "id"),
                 TrainJson.Text(row, "id") + " · " + TrainJson.Text(row, "model") + " · " + TrainJson.Text(row, "device"),

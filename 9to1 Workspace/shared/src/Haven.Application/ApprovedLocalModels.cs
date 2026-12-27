@@ -59,7 +59,7 @@ public static class ApprovedLocalModels
     internal static string? DisplayName(HuggingFaceModelDetails source, HuggingFaceModelFile file) =>
         Find(source, file)?.Name;
 
-    public static IReadOnlyList<LocalModelRecommendation> ForDevice(LocalModelHardware device)
+    public static IReadOnlyList<LocalModelRecommendation> ForDevice(LocalModelHardware device, int limit = 3)
     {
         // Rank locally. Opening the picker sends no query, machine details or
         // profile credentials to a third party. Refresh checks memory again.
@@ -67,6 +67,6 @@ public static class ApprovedLocalModels
             (new HuggingFaceModelSummary(release.Repository, release.Downloads, 0, false),
              new HuggingFaceModelDetails(release.Repository, release.Revision, "apache-2.0", false,
                  Array.AsReadOnly(new[] { release.File })) { ForRecommendation = true }));
-        return LocalModelMemoryEstimator.Rank(device, candidates);
+        return LocalModelMemoryEstimator.Rank(device, candidates, limit);
     }
 }

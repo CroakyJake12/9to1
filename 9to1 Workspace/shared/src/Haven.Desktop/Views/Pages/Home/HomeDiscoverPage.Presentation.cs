@@ -45,7 +45,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         "mine" => "Downloaded Models", "profiles" => "Model profiles and roles",
         "created" => "Created Models",
         "local-details" => "Model details", "details" => "Model details",
-        "profile" => "Model profile", "catalogue" => "Find and install models",
+        "profile" => "Model profile", "catalogue" => "Add model",
         "new-profile" => "New model profile",
         "compare" => "Compare models", _ => "Discover"
     };
@@ -82,6 +82,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
 
     public bool TryGetItemValue(object item, string path, out object? value)
     {
+        if (item is HomeModelSuggestions.Row row) return row.TryGetValue(path, out value);
         if (TryGetSavedProfileValue(item, path, out value)) return true;
         if (TryGetSavedModelValue(item, path, out value)) return true;
         if (item is HomeModelApplicationSession session)
@@ -131,6 +132,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
     {
         "models.discover" or "models.mine" or "models.downloaded" or "models.created" or
         "models.downloaded-list" or "models.downloaded-profiles" or
+        "models.review-suggestion" or "models.show-more" or "models.end-review" or
         "models.back" or "models.compare" or
         "models.details" or "models.compare-selection" or "models.catalogue-local" or "models.catalogue-huggingface" or
         "models.filter" or "models.filters" => !_disposed && !_work.IsRetiring && _active,
@@ -154,8 +156,26 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         return new(RunDiscoverAsync(async token =>
         {
             if (_disposed || !_active) return;
+            if (_huggingFace.IsInstalling && command is "models.back" or "models.end-review" or
+                "models.catalogue-local" or "models.catalogue-huggingface") return;
             switch (command)
             {
+                case "models.review-suggestion":
+                    if (parameter is HomeModelSuggestions.Row selectedRow)
+                        await ReviewDownloadAsync(selectedRow, token);
+                    break;
+                case "models.end-review":
+                    if (_reviewingDownload)
+                    {
+                        EndReview();
+                        RefreshPresentation();
+                        if (_catalogueSource == "huggingface") await _huggingFace.ActivateAsync(token);
+                    }
+                    break;
+                case "models.show-more":
+                    _allCompatible = !_allCompatible;
+                    PublishRecommendations();
+                    break;
                 case "models.discover": _section = "discover"; ShowView("discover"); break;
                 case "models.mine": _section = "downloaded"; ShowView("mine"); break;
                 case "models.downloaded": _section = "downloaded"; ShowView("mine"); break;
@@ -208,6 +228,8 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
     {
         if (_disposed || !_active) return;
         ShowView("catalogue");
+        await ReadRecommendationsAsync(token);
+        if (!_active || _view != "catalogue") return;
         if (_catalogueSource == "huggingface" && !_huggingFaceActivated)
         {
             await _huggingFace.ActivateAsync(token);
@@ -228,6 +250,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
 
     private void ShowView(string view)
     {
+        if (view != "catalogue" && _reviewingDownload) EndReview();
         if (_view != view) _modelDetailsEpoch++;
         _view = view;
         if (view == "mine") _dulche?.ShowLibrary();
@@ -332,7 +355,8 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         _bindings.Set("models.mine", _view == "mine");
         _bindings.Set("models.downloadedList", _view == "mine");
         _bindings.Set("models.downloadedProfiles", _view == "profiles");
-        _bindings.Set("models.catalogue", _view == "catalogue");
+        _bindings.Set("models.catalogue", _view == "catalogue" && !_reviewingDownload);
+        PublishRecommendations();
         _bindings.Set("models.comparison", _view == "compare");
         _bindings.Set("models.details", _view == "details");
         _bindings.Set("models.localDetails", _view == "local-details");
@@ -341,10 +365,10 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         // The Hugging Face browser owns its own query controls; keep one search control
         // visible in that catalogue instead of duplicating the header search above it.
         _bindings.Set("models.searchVisible", _view != "catalogue" || _catalogueSource != "huggingface");
-        _bindings.Set("models.dulcheVisible", _dulche is not null && (_view is "mine" or "local-details" || _view == "catalogue" && _catalogueSource == "local"));
+        _bindings.Set("models.dulcheVisible", _dulche is not null && (_view is "mine" or "local-details" || _view == "catalogue" && !_reviewingDownload && _catalogueSource == "local"));
         _bindings.Set("models.localCatalogue", _catalogueSource == "local");
         _bindings.Set("models.huggingFaceCatalogue", _catalogueSource == "huggingface");
-        _bindings.Set("models.huggingFaceVisible", _view == "catalogue" && _catalogueSource == "huggingface");
+        _bindings.Set("models.huggingFaceVisible", _view == "catalogue" && (_reviewingDownload || _catalogueSource == "huggingface"));
         _bindings.Set("models.cardsVisible", _view == "discover" || _view == "mine" && _visibleModels.Length > 0);
         _bindings.Set("models.empty", _view == "discover" && _visibleModels.Length == 0 || _view == "mine" && _dulche is null && _visibleModels.Length == 0);
         _bindings.Set("models.title", _view == "discover" ? "Models" : PageTitle);
@@ -359,7 +383,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
             "local-details" => "Inspect the selected model, then choose an action.",
             "profile" => "The selected model's profile settings, saved for this local profile.",
             "new-profile" => "Choose how this blank profile will reach its model. An incomplete setup stays editable here and is not a picker profile.",
-            "catalogue" => "Search sources, inspect files and manage transfers.",
+            "catalogue" => "Choose a model that fits your device.",
             "compare" => "Compare reported metadata for the models you selected.",
             _ => "Find and manage models."
         });
@@ -367,7 +391,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         _bindings.Set("models.compareCount", SelectedModels().Length == 0 ? "Compare models" : $"Compare ({SelectedModels().Length})");
         _bindings.Set("models.canChoose", _openModelPicker is not null && _active && !_disposed && !_work.IsRetiring);
         _bindings.Set("models.pickerReason", _openModelPicker is null ? "The shared model picker is unavailable in this view." : "Choose the model for the intended role in the shared picker.");
-        _bindings.Set("models.backVisible", _view is "details" or "local-details" or "compare" or "catalogue");
+        _bindings.Set("models.backVisible", !_reviewingDownload && _view is ("details" or "local-details" or "compare" or "catalogue"));
         _bindings.Set("models.hasInspected", _inspectedModel is not null);
         _bindings.Set("model.name", _inspectedModel?.DisplayName ?? _inspectedModel?.Name ?? "Model no longer present");
         _bindings.Set("model.metadata", _inspectedModel is { } inspected ? Describe(inspected) : "Refresh discovery to inspect a current catalogue entry.");

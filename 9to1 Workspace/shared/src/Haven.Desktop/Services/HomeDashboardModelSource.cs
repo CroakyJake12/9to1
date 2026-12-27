@@ -14,7 +14,7 @@ public sealed class HomeDashboardModelSource(ILocalModelHardwareProbe hardware, 
     public Func<CancellationToken, ValueTask<AuthenticatedResourceActor?>> Profile => async token =>
         networkAllowed() ? await profile(token) : null;
 
-    public async Task<HomeDashboardModels> ReadAsync(CancellationToken token)
+    public async Task<HomeDashboardModels> ReadAsync(CancellationToken token, int limit = 3)
     {
         var actor = await profile(token);
         if (actor is null) throw new UnauthorizedAccessException("The active Home profile is unavailable.");
@@ -22,7 +22,7 @@ public sealed class HomeDashboardModelSource(ILocalModelHardwareProbe hardware, 
         if (!Equals(actor, await profile(token))) throw new UnauthorizedAccessException("The active Home profile changed.");
         if (!networkAllowed()) return new(device, [], "Local-only mode is on. Open Model Hub to inspect your installed models.", actor);
         token.ThrowIfCancellationRequested();
-        var models = ApprovedLocalModels.ForDevice(device);
+        var models = ApprovedLocalModels.ForDevice(device, limit);
         var status = models.Count == 0
             ? device.AvailableRamBytes is null ? "Available memory is unknown. Open Model Hub to browse."
                 : "No approved models fit the available memory."
