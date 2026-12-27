@@ -350,8 +350,10 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         if (!tab.Address.IsWeb) throw new InvalidOperationException("Native Browse pages do not use a web engine.");
         // An explicit Chromium switch acquires or retires real renderer ownership.
         // Its unresolved original must still be joined after a completed failure.
+        // Both genuine engines acquire or retire real renderer ownership. Their
+        // unresolved original must still be joined after a completed failure.
         return RetainContentTransition(() => SetTabEngineAsync(tab, engine, cancellationToken), cancellationToken,
-            blocksRetirement: engine == BrowseEngineKind.Chromium);
+            blocksRetirement: true);
     }
 
     private async Task<BrowseChromeSnapshot> SetTabEngineAsync(TabRuntime tab, BrowseEngineKind engine, CancellationToken cancellationToken, bool persistTabOverride = true, Uri? initialAddress = null)
@@ -375,11 +377,11 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         var previous = tab.Engine;
         var awaitingChoice = tab.EngineState == BrowseEngineState.AwaitingChoice;
         var previousAddress = tab.Address;
+        var explicitSwitch = persistTabOverride && initialAddress is null;
         await ReleaseHostAsync(tab).ConfigureAwait(false);
         tab.Engine = engine;
         if (initialAddress is not null) tab.Address = AppContentAddress.Parse(initialAddress.AbsoluteUri);
-        var startup = persistTabOverride && initialAddress is null && engine == BrowseEngineKind.Chromium
-            ? new EngineStartupAttempt() : null;
+        var startup = new EngineStartupAttempt();
         try
         {
             if (IsEngineAvailable(tab.Engine)) await AttachHostAsync(tab, cancellationToken, startup).ConfigureAwait(false);
@@ -419,15 +421,19 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 tab.Status = "Engine switch failed and the previous renderer could not be restored.";
                 throw new AggregateException(tab.Status, switchFailure, recoveryFailure);
             }
-            if (startup is not null && switchFailure is not ChromiumPreHandshakeUnavailable)
-                TrySettleRestoredEngineStartup(startup, switchFailure);
-            if (startup is not null && switchFailure is ChromiumPreHandshakeUnavailable drained &&
-                TrySettleRestoredChromiumStartup(startup, drained))
+            if (switchFailure is IEnginePreHandshakeUnavailable drained)
             {
-                _status = "Chromium could not start. This tab kept its previous engine and address.";
-                tab.Status = _status;
-                return Publish();
+                var settled = TrySettleDrainedEngineStartup(startup, switchFailure);
+                if (explicitSwitch && settled)
+                {
+                    _status = switchFailure is ChromiumPreHandshakeUnavailable
+                        ? "Chromium could not start. This tab kept its previous engine and address."
+                        : "Firefox could not start. This tab kept its previous engine and address.";
+                    tab.Status = _status;
+                    return Publish();
+                }
             }
+            else TrySettleRestoredEngineStartup(startup, switchFailure);
             throw;
         }
         return Publish();
@@ -761,13 +767,20 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                     // V8 s3.B.a.iii.8 retry route: resubmitting the retained
                     // address re-attempts the selected engine instead of
                     // repeating the unavailable status forever.
-                    var startup = engine == BrowseEngineKind.Chromium ? new EngineStartupAttempt() : null;
+                    var startup = new EngineStartupAttempt();
                     try { await AttachHostAsync(tab, token, startup).ConfigureAwait(false); }
-                    catch (ChromiumPreHandshakeUnavailable drained)
+                    catch (Exception failure) when (failure is not OutOfMemoryException)
                     {
-                        if (startup is null || !TrySettleRestoredChromiumStartup(startup, drained)) throw;
-                        tab.EngineState = BrowseEngineState.Unsupported;
-                        tab.Status = drained.Guidance;
+                        if (failure is IEnginePreHandshakeUnavailable drained)
+                        {
+                            if (!TrySettleDrainedEngineStartup(startup, failure)) throw;
+                            tab.EngineState = BrowseEngineState.Unsupported;
+                            tab.Status = drained.Guidance;
+                        }
+                        else
+                        {
+                            throw;
+                        }
                     }
                 }
                 else tab.Status = EngineUnavailableReason(engine);
@@ -968,7 +981,20 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             return Publish();
         }
 
-        await AttachHostAsync(tab, cancellationToken).ConfigureAwait(false);
+        var startup = new EngineStartupAttempt();
+        try { await AttachHostAsync(tab, cancellationToken, startup).ConfigureAwait(false); }
+        catch (Exception failure) when (failure is not OutOfMemoryException)
+        {
+            if (failure is IEnginePreHandshakeUnavailable drained)
+            {
+                if (!TrySettleDrainedEngineStartup(startup, failure)) throw;
+                tab.EngineState = BrowseEngineState.Unsupported;
+                tab.Status = drained.Guidance;
+                _status = tab.Status;
+                return Publish();
+            }
+            throw;
+        }
         tab.EngineState = BrowseEngineState.Ready;
         tab.Status = "Web renderer recovered. The current address is ready to reload.";
         _status = tab.Status;
@@ -1138,16 +1164,23 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 tab.Status = EngineUnavailableReason(tab.Engine);
                 return;
             }
-            var startup = tab.Engine == BrowseEngineKind.Chromium ? new EngineStartupAttempt() : null;
+            var startup = new EngineStartupAttempt();
             try { await AttachHostAsync(tab, cancellationToken, startup).ConfigureAwait(false); }
-            catch (ChromiumPreHandshakeUnavailable drained)
+            catch (Exception failure) when (failure is not OutOfMemoryException)
             {
-                if (startup is null || !TrySettleRestoredChromiumStartup(startup, drained)) throw;
-                // V8 s3.B.a.iii.8: a drained start failure retains the tab's
-                // destination and identity as unavailable (retry by resubmission)
-                // instead of removing the speculative tab and losing the address.
-                tab.EngineState = BrowseEngineState.Unsupported;
-                tab.Status = drained.Guidance;
+                if (failure is IEnginePreHandshakeUnavailable drained)
+                {
+                    if (!TrySettleDrainedEngineStartup(startup, failure)) throw;
+                    // V8 s3.B.a.iii.8: a drained start failure retains the tab's
+                    // destination and identity as unavailable (retry by resubmission)
+                    // instead of removing the speculative tab and losing the address.
+                    tab.EngineState = BrowseEngineState.Unsupported;
+                    tab.Status = drained.Guidance;
+                }
+                else
+                {
+                    throw;
+                }
             }
         }
     }

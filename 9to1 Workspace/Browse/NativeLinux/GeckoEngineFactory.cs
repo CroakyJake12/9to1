@@ -1,6 +1,7 @@
 using Avalonia.Threading;
 using Haven.Application;
 using Haven.Browser;
+using Haven.Core;
 
 namespace HavenOS.Apps.Browse;
 
@@ -41,7 +42,7 @@ public sealed class GeckoEngineFactory : IBrowseEngineHostFactory, IBrowseEngine
     public bool IsSupported => _resolver.Find() is not null;
     public string UnsupportedReason => IsSupported
         ? "Firefox is installed but could not be started for this tab."
-        : "No verified Firefox (Gecko) runtime is available on this Linux system. Install the Ubuntu Firefox Snap or stage a verified pinned Firefox runtime; Chromium remains a separate explicit backend.";
+        : "No verified Firefox runtime is available in this 9to1 installation. Chromium is available as a separate engine; install or repair the verified Firefox runtime to use Firefox.";
 
     public bool IsEngineSupported(BrowseEngineKind engine) => IsSupported && engine == BrowseEngineKind.Gecko;
 
@@ -49,7 +50,7 @@ public sealed class GeckoEngineFactory : IBrowseEngineHostFactory, IBrowseEngine
     {
         BrowseEngineKind.Gecko => IsSupported
             ? "Firefox is installed but could not be started for this tab. Its tab identity, preference and profile are retained."
-            : "No verified Firefox (Gecko) runtime is available on this Linux system. Its tab identity, preference and profile are retained; choose Chromium explicitly or provide a verified Firefox runtime.",
+            : "No verified Firefox runtime is available in this 9to1 installation. Its tab identity, preference and profile are retained; choose Chromium explicitly, or use an installation that provides the verified Firefox runtime.",
         BrowseEngineKind.Chromium => "This is the Firefox (Gecko) Linux engine. Chromium is supplied as a separate explicit backend.",
         _ => "The requested browser engine has no Linux Firefox supplier."
     };
@@ -63,7 +64,8 @@ public sealed class GeckoEngineFactory : IBrowseEngineHostFactory, IBrowseEngine
         if (request.TabId == Guid.Empty) throw new ArgumentException("A canonical tab id is required.", nameof(request));
         if (!Path.IsPathFullyQualified(request.ProfileDirectory)) throw new ArgumentException("The tab must supply an absolute engine-isolated profile.", nameof(request));
 
-        var lease = await _pool.AcquireAsync(request.ProfileDirectory, cancellationToken).ConfigureAwait(false);
+        var lease = await _pool.AcquireAsync(request.ProfileDirectory, cancellationToken,
+            privateProfile: request.Privacy == BrowserTabPrivacy.Private).ConfigureAwait(false);
         GeckoEngineTab? tab = null;
         try
         {
@@ -71,13 +73,17 @@ public sealed class GeckoEngineFactory : IBrowseEngineHostFactory, IBrowseEngine
             await tab.InitializeAsync(cancellationToken).ConfigureAwait(false);
             return tab;
         }
-        catch
+        catch (Exception startup)
         {
-            if (tab is not null)
+            try
             {
-                try { await tab.DisposeAsync().ConfigureAwait(false); } catch { }
+                if (tab is not null) await tab.DisposeAsync().ConfigureAwait(false);
+                else await lease.DisposeAsync().ConfigureAwait(false);
             }
-            else await lease.DisposeAsync().ConfigureAwait(false);
+            catch (Exception retirement)
+            {
+                throw new AggregateException("Firefox startup and cleanup failed.", startup, retirement);
+            }
             throw;
         }
     }

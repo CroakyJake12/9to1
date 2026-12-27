@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Haven.Browser;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -36,24 +37,33 @@ internal sealed class GeckoProfilePool
 {
     private readonly object _gate = new();
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
-    private readonly Func<string, CancellationToken, Task<IGeckoEndpoint>> _connect;
-    private sealed class Entry { public int RefCount; public Task<IGeckoEndpoint>? Connecting; }
+    private readonly Func<string, bool, CancellationToken, Task<IGeckoEndpoint>> _connect;
+    private sealed class Entry
+    {
+        public int RefCount;
+        public Task<IGeckoEndpoint>? Connecting;
+        public bool IsPrivate;
+    }
 
     internal GeckoProfilePool(FirefoxRuntimeResolver? resolver = null)
     {
         var r = resolver ?? FirefoxRuntimeResolver.Instance;
-        _connect = async (profile, token) =>
+        _connect = async (profile, privateProfile, token) =>
         {
             var runtime = await Task.Run(r.ForLaunch, token).ConfigureAwait(false) ?? throw new PlatformNotSupportedException(
                 "No verified Firefox (Gecko) runtime is available on this Linux system.");
-            return await GeckoConnection.StartAsync(profile, runtime, token).ConfigureAwait(false);
+            return await GeckoConnection.StartAsync(profile, runtime, token, privateProfile).ConfigureAwait(false);
         };
     }
 
     internal GeckoProfilePool(Func<string, CancellationToken, Task<IGeckoEndpoint>> connect, FirefoxRuntimeResolver? resolver = null)
-    { _connect = connect ?? throw new ArgumentNullException(nameof(connect)); }
+    {
+        ArgumentNullException.ThrowIfNull(connect);
+        _connect = (profile, _, token) => connect(profile, token);
+    }
 
-    internal async Task<GeckoLease> AcquireAsync(string profileDirectory, CancellationToken cancellationToken)
+    internal async Task<GeckoLease> AcquireAsync(string profileDirectory, CancellationToken cancellationToken,
+        bool privateProfile = false)
     {
         if (string.IsNullOrWhiteSpace(profileDirectory)) throw new ArgumentException("A canonical engine profile is required.", nameof(profileDirectory));
         var normalized = Path.GetFullPath(profileDirectory);
@@ -62,11 +72,13 @@ internal sealed class GeckoProfilePool
         {
             if (!_entries.TryGetValue(normalized, out var entry))
             {
-                entry = new Entry();
+                entry = new Entry { IsPrivate = privateProfile };
                 _entries[normalized] = entry;
             }
+            else if (entry.IsPrivate != privateProfile)
+                throw new InvalidOperationException("A Firefox connection cannot change its privacy mode.");
             entry.RefCount++;
-            connecting = entry.Connecting ??= _connect(normalized, cancellationToken);
+            connecting = entry.Connecting ??= _connect(normalized, entry.IsPrivate, cancellationToken);
         }
         try
         {
@@ -111,29 +123,37 @@ internal sealed class GeckoConnection : IGeckoEndpoint
     private static readonly Regex EndpointPattern = new(@"WebDriver BiDi listening on (ws://\S+)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(30);
     private readonly FirefoxRuntime _runtime;
+    private readonly bool _privateProfile;
     private readonly GeckoBiDiClient _client = new();
     private readonly SemaphoreSlim _contextGate = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
     private readonly object _gate = new();
     private Process? _process;
     private Task? _stderrDrain, _stdoutDrain, _closeTask;
+    private BrowserPrivateProfileManager? _snapProfiles;
+    private readonly Guid _privateSession = Guid.NewGuid();
     private string? _initialContext;
     private bool _initialChecked;
 
-    private GeckoConnection(FirefoxRuntime runtime)
+    private GeckoConnection(FirefoxRuntime runtime, bool privateProfile)
     {
-        _runtime = runtime;
+        _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
+        _privateProfile = privateProfile;
         _client.Event += OnClientEvent;
     }
 
     public event EventHandler<GeckoBiDiEvent>? Event;
     private void OnClientEvent(object? sender, GeckoBiDiEvent e) => Event?.Invoke(this, e);
 
-    internal static async Task<IGeckoEndpoint> StartAsync(string profileDirectory, FirefoxRuntime runtime, CancellationToken cancellationToken)
+    internal static Task<IGeckoEndpoint> StartAsync(string profileDirectory, FirefoxRuntime runtime, CancellationToken cancellationToken) =>
+        StartAsync(profileDirectory, runtime, cancellationToken, privateProfile: false);
+
+    internal static async Task<IGeckoEndpoint> StartAsync(string profileDirectory, FirefoxRuntime runtime,
+        CancellationToken cancellationToken, bool privateProfile)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(profileDirectory);
         ArgumentNullException.ThrowIfNull(runtime);
-        var connection = new GeckoConnection(runtime);
+        var connection = new GeckoConnection(runtime, privateProfile);
         await connection.StartCoreAsync(profileDirectory, cancellationToken).ConfigureAwait(false);
         return connection;
     }
@@ -142,7 +162,15 @@ internal sealed class GeckoConnection : IGeckoEndpoint
     {
         cancellationToken.ThrowIfCancellationRequested();
         var mapped = _runtime.ResolveProfileDirectory(profileDirectory);
-        Directory.CreateDirectory(mapped);
+        if (_privateProfile && _runtime.IsSnap)
+        {
+            // The outer Browse owner retires the normal per-tab directory.
+            // Snap confines us to a separate tree. Retire only a private leaf
+            // issued by our own manager, never a supplied directory.
+            _snapProfiles = new BrowserPrivateProfileManager(mapped);
+            mapped = await _snapProfiles.CreateAsync(_privateSession, cancellationToken).ConfigureAwait(false);
+        }
+        else Directory.CreateDirectory(mapped);
         var start = new ProcessStartInfo
         {
             FileName = _runtime.Launcher,
@@ -158,12 +186,28 @@ internal sealed class GeckoConnection : IGeckoEndpoint
         start.ArgumentList.Add("--remote-debugging-port");
         start.ArgumentList.Add("0");
         start.ArgumentList.Add("about:blank");
-        start.Environment["MOZ_HEADLESS"] = "1";
-        start.Environment["MOZ_CRASHREPORTER"] = "0";
-        start.Environment["MOZ_CRASHREPORTER_DISABLE"] = "1";
+        ApplyMinimalEnvironment(start, _runtime);
 
         var endpoint = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var process = _process = Process.Start(start) ?? throw new InvalidOperationException("Firefox refused to start.");
+        Process process;
+        try
+        {
+            process = _process = Process.Start(start) ?? throw new InvalidOperationException("Firefox refused to start.");
+        }
+        catch (Exception failure)
+        {
+            if (_snapProfiles is not null)
+            {
+                try { await CleanSnapProfileAsync().ConfigureAwait(false); }
+                catch (Exception cleanup)
+                {
+                    _lifetime.Dispose();
+                    throw new AggregateException("Firefox could not start and its private profile could not be cleaned up.", failure, cleanup);
+                }
+            }
+            _lifetime.Dispose();
+            throw;
+        }
         var stderr = _stderrDrain = DrainAsync(process.StandardError, line =>
         {
             if (endpoint.Task.IsCompleted) return;
@@ -182,12 +226,15 @@ internal sealed class GeckoConnection : IGeckoEndpoint
                 throw new InvalidOperationException("Firefox closed its startup stream before announcing a WebDriver BiDi endpoint.");
             endpointUri = GeckoEndpointPolicy.RequireValid(await endpoint.Task.ConfigureAwait(false));
         }
-        catch (Exception original) when (original is OperationCanceledException or InvalidOperationException)
+        catch (Exception original) when (original is OperationCanceledException or InvalidOperationException or TimeoutException)
         {
-            var failure = new InvalidOperationException("Firefox did not announce a valid local WebDriver BiDi endpoint.", original);
-            bool drained = await DrainFailedStartupAsync(process).ConfigureAwait(false);
+            var drain = await DrainFailedStartupAsync(process, process.HasExited).ConfigureAwait(false);
+            var exit = drain.ExitCode is { } code ? $" (exit code {code})" : "";
+            var failure = new InvalidOperationException("Firefox could not start its local browser session" + exit + ".", original);
+            if (drain.CleanupFailure is not null)
+                throw new AggregateException("Firefox startup failed and its process or session did not drain cleanly.", failure, drain.CleanupFailure);
             cancellationToken.ThrowIfCancellationRequested();
-            if (drained) throw new GeckoPreHandshakeUnavailable(failure);
+            if (drain.NaturalExit && drain.Exited) throw new GeckoPreHandshakeUnavailable(failure);
             throw failure;
         }
 
@@ -213,12 +260,97 @@ internal sealed class GeckoConnection : IGeckoEndpoint
                 }
             }, startup.Token).ConfigureAwait(false);
         }
-        catch
+        catch (Exception failure)
         {
-            KillProcess();
-            try { await _client.DisposeAsync().ConfigureAwait(false); } catch { }
+            var drain = await DrainFailedStartupAsync(process, process.HasExited).ConfigureAwait(false);
+            if (drain.CleanupFailure is not null)
+                throw new AggregateException("Firefox handshake failed and its process or session did not drain cleanly.", failure, drain.CleanupFailure);
             throw;
         }
+    }
+
+    private async Task<StartupDrain> DrainFailedStartupAsync(Process process, bool naturalExitHint)
+    {
+        Exception? cleanupFailure = null;
+        var naturalExit = naturalExitHint || process.HasExited;
+        if (!naturalExit && _stderrDrain is { IsCompletedSuccessfully: true })
+        {
+            using var settle = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+            try
+            {
+                await process.WaitForExitAsync(settle.Token).ConfigureAwait(false);
+                naturalExit = process.HasExited;
+            }
+            catch (OperationCanceledException) when (settle.IsCancellationRequested) { }
+            catch (Exception failure) { cleanupFailure = failure; }
+        }
+        if (!naturalExit)
+        {
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+            catch (Exception failure) { cleanupFailure ??= failure; }
+            try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
+            catch (Exception failure) { cleanupFailure ??= failure; }
+        }
+        else
+        {
+            try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); }
+            catch (Exception failure) { cleanupFailure ??= failure; }
+        }
+        _lifetime.Cancel();
+        try { await Task.WhenAll(_stderrDrain!, _stdoutDrain!).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
+        catch (Exception failure) { cleanupFailure ??= failure; }
+        _client.Event -= OnClientEvent;
+        try { await _client.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
+        catch (Exception failure) { cleanupFailure ??= failure; }
+        var exited = false;
+        int? exitCode = null;
+        try
+        {
+            exited = process.HasExited;
+            if (exited) exitCode = process.ExitCode;
+        }
+        catch (Exception failure) { cleanupFailure ??= failure; }
+        if (!exited) cleanupFailure ??= new InvalidOperationException("The owned Firefox process did not exit after startup failed.");
+        try { process.Dispose(); } catch (Exception failure) { cleanupFailure ??= failure; }
+        _lifetime.Dispose();
+        if (exited && _snapProfiles is not null)
+        {
+            try { await CleanSnapProfileAsync().ConfigureAwait(false); }
+            catch (Exception failure) { cleanupFailure ??= failure; }
+        }
+        return new StartupDrain(naturalExit, exited, exitCode, cleanupFailure);
+    }
+
+    private sealed record StartupDrain(bool NaturalExit, bool Exited, int? ExitCode, Exception? CleanupFailure);
+
+    private Task CleanSnapProfileAsync() =>
+        _snapProfiles?.CleanupAsync(_privateSession, CancellationToken.None) ?? Task.CompletedTask;
+
+    private static void ApplyMinimalEnvironment(ProcessStartInfo start, FirefoxRuntime runtime)
+    {
+        start.Environment.Clear();
+        var home = FirefoxRuntime.RealUserHome();
+        if (!string.IsNullOrWhiteSpace(home)) start.Environment["HOME"] = home;
+        start.Environment["PATH"] = runtime.IsSnap ? "/snap/bin:/usr/bin:/bin" : "/usr/bin:/bin";
+        foreach (var key in new[] { "LANG", "LC_ALL", "LC_CTYPE" })
+        {
+            var value = Environment.GetEnvironmentVariable(key);
+            if (string.IsNullOrWhiteSpace(value) || value.Length > 64 || value.IndexOfAny(['\0', '\r', '\n']) >= 0) continue;
+            start.Environment[key] = value;
+        }
+        if (!start.Environment.ContainsKey("LANG") && !start.Environment.ContainsKey("LC_ALL"))
+            start.Environment["LANG"] = "C.UTF-8";
+        if (runtime.IsSnap)
+        {
+            var runtimeDirectory = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
+            if (!string.IsNullOrWhiteSpace(runtimeDirectory) && runtimeDirectory.Length <= 512 &&
+                Path.IsPathFullyQualified(runtimeDirectory) && runtimeDirectory.IndexOfAny(['\0', '\r', '\n']) < 0 &&
+                Directory.Exists(runtimeDirectory))
+                start.Environment["XDG_RUNTIME_DIR"] = runtimeDirectory;
+        }
+        start.Environment["MOZ_HEADLESS"] = "1";
+        start.Environment["MOZ_CRASHREPORTER"] = "0";
+        start.Environment["MOZ_CRASHREPORTER_DISABLE"] = "1";
     }
 
     private static async Task DrainAsync(StreamReader reader, Action<string> onLine, CancellationToken cancellationToken)
@@ -233,32 +365,6 @@ internal sealed class GeckoConnection : IGeckoEndpoint
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
-    }
-
-    private async Task<bool> DrainFailedStartupAsync(Process process)
-    {
-        var naturalExit = process.HasExited;
-        if (!naturalExit && _stderrDrain is { IsCompletedSuccessfully: true })
-        {
-            using var settle = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
-            try { await process.WaitForExitAsync(settle.Token).ConfigureAwait(false); naturalExit = process.HasExited; }
-            catch (OperationCanceledException) when (settle.IsCancellationRequested) { }
-        }
-        if (!naturalExit)
-        {
-            try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-            catch { }
-            try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); } catch { }
-            _lifetime.Cancel();
-        }
-        try { await Task.WhenAll(_stderrDrain!, _stdoutDrain!).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); } catch { }
-        _lifetime.Cancel();
-        _client.Event -= OnClientEvent;
-        try { await _client.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); } catch { }
-        var exited = process.HasExited;
-        process.Dispose();
-        _lifetime.Dispose();
-        return naturalExit && exited;
     }
 
     public Task<JsonElement> SendAsync(string method, object? parameters, CancellationToken cancellationToken) =>
@@ -317,27 +423,43 @@ internal sealed class GeckoConnection : IGeckoEndpoint
 
     private async Task CloseCoreAsync()
     {
+        var failures = new List<Exception>();
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
             await _client.SendAsync("session.end", new Dictionary<string, object?>(), timeout.Token).ConfigureAwait(false);
         }
         catch (Exception) { }
-        await _client.DisposeAsync().ConfigureAwait(false);
+        try { await _client.DisposeAsync().ConfigureAwait(false); }
+        catch (Exception failure) { failures.Add(failure); }
         KillProcess();
         var process = _process;
+        var exited = false;
         if (process is not null)
         {
-            try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); } catch { }
-            process.Dispose();
+            try
+            {
+                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                exited = process.HasExited;
+            }
+            catch (Exception failure) { failures.Add(failure); }
+            try { process.Dispose(); } catch (Exception failure) { failures.Add(failure); }
         }
         _lifetime.Cancel();
         foreach (var drain in new[] { _stderrDrain, _stdoutDrain })
         {
             if (drain is null) continue;
-            try { await drain.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); } catch { }
+            try { await drain.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
+            catch (Exception failure) { failures.Add(failure); }
         }
         _lifetime.Dispose();
+        if (exited && _snapProfiles is not null)
+        {
+            try { await CleanSnapProfileAsync().ConfigureAwait(false); }
+            catch (Exception failure) { failures.Add(failure); }
+        }
+        if (failures.Count != 0)
+            throw new AggregateException("Firefox retained its process, session or private-profile cleanup failure.", failures);
     }
 
     private void KillProcess()
@@ -351,4 +473,9 @@ internal sealed class GeckoConnection : IGeckoEndpoint
 }
 
 internal sealed class GeckoPreHandshakeUnavailable(Exception original)
-    : InvalidOperationException("Firefox could not start its local Gecko renderer.", original);
+    : InvalidOperationException("Firefox could not start its local Gecko renderer.", original), IEnginePreHandshakeUnavailable
+{
+    internal string Guidance =>
+        "Firefox couldn’t start its renderer on this system. Retry, or choose Chromium if it is available. Your address has been kept.";
+    string IEnginePreHandshakeUnavailable.Guidance => Guidance;
+}
