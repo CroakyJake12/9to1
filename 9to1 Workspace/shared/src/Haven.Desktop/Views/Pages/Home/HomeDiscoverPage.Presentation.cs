@@ -137,6 +137,8 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         "models.downloaded-list" or "models.downloaded-profiles" or
         "models.review-suggestion" or
         "models.back" or "models.compare" or
+        "models.cloud-custom" or "models.cloud-openai" or "models.cloud-openrouter" or
+        "models.cloud-connect" or "models.cloud-forget" or "models.catalogue-cloud" => _cloud is not null && !_cloudBusy && !_disposed && !_work.IsRetiring && _active,
         "models.details" or "models.compare-selection" or "models.catalogue-local" or "models.catalogue-huggingface" or
         "models.filter" or "models.filters" => !_disposed && !_work.IsRetiring && _active,
         "models.picker" => !_disposed && !_work.IsRetiring && _active && _openModelPicker is not null,
@@ -160,7 +162,14 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         {
             if (_disposed || !_active) return;
             if (_huggingFace.IsInstalling && command is "models.back" or
-                "models.catalogue-local" or "models.catalogue-huggingface") return;
+                "models.catalogue-local" or "models.catalogue-huggingface" or "models.catalogue-cloud") return;
+            if (command.StartsWith("models.cloud-", StringComparison.Ordinal) || command == "models.catalogue-cloud")
+            {
+                await CloudActionAsync(command, token);
+                return;
+            }
+            if (_catalogueSource == "cloud" && command is "models.catalogue-local" or "models.catalogue-huggingface")
+                ClearCloudInput();
             switch (command)
             {
                 case "models.review-suggestion":
@@ -252,6 +261,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
     private void ShowView(string view)
     {
         if (view != "catalogue" && _reviewingDownload) EndReview();
+        if (view != "catalogue" && _catalogueSource == "cloud") ClearCloudInput();
         if (_view != view) _modelDetailsEpoch++;
         _view = view;
         if (view == "mine") _dulche?.ShowLibrary();
@@ -367,7 +377,9 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         _bindings.Set("models.hasDulche", _dulche is not null);
         // The Hugging Face browser owns its own query controls; keep one search control
         // visible in that catalogue instead of duplicating the header search above it.
-        _bindings.Set("models.searchVisible", _view != "catalogue" || _catalogueSource != "huggingface");
+        _bindings.Set("models.searchVisible", _view != "catalogue" || _catalogueSource == "local");
+        _bindings.Set("models.cloudAvailable", _cloud is not null);
+        _bindings.Set("models.cloudVisible", _view == "catalogue" && !_reviewingDownload && _catalogueSource == "cloud");
         _bindings.Set("models.dulcheVisible", _dulche is not null && (_view is "mine" or "local-details" || _view == "catalogue" && !_reviewingDownload && _catalogueSource == "local"));
         _bindings.Set("models.localCatalogue", _catalogueSource == "local");
         _bindings.Set("models.huggingFaceCatalogue", _catalogueSource == "huggingface");

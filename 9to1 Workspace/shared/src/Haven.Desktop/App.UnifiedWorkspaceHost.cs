@@ -561,7 +561,8 @@ public sealed partial class App
                     permissionSettings: new HomeModelPermissionSettingsRepository(_home.StateStore),
                     recommendations: new HomeDashboardModelSource(new Haven.Infrastructure.LocalModelHardwareProbe(),
                         _services.GetRequiredService<IHuggingFaceModelService>(), async token => await ObserveActorAsync(token),
-                        () => IsCurrent && !privacy.Current.LocalOnlyMode)),
+                        () => IsCurrent && !privacy.Current.LocalOnlyMode))
+                    .WithCloudModels(new DesktopCloudModels(_services, _actor.ProfileId)),
                 (intent, settlement) => OriginalClose is null && _workspace is { } workspace && workspace.QueueNavigation(intent, settlement),
                 PrepareNewTabChatDraftAsync, AdmitHomeAsync, () => IsCurrent, _windowLifetime,
                 aiAvailable: _services.GetRequiredService<IConversationProductionRepository>().SupportsUnsentChatDraft,

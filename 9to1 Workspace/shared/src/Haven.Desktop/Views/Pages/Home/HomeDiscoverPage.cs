@@ -103,6 +103,8 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
                 string.Join("; ", parser.Diagnostics.Diagnostics
                     .Where(item => item.Severity == CuiDiagnosticSeverity.Error)
                     .Select(item => item.ToString())));
+        _loader.BindAuthoredControl("cloud-address", _ => _cloudAddress);
+        _loader.BindAuthoredControl("cloud-key", _ => _cloudKey);
         _loader.BindAuthoredControl("discover-browse", _ => _browse);
         _loader.BindAuthoredControl("discover-search", _ => _search);
         _loader.BindAuthoredControl("discover-category", _ => _category);
@@ -283,7 +285,7 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
         $"Architecture: {model.Architecture ?? "Unknown"} · Parameters: {model.ParameterInformation ?? "Unknown"} · Format: {model.QuantizationOrFormat ?? "Unknown"}\n" +
         $"Context: {model.ContextLimit?.ToString() ?? "Unknown"} · Cost: {model.CostClass ?? "Unknown"} · Residency: {model.Residency ?? "Unknown"}\n" +
         $"Capabilities: {(model.Capabilities is { Count: > 0 } ? string.Join(", ", model.Capabilities.Order()) : "Unknown")}";
-    public void Deactivate() { _active = false; _shortlist = null; _reviewingDownload = false; _recommendationGeneration++; _huggingFaceActivated = false; _generation++; _modelDetailsEpoch++; _savedProfilesEpoch++; _readCancellation?.Cancel(); _huggingFace.Deactivate(); _dulche?.Deactivate(); RefreshPresentation(); }
+    public void Deactivate() { ClearCloudInput(); _active = false; _shortlist = null; _reviewingDownload = false; _recommendationGeneration++; _huggingFaceActivated = false; _generation++; _modelDetailsEpoch++; _savedProfilesEpoch++; _readCancellation?.Cancel(); _huggingFace.Deactivate(); _dulche?.Deactivate(); RefreshPresentation(); }
     public Task? OriginalClose => _work.OriginalClose;
     public Task<bool> TryPrepareToCloseAsync(CancellationToken cancellationToken)
     {

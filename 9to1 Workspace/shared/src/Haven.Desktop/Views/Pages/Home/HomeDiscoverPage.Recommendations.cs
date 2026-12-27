@@ -38,7 +38,7 @@ public sealed partial class HomeDiscoverPage
     {
         var visible = _active && _view == "catalogue";
         _bindings.Set("models.reviewing", visible && _reviewingDownload);
-        _bindings.Set("models.recommending", visible && !_reviewingDownload && _recommendations is not null);
+        _bindings.Set("models.recommending", visible && _catalogueSource != "cloud" && !_reviewingDownload && _recommendations is not null);
         var text = _catalogueSource == "local" ? _dulche?.CatalogueText : _huggingFace.Query;
         var search = new ModelCatalogueSearch(text ?? "");
         HomeModelSuggestions.Row[] rows = _shortlist is null ? [] : search.Filter(_modelOptions);

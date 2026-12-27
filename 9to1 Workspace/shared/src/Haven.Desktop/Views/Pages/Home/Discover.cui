@@ -210,6 +210,25 @@
         <Container Type="Wrap" CellGap="3" Background="{Resource CuiPanelBrush}" CornerRadius="21" HorizontalAlignment="Left" Padding="3" IsVisible="{Binding models.catalogue, fallback=false}" AccessibleName="Installation catalogue source">
           <Button id="discover-local-catalogue" Interactive="{Binding models.canChangeSource, fallback=true}" Content="Dulche catalogue" Action="models.catalogue-local" Selected="{Binding models.localCatalogue}" IsVisible="{Binding models.hasDulche, fallback=false}" MinHeight="35" Padding="15 7" CornerRadius="18" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
           <Button id="discover-huggingface-catalogue" Interactive="{Binding models.canChangeSource, fallback=true}" Content="Hugging Face" Action="models.catalogue-huggingface" Selected="{Binding models.huggingFaceCatalogue}" MinHeight="35" Padding="15 7" CornerRadius="18" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
+          <Button id="discover-cloud" Content="Cloud provider" IsVisible="{Binding models.cloudAvailable, fallback=false}" Action="models.catalogue-cloud" Selected="{Binding models.cloudVisible}" Interactive="{Binding models.canChangeSource, fallback=true}" MinHeight="35" Padding="15 7" CornerRadius="18" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
+        </Container>
+        <Container id="cloud-panel" Type="Vertical Stack" HorizontalAlignment="Stretch" MaxWidth="640" Padding="24" CellGap="14" CornerRadius="22" Background="{Resource CuiPanelBrush}" IsVisible="{Binding models.cloudVisible, fallback=false}">
+          <Text Text="Cloud provider" FontRole="SectionTitle" FontSize="21" FontWeight="750" />
+          <Container Type="Wrap" CellGap="6">
+            <Button id="cloud-custom" Content="OpenAI-compatible" Selected="{Binding cloud.custom}" Action="models.cloud-custom" CornerRadius="18" Padding="14 8" />
+            <Button id="cloud-openai" Content="OpenAI" Selected="{Binding cloud.openai}" Action="models.cloud-openai" CornerRadius="18" Padding="14 8" />
+            <Button id="cloud-openrouter" Content="OpenRouter" Selected="{Binding cloud.router}" Action="models.cloud-openrouter" CornerRadius="18" Padding="14 8" />
+          </Container>
+          <Text Text="API base URL" FontWeight="650" FontSize="13" />
+          <Input id="cloud-address" Type="Text" PlaceholderText="https://api.example.com/v1" AccessibleName="API base URL" MinHeight="42" Padding="15 10" CornerRadius="16" />
+          <Text Text="API key" FontWeight="650" FontSize="13" />
+          <Input id="cloud-key" Type="Text" PasswordChar="•" PlaceholderText="Paste a private key" AccessibleName="Masked cloud provider API key" MinHeight="42" Padding="15 10" CornerRadius="16" />
+          <Text Text="9to1 saves the key on this device and requests the provider’s model list. You choose which model to use." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Container Type="Wrap" CellGap="8">
+            <Button id="cloud-connect" Content="{Binding cloud.connect, fallback=Connect}" Action="models.cloud-connect" AccentRole="Primary" Padding="17 9" CornerRadius="19" />
+            <Button id="cloud-disconnect" Content="{Binding cloud.disconnect, fallback=Disconnect}" Action="models.cloud-forget" IsVisible="{Binding cloud.connected, fallback=false}" Padding="17 9" CornerRadius="19" />
+          </Container>
+          <Text id="cloud-status" Text="{Binding cloud.status}" TextWrapping="Wrap" FontSize="13" />
         </Container>
         <Container id="discover-dulche-mount" Type="Vertical Stack" IsVisible="{Binding models.dulcheVisible, fallback=false}" AccessibleName="Dulche local models and inference" />
         <Container id="discover-huggingface-mount" Type="Vertical Stack" IsVisible="{Binding models.huggingFaceVisible, fallback=false}" AccessibleName="Hugging Face model search and verified installation" />
