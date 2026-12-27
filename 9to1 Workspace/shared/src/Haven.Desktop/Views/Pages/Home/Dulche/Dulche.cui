@@ -254,7 +254,7 @@
         </Container>
         <Container id="dulche-catalogue-manager" Type="Vertical Stack" CellGap="12" IsVisible="{Binding CatalogueVisible, fallback=false}" AccessibleName="Dulche catalogue and transfers">
           <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
-            <Input id="dulche-search" Type="Text" PlaceholderText="Model name or repository" AccessibleName="Find local or downloadable models" HorizontalAlignment="Stretch" MinHeight="38" />
+            <Input id="dulche-search" Type="Text" PlaceholderText="Search models or describe what you need" AccessibleName="Find local or downloadable models" HorizontalAlignment="Stretch" MinHeight="38" />
             <Button Column="1" id="dulche-find" Content="Search" AccessibleName="Search Dulche catalogue" AccentRole="Primary" MinHeight="38" CornerRadius="19" Padding="16 7" />
           </Container>
           <Container Type="Wrap" CellGap="6">

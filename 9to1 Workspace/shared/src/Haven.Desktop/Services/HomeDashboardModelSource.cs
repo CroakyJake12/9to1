@@ -22,11 +22,24 @@ public sealed class HomeDashboardModelSource(ILocalModelHardwareProbe hardware, 
         if (!Equals(actor, await profile(token))) throw new UnauthorizedAccessException("The active Home profile changed.");
         if (!networkAllowed()) return new(device, [], "Local-only mode is on. Open Model Hub to inspect your installed models.", actor);
         token.ThrowIfCancellationRequested();
-        var models = ApprovedLocalModels.ForDevice(device, limit);
+        IReadOnlyList<HuggingFaceModelSummary>? popularity = null;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            popularity = await catalogue.ReadPopularityAsync(actor.ProfileId, deadline.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+        catch (HuggingFaceModelException) { }
+        token.ThrowIfCancellationRequested();
+        if (!Equals(actor, await profile(token))) throw new UnauthorizedAccessException("The active Home profile changed.");
+        if (!networkAllowed()) return new(device, [], "Local-only mode is on.", actor);
+        var models = ApprovedLocalModels.ForDevice(device, limit, popularity);
         var status = models.Count == 0
             ? device.AvailableRamBytes is null ? "Available memory is unknown. Open Model Hub to browse."
                 : "No approved models fit the available memory."
-            : "Estimated from available memory. Compatibility is checked at load time.";
+            : popularity is null ? "Showing the last reviewed list. Live popularity is unavailable."
+            : "Based on current Hugging Face downloads and available memory.";
         return new(device, models, status, actor);
     }
 }

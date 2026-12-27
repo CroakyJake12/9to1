@@ -7,7 +7,7 @@ public sealed partial class HomeDiscoverPage
     private readonly HomeDashboardModelSource? _recommendations;
     private HomeDashboardModels? _shortlist;
     private HomeModelSuggestions.Row[] _modelOptions = [];
-    private bool _allCompatible, _reviewingDownload;
+    private bool _reviewingDownload;
     private int _recommendationGeneration;
 
     private async Task ReadRecommendationsAsync(CancellationToken token)
@@ -17,7 +17,6 @@ public sealed partial class HomeDiscoverPage
         bool Current() => !_disposed && _active && _view == "catalogue" &&
             generation == _recommendationGeneration && !token.IsCancellationRequested;
         _shortlist = null;
-        _allCompatible = false;
         _modelOptions = [];
         PublishRecommendations();
         try
@@ -40,12 +39,15 @@ public sealed partial class HomeDiscoverPage
         var visible = _active && _view == "catalogue";
         _bindings.Set("models.reviewing", visible && _reviewingDownload);
         _bindings.Set("models.recommending", visible && !_reviewingDownload && _recommendations is not null);
-        _bindings.Set("models.suggestions", _shortlist is null ? Array.Empty<HomeModelSuggestions.Row>() :
-            _allCompatible ? _modelOptions : _modelOptions.Take(3).ToArray());
-        _bindings.Set("models.hasMoreOptions", _modelOptions.Length > 3);
-        _bindings.Set("models.moreOptions", _allCompatible ? "Show less" : $"See all {_modelOptions.Length}");
-        _bindings.Set("models.noOptions", _modelOptions.Length == 0);
-        _bindings.Set("models.suggestionStatus", _shortlist?.Status ?? "Checking device memory…");
+        var text = _catalogueSource == "local" ? _dulche?.CatalogueText : _huggingFace.Query;
+        var search = new ModelCatalogueSearch(text ?? "");
+        HomeModelSuggestions.Row[] rows = _shortlist is null ? [] : search.Filter(_modelOptions);
+        _bindings.Set("models.suggestions", rows);
+        _bindings.Set("models.noOptions", rows.Length == 0);
+        _bindings.Set("models.suggestionHeading", string.IsNullOrWhiteSpace(text)
+            ? "Recommended for this device" : "Matching recommendations");
+        _bindings.Set("models.suggestionStatus", _shortlist is null || _modelOptions.Length == 0
+            ? _shortlist?.Status ?? "Checking device memory…" : "No matching recommendations. Try a different request.");
     }
 
     private async Task ReviewDownloadAsync(HomeModelSuggestions.Row row, CancellationToken token)

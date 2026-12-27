@@ -6,6 +6,7 @@ using CakeOS.Cui;
 using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
 using Haven.Application;
+using Haven.Desktop.Services;
 
 namespace Haven.Desktop.Views.Pages.Home;
 
@@ -45,6 +46,8 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
     private bool _hasToken;
     private bool _busy;
     internal bool IsInstalling => _busy;
+    internal string Query => _query.Text ?? "";
+    internal event Action? QueryChanged;
     internal event Action<bool>? TransferChanged;
     private bool _disposed;
 
@@ -106,6 +109,16 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
             Text = file is null ? string.Empty : $"{file.Path}  ·  {FormatBytes(file.Size)}",
             TextWrapping = Avalonia.Media.TextWrapping.Wrap
         });
+        _query.TextChanging += (_, _) =>
+        {
+            if (_review is not null || _disposed || _busy) return;
+            _generation++;
+            CancelAndDispose(ref _operationCancellation);
+            CuiListSource.Replace(_repositories, Array.Empty<HuggingFaceModelSummary>());
+            ClearSelectedRepository();
+            SetText(_browserStatus, "");
+            QueryChanged?.Invoke();
+        };
         _query.KeyDown += async (_, args) =>
         {
             if (args.Key != Key.Enter || _busy || _review is not null) return;
@@ -208,7 +221,6 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
             ClearProfileState("The active profile changed. Refresh recommendations to continue.");
             return;
         }
-        _query.Text = recommendation.Repository.RepositoryId;
         await LoadDetailsCoreAsync(new HuggingFaceModelSummary(recommendation.Repository.RepositoryId,
             recommendation.Downloads, 0, recommendation.Repository.Gated), cancellationToken, recommendation);
     }
@@ -218,6 +230,11 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
         if (!ReadyForHuggingFace()) return;
         var query = _query.Text?.Trim() ?? string.Empty;
         if (query.Length == 0) { SetText(_browserStatus, "Enter a repository search phrase."); return; }
+        if (QueryChanged is not null && new ModelCatalogueSearch(query).IsDescription)
+        {
+            QueryChanged.Invoke();
+            return;
+        }
         if (query.Length > 200) { SetText(_browserStatus, "Search phrases can be at most 200 characters."); return; }
         var (generation, token) = BeginOperation(cancellationToken);
         _repositories.ItemsSource = Array.Empty<HuggingFaceModelSummary>();
@@ -235,7 +252,7 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
             var result = await _service!.SearchAsync(actor.ProfileId, query, token);
             if (!await IsCurrentActorAsync(actor, token)) { ClearProfileState("The active profile changed. Search again to continue."); return; }
             if (!IsCurrent(generation, token)) return;
-            _repositories.ItemsSource = result;
+            CuiListSource.Replace(_repositories, result);
             SetText(_browserStatus, result.Count == 0 ? "No matching models. Try another name." : "");
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -274,7 +291,7 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
                 return;
             }
             _selectedDetails = details;
-            _files.ItemsSource = details.Files;
+            CuiListSource.Replace(_files, details.Files);
             SetText(_repositoryDetails, recommendation is null ? details.RepositoryId : "");
             SetText(_browserStatus, details.Gated && !_hasToken ? "This model requires access. Add a read token under Access."
                 : details.Files.Count == 0 ? "No supported GGUF files found." : "");
@@ -669,6 +686,7 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
         if (_disposed) return;
         _disposed = true;
         TransferChanged = null;
+        QueryChanged = null;
         _generation++;
         _review = null;
         _accessOpen = _detailsOpen = false;

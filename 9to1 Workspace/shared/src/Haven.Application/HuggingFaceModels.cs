@@ -4,6 +4,8 @@ namespace Haven.Application;
 /// Installation does not select a model, change Dulche, or establish runtime readiness.</summary>
 public interface IHuggingFaceModelService
 {
+    Task<IReadOnlyList<HuggingFaceModelSummary>> ReadPopularityAsync(string profileId, CancellationToken cancellationToken) =>
+        throw new HuggingFaceModelException(HuggingFaceModelError.Unavailable, "Popularity is unavailable.");
     Task<IReadOnlyList<HuggingFaceModelSummary>> SearchAsync(string profileId, string query, CancellationToken cancellationToken);
     Task<HuggingFaceModelDetails> GetDetailsAsync(string profileId, string repositoryId, CancellationToken cancellationToken);
     Task<HuggingFaceModelDetails> GetRecommendationAsync(string profileId, LocalModelRecommendation recommendation,

@@ -91,6 +91,7 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
             ? null
             : token => homeProfiles.GetCurrentAsync(token);
         _huggingFace = new HomeHuggingFaceBrowser(huggingFace, recommendations?.Profile ?? currentProfile, RunDiscoverAsync);
+        _huggingFace.QueryChanged += PublishRecommendations;
         _huggingFace.TransferChanged += busy => _bindings.Set("models.canChangeSource", !busy);
         using var stream = typeof(HomeDiscoverPage).Assembly.GetManifestResourceStream("Haven.Desktop.Home.Discover.cui")
             ?? throw new InvalidDataException("The Home Discover CUI document is missing.");
@@ -118,6 +119,7 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
         {
             _dulche = new HomeDulchePanel(dulche, RunDiscoverAsync, specialists, theme);
             _dulche.ModelDetailsRequested += OnLocalModelDetails;
+            _dulche.CatalogueQueryChanged += PublishRecommendations;
             _loader.BindAuthoredControl("discover-dulche-mount", _ => _dulche);
         }
         _bindings.Set("HasDulche", dulche is not null);

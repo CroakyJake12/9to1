@@ -44,6 +44,44 @@ public sealed partial class HuggingFaceModelService : IHuggingFaceModelService, 
             throw Error(HuggingFaceModelError.InvalidRequest);
     }
 
+    private readonly object _popularityGate = new();
+    private (DateTimeOffset Expires, IReadOnlyList<HuggingFaceModelSummary>? Rows) _popular;
+
+    // This request is public and identical on every device. No account token,
+    // hardware measurements or free-form search notes go to the ranking API.
+    public Task<IReadOnlyList<HuggingFaceModelSummary>> ReadPopularityAsync(string profileId, CancellationToken cancellationToken)
+    {
+        Profile(profileId);
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_popularityGate)
+            if (_popular.Rows is { } cached && _popular.Expires > DateTimeOffset.UtcNow)
+                return Task.FromResult(cached);
+        return Guard(async () =>
+        {
+            const string url = "https://huggingface.co/api/models?filter=gguf&limit=1000&sort=downloads&direction=-1" +
+                "&expand%5B%5D=downloads&expand%5B%5D=gated&expand%5B%5D=disabled&expand%5B%5D=private";
+            using var document = await MetadataAsync(new Uri(url), null, cancellationToken);
+            var data = document.RootElement;
+            if (data.ValueKind != JsonValueKind.Array || data.GetArrayLength() is 0 or > 1000)
+                throw Error(HuggingFaceModelError.InvalidMetadata);
+            var rows = new List<HuggingFaceModelSummary>();
+            foreach (var item in data.EnumerateArray())
+            {
+                var id = Text(item, "id");
+                if (!RepositoryPattern().IsMatch(id) || !ApprovedLocalModels.IsEligibleName(id) ||
+                    !item.TryGetProperty("private", out var hidden) || hidden.ValueKind != JsonValueKind.False ||
+                    !item.TryGetProperty("disabled", out var disabled) || disabled.ValueKind != JsonValueKind.False ||
+                    !item.TryGetProperty("gated", out var gated) || gated.ValueKind != JsonValueKind.False) continue;
+                var count = Number(item, "downloads");
+                if (count > 0) rows.Add(new(id, count, 0, false));
+            }
+            IReadOnlyList<HuggingFaceModelSummary> result = rows.AsReadOnly();
+            if (result.Count == 0) throw Error(HuggingFaceModelError.InvalidMetadata);
+            lock (_popularityGate) _popular = (DateTimeOffset.UtcNow.AddMinutes(10), result);
+            return result;
+        });
+    }
+
     public async Task<IReadOnlyList<HuggingFaceModelSummary>> SearchAsync(string profileId, string query, CancellationToken cancellationToken)
     {
         Profile(profileId);
@@ -57,7 +95,7 @@ public sealed partial class HuggingFaceModelService : IHuggingFaceModelService, 
             foreach (var row in json.RootElement.EnumerateArray())
             {
                 var id = Text(row, "id");
-                if (!RepositoryPattern().IsMatch(id)) continue;
+                if (!RepositoryPattern().IsMatch(id) || !ApprovedLocalModels.IsEligibleName(id)) continue;
                 rows.Add(new(id, Number(row, "downloads"), Number(row, "likes"), Gated(row)));
             }
             return (IReadOnlyList<HuggingFaceModelSummary>)rows.AsReadOnly();
@@ -109,7 +147,7 @@ public sealed partial class HuggingFaceModelService : IHuggingFaceModelService, 
             foreach (var sibling in siblings.EnumerateArray())
             {
                 var path = Text(sibling, "rfilename");
-                if (!SafeFile(path) || !sibling.TryGetProperty("lfs", out var lfs) || lfs.ValueKind != JsonValueKind.Object) continue;
+                if (!SafeFile(path) || !ApprovedLocalModels.IsEligibleName(path) || !sibling.TryGetProperty("lfs", out var lfs) || lfs.ValueKind != JsonValueKind.Object) continue;
                 var hash = Text(lfs, "sha256"); var size = Number(lfs, "size");
                 if (HashPattern().IsMatch(hash) && size >= 8 && size <= MaximumModelBytes)
                     files.Add(new(path, size, hash.ToLowerInvariant()));

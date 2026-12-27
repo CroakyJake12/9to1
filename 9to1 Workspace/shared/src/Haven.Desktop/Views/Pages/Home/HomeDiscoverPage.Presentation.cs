@@ -132,7 +132,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
     {
         "models.discover" or "models.mine" or "models.downloaded" or "models.created" or
         "models.downloaded-list" or "models.downloaded-profiles" or
-        "models.review-suggestion" or "models.show-more" or "models.end-review" or
+        "models.review-suggestion" or "models.end-review" or
         "models.back" or "models.compare" or
         "models.details" or "models.compare-selection" or "models.catalogue-local" or "models.catalogue-huggingface" or
         "models.filter" or "models.filters" => !_disposed && !_work.IsRetiring && _active,
@@ -171,10 +171,6 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
                         RefreshPresentation();
                         if (_catalogueSource == "huggingface") await _huggingFace.ActivateAsync(token);
                     }
-                    break;
-                case "models.show-more":
-                    _allCompatible = !_allCompatible;
-                    PublishRecommendations();
                     break;
                 case "models.discover": _section = "discover"; ShowView("discover"); break;
                 case "models.mine": _section = "downloaded"; ShowView("mine"); break;
@@ -355,6 +351,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         _bindings.Set("models.mine", _view == "mine");
         _bindings.Set("models.downloadedList", _view == "mine");
         _bindings.Set("models.downloadedProfiles", _view == "profiles");
+        _bindings.Set("models.inMarketplace", _view == "catalogue");
         _bindings.Set("models.catalogue", _view == "catalogue" && !_reviewingDownload);
         PublishRecommendations();
         _bindings.Set("models.comparison", _view == "compare");
@@ -412,7 +409,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         var narrow = width < 620;
         var details = _view is "details" or "local-details";
         var padding = details ? 16d : narrow ? 18d : 32d;
-        _bindings.Set("models.padding", new Thickness(padding, details ? 16 : narrow ? 20 : 28, padding, details ? 16 : 24));
+        _bindings.Set("models.padding", new Thickness(padding, details ? 16 : narrow ? 20 : 28, padding, _view == "catalogue" ? 70 : details ? 16 : 24));
         _bindings.Set("models.spacing", details ? 8d : 16d);
         _bindings.Set("models.headingSize", narrow ? 22d : 25d);
         _bindings.Set("models.navigationFontSize", narrow ? 10.5d : 13d);

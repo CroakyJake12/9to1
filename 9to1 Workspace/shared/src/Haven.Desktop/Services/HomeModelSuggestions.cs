@@ -25,7 +25,7 @@ internal sealed class HomeModelSuggestions(HomeDashboardModelSource source, Auth
                 "Name" => Model.Name,
                 "Summary" => $"{LocalModelMemoryEstimator.FormatBytes(Model.File.Size)}  ·  " +
                     (Model.Fit.Kind == LocalModelMemoryFit.Gpu ? "GPU fit" : "RAM fit"),
-                "Details" => $"{Model.Publisher}  ·  {Model.Downloads:N0} downloads at review\n{Model.Fit.Explanation}",
+                "Details" => $"{Model.Publisher}  ·  {Model.Downloads:N0} downloads\n{Model.Fit.Explanation}",
                 "Action" => $"Review download for {Model.Name}",
                 "Ticket" => this,
                 _ => null

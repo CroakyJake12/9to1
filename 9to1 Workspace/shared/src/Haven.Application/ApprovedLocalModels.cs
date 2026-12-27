@@ -47,8 +47,18 @@ public static class ApprovedLocalModels
                 "582bd40f6886200101f4c4ed9f25f3fe80cc14c86e9e2b37746cd8904a0c622d"), 922_484),
     ];
 
+    public static bool IsEligibleName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 512) return false;
+        var key = string.Concat(name.Where(char.IsAsciiLetterOrDigit)).ToLowerInvariant();
+        return !key.Contains("abliterat", StringComparison.Ordinal) &&
+            !key.Contains("abilterat", StringComparison.Ordinal) &&
+            !key.Contains("uncensor", StringComparison.Ordinal);
+    }
+
     private static Release? Find(HuggingFaceModelDetails source, HuggingFaceModelFile file) =>
-        !source.Gated && source.License == "apache-2.0" && source.Files.Contains(file)
+        !source.Gated && source.License == "apache-2.0" && source.Files.Contains(file) &&
+        IsEligibleName(source.RepositoryId) && IsEligibleName(file.Path)
             ? Releases.SingleOrDefault(entry => entry.Repository == source.RepositoryId &&
                 entry.Revision == source.CommitSha && entry.File == file)
             : null;
@@ -59,12 +69,16 @@ public static class ApprovedLocalModels
     internal static string? DisplayName(HuggingFaceModelDetails source, HuggingFaceModelFile file) =>
         Find(source, file)?.Name;
 
-    public static IReadOnlyList<LocalModelRecommendation> ForDevice(LocalModelHardware device, int limit = 3)
+    public static IReadOnlyList<LocalModelRecommendation> ForDevice(LocalModelHardware device, int limit,
+        IReadOnlyList<HuggingFaceModelSummary>? popularity)
     {
-        // Rank locally. Opening the picker sends no query, machine details or
-        // profile credentials to a third party. Refresh checks memory again.
-        var candidates = Releases.Select(release =>
-            (new HuggingFaceModelSummary(release.Repository, release.Downloads, 0, false),
+        var counts = popularity?.Where(row => !row.Gated && row.Downloads > 0)
+            .GroupBy(row => row.RepositoryId, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Max(row => row.Downloads), StringComparer.Ordinal);
+        // Public results affect order and availability only. Their repository
+        // tips and arbitrary sibling files never become installable suggestions.
+        var candidates = Releases.Where(release => counts is null || counts.ContainsKey(release.Repository)).Select(release =>
+            (new HuggingFaceModelSummary(release.Repository, counts?[release.Repository] ?? release.Downloads, 0, false),
              new HuggingFaceModelDetails(release.Repository, release.Revision, "apache-2.0", false,
                  Array.AsReadOnly(new[] { release.File })) { ForRecommendation = true }));
         return LocalModelMemoryEstimator.Rank(device, candidates, limit);

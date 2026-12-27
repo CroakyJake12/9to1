@@ -112,6 +112,7 @@
   </Actions>
   <Theme Name="user_preference">
     <Page id="home-models-page" AccessibleName="Home models" Role="main" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
+      <Container Type="Overlay" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
       <Container id="discover-root" Type="Vertical Stack" Padding="{Binding models.padding}" CellGap="{Binding models.spacing, fallback=16}" VerticalScrolling="True" HorizontalScrolling="False" MinWidth="0" Background="{Resource CuiTransparentBrush}">
         <Container Type="Grid" ColumnSizes="{Binding models.headerColumns}" RowSizes="{Binding models.headerRows}" CellGap="16" IsVisible="{Binding models.headingVisible, fallback=true}">
           <Container Type="Vertical Stack" CellGap="8">
@@ -200,12 +201,13 @@
           <Button id="discover-local-catalogue" Interactive="{Binding models.canChangeSource, fallback=true}" Content="Dulche catalogue" Action="models.catalogue-local" Selected="{Binding models.localCatalogue}" IsVisible="{Binding models.hasDulche, fallback=false}" MinHeight="35" Padding="15 7" CornerRadius="18" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
           <Button id="discover-huggingface-catalogue" Interactive="{Binding models.canChangeSource, fallback=true}" Content="Hugging Face" Action="models.catalogue-huggingface" Selected="{Binding models.huggingFaceCatalogue}" MinHeight="35" Padding="15 7" CornerRadius="18" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
         </Container>
+        <Button Content="Back to recommendations" Action="models.end-review" IsVisible="{Binding models.reviewing, fallback=false}"
+                Interactive="{Binding models.canChangeSource, fallback=true}" HorizontalAlignment="Left" Padding="12 6"
+                MinHeight="33" FontSize="13" FontWeight="650" Background="Transparent" BorderWidth="0" CornerRadius="17" />
+        <Container id="discover-dulche-mount" Type="Vertical Stack" IsVisible="{Binding models.dulcheVisible, fallback=false}" AccessibleName="Dulche local models and inference" />
+        <Container id="discover-huggingface-mount" Type="Vertical Stack" IsVisible="{Binding models.huggingFaceVisible, fallback=false}" AccessibleName="Hugging Face model search and verified installation" />
         <Container id="discover-shortlist" Type="Vertical Stack" CellGap="9" IsVisible="{Binding models.recommending, fallback=false}">
-          <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" Margin="3 0">
-            <Text Text="Recommended for this device" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" VerticalAlignment="Center" />
-            <Button Column="1" Content="{Binding models.moreOptions}" Action="models.show-more" MinHeight="32" CornerRadius="16" Padding="10 4"
-                    Background="Transparent" BorderWidth="0" FontSize="13" FontWeight="650" IsVisible="{Binding models.hasMoreOptions}" />
-          </Container>
+          <Text Text="{Binding models.suggestionHeading}" FontSize="16" FontRole="SectionTitle" Margin="3 0" TextWrapping="Wrap" />
           <Text Text="{Binding models.suggestionStatus}" IsVisible="{Binding models.noOptions}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
           <Repeat Source="{Binding models.suggestions}" As="option" Key="{Binding option.Key}" Panel="Vertical Stack">
             <Button Action="ReviewDownload" AccessibleName="{Binding option.Action}" Interactive="{Binding models.canChangeSource, fallback=true}"
@@ -222,11 +224,6 @@
             </Button>
           </Repeat>
         </Container>
-        <Button Content="Back to recommendations" Action="models.end-review" IsVisible="{Binding models.reviewing, fallback=false}"
-                Interactive="{Binding models.canChangeSource, fallback=true}" HorizontalAlignment="Left" Padding="12 6"
-                MinHeight="33" FontSize="13" FontWeight="650" Background="Transparent" BorderWidth="0" CornerRadius="17" />
-        <Container id="discover-dulche-mount" Type="Vertical Stack" IsVisible="{Binding models.dulcheVisible, fallback=false}" AccessibleName="Dulche local models and inference" />
-        <Container id="discover-huggingface-mount" Type="Vertical Stack" IsVisible="{Binding models.huggingFaceVisible, fallback=false}" AccessibleName="Hugging Face model search and verified installation" />
         <Container id="discover-model-cards" Type="Vertical Stack" CellGap="12" IsVisible="{Binding models.cardsVisible, fallback=true}">
           <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Margin="0 8 0 0">
             <Text Text="{Binding models.providerHeading, fallback=Model catalogue}" FontSize="20" FontWeight="750" />
@@ -764,6 +761,12 @@
           <Text id="discover-details" Text="Select models to inspect their provider, capability and location information." TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
         </Container>
         <Text id="discover-status" IsVisible="{Binding models.canFind, fallback=true}" Text="Reading registered providers…" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
+      </Container>
+        <Container id="catalogue-provider-notice" Type="Horizontal Stack" Padding="15 9" Margin="10 0 10 14" CornerRadius="21"
+                   HorizontalAlignment="Center" VerticalAlignment="Bottom" IsHitTestVisible="False" Background="{Resource CuiPopupSurfaceBrush}"
+                   BorderWidth="{Resource CuiControlBorderWidth}" BorderColor="{Resource CuiPopupBorderBrush}" IsVisible="{Binding models.inMarketplace, fallback=false}">
+          <Text Text="Models are provided by third parties." FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+        </Container>
       </Container>
     </Page>
   </Theme>

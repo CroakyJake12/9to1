@@ -32,7 +32,7 @@
           <Text id="hf-token-status" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
         <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="9" IsVisible="{Binding SearchMode, fallback=true}">
-          <Input id="hf-query" Type="Text" PlaceholderText="Search models or publishers" AccessibleName="Search Hugging Face models" MinHeight="38" />
+          <Input id="hf-query" Type="Text" PlaceholderText="Search models or describe what you need" AccessibleName="Search Hugging Face models" MinHeight="38" />
           <Button id="hf-search" Column="1" Content="Search" MinHeight="38" CornerRadius="19" Padding="18 7" AccentRole="Primary" AccessibleName="Search Hugging Face for GGUF models" />
         </Container>
         <Text id="hf-browser-status" IsVisible="{Binding HasNotice, fallback=false}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />

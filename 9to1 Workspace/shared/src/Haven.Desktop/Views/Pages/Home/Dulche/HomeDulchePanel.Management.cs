@@ -141,7 +141,9 @@ internal sealed partial class HomeDulchePanel
                 _projects = remote;
                 _catalogueObserved = result["items"] is JsonArray;
                 ClearRepositoryFiles();
-                Replace("results", Rows(result["items"]).Select(x => new Item(
+                Replace("results", Rows(result["items"]).Where(x => !remote ||
+                    Haven.Application.ApprovedLocalModels.IsEligibleName(Value(x, "repo")) &&
+                    Haven.Application.ApprovedLocalModels.IsEligibleName(Value(x, "name"))).Select(x => new Item(
                     remote ? Value(x, "repo") : Value(x, "id"),
                     remote ? Value(x, "name") : $"{Path.GetFileName(Value(x, "path"))} · {Value(x, "ownership")}", x)), null);
                 ShowDetails();
@@ -156,7 +158,8 @@ internal sealed partial class HomeDulchePanel
                 if ((Select("results").SelectedItem as Item)?.Id != repo) return;
                 ClearRepositoryFiles();
                 _inspectedRevision = Value(detail,"revision");
-                var files = Rows(detail["files"]).Where(x => Value(x,"path").EndsWith(".gguf",StringComparison.OrdinalIgnoreCase))
+                var files = Rows(detail["files"]).Where(x => Value(x,"path").EndsWith(".gguf",StringComparison.OrdinalIgnoreCase) &&
+                    Haven.Application.ApprovedLocalModels.IsEligibleName(Value(x, "path")))
                     .Select(x => new Item(Value(x,"path"), Value(x,"path"), x)).ToList();
                 if (Rows(detail["files"]).Any(x => Value(x,"path").EndsWith(".safetensors",StringComparison.OrdinalIgnoreCase)))
                     files.Insert(0,new Item("", "Complete SafeTensors directory", detail));

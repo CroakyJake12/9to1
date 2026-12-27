@@ -68,7 +68,15 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
         {
             var button = new Button();
             Mount(id, button);
-            button.Click += async (_, _) => await RunActionAsync(id);
+            button.Click += async (_, _) =>
+            {
+                if (id == "find" && CatalogueQueryChanged is not null && new ModelCatalogueSearch(CatalogueText).IsDescription)
+                {
+                    CatalogueQueryChanged.Invoke();
+                    return;
+                }
+                await RunActionAsync(id);
+            };
         }
         _bindings.Set("Manage", false);
         _bindings.Set("ChatVisible", true);
@@ -103,11 +111,15 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
         // TextChanged event must not clear results from a newer completed read.
         foreach (var field in CatalogueQueryFields)
             Input(field).TextChanging += (_, _) => InvalidateCatalogueQuery();
+        Input("search").TextChanging += (_, _) => CatalogueQueryChanged?.Invoke();
         Input("import-path").TextChanging += (_, _) => RenderCataloguePresentation();
         Select("profiles").SelectionChanged += (_, _) => ApplySelectedProfileDraft();
         _timer.Tick += async (_, _) => await PollAsync();
         Render();
     }
+    internal string CatalogueText => Input("search").Text ?? "";
+    internal event Action? CatalogueQueryChanged;
+
     private void Mount(string name, Control control)
     {
         _controls.Add(name, control);
@@ -290,7 +302,8 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
         {
             void ReplaceSelection()
             {
-                select.ItemsSource = rows;
+                if (key is "results" or "files") CuiListSource.Replace(select, rows);
+                else select.ItemsSource = rows;
                 // A missing explicit selection is unavailable. It never silently becomes
                 // the first unrelated model on a later status observation.
                 select.SelectedItem = rows.FirstOrDefault(item => item.Id == preferred) ??
