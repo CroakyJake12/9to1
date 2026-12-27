@@ -65,8 +65,17 @@ app.Use(async (ctx, next) =>
     ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
     try
     {
-        if (!string.Equals(request.Host.Value, allowed, StringComparison.OrdinalIgnoreCase) ||
-            request.QueryString.HasValue || request.Headers.ContainsKey("Origin") ||
+        // Only the named tunnel can reach the public host at this local
+        // listener. Its edge replaces X-Forwarded-Proto with the actual scheme.
+        // Reject insecure traffic before reading credentials or file contents.
+        var local = !request.Headers.ContainsKey("X-Forwarded-Proto") && !request.Headers.ContainsKey("CF-Ray") &&
+            request.Host.Value == "127.0.0.1:" + port;
+        if (!local && (store.Data.LocalOnly || !string.Equals(request.Host.Value, allowed, StringComparison.OrdinalIgnoreCase) ||
+            request.Path == "/health" || request.Headers["X-Forwarded-Proto"] != "https"))
+            throw new Rejection(404);
+        if (!local)
+            ctx.Response.Headers.StrictTransportSecurity = "max-age=86400";
+        if (request.QueryString.HasValue || request.Headers.ContainsKey("Origin") ||
             request.Headers.ContainsKey("Sec-Fetch-Site") || request.Headers.ContainsKey("Cookie"))
             throw new Rejection(403);
         if (request.Path != "/health" && request.Headers["X-9to1-Client"] != "personal-v1")
@@ -98,13 +107,20 @@ app.MapPost("/v1/{operation}", async (HttpContext ctx, string operation, Cancell
     var request = ctx.Request;
     if (operation == "files")
     {
-        login.Authenticate(Bearer(request));
+        var session = login.Authenticate(Bearer(request));
         if (request.ContentType != "application/octet-stream" || request.ContentLength is not { } size ||
             request.Headers["X-9to1-Name"].ToString() is not { Length: > 0 and <= 1024 } encoded)
             throw new Rejection(400);
         var name = new UTF8Encoding(false, true).GetString(Convert.FromBase64String(encoded));
         if (!await transfer.WaitAsync(0, token)) throw new Rejection(429);
-        try { return Results.Json(await files.UploadAsync(request.Body, name, size, token)); }
+        try
+        {
+            var item = await files.UploadAsync(request.Body, name, size, () =>
+            {
+                if (login.Authenticate(Bearer(request)).SessionID != session.SessionID) throw new Rejection();
+            }, token);
+            return Results.Json(item);
+        }
         finally { transfer.Release(); }
     }
     if (!await principal.WaitAsync(TimeSpan.FromSeconds(1), token)) throw new Rejection(429);
@@ -124,7 +140,8 @@ app.MapPost("/v1/{operation}", async (HttpContext ctx, string operation, Cancell
                 await login.SendMailAsync(null, login.Authenticate(Bearer(request)).SessionID, token);
                 return Results.NoContent();
             case "confirm-address":
-                login.EnrolEmail(login.Authenticate(Bearer(request)).SessionID, await Read<Verification>(request, token));
+                var verification = await Read<Verification>(request, token);
+                login.EnrolEmail(login.Authenticate(Bearer(request)).SessionID, verification);
                 return Results.NoContent();
             case "sign-out":
                 login.SignOut(Bearer(request), null);

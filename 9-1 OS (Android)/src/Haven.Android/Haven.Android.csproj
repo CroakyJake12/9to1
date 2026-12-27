@@ -11,6 +11,7 @@
     <ApplicationId>com.cakemods.haven</ApplicationId>
     <ApplicationVersion>20001</ApplicationVersion>
     <ApplicationDisplayVersion>0.2.1-mobile-preview</ApplicationDisplayVersion>
+    <DefineConstants Condition="'$(PersonalAccountPublicPilot)' != 'false'">$(DefineConstants);PERSONAL_ACCOUNT_PUBLIC_PILOT</DefineConstants>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
     <AndroidManifest>AndroidManifest.xml</AndroidManifest>

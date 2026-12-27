@@ -26,6 +26,10 @@ Store the service keys, protected owner record, protected file catalogue and ses
 
 ## Optional Cloudflare deployment
 
+The owner approved the pilot on 27 December 2026, only for account activation and login, protected files and devices, and email verification. The registered HTTPS relay is exactly `https://pilot.9to1.uk/internal/verification`. Cloudflare forwards only the reviewed `/v1/` operations. Unmatched paths return 404, including public health and registration. The Pi rejects non-HTTPS forwarded traffic. Keep the connector configuration and script routing scoped accordingly.
+
+The mobile preview includes this endpoint. Set `PersonalAccountPublicPilot=false` to build without it. For a desktop pilot pass `-p:PersonalAccountPublicPilot=true`. Signing in is an explicit action.
+
 The public transport is a separate, explicit deployment decision. Without it, keep the connector stopped, DNS and Worker routes unassigned and `PersonalAccountPublicPilot` unset. With owner approval, use a dedicated HTTPS hostname, a named tunnel with only the reviewed account routes pointed at the local service, and an HTTP 404 catch-all. Keep health checks off the public route. Test authentication, upload, download and revocation with synthetic data before inviting real usage. Cloudflare terminates TLS. Do not grant the tunnel access to the host network.
 
 The email handler in `email/index.mjs` only accepts authenticated POSTs to its fixed verification path. Deploy with both a restricted send-email binding named VERIFICATION and an independent, high-entropy 64-hex-character MAIL_KEY secret. In the deployment API restrict the binding to the approved verified destination addresses from the account. Keep actual addresses and keys out of source. The Pi reads the same secret from `STATE/mail.key` with mode 0600. Never grant the Pi general Cloudflare API credentials. The checked-in metadata is a local reference. It intentionally contains no destination addresses, secret material, active route or public preview. Do not replace a restricted live binding with the local reference. Only enable email in a public pilot build after verifying the route.

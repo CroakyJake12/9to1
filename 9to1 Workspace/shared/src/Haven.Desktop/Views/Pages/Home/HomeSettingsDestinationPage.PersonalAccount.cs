@@ -101,7 +101,7 @@ internal sealed partial class HomeSettingsDestinationPage
             claim ? "Use your private invitation. Sign-ups are closed." :
             !PersonalCloudClient.EmailAvailable ? "Private connection · enter your authenticator code." :
             _useMail ? "Enter the code sent to your verified email." :
-            "Use your email, password and authenticator code.");
+            "Private pilot · pilot.9to1.uk · use your authenticator code.");
         _bindings.Set("PersonalShowFiles", _cloudSection == "Files");
         _bindings.Set("PersonalShowDevices", _cloudSection == "Devices");
         _bindings.Set("PersonalShowSecurity", _cloudSection == "Security");

@@ -133,7 +133,7 @@ internal sealed class PrivateVault
     private string Purpose(CloudItem item, int index) =>
         $"object/{_store.User.Profile.AccountID:N}/{item.Id:N}/{item.Bytes}/{index}";
 
-    internal async Task<CloudItem> UploadAsync(Stream input, string name, long length, CancellationToken token)
+    internal async Task<CloudItem> UploadAsync(Stream input, string name, long length, Action confirmSession, CancellationToken token)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Length > 180 || name is "." or ".." ||
             name.IndexOfAny(['/', '\\', ':']) >= 0 || name.Any(c => char.IsControl(c) ||
@@ -169,6 +169,7 @@ internal sealed class PrivateVault
                 output.Flush(true);
             }
             token.ThrowIfCancellationRequested();
+            confirmSession();
             _store.Write(Meta(item.Id), "meta/" + item.Id.ToString("N"), item, false);
             return item;
         }

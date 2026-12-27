@@ -101,7 +101,7 @@ internal sealed class PersonalCloudClient : IDisposable
         using var call = new HttpRequestMessage(method, route) { Content = content };
         call.Headers.Add("X-9to1-Client", "personal-v1");
 #if !PERSONAL_ACCOUNT_LOCAL_PREVIEW && !PERSONAL_ACCOUNT_PUBLIC_PILOT
-        call.Headers.Host = "pilot.9to1.uk";
+        call.Headers.Host = "127.0.0.1:19461";
 #endif
         if (session != null)
         {

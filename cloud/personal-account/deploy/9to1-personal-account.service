@@ -3,8 +3,8 @@ Description=9to1 personal account
 After=network.target
 
 [Service]
-WorkingDirectory=%h/.local/state/9to1-personal/service-0158c0b33
-ExecStart=%h/.local/state/9to1-personal/service-0158c0b33/NineToOne.PersonalAccount serve %h/.local/state/9to1-personal/profile
+WorkingDirectory=%h/.local/state/9to1-personal/service-09e2286a
+ExecStart=%h/.local/state/9to1-personal/service-09e2286a/NineToOne.PersonalAccount serve %h/.local/state/9to1-personal/profile
 UMask=0077
 NoNewPrivileges=yes
 MemoryMax=320M
