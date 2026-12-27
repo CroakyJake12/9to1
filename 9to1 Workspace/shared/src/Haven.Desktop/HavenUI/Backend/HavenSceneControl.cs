@@ -38,6 +38,10 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
     private HavenInputRouter? _input;
     private HavenSceneAutomationPeer? _automationPeer;
     private bool _processingMotion;
+    private bool _reconcilingScene;
+    private HavenInvalidationKinds _pendingReconcileKinds;
+    private int _reconcilePasses;
+    private const int MaxSynchronousReconcilePasses = 4;
     private int _updateDepth;
     private HavenInvalidationKinds _pendingChanges;
     private TopLevel? _topLevel;
@@ -1439,6 +1443,45 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
             InvalidateScene();
             return;
         }
+        if (_reconcilingScene)
+        {
+            // A control callback or motion capture raised another invalidation while the
+            // scene tree was already being reconciled. Its handler may be rebuilding
+            // children (for example Write rebuilds a pane from an Input change). Defer
+            // the follow-up reconciliation until the current pass finishes instead of
+            // re-entering the descendant walk over a mutating tree.
+            _pendingReconcileKinds |= kinds;
+            return;
+        }
+        _reconcilingScene = true;
+        _reconcilePasses = 0;
+        _pendingReconcileKinds = kinds | _pendingReconcileKinds;
+        try
+        {
+            while (_pendingReconcileKinds != HavenInvalidationKinds.None)
+            {
+                var passKinds = _pendingReconcileKinds;
+                _pendingReconcileKinds = HavenInvalidationKinds.None;
+                ReconcileScene(passKinds);
+                // Budget synchronous follow-up passes so a feedback loop between a
+                // handler and reconciliation cannot stall the UI thread indefinitely.
+                if (++_reconcilePasses >= MaxSynchronousReconcilePasses && _pendingReconcileKinds != HavenInvalidationKinds.None)
+                {
+                    var deferred = _pendingReconcileKinds;
+                    _pendingReconcileKinds = HavenInvalidationKinds.None;
+                    ScheduleDeferredReconcile(deferred);
+                    break;
+                }
+            }
+        }
+        finally
+        {
+            _reconcilingScene = false;
+        }
+    }
+
+    private void ReconcileScene(HavenInvalidationKinds kinds)
+    {
         // Invalidate the automation tree on ANY HUI change, including pure exposure mutations
         // such as visibility/IsIncluded (which classify as Layout|Paint, not Style/Structure/Motion).
         // The public cached GetChildren walk must recompose (NATIVE-006/007) so stale native peers
@@ -1459,11 +1502,23 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
                 RefreshNativeControls();
                 DiagNativeReconciles++;
             }
-            CaptureMotionState(_root, false);
-            DiagMotionCaptures++;
+            if (!_processingMotion)
+            {
+                CaptureMotionState(_root, false);
+                DiagMotionCaptures++;
+            }
         }
         if ((kinds & HavenInvalidationKinds.Layout) != 0) InvalidateMeasure();
         InvalidateScene();
+    }
+
+    private void ScheduleDeferredReconcile(HavenInvalidationKinds kinds)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_root is null || _reconcilingScene) return;
+            ApplyInvalidation(_root, kinds);
+        }, DispatcherPriority.Background);
     }
 
     /// <summary>Read-only lookup of the real native control currently admitted/mounted for a Haven
@@ -1533,7 +1588,11 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
     {
         var now = _timeProvider.GetUtcNow();
         _animations.MotionPolicy = new HavenMotionPolicy(_reduceMotion());
-        var currentElements = root.DescendantsAndSelf().ToHashSet();
+        // Snapshot the tree once. Starting or capturing a transition can raise element
+        // invalidations whose subscribers rebuild panes synchronously; enumerating the
+        // live child lists here threw "Collection was modified" and crashed Write.
+        var elements = root.DescendantsAndSelf().ToArray();
+        var currentElements = elements.ToHashSet();
         foreach (var removed in _motionTokens.Keys.Where(element => !currentElements.Contains(element)).ToArray())
         {
             ProcessMotion(() => _animations.Stop(removed));
@@ -1541,8 +1600,9 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
             _motionSnapshots.Remove(removed);
         }
 
-        foreach (var element in root.DescendantsAndSelf())
+        foreach (var element in elements)
         {
+            if (!currentElements.Contains(element)) continue;
             var next = (Transition: element.GetValue(HavenProperties.Transition), Animation: element.GetValue(HavenProperties.Animation));
             var known = _motionTokens.TryGetValue(element, out var previous);
             _motionTokens[element] = next;
