@@ -258,9 +258,18 @@ internal sealed partial class InspectorDock
 
     private void PublishAnnotation()
     {
-        _view.Set("HasBuild", false);
-        _view.Set("NoteTarget", _picking ? (Area ? "Draw around elements" : "Select an element") :
-            $"{_selected.Count} element{(_selected.Count == 1 ? "" : "s")} selected");
+        _buildSelection = MapBuildSelection();
+        _view.Set("HasBuild", _buildSelection != null);
+        _view.Set("BuildRequest", _buildSelection?.Route is { } model
+            ? $"Request change · {model.DisplayName} ({(model.IsLocal ? "local" : model.ProviderId)})"
+            : "Review in Build");
+        var selected = $"{_selected.Count} element{(_selected.Count == 1 ? "" : "s")} selected";
+        if (_buildSelection is { } linked)
+        {
+            var range = linked.Elements[0].Range;
+            selected += $" · {range.RelativePath}:{range.StartLine}:{range.StartColumn}";
+        }
+        _view.Set("NoteTarget", _picking ? (Area ? "Draw around elements" : "Select an element") : selected);
     }
 
     private string AnnotationText()

@@ -28,7 +28,7 @@ internal sealed record InspectorTarget(Guid Tab, string Profile, BrowserTabPriva
     internal long? DocumentGeneration { get; } = Browser?.CommittedInspectorGeneration;
     internal bool IsWeb => Address.IsWeb;
     internal bool Same(InspectorTarget? other) => other != null && Tab == other.Tab &&
-        Profile == other.Profile && Privacy == other.Privacy && Address.Value == other.Address.Value &&
+        Profile == other.Profile && Privacy == other.Privacy && Address.Value == other.Address.Value && Scope == other.Scope &&
         DocumentGeneration == other.DocumentGeneration && Engine == other.Engine &&
         ReferenceEquals(Owner, other.Owner) && ReferenceEquals(Root, other.Root) && ReferenceEquals(Browser, other.Browser);
 
@@ -300,6 +300,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
         else ReleaseNativePaint(_changes);
         _target = null; _native = null; _web = null; _sourceKey = "";
         _detail = "Rules"; _partial = false;
+        _buildSelection = null;
         _bounds.Clear(); _nativeById.Clear(); _sourceLocations.Clear(); _nodes.Clear(); _tags.Clear(); _selected.Clear(); _closedBranches.Clear();
         _changes.Clear(); _log.Clear(); _captured = _message = "";
         _refreshing = true;
@@ -375,6 +376,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
                 case "inspect.reset": await UndoAsync(true, token); break;
                 case "inspect.clear": _log.Clear(); break;
                 case "inspect.query": ExecuteQuery(); break;
+                case "inspect.submitNote": await SubmitBuildNoteAsync(token); break;
                 case "inspect.copyNote": await CopyAsync(AnnotationText()); break;
                 case "inspect.draftChanges":
                 case "inspect.draftNote":

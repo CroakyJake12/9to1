@@ -85,7 +85,12 @@ public sealed partial class DeveloperProjectWorkbenchPage
         public string Draft
         {
             get => state.Prompt;
-            set { if (!IsSafetyLocked && state.Prompt != value) state.Prompt = value; }
+            set
+            {
+                if (IsSafetyLocked || state.Prompt == value) return;
+                if (value.Length == 0) page._inspectorDraft = null;
+                state.Prompt = value;
+            }
         }
         public string Placeholder => HasModel ? "Ask about this project" : "Choose a model first";
         private bool HasModel => state.ModelSelection is { } selected &&
@@ -104,6 +109,12 @@ public sealed partial class DeveloperProjectWorkbenchPage
         public async ValueTask Send()
         {
             if (!CanSend) return;
+            if (!page.InspectorDraftIsCurrent())
+            {
+                lock (page._gate) page._status = "The preview changed. Clear the old request and annotate the current preview.";
+                page._work.RunSynchronous(original => page.NotifyOriginal(original));
+                return;
+            }
             var snapshot = Draft;
             await state.SubmitAsync(page._businessToken);
             if (!IsSafetyLocked && state.RequestState == AppAiRequestState.Completed && Draft == snapshot &&

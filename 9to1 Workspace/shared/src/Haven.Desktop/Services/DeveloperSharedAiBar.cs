@@ -18,6 +18,7 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state) : IC
     private readonly FloatingAiBarState _state = state ?? throw new ArgumentNullException(nameof(state));
     private volatile bool _disposed;
     private bool _choosing;
+    internal AppAiModelOption? ChosenModel { get; private set; }
     private int _refreshQueued;
     private bool Streaming => _state.RequestState is AppAiRequestState.CapturingContext or AppAiRequestState.Generating
         or AppAiRequestState.WaitingForApproval or AppAiRequestState.ExecutingAction;
@@ -147,6 +148,7 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state) : IC
                     !_state.Models.Any(m => ReferenceEquals(m, choice))) return;
                 if (await _state.SelectModelAsync(choice.Id, cancellationToken))
                 {
+                    ChosenModel = choice;
                     _choosing = false;
                     OnStateChanged(this, EventArgs.Empty);
                 }

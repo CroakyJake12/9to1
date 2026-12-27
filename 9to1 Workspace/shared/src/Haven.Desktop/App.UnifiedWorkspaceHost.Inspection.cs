@@ -12,6 +12,7 @@ using Haven.Core;
 using Haven.Desktop.DeveloperTools;
 using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Home;
+using Haven.Desktop.Views.Pages.Development;
 using HavenOS.Apps.Browse;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -158,6 +159,12 @@ public sealed partial class App
                 if (address.Authority is "home" or "newtab" && address.ResourceSegments.Count > 0)
                     scope += "/" + address.ResourceSegments[0];
                 label = scope;
+                if (address.Authority == "dev" && root is Border { Child: DeveloperProjectWorkbenchPage project } &&
+                    project.InspectorPreviewScope is { } sourceKey)
+                {
+                    scope += "/preview/" + sourceKey;
+                    label = "Build · this source file";
+                }
             }
             // The shell, its popup roots and this dock are never inspection roots.
             if (root is TopLevel || !root.IsEffectivelyVisible || !root.IsAttachedToVisualTree() ||

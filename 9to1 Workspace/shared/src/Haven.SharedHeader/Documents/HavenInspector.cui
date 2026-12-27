@@ -90,7 +90,7 @@
                   <Text Text="{Binding NoteTarget}" FontSize="13" FontWeight="600" TextWrapping="Wrap" />
                   <Input id="inspect-note" Type="Text" PlaceholderText="Describe the change you want" AccessibleName="Describe the change you want" Padding="12 7" MinHeight="34" CornerRadius="12" Multiline="True" Height="72" />
                   <Container Type="Wrap" CellGap="6">
-                    <Button id="inspect-send-note" Action="inspect.submitNote" Content="Request change" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" IsVisible="{Binding HasBuild}" AccentRole="Primary" />
+                    <Button id="inspect-send-note" Action="inspect.submitNote" Content="{Binding BuildRequest}" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" IsVisible="{Binding HasBuild}" AccentRole="Primary" />
                     <Button id="inspect-draft-note" Action="inspect.draftNote" Content="Draft in Spaces" IsVisible="{Binding CanDraft}" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" />
                     <Button id="inspect-copy-note" Action="inspect.copyNote" Content="Copy request" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0"  />
                     <Button id="inspect-end-note" Action="inspect.annotate" Content="Done" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Background="Transparent" />

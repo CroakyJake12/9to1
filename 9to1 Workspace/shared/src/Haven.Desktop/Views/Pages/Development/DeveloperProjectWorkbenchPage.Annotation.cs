@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using CakeOS.Cui.Runtime;
 using Haven.Application;
 using HavenOS.Apps.Dev;
 using NineToOne.Cui.AI;
@@ -149,8 +150,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
         var duplicates = new HashSet<string>(StringComparer.Ordinal);
         foreach (var candidate in scene.GetVisualDescendants().OfType<Control>().Prepend(scene))
         {
-            if (!candidate.IsEffectivelyVisible || string.IsNullOrEmpty(candidate.Name)) continue;
-            if (!mounted.TryAdd(candidate.Name, candidate)) duplicates.Add(candidate.Name);
+            if (!candidate.IsEffectivelyVisible ||
+                CuiControlLoader.DescribeDeclaration(candidate)?.Id is not { Length: > 0 } id) continue;
+            if (!mounted.TryAdd(id, candidate)) duplicates.Add(id);
         }
         foreach (var duplicate in duplicates) mounted.Remove(duplicate);
 
@@ -218,12 +220,20 @@ public sealed partial class DeveloperProjectWorkbenchPage
     public async Task<BuildAnnotationAcceptance> SubmitNoteAsync(BuildAnnotationNoteRequest request,
         CancellationToken cancellationToken)
     {
+        var route = await Dispatcher.UIThread.InvokeAsync(() => AnnotationRoute).GetTask().ConfigureAwait(false);
+        return await SubmitNoteCoreAsync(request, route, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<BuildAnnotationAcceptance> SubmitNoteCoreAsync(BuildAnnotationNoteRequest request,
+        AppAiModelOption? route, CancellationToken cancellationToken)
+    {
         if (request is null)
             return new(BuildAnnotationAcceptanceStatus.Refused, "An annotation note is required.");
         var prepared = await Dispatcher.UIThread.InvokeAsync(() => PrepareAnnotationSubmission(request, cancellationToken))
             .GetTask().ConfigureAwait(false);
         if (prepared.Acceptance is not null) return prepared.Acceptance;
         var bar = prepared.Bar!;
+        if (route is null) return new(BuildAnnotationAcceptanceStatus.Refused, "Choose a model in Build first.");
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _businessToken);
         var token = lifetime.Token;
         try
@@ -234,6 +244,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             BuildAnnotationAcceptance? refusal = null;
             Task? submission = null;
             string? sentPrompt = null;
+            var before = -1;
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (cancellationToken.IsCancellationRequested || token.IsCancellationRequested)
@@ -263,7 +274,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         "The shared worker request bar already has an unsent draft. Send or clear it before sending an annotation note.");
                     return;
                 }
-                if (bar.ModelSelection is not { } selection || string.IsNullOrWhiteSpace(selection.ModelId) ||
+                if (route != AnnotationRoute || !IsEffectivelyVisible || !this.IsAttachedToVisualTree() ||
+                    bar.ModelSelection is not { } selection || string.IsNullOrWhiteSpace(selection.ModelId) ||
                     !bar.Models.Any(model => model.IsAvailable && string.Equals(model.Id, selection.ModelId, StringComparison.Ordinal)))
                 {
                     refusal = new(BuildAnnotationAcceptanceStatus.Refused,
@@ -271,6 +283,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     return;
                 }
                 sentPrompt = ComposeAnnotationPrompt(prepared.Target!, prepared.Elements!, prepared.Note!);
+                before = bar.Turns.Count;
                 bar.Prompt = sentPrompt;
                 submission = bar.SubmitAsync(token);
             }).GetTask().ConfigureAwait(false);
@@ -281,11 +294,12 @@ public sealed partial class DeveloperProjectWorkbenchPage
             return await Dispatcher.UIThread.InvokeAsync<BuildAnnotationAcceptance>(() =>
             {
                 var completed = bar.RequestState == AppAiRequestState.Completed &&
-                    sentPrompt is not null && bar.Turns.Count > 0 &&
+                    sentPrompt is not null && bar.Turns.Count == before + 1 &&
                     StringComparer.Ordinal.Equals(bar.Turns[^1].Prompt, sentPrompt);
+                if (completed && bar.Prompt == sentPrompt) bar.Prompt = "";
                 return completed
                     ? new(BuildAnnotationAcceptanceStatus.Accepted,
-                        "Annotation note completed through the current Build worker request bar.")
+                        "The reply is ready in Build. No files were saved.")
                     : bar.RequestState switch
                     {
                         AppAiRequestState.Cancelled => new(BuildAnnotationAcceptanceStatus.Refused,
@@ -309,14 +323,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
         }
     }
 
-    private static bool HasUnsentAnnotationDraft(FloatingAiBarState bar)
-    {
-        var prompt = bar.Prompt ?? "";
-        if (string.IsNullOrWhiteSpace(prompt)) return false;
-        var last = bar.Turns.Count > 0 ? bar.Turns[^1] : null;
-        return last is null || bar.RequestState != AppAiRequestState.Completed ||
-            !StringComparer.Ordinal.Equals(last.Prompt, prompt);
-    }
+    private static bool HasUnsentAnnotationDraft(FloatingAiBarState bar) =>
+        !string.IsNullOrEmpty(bar.Prompt) || bar.Compose.Tokens.Count != 0;
 
     private sealed record PreparedAnnotationSubmission(BuildAnnotationNoteRequest? Request,
         BuildAnnotationTargetSnapshot? Target, IReadOnlyList<BuildAnnotationElement>? Elements,
@@ -343,7 +351,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 new(BuildAnnotationAcceptanceStatus.Stale, "The Build preview is no longer active. Reopen the project preview and try again."));
         if (current.PreviewState != BuildAnnotationPreviewState.CurrentValid)
             return new(null, null, null, null, null,
-                new(BuildAnnotationAcceptanceStatus.Stale, "Refresh the CUI preview so it matches the current draft before sending this note."));
+                new(BuildAnnotationAcceptanceStatus.Stale, "Refresh the 9UI preview so it matches the current draft before sending this note."));
         if (!SameAnnotationTarget(request.Target, current) ||
             !StringComparer.Ordinal.Equals(request.Target.ProfileId, _annotationProfileId))
             return new(null, null, null, null, null,
@@ -365,9 +373,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
         {
             var element = current.Elements.FirstOrDefault(candidate =>
                 StringComparer.Ordinal.Equals(candidate.ElementIdentity, identity));
-            if (element is null)
+            if (element is not { Bounds: not null, AuthoredId: not null })
                 return new(null, null, null, null, null,
-                    new(BuildAnnotationAcceptanceStatus.Stale, "A selected element is no longer rendered in the current preview. Select it again."));
+                    new(BuildAnnotationAcceptanceStatus.Stale, "Select a visible item with a unique ID in the current preview."));
             selected.Add(element);
         }
         FloatingAiBarState? bar;
