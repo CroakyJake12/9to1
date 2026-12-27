@@ -38,6 +38,19 @@ public sealed partial class DeveloperManualSourceReadOwner
         private static readonly Encoding StrictUtf8 = new UTF8Encoding(false, true);
         private readonly object _closeGate = new();
         private Task? _close;
+        private bool _folderTransferred;
+        // After the document has been read, transfer its existing folder lease once.
+        // Build owns retirement of the live Explorer. The content claim still ends here.
+        internal Task<bool> PrepareExplorerAsync(CancellationToken token) => metadata.Navigation.RootAsync(token);
+        internal OriginalDirectoryExplorer TransferExplorer()
+        {
+            lock (_closeGate)
+            {
+                if (_folderTransferred || _close != null) throw new InvalidOperationException("This folder read has ended.");
+                _folderTransferred = true;
+                return metadata;
+            }
+        }
 
         internal string RelativePath => binding.Target.RelativePath;
         internal long SizeBytes => binding.Target.ObservedSizeBytes;
@@ -168,30 +181,31 @@ public sealed partial class DeveloperManualSourceReadOwner
             try { await content.DisposeAsync().ConfigureAwait(false); }
             catch (Exception contentError)
             {
+                if (_folderTransferred) throw;
                 try { await metadata.DisposeAsync().ConfigureAwait(false); }
                 catch (Exception metadataError)
                 { throw new AggregateException("Selected file content and source did not close cleanly.", contentError, metadataError); }
                 throw;
             }
-            await metadata.DisposeAsync().ConfigureAwait(false);
+            if (!_folderTransferred) await metadata.DisposeAsync().ConfigureAwait(false);
         }
     }
 
-    internal async Task<OriginalSelectedText> OpenOriginalSelectedTextAsync(DeveloperResolvedProject project, string path,
+    internal async Task<OriginalSelectedText?> OpenOriginalSelectedTextAsync(DeveloperResolvedProject project, string path,
         Func<string, CancellationToken, Task> presentReview, CancellationToken token)
     {
         DemandSafeProjectRelativePath(path);
         if (reads is not HomeDeveloperProjectReadAdmissionSource home)
             throw new InvalidOperationException("The canonical Home source review is unavailable.");
-        var metadata = await OpenOriginalDirectoryExplorerAsync(project, false, presentReview, token).ConfigureAwait(false)
-            ?? throw new UnauthorizedAccessException("The original registered project wasn't approved.");
+        var metadata = await OpenOriginalDirectoryExplorerAsync(project, true, presentReview, token).ConfigureAwait(false);
+        if (metadata == null) return null;
         try
         {
             if (metadata.OriginalMetadata is not IFilesOriginalRegisteredSelectedFileRead source)
                 throw new NotSupportedException("The native provider cannot read selected file chunks.");
             var binding = await source.PrepareFileAsync(path, token).ConfigureAwait(false);
-            var content = await home.AcquireExactRegisteredFileContentAsync(binding, token, presentReview).ConfigureAwait(false);
-            return new(metadata, source, binding, content);
+            var content = await home.TryAcquireSelectedFileAsync(binding, token, presentReview).ConfigureAwait(false);
+            if (content != null) return new(metadata, source, binding, content);
         }
         catch (Exception error)
         {
@@ -200,5 +214,7 @@ public sealed partial class DeveloperManualSourceReadOwner
             { throw new AggregateException("Selected file acquisition and source close failed.", error, closeError); }
             throw;
         }
+        await metadata.DisposeAsync().ConfigureAwait(false);
+        return null;
     }
 }

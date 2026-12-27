@@ -526,7 +526,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                             (entry.IsDirectory ? (collapsed ? ", expand folder" : ", collapse folder") : ", open source"), !_pending, indent);
                     }).ToArray(),
                 "ProjectFolder" => "Project files",
-                "ProjectExplorerStatus" => _projectEntries is null ? "Refresh project files to browse the genuine captured tree."
+                "ProjectExplorerStatus" => _projectEntries is null ? "Open a file or refresh Explorer to browse this folder."
                     : _projectDirectoryEntries.Count == 0 ? "No files here."
                     : _projectDirectoryEntries.Count <= ProjectExplorerPageSize ? ""
                     : $"Page {_projectEntryPage + 1} of {(_projectDirectoryEntries.Count + ProjectExplorerPageSize - 1) / ProjectExplorerPageSize}",
@@ -1213,7 +1213,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                         await original.AwaitAsync(InvokeOriginalSource(() =>
                             _manualReader!.SupportsOriginalDirectoryExplorerAsync(project, token))).ConfigureAwait(false))
                     {
-                        await OpenOriginalPagedExplorerAsync(original, project, false, presenter, token).ConfigureAwait(false);
+                        await OpenOriginalPagedExplorerAsync(original, project, true, presenter, token).ConfigureAwait(false);
                         return;
                     }
                     var read = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.CaptureProjectViewsAsync(project, Array.Empty<string>(), token, _presentOriginalProjectRead))).ConfigureAwait(false);
@@ -1238,6 +1238,15 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                     {
                         var selected = await original.AwaitAsync(InvokeOriginalSource(() =>
                             _manualReader!.OpenOriginalSelectedTextAsync(project, path, filePresenter, token))).ConfigureAwait(false);
+                        if (selected == null)
+                        {
+                            await PublishAsync(original, () =>
+                            {
+                                if (_directoryExplorer == null) _automaticExplorerStatus = "Access declined. Choose Open file to try again.";
+                                _status = "File not opened. Your existing drafts are unchanged.";
+                            }).ConfigureAwait(false);
+                            return;
+                        }
                         try
                         {
                             if (selected.RequiresPagedViewer)
@@ -1253,6 +1262,17 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                             }
                             text = await original.AwaitAsync(InvokeOriginalSource(() =>
                                 selected.ReadCompleteEditorTextAsync(token))).ConfigureAwait(false);
+                            if (_queueHavenSourceDocument != null && _directoryExplorer == null &&
+                                await original.AwaitAsync(InvokeOriginalSource(() => selected.PrepareExplorerAsync(token))).ConfigureAwait(false))
+                            {
+                                await PublishAsync(original, () =>
+                                {
+                                    if (_directoryExplorer != null || _project.Reference != project.Reference ||
+                                        _project.Root != project.Root || _project.Repository != project.Repository) return;
+                                    _directoryExplorer = selected.TransferExplorer();
+                                    _automaticExplorerStatus = null;
+                                }).ConfigureAwait(false);
+                            }
                         }
                         finally
                         {

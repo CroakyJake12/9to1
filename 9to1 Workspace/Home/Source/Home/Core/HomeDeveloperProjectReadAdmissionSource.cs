@@ -109,7 +109,16 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
     }
 
     public Task<IDeveloperProjectOriginalReadAdmission> AcquireExactRegisteredFileContentAsync(
-        DeveloperExactFileReadBinding binding, CancellationToken token, Func<string, CancellationToken, Task> presentReview)
+        DeveloperExactFileReadBinding binding, CancellationToken token, Func<string, CancellationToken, Task> presentReview) =>
+        AcquireSelectedFile(binding, token, presentReview, false).RequiredOriginalAcquisition;
+
+    // Only an explicit, observed decline of this exact request yields a null result.
+    public Task<IDeveloperProjectOriginalReadAdmission?> TryAcquireSelectedFileAsync(
+        DeveloperExactFileReadBinding binding, CancellationToken token, Func<string, CancellationToken, Task> presentReview) =>
+        AcquireSelectedFile(binding, token, presentReview, true).OriginalAcquisition;
+
+    private Read AcquireSelectedFile(DeveloperExactFileReadBinding binding, CancellationToken token,
+        Func<string, CancellationToken, Task> presentReview, bool optional)
     {
         ArgumentNullException.ThrowIfNull(binding);
         ArgumentNullException.ThrowIfNull(presentReview);
@@ -120,12 +129,14 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
             if (!_reads.TryGetValue(binding.Selection, out var metadata) || !ReferenceEquals(metadata, binding.MetadataRead) ||
                 metadata.Action != RegisteredReadAction)
                 throw new UnauthorizedAccessException("Selected-file content requires the exact original registered project READ.");
-            if (_fileReads.TryGetValue(binding, out var original)) return original.RequiredOriginalAcquisition;
+            if (_fileReads.TryGetValue(binding, out var original))
+                return original.HasExactDescriptor(null, optional) ? original :
+                    throw new UnauthorizedAccessException("The selected file has an outstanding read with a different lifetime.");
             if (_fileReads.Count >= 128) throw new InvalidOperationException("Selected-file READ custody is full.");
-            var read = new Read(this, binding.Selection, null, presentReview, false, binding);
+            var read = new Read(this, binding.Selection, null, presentReview, optional, binding);
             _fileReads.Add(binding, read);
             read.Start(token);
-            return read.RequiredOriginalAcquisition;
+            return read;
         }
     }
 

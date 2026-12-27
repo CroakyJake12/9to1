@@ -165,7 +165,10 @@
             <Text text="{Binding Files}" text-wrapping="Wrap" accessible-name="Observed project file tree" IsVisible="{Binding ShowLegacyFiles}" />
             <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding ShowProjectExplorer}" accessible-name="Project explorer">
               <Container Type="Wrap" CellGap="6">
-                <Text text="{Binding ProjectFolder}" font-size="13" font-weight="600" />
+                <Text text="{Binding ProjectFolder}" font-size="13" font-weight="600" VerticalAlignment="Center" />
+                <Button id="dev-folder-refresh" action="dev.tree" AccessibleName="Refresh Explorer" Tooltip="Refresh Explorer" Width="30" Height="30" MinHeight="30" MinWidth="30" Padding="0" CornerRadius="15" Background="Transparent" BorderWidth="0">
+                  <Image Source="icon:refresh" Width="15" Height="15" IsHitTestVisible="False" />
+                </Button>
                 <Button id="dev-project-folder-up" action="dev.project-folder-up" content="{Binding ProjectFolderUpLabel}" Interactive="{Binding CanProjectFolderUp}" IsVisible="{Binding CanProjectFolderUp}" />
               </Container>
               <Repeat id="dev-project-entries" Source="{Binding ProjectEntries}" As="item" Key="{Binding item.SelectionKey}">
@@ -182,7 +185,7 @@
               <Text text="{Binding ProjectExplorerStatus}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
             </Container>
             <Input id="dev-source-path" placeholdertext="Project file path" accessible-name="Project-relative source file" Type="Text" Value="{Binding SourcePath}" MinWidth="0" MinHeight="36" CornerRadius="10" />
-            <Button id="dev-open-source" action="dev.open-source" content="Open / reload file" HorizontalAlignment="Left" Interactive="{Binding CanOpenSource}" />
+            <Button id="dev-open-source" action="dev.open-source" content="Open file" Tooltip="Open or reload the selected file" HorizontalAlignment="Left" Padding="13 7" CornerRadius="17" Interactive="{Binding CanOpenSource}" />
           </Container>
           <Container id="dev-explorer-outline" Type="Vertical Stack" CellGap="6" IsVisible="{Binding CanAnalyzeCuiDraft}" AccessibleName="9UI source outline">
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="4">

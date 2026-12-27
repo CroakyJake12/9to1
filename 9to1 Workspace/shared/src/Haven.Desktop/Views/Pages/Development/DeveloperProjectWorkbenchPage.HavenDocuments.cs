@@ -42,6 +42,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     // its original custody and is not covered by this branch.
                     if (!queue(project.Reference, path, actual))
                         _status = $"Could not open {path} in a new Build tab. No file was changed. Try again from the active Build tab.";
+                    else if (_sourcePath == path && CurrentSourceTab() is { } tab)
+                        _sourcePath = tab.Path;
                 }).ConfigureAwait(false);
             }
             catch (Exception error) { original.Retain(error); }
