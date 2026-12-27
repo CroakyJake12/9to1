@@ -12,7 +12,7 @@ public sealed partial class TrainPage
     private static readonly Dictionary<string, (string Title, string Subtitle)> Pages = new(StringComparer.Ordinal)
     {
         ["overview"] = ("Train", "Fine-tune a model and compare results before you put it to use."),
-        ["setup"] = ("Training configuration", "Changing a field does not start training."),
+        ["setup"] = ("Training setup", "Choose a goal, models, examples and limits."),
         ["run"] = ("Training run", "Progress and controls belong to the captured configuration."),
         ["episodes"] = ("Episodes", "Retained preparation events and worker diagnostics."),
         ["candidate"] = ("Candidate", "Training completion is separate from independent evaluation and promotion."),
@@ -30,6 +30,23 @@ public sealed partial class TrainPage
     private async Task ActObservedAsync(string action)
     {
         if (_disposed || !_active) return;
+        if (action == "open-run")
+        {
+            if (_selectedId.Length > 0) ShowPage("run");
+            return;
+        }
+        if (action.StartsWith("step-", StringComparison.Ordinal) || action == "continue")
+        {
+            if (_page != "setup") return;
+            var next = action == "continue" ? _setupStep + 1 : Array.IndexOf(SetupSteps, action[5..]);
+            if (next >= 0 && next < SetupSteps.Length)
+            {
+                _setupStep = next;
+                PublishStep();
+                UpdateActions();
+            }
+            return;
+        }
         if (action == "more")
         {
             _more = !_more;
@@ -49,12 +66,14 @@ public sealed partial class TrainPage
             {
                 case "new":
                     if (_dirty) { ShowPage("setup"); return; }
-                    LoadSetup(new TrainSetup()); _dirty = true; ShowPage("setup");
-                    Label("saved", "New configuration. Saving creates a new immutable revision.");
+                    LoadSetup(new TrainSetup()); _setupStep = 0; _dirty = true; ShowPage("setup");
+                    Label("saved", "New setup · Unsaved");
                     break;
                 case "discard":
                     LoadSetup(_session.State.Setup ?? new TrainSetup());
-                    Label("status", "Unsaved edits discarded. Existing runs retain their captured configuration.");
+                    _setupStep = 0;
+                    ShowPage("overview");
+                    Label("status", "Changes discarded.");
                     break;
                 case "choose-data":
                     await ChooseDataAsync(token);
@@ -97,10 +116,24 @@ public sealed partial class TrainPage
         });
     }
 
+    private static readonly string[] SetupSteps = ["goal", "models", "data", "limits"];
+    private int _setupStep;
     private bool _more;
+    private void PublishStep()
+    {
+        for (var i = 0; i < SetupSteps.Length; i++)
+            _bindings.Set("Train.Step." + SetupSteps[i], i == _setupStep);
+        _bindings.Set("Train.HasNextStep", _setupStep < SetupSteps.Length - 1);
+        _bindings.Set("Train.ContinueLabel", _setupStep switch
+        {
+            0 => "Choose models",
+            1 => "Add examples",
+            _ => "Set limits"
+        });
+    }
     private void PublishMore()
     {
-        _bindings.Set("Train.More", _more);
+        _bindings.Set("Train.More", _more && _page is not ("overview" or "setup"));
         _bindings.Set("Train.MoreLabel", _more ? "Less" : "More");
     }
 
@@ -108,12 +141,16 @@ public sealed partial class TrainPage
     {
         if (_disposed) return;
         _page = page;
+        if (page is "overview" or "setup") _more = false;
+        PublishStep();
         PublishMore();
         var (title, subtitle) = Pages[page];
         foreach (var name in Pages.Keys) _bindings.Set("Train.Nav." + name, name == page);
         Label("heading", title); Label("subtitle", subtitle);
         _bindings.Set("Train.Overview", page == "overview");
-        _bindings.Set("Train.ShowRuns", page != "setup");
+        _bindings.Set("Train.ShowBack", page != "overview");
+        _bindings.Set("Train.ShowSubtitle", page is not ("overview" or "setup"));
+        _bindings.Set("Train.ShowRunPages", page is not ("overview" or "setup"));
         UpdateActions();
         _bindings.Set("Train.Setup", page == "setup");
         _bindings.Set("Train.Run", page == "run");
@@ -467,7 +504,12 @@ public sealed partial class TrainPage
         Enabled("new", free && !_dirty);
         Enabled("discard", _initialized && !_busy && _dirty);
         _bindings.Set("Train.Unsaved", _dirty);
-        _bindings.Set("Train.ShowStart", _page == "setup" || _selectedId.Length > 0);
+        _bindings.Set("Train.ShowRuns", _page == "overview" && Select("runs").ItemCount > 0);
+        _bindings.Set("Train.CanShowNew", !_dirty);
+        _bindings.Set("Train.HasSetup", _dirty || _session.State.Setup is not null);
+        _bindings.Set("Train.SetupLabel", _dirty ? "Resume draft" : "Edit saved setup");
+        _bindings.Set("Train.ShowStart", _page == "setup" && _setupStep == SetupSteps.Length - 1 ||
+            _page is not ("setup" or "overview") && _selectedId.Length > 0);
         _bindings.Set("Train.HasSelection", _selectedId.Length > 0);
         foreach (var key in "mentor target reviewer backend promotion workflow device-one device-two starting-kind objective instructions constraints checkpoint-digest ram vram temperature wall power inactivity rows tokens".Split(' '))
             Enabled(key, free);

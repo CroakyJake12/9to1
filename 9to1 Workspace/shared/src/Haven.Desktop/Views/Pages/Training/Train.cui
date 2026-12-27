@@ -1,22 +1,46 @@
 <Cui id="train.workspace" version="1">
   <Theme Name="user_preference">
     <Page id="train-page" Role="main" AccessibleName="Train" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
-      <Container Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="18" Padding="{Binding Train.Padding}">
-        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
-          <Container Type="Vertical Stack" CellGap="5">
-            <Text id="train-heading" FontSize="24" FontRole="PageTitle" TextWrapping="Wrap" />
-            <Text id="train-subtitle" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-          </Container>
-          <Container Type="Horizontal Stack" Column="1" VerticalAlignment="Center" CellGap="8">
-            <Button id="train-refresh" Tooltip="Refresh" AccessibleName="Refresh Train" Width="36" Height="36" Padding="8" BorderWidth="0" CornerRadius="18" Background="Transparent">
+      <Container Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False">
+        <Container Type="Vertical Stack" MaxWidth="1000" HorizontalAlignment="Stretch" CellGap="16" Padding="{Binding Train.Padding}">
+          <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="12">
+            <Button id="train-overview" IsVisible="{Binding Train.ShowBack}" Tooltip="Back to Train" AccessibleName="Back to Train"
+                    Width="36" Height="36" Padding="8" BorderWidth="0" CornerRadius="18" Background="Transparent" VerticalAlignment="Center">
+              <Image Source="icon:arrow-left" Width="17" Height="17" IsHitTestVisible="False" />
+            </Button>
+            <Text id="train-heading" Column="1" FontSize="24" FontRole="PageTitle" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Button id="train-refresh" Column="2" Tooltip="Refresh" AccessibleName="Refresh Train" Width="36" Height="36" Padding="8" BorderWidth="0" CornerRadius="18" Background="Transparent">
               <Image Source="icon:refresh" Width="17" Height="17" IsHitTestVisible="False" />
             </Button>
-            <Button id="train-new" Content="New setup" AccessibleName="New training configuration" AccentRole="Primary" MinHeight="36" CornerRadius="18" Padding="16 7" />
           </Container>
-        </Container>
-        <Container Type="Wrap" CellGap="6" AccessibleName="Train primary navigation">
-          <Button id="train-overview" Content="Overview" Selected="{Binding Train.Nav.overview}" Padding="13 6" CornerRadius="17" MinHeight="34" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
-          <Button id="train-setup" Content="Setup" Selected="{Binding Train.Nav.setup}" Padding="13 6" CornerRadius="17" MinHeight="34" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
+          <Text id="train-subtitle" IsVisible="{Binding Train.ShowSubtitle}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Train.Overview}">
+            <Container Type="Vertical Stack" CellGap="12" Margin="0 22 0 16" MaxWidth="650" HorizontalAlignment="Stretch">
+              <Container Type="Overlay" Width="60" Height="60" HorizontalAlignment="Center" Background="{Resource CuiPanel2Brush}" CornerRadius="22">
+                <Image Source="icon:train" Width="32" Height="32" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+              </Container>
+              <Text Text="Fine-tune a model" FontSize="23" FontRole="SectionTitle" TextAlignment="Center" TextWrapping="Wrap" />
+              <Text Text="Describe what you want to improve, then choose a model and examples."
+                    Foreground="{Resource CuiTextSoftBrush}" FontSize="14" TextAlignment="Center" TextWrapping="Wrap" HorizontalAlignment="Center" MaxWidth="430" />
+              <Container Type="Wrap" HorizontalAlignment="Center" Margin="0 6" CellGap="8">
+                <Button id="train-new" Content="New setup" AccessibleName="New training setup" AccentRole="Primary" IsVisible="{Binding Train.CanShowNew}"
+                        MinHeight="38" CornerRadius="19" Padding="18 8" />
+                <Button id="train-setup" Content="{Binding Train.SetupLabel}" IsVisible="{Binding Train.HasSetup}"
+                        MinHeight="38" CornerRadius="19" Padding="18 8" />
+              </Container>
+            </Container>
+          </Container>
+          <Text id="train-status" Role="status" IsVisible="{Binding Train.HasStatus, fallback=false}" AccessibleName="Train status"
+                Foreground="{Resource CuiTextSoftBrush}" HorizontalAlignment="Center" TextWrapping="Wrap" FontSize="13" />
+          <Container Type="Vertical Stack" IsVisible="{Binding Train.ShowRuns}" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="18">
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+              <Text Text="Saved runs" FontSize="16" FontRole="SectionTitle" VerticalAlignment="Center"/>
+              <Text id="train-recent" Column="1" FontSize="12" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+            <Input id="train-runs" Type="Select" AccessibleName="Open a saved objective or run" HorizontalAlignment="Stretch" MinHeight="38" />
+            <Button id="train-open-run" Content="View run" IsVisible="{Binding Train.HasSelection}" HorizontalAlignment="Left" CornerRadius="17" MinHeight="34" />
+          </Container>
+          <Container Type="Wrap" CellGap="6" AccessibleName="Run pages" IsVisible="{Binding Train.ShowRunPages}">
           <Button id="train-run" Content="Run" Selected="{Binding Train.Nav.run}" Padding="13 6" CornerRadius="17" MinHeight="34" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
           <Button id="train-episodes" Content="Episodes" Selected="{Binding Train.Nav.episodes}" Padding="13 6" CornerRadius="17" MinHeight="34" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
           <Button id="train-candidate" Content="Candidate" Selected="{Binding Train.Nav.candidate}" Padding="13 6" CornerRadius="17" MinHeight="34" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
@@ -33,67 +57,20 @@
           <Button id="train-retention" Content="Retention" Selected="{Binding Train.Nav.retention}" Padding="13 6" CornerRadius="17" MinHeight="34" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
           <Button id="train-adapters" Content="Method &amp; adapter" Selected="{Binding Train.Nav.adapters}" Padding="13 6" CornerRadius="17" MinHeight="34" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
         </Container>
-        <Container Type="Vertical Stack" CellGap="8" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
-          <Text id="train-status" Role="status" AccessibleName="Train status" TextWrapping="Wrap" FontSize="13" />
-          <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Train.ShowRuns}">
-            <Text Text="Unsaved changes · Return to Setup to save or discard them." IsVisible="{Binding Train.Unsaved, fallback=false}" TextWrapping="Wrap" />
-          <Text Text="Saved objectives &amp; runs" FontWeight="700" />
-          <Input id="train-runs" IsVisible="{Binding Train.HasRuns, fallback=false}" Type="Select" AccessibleName="Saved training objectives and runs" HorizontalAlignment="Stretch" />
-          <Text id="train-run-identity" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-          </Container>
-          <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Train.Setup}">
-            <Text id="train-saved" AccessibleName="Saved training configuration revision" TextWrapping="Wrap" />
-            <Container Type="Wrap" CellGap="8">
-              <Button id="train-save" Content="Save configuration" AccessibleName="Save training configuration" AccentRole="Primary" MinHeight="36" CornerRadius="18" Padding="15 7" />
-              <Button id="train-discard" IsVisible="{Binding Train.Unsaved, fallback=false}" Content="Discard changes" AccessibleName="Cancel unsaved training changes" MinHeight="36" CornerRadius="18" Padding="15 7" />
+          <Container Type="Vertical Stack" CellGap="18" IsVisible="{Binding Train.Setup}">
+            <Container Type="Wrap" CellGap="3" HorizontalAlignment="Center" Background="{Resource CuiPanelBrush}" CornerRadius="20" Padding="3" AccessibleName="Setup steps">
+            <Button id="train-step-goal" Content="Goal" Selected="{Binding Train.Step.goal}" Background="Transparent" BorderWidth="0" MinHeight="34" CornerRadius="17" Padding="15 6" FontWeight="650" FontSize="13" />
+            <Button id="train-step-models" Content="Models" Selected="{Binding Train.Step.models}" Background="Transparent" BorderWidth="0" MinHeight="34" CornerRadius="17" Padding="15 6" FontWeight="650" FontSize="13" />
+            <Button id="train-step-data" Content="Data" Selected="{Binding Train.Step.data}" Background="Transparent" BorderWidth="0" MinHeight="34" CornerRadius="17" Padding="15 6" FontWeight="650" FontSize="13" />
+            <Button id="train-step-limits" Content="Resources" Selected="{Binding Train.Step.limits}" Background="Transparent" BorderWidth="0" MinHeight="34" CornerRadius="17" Padding="15 6" FontWeight="650" FontSize="13" />
             </Container>
-          </Container>
-          <Container Type="Wrap" CellGap="8" IsVisible="{Binding Train.ShowStart}">
-            <Button id="train-start" IsVisible="{Binding Train.CanOfferStart, fallback=false}" Content="Start run" AccessibleName="Start training workflow" AccentRole="Primary" MinHeight="36" CornerRadius="18" Padding="15 7" />
-            <Button id="train-pause" IsVisible="{Binding Train.HasSelection, fallback=false}" Content="Pause at checkpoint" AccessibleName="Pause training at checkpoint" MinHeight="36" CornerRadius="18" Padding="15 7" />
-            <Button id="train-resume" IsVisible="{Binding Train.HasSelection, fallback=false}" Content="Resume from checkpoint" AccessibleName="Resume training from checkpoint" MinHeight="36" CornerRadius="18" Padding="15 7" />
-            <Button id="train-cancel" IsVisible="{Binding Train.HasSelection, fallback=false}" AccentRole="Negative" Content="Cancel run" AccessibleName="Cancel training run" MinHeight="36" CornerRadius="18" Padding="15 7" />
-          </Container>
-        </Container>
-        <Container Type="Vertical Stack" CellGap="16" IsVisible="{Binding Train.Overview}">
-          <Container Type="Wrap" CellGap="18">
-            <Container Type="Vertical Stack" CellGap="6" Padding="18" MinWidth="200" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
-              <Text Text="Current run" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text id="train-current" FontWeight="700" TextWrapping="Wrap" />
+            <Container id="train-target-card" IsVisible="{Binding Train.Step.goal}" Type="Vertical Stack" CellGap="10">
+              <Text Text="What should your model learn?" FontRole="SectionTitle" FontSize="17" />
+              <Input id="train-objective" Type="Text" PlaceholderText="For example, sort book titles by genre" AccessibleName="Training objective" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" MaxHeight="220" />
+              <Text Text="Instructions" FontSize="15" FontWeight="650" />
+              <Input id="train-instructions" Type="Text" PlaceholderText="Describe a good response and what to avoid" AccessibleName="Training instructions" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="100" MaxHeight="260" />
             </Container>
-            <Container Type="Vertical Stack" CellGap="6" Padding="18" MinWidth="200" MaxWidth="440" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
-              <Text Text="Serving checkpoint" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text id="train-serving" FontWeight="700" TextWrapping="Wrap" />
-            </Container>
-            <Container Type="Vertical Stack" CellGap="6" Padding="18" MinWidth="200" MaxWidth="440" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
-              <Text Text="Dreaming" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text id="train-dreaming" FontWeight="700" TextWrapping="Wrap" />
-            </Container>
-          </Container>
-          <Container Type="Grid" ColumnSizes="{Binding Train.Columns}" RowSizes="{Binding Train.Rows}" CellGap="16">
-            <Container Type="Vertical Stack" CellGap="9" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
-              <Text Text="Start with an exact target" FontSize="20" FontRole="SectionTitle" TextWrapping="Wrap" />
-              <Text Text="Use Setup to save your objective, instructions, mentor, independent reviewer, data and device limits. Start run captures that revision." TextWrapping="Wrap" />
-            </Container>
-            <Container Type="Vertical Stack" Column="{Binding Train.RightColumn}" Row="{Binding Train.RightRow}" CellGap="9" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
-              <Text Text="Evaluate before promotion" FontSize="20" FontRole="SectionTitle" TextWrapping="Wrap" />
-              <Text Text="A training result stays a candidate until independent held-out evaluation and the declared serving gates pass. Inspect Candidate and Checkpoints for retained evidence." TextWrapping="Wrap" />
-            </Container>
-          </Container>
-          <Container Type="Vertical Stack" CellGap="10" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
-            <Text Text="Recent work" FontSize="20" FontRole="SectionTitle" />
-            <Text id="train-recent" TextWrapping="Wrap" />
-          </Container>
-        </Container>
-        <Container Type="Vertical Stack" CellGap="16" IsVisible="{Binding Train.Setup}">
-          <Container id="train-setup-columns" Type="Grid" ColumnSizes="{Binding Train.Columns}" RowSizes="{Binding Train.Rows}" CellGap="16">
-            <Container id="train-target-card" Type="Vertical Stack" CellGap="10" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
-              <Text Text="Target &amp; independent review" FontSize="20" FontRole="SectionTitle" TextWrapping="Wrap" />
-              <Text Text="Workflow · Fine-tuning" FontWeight="700" />
-              <Text Text="Training objective" />
-              <Input id="train-objective" Type="Text" AccessibleName="Training objective" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" MaxHeight="220" />
-              <Text Text="Training instructions" />
-              <Input id="train-instructions" Type="Text" AccessibleName="Training instructions" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="100" MaxHeight="260" />
+            <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding Train.Step.models}">
               <Text Text="Training target" />
               <Input id="train-target" Type="Select" AccessibleName="Training target" HorizontalAlignment="Stretch" />
               <Text Text="Mentor model" />
@@ -109,31 +86,26 @@
               <Input id="train-checkpoint-digest" Type="Text" AccessibleName="Starting adapter or checkpoint SHA-256" PlaceholderText="Exact SHA-256 for adapter or checkpoint continuation" TextWrapping="Wrap" />
               <Text Text="Candidate promotion" FontWeight="700" TextWrapping="Wrap" />
               <Input id="train-promotion" Type="Select" AccessibleName="Candidate promotion policy" HorizontalAlignment="Stretch" />
-              <Text Text="Manual review is supported. Automatic promotion after declared gates is currently unavailable and blocks admission if requested. Training completion does not change serving registration." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Review each candidate before making it available." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               <Text id="train-readiness" AccessibleName="Training backend readiness" TextWrapping="Wrap" FontSize="12" />
             </Container>
-            <Container id="train-data-card" Type="Vertical Stack" Column="{Binding Train.RightColumn}" Row="{Binding Train.RightRow}" CellGap="10" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
-              <Text Text="Eligible data" FontSize="20" FontRole="SectionTitle" />
-              <Text Text="Provide an existing dataset optionally, or let the mentor prepare candidate data from your objective. Existing data stays intact." TextWrapping="Wrap" />
+            <Container id="train-data-card" IsVisible="{Binding Train.Step.data}" Type="Vertical Stack" CellGap="9">
+              <Text Text="Training examples" FontSize="17" FontRole="SectionTitle" />
               <Container Type="Wrap" CellGap="8">
                 <Button id="train-choose-data" Content="Choose dataset…" AccessibleName="Choose existing training dataset" />
                 <Button id="train-clear-data" Content="Clear selection" AccessibleName="Clear selected dataset" />
               </Container>
               <Text id="train-dataset" AccessibleName="Selected training dataset" TextWrapping="Wrap" />
-              <Text Text="Accepted source: local JSON containing a rows array of prompt/response pairs, up to 64 rows and 1 MiB. Saving pins the exact source bytes." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Choose a JSON file with up to 64 prompt and response pairs, up to 1 MiB." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               <Text Text="Generated candidate rows" />
               <Input id="train-rows" Type="Text" AccessibleName="Generated candidate rows" />
               <Text Text="Mentor output token limit" />
               <Input id="train-tokens" Type="Text" AccessibleName="Mentor output token limit" />
               <Text Text="Training constraints" />
               <Input id="train-constraints" Type="Text" AccessibleName="Training constraints" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="110" MaxHeight="240" />
-              <Text Text="Provenance &amp; held-out data" FontWeight="700" />
-              <Text Text="Preparation retains separate train, validation and final held-out candidate splits. Independent eligibility, corpus import and evaluation still have to pass. Temporary or excluded sources are not admitted by this interface." TextWrapping="Wrap" />
             </Container>
-          </Container>
-          <Container Type="Vertical Stack" CellGap="12" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
-            <Text Text="Device allocation &amp; limits" FontSize="20" FontRole="SectionTitle" TextWrapping="Wrap" />
-            <Text Text="Choose discovered devices. Combining devices does not pool their memory; the selected backend must support the exact workload distribution." TextWrapping="Wrap" />
+            <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Train.Step.limits}">
+              <Text Text="Devices and limits" FontSize="17" FontRole="SectionTitle" />
             <Container Type="Grid" ColumnSizes="{Binding Train.Columns}" RowSizes="{Binding Train.Rows}" CellGap="16">
               <Container Type="Vertical Stack" CellGap="8">
                 <Text Text="First device" />
@@ -156,7 +128,36 @@
                 <Input id="train-inactivity" Type="Text" AccessibleName="Training inactivity threshold minutes" />
               </Container>
             </Container>
-            <Text Text="Foreground policy · Checkpoint and yield through the independent supervisor. Unsupported resource constraints block admission instead of being silently ignored." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Saving a setup does not start a run. Limits are checked before training begins." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+            <Text id="train-saved" AccessibleName="Saved training setup" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container Type="Wrap" CellGap="8">
+              <Button id="train-continue" Content="{Binding Train.ContinueLabel}" IsVisible="{Binding Train.HasNextStep}" AccentRole="Primary" MinHeight="36" CornerRadius="18" Padding="16 8" />
+              <Button id="train-save" Content="Save setup" AccessibleName="Save training setup" IsVisible="{Binding Train.Step.limits}" AccentRole="Primary" MinHeight="36" CornerRadius="18" Padding="16 8" />
+              <Button id="train-discard" Content="Discard changes" IsVisible="{Binding Train.Unsaved}" MinHeight="36" CornerRadius="18" Padding="14 7" Background="Transparent" BorderWidth="0" />
+            </Container>
+          </Container>
+          <Container Type="Wrap" CellGap="8" IsVisible="{Binding Train.ShowStart}">
+            <Button id="train-start" IsVisible="{Binding Train.CanOfferStart, fallback=false}" Content="Start run" AccessibleName="Start training workflow" AccentRole="Primary" MinHeight="36" CornerRadius="18" Padding="15 7" />
+            <Button id="train-pause" IsVisible="{Binding Train.ShowRunPages, fallback=false}" Content="Pause at checkpoint" AccessibleName="Pause training at checkpoint" MinHeight="36" CornerRadius="18" Padding="15 7" />
+            <Button id="train-resume" IsVisible="{Binding Train.ShowRunPages, fallback=false}" Content="Resume from checkpoint" AccessibleName="Resume training from checkpoint" MinHeight="36" CornerRadius="18" Padding="15 7" />
+            <Button id="train-cancel" IsVisible="{Binding Train.ShowRunPages, fallback=false}" AccentRole="Negative" Content="Cancel run" AccessibleName="Cancel training run" MinHeight="36" CornerRadius="18" Padding="15 7" />
+          </Container>
+        <Container Type="Vertical Stack" IsVisible="{Binding Train.Run}" CellGap="8">
+          <Text id="train-run-identity" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Container Type="Wrap" CellGap="18">
+            <Container Type="Vertical Stack" CellGap="6" Padding="18" MinWidth="200" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
+              <Text Text="Current run" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="train-current" FontWeight="700" TextWrapping="Wrap" />
+            </Container>
+            <Container Type="Vertical Stack" CellGap="6" Padding="18" MinWidth="200" MaxWidth="440" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
+              <Text Text="Serving checkpoint" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="train-serving" FontWeight="700" TextWrapping="Wrap" />
+            </Container>
+            <Container Type="Vertical Stack" CellGap="6" Padding="18" MinWidth="200" MaxWidth="440" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
+              <Text Text="Dreaming" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="train-dreaming" FontWeight="700" TextWrapping="Wrap" />
+            </Container>
           </Container>
         </Container>
         <Container Type="Vertical Stack" CellGap="16" IsVisible="{Binding Train.Run}">
@@ -185,6 +186,7 @@
         <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Train.HasPending}">
           <Text id="train-pending" TextWrapping="Wrap" Role="status" />
           <Button id="train-reconcile" Content="Reconcile command" AccessibleName="Reconcile pending Train command" HorizontalAlignment="Left" />
+        </Container>
         </Container>
       </Container>
     </Page>

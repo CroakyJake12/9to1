@@ -67,6 +67,7 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
         foreach (var key in "status heading subtitle readiness dataset saved current serving dreaming recent progress captured history detail-heading detail-body run-identity pending".Split(' '))
             Mount(key, new TextBlock());
         foreach (var key in ("overview setup run episodes candidate checkpoints preferences data rewards lineage evaluation recovery retention adapters more " +
+            "step-goal step-models step-data step-limits continue open-run " +
             "new refresh save discard choose-data clear-data start pause resume cancel reconcile retry-gate verify-candidate admit").Split(' '))
         {
             var button = new Button();
@@ -104,6 +105,7 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
                 SelectRun(selected.Id[..split], selected.Id[(split + 1)..]);
                 await _session.SelectAsync(_selectedKind, _selectedId, token);
                 await ReadSelectedAsync(token);
+                if (_active) ShowPage("run");
             }));
         };
         SizeChanged += (_, _) => Layout();
@@ -129,6 +131,7 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
     private void Label(string key, string value)
     {
         if (_disposed) return;
+        if (key == "status") _bindings.Set("Train.HasStatus", !string.IsNullOrWhiteSpace(value));
         if ((_ui[key] as TextBlock)?.Text != value)
             CuiPropertyPresentation.Set(_ui[key], "Text", value, CuiPropertyLevel.Instance, "Train", order: 2);
     }
@@ -258,8 +261,8 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
             if (Current(generation))
             {
                 var disconnected = error is HttpRequestException || error is IOException { InnerException: System.Net.Sockets.SocketException };
-                Label("status", disconnected ? "Can’t reach Dulche. Check the local service, then refresh." : error.Message);
-                if (catalogue && disconnected) Label("recent", "Reconnect Dulche to see recent activity.");
+                Label("status", disconnected ? "Dulche is offline. Reconnect to save or start a run." : error.Message);
+
             }
         }
         finally
@@ -326,12 +329,10 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
                 var state = TrainJson.Text(row, "state", TrainJson.Text(row, "phase", "unknown"));
                 var title = kind == "objectives" ? TrainJson.Text(row, "objective") : TrainJson.Text(row, "workflow", id);
                 if (title.Length > 90) title = title[..90] + "…";
-                return new Choice(kind + ":" + id, TrainJson.Pretty(state) + " · " + title + " · " + id);
+                return new Choice(kind + ":" + id, title + "  ·  " + TrainJson.Pretty(state));
             }));
         Choices("runs", runs, _selectedKind + ":" + _selectedId);
-        _bindings.Set("Train.HasRuns", runs.Count > 0);
-        Label("recent", runs.Count == 0 ? "No saved objectives or training runs." :
-            string.Join("\n", runs.TakeLast(12).Reverse().Select(x => x.Label)));
+        Label("recent", runs.Count == 1 ? "1 saved" : $"{runs.Count:N0} saved");
         PresentReadiness();
     }
 
@@ -473,8 +474,8 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
             _dirty = false;
             Label("dataset", _seed is null ? "No existing dataset selected. The mentor will prepare candidate text from your objective." :
                 Path.GetFileName(_seed.Path) + "\nSHA-256 " + _seed.Sha256 + "\nThe original file is preserved.");
-            Label("saved", _session.State.Setup is null ? "No configuration saved." :
-                "Saved revision " + setup.Id + " · " + setup.SavedAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture));
+            Label("saved", _session.State.Setup is null ? "" :
+                "Saved " + setup.SavedAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture));
         }
         finally { _assigning = previous; }
     }
