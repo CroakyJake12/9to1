@@ -73,7 +73,7 @@ Version=1.0
 Type=Application
 Name=9to1
 Comment=Open the 9to1 workspace (latest promoted stable build)
-Exec="$launcher_path"
+Exec=$launcher_path
 TryExec=$launcher_path
 $icon_line
 Terminal=false
