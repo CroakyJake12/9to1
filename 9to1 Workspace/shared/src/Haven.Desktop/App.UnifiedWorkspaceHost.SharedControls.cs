@@ -650,7 +650,7 @@ public sealed partial class App
             return true;
         }
 
-        /// <summary>Opens Home's real Models/Discover destination in the originating tab through the
+        /// <summary>Opens Home's Models destination beside the originating app through the
         /// shared Browse navigation owner. The picker closes only after the navigation was actually
         /// queued, so a refusal leaves the current picker intact rather than stranding the user.</summary>
         private bool OpenModelHubDiscover()
@@ -658,7 +658,7 @@ public sealed partial class App
             if (!IsCurrent || _workspace is not { } workspace || _chrome?.State.SelectedTabId is not { } tabId)
                 return false;
             var queued = workspace.QueueNavigation(
-                new BrowseNavigationIntent(tabId, AppContentAddress.Parse("browse://home/models"), OpenInNewTab: false),
+                new BrowseNavigationIntent(tabId, AppContentAddress.Parse("browse://home/models"), OpenInNewTab: true),
                 Task.CompletedTask);
             if (queued) HideSharedPanel();
             return queued;

@@ -543,7 +543,24 @@
                   </Container>
                 </Container>
                 <Container id="settings-controls-column" Column="1" Type="Vertical Stack" CellGap="18">
-                  <Container id="settings-model-reasoning" Type="Vertical Stack" CellGap="4">
+                  <Container id="settings-outcome" Type="Vertical Stack" CellGap="5" IsVisible="{Binding ShowOutcome, fallback=false}">
+                    <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                      <Text Text="{Binding OutcomeName}" FontSize="15" FontWeight="700" TextWrapping="Wrap" />
+                      <Text Column="1" Text="{Binding OutcomeMark}" FontSize="15" FontWeight="750" Foreground="{Resource CuiAccentTextForegroundBrush}" />
+                    </Container>
+                    <Input id="settings-outcome-slider" Type="Slider" Class="cui-spectrum" Minimum="0" Maximum="6"
+                           TickFrequency="1" IsSnapToTickEnabled="true" SmallChange="1" LargeChange="1"
+                           Value="{Binding OutcomeStep, Mode=TwoWay}" Height="40" MinHeight="40" HorizontalAlignment="Stretch"
+                           AccessibleName="Reasoning and work mode" AccessibleDescription="{Binding OutcomeDescription}" />
+                    <Text Text="{Binding OutcomeDescription}" Foreground="{Resource CuiTextSoftBrush}" FontSize="13" TextWrapping="Wrap" />
+                    <Container Type="Wrap" CellGap="8">
+                      <Button id="settings-outcome-default" Action="SaveDefaultOutcome" Content="{Binding OutcomeSaveLabel}" FontSize="13" FontWeight="650"
+                              Padding="13 6" MinHeight="34" CornerRadius="17" IsEnabled="{Binding CanSaveOutcome}" Tooltip="Set the default for new tabs and conversations" />
+                      <Button id="settings-outcome-reset" Action="UseDefaultOutcome" Content="{Binding OutcomeResetHint}" IsVisible="{Binding ShowOutcomeReset}"
+                              MinHeight="34" Padding="13 6" CornerRadius="17" BorderWidth="0" Background="Transparent" />
+                    </Container>
+                  </Container>
+                  <Container id="settings-model-reasoning" Type="Vertical Stack" CellGap="4" IsVisible="{Binding ShowProviderReasoning, fallback=true}">
                     <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="16" MinHeight="22">
                       <Text Text="Reasoning" FontSize="14" FontWeight="750" VerticalAlignment="Center" TextWrapping="Wrap" />
                       <Text id="settings-model-reasoning-value" Column="1" Text="{Binding CompactRequestedReasoning}" FontSize="13" FontWeight="750"

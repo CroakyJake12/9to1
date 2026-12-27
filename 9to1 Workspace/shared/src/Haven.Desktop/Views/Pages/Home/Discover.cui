@@ -119,7 +119,7 @@
             <Button id="catalogue-back" IsVisible="{Binding models.inMarketplace, fallback=false}" Action="models.back"
                     Tooltip="{Binding models.backLabel}" AccessibleName="{Binding models.backLabel}" Interactive="{Binding models.canChangeSource, fallback=true}"
                     Width="36" Height="36" MinHeight="36" Padding="8" Margin="0 0 9 0" Background="Transparent" BorderWidth="0" CornerRadius="18" VerticalAlignment="Top">
-              <Image Source="icon:arrow-left" Width="18" Height="18" IsHitTestVisible="False" />
+              <Image id="add-model-back-icon" Source="icon:arrow-left" Width="18" Height="18" IsHitTestVisible="False" />
             </Button>
             <Container Column="1" Type="Vertical Stack" CellGap="5">
               <Text Text="{Binding models.title, fallback=Models}" FontSize="{Binding models.headingSize, fallback=25}" FontRole="PageTitle" VerticalAlignment="Center" MinHeight="36" />
@@ -161,7 +161,7 @@
         <Container Type="Wrap" CellGap="10" IsVisible="{Binding models.backVisible, fallback=false}">
           <Button id="discover-back" AccessibleName="Back to models" Tooltip="Back to models" Action="models.back"
                   Width="34" Height="34" MinHeight="34" BorderWidth="0" Padding="8" Background="Transparent" CornerRadius="17">
-            <Image Source="icon:arrow-left" Width="17" Height="17" IsHitTestVisible="False" />
+            <Image id="discover-back-icon" Source="icon:arrow-left" Width="17" Height="17" IsHitTestVisible="False" />
           </Button>
           <Button id="discover-save-model" Content="{Binding model.saveLabel, fallback=Save model}" Action="models.save" IsVisible="{Binding models.modelActionsVisible, fallback=false}" IsEnabled="{Binding model.canSave, fallback=false}" Tooltip="{Binding model.saveReason}" AccessibleDescription="{Binding model.saveReason}" MinHeight="30" Padding="10 6" />
           <Button id="discover-use-local-model" Content="Use model" Action="models.use" IsVisible="{Binding models.localDetails, fallback=false}" IsEnabled="{Binding model.canUse, fallback=false}" Tooltip="{Binding model.useReason}" AccessibleDescription="{Binding model.useReason}" AccentRole="Primary" MinHeight="30" Padding="10 6" />
@@ -281,7 +281,7 @@
         <Container id="discover-new-profile-view" Type="Vertical Stack" CellGap="14" IsVisible="{Binding setup.visible, fallback=false}" AccessibleName="New model profile">
           <Container id="setup-heading" Type="Grid" ColumnSizes="Auto 1fr" CellGap="12">
             <Button id="setup-cancel-top" AccessibleName="Back to models" Tooltip="Back to models" Action="CancelProviderSetup" Height="36" Width="36" Padding="0" CornerRadius="18" Chromeless="True">
-              <Image Source="icon:arrow-left" Width="17" Height="17" IsHitTestVisible="False" />
+              <Image id="setup-cancel-top-icon" Source="icon:arrow-left" Width="17" Height="17" IsHitTestVisible="False" />
             </Button>
             <Text Column="1" Text="New model profile" FontSize="24" FontRole="PageTitle" VerticalAlignment="Center" />
           </Container>

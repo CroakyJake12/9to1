@@ -105,6 +105,8 @@ internal sealed class HomeOutcomePicker(HomeModelOutcomes outcomes, HomeModelOut
         value = path switch
         {
             "ShowOutcome" => surface.CompactRole == "chat",
+            "ShowProviderReasoning" => surface.CompactRole != "chat",
+            "CompactEffectiveReasoning" when surface.CompactRole == "chat" => DescribeLevel(),
             "OutcomeStep" => (double)_value,
             "OutcomeName" => _value.Label(),
             "OutcomeMark" => _value.Mark(),
