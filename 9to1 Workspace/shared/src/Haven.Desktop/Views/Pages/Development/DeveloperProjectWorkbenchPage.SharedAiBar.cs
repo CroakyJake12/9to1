@@ -259,6 +259,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
     {
         lock (_gate)
         {
+            if (!_active || _work.IsRetiring || _businessToken.IsCancellationRequested)
+                throw new InvalidOperationException("The Build project closed.");
             var reference = _project.Reference;
             var file = CurrentSourceTab()?.Path;
             return new DeveloperAiTarget(
@@ -269,8 +271,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 RootId: reference.RootId,
                 RepositoryBindingId: reference.RepositoryBindingId,
                 CurrentSourcePath: file,
-                CurrentSourceRevision: null,
-                HostAllowsWrites: true);
+                CurrentSourceRevision: file is null ? null : CurrentDraftRevision().ToString(
+                    System.Globalization.CultureInfo.InvariantCulture) + "-" + AnnotationHash(CurrentEditorText()),
+                HostAllowsWrites: false) { ProjectName = _project.Project.Name };
         }
     }
 

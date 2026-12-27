@@ -1,10 +1,10 @@
+using System.Security.Cryptography;
 using System.Text.Json;
-using Haven.Application;
 using NineToOne.Cui.AI;
 
 namespace Haven.Application;
 
-/// <summary>Current canonical open Build/Dev target captured by the trusted host, not model arguments.</summary>
+/// <summary>Open Build target captured by the trusted host, never from model arguments.</summary>
 public sealed record DeveloperAiTarget(
     Guid WorkspaceId,
     long WorkspaceRevision,
@@ -14,54 +14,55 @@ public sealed record DeveloperAiTarget(
     string? RepositoryBindingId,
     string? CurrentSourcePath,
     string? CurrentSourceRevision,
-    bool HostAllowsWrites);
+    bool HostAllowsWrites)
+{
+    public string? ProjectName { get; init; }
 
-/// <summary>Permission-filtered semantic context for the shared Dulche coordinator.
-/// Captures the actual open Build project/source revision and requires explicit authority.</summary>
+    // Bind responses to the whole target, including path, workspace, repository and draft.
+    public ResourceScope MetadataScope() => new("dev.project", ProjectId.ToString("D"),
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(this))), ResourceAccess.Read);
+}
+
+/// <summary>Only the registered owner can issue a valid observation of an open project.</summary>
+public interface IDeveloperAiProjectRead : IOriginalCanonicalReadContext
+{
+    AuthenticatedResourceActor Actor { get; }
+    DeveloperAiTarget Target { get; }
+}
+
+/// <summary>Supplies only project and editor metadata, without granting file access.</summary>
 public sealed class DeveloperAppAiContext(
-    Func<CancellationToken, ValueTask<DeveloperAiTarget?>> currentTarget,
+    Func<CancellationToken, ValueTask<IDeveloperAiProjectRead?>> currentTarget,
     ResourceAuthorizationService authorization) : IAppAiContext
 {
     public async ValueTask<AppAiContextSnapshot> CaptureAsync(CancellationToken cancellationToken)
     {
-        var target = await currentTarget(cancellationToken).ConfigureAwait(false)
-            ?? throw new InvalidOperationException("No canonical Build/Dev project is open.");
-
+        var read = await currentTarget(cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Open a Build project first.");
+        var target = read.Target;
+        var actor = read.Actor;
+        var scope = target.MetadataScope();
         if (target.WorkspaceId == Guid.Empty || target.ProjectId == Guid.Empty || target.RootId == Guid.Empty ||
-            target.WorkspaceRevision < 1 || target.ProjectRevision < 1)
-            throw new UnauthorizedAccessException("Build AI requires a committed canonical project identity and revision.");
-
-        var scope = new ResourceScope("dev.project", target.ProjectId.ToString(), target.ProjectRevision.ToString(), ResourceAccess.Read);
-        var actor = await authorization.AuthorizeAsync("dev.project.open", [scope], cancellationToken).ConfigureAwait(false)
-            ?? throw new UnauthorizedAccessException("Build AI cannot inspect this project.");
-
-        var current = await currentTarget(cancellationToken).ConfigureAwait(false);
-        if (current is null || current.WorkspaceId != target.WorkspaceId || current.ProjectId != target.ProjectId ||
-            current.RootId != target.RootId || current.WorkspaceRevision != target.WorkspaceRevision ||
-            current.ProjectRevision != target.ProjectRevision || current.CurrentSourceRevision != target.CurrentSourceRevision ||
-            current.HostAllowsWrites != target.HostAllowsWrites ||
-            await authorization.AuthorizeAsync("dev.project.open", [scope], cancellationToken).ConfigureAwait(false) != actor)
-            throw new UnauthorizedAccessException("Build target, revision or authority changed during context capture.");
+            target.WorkspaceRevision < 1 || target.ProjectRevision < 1 || target.HostAllowsWrites ||
+            read.OriginalScope != scope ||
+            await authorization.AuthorizeOriginalReadForActorAsync(actor, read,
+                "dev.project.open", [scope], cancellationToken).ConfigureAwait(false) != actor)
+            throw new UnauthorizedAccessException("Build cannot inspect this project.");
 
         var semantic = JsonSerializer.SerializeToElement(new
         {
-            target.WorkspaceId,
-            target.WorkspaceRevision,
-            target.ProjectId,
+            target.ProjectName,
             target.ProjectRevision,
-            target.RootId,
-            target.RepositoryBindingId,
             target.CurrentSourcePath,
             target.CurrentSourceRevision,
-            target.HostAllowsWrites,
+            target.HostAllowsWrites
         });
-
+        var name = string.IsNullOrWhiteSpace(target.ProjectName) ? "Build" : target.ProjectName;
+        var file = target.CurrentSourcePath;
         return new("dev", "Developer.Workspace", target.ProjectId.ToString(),
-            $"Build project {target.ProjectId} at revision {target.ProjectRevision}.",
-            target.CurrentSourcePath is null ? null : new("source-file", target.CurrentSourcePath, JsonSerializer.SerializeToElement(target.CurrentSourcePath)),
+            file is null ? name : name + " · " + file,
+            file is null ? null : new("source-file", file, JsonSerializer.SerializeToElement(file)),
             new Dictionary<string, JsonElement> { ["Build"] = semantic }, AppAiDataSensitivity.UserContent,
-            DateTimeOffset.UtcNow, target.CurrentSourceRevision ?? target.ProjectRevision.ToString(),
-            target.CurrentSourcePath is null ? [] : [target.CurrentSourcePath],
-            target.HostAllowsWrites ? "Editable; AI mutations require separate Home-brokered typed actions" : "ReadOnly");
+            DateTimeOffset.UtcNow, scope.Revision, file is null ? [] : [file], "ReadOnly");
     }
 }

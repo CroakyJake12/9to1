@@ -93,12 +93,12 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         _interfaceTheme = interfaceTheme;
         _lifetime = lifetime; _token = lifetime.Token;
         _startPreferences = startSettings is null ? null : new BuildProjectStartPreferences(
-            startSettings, request.ProfileId, RevalidateStartPreferencesAsync);
+            startSettings, request.ProfileId, RevalidateHomeProfileAsync);
     }
 
-    // Settings reads and final guarded commits may resume off the UI thread. The SAME
+    // Settings, context reads and final guarded commits may resume off the UI thread. The SAME
     // borrowed route still owns every actual profile/readiness check and its settlement.
-    private Task RevalidateStartPreferencesAsync(CancellationToken token)
+    private Task RevalidateHomeProfileAsync(CancellationToken token)
     {
         async Task RevalidateOnUiAsync()
         {
@@ -183,12 +183,8 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         if (factory is null) return;
         try
         {
-            var authorization = Haven.Desktop.App.Services?.GetService(typeof(ResourceAuthorizationService)) as ResourceAuthorizationService;
-            if (authorization is null) return;
-            var state = factory.Create(
-                new Haven.Application.DeveloperAppAiContext(
-                    _ => ValueTask.FromResult<Haven.Application.DeveloperAiTarget?>(page.CaptureSharedAiTarget()),
-                    authorization),
+            if (ContextFor(page) is not { } context) return;
+            var state = factory.Create(context,
                 new DeveloperAppAiActions(
                     page.ExecuteSharedAiOpenFileAsync,
                     page.SharedAiInspectJson,

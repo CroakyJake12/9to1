@@ -108,7 +108,8 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state) : IC
         if (_disposed) return false;
         return command switch
         {
-            "SetReadOnly" or "SetWriteMode" or "ChooseModel" or "ToggleModels" or "RefreshModels" => !Streaming,
+            "SetWriteMode" => false, // These three actions do not include an edit owner.
+            "SetReadOnly" or "ChooseModel" or "ToggleModels" or "RefreshModels" => !Streaming,
             "SelectNextModel" => _state.ModelPickerAvailable,
             "Expand" => _state.Mode == FloatingAiBarMode.Collapsed,
             "Collapse" => _state.Mode != FloatingAiBarMode.Collapsed && !Streaming,
@@ -197,8 +198,8 @@ internal sealed class DeveloperAppAiActions(
         ReadOnly("build.openFile", "Open source file in Build",
             "Open a registered source file inside the current project in its Haven Build tab.",
             """{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}"""),
-        ReadOnly("build.refreshPreview", "Refresh CUI draft preview",
-            "Recompile and show the current CUI draft preview without saving or running the app.",
+        ReadOnly("build.refreshPreview", "Refresh 9UI draft preview",
+            "Recompile and show the current 9UI draft preview without saving or running the app.",
             """{"type":"object","properties":{}}""")
     ];
 

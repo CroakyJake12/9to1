@@ -49,6 +49,7 @@ public sealed partial class App
             SiteNativeProjectAccessResolver? sitesResolver = null;
             HomeNotesResourceAdmissionSource? notesAdmission = null;
             var stacksBuildReadOwner = new BuildStackVirtualReadOwner();
+            var buildMetadata = new BuildBrowseAppContentSession.MetadataResolver();
             var notesResolver = new OriginalNotesResourceResolver(() => notesAdmission
                 ?? throw new InvalidOperationException("The SAME original Notes admission owner is not captured."));
             // Retain the actual constructed owner before any registration can fail. This
@@ -56,7 +57,7 @@ public sealed partial class App
             _actualWindowsHome = new(new FileHomeCoreStateStore(Path.Combine(paths.DataDirectory, "Home", "state.json")),
                 principal, paths, new("9to1.home.desktop.v1"),
                 protectedInstalledPeerVerifier: rootClient ?? (IHomeNativeInstalledPeerVerifier?)linuxRootClient,
-                originalResourceResolvers: OriginalWindowsDeveloperResolvers().Concat(OriginalGamesHudResolvers()).Concat(OriginalInstalledHomeAppsResolvers()).Concat(linuxRootClient is null ? Array.Empty<ICanonicalResourceAccessResolver>() : new ICanonicalResourceAccessResolver[] { linuxRootClient.OriginalPackageResourceResolver }).Concat([_actualAssistantTaskContextWriteResolver!, _actualAssistantMemoryWriteResolver!, _actualAssistantCapabilityInitializationResolver!, _actualAssistantMiniComputerOperationResolver!, _actualAssistantMiniComputerIdentityResolver!, _actualAutomationLibraryWriteResolver!, _actualAutomationCreationGraphRegistry!, _actualAssistantAttachmentReadResolver!, _actualAssistantAttachmentImportResolver!, _actualAssistantAttachmentEgressResolver!, _actualGeneratedUiResolver!, notesResolver, stacksBuildReadOwner]),
+                originalResourceResolvers: OriginalWindowsDeveloperResolvers().Concat(OriginalGamesHudResolvers()).Concat(OriginalInstalledHomeAppsResolvers()).Concat(linuxRootClient is null ? Array.Empty<ICanonicalResourceAccessResolver>() : new ICanonicalResourceAccessResolver[] { linuxRootClient.OriginalPackageResourceResolver }).Concat([_actualAssistantTaskContextWriteResolver!, _actualAssistantMemoryWriteResolver!, _actualAssistantCapabilityInitializationResolver!, _actualAssistantMiniComputerOperationResolver!, _actualAssistantMiniComputerIdentityResolver!, _actualAutomationLibraryWriteResolver!, _actualAutomationCreationGraphRegistry!, _actualAssistantAttachmentReadResolver!, _actualAssistantAttachmentImportResolver!, _actualAssistantAttachmentEgressResolver!, _actualGeneratedUiResolver!, notesResolver, stacksBuildReadOwner, buildMetadata]),
                 originalActionPolicies: OriginalWindowsDeveloperPolicies().Concat(OriginalGamesHudPolicies()).Concat(OriginalInstalledHomeAppsPolicies()).Concat(linuxRootClient is null ? Array.Empty<IHomeActionPolicySource>() : new IHomeActionPolicySource[] { new HomeNativePackageActionPolicies() }).Concat([new FilesNativeBrowserActionPolicySource(), new FilesOriginalBrowserDownloadActionPolicySource(), new SiteNativeActionPolicies(), _actualAssistantTaskContextWritePolicy!, _actualAssistantMemoryWritePolicy!, new HomeUcmlContextActionPolicy(), _actualAssistantCapabilityInitializationPolicy!, _actualAssistantMiniComputerOperationPolicy!, _actualAssistantMiniComputerIdentityPolicy!, _actualAutomationLibraryWritePolicy!, _actualAutomationCreationGraphPolicy!, _actualAssistantAttachmentReadPolicy!, _actualAssistantAttachmentImportPolicy!, _actualAssistantAttachmentEgressPolicy!, _actualGeneratedUiPolicy!, new HomeModelRouteActionPolicies(), new HomeNotesActionPolicies(), new global::HavenOS.Apps.Canvas.CanvasNativeActionPolicies(), new FlowNativeActionPolicies(), stacksBuildReadOwner]),
                 originalBorrowedHomeStartupExpected: _actualLinuxNativeHomeStartupOwner is not null,
                 configureOriginalPackageService: linuxRootClient is null ? null : linuxRootClient.CreateOriginalPackageOperationsService,
@@ -76,6 +77,7 @@ public sealed partial class App
                         bundledSpaces.RegisterHome(registered);
                     }
                     registered.Add(typeof(HomeNotesResourceAdmissionSource), notesAdmission);
+                    registered.Add(typeof(BuildBrowseAppContentSession.MetadataResolver), buildMetadata);
                     registered.Add(typeof(BuildStackVirtualReadAdmission), new BuildStackVirtualReadAdmission(
                         stacksBuildReadOwner, owners.StateStore, owners.Profiles, owners.Resources, owners.Permissions, owners.Broker));
                     return registered;
