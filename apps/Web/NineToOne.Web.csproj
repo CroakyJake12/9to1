@@ -100,4 +100,5 @@
     <Error Condition="'@(BrowserSkiaNativeInput)' == ''" Text="The browser host requires the pinned SkiaSharp native WebAssembly library input." />
     <Error Condition="'@(BrowserHarfBuzzNativeInput)' == ''" Text="The browser host requires the pinned HarfBuzzSharp native WebAssembly library input." />
   </Target>
+  <Import Project="../../framework/CUI/Compiler/buildTransitive/CakeOS.Cui.Validation.targets" />
 </Project>

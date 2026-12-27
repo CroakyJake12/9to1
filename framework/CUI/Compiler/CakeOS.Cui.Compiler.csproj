@@ -22,6 +22,7 @@
   <ItemGroup>
     <None Include="buildTransitive/CakeOS.Cui.props" Pack="true" PackagePath="buildTransitive/CakeOS.Cui.props" />
     <None Include="buildTransitive/CakeOS.Cui.targets" Pack="true" PackagePath="buildTransitive/CakeOS.Cui.targets" />
+    <None Include="buildTransitive/CakeOS.Cui.Validation.targets" Pack="true" PackagePath="buildTransitive/CakeOS.Cui.Validation.targets" />
   </ItemGroup>
   <!-- The task references this compiler, so it cannot be a normal reverse project
        reference. Pack runs after this project's build. Build the tool against those

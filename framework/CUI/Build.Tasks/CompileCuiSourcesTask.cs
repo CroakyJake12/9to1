@@ -29,6 +29,9 @@ public sealed class CompileCuiSourcesTask : Microsoft.Build.Utilities.Task
     /// default), an item missing CopyToPublishDirectory inherits publish from a real output-copy mode;
     /// when false, no default publish is inferred and only explicit valid modes publish.</summary>
     public bool DefaultCopyToPublishDirectoryMetadata { get; set; } = true;
+    /// <summary>Canonical interface icon catalogue TSV used by the compile-time icon-key guard.
+    /// Empty skips icon-key validation (for example isolated compiler fixtures).</summary>
+    public string IconKeysFile { get; set; } = "";
     public string[] RequiredCapabilities { get; set; } = [];
     public ITaskItem[] ResourcesToSnapshot { get; set; } = [];
     [Output] public ITaskItem[] CompiledArtifacts { get; private set; } = [];
@@ -49,6 +52,27 @@ public sealed class CompileCuiSourcesTask : Microsoft.Build.Utilities.Task
         try
         {
             var root = Path.GetFullPath(BuildPath(ProjectDirectory));
+            IReadOnlySet<string>? iconKeys = null;
+            if (!string.IsNullOrWhiteSpace(IconKeysFile))
+            {
+                var cataloguePath = Path.GetFullPath(BuildPath(IconKeysFile));
+                if (!File.Exists(cataloguePath))
+                {
+                    Error(CuiMarkupValidation.UnreadableIconCatalogueCode, cataloguePath,
+                        $"Canonical CUI interface icon catalogue was not found at '{cataloguePath}'.");
+                    return false;
+                }
+                try
+                {
+                    iconKeys = CuiMarkupValidation.LoadIconKeys(cataloguePath);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    Error(CuiMarkupValidation.UnreadableIconCatalogueCode, cataloguePath,
+                        $"Canonical CUI interface icon catalogue could not be read: {error.Message}");
+                    return false;
+                }
+            }
             var files = Sources.Select(item => Path.GetFullPath(BuildPath(item.ItemSpec), root))
                 .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
                 .Order(StringComparer.Ordinal).ToArray();
@@ -69,7 +93,12 @@ public sealed class CompileCuiSourcesTask : Microsoft.Build.Utilities.Task
                 var bytes = File.ReadAllBytes(path);
                 var text = System.Text.Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF');
                 var name = Path.GetRelativePath(root, path).Replace('\\', '/');
-                var document = new CuiRichParser().Parse(text, name);
+                var parser = new CuiRichParser();
+                var document = parser.Parse(text, name);
+                foreach (var issue in CuiMarkupValidation.Validate(document, iconKeys))
+                    Log.LogError("CUI", issue.Code, null, path,
+                        issue.Span.Start.Line, issue.Span.Start.Column,
+                        issue.Span.End.Line, issue.Span.End.Column, issue.Message);
                 inputs.Add(new(path, name, bytes, text, document));
             }
             if (Log.HasLoggedErrors) return false;

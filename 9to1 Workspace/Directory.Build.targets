@@ -1,7 +1,10 @@
 <!--
   FILE DOCUMENTATION
   Where: Directory.Build.targets in the repository support layer.
-  What: Reserved for repository-wide post-project build targets.
-  Why: Package versions are managed by Directory.Packages.props during NuGet evaluation.
+  What: Repository-wide post-project build targets for first-party 9to1 Workspace projects.
+  Why: Every app build validates its authored CUI markup (duplicate control IDs and missing
+       canonical icon keys) at compile time instead of discovering the defect at Haven startup.
 -->
-<Project />
+<Project>
+  <Import Project="$(MSBuildThisFileDirectory)../framework/CUI/Compiler/buildTransitive/CakeOS.Cui.Validation.targets" />
+</Project>
