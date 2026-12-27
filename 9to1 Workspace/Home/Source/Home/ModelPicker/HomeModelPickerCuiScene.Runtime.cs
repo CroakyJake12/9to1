@@ -89,10 +89,6 @@ public sealed partial class HomeModelPickerCuiSurface
             entry.ModelId, entry.Alias }.Any(value => value?.Contains(_modelQuery.Trim(),
                 StringComparison.OrdinalIgnoreCase) == true);
 
-    private bool IsSelected(HomeModelPickerCatalogueEntry entry) => CompactIdentity is { } selected &&
-        selected.ProviderId == entry.ProviderId && selected.ModelId == entry.ModelId &&
-        selected.ArtifactRevision == entry.ArtifactRevision;
-
     /// <summary>The V7 picker visibility choice saved in Model Hub for each configured profile.
     /// Keyed by exact model stable identity; a missing entry means no profile is saved yet.</summary>
     private readonly Dictionary<string, bool> _savedProfileVisibility = new(StringComparer.Ordinal);
@@ -165,9 +161,12 @@ public sealed partial class HomeModelPickerCuiSurface
 
     private HomeModelPickerCatalogueRow[] CompactCatalogueRows()
     {
+        var current = SessionModel;
         var rows = Catalogue.Where(entry => MatchesCompactCapability(entry, CompactRole)
-                && MatchesModelQuery(entry) && IsPickerVisible(entry) && !IsSelected(entry))
-            .Select(entry => new HomeModelPickerCatalogueRow(entry, CompactRole, IsSelected(entry),
+                && MatchesModelQuery(entry) && IsPickerVisible(entry) && (current == null ||
+                    current.ProviderId != entry.ProviderId || current.ModelId != entry.ModelId ||
+                    current.ArtifactRevision != entry.ArtifactRevision))
+            .Select(entry => new HomeModelPickerCatalogueRow(entry, CompactRole, false,
                 canChoose: CanEditCompactRoute && !_preparationWaiting)).ToList();
         return rows.ToArray();
     }
@@ -201,12 +200,14 @@ public sealed partial class HomeModelPickerCuiSurface
         { State: "failed" } => "Failed",
         { State: "unloaded" or "stopped" } => "Unloaded",
         null when !_catalogueObserved => "Checking…",
+        null when CompactIdentity == null && ConversationModel is { } active =>
+            active.IsLocal == true ? "On device" : "Selected",
         _ => "Unavailable"
     };
 
     private string SessionContextHint => _savedContextPolicy is { } saved
         ? $"Configured context · {saved.EffectiveTokens:N0} tokens"
-        : CompactCatalogueModel?.ContextWindow is > 0 and var capacity
+        : SessionModel?.ContextWindow is > 0 and var capacity
             ? $"Context capacity · {capacity:N0} tokens" : "Context capacity unavailable";
 
     private bool TryGetRuntimeValue(string path, out object? value)
@@ -236,7 +237,7 @@ public sealed partial class HomeModelPickerCuiSurface
             case "CompactRuntimeBusy": value = _preparationWaiting || CurrentRuntime?.IsBusy == true; return true;
             case "SessionContext":
                 value = _savedContextPolicy is { } saved ? $"{saved.EffectiveTokens:N0}" :
-                    CompactCatalogueModel?.ContextWindow is > 0 and var capacity ? $"{capacity:N0}" : "—";
+                    SessionModel?.ContextWindow is > 0 and var capacity ? $"{capacity:N0}" : "—";
                 return true;
             case "SessionContextHint": value = SessionContextHint; return true;
             case "SessionLoadState": value = SessionLoadState; return true;

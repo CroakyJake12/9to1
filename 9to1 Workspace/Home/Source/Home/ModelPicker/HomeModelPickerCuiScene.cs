@@ -178,8 +178,8 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             case "CanInspectContext": value = _firstTimeContext is null && CompactIdentity is not null; return true;
             case "InspectingContext": value = _firstTimeContext is null && IsSectionOpen("context"); return true;
             case "ShowSessionTile": value = CompactIdentity is not null || CompactRole == MainRole; return true;
-            case "HasCurrentModel": value = CompactIdentity is not null; return true;
-            case "ModelListLabel": value = CompactIdentity is null ? "Choose a model" : "Switch Model"; return true;
+            case "HasCurrentModel": value = HasSessionSelection; return true;
+            case "ModelListLabel": value = !HasSessionSelection ? "Choose a model" : "Switch Model"; return true;
             case "CompactModelOpen": value = IsSectionOpen("model"); return true;
             case "CompactParticipantOpen": value = IsSectionOpen("participant"); return true;
             case "CompactContextChevron": value = SectionChevron("context"); return true;
@@ -344,6 +344,11 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             StringComparer.Ordinal.Equals(entry.ArtifactRevision, identity.ArtifactRevision))
         : null;
 
+    // Presentation only. Context edits, loads and persistent route mutations
+    // must still use the configured identity, never an inferred conversation.
+    public bool HasSessionSelection => CompactIdentity != null || ConversationModel != null;
+    private HomeModelPickerCatalogueEntry? SessionModel => CompactIdentity == null ? ConversationModel : CompactCatalogueModel;
+
     // A chat may already have an admitted model before the first profile
     // selection. Showing it here does not create a route or enable execution.
     private string CompactDisplayName => CompactCatalogueModel?.DisplayName ??
@@ -475,7 +480,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
 
     private bool IsSectionOpen(string section) =>
         _compactSections.TryGetValue((CompactRole, section), out var open)
-            ? open : section == "model" && CompactIdentity is null;
+            ? open : section == "model" && !HasSessionSelection;
 
     internal void FinishCompactChoice()
     {

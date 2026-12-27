@@ -128,7 +128,8 @@ internal sealed class HomeOutcomePicker(HomeModelOutcomes outcomes, HomeModelOut
 
     private string DescribeLevel()
     {
-        if (string.IsNullOrWhiteSpace(surface.EffectiveModelId)) return "Choose a model to see its effort setting";
+        if (!surface.HasSessionSelection && string.IsNullOrWhiteSpace(surface.EffectiveModelId))
+            return "Choose a model";
         var levels = surface.EffectiveAdvertisedReasoningIds;
         if (levels.Count <= 1) return _value == ModelOutcome.AutonomousWork ? "9to1 · Ongoing review"
             : _value.SoftwareReviewPasses() switch

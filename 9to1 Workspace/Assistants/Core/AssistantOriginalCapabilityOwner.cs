@@ -286,7 +286,15 @@ public sealed partial class AssistantOriginalCapabilityOwner : IAssistantOrigina
                         ? "The current runtime is observed; canonical Task/Home approval remains required for each effect."
                         : "The actual current catalogue, model and prepared source context expose this runtime.";
                 }
-                if (!inherited || state is AssistantSupportState.Available or AssistantSupportState.RequiresAuthorization)
+                // A user allowlist is an upper bound. A non-project conversation
+                // cannot use workspace operations, and an allowed file operation
+                // must not turn every text-only request into a project requirement.
+                // Nothing unavailable enters the active list or dispatch tool names.
+                var missingProject = preferences is { Integrations: AssistantIntegrationMode.Allowlist } &&
+                    context is null && definition.IsBuiltIn && state == AssistantSupportState.NotConfigured &&
+                    definition.Availability is CapabilityAvailability.Available or CapabilityAvailability.PermissionRequired &&
+                    definition.Key is "read-file" or "write-file" or "run-tests" or "run-command";
+                if ((!inherited && !missingProject) || state is AssistantSupportState.Available or AssistantSupportState.RequiresAuthorization)
                     observations.Add(new(definition.Key, state, reason));
             }
             var observed = Array.AsReadOnly(observations.ToArray());

@@ -42,9 +42,19 @@ public sealed partial class DenAssistantCanonicalBridge
         // Detachment cannot erase an admitted query or manufacture model/resource rights.
         var snapshot = _originals.Invoke(() => (Active: selected.ActiveCapabilities.ToArray(),
             Required: selected.RequiredModelCapabilities.ToArray(), Support: selected.Observations.ToArray()));
-        if (snapshot.Support.Any(observation => observation.State is AssistantSupportState.Unsupported or
-                AssistantSupportState.NotConfigured or AssistantSupportState.RequiresInspection))
-            throw new AssistantCommandRefusedException("Some requested canonical capabilities are unavailable; inspect the current source observations before starting work.");
+        var unavailable = snapshot.Support.FirstOrDefault(item => item.State is AssistantSupportState.Unsupported or
+            AssistantSupportState.NotConfigured or AssistantSupportState.RequiresInspection);
+        if (unavailable != null)
+        {
+            // Describe only the known action, never user-defined IDs or provider errors.
+            var name = unavailable.Feature switch
+            {
+                "read-file" => "Reading files", "write-file" => "Writing files",
+                "run-tests" => "Running tests", "run-command" => "Running commands",
+                "computer-device-use" => "Computer access", _ => "An integration"
+            };
+            throw new AssistantCommandRefusedException(name + " is unavailable. Check the assistant’s integrations and model before starting.");
+        }
         if (snapshot.Required.Any(capability => !Enum.IsDefined(capability) || !actualModel.Supports(capability)))
             throw new AssistantCommandRefusedException("The fresh selected model does not support the actual narrowed capability requirement.");
         if (!Enum.IsDefined(selected.FilePermission) || !Enum.IsDefined(selected.CommandPermission) ||
