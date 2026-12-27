@@ -214,6 +214,7 @@ public static class RuntimeSafetyState
     /// Stores safe mode locally so this component can preserve the dependency, cache, or state between member calls.
     /// </summary>
     private static int _safeMode;
+    private static int _forcedSafeMode;
     /// <summary>
     /// Stores reason locally so this component can preserve the dependency, cache, or state between member calls.
     /// </summary>
@@ -222,7 +223,8 @@ public static class RuntimeSafetyState
     /// <summary>
     /// Reports whether safe mode applies to the current state.
     /// </summary>
-    public static bool IsSafeMode => Volatile.Read(ref _safeMode) == 1;
+    public static bool IsSafeMode => Volatile.Read(ref _safeMode) == 1 || Volatile.Read(ref _forcedSafeMode) == 1;
+    public static bool IsForcedSafeMode => Volatile.Read(ref _forcedSafeMode) == 1;
     /// <summary>
     /// Gets or updates reason, the bindable or domain state represented by this property.
     /// </summary>
@@ -237,12 +239,113 @@ public static class RuntimeSafetyState
         Volatile.Write(ref _safeMode, 1);
     }
 
+    /// <summary>Enables safe mode explicitly for this process run (for example via --safe-mode);
+    /// automatic startup recovery checks cannot clear it.</summary>
+    public static void EnableForcedSafeMode(string reason)
+    {
+        Volatile.Write(ref _reason, string.IsNullOrWhiteSpace(reason) ? "Safe recovery mode requested for this launch." : reason.Trim());
+        Volatile.Write(ref _forcedSafeMode, 1);
+        Volatile.Write(ref _safeMode, 1);
+    }
+
     /// <summary>
     /// Performs the disable safe mode step owned by this component.
     /// </summary>
     public static void DisableSafeMode()
     {
+        if (Volatile.Read(ref _forcedSafeMode) == 1) return;
         Volatile.Write(ref _safeMode, 0);
         Volatile.Write(ref _reason, string.Empty);
+    }
+
+    internal static void ResetForcedSafeModeForTests()
+    {
+        Volatile.Write(ref _forcedSafeMode, 0);
+        Volatile.Write(ref _safeMode, 0);
+        Volatile.Write(ref _reason, string.Empty);
+    }
+}
+
+/// <summary>Represents a component or tab target quarantined after repeated abnormal stops or failures.</summary>
+public sealed record QuarantinedOperationRecord(
+    string Key,
+    string Component,
+    string Label,
+    int FailureCount,
+    DateTimeOffset QuarantinedAtUtc,
+    string Reason);
+
+/// <summary>Represents a tracked in-flight runtime operation persisted independently of user data.</summary>
+public sealed record RuntimeOperationToken(string OperationId, string Component, string TargetKey, string Label);
+
+/// <summary>
+/// Shared transient crash-recovery ledger across all 9to1 apps. Tracks active operations,
+/// attributes abnormal shutdowns, quarantines implicated targets instead of crash-looping,
+/// and enforces bounded retries without modifying documents, conversations, or settings.
+/// </summary>
+public interface IRuntimeRecoveryLedger
+{
+    Task<IReadOnlyList<QuarantinedOperationRecord>> BeginRunAsync(bool previousRunUnclean, CancellationToken cancellationToken = default);
+    Task<RuntimeOperationToken> BeginOperationAsync(string component, string targetKey, string label, CancellationToken cancellationToken = default);
+    Task CompleteOperationAsync(RuntimeOperationToken token, CancellationToken cancellationToken = default);
+    Task<QuarantinedOperationRecord?> RecordFailureAsync(string component, string targetKey, string label, string reason, CancellationToken cancellationToken = default);
+    bool IsQuarantined(string targetKey);
+    bool ShouldAllowAutoResume(string targetKey);
+    IReadOnlyList<QuarantinedOperationRecord> GetQuarantined();
+    Task ResetQuarantineAsync(string targetKey, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Thread-safe bounded-retry circuit breaker reusable across components and worker processes.</summary>
+public sealed class BoundedOperationCircuitBreaker
+{
+    private readonly int _maxFailures;
+    private readonly TimeSpan _window;
+    private readonly TimeSpan _cooldown;
+    private readonly Queue<DateTimeOffset> _failures = new();
+    private DateTimeOffset? _openUntilUtc;
+    private readonly object _gate = new();
+
+    public BoundedOperationCircuitBreaker(int maxFailures = 3, TimeSpan? window = null, TimeSpan? cooldown = null)
+    {
+        if (maxFailures < 1) throw new ArgumentOutOfRangeException(nameof(maxFailures));
+        _maxFailures = maxFailures;
+        _window = window ?? TimeSpan.FromMinutes(15);
+        _cooldown = cooldown ?? TimeSpan.FromMinutes(2);
+    }
+
+    public bool IsOpen(DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            if (_openUntilUtc is { } until && now < until) return true;
+            if (_openUntilUtc is not null) _openUntilUtc = null;
+            return false;
+        }
+    }
+
+    public bool TryAllowAttempt(DateTimeOffset now) => !IsOpen(now);
+
+    public bool RecordFailure(DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            while (_failures.Count > 0 && now - _failures.Peek() > _window) _failures.Dequeue();
+            _failures.Enqueue(now);
+            if (_failures.Count >= _maxFailures)
+            {
+                _openUntilUtc = now + _cooldown;
+                return true;
+            }
+            return false;
+        }
+    }
+
+    public void RecordSuccess()
+    {
+        lock (_gate)
+        {
+            _failures.Clear();
+            _openUntilUtc = null;
+        }
     }
 }

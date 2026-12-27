@@ -109,6 +109,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
     private readonly BrowserDataService _data;
     private readonly IAppPaths _profilePaths;
     private readonly IBrowseTabSessionPersistence? _tabSessionPersistence;
+    private readonly Haven.Application.IRuntimeRecoveryLedger? _recoveryLedger;
     private readonly object _permissionStoreGate = new();
     private readonly Dictionary<string, BrowserSitePermissionStore> _permissionStores = new(StringComparer.Ordinal);
     private readonly BrowserPrivateProfileManager _privateProfiles;
@@ -137,11 +138,13 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         IBrowseAppContentFactory? appContentFactory,
         IBrowseInternalContentFactory? internalContentFactory,
         string homeProfileId,
-        IBrowseTabSessionPersistence? tabSessionPersistence)
+        IBrowseTabSessionPersistence? tabSessionPersistence,
+        Haven.Application.IRuntimeRecoveryLedger? recoveryLedger = null)
     {
         _profilePaths = paths;
         _data = new BrowserDataService(paths);
         _tabSessionPersistence = tabSessionPersistence;
+        _recoveryLedger = recoveryLedger;
         _permissionStores[homeProfileId] = new BrowserSitePermissionStore(paths, homeProfileId, homeProfileId);
         _privateProfiles = new BrowserPrivateProfileManager(paths.BrowserProfileDirectory);
         _enginePreferences = new BrowseEnginePreferencesStore(paths);
@@ -188,13 +191,14 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         IBrowseInternalContentFactory? internalContentFactory = null,
         string homeProfileId = "",
         IBrowseTabSessionPersistence? tabSessionPersistence = null,
-        bool deferBackgroundRestoration = false)
+        bool deferBackgroundRestoration = false,
+        Haven.Application.IRuntimeRecoveryLedger? recoveryLedger = null)
     {
         ArgumentNullException.ThrowIfNull(paths);
         var preferenceStore = new BrowseEnginePreferencesStore(paths);
         var preferences = await preferenceStore.LoadAsync(cancellationToken).ConfigureAwait(false);
         var chrome = new BrowseChrome(paths, engineFactory, automation, preferences,
-            appContentFactory, internalContentFactory, homeProfileId, tabSessionPersistence);
+            appContentFactory, internalContentFactory, homeProfileId, tabSessionPersistence, recoveryLedger);
         try
         {
             BrowseTabSessionProjection? projected = null;
@@ -218,7 +222,12 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 if (chrome._tabs.Any(existing => existing.Id == tab.Id || (IsHomeAddress(address!) && existing.IsHome && existing.ProfileId == effectiveProfileId))) continue;
                 // Retain the original record and document metadata in its owning
                 // window. Loading is not authority to discard an unmounted tab.
-                if (tabSessionPersistence is not null && tab.RestoreOnRequest && !IsHomeAddress(address!))
+                // Safe mode and crash-quarantined targets also pause automatically
+                // so one broken tab can never trap the app in a startup crash loop.
+                var pausedForSafety = Haven.Application.RuntimeSafetyState.IsSafeMode ||
+                    recoveryLedger?.IsQuarantined(address!.Value) == true;
+                if (tabSessionPersistence is not null && !IsHomeAddress(address!) &&
+                    (tab.RestoreOnRequest || pausedForSafety))
                 {
                     if (effectiveProfileId == homeProfileId)
                         chrome._pausedTabs.TryAdd(tab.Id, tab with { ProfileId = effectiveProfileId });
@@ -268,7 +277,26 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 chrome.RestoreSplitViews(projected);
             }
             foreach (var id in chrome._paneTabIds.Count == 2 ? chrome._paneTabIds.ToArray() : [chrome._selectedTabId])
-                await chrome.EnsureRestoredTabInitializedAsync(chrome.RequireTab(id), cancellationToken).ConfigureAwait(false);
+            {
+                var restoringTab = chrome.RequireTab(id);
+                Haven.Application.RuntimeOperationToken? op = null;
+                if (recoveryLedger is not null && !restoringTab.IsHome)
+                    op = await recoveryLedger.BeginOperationAsync("tab-restore", restoringTab.Address.Value, restoringTab.Title, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await chrome.EnsureRestoredTabInitializedAsync(restoringTab, cancellationToken).ConfigureAwait(false);
+                    if (op is not null && recoveryLedger is not null)
+                        await recoveryLedger.CompleteOperationAsync(op, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    if (recoveryLedger is not null && !restoringTab.IsHome)
+                        await recoveryLedger.RecordFailureAsync("tab-restore", restoringTab.Address.Value, restoringTab.Title, ex.Message, CancellationToken.None).ConfigureAwait(false);
+                    if (op is not null && recoveryLedger is not null)
+                        await recoveryLedger.CompleteOperationAsync(op, CancellationToken.None).ConfigureAwait(false);
+                    throw;
+                }
+            }
             chrome._status = chrome.SelectedRuntime().EngineState == BrowseEngineState.Ready
                 ? "Browse is ready."
                 : chrome.SelectedRuntime().Status;

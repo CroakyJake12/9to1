@@ -300,6 +300,9 @@ public sealed partial class App : Avalonia.Application
             var recovery = _startupRecovery ?? services.GetRequiredService<IStartupRecoveryCoordinator>();
             var recoveryState = await original.AwaitAsync(AcquireOriginalAppSynchronous(original,
                 () => recovery.BeginStartupAsync(CancellationToken.None)));
+            if (services.GetService<IRuntimeRecoveryLedger>() is { } recoveryLedger)
+                await original.AwaitAsync(AcquireOriginalAppSynchronous(original,
+                    () => recoveryLedger.BeginRunAsync(recoveryState.RecentUncleanStarts > 0, CancellationToken.None)));
             Stage("recovery-begin");
             AcquireOriginalAppSynchronous(original, () =>
             {
@@ -388,7 +391,7 @@ public sealed partial class App : Avalonia.Application
                 {
                     services.GetRequiredService<NotificationService>().Show(
                         "9to1 recovery safe mode",
-                        recoveryState.Reason + " Local Ollama chat and read-only workspace inspection remain available.",
+                        recoveryState.Reason + " Saved tabs are paused and can be reopened or closed from Settings without losing data.",
                         ToastKind.Warning, TimeSpan.FromSeconds(30));
                 })) return;
             }

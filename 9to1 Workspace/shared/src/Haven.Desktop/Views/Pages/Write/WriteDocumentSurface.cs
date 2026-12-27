@@ -21,6 +21,9 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
 
     private readonly Action<Action>? _originalCallbackOwner;
     private bool _retiring;
+    private bool _layoutSyncPosted;
+    private double? _pendingHeight;
+    private double? _pendingViewportWidth;
 
     public WriteDocumentSurface(Action<Action>? originalCallbackOwner = null)
     {
@@ -384,7 +387,9 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     public void Draw(HavenDrawingContext context, double opacity)
     {
         if (_editor is null || Bounds.Width <= 1) return;
-        BuildLayout();
+        // Never mutate HavenProperties.Height or raise layout callbacks inside Avalonia's
+        // render pass; doing so throws "Visual was invalidated during the render pass".
+        BuildLayout(allowInvalidation: false);
         foreach (var page in _workspaceForeground is null ? _pages : [])
         {
             var absolute = Absolute(page);
@@ -700,14 +705,15 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         }
     }
 
-    private void BuildLayout()
+    private void BuildLayout(bool allowInvalidation = true)
     {
         _layouts.Clear();
         _pages.Clear();
         if (Math.Abs(Bounds.Width - _lastReportedWidth) > 2)
         {
             _lastReportedWidth = Bounds.Width;
-            ViewportWidthChanged?.Invoke(Bounds.Width);
+            if (allowInvalidation) ViewportWidthChanged?.Invoke(Bounds.Width);
+            else SchedulePostRenderLayoutSync(height: null, viewportWidth: Bounds.Width);
         }
         if (_editor is null) return;
         if (_workspaceForeground is not null)
@@ -725,7 +731,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
                     rect.Width, Math.Max(1, rect.Height - measure.TopInset)), measure.Paragraph, measure.Table));
                 top += measure.Height + 10 * _zoom;
             }
-            SetValue(HavenProperties.Height, HavenLength.Px(Math.Max(320, top + 80)));
+            ApplyMeasuredHeight(Math.Max(320, top + 80), allowInvalidation);
             return;
         }
         // One document, three views of it (s8.B.b.ii.4-ii.6): Continuous is one
@@ -858,7 +864,43 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         var totalHeight = paginated && _pages.Count > 0
             ? _pages.Max(page => page.Bottom) + 10
             : Math.Max(entries.Count > 0 ? entries[^1].Geom.PageHeight : 480, cursorY + (entries.Count > 0 ? entries[^1].Geom.MarginBottom : 0));
-        SetValue(HavenProperties.Height, HavenLength.Px(Math.Max(700, totalHeight)));
+        ApplyMeasuredHeight(Math.Max(700, totalHeight), allowInvalidation);
+    }
+
+    private void ApplyMeasuredHeight(double targetHeight, bool allowInvalidation)
+    {
+        var current = GetValue(HavenProperties.Height);
+        if (current.Unit == HavenLengthUnit.Pixel && Math.Abs(current.Value - targetHeight) < 0.5) return;
+        if (allowInvalidation)
+        {
+            SetValue(HavenProperties.Height, HavenLength.Px(targetHeight));
+            return;
+        }
+        SchedulePostRenderLayoutSync(height: targetHeight, viewportWidth: null);
+    }
+
+    private void SchedulePostRenderLayoutSync(double? height, double? viewportWidth)
+    {
+        if (height is not null) _pendingHeight = height;
+        if (viewportWidth is not null) _pendingViewportWidth = viewportWidth;
+        if (_layoutSyncPosted || _retiring) return;
+        _layoutSyncPosted = true;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            _layoutSyncPosted = false;
+            if (_retiring) { _pendingHeight = null; _pendingViewportWidth = null; return; }
+            var nextHeight = _pendingHeight;
+            var nextWidth = _pendingViewportWidth;
+            _pendingHeight = null;
+            _pendingViewportWidth = null;
+            if (nextWidth is { } width) ViewportWidthChanged?.Invoke(width);
+            if (nextHeight is { } h)
+            {
+                var current = GetValue(HavenProperties.Height);
+                if (current.Unit != HavenLengthUnit.Pixel || Math.Abs(current.Value - h) >= 0.5)
+                    SetValue(HavenProperties.Height, HavenLength.Px(h));
+            }
+        }, Avalonia.Threading.DispatcherPriority.Background);
     }
 
     private MeasureResult Measure(NotesBlock block, double width)

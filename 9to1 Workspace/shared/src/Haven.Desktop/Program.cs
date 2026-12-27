@@ -75,6 +75,12 @@ internal static class Program
                 Environment.ExitCode = Services.OriginalLocalTaskConsole.RunAsync(args[1..]).GetAwaiter().GetResult();
                 return;
             }
+            if (args.Any(arg => string.Equals(arg, "--safe-mode", StringComparison.Ordinal)))
+            {
+                Haven.Application.RuntimeSafetyState.EnableForcedSafeMode(
+                    "Started in safe recovery mode (--safe-mode). Problematic session restoration is paused; your saved data is preserved.");
+                args = args.Where(arg => !string.Equals(arg, "--safe-mode", StringComparison.Ordinal)).ToArray();
+            }
             if (OperatingSystem.IsWindows())
                 SetCurrentProcessExplicitAppUserModelID(DesktopProductIdentity.WindowsAppId);
             BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);

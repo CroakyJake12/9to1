@@ -21,4 +21,5 @@
     <ProjectReference Include="..\Haven.SceneGraph\Haven.SceneGraph.csproj" />
   </ItemGroup>
   <ItemGroup><ProjectReference Include="../../../../framework/CUI/AI/NineToOne.Cui.AI.csproj" /></ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="Haven.Core.Tests" /></ItemGroup>
 </Project>

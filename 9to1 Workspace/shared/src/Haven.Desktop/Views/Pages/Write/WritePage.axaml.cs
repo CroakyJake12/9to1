@@ -30,6 +30,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
     private readonly IOllamaClient? _aiModels;
     private readonly NotesReadAloudController? _readAloud;
     private CancellationTokenSource _readAloudSessionCts = new();
+    private CancellationTokenSource? _aiProposalCts;
     private IReadOnlyList<NotesDocumentSummary> _documents = [];
     private int _documentIndex;
     private int _saveRunning;
@@ -1023,10 +1024,27 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         var selectedText = _route.SelectedText;
         if (!allowDocumentContext && string.IsNullOrWhiteSpace(selectedText)) { Publish(() => _route.SetStatus("Select text, or explicitly allow document context, before requesting an AI edit.")); return; }
         var context = allowDocumentContext ? string.Join("\n", NotesTextStatistics.EnumerateText(Document)) : string.Empty;
-        var result = await ObserveOriginalAsync(() => _ai.ProposeAsync(new NotesAiProposalRequest(Document.Id, _route.SelectedBlockId, instruction, selectedText, context, modelName, allowDocumentContext, Document.Citations), cancellationToken));
-        if (!CanPublishOriginal) return;
-        var change = new NotesAiChange { BlockId = _route.SelectedBlockId, Instruction = instruction.Trim(), OriginalContent = selectedText, ProposedContent = result.ProposedContent, Explanation = result.Explanation, CitationIds = result.CitationIds.ToList(), ProviderId = result.ProviderId, ModelName = result.ModelName, Status = NotesAiChangeStatus.Proposed, UserConsentRecorded = allowDocumentContext || !string.IsNullOrWhiteSpace(selectedText), SentDocumentContext = allowDocumentContext };
-        Document.AiChanges.Add(change); MarkDirty(); Publish(() => _route.SetPendingAiChange(change)); Publish(() => _route.SetStatus("AI proposal ready for review. Nothing has been applied.")); Publish(() => _bus.Fire("Write.Ai.Proposed"));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var previous = Interlocked.Exchange(ref _aiProposalCts, cts);
+        if (previous is not null)
+        {
+            try { await previous.CancelAsync(); } catch (ObjectDisposedException) { }
+        }
+        try
+        {
+            var result = await ObserveOriginalAsync(() => _ai.ProposeAsync(new NotesAiProposalRequest(Document.Id, _route.SelectedBlockId, instruction, selectedText, context, modelName, allowDocumentContext, Document.Citations), cts.Token));
+            if (!CanPublishOriginal || cts.IsCancellationRequested) return;
+            var change = new NotesAiChange { BlockId = _route.SelectedBlockId, Instruction = instruction.Trim(), OriginalContent = selectedText, ProposedContent = result.ProposedContent, Explanation = result.Explanation, CitationIds = result.CitationIds.ToList(), ProviderId = result.ProviderId, ModelName = result.ModelName, Status = NotesAiChangeStatus.Proposed, UserConsentRecorded = allowDocumentContext || !string.IsNullOrWhiteSpace(selectedText), SentDocumentContext = allowDocumentContext };
+            Document.AiChanges.Add(change); MarkDirty(); Publish(() => _route.SetPendingAiChange(change)); Publish(() => _route.SetStatus("AI proposal ready for review. Nothing has been applied.")); Publish(() => _bus.Fire("Write.Ai.Proposed"));
+        }
+        catch (OperationCanceledException)
+        {
+            if (CanPublishOriginal) Publish(() => _route.SetStatus("AI proposal cancelled. Document content was unchanged."));
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _aiProposalCts, null, cts);
+        }
     }
 
     private void OnAiApplyRequested(object? sender, EventArgs e) => RunOriginalEvent(() => OnAiApplyRequestedCoreAsync(sender, e));

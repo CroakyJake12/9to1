@@ -13,12 +13,14 @@ repo="${NINE_TO_ONE_REPO:-/home/jacob/Documents/GitHub/9to1-worktrees/consolidat
 profile_state="${NINE_TO_ONE_PROFILE_STATE:-$HOME/.local/state/9to1-latest-profile}"
 
 mode="launch"
+safe_mode_args=()
 case "${1:-}" in
     --verify) mode="verify"; shift ;;
     --status) mode="status"; shift ;;
     --direct) mode="direct"; shift ;;
+    --safe-mode) safe_mode_args=(--safe-mode); shift ;;
     --help|-h)
-        printf 'Usage: %s [--verify|--status|--direct [ARGS...]]\n' "$0"
+        printf 'Usage: %s [--safe-mode|--verify|--status|--direct [ARGS...]]\n' "$0"
         exit 0
         ;;
 esac
@@ -112,13 +114,13 @@ fi
 
 if [[ "$mode" == "direct" ]]; then
     cd -- "$release"
-    exec "$release/Haven" "$@"
+    exec "$release/Haven" "${safe_mode_args[@]}" "$@"
 fi
 
 if [[ -x "$repo/eng/development/operation-live-pilot.sh" ]]; then
     export XDG_STATE_HOME="$profile_state"
-    exec bash "$repo/eng/development/operation-live-pilot.sh" launch "$release"
+    exec bash "$repo/eng/development/operation-live-pilot.sh" launch "$release" "${safe_mode_args[@]}"
 fi
 
 cd -- "$release"
-exec "$release/Haven" "$@"
+exec "$release/Haven" "${safe_mode_args[@]}" "$@"

@@ -34,6 +34,8 @@ public sealed partial class BrowseChrome
             var group = _tabGroups.Any(savedGroup => savedGroup.Id.ToString("D") == item.Group) ? item.Group : string.Empty;
             var opened = await AddRuntimeAsync(id, item.Title, address!, item.Privacy, group, token, item.ProfileId,
                 restoring: true, isPinned: item.IsPinned == true, titleOverride: item.TitleOverride).ConfigureAwait(false);
+            if (_recoveryLedger is not null)
+                await _recoveryLedger.ResetQuarantineAsync(address!.Value, token).ConfigureAwait(false);
             _pausedTabs.TryRemove(id, out _);
             NormalizeTabPlacement();
             if (source.Id == _selectedTabId) SelectTabPresentation(opened.Id);

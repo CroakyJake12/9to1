@@ -287,6 +287,10 @@ public sealed partial class WritePage
             return actual;
         }
         Task? cancellation = null, stop = null;
+        if (Interlocked.Exchange(ref _aiProposalCts, null) is { } pendingAiCts)
+        {
+            try { pendingAiCts.Cancel(); } catch (ObjectDisposedException) { }
+        }
         try { cancellation = InvokePhysicalSource(_readAloudSessionCts.CancelAsync); }
         catch (Exception error) { failures.Add(error); }
         try { if (_readAloud is not null) stop = InvokePhysicalSource(() => _readAloud.StopOriginalAsync(CancellationToken.None, ObserveClosingSpeechSource)); }

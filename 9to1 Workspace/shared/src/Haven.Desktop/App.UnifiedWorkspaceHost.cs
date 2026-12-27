@@ -702,7 +702,8 @@ public sealed partial class App
             Stage("tabs", "Restoring your open tabs…");
             var chromeCreation = Track(BrowseChrome.CreateAsync(_services.GetRequiredService<IAppPaths>(), engines,
                 _services.GetRequiredService<IBrowserAutomationService>(), currentToken, apps, home, _actor.ProfileId, persistence,
-                deferBackgroundRestoration: true));
+                deferBackgroundRestoration: true,
+                recoveryLedger: _services.GetService<IRuntimeRecoveryLedger>()));
             _chromeCreation = chromeCreation;
             try { _chrome = await chromeCreation; }
             catch (OperationCanceledException error) when (IsAcceptedStartupRetirement(currentToken) &&

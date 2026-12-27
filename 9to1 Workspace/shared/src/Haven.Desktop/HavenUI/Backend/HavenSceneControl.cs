@@ -272,10 +272,31 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
             Math.Min(available.Height, formatted.Height + 2));
     }
 
+    private bool _inRenderPass;
+    private HavenInvalidationKinds _deferredRenderInvalidations;
+    private bool _deferredRenderPostQueued;
+    private int _consecutiveRenderFaults;
+    private string? _renderFaultMessage;
+    private const int MaxConsecutiveRenderFaults = 3;
+
     private void RenderScene(DrawingContext context)
     {
         if (_root is null) return;
+        if (_renderFaultMessage is { } faultMessage)
+        {
+            var notice = new FormattedText(
+                faultMessage,
+                System.Globalization.CultureInfo.CurrentUICulture,
+                FlowDirection.LeftToRight,
+                new Typeface(HavenUiFont.DefaultFamily),
+                13,
+                Brushes.Gray)
+            { MaxTextWidth = Math.Max(120, Bounds.Width - 48) };
+            context.DrawText(notice, new Point(24, 24));
+            return;
+        }
         var drawingScopes = new Stack<IDisposable>();
+        _inRenderPass = true;
         try
         {
             foreach (var command in _renderer.Render(_root))
@@ -301,13 +322,45 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
                 }
                 Draw(context, command);
             }
+            _consecutiveRenderFaults = 0;
+        }
+        catch (Exception ex)
+        {
+            _consecutiveRenderFaults++;
+            System.Diagnostics.Trace.TraceError(
+                "[HavenSceneControl] Isolated render fault ({0}/{1}) on root '{2}': {3}",
+                _consecutiveRenderFaults, MaxConsecutiveRenderFaults, _root.Name ?? _root.GetType().Name, ex);
+            if (_consecutiveRenderFaults >= MaxConsecutiveRenderFaults)
+            {
+                _renderFaultMessage = "This surface paused after repeated rendering errors. Close or reload this tab to recover; your saved data is preserved.";
+            }
+            else
+            {
+                _deferredRenderInvalidations |= HavenInvalidationKinds.Paint;
+                ScheduleDeferredRenderFlush();
+            }
         }
         finally
         {
+            _inRenderPass = false;
             while (drawingScopes.Count > 0) drawingScopes.Pop().Dispose();
             foreach (var paragraph in _paragraphFrames.Values) paragraph.Dispose();
             _paragraphFrames.Clear();
         }
+    }
+
+    private void ScheduleDeferredRenderFlush()
+    {
+        if (_deferredRenderPostQueued) return;
+        _deferredRenderPostQueued = true;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            _deferredRenderPostQueued = false;
+            var pending = _deferredRenderInvalidations;
+            _deferredRenderInvalidations = HavenInvalidationKinds.None;
+            if (pending == HavenInvalidationKinds.None || _root is null) return;
+            ApplyInvalidation(_root, pending);
+        }, Avalonia.Threading.DispatcherPriority.Background);
     }
 
     private void AttachTopLevelPointerObserver()
@@ -1370,6 +1423,16 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
 
     private void ApplyInvalidation(HavenElement? element, HavenInvalidationKinds kinds)
     {
+        if (_inRenderPass)
+        {
+            // Never invalidate Avalonia visuals synchronously inside Render().
+            _deferredRenderInvalidations |= kinds;
+            System.Diagnostics.Trace.TraceWarning(
+                "[HavenSceneControl] Deferred invalidation ({0}) raised during render pass by '{1}'.",
+                kinds, element?.Name ?? element?.GetType().Name ?? "unknown");
+            ScheduleDeferredRenderFlush();
+            return;
+        }
         if (_processingMotion)
         {
             if ((kinds & HavenInvalidationKinds.Layout) != 0 || _animations.HasActiveAnimations) InvalidateMeasure();

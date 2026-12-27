@@ -128,7 +128,11 @@ case "${1:-paths}" in
         [[ ! -e "$staging" ]] || { printf >&2 'The destination changed. The prepared copy was kept separate.\n'; exit 2; }
         ;;
     launch)
-        [[ $# -eq 2 ]] || { printf >&2 'Usage: %s launch /path/to/opt-in-publish\n' "$0"; exit 2; }
+        [[ $# -eq 2 || ( $# -eq 3 && "${3:-}" == --safe-mode ) ]] || { printf >&2 'Usage: %s launch /path/to/opt-in-publish [--safe-mode]\n' "$0"; exit 2; }
+        launch_args=()
+        if [[ "${3:-}" == --safe-mode ]]; then
+            launch_args=(--safe-mode)
+        fi
         [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] || { printf >&2 'Run this from a graphical desktop terminal.\n'; exit 2; }
         stage=$(realpath -e -- "$2")
         [[ -x "$stage/Haven" && -f "$stage/Haven.deps.json" ]] || { printf >&2 'Expected a verified opt-in Haven publish, not the installed application.\n'; exit 2; }
@@ -168,7 +172,7 @@ case "${1:-paths}" in
             chromium_env+=( "HAVEN_CHROMIUM_RUNTIME_MANIFEST=$stage/$chromium_rel" )
         fi
         # Keep normal input/display access but do not inherit provider keys or the regular Home profile.
-        exec env -i PATH=/usr/bin:/bin LANG="${LANG:-C.UTF-8}"             HOME="$profile/home" XDG_CONFIG_HOME="$profile/config" XDG_DATA_HOME="$profile/data" XDG_CACHE_HOME="$profile/cache"             XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DISPLAY="${DISPLAY:-}" WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-}"             XAUTHORITY="${XAUTHORITY:-$owner_home/.Xauthority}" DBUS_SESSION_BUS_ADDRESS="unix:path=$base/no-host-session-bus"             DOTNET_ROOT="$owner_home/.dotnet" HAVEN_OPERATION_LIVE_SOURCE="$project/$relative"             "${chromium_env[@]}"             "$stage/Haven"
+        exec env -i PATH=/usr/bin:/bin LANG="${LANG:-C.UTF-8}"             HOME="$profile/home" XDG_CONFIG_HOME="$profile/config" XDG_DATA_HOME="$profile/data" XDG_CACHE_HOME="$profile/cache"             XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DISPLAY="${DISPLAY:-}" WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-}"             XAUTHORITY="${XAUTHORITY:-$owner_home/.Xauthority}" DBUS_SESSION_BUS_ADDRESS="unix:path=$base/no-host-session-bus"             DOTNET_ROOT="$owner_home/.dotnet" HAVEN_OPERATION_LIVE_SOURCE="$project/$relative"             "${chromium_env[@]}"             "$stage/Haven" "${launch_args[@]}"
         ;;
     *)
         printf >&2 'Use paths, seed, stage-chromium, verify-assets, or launch.\n'
