@@ -85,12 +85,15 @@ internal static class ChromiumClipboard
             }
           }
           const event = new win.ClipboardEvent(action, {
-            bubbles:true, cancelable:true, composed:true, clipboardData:transfer
+            bubbles:true, cancelable:true, composed:true, clipboardData:transfer,
+            ...(action === 'paste' && value ? {dataType:'text/plain', data:value} : {})
           });
-          if (event.clipboardData !== transfer) {
-            try {
-              Object.defineProperty(event, 'clipboardData', { value: transfer, configurable: true });
-            } catch (e) {}
+          // Gecko can create its own event transfer. Populate the actual native object
+          // so web components listening in the page realm can also see the formats.
+          const carried = event.clipboardData;
+          if (carried && carried !== transfer && action === 'paste') {
+            if (value && !carried.getData('text/plain')) carried.setData('text/plain', value);
+            if (png && !carried.files.length && transfer.files.length) carried.items.add(transfer.files[0]);
           }
           const proceed = active.dispatchEvent(event);
           if (action === 'paste') {
@@ -131,7 +134,7 @@ internal static class ChromiumClipboard
             }))) return true;
             return focused() && doc.execCommand('insertText', false, value);
           }
-          const text = proceed ? selected() : transfer.getData('text/plain');
+          const text = proceed ? selected() : carried?.getData('text/plain');
           if (!text || text.length > 500000) return false;
           return {text, editable: proceed && editable && focused()};
         }

@@ -47,6 +47,8 @@ public sealed record BrowseTabSnapshot(
     string Status)
 {
     public BrowseEngineKind Engine { get; init; } = BrowseEngineKind.Gecko;
+    public BrowseEngineKind? TabEnginePreference { get; init; }
+    public BrowseEngineKind? SiteEnginePreference { get; init; }
     public BrowserNativePage NativePage { get; init; }
     public string? RestoreGuidance { get; init; }
     public string ProfileId { get; init; } = string.Empty;
@@ -1386,6 +1388,9 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             tab.Id, tab.Title, tab.Address, tab.Privacy, tab.EngineState,
             tab.CanGoBack, tab.CanGoForward, tab.IsLoading, tab.Status)
             { Engine = tab.Engine, NativePage = tab.NativePage, ProfileId = tab.ProfileId, IconKey = tab.IconKey,
+                TabEnginePreference = _enginePolicy.ExplicitTabEngine(tab.Id),
+                SiteEnginePreference = tab.Privacy == BrowserTabPrivacy.Standard
+                    ? _enginePolicy.ExplicitSiteEngine(tab.Address.WebUri) : null,
                 RestoreGuidance = tab.EngineState == BrowseEngineState.Unsupported && !tab.Address.IsWeb ? tab.RestoreGuidance : null,
                 IsHome = tab.IsHome, CanSaveLocation = tab.Address.IsWeb || CanBookmarkApp(tab), IsPinned = tab.IsPinned, IsCloseable = !tab.IsHome,
                 GroupId = TryGetGroupId(tab.Group, out var groupId) ? groupId : null,

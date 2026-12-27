@@ -50,6 +50,13 @@ public sealed class BrowseEngineSelectionPolicy
     public bool NeedsDefault(Uri address, Guid tabId) => !DefaultChosen && !_tabOverrides.ContainsKey(tabId)
         && HasWebHost(address) && !_siteOverrides.ContainsKey(NormalizeHost(address));
 
+    internal BrowseEngineKind? ExplicitTabEngine(Guid tabId) =>
+        _tabOverrides.TryGetValue(tabId, out var value) ? value : null;
+
+    internal BrowseEngineKind? ExplicitSiteEngine(Uri? address) =>
+        address != null && HasWebHost(address) && _siteOverrides.TryGetValue(NormalizeHost(address), out var value)
+            ? value : null;
+
     public BrowseEngineKind Resolve(Uri address, Guid tabId)
     {
         ArgumentNullException.ThrowIfNull(address);
