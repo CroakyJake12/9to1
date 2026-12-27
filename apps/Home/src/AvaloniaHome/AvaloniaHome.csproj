@@ -55,4 +55,5 @@
     <EmbeddedResource Include="..\..\..\..\9to1 Workspace\shared\src\Haven.Desktop\Assets\haven.ico" LogicalName="AvaloniaHome.Home.ico" />
   </ItemGroup>
 
+  <Import Project="..\..\..\..\framework\CUI\Compiler\buildTransitive\CakeOS.Cui.Validation.targets" />
 </Project>

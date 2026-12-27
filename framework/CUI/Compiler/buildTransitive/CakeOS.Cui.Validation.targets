@@ -1,0 +1,39 @@
+<Project>
+  <!--
+    Compile-time CUI markup guard for every app build, including projects that ship authored
+    .cui sources as embedded/content resources without importing the full CUI compiler pipeline.
+    Projects that already import CakeOS.Cui.targets get the identical guard inside
+    CompileCuiSourcesTask (duplicate control IDs + missing canonical icon keys), so this file
+    deliberately does no work for them.
+  -->
+  <ItemGroup>
+    <!-- The validator filters to the CUI source family and excludes donor mirrors / test fixtures. -->
+    <_CuiValidationSource Include="@(Cui);@(CuiMarkup);@(EmbeddedResource);@(Content);@(None);@(AvaloniaResource)" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <CuiCanonicalIconKeys Condition="'$(CuiCanonicalIconKeys)' == '' and Exists('$(MSBuildThisFileDirectory)../../../../9to1 Workspace/shared/src/Haven.UI/Resources/interface-icons.tsv')">$(MSBuildThisFileDirectory)../../../../9to1 Workspace/shared/src/Haven.UI/Resources/interface-icons.tsv</CuiCanonicalIconKeys>
+    <_CuiValidationTaskProject>$(MSBuildThisFileDirectory)../../Build.Tasks/CakeOS.Cui.Build.Compiler.csproj</_CuiValidationTaskProject>
+    <CuiValidationTaskAssembly>$(MSBuildThisFileDirectory)../../Build.Tasks/bin/$(Configuration)/net10.0/CakeOS.Cui.Build.Compiler.dll</CuiValidationTaskAssembly>
+    <_CuiValidationNeedsTask Condition="'$(CuiCompilerTaskAssembly)' == ''">true</_CuiValidationNeedsTask>
+  </PropertyGroup>
+
+  <!-- Build the canonical validator task once for projects that do not already reference the CUI
+       compiler pipeline. This mirrors CakeOS.Cui.targets' host-neutral task project wiring. -->
+  <ItemGroup Condition="'$(_CuiValidationNeedsTask)' == 'true' and Exists('$(_CuiValidationTaskProject)') and '$(CuiUsePrebuiltCompiler)' != 'true'">
+    <ProjectReference Include="$(_CuiValidationTaskProject)" ReferenceOutputAssembly="false" Private="false" PrivateAssets="all"
+                      GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers;SelfContained;PublishSelfContained;PublishSingleFile;PublishReadyToRun;PublishTrimmed;PublishAot;UseAppHost;Platform;PlatformTarget"
+                      AdditionalProperties="Platform=AnyCPU;PlatformTarget=AnyCPU" />
+  </ItemGroup>
+
+  <UsingTask Condition="'$(_CuiValidationNeedsTask)' == 'true'" TaskName="CakeOS.Cui.Build.ValidateCuiMarkupTask" AssemblyFile="$(CuiValidationTaskAssembly)" />
+
+  <Target Name="ValidateCuiMarkup" BeforeTargets="CoreCompile" DependsOnTargets="ResolveProjectReferences"
+          Condition="'$(_CuiValidationNeedsTask)' == 'true' and '$(DesignTimeBuild)' != 'true'">
+    <Error Condition="'@(_CuiValidationSource)' != '' and !Exists('$(CuiValidationTaskAssembly)')" Code="CUIB011"
+           Text="Canonical CUI validation task is missing at $(CuiValidationTaskAssembly). Build the CUI toolchain or supply it." />
+    <CakeOS.Cui.Build.ValidateCuiMarkupTask Condition="'@(_CuiValidationSource)' != ''"
+                                             Sources="@(_CuiValidationSource)" ProjectDirectory="$(MSBuildProjectDirectory)"
+                                             IconKeysFile="$(CuiCanonicalIconKeys)" />
+  </Target>
+</Project>

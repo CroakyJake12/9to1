@@ -11,4 +11,5 @@
     <Cui Include="UI\**\*.cui" />
     <EmbeddedResource Include="UI\**\*.cui" />
   </ItemGroup>
+  <Import Project="..\Compiler\buildTransitive\CakeOS.Cui.Validation.targets" />
 </Project>
