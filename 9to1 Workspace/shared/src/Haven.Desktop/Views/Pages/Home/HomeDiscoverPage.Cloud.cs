@@ -7,6 +7,7 @@ public sealed partial class HomeDiscoverPage
 {
     private DesktopCloudModels? _cloud;
     private readonly TextBox _cloudAddress = new() { IsUndoEnabled = false, MaxLength = 1024 };
+    private readonly TextBox _cloudBudget = new() { IsUndoEnabled = false, MaxLength = 10 };
     private readonly TextBox _cloudModelId = new() { IsUndoEnabled = false, MaxLength = 256 };
     private readonly TextBox _cloudTitle = new() { IsUndoEnabled = false, MaxLength = 96 };
     private readonly TextBox _cloudKey = new() { PasswordChar = '•', RevealPassword = false, IsUndoEnabled = false, MaxLength = 4096 };
@@ -46,6 +47,9 @@ public sealed partial class HomeDiscoverPage
         var endpoint = _cloudAddress.Text?.Trim() ?? "";
         var model = _cloudModelId.Text?.Trim() ?? "";
         var title = _cloudTitle.Text?.Trim() ?? "";
+        var budget = _cloudBudget.Text?.Trim() ?? "";
+        _bindings.Set("cloud.choose", false);
+        _bindings.Set("cloud.choices", Array.Empty<HavenOS.Home.Discover.HomeDiscoverModel>());
         ClearCloudInput();
         _catalogueSource = "cloud";
         _cloudId = command switch
@@ -65,22 +69,25 @@ public sealed partial class HomeDiscoverPage
         _bindings.Set("cloud.connected", false);
         _bindings.Set("cloud.connect", save ? "Saving…" : "Connect");
         _cloudAddress.IsReadOnly = true;
-        _cloudKey.IsReadOnly = _cloudModelId.IsReadOnly = _cloudTitle.IsReadOnly = true;
+        _cloudKey.IsReadOnly = _cloudBudget.IsReadOnly = _cloudModelId.IsReadOnly = _cloudTitle.IsReadOnly = true;
         ShowView("catalogue");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(18));
         var message = "";
+        var configure = false;
         try
         {
             if (save || forget)
             {
-                var count = await _cloud.SaveAsync(_cloudId, endpoint, secret, model, title, forget, timeout.Token);
+                var count = await _cloud.SaveAsync(_cloudId, endpoint, secret, model, title, budget, forget, timeout.Token);
+                configure = save && count > 0;
                 message = forget ? "Disconnected." : model.Length != 0 ?
                     "Model saved. The provider will verify the ID and key on first use." : count == 0 ? "Connected. No chat models were listed." :
                     $"Connected · {count} chat {(count == 1 ? "model" : "models")}. Open Build → Ask AI → Workforce to choose one.";
             }
         }
-        catch (ArgumentException) { message = title.Length > 0 && model.Length == 0 ?
+        catch (ArgumentException) { message = budget.Length > 0 && (model.Length == 0 || !int.TryParse(budget, out var limit) || limit <= 0) ?
+            "A context limit requires a model ID and a positive number of tokens." : title.Length > 0 && model.Length == 0 ?
             "Enter the provider’s model ID to use a custom title." : "Check the base URL, API key and model ID. Use HTTPS and keep credentials out of the URL."; }
         catch (HttpRequestException error)
         {
@@ -112,6 +119,7 @@ public sealed partial class HomeDiscoverPage
                     {
                         _cloudModelId.Text = cfg?.Metadata.GetValueOrDefault("specifiedModel") ?? "";
                         _cloudTitle.Text = cfg?.Metadata.GetValueOrDefault("specifiedTitle") ?? "";
+                        _cloudBudget.Text = cfg?.Metadata.GetValueOrDefault("contextBudget") ?? "";
                     }
                     _cloudAddress.IsReadOnly = !custom || connected;
                     _bindings.Set("cloud.connected", connected);
@@ -121,8 +129,10 @@ public sealed partial class HomeDiscoverPage
             }
             catch { message = "Provider settings are unavailable for this profile."; }
             _cloudBusy = false;
-            _cloudKey.IsReadOnly = _cloudModelId.IsReadOnly = _cloudTitle.IsReadOnly = false;
+            _cloudKey.IsReadOnly = _cloudBudget.IsReadOnly = _cloudModelId.IsReadOnly = _cloudTitle.IsReadOnly = false;
             if (CurrentPanel()) _bindings.Set("cloud.status", message);
         }
+        if (configure && CurrentPanel())
+            await OpenAddedModelAsync(_cloudId, model, ct, generation);
     }
 }

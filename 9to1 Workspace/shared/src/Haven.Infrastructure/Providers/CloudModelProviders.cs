@@ -187,7 +187,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
             return [new ProviderModelDescriptor(Id, false,
                 new ModelDescriptor(specified, 0, DisplayName, string.Empty, string.Empty,
                     new HashSet<ToolCapability> { ToolCapability.Text, ToolCapability.Streaming }, DateTimeOffset.UtcNow),
-                null, title)];
+                await ReadConfiguredCapacityAsync(client, configuration, specified, cancellationToken).ConfigureAwait(false), title)];
         }
         using var response = await client.GetAsync("models", cancellationToken).ConfigureAwait(false);
         await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
@@ -198,7 +198,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
         {
             var name = item.TryGetProperty("id", out var id) ? id.GetString() : null;
             if (string.IsNullOrWhiteSpace(name)) continue;
-            int? context = item.TryGetProperty("context_length", out var contextElement) && contextElement.TryGetInt32(out var value) ? value : null;
+            int? context = ReadCapacity(item);
             var capabilities = InferCapabilities(name, item);
             result.Add(new ProviderModelDescriptor(Id, false,
                 new ModelDescriptor(name, 0, DisplayName, string.Empty, string.Empty, capabilities, DateTimeOffset.UtcNow),
@@ -513,6 +513,68 @@ public abstract class OpenAiCompatibleModelProviderBase(
     /// <summary>
     /// Performs the infer capabilities step owned by this component.
     /// </summary>
+    private readonly object _capacityGate = new();
+    private (string Endpoint, DateTimeOffset Revision, string Id, DateTimeOffset Until, int? Limit)? _lastCapacity;
+
+    // A supplied model ID must remain usable even on providers without a listing endpoint.
+    // Only trust a positive window attached to that exact ID. Never use an output-token cap.
+    private async Task<int?> ReadConfiguredCapacityAsync(HttpClient client, ProviderConfiguration cfg, string id,
+        CancellationToken token)
+    {
+        lock (_capacityGate)
+            if (_lastCapacity is { } previous && previous.Endpoint == cfg.Endpoint && previous.Id == id &&
+                previous.Revision == cfg.UpdatedAt && previous.Until > DateTimeOffset.UtcNow)
+                return previous.Limit;
+        int? limit = null;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(4));
+        try
+        {
+            using var response = await client.GetAsync("models", timeout.Token).ConfigureAwait(false);
+            if (response.IsSuccessStatusCode)
+            {
+                using var data = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false));
+                if (data.RootElement.ValueKind == JsonValueKind.Object && data.RootElement.TryGetProperty("data", out var rows) &&
+                    rows.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var row in rows.EnumerateArray())
+                        if (row.ValueKind == JsonValueKind.Object && row.TryGetProperty("id", out var key) &&
+                            key.ValueKind == JsonValueKind.String && key.GetString() == id)
+                        {
+                            limit = ReadCapacity(row);
+                            break;
+                        }
+                }
+            }
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException) { }
+        token.ThrowIfCancellationRequested();
+        if (int.TryParse(cfg.Metadata.GetValueOrDefault("contextBudget"), out var budget) && budget > 0)
+            limit = limit is > 0 ? Math.Min(budget, limit.Value) : budget;
+        lock (_capacityGate)
+            _lastCapacity = (cfg.Endpoint, cfg.UpdatedAt, id, DateTimeOffset.UtcNow.AddMinutes(limit.HasValue ? 15 : 1), limit);
+        return limit;
+    }
+
+    private static int? ReadCapacity(JsonElement row)
+    {
+        if (row.ValueKind != JsonValueKind.Object) return null;
+        foreach (var key in new[] { "context_length", "context_window", "context_window_size", "max_context_length",
+            "max_model_len", "contextLength", "contextWindow", "max_position_embeddings", "max_input_tokens", "inputTokenLimit" })
+        {
+            if (!row.TryGetProperty(key, out var value)) continue;
+            if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) && number > 0) return number;
+            if (value.ValueKind == JsonValueKind.String && int.TryParse(value.GetString(),
+                System.Globalization.NumberStyles.Integer | System.Globalization.NumberStyles.AllowThousands,
+                System.Globalization.CultureInfo.InvariantCulture, out number) && number > 0) return number;
+        }
+        if (row.TryGetProperty("top_provider", out var top) && top.ValueKind == JsonValueKind.Object &&
+            top.TryGetProperty("context_length", out var nested) && nested.ValueKind == JsonValueKind.Number &&
+            nested.TryGetInt32(out var capacity) && capacity > 0) return capacity;
+        return null;
+    }
+
     private static IReadOnlySet<ToolCapability> InferCapabilities(string name, JsonElement model)
     {
         var capabilities = new HashSet<ToolCapability>(ProviderHttp.DefaultCapabilities());

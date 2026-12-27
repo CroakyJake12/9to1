@@ -80,7 +80,7 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
                 m.Name, cfg.Endpoint, cfg.UpdatedAt)).ToArray();
     }
 
-    internal async Task<int> SaveAsync(string id, string endpoint, string key, string model, string title, bool forget, CancellationToken ct)
+    internal async Task<int> SaveAsync(string id, string endpoint, string key, string model, string title, string contextBudget, bool forget, CancellationToken ct)
     {
         await Gate.WaitAsync(ct);
         try
@@ -107,6 +107,14 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
                 HavenOS.Apps.Dev.Autonomous.DeveloperWorkforceRedaction.ContainsSecret(url + " " + model + " " + title))
                 throw new ArgumentException();
             var metadata = new Dictionary<string, string>(current.Metadata) { ["connectedProfile"] = profile };
+            metadata.Remove("contextBudget");
+            if (contextBudget.Length > 0)
+            {
+                if (model.Length == 0 || !int.TryParse(contextBudget, System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var budget) || budget < 1)
+                    throw new ArgumentException();
+                metadata["contextBudget"] = budget.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
             metadata.Remove("specifiedModel");
             metadata.Remove("specifiedTitle");
             if (model.Length > 0) metadata["specifiedModel"] = model;

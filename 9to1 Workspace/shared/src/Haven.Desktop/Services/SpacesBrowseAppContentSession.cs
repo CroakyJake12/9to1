@@ -1275,6 +1275,11 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
     {
         factory.WireHost = page =>
         {
+            page.StorageOwner = _services.GetService<SpacesOriginalStoreSetupBackend>();
+            page.CanReviewStorage = () =>
+            {
+                lock (_gate) return IsPublicationCurrent && ReferenceEquals(_publishedChatRoute?.Page, page);
+            };
             page.ManageLocalModelsRequested += (_, _) =>
             {
                 if (_hostQueueNavigation is null)

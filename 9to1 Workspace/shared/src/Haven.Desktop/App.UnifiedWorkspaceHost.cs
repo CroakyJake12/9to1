@@ -394,6 +394,16 @@ public sealed partial class App
             await RunFirstRunOnboardingGateAsync(_actor.ProfileId, currentToken);
             if (IsAcceptedStartupRetirement(currentToken)) return;
             currentToken.ThrowIfCancellationRequested(); DemandCurrent();
+            // Mesh, Files and restored tabs can all write to the shared settings store.
+            // Home must observe it before its first writer. Existing stores are never claimed here.
+            if (_actor is { AccountId: null, OrganisationId: null } &&
+                _services.GetService<SpacesOriginalStoreSetupBackend>() is { } setup)
+            {
+                var initialSpacesStore = await setup.EnsureOriginalNewEmptyStoreAsync(currentToken);
+                if (initialSpacesStore.Actor != _actor) throw new UnauthorizedAccessException("The current Home profile changed during setup.");
+                currentToken.ThrowIfCancellationRequested();
+                DemandCurrent();
+            }
             var coordinator = _services.GetRequiredService<WorkspaceSessionCoordinator>();
             await Track(_services.GetRequiredService<KeybindingService>().LoadAsync(currentToken));
             if (IsAcceptedStartupRetirement(currentToken)) return;

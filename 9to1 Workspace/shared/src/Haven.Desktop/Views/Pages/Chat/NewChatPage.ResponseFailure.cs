@@ -1,15 +1,80 @@
 using System.Text.Json;
 using Haven.Application;
 using Haven.Core;
+using Haven.Desktop.Services;
 
 namespace Haven.Desktop.Views.Pages.Chat;
 
 public sealed partial class NewChatPage
 {
     private sealed record ChatResponseFailure(Guid ConversationId, Guid? UserMessageId, string ModelLabel,
-        string Title, string Detail, bool CanRetry);
+        string Title, string Detail, bool CanRetry, bool ReviewStorage = false);
 
     private ChatResponseFailure? _responseFailure;
+    private bool _reviewingStorage;
+    internal SpacesOriginalStoreSetupBackend? StorageOwner { get; set; }
+    internal Func<bool>? CanReviewStorage { get; set; }
+
+    // Older builds retained only the failure text on a committed user turn.
+    private static bool NeedsStorageReview(string reason) =>
+        reason.Contains("Home has not verified this profile's current Space store ownership.", StringComparison.Ordinal);
+
+    private const string StorageHeading = "Verify Spaces storage";
+    private const string StorageHint = "Home needs your approval to link the existing Spaces on this device to your profile. Your draft stays here.";
+
+    private async Task ReviewStorageAsync(ChatResponseFailure failure)
+    {
+        if (_reviewingStorage || StorageOwner is not { } backend || CanReviewStorage?.Invoke() != true) return;
+        var original = RequireChatOriginal();
+        var token = original.Token;
+        var sources = new CloudflareOriginalTaskLedger();
+        sources.BindOriginalOwner(this);
+        sources.BindOriginalCallerCallback(original.RunAcceptedSourceCallback);
+        _reviewingStorage = true;
+        try
+        {
+            async Task<SpacesOriginalStoreSetupBackend.Snapshot> Execute(SpacesOriginalStoreSetupOperation operation,
+                SpacesOriginalStoreSetupBackend.Snapshot? previous)
+            {
+                token.ThrowIfCancellationRequested();
+                original.DemandPublication();
+                if (CanReviewStorage?.Invoke() != true || !ReferenceEquals(_responseFailure, failure))
+                    throw new OperationCanceledException();
+                return await backend.ExecuteWithinOriginalSourceAsync(operation, previous,
+                    original.RunAcceptedSourceCallback, raw => sources.Track(raw), token);
+            }
+            var state = await original.AwaitAsync(sources.RunToOriginalSettlementAsync(async () =>
+            {
+                var value = await Execute(SpacesOriginalStoreSetupOperation.Inspect, null);
+                if (value.CanRequestImport) value = await Execute(SpacesOriginalStoreSetupOperation.RequestImport, value);
+                if (value.CanOpenReview) value = await Execute(SpacesOriginalStoreSetupOperation.OpenReview, value);
+                if (value.CanCompleteImport) value = await Execute(SpacesOriginalStoreSetupOperation.CompleteImport, value);
+                if (value.CanRetryAudit) value = await Execute(SpacesOriginalStoreSetupOperation.RetryAudit, value);
+                return value;
+            }));
+            original.DemandPublication();
+            if (!ReferenceEquals(_responseFailure, failure)) return;
+            if (!state.IsOwned) _scene.SetResponseFailure(true, StorageHeading, state.Message, true);
+            else if (failure.CanRetry)
+            {
+                _responseFailure = failure with { ReviewStorage = false };
+                _scene.SetResponseFailure(true, "Storage verified", "Retry to send your message.");
+            }
+            else
+            {
+                ClearResponseFailureOriginalUi();
+                SetProjectionStatus("Storage verified. Send your draft when ready.");
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            RetainHandledOriginalChatCause(error);
+            if (original.IsAcceptedPublicationCurrent && ReferenceEquals(failure, _responseFailure))
+                _scene.SetResponseFailure(true, StorageHeading, "Review Spaces storage in Settings → Security & Privacy → Permissions.", true);
+        }
+        finally { _reviewingStorage = false; }
+    }
 
     /// <summary>Requests the normal shared model picker for this conversation. The page only
     /// raises the intent; the host owns the picker and keeps this conversation, route and draft.</summary>
@@ -46,6 +111,11 @@ public sealed partial class NewChatPage
     {
         DemandOriginalChatCurrent();
         if (_originalWork.IsRetiring) return;
+        if (_responseFailure is { ReviewStorage: true } failure && StorageOwner != null)
+        {
+            _ = RunChatOriginalAsync(() => ReviewStorageAsync(failure));
+            return;
+        }
         ChangeModelRequested?.Invoke(this, EventArgs.Empty);
     }
 
@@ -70,8 +140,9 @@ public sealed partial class NewChatPage
                 : DescribeResponseFailure(exception)
             : detailOverride.Trim();
         var modelLabel = string.IsNullOrWhiteSpace(model.Label) ? model.Name : model.Label.Trim();
-        const string title = "Haven could not complete this response.";
-        var detail = string.IsNullOrWhiteSpace(modelLabel) ? reason : $"{modelLabel}: {reason}";
+        var review = StorageOwner is not null && NeedsStorageReview(reason);
+        var title = review ? StorageHeading : "Couldn’t complete this response";
+        var detail = review ? StorageHint : string.IsNullOrWhiteSpace(modelLabel) ? reason : $"{modelLabel}: {reason}";
         ChatMessage? persistedUpdate = null;
         await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
         {
@@ -95,10 +166,10 @@ public sealed partial class NewChatPage
                 if (index >= 0) _messages[index] = updated;
                 persistedUpdate = updated;
             }
-            _responseFailure = new ChatResponseFailure(_conversation.Id, user?.Id, modelLabel, title, reason, canRetry);
+            _responseFailure = new ChatResponseFailure(_conversation.Id, user?.Id, modelLabel, title, reason, canRetry, review);
             _projectionStatus = title + " " + detail;
             _scene.SetStatus(_projectionStatus);
-            _scene.SetResponseFailure(true, title, detail);
+            _scene.SetResponseFailure(true, title, detail, review);
             RefreshMessages();
             DemandOriginalChatPublication();
         }));
@@ -142,13 +213,14 @@ public sealed partial class NewChatPage
         var modelLabel = ReadMetadata("responseFailureModel");
         var reason = ReadMetadata("responseFailureReason");
         if (string.IsNullOrWhiteSpace(reason)) reason = "The model provider did not return a response.";
-        const string title = "Haven could not complete this response.";
-        var detail = string.IsNullOrWhiteSpace(modelLabel) ? reason : $"{modelLabel}: {reason}";
+        var review = StorageOwner is not null && NeedsStorageReview(reason);
+        var title = review ? StorageHeading : "Couldn’t complete this response";
+        var detail = review ? StorageHint : string.IsNullOrWhiteSpace(modelLabel) ? reason : $"{modelLabel}: {reason}";
         var canRetry = !_conversation.IsTemporary && !_conversation.IsArchived;
-        _responseFailure = new ChatResponseFailure(_conversation.Id, user.Id, modelLabel, title, reason, canRetry);
+        _responseFailure = new ChatResponseFailure(_conversation.Id, user.Id, modelLabel, title, reason, canRetry, review);
         // Keep any real model-unavailable status owned by the shared route gate so the
         // recovery row and the restored failure card do not duplicate the same sentence.
-        _scene.SetResponseFailure(true, title, detail);
+        _scene.SetResponseFailure(true, title, detail, review);
     }
 
     /// <summary>For a failed initial Tasks turn the page's own accepted-input callback was not

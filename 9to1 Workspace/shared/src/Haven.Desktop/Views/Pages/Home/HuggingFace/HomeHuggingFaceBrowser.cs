@@ -367,6 +367,8 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
         finally { EndOperation(generation); }
     }
 
+    internal Func<string, CancellationToken, Task>? ConfigureInstalled { get; set; }
+
     private async Task InstallCoreAsync(CancellationToken cancellationToken)
     {
         if (_busy || !ReadyForHuggingFace() || _selectedDetails is not { } details ||
@@ -419,6 +421,8 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
             SetText(_installStatus, (result.RuntimeObserved ? "Model installed." : "Installed. Waiting for Dulche to refresh.") +
                 (result.CleanupPending ? " Temporary file cleanup is pending." : ""));
             SetText(_browserStatus, "");
+            if (result.RuntimeObserved && ConfigureInstalled != null)
+                await ConfigureInstalled(result.ModelId, cancellationToken);
         }
         catch (OperationCanceledException) when (installCancellation.IsCancellationRequested)
         {

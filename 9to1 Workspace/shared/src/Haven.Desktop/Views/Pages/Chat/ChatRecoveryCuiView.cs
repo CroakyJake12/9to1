@@ -24,7 +24,7 @@ internal sealed class ChatRecoveryBindings : ICuiWritableBindingContext, ICuiAct
     private const string ChangeModelCommand = "chat.recovery.change-model";
     private bool _visible;
     private string? _status;
-    private bool _responseVisible;
+    private bool _responseVisible, _storageReview;
     private string _responseTitle = string.Empty, _responseDetail = string.Empty;
     private bool _canRetryResponse, _canChangeModel;
     private bool _retired;
@@ -63,11 +63,12 @@ internal sealed class ChatRecoveryBindings : ICuiWritableBindingContext, ICuiAct
     internal string ResponseTitle => _responseTitle;
     internal string ResponseDetail => _responseDetail;
 
-    internal void SetResponseFailure(bool visible, string? title, string? detail)
+    internal void SetResponseFailure(bool visible, string? title, string? detail, bool reviewStorage = false)
     {
         var nextTitle = string.IsNullOrWhiteSpace(title) ? string.Empty : title.Trim();
         var nextDetail = string.IsNullOrWhiteSpace(detail) ? string.Empty : detail.Trim();
-        if (_responseVisible == visible && _responseTitle == nextTitle && _responseDetail == nextDetail) return;
+        if (_responseVisible == visible && _responseTitle == nextTitle && _responseDetail == nextDetail && _storageReview == reviewStorage) return;
+        _storageReview = reviewStorage;
         _responseVisible = visible;
         _responseTitle = nextTitle;
         _responseDetail = nextDetail;
@@ -111,6 +112,8 @@ internal sealed class ChatRecoveryBindings : ICuiWritableBindingContext, ICuiAct
             case "Recovery.ResponseVisible":
                 value = _responseVisible;
                 return true;
+            case "Recovery.ReviewStorage": value = _storageReview; return true;
+            case "Recovery.RegularFailure": value = !_storageReview; return true;
             case "Recovery.ResponseTitle":
                 value = _responseTitle;
                 return true;

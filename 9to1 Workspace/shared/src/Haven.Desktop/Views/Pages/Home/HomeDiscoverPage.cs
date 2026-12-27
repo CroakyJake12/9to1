@@ -91,6 +91,7 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
             ? null
             : token => homeProfiles.GetCurrentAsync(token);
         _huggingFace = new HomeHuggingFaceBrowser(huggingFace, recommendations?.Profile ?? currentProfile, RunDiscoverAsync);
+        _huggingFace.ConfigureInstalled = (id, ct) => OpenAddedModelAsync(DulcheSocketModelProvider.ProviderId, id, ct);
         _huggingFace.QueryChanged += PublishRecommendations;
         _huggingFace.TransferChanged += busy => _bindings.Set("models.canChangeSource", !busy);
         using var stream = typeof(HomeDiscoverPage).Assembly.GetManifestResourceStream("Haven.Desktop.Home.Discover.cui")
@@ -103,6 +104,7 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
                 string.Join("; ", parser.Diagnostics.Diagnostics
                     .Where(item => item.Severity == CuiDiagnosticSeverity.Error)
                     .Select(item => item.ToString())));
+        _loader.BindAuthoredControl("cloud-limit", _ => _cloudBudget);
         _loader.BindAuthoredControl("cloud-model-id", _ => _cloudModelId);
         _loader.BindAuthoredControl("cloud-model-title", _ => _cloudTitle);
         _loader.BindAuthoredControl("cloud-address", _ => _cloudAddress);

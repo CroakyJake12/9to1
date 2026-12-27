@@ -41,6 +41,7 @@ public sealed partial class HomeDiscoverPage
     private string _profileUserNickname = string.Empty;
     private bool _profileShowInPicker = true;
     private bool _profileRoleSettingsOpen;
+    private string _profilePage = "general";
     private bool _profileContextEditing;
     private bool _profileBusy;
     private string _profileDetailsOrigin = "details";
@@ -140,6 +141,8 @@ public sealed partial class HomeDiscoverPage
         "models.profile" => !_disposed && !_work.IsRetiring && _active && !_profileBusy &&
             (_view is "details" or "local-details") && _inspectedModel is not null,
         "models.profile-close" => IsProfileView && !_profileBusy,
+        "models.profile-general" or "models.profile-behaviour" or "models.profile-runtime" or "models.profile-access"
+            => IsProfileView && !_profileBusy,
         "models.profile-role-settings" => IsProfileView && ProfileModelCurrent && !_profileBusy,
         "models.profile-show-in-picker" => ProfileSaveAvailable,
         "models.profile-save" => ProfileSaveAvailable && EvaluateProfile().Succeeded &&
@@ -270,6 +273,13 @@ public sealed partial class HomeDiscoverPage
                     _profileContextEditing = false;
                     _profileBusy = false;
                     ShowView(_profileDetailsOrigin);
+                    break;
+                case "models.profile-general":
+                case "models.profile-behaviour":
+                case "models.profile-runtime":
+                case "models.profile-access":
+                    _profilePage = command["models.profile-".Length..];
+                    RefreshModelProfile();
                     break;
                 case "models.profile-role-settings":
                     _profileRoleSettingsOpen = !_profileRoleSettingsOpen;
@@ -529,6 +539,8 @@ public sealed partial class HomeDiscoverPage
     private void PrepareModelProfile(HomeDiscoverModel model, string origin)
     {
         _profileDetailsOrigin = origin;
+        _profilePage = "general";
+        _profileRoleSettingsOpen = false;
         _profileModel = model;
         _profileRecord = null;
         _profileContext = null;
@@ -1653,7 +1665,7 @@ public sealed partial class HomeDiscoverPage
             }
             _profileRecord = saved;
             ApplyProfileDraft(model);
-            _profileStatus = "Model profile saved for this local profile.";
+            _profileStatus = "Profile saved.";
             await ReadSavedProfilesAsync(++_savedProfilesEpoch, token);
         }
         catch (OperationCanceledException) { throw; }
@@ -1876,6 +1888,12 @@ public sealed partial class HomeDiscoverPage
         var confirmed = _profileContext is { } saved && capacity is > 0 &&
             saved.EffectiveTokens <= capacity && !_profileContextEditing;
         _bindings.Set("models.profileVisible", visible);
+        foreach (var page in new[] { "general", "behaviour", "runtime", "access" })
+            _bindings.Set("profile.page." + page, visible && _profilePage == page);
+        _bindings.Set("profile.showApplication", _profileApplicationAvailable || _profileApplication is not null);
+        _bindings.Set("profile.hasValidation", !validation.Succeeded || !nicknames.Succeeded);
+        _bindings.Set("profile.summary", capacity is > 0
+            ? $"{capacity:N0} tokens" : model?.Locality == HomeDiscoverLocality.Cloud ? "Provider managed" : "Auto");
         _bindings.Set("profile.name", _profileName);
         _bindings.Set("profile.model", model is null ? string.Empty
             : $"{model.DisplayName ?? model.Name} · {model.Identity.ProviderId} · {model.Identity.ModelId}");
@@ -1887,7 +1905,7 @@ public sealed partial class HomeDiscoverPage
         _bindings.Set("profile.roleSettingsOpen", _profileRoleSettingsOpen);
         _bindings.Set("profile.roleSettingsChevron", _profileRoleSettingsOpen ? "⌃" : "⌄");
         _bindings.Set("profile.showInPicker", _profileShowInPicker);
-        _bindings.Set("profile.showInPickerLabel", _profileShowInPicker ? "Shown in the model picker" : "Not shown in the model picker");
+        _bindings.Set("profile.showInPickerLabel", _profileShowInPicker ? "Shown in picker" : "Hidden from picker");
         _bindings.Set("profile.status", _profileStatus ?? (HasProfileRepositories
             ? _profileRecord is null ? "This model has no saved profile yet. Saving creates its default profile." : ""
             : "Model profiles are unavailable in this view."));
@@ -1899,21 +1917,20 @@ public sealed partial class HomeDiscoverPage
             : _profileContextEditing ? "Save or cancel the context policy first."
             : !validation.Succeeded ? validation.Explanation
             : nicknames.Explanation);
-        _bindings.Set("profile.validation", validation.Succeeded
-            ? "The role description is saved as profile instructions. It does not change the model's weights, capabilities or permissions."
-            : validation.Explanation);
+        _bindings.Set("profile.validation", !validation.Succeeded ? validation.Explanation :
+            !nicknames.Succeeded ? nicknames.Explanation : "");
         _bindings.Set("profile.contextVisible", capacity is > 0 && HasProfileRepositories);
         _bindings.Set("profile.contextUnavailable", capacity is not > 0 || !HasProfileRepositories);
         _bindings.Set("profile.contextUnavailableReason", !HasProfileRepositories
             ? "Model profiles and context policies are unavailable in this view."
             : model is null
                 ? "Choose a current model to edit its context policy."
-                : "The selected model reports no usable context capacity, so a policy cannot be saved.");
+                : "No limit was reported. For a cloud model, enter its ID and token limit under Add model → Cloud provider.");
         _bindings.Set("profile.contextAuto", _profileContextMode == HomeModelContextPolicyMode.Auto);
         _bindings.Set("profile.contextManual", _profileContextMode == HomeModelContextPolicyMode.Manual);
         _bindings.Set("profile.contextAutoAccent", _profileContextMode == HomeModelContextPolicyMode.Auto ? "Secondary" : "None");
         _bindings.Set("profile.contextManualAccent", _profileContextMode == HomeModelContextPolicyMode.Manual ? "Secondary" : "None");
-        _bindings.Set("profile.contextCapacity", capacity is > 0 ? $"Reported capacity: {capacity.Value:N0} tokens" : "Capacity unknown");
+        _bindings.Set("profile.contextCapacity", capacity is > 0 ? $"Up to {capacity.Value:N0} tokens" : "Capacity unknown");
         _bindings.Set("profile.contextTokens", ProfileContextTokensValue);
         _bindings.Set("profile.contextCanEditTokens", ProfileContextTokensAvailable);
         _bindings.Set("profile.contextCanStepUp", ProfileContextTokensAvailable && capacity is > 0 &&
@@ -1933,7 +1950,7 @@ public sealed partial class HomeDiscoverPage
             ? $"{(_profileContext!.Mode == HomeModelContextPolicyMode.Auto ? "Auto" : "Set manually")} · {_profileContext.EffectiveTokens:N0} tokens"
             : "");
         _bindings.Set("profile.canSaveContext", ProfileContextSaveAvailable && !_profileBusy);
-        _bindings.Set("profile.contextSaveLabel", _profileContext is null ? "Save context policy" : "Save context changes");
+        _bindings.Set("profile.contextSaveLabel", _profileContext is null ? "Save context" : "Save changes");
         _bindings.Set("profile.contextEditing", _profileContextEditing);
         _bindings.Set("profile.contextCanEdit", IsProfileView && ProfileModelCurrent && HasProfileRepositories &&
             !_profileBusy && _profileContext is not null && !_profileContextEditing);

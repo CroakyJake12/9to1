@@ -111,7 +111,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
             "availability" => model.Identity.ProviderId == DulcheSocketModelProvider.ProviderId &&
                 model.InstallState == HomeDiscoverInstallState.Unknown
                 ? _dulche?.ObservedModelState(model.Identity.ModelId) ?? "Dulche"
-                : AvailabilityLabel(model.InstallState),
+                : model.Locality == HomeDiscoverLocality.Cloud ? "Cloud" : AvailabilityLabel(model.InstallState),
             "connection" => ConnectionLabel(model.ConnectionState),
             "routesummary" => model.Identity.ProviderId + " · " + LocationLabel(model.Locality) + " · " +
                 (model.ContextLimit is { } capacity ? $"{capacity:N0} token context" : "Context unreported"),
@@ -137,7 +137,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         "models.downloaded-list" or "models.downloaded-profiles" or
         "models.review-suggestion" or
         "models.back" or "models.compare" => !_disposed && !_work.IsRetiring && _active,
-        "models.cloud-custom" or "models.cloud-openai" or "models.cloud-openrouter" or
+        "models.configure-added" or "models.cloud-custom" or "models.cloud-openai" or "models.cloud-openrouter" or
         "models.cloud-connect" or "models.cloud-forget" or "models.catalogue-cloud" => _cloud is not null && !_disposed && !_work.IsRetiring && _active,
         "models.details" or "models.compare-selection" or "models.catalogue-local" or "models.catalogue-huggingface" or
         "models.filter" or "models.filters" => !_disposed && !_work.IsRetiring && _active,
@@ -172,6 +172,10 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
                 ClearCloudInput();
             switch (command)
             {
+                case "models.configure-added":
+                    if (parameter is HomeDiscoverModel added && _catalogueSource == "cloud" && added.Identity.ProviderId == _cloudId)
+                        await ConfigureAddedAsync(added, token);
+                    break;
                 case "models.review-suggestion":
                     if (parameter is HomeModelSuggestions.Row selectedRow)
                         await ReviewDownloadAsync(selectedRow, token);
@@ -248,6 +252,50 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         }
     }, CancellationToken.None);
 
+    private async Task ConfigureAddedAsync(HomeDiscoverModel model, CancellationToken ct)
+    {
+        if (_disposed || !_active || _view != "catalogue" || ct.IsCancellationRequested ||
+            !_catalogueModels.Any(m => ReferenceEquals(m, model))) return;
+        _inspectedModel = model;
+        _detailsOrigin = "discover";
+        PrepareModelProfile(model, "catalogue");
+        ShowView("profile");
+        await ReadModelProfileAsync(++_profileEpoch, ct);
+    }
+
+    private async Task OpenAddedModelAsync(string providerId, string id, CancellationToken ct, int? generation = null)
+    {
+        if (_disposed || !_active || _view != "catalogue") return;
+        var origin = _catalogueSource;
+        bool CurrentSource() => !_disposed && _active && _view == "catalogue" && origin == _catalogueSource &&
+            (generation is null || generation == _cloudGeneration) && !ct.IsCancellationRequested;
+        try
+        {
+            var page = await AwaitDiscoverSourceAsync(_catalog.SearchAsync(new HomeDiscoverQuery(
+                ProviderIds: new HashSet<string>(StringComparer.Ordinal) { providerId }, PageSize: MaximumObservedModels), ct));
+            if (!CurrentSource()) return;
+            var choices = page.Providers.Where(p => p.ProviderId == providerId).SelectMany(p => p.Models)
+                .Where(m => m.Identity.ProviderId == providerId && (id.Length == 0 || m.Identity.ModelId == id))
+                .DistinctBy(m => m.Identity.StableKey).ToArray();
+            if (choices.Length == 0) return;
+            _catalogueModels = choices.Concat(_catalogueModels.Where(m => m.Identity.ProviderId != providerId))
+                .DistinctBy(m => m.Identity.StableKey).ToArray();
+            _models.ItemsSource = _catalogueModels;
+            if (choices.Length == 1) await ConfigureAddedAsync(choices[0], ct);
+            else if (origin == "cloud")
+            {
+                _bindings.Set("cloud.choices", choices);
+                _bindings.Set("cloud.choose", true);
+                _bindings.Set("cloud.status", "Choose a model to configure its profile.");
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            if (CurrentSource()) SetDiscoverValue(_status, "Text", "Model saved. Refresh Models to open its profile.");
+        }
+    }
+
     private void OnLocalModelDetails(object? sender, EventArgs args)
     {
         if (_disposed || !_active) return;
@@ -284,6 +332,8 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
             .Take(MaximumObservedModels)
             .OrderBy(model => model.Identity.StableKey, StringComparer.Ordinal).ToArray();
         _models.ItemsSource = _catalogueModels;
+        if (_profileModel is { } previous && _view == "profile")
+            _profileModel = _catalogueModels.FirstOrDefault(item => item.Identity == previous.Identity) ?? previous;
         if (_inspectedModel is { } inspected)
             _inspectedModel = _catalogueModels.SingleOrDefault(model => model.Identity == inspected.Identity);
         var selectedProvider = (_providerFilter.SelectedItem as ProviderChoice)?.Id;

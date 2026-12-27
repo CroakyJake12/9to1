@@ -295,9 +295,9 @@ internal sealed partial class ChatHavenScene : IDisposable
     /// <summary>Publishes the canonical failed-response state through the authored CUI
     /// recovery surface. The text comes from the owner's actual provider/model failure; the
     /// legacy status node is suppressed while this row is visible so the failure is shown once.</summary>
-    public void SetResponseFailure(bool visible, string? title, string? detail)
+    public void SetResponseFailure(bool visible, string? title, string? detail, bool reviewStorage = false)
     {
-        _recoveryBindings.SetResponseFailure(visible, title, detail);
+        _recoveryBindings.SetResponseFailure(visible, title, detail, reviewStorage);
         RefreshRecoveryHostVisibility();
         RefreshLegacyStatusPresentation();
         RefreshRecoveryActionAvailability();
