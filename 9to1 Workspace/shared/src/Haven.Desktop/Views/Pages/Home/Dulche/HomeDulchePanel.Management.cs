@@ -82,6 +82,12 @@ internal sealed partial class HomeDulchePanel
         _bindings.Set("CatalogueHasResults", _catalogueObserved && resultCount > 0);
         _bindings.Set("CatalogueHasFiles", _projects && result is not null && fileCount > 0);
         _bindings.Set("CatalogueHasTransfers", _transfersObserved && jobCount > 0);
+        _bindings.Set("TransferLabel", $"Transfers · {jobCount}");
+        _bindings.Set("TransferSelected", job is not null);
+        _bindings.Set("TransferMayPause", transferState is "queued" or "running");
+        _bindings.Set("TransferMayResume", transferState is "paused" or "paused_storage" or "failed");
+        _bindings.Set("TransferMayCancel", transferState is "queued" or "running" or "paused" or "paused_storage" or "failed");
+        _bindings.Set("ShowFileChoices", _projects && result is not null);
         _bindings.Set("CatalogueResultsStatus", !_catalogueObserved ? "Search the catalogue or choose Installed files to read available records." :
             resultCount == 0 ? (_projects ? "No catalogue results match these filters." : "No installed model files were reported.") :
             $"{resultCount} {(_projects ? "catalogue result" : "installed file")}{(resultCount == 1 ? "" : "s")} · Choose a result to inspect it.");

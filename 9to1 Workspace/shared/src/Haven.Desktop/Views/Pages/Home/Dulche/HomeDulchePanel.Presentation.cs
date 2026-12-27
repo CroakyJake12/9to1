@@ -20,6 +20,10 @@ internal sealed partial class HomeDulchePanel : ICuiWritableBindingContext, ICui
     internal event EventHandler? ModelDetailsRequested;
     internal string? CurrentModelId => Model?.Id;
 
+    internal string? ObservedModelState(string modelId) =>
+        (Select("model").ItemsSource as Item[])?.SingleOrDefault(model => model.Id == modelId) is { } observed
+            ? StateLabel(observed) : null;
+
     private void InitializeModelPresentation()
     {
         _bindings.PropertyChanged += OnModelBindingChanged;

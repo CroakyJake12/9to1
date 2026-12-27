@@ -108,7 +108,10 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
             "monogram" => ModelMonogram(model),
             "provider" => model.Identity.ProviderId,
             "location" => LocationLabel(model.Locality),
-            "availability" => AvailabilityLabel(model.InstallState),
+            "availability" => model.Identity.ProviderId == DulcheSocketModelProvider.ProviderId &&
+                model.InstallState == HomeDiscoverInstallState.Unknown
+                ? _dulche?.ObservedModelState(model.Identity.ModelId) ?? "Dulche"
+                : AvailabilityLabel(model.InstallState),
             "connection" => ConnectionLabel(model.ConnectionState),
             "routesummary" => model.Identity.ProviderId + " · " + LocationLabel(model.Locality) + " · " +
                 (model.ContextLimit is { } capacity ? $"{capacity:N0} token context" : "Context unreported"),
@@ -351,6 +354,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         _bindings.Set("models.filterCode", _capabilityFilter == "Code");
         _bindings.Set("models.filterVision", _capabilityFilter == "Vision");
         _bindings.Set("models.mine", _view == "mine");
+        _bindings.Set("models.showDownloadedViews", _section == "downloaded" && _view is ("mine" or "profiles"));
         _bindings.Set("models.downloadedList", _view == "mine");
         _bindings.Set("models.downloadedProfiles", _view == "profiles");
         _bindings.Set("models.inMarketplace", _view == "catalogue");

@@ -142,14 +142,6 @@
             <Button id="discover-manage" AccessibleName="Open shared model and provider settings" Tooltip="Providers and routing" Width="{Binding models.navigationMinHeight, fallback=38}" Height="{Binding models.navigationMinHeight, fallback=38}"
                     Padding="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0"><Image Source="icon:settings" Width="17" Height="17" /></Button>
           </Container>
-          <Container id="downloaded-subtabs" Type="Wrap" CellGap="4" IsVisible="{Binding models.downloaded, fallback=false}" AccessibleName="Downloaded models views">
-            <Button id="downloaded-model-list" Content="Model List" Action="models.downloaded-list" Selected="{Binding models.downloadedList}" MinHeight="34" Padding="12 7"
-                    Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" CornerRadius="{Binding models.navigationRadius}" BorderWidth="0" />
-            <Button id="downloaded-model-profiles" Content="Model Profiles and Roles" Action="models.downloaded-profiles" Selected="{Binding models.downloadedProfiles}" MinHeight="34" Padding="12 7"
-                    Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" CornerRadius="{Binding models.navigationRadius}" BorderWidth="0" />
-            <Button id="discover-new-profile" Content="New profile" Action="NewBlankProfile" MinHeight="34" Padding="12 7"
-                    Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" CornerRadius="{Binding models.navigationRadius}" BorderWidth="0" />
-          </Container>
           <Button id="discover-model-picker" Action="models.picker" IsEnabled="{Binding models.canChoose, fallback=false}" AccessibleName="Model picker"
                   AccessibleDescription="{Binding models.pickerReason}" Tooltip="{Binding models.pickerReason}" MinHeight="36" Padding="10 8"
                   Column="{Binding models.headerActionColumn}" Row="{Binding models.headerActionRow}" HorizontalAlignment="Left" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
@@ -157,6 +149,14 @@
               <Image Source="icon:cpu" Width="16" Height="16" /><Text Text="Model picker" FontSize="13" FontWeight="650" />
             </Container>
           </Button>
+        </Container>
+        <Container id="downloaded-subtabs" Type="Wrap" CellGap="4" HorizontalAlignment="Left" CornerRadius="22" Background="{Resource CuiPanelBrush}" Padding="4" IsVisible="{Binding models.showDownloadedViews, fallback=false}" AccessibleName="Downloaded models views">
+          <Button id="downloaded-model-list" Content="Models" Action="models.downloaded-list" Selected="{Binding models.downloadedList}" MinHeight="34" Padding="12 7"
+                  Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" CornerRadius="{Binding models.navigationRadius}" BorderWidth="0" />
+          <Button id="downloaded-model-profiles" Content="Profiles and roles" Action="models.downloaded-profiles" Selected="{Binding models.downloadedProfiles}" MinHeight="34" Padding="12 7"
+                  Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" CornerRadius="{Binding models.navigationRadius}" BorderWidth="0" />
+          <Button id="discover-new-profile" Content="New profile" Action="NewBlankProfile" MinHeight="34" Padding="12 7"
+                  Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" CornerRadius="{Binding models.navigationRadius}" BorderWidth="0" />
         </Container>
         <Container Type="Wrap" CellGap="10" IsVisible="{Binding models.backVisible, fallback=false}">
           <Button id="discover-back" AccessibleName="Back to models" Tooltip="Back to models" Action="models.back"

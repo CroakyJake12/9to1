@@ -132,6 +132,7 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
         State(_controls[key], "Text", text);
         if (key == "output" && Model is { } model) _modelOutputs[model.Id] = text;
         if (key == "message") _bindings.Set("HasRunStatus", !string.IsNullOrWhiteSpace(text));
+        if (key == "catalog-detail") _bindings.Set("HasCatalogueDetail", !string.IsNullOrWhiteSpace(text));
     }
     private static void State(Control control, string property, object? value) =>
         CuiPropertyPresentation.Set(control, property, value, CuiPropertyLevel.Instance, "Dulche runtime", order: 2);

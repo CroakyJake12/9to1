@@ -6,9 +6,11 @@
     <Action name="ChooseV100Gpu" command="dulche.gpu.v100" parameter="{Binding gpu.target}" />
     <Action name="ToggleAgentConcurrency"><Toggle Target="AgentConcurrencyOpen" /></Action>
     <Action name="ToggleSearchFilters"><Toggle Target="CatalogueFiltersOpen" /></Action>
+    <Action name="ToggleTransfers"><Toggle Target="TransfersOpen" /></Action>
     <Action name="ToggleFileImport"><Toggle Target="FileImportOpen" /></Action>
   </Actions>
   <Variable Type="bool" ID="CatalogueFiltersOpen">False</Variable>
+  <Variable Type="bool" ID="TransfersOpen">False</Variable>
   <Variable Type="bool" ID="FileImportOpen">False</Variable>
   <Variable Type="bool" ID="AgentConcurrencyOpen">False</Variable>
   <Theme Name="user_preference">
@@ -260,6 +262,8 @@
           <Container Type="Wrap" CellGap="6">
             <Button Action="ToggleSearchFilters" Content="Filters" Selected="{Binding CatalogueFiltersOpen}" MinHeight="34" CornerRadius="17" Padding="14 6" />
             <Button id="dulche-installed" Content="Installed files" MinHeight="34" CornerRadius="17" Padding="14 6" />
+            <Button id="dulche-transfer-toggle" Action="ToggleTransfers" Content="{Binding TransferLabel, fallback=Transfers}" Selected="{Binding TransfersOpen}"
+                    IsVisible="{Binding CatalogueHasTransfers, fallback=false}" MinHeight="34" CornerRadius="17" Padding="14 6" />
             <Button Action="ToggleFileImport" Content="Import from device" Selected="{Binding FileImportOpen}" MinHeight="34" CornerRadius="17" Padding="14 6" />
           </Container>
           <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding CatalogueFiltersOpen}" Background="{Resource CuiPanelBrush}" CornerRadius="18" Padding="16">
@@ -294,21 +298,24 @@
           <Input id="dulche-results" Type="Select" AccessibleName="Catalogue results" HorizontalAlignment="Stretch" IsVisible="{Binding CatalogueHasResults, fallback=false}" />
           <Container Type="Wrap" CellGap="6" IsVisible="{Binding CatalogueHasResults, fallback=false}">
             <Button id="dulche-inspect" Content="Details and files" HorizontalAlignment="Left" MinHeight="34" CornerRadius="17" Padding="14 6" />
-            <Button id="dulche-remove" Content="Uninstall selected file" HorizontalAlignment="Left" MinHeight="34" CornerRadius="17" Padding="14 6" />
+            <Button id="dulche-remove" IsVisible="{Binding CatalogueHasRemovalStatus, fallback=false}" Content="Uninstall selected file" AccentRole="Negative" HorizontalAlignment="Left" MinHeight="34" CornerRadius="17" Padding="14 6" />
           </Container>
           <Text id="dulche-removal-status" Text="{Binding CatalogueRemovalStatus}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding CatalogueHasRemovalStatus, fallback=false}" />
-          <Text id="dulche-catalog-detail" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text id="dulche-catalog-detail" IsVisible="{Binding HasCatalogueDetail, fallback=false}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
           <Text id="dulche-files-label" IsVisible="{Binding CatalogueHasFiles, fallback=false}" Text="Repository file" FontSize="13" FontWeight="700" />
-          <Text id="dulche-files-status" IsVisible="{Binding CatalogueHasResults, fallback=false}" Text="{Binding CatalogueFilesStatus}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text id="dulche-files-status" IsVisible="{Binding ShowFileChoices, fallback=false}" Text="{Binding CatalogueFilesStatus}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
           <Input id="dulche-files" Type="Select" HorizontalAlignment="Stretch" AccessibleName="Repository file" IsVisible="{Binding CatalogueHasFiles, fallback=false}" />
           <Button id="dulche-download" IsVisible="{Binding CatalogueHasFiles, fallback=false}" AccentRole="Primary" CornerRadius="17" Content="Download selected file" HorizontalAlignment="Left" />
-          <Text Text="Transfers" IsVisible="{Binding CatalogueHasTransfers, fallback=false}" FontSize="16" FontRole="SectionTitle" Margin="0 8 0 0" />
-          <Text id="dulche-transfers-status" IsVisible="{Binding CatalogueHasTransfers, fallback=false}" Text="{Binding CatalogueTransfersStatus}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
-          <Input id="dulche-jobs" Type="Select" HorizontalAlignment="Stretch" AccessibleName="Model transfers" IsVisible="{Binding CatalogueHasTransfers, fallback=false}" />
-          <Container Type="Wrap" CellGap="6" IsVisible="{Binding CatalogueHasTransfers, fallback=false}">
-            <Button id="dulche-pause" Content="Pause transfer" HorizontalAlignment="Left" MinHeight="34" CornerRadius="17" Padding="14 6" />
-            <Button id="dulche-resume" Content="Resume transfer" HorizontalAlignment="Left" MinHeight="34" CornerRadius="17" Padding="14 6" />
-            <Button id="dulche-cancel" Content="Cancel transfer" HorizontalAlignment="Left" MinHeight="34" CornerRadius="17" Padding="14 6" />
+          <Container id="dulche-transfers" Type="Vertical Stack" IsVisible="{Binding TransfersOpen}" CellGap="10">
+            <Container Type="Vertical Stack" CellGap="10" Padding="16" CornerRadius="18" Background="{Resource CuiPanelBrush}" IsVisible="{Binding CatalogueHasTransfers, fallback=false}">
+              <Text id="dulche-transfers-status" Text="{Binding CatalogueTransfersStatus}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+              <Input id="dulche-jobs" Type="Select" HorizontalAlignment="Stretch" AccessibleName="Model transfers" MinHeight="38" />
+              <Container Type="Wrap" CellGap="6" IsVisible="{Binding TransferSelected, fallback=false}">
+                <Button id="dulche-pause" Content="Pause" IsVisible="{Binding TransferMayPause, fallback=false}" MinHeight="34" CornerRadius="17" Padding="14 6" />
+                <Button id="dulche-resume" Content="Resume" IsVisible="{Binding TransferMayResume, fallback=false}" MinHeight="34" CornerRadius="17" Padding="14 6" />
+                <Button id="dulche-cancel" Content="Cancel transfer" AccentRole="Negative" IsVisible="{Binding TransferMayCancel, fallback=false}" MinHeight="34" CornerRadius="17" Padding="14 6" />
+              </Container>
+            </Container>
           </Container>
         </Container>
       </Container>
