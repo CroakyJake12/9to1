@@ -35,8 +35,23 @@ internal static class ChromiumClipboard
     internal const string EditFunction = """
         function(action, value, png) {
           const active = this, doc = active.ownerDocument, win = doc.defaultView;
-          const focused = () => active.isConnected && doc.hasFocus() &&
-            active.getRootNode().activeElement === active;
+          // The host owns OS focus. Off-screen engines can report hasFocus()
+          // false even on a visible active page. Recheck the focused node and
+          // the complete accessible frame chain on every step.
+          const focused = () => {
+            if (!active.isConnected || doc.visibilityState !== 'visible' ||
+                active.getRootNode().activeElement !== active) return false;
+            let current = active;
+            for (let i = 0; i < 32; ++i) {
+              const root = current.getRootNode();
+              if (root.activeElement !== current) return false;
+              if (root.host) { current = root.host; continue; }
+              const frame = root.defaultView?.frameElement;
+              if (!frame) return root === document;
+              current = frame;
+            }
+            return false;
+          };
           if (!focused() || !['copy', 'cut', 'paste', 'select', 'delete'].includes(action)) return false;
           const field = active.localName === 'textarea' || active.localName === 'input';
           const editable = field ? !active.readOnly && !active.disabled :

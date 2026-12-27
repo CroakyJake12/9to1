@@ -91,6 +91,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         _connection.Event += OnBiDiEvent;
         try
         {
+            await SendVoidAsync("browsingContext.activate", new { context = RequireContext() }, cancellationToken).ConfigureAwait(false);
             _viewport = _surface.RequestedViewport;
             await ApplyViewportAsync(_viewport, cancellationToken).ConfigureAwait(false);
             lock (_gate) _viewportReady = true;
@@ -247,12 +248,13 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
                 Publish(State with { Status = delta < 0 ? "No previous page." : "No forward page." });
                 return;
             }
+            var expected = new Uri(_history[target]);
+            Interlocked.Increment(ref _documentGeneration);
             await SendVoidAsync("browsingContext.traverseHistory", new Dictionary<string, object?>
             {
                 ["context"] = RequireContext(),
                 ["delta"] = delta
             }, cancellationToken).ConfigureAwait(false);
-            Interlocked.Increment(ref _documentGeneration);
             lock (_gate)
             {
                 _historyIndex = target;
@@ -264,6 +266,22 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
                 };
             }
             Publish(State);
+            // A document restored from Firefox's back-forward cache may not emit
+            // another load event. Verify the actual restored URL and ready state
+            // after traversal, without recording a fresh navigation or reloading.
+            for (var attempt = 0; attempt < 12 && !_retiring; attempt++)
+            {
+                var generation = Interlocked.Read(ref _documentGeneration);
+                var location = await EvaluateStringAsync(
+                    "document.readyState === 'complete' ? location.href : ''", cancellationToken).ConfigureAwait(false);
+                if (Uri.TryCreate(location, UriKind.Absolute, out var actual) && actual == expected &&
+                    GeckoNavigationPolicy.Assess(actual).IsAllowed)
+                {
+                    await CompleteLoadAsync(actual, generation).ConfigureAwait(false);
+                    break;
+                }
+                await Task.Delay(40, cancellationToken).ConfigureAwait(false);
+            }
         }).ConfigureAwait(false);
     }
 
@@ -389,7 +407,8 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         lock (_gate)
         {
             if (_retiring || _disposed) return;
-            if (generation != Interlocked.Read(ref _documentGeneration)) return;
+            if (generation != Interlocked.Read(ref _documentGeneration) ||
+                (!_state.IsLoading && _completedMainFrame == address)) return;
             var raw = address.AbsoluteUri;
             if (!(_historyIndex >= 0 && _historyIndex < _history.Count &&
                   string.Equals(_history[_historyIndex], raw, StringComparison.Ordinal)))
@@ -825,9 +844,13 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
     {
         async Task<bool> Focused() => Current(generation) && await Avalonia.Threading.Dispatcher.UIThread
             .InvokeAsync(() => _surface.CanUseClipboard).GetTask().ConfigureAwait(false);
-        if (!await Focused().ConfigureAwait(false)) return;
+        if (!await Focused().ConfigureAwait(false)) { EmitDiagnostic("Firefox clipboard lost host focus."); return; }
         var target = await ResolveNodeAsync(ChromiumClipboard.FocusExpression, generation).ConfigureAwait(false);
-        if (target == null || !await Focused().ConfigureAwait(false)) return;
+        if (target == null || !await Focused().ConfigureAwait(false))
+        {
+            EmitDiagnostic("Firefox clipboard target unavailable.");
+            return;
+        }
         const string edit = "function(...args) {return JSON.stringify((" + ChromiumClipboard.EditFunction +
             ").apply(this, args));}";
         switch (action)
@@ -836,7 +859,11 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             case ChromiumContextAction.Cut:
                 var cut = action == ChromiumContextAction.Cut;
                 var json = await CallNodeAsync(target, edit, cut ? "cut" : "copy").ConfigureAwait(false);
-                if (string.IsNullOrEmpty(json) || !await Focused().ConfigureAwait(false)) return;
+                if (string.IsNullOrEmpty(json) || !await Focused().ConfigureAwait(false))
+                {
+                    EmitDiagnostic("Firefox clipboard selection unavailable.");
+                    return;
+                }
                 using (var doc = JsonDocument.Parse(json))
                 {
                     var value = doc.RootElement;
@@ -851,7 +878,10 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             case ChromiumContextAction.Paste:
                 var data = await _surface.ReadClipboardGestureAsync(plainOnly).ConfigureAwait(false);
                 if (data != null && await Focused().ConfigureAwait(false))
-                    await CallNodeAsync(target, edit, "paste", data.Text ?? "", data.Png ?? "").ConfigureAwait(false);
+                {
+                    var result = await CallNodeAsync(target, edit, "paste", data.Text ?? "", data.Png ?? "").ConfigureAwait(false);
+                    if (result != "true") EmitDiagnostic(result == null ? "Firefox rejected paste." : "Firefox paste was not applied.");
+                }
                 break;
             case ChromiumContextAction.SelectAll:
                 await CallNodeAsync(target, edit, "select").ConfigureAwait(false);
