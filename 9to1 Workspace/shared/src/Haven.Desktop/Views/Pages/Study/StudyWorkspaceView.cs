@@ -156,6 +156,12 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
         if (_rename is { } rename && !Owns(rename)) _renameError = "The topic view changed. Close this dialog and reopen Rename; your draft is retained here.";
         Notify();
     }
+    internal void ReportLoadProblem()
+    {
+        if (Environment.GetEnvironmentVariable("HAVEN_OPERATION_LIVE_SOURCE") is { Length: > 0 })
+            foreach (var issue in _host.Diagnostics.Take(5))
+                Console.Error.WriteLine($"[Study CUI] {issue.Code} at {issue.Span.Start.Line}:{issue.Span.Start.Column}");
+    }
     internal Task<CuiSceneAvailability> ShowAsync(ICuiSceneReadiness readiness, CancellationToken token)
     {
         if (_show is not null) return _show;
@@ -245,7 +251,7 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
     }
     public bool? IsActionAvailable(string command) => command switch
     {
-        "spaces.study.open" or "study.clear-subject" => CanInteract && !_importOpen,
+        "spaces.study.open" or "study.clear-subject" or "study.submit-subject" => CanInteract && !_importOpen,
         "study.import.open" => CanInteract && !_importOpen && _importTopics is not null && _snapshot.AddTopic is not null,
         "study.import.preview" => CanInteract && ImportCurrent && !_importAttempted,
         "study.import.commit" => CanInteract && ImportCurrent && _importPreview is not null,
@@ -297,6 +303,16 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
             }
             if (command == "study.topic.add" && target.Route == StudyWorkspaceRoute.AddTopic) return SaveTopicAsync(target, false, token);
             return ValueTask.CompletedTask;
+        }
+        if (command == "study.submit-subject")
+        {
+            if (parameter is not CuiInputSubmitRequest request || request.Key != Key.Enter ||
+                request.Modifiers != CuiInputSubmitModifiers.None || !request.Sender.IsAttachedToVisualTree() ||
+                !request.Sender.IsEffectivelyVisible || !request.Sender.IsEffectivelyEnabled || request.Sender.IsReadOnly ||
+                !ReferenceEquals(request.Sender, FindEditorControl("study-subject-name")) || !_snapshot.CanCreateSubject ||
+                _subjectName.Trim().Length is < 1 or > 120 || !CanInteract || _importOpen)
+                return ValueTask.CompletedTask;
+            return new(_execute(_snapshot.CreateSubject, _subjectName, token));
         }
         if (command == "study.clear-subject")
         {

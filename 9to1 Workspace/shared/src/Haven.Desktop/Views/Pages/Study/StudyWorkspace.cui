@@ -1,5 +1,6 @@
 <Cui id="study.workspace" version="1">
   <Actions>
+    <Action name="SubmitStudySubject" command="study.submit-subject" parameter="{Binding Event}" />
     <Action name="OpenStudyRow" command="spaces.study.open" parameter="{Binding row.intent}" />
     <Action name="NewStudySession" command="spaces.study.open" parameter="{Binding study.newSession}" />
     <Action name="CreateStudySubject" command="spaces.study.open" parameter="{Binding study.createSubject}" />
@@ -35,7 +36,7 @@
                     TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
               <Container Type="Wrap" CellGap="9">
                 <Input id="study-subject-name" Type="Text" Value="{Binding study.subjectName, mode=TwoWay}" MinHeight="42" Padding="16 11"
-                       PlaceholderText="Subject name" AccessibleName="New subject name" Width="{Binding study.topicNameWidth}" SubmitAction="CreateStudySubject" />
+                       PlaceholderText="Subject name" AccessibleName="New subject name" Width="{Binding study.topicNameWidth}" SubmitAction="SubmitStudySubject" />
                 <Button action="CreateStudySubject" MinHeight="40" CornerRadius="20" Padding="16 8" AccentRole="Primary"
                         Content="Create subject" Interactive="{Binding study.validSubject}" VerticalAlignment="Center" />
                 <Button action="study.clear-subject" MinHeight="36" CornerRadius="18" Padding="12 6" Background="Transparent" BorderWidth="0"

@@ -178,7 +178,13 @@ internal sealed partial class SpacesBrowseAppContentSession
                 _services.GetService<Haven.Desktop.Services.V10StudyService>());
             _studyPage = page;
             var available = await page.ShowAsync(Haven.Desktop.Views.Pages.Spaces.SpacesHomePage.ImmediateReadinessInstance, token);
-            if (available.State != CuiSceneAvailabilityState.Ready) throw new InvalidOperationException(available.Message);
+            if (available.State != CuiSceneAvailabilityState.Ready)
+            {
+                page.ReportLoadProblem();
+                await page.CloseAsync();
+                _studyPage = null;
+                throw new InvalidOperationException(available.Message);
+            }
         }
         await DemandStudyAuthorityAsync(authority, token);
         lock (_gate)
