@@ -54,8 +54,44 @@ public sealed partial class HomePermissionTrustService
     public Task<HomePermissionAuthorization> AuthorizeAsync(HomePermissionRequestSubmission submission, CancellationToken cancellationToken = default) =>
         AuthorizeOriginalImportCoreAsync(submission, cancellationToken);
 
+    internal Task<HomePermissionAuthorization> AuthorizeSelectedProjectFileAsync(HomeResourcePreparedReview file,
+        HomeClaimedResourceAttestation project, CancellationToken token)
+    {
+        if (!file.CanonicalAdmission || !file.IssuedBy(project.Issuer) || !project.Issuer.IsBoundToPermissions(this) ||
+            file.Actor != project.Actor || file.Submission.Scope.ActionName != HomeDeveloperProjectReadAdmissionSource.ExactFileReadAction)
+            throw new UnauthorizedAccessException("The selected file requires its original project.");
+        return AuthorizeOriginalImportCoreAsync(file.Submission, token, project: project);
+    }
+
+    // A caller-supplied folder, path, request id or matching fingerprint is never enough.
+    // Only an active Home claim under an explicit in-memory session decision qualifies.
+    private bool CoversSelectedProjectFile(PersistedState state, HomePermissionRequest request,
+        HomeClaimedResourceAttestation project)
+    {
+        if (!ReferenceEquals(project.Issuer.CaptureClaimedAttestation(project.Capability), project) ||
+            project.OriginalWriteContext != null || project.Capability.TargetAppId != "dev" ||
+            project.Capability.ActionId != HomeDeveloperProjectReadAdmissionSource.RegisteredReadAction ||
+            request.Scope is not { TargetAppId: "dev", ActionName: HomeDeveloperProjectReadAdmissionSource.ExactFileReadAction,
+                IncludesAllObjects: false, Objects.Count: 1 } ||
+            request.Policy is not { Risk: HomePermissionRisk.Routine, RequiresPerActionApproval: true,
+                IsReversible: true, HasExternalSideEffects: false } ||
+            request.Impact.ResourceBinding is not { SchemaVersion: 1, Scopes.Count: 1 } file ||
+            file.OriginalActor != project.Actor || project.Capability.Scopes.Count != 1) return false;
+        var scope = file.Scopes[0];
+        if (scope.Kind != "dev.project.source" || scope.Access != Haven.Application.ResourceAccess.Read ||
+            !scope.Id.StartsWith("dev-project-file:", StringComparison.Ordinal) ||
+            request.SessionId != "dev:selected-file:" + scope.Id ||
+            request.Scope.Objects[0] != new HomeObjectReference(scope.Kind, scope.Id)) return false;
+        var parent = state.Requests.SingleOrDefault(r => r.RequestId == project.Capability.RequestId);
+        return parent is { State: HomePermissionRequestState.Executing, AppliedTrustLevel: HomeTrustLevel.Session,
+                AppliedGrantId: null } && parent.Caller == request.Caller && parent.Policy == project.Policy &&
+            parent.Impact.ResourceBinding is { Scopes.Count: 1 } binding && binding.Scopes[0] == project.Capability.Scopes[0] &&
+            ProjectReadKey(parent) is { } key && key.Actor == project.Actor && key.Folder == scope.Revision &&
+            _approvedProjectReads.Contains(key);
+    }
+
     private async Task<HomePermissionAuthorization> AuthorizeOriginalImportCoreAsync(HomePermissionRequestSubmission submission, CancellationToken cancellationToken = default,
-        HomeOwnershipOriginalSourceCallbacks? originalSource = null)
+        HomeOwnershipOriginalSourceCallbacks? originalSource = null, HomeClaimedResourceAttestation? project = null)
     {
         ArgumentNullException.ThrowIfNull(submission);
         HomePermissionCallerIdentity caller;
@@ -148,14 +184,17 @@ public sealed partial class HomePermissionTrustService
                 return Authorization(request);
             }
 
-            if (ProjectReadKey(request) is { } key && _approvedProjectReads.Contains(key))
+            var coveredFile = project != null && CoversSelectedProjectFile(state, request, project);
+            if (coveredFile || ProjectReadKey(request) is { } key && _approvedProjectReads.Contains(key))
             {
                 request = request with
                 {
                     State = HomePermissionRequestState.Approved,
                     AppliedTrustLevel = HomeTrustLevel.Session,
                     ResultCode = "HOME_PERMISSION_GRANTED_FOR_SESSION",
-                    ResultMessage = "You allowed Build to read this registered project for the current session."
+                    ResultMessage = coveredFile
+                        ? "Your Build project session covers this selected source file."
+                        : "You allowed Build to read this registered project for the current session."
                 };
                 ReplaceRequest(state, request);
                 AddAudit(state, request, HomePermissionAuditKind.DecisionMade, request.State, request.ResultCode,

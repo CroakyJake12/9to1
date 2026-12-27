@@ -323,7 +323,15 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
                         : owner._broker.PrepareRegisteredProjectReadReview(_actor, scopes[0], arguments,
                             projectPath ?? throw new UnauthorizedAccessException("The actual registered project path is unavailable."),
                             "dev:registered-source:" + _actor.AuthenticationRevision));
-                var observed = await _stages.AwaitAsync(_stages.Invoke(() => owner._broker.AuthorizePreparedReviewAsync(_review, _stop.Token))).ConfigureAwait(false);
+                // Only the registered manual reader can present both original handles.
+                // The file still needs its own target, claim, validation and terminal audit.
+                var folder = exactFile is { MetadataRead: Read original, Target.ObservedSizeBytes: >= 0 and <= 4194304 }
+                    && original.Action == RegisteredReadAction && original._exactRegisteredReadClaimed &&
+                    original._capability is { } capability && original._actor == _actor
+                        ? owner._broker.CaptureClaimedAttestation(capability) : null;
+                var observed = await _stages.AwaitAsync(_stages.Invoke(() => folder == null
+                    ? owner._broker.AuthorizePreparedReviewAsync(_review, _stop.Token)
+                    : owner._broker.AuthorizeSelectedProjectFileAsync(_review, folder, _stop.Token))).ConfigureAwait(false);
                 var deadline = DateTimeOffset.UtcNow.AddMinutes(5);
                 if (observed.State == HomePreparedReviewState.RequestObserved
                     && observed.Request?.State == HomePermissionRequestState.PendingApproval && presentReview is not null)

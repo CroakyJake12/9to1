@@ -112,8 +112,16 @@ public sealed partial class HomeResourceOperationBroker
             throw new UnauthorizedAccessException("Exact retained issuer prepared review required.");
     }
 
-    public async Task<HomePreparedReviewObservation> AuthorizePreparedReviewAsync(HomeResourcePreparedReview prepared,
-        CancellationToken cancellationToken = default)
+    public Task<HomePreparedReviewObservation> AuthorizePreparedReviewAsync(HomeResourcePreparedReview prepared,
+        CancellationToken cancellationToken = default) =>
+        AuthorizePreparedCoreAsync(prepared, null, cancellationToken);
+
+    internal Task<HomePreparedReviewObservation> AuthorizeSelectedProjectFileAsync(HomeResourcePreparedReview prepared,
+        HomeClaimedResourceAttestation project, CancellationToken cancellationToken) =>
+        AuthorizePreparedCoreAsync(prepared, project, cancellationToken);
+
+    private async Task<HomePreparedReviewObservation> AuthorizePreparedCoreAsync(HomeResourcePreparedReview prepared,
+        HomeClaimedResourceAttestation? project, CancellationToken cancellationToken)
     {
         RequirePrepared(prepared);
         var first = prepared.Reserve(); // BEFORE any cancellable wait; never publish a second authorization.
@@ -130,7 +138,9 @@ public sealed partial class HomeResourceOperationBroker
                 return new(HomePreparedReviewState.AdmissionDenied, null, false, "HOME_PREPARED_RESOURCE_DENIED");
             }
             prepared.CanonicalAdmission = true;
-            var result = await permissions.AuthorizeAsync(prepared.Submission, cancellationToken).ConfigureAwait(false);
+            var result = project == null
+                ? await permissions.AuthorizeAsync(prepared.Submission, cancellationToken).ConfigureAwait(false)
+                : await permissions.AuthorizeSelectedProjectFileAsync(prepared, project, cancellationToken).ConfigureAwait(false);
             prepared.Conflict = result.Code == "HOME_REQUEST_ID_CONFLICT";
             return await ObservePreparedCoreAsync(prepared, cancellationToken).ConfigureAwait(false);
         }
