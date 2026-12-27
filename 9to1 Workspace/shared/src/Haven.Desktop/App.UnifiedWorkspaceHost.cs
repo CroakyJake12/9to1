@@ -675,7 +675,7 @@ public sealed partial class App
             IBrowseEngineHostFactory? engines = null;
 #if HAVEN_LINUX_CHROMIUM
             if (!OperatingSystem.IsWindows())
-                engines = new ChromiumEngineFactory(
+                engines = new LinuxBrowseEngineFactory(
                     _services.GetRequiredService<BrowserDownloadTransport>(),
                     _services.GetRequiredService<IBrowserNativeDownloadService>());
 #endif

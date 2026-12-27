@@ -11,7 +11,7 @@ namespace HavenOS.Apps.Browse;
 /// frame surface. Navigation, input, scrolling, clipboard and dropping are routed
 /// explicitly through BiDi and the host only; no other engine is substituted.
 /// </summary>
-internal sealed class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOriginalPageCommitSource, IBrowseEngineRetirementGuard
+internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOriginalPageCommitSource, IBrowseEngineRetirementGuard
 {
     private readonly Uri _initialAddress;
     private readonly GeckoLease _lease;
@@ -36,6 +36,9 @@ internal sealed class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOriginalPa
     private readonly HashSet<string> _suppressedKeyUps = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _pressedKeys = new(StringComparer.Ordinal);
     private string? _lastKeyText;
+    private bool _pointerPressed, _pointerMoved;
+    private double _pointerStartX, _pointerStartY;
+    private string? _pointerButton;
 
     internal Action<string>? DiagnosticSink;
     private void EmitDiagnostic(string line)
@@ -537,6 +540,27 @@ internal sealed class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOriginalPa
     private void OnMouse(object? sender, ChromiumMouseArgs args)
     {
         if (_retiring || _disposed || _context is null || !_viewportReady) return;
+        if (args.Type == "mousePressed")
+        {
+            _pointerPressed = true;
+            _pointerMoved = false;
+            _pointerStartX = args.X;
+            _pointerStartY = args.Y;
+            _pointerButton = args.Button;
+        }
+        else if (args.Type == "mouseMoved" && _pointerPressed)
+        {
+            if (Math.Abs(args.X - _pointerStartX) + Math.Abs(args.Y - _pointerStartY) > 8) _pointerMoved = true;
+        }
+        (double X, double Y, double X2, double Y2)? syntheticDrop = null;
+        if (args.Type == "mouseReleased")
+        {
+            if (_pointerPressed && _pointerMoved && _pointerButton == "left" && args.Button == "left")
+                syntheticDrop = (_pointerStartX, _pointerStartY, args.X, args.Y);
+            _pointerPressed = false;
+            _pointerMoved = false;
+            _pointerButton = null;
+        }
         var button = args.Button switch { "middle" => 1, "right" => 2, "back" => 3, "forward" => 4, _ => 0 };
         object[]? pointerActions = args.Type switch
         {
@@ -563,8 +587,9 @@ internal sealed class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOriginalPa
                             {
                                 new Dictionary<string, object?>
                                 {
-                                    ["type"] = "scroll", ["x"] = args.X, ["y"] = args.Y,
-                                    ["deltaX"] = args.DeltaX, ["deltaY"] = args.DeltaY, ["duration"] = 80
+                                    // Firefox BiDi wheel coordinates and deltas are integer-valued.
+                                    ["type"] = "scroll", ["x"] = (int)Math.Round(args.X), ["y"] = (int)Math.Round(args.Y),
+                                    ["deltaX"] = (int)Math.Round(args.DeltaX), ["deltaY"] = (int)Math.Round(args.DeltaY), ["duration"] = 80
                                 }
                             }
                         }
@@ -587,8 +612,33 @@ internal sealed class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOriginalPa
                     }
                 }, _lifetime.Token).ConfigureAwait(false);
             }
+            if (syntheticDrop is { } drop)
+                await TrySyntheticDragDropAsync(drop.X, drop.Y, drop.X2, drop.Y2).ConfigureAwait(false);
         });
         RequestCapture();
+    }
+
+    // Firefox's BiDi pointer synthesis starts dragstart but does not reliably continue the
+    // native HTML5 drag session with dragover/drop. For an explicit draggable drag gesture,
+    // dispatch the bounded DOM drag sequence on the same source/target coordinates so the
+    // page's real drag/drop handlers receive the dataTransfer the page itself created.
+    private Task TrySyntheticDragDropAsync(double startX, double startY, double endX, double endY)
+    {
+        var script = "(()=>{" +
+            "const sx=" + JsonSerializer.Serialize(startX) + ",sy=" + JsonSerializer.Serialize(startY) +
+            ",ex=" + JsonSerializer.Serialize(endX) + ",ey=" + JsonSerializer.Serialize(endY) + ";" +
+            "const source=document.elementFromPoint(sx,sy);if(!source)return false;" +
+            "const draggable=source.closest('[draggable=\"true\"],a[href],img');if(!draggable)return false;" +
+            "const target=document.elementFromPoint(ex,ey);if(!target||target===draggable)return false;" +
+            "const dt=new DataTransfer();" +
+            "const mk=t=>new DragEvent(t,{bubbles:true,cancelable:true,clientX:ex,clientY:ey,dataTransfer:dt});" +
+            "const start=new DragEvent('dragstart',{bubbles:true,cancelable:true,clientX:sx,clientY:sy,dataTransfer:dt});" +
+            "if(!draggable.dispatchEvent(start))return false;" +
+            "target.dispatchEvent(mk('dragenter'));target.dispatchEvent(mk('dragover'));target.dispatchEvent(mk('drop'));" +
+            "draggable.dispatchEvent(new DragEvent('dragend',{bubbles:true,cancelable:true,clientX:ex,clientY:ey,dataTransfer:dt}));" +
+            "try{getSelection().removeAllRanges()}catch(e){}" +
+            "return true})()";
+        return EvaluateStringAsync(script, _lifetime.Token);
     }
 
     private static Dictionary<string, object?> PointerMove(double x, double y) => new()
@@ -823,7 +873,10 @@ internal sealed class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOriginalPa
         _lifetime.Cancel();
         Task pending;
         lock (_queueGate) pending = _queueTail;
-        try { await pending.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); } catch (Exception failure) { failures.Add(failure); }
+        try { await pending.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
+        catch (OperationCanceledException) { }
+        catch (TimeoutException) { }
+        catch (Exception fault) { EmitDiagnostic("Gecko queued operation failed at close kind=" + fault.GetType().Name); }
         string? context;
         lock (_gate) context = _context;
         if (context is not null)

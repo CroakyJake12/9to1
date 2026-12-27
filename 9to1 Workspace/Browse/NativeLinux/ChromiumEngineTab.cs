@@ -17,7 +17,7 @@ namespace HavenOS.Apps.Browse;
 /// the final address is safe). Popups are attributed by opener target id and
 /// routed through canonical Browse boundaries or denied — never auto-granted.
 /// </summary>
-internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOriginalPageCommitSource, IBrowseEngineRetirementGuard, IBrowseOriginalDownloadContentSource, IBrowseOriginalPendingDownloadSource
+internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOriginalPageCommitSource, IBrowseEngineRetirementGuard, IBrowseOriginalDownloadContentSource, IBrowseOriginalPendingDownloadSource
 {
     private readonly Uri _initialAddress;
     private readonly ChromiumLease _lease;

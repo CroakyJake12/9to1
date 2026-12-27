@@ -19,7 +19,7 @@ public sealed record FirefoxRuntime(string Launcher, string Binary, string Versi
             throw new ArgumentException("The Firefox profile directory must be absolute.", nameof(requested));
         var full = Path.GetFullPath(requested);
         if (!IsSnap) return full;
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var home = RealUserHome();
         if (!string.IsNullOrWhiteSpace(home))
         {
             var realHome = Path.GetFullPath(home);
@@ -29,6 +29,26 @@ public sealed record FirefoxRuntime(string Launcher, string Binary, string Versi
             return Path.Combine(realHome, "snap", "firefox", "common", ".9to1-browse-profiles", key);
         }
         return full;
+    }
+
+    private static string? RealUserHome()
+    {
+        try
+        {
+            var user = Environment.UserName;
+            if (!string.IsNullOrWhiteSpace(user))
+            {
+                foreach (var line in File.ReadLines("/etc/passwd"))
+                {
+                    var parts = line.Split(':');
+                    if (parts.Length >= 6 && parts[0] == user && !string.IsNullOrWhiteSpace(parts[5]))
+                        return parts[5];
+                }
+            }
+        }
+        catch (Exception) { }
+        var fallback = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return string.IsNullOrWhiteSpace(fallback) ? null : fallback;
     }
 }
 
