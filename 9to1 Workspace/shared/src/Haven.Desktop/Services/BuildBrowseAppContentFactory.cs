@@ -254,7 +254,7 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
                 {
                     var actor = await _home.Profiles.GetCurrentAsync(ct).ConfigureAwait(false);
                     if (actor is null || actor.ProfileId != request.ProfileId) return null;
-                    session.BindAiMetadata(_home, _services.GetRequiredService<BuildBrowseAppContentSession.MetadataResolver>(), actor);
+                    session.BindAiMetadata(_home, _home.Services.GetRequiredService<BuildBrowseAppContentSession.MetadataResolver>(), actor);
                     if (_services.GetService<IAppAiCoordinatorFactory>() is { } registered) return registered;
                     var providers = _services.GetService<IModelProviderRegistry>();
                     var graph = _services.GetService<IExecutionEventRepository>();
