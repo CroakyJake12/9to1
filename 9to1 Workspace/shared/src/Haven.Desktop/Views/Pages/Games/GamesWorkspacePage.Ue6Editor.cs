@@ -154,7 +154,10 @@ internal sealed partial class GamesWorkspacePage
                 projectFile = layout.ProjectFile;
             }
             token.ThrowIfCancellationRequested();
-            var launch = Ue6EditorProcess.Start(root, projectFile);
+            var verified = Ue6EngineProbe.Discover().Qualify();
+            if (!verified.EditorAvailable)
+                throw new Ue6EditorBridgeException("editor_unavailable", "No compatible editor found. Check the installation in Games.");
+            var launch = Ue6EditorProcess.Start(root, projectFile, verified.Root);
             _ue6Launch = launch;
             _ue6Pid = launch.Process.Id;
             SetUe6Notice("Unreal Editor started (pid " + _ue6Pid + "). Waiting for the authenticated 9to1 bridge handshake…");
@@ -174,6 +177,7 @@ internal sealed partial class GamesWorkspacePage
             await client.ConnectAsync(launch.HandshakePath, token);
             _ue6Bridge = client;
             _ue6EngineVersion = client.Welcome?.EngineVersion ?? "";
+            await EnsureUe6ProjectLevelAsync(client, root, token);
             SetUe6Notice("Connected to Unreal Engine 6. Attaching the real editor window inside the 9to1 surface…");
             var attached = await _ue6NativeHost.AttachAsync(launch.Process, TimeSpan.FromSeconds(25), token);
             if (_ue6NativeHost is { } && attached)
@@ -345,6 +349,37 @@ internal sealed partial class GamesWorkspacePage
         {
             _ue6NativeHost.HideSecondaryWindows();
             return "UE6 native asset was not created: " + error.Message;
+        }
+    }
+
+    private async Task EnsureUe6ProjectLevelAsync(Ue6EditorBridgeClient client, string root, CancellationToken token)
+    {
+        if (_canonicalProject is null) return;
+        var status = await client.SendAsync("status", null, token);
+        var current = status.TryGetProperty("currentLevel", out var level) && level.ValueKind == JsonValueKind.String
+            ? level.GetString() ?? "" : "";
+        var contentPlugin = GamesUe6ProjectScaffold.SafeProjectIdentifier(_canonicalProject.Name) + "Game";
+        var mapPath = GamesUe6ProjectScaffold.MapPathForScene(contentPlugin, "Main");
+        if (current.StartsWith(mapPath + ".", StringComparison.Ordinal)) return;
+        var transient = current.Length == 0
+            || current.StartsWith("/Temp/", StringComparison.Ordinal)
+            || current.StartsWith("Untitled", StringComparison.OrdinalIgnoreCase);
+        if (!transient) return;
+        var mapFile = Path.Combine(root, "Plugins", contentPlugin, "Content", "Maps", "Main.umap");
+        if (File.Exists(mapFile))
+        {
+            await client.SendAsync("level.open", new Dictionary<string, JsonElement>
+            {
+                ["path"] = SceneGraphDefinitionFactory.Json(mapPath),
+                ["discardUnsaved"] = SceneGraphDefinitionFactory.Json(false)
+            }, token);
+        }
+        else
+        {
+            await client.SendAsync("level.create", new Dictionary<string, JsonElement>
+            {
+                ["path"] = SceneGraphDefinitionFactory.Json(mapPath)
+            }, token);
         }
     }
 

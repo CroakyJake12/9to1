@@ -217,7 +217,7 @@ internal sealed partial class GamesWorkspacePage
                 ? engine.UnavailableReason ?? "This engine is unavailable. Choose another engine."
                 : unreal && !engine.CanAuthorProjects
                     ? "Play requires the Unreal Engine 6 editor."
-                    : unreal ? "Includes a main scene and an Unreal project."
+                    : unreal ? "Unreal Engine 6 is installed on this device."
                     : "Includes a main scene, C# script and 9UI interface.");
         }
         finally { _presentingNewProject = false; }

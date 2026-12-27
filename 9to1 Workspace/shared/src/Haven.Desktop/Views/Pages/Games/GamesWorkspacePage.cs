@@ -105,7 +105,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         // Engine availability is observed from the machine. An unconfigured UE6
         // root reports unavailable; no UE6 capability is inferred from the spec.
         _engineCatalog = engineCatalog ?? new DefaultGameEngineCatalog(
-            new Ue6EngineProbe(Environment.GetEnvironmentVariable(UnconfiguredUe6EngineProbe.SourceEnvironmentVariable)));
+            Ue6EngineProbe.Discover());
         _dataDirectory = paths.DataDirectory;
         _workspace = workspace ?? new LocalGodotProjectWorkspace(); _runner = runner ?? new();
         _authorize = authorize; _navigate = navigate; _prepareHelp = prepareHelp; _resolveBuildScript = resolveBuildScript;

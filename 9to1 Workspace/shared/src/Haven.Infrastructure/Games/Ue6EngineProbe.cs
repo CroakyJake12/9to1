@@ -12,6 +12,27 @@ public sealed class Ue6EngineProbe : IUe6EngineProbe
     private readonly string? _root;
     private readonly string? _rootError;
 
+    /// <summary>Use the configured installation first. Discover only 9to1's own
+    /// install locations and the approved developer checkout, never a project path.</summary>
+    public static Ue6EngineProbe Discover()
+    {
+        var configured = Environment.GetEnvironmentVariable(UnconfiguredUe6EngineProbe.SourceEnvironmentVariable);
+        if (!string.IsNullOrWhiteSpace(configured)) return new Ue6EngineProbe(configured);
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var managed = ManagedEditorRoot;
+        if (Directory.Exists(managed)) return new Ue6EngineProbe(managed);
+        if (Path.IsPathFullyQualified(home))
+        {
+            var local = Path.Combine(home, "Documents", "GitHub", "9to1-games-unreal");
+            if (Directory.Exists(local)) return new Ue6EngineProbe(local);
+        }
+        return new Ue6EngineProbe(null);
+    }
+
+    public static string ManagedEditorRoot => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "9to1", "Editors", "UE6", GameEngineFoundation.PinnedUe6EngineVersion);
+
     public Ue6EngineProbe(string? root)
     {
         if (string.IsNullOrWhiteSpace(root)) return;
@@ -66,11 +87,14 @@ public sealed class Ue6EngineProbe : IUe6EngineProbe
                 "Build.version reports Unreal Engine " + version.Text + ", not major version 6. " +
                 "New Games work targets UE6, so this checkout is not a qualified engine.");
 
-        var pinned = revision == pin;
+        var pinned = GameEngineFoundation.IsQualifiedRevision(revision);
         var revisionDetail = revision is null
             ? "The source revision could not be read from .git/HEAD, so the pinned revision " + Short(pin) + " is unverified"
             : pinned
-                ? "The source is at the pinned revision " + Short(pin)
+                ? (string.Equals(revision, pin, StringComparison.OrdinalIgnoreCase)
+                    ? "The source is at the pinned revision " + Short(pin)
+                    : "The source is at qualified local baseline " + Short(revision) + " whose only delta from pinned revision " +
+                      Short(pin) + " preserves the jemalloc build.sh line endings")
                 : "The source is at revision " + Short(revision) + ", not the pinned revision " + Short(pin);
 
         if (!editorPresent || !executable)
@@ -103,9 +127,7 @@ public sealed class Ue6EngineProbe : IUe6EngineProbe
 
         return new Ue6EngineQualification(Ue6EngineState.EditorAvailable, _root, pin, revision, version.Text,
             true, editorPresent, toolchain, dependencies, editorPath,
-            "Unreal Engine " + version.Text + " editor is present at " + editorPath + " at the pinned revision " +
-            Short(pin) + ". This qualifies the engine binary only; the 9to1 UE6 authoring bridge, C# gameplay host and Play " +
-            "integration have not been verified yet.");
+            "Unreal Engine " + version.Text + " · " + Short(revision!) + " · " + editorPath);
     }
 
     private static Ue6EngineQualification Missing(string detail) => new(

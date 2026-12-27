@@ -143,6 +143,14 @@ case "${1:-paths}" in
         flock -n 9 || { printf >&2 'A pilot is already open for this profile.\n'; exit 2; }
         cd -- "$stage"
         chromium_env=()
+        # Keep the disposable HOME isolated. Pass only the owner's selected
+        # UE6 checkout or the existing owner-controlled 9to1 development install.
+        engine="${NINE_TO_ONE_UE6_ROOT:-$owner_home/Documents/GitHub/9to1-games-unreal}"
+        if [[ -n "${NINE_TO_ONE_UE6_ROOT:-}" || ( -d "$engine" && -O "$engine" && ! -L "$engine" &&
+              -f "$engine/Engine/Binaries/Linux/UnrealEditor" && -O "$engine/Engine/Binaries/Linux/UnrealEditor" &&
+              ! -L "$engine/Engine/Binaries/Linux/UnrealEditor" ) ]]; then
+            chromium_env+=( "NINE_TO_ONE_UE6_ROOT=$engine" )
+        fi
         # Opt in to bounded protocol diagnostics without inheriting other host settings.
         if [[ "${AVALONIA_X11_TRACE_DND:-}" == 1 ]]; then
             chromium_env+=( AVALONIA_X11_TRACE_DND=1 )

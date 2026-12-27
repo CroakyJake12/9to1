@@ -21,7 +21,7 @@ public static class Ue6EditorProcess
     public static string ResolveRoot(string? explicitRoot = null)
     {
         var root = explicitRoot;
-        if (string.IsNullOrWhiteSpace(root)) root = Environment.GetEnvironmentVariable("NINE_TO_ONE_UE6_ROOT");
+        if (string.IsNullOrWhiteSpace(root)) root = Ue6EngineProbe.Discover().Qualify().Root;
         if (string.IsNullOrWhiteSpace(root))
             throw new Ue6EditorBridgeException("editor_unavailable",
                 "No Unreal Engine 6 source root is configured. Set NINE_TO_ONE_UE6_ROOT to the pinned 9to1 UE6 checkout.");
@@ -33,6 +33,9 @@ public static class Ue6EditorProcess
     public static string ResolveEditorExecutable(string? explicitRoot = null, bool requireProcessId = true)
     {
         var root = ResolveRoot(explicitRoot);
+        var verified = new Ue6EngineProbe(root).Qualify();
+        if (!verified.EditorAvailable)
+            throw new Ue6EditorBridgeException("editor_unavailable", verified.UnavailableReason ?? "Check the editor installation.");
         var versionFile = Path.Combine(root, "Engine", "Build", "Build.version");
         if (!File.Exists(versionFile))
             throw new Ue6EditorBridgeException("editor_unavailable", "No Unreal Engine 6 source tree was found at " + root + ".");
@@ -75,24 +78,24 @@ public static class Ue6EditorProcess
         }
         Directory.CreateDirectory(Path.Combine(fullRoot, "Saved", "9to1"));
         var log = Path.Combine(fullRoot, "Saved", "9to1", "launcher.log");
-        var arguments = "\"" + fullProject + "\" -log -nosplash -windowed -nohighdpi -resx=1280 -resy=800";
+        string[] arguments = [fullProject, "-log", "-nosplash", "-windowed", "-resx=1280", "-resy=800"];
         var info = new ProcessStartInfo
         {
             FileName = executable,
-            Arguments = arguments,
             WorkingDirectory = fullRoot,
             UseShellExecute = false,
             RedirectStandardOutput = false,
             RedirectStandardError = false,
             CreateNoWindow = false
         };
+        foreach (var argument in arguments) info.ArgumentList.Add(argument);
         var started = DateTime.UtcNow;
         var process = Process.Start(info)
             ?? throw new Ue6EditorBridgeException("editor_launch_failed", "UnrealEditor could not be started.");
         try
         {
             File.WriteAllText(log, "Started UnrealEditor pid=" + process.Id + " at " + started.ToString("O") +
-                Environment.NewLine + "Executable=" + executable + Environment.NewLine + "Arguments=" + arguments + Environment.NewLine + Environment.NewLine,
+                Environment.NewLine + "Executable=" + executable + Environment.NewLine + "Arguments=" + string.Join(" ", arguments) + Environment.NewLine + Environment.NewLine,
                 new UTF8Encoding(false));
         }
         catch (Exception) { }

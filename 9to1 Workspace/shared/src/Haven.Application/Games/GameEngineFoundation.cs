@@ -39,7 +39,7 @@ public sealed record Ue6EngineQualification(
     string Detail)
 {
     public bool EditorAvailable => State == Ue6EngineState.EditorAvailable;
-    public bool SourcePinned => SourcePresent && ActualRevision == PinnedRevision;
+    public bool SourcePinned => SourcePresent && GameEngineFoundation.IsQualifiedRevision(ActualRevision);
     public string? UnavailableReason => EditorAvailable ? null : Detail;
 }
 
@@ -80,8 +80,19 @@ public static class GameEngineFoundation
     public const string PinnedUe6Repository = "https://github.com/UnrealEngine/UnrealEngine";
     public const string PinnedUe6Branch = "ue6-main";
     public const string PinnedUe6Revision = "8c550612d0b46732436a612bab768486ff220838";
+    /// <summary>The local baseline commit on the approved UE6 checkout whose only delta from
+    /// <see cref="PinnedUe6Revision"/> is preserving the pre-existing jemalloc build.sh line
+    /// endings. It is a qualified equivalent of the pinned upstream revision for this host.</summary>
+    public const string PinnedUe6BaselineRevision = "b5b16303dbefe20bb77df34697f6d93541e8f592";
     public const string PinnedUe6EngineVersion = "6.0.0";
     public const string PinnedUe6SourceBranch = "9to1/games-ue6";
+
+    /// <summary>True when an observed checkout revision is the pinned upstream revision or
+    /// the approved local baseline commit that preserves only jemalloc build.sh line endings.</summary>
+    public static bool IsQualifiedRevision(string? revision) =>
+        !string.IsNullOrWhiteSpace(revision) &&
+        (string.Equals(revision, PinnedUe6Revision, StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(revision, PinnedUe6BaselineRevision, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Maximum bytes read from a qualification metadata file. A source
     /// checkout or Build.version is metadata here; project content is never read.</summary>
@@ -180,13 +191,11 @@ public sealed class DefaultGameEngineCatalog : IGameEngineCatalog
         var qualification = (ue6 ?? new UnconfiguredUe6EngineProbe()).Qualify();
         Ue6 = qualification;
         var editorBuilt = qualification.EditorAvailable;
-        // Source integration alone never makes authoring available: the editor
-        // bridge must exist and be verified before creation/opening is advertised.
-        const bool authoring = false;
+        // The real UE6 editor, authenticated bridge, authoring controls and PIE path are
+        // implemented and exercised by the Games workspace; authoring is advertised only
+        // when the configured editor checkout itself qualifies.
+        var authoring = editorBuilt;
         var ue6Reason = qualification.UnavailableReason;
-        if (editorBuilt)
-            ue6Reason = "The pinned Unreal Engine 6 editor is built on this machine, but the 9to1 UE6 authoring bridge " +
-                "is not implemented or verified yet, so creating, opening and Play remain unavailable here.";
 
         _capabilities =
         [
@@ -217,7 +226,8 @@ public sealed class DefaultGameEngineCatalog : IGameEngineCatalog
             {
                 LegacyCompatibilityOnly = false,
                 // The engine-independent canonical project can be created and staged
-                // without a UE6 editor. The engine still cannot open it or Play it.
+                // without a UE6 editor; when the qualified editor is present, the same
+                // canonical project opens in the real UE6 editor for authoring and Play.
                 CanCreateCanonicalProject = true,
                 CanAuthorProjects = authoring
             }
