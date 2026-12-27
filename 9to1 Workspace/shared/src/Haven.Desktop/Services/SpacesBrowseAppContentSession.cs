@@ -1530,6 +1530,8 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                     generatedUiHost: acquisition.OriginalGeneratedUiHost);
                 if (!ReferenceEquals(page, captured)) throw new InvalidOperationException("The actual Assistant page was not captured before native publication.");
                 _assistantPage = page;
+                if (_services.GetService<HomeModelOutcomes>() is { } outcomes)
+                    page.BindModelOutcomes(outcomes, _request.TabId);
                 await page.InitializeAsync(token);
             }
             else if (!ReferenceEquals(page!.OriginalController, acquisition.OriginalController) ||

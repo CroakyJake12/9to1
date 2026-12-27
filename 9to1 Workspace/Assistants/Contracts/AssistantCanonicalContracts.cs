@@ -118,7 +118,10 @@ public sealed class AssistantConversationBinding
 
 public sealed record AssistantTaskInput(string Prompt, ModelDescriptor Model,
     EffortLevel Effort = EffortLevel.Medium, IReadOnlyList<Guid>? AttachmentIds = null,
-    string? ProviderId = null);
+    string? ProviderId = null)
+{
+    public ModelOutcome? RequestedOutcome { get; init; }
+}
 public sealed record AssistantModelChoice(ModelDescriptor Model, string ProviderId);
 
 /// <summary>Host-owned current model selection, intersecting configuration with canonical governance.</summary>

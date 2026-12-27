@@ -13,9 +13,21 @@ internal sealed partial class NativeAssistantsDesktopPage
 {
     private ChatHavenScene? _conversation;
     private AssistantAvatarIcon? _portrait;
+    private (HomeModelOutcomes Owner, Guid Tab)? _outcomeSession;
+
+    internal void BindModelOutcomes(HomeModelOutcomes owner, Guid tab)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (tab == Guid.Empty || _outcomeSession != null || _surface != null)
+            throw new InvalidOperationException("Bind the original Assistant tab before it initializes.");
+        _outcomeSession = (owner, tab);
+    }
 
     private ChatHavenScene AttachConversation(AssistantsNativeCuiSurface surface)
     {
+        if (_outcomeSession is { } session)
+            surface.BindOutcomes(id => session.Owner.Read(_den.Actor, session.Tab, id),
+                (id, choice) => session.Owner.Choose(_den.Actor, session.Tab, id, choice));
         var source = new AssistantComposer(this, surface);
         var binding = surface.Bindings;
         _portrait = new AssistantAvatarIcon(key => _portraits?.Resolve(key));
@@ -44,6 +56,8 @@ internal sealed partial class NativeAssistantsDesktopPage
         string? Read(string key) => binding.TryGetValue(key, out var value) ? value as string : null;
         var owner = binding.Snapshot.SelectedAssistant;
         var conversation = binding.Snapshot.Conversation?.Conversation;
+        if (conversation != null && _outcomeSession is { } session && binding.TryGetValue("ShowWork", out var show) && show is true)
+            session.Owner.Bind(_den.Actor, session.Tab, conversation.Id);
         if (_portrait is not null) _portrait.Text = Read("SelectedAssistantAvatarKey");
         var title = owner?.Configuration.Name ?? "Assistant";
         if (conversation?.Title is { Length: > 0 } name && name != "Main") title += " · " + name;
@@ -69,7 +83,8 @@ internal sealed partial class NativeAssistantsDesktopPage
         private bool RunningTask => IsTask && Bindings.CurrentTask is { State: TaskExecutionLifecycle.Running or
             TaskExecutionLifecycle.WaitingSafeBoundary or TaskExecutionLifecycle.Blocked or TaskExecutionLifecycle.Suspended };
         private string SendCommand => Bindings.ProfileVisible
-            ? (SpacesChatIntentRouting.ShouldRouteToCanonicalTask(Bindings.Prompt, ChatActionMode.AllowBasicActions, false)
+            ? ((surface.SelectedOutcome?.StartsTask() ??
+                SpacesChatIntentRouting.ShouldRouteToCanonicalTask(Bindings.Prompt, ChatActionMode.AllowBasicActions, false))
                 ? "assistants.profile.task" : "assistants.profile.send")
             : IsTask ? "assistants.task.start" : "assistants.send";
         public object? ActionIdentity => Live ? (surface.CurrentConversationBinding?.Conversation.Id,

@@ -1450,7 +1450,8 @@ public sealed partial class App
                             {
                                 var commit = Interlocked.Increment(ref _chatRouteCommitGeneration);
                                 var applied = ApplyCommittedProfileRouteAsync(source, originalChrome,
-                                    actor, commit, savedRoute.Candidates.Any(candidate => candidate.Enabled), ModelProjectionToken);
+                                    actor, commit, savedRoute.Candidates.Any(candidate => candidate.Enabled),
+                                    originalChat is { Assistant: true } ? originalChat : null, ModelProjectionToken);
                                 await Track(applied).ConfigureAwait(false);
                             }
                         });
@@ -1588,7 +1589,8 @@ public sealed partial class App
 
         private async Task ApplyCommittedProfileRouteAsync(HomeModelSelectionSource source,
             HavenOS.Apps.Browse.BrowseChrome chrome, AuthenticatedResourceActor actor,
-            long commit, bool hasConfiguredModel, CancellationToken token)
+            long commit, bool hasConfiguredModel, NativeAppContentRegistry.IOriginalChatModelTarget? assistant,
+            CancellationToken token)
         {
             try
             {
@@ -1609,6 +1611,9 @@ public sealed partial class App
                         commit != Volatile.Read(ref _chatRouteCommitGeneration) ||
                         !ReferenceEquals(_chrome, chrome)) return;
                     ApplyProfileSelection(snapshot, actor);
+                    if (assistant != null && ReferenceEquals(chrome.ObserveOriginalAppContent(chrome.State.SelectedTabId),
+                        assistant.OriginalSession))
+                        assistant.Apply(snapshot, actor);
                     _workspace?.PublishModelProjectionChanged();
                 });
             }

@@ -168,6 +168,22 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
         generation == PresentationGeneration && ReferenceEquals(_binding, actual) &&
         ReferenceEquals(_controller.Snapshot.ConversationBinding, actual);
 
+    private Func<Guid, ModelOutcome?>? _readOutcome;
+    private Action<Guid, ModelOutcome>? _bindOutcome;
+
+    public void BindOutcomes(Func<Guid, ModelOutcome?> read, Action<Guid, ModelOutcome> bind)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        DemandCurrent();
+        if (_readOutcome != null || OriginalInitialization != null)
+            throw new InvalidOperationException("Bind the outcome source once before opening the conversation.");
+        _readOutcome = read ?? throw new ArgumentNullException(nameof(read));
+        _bindOutcome = bind ?? throw new ArgumentNullException(nameof(bind));
+    }
+
+    public ModelOutcome? SelectedOutcome => CurrentConversationBinding is { } current &&
+        IsPresentationCurrent(current, PresentationGeneration) ? _readOutcome?.Invoke(current.Conversation.Id) : null;
+
     private Control? _conversationFrame;
     public void BindConversationFrame(Func<CuiSceneHost, Control> create)
     {
@@ -577,11 +593,12 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
             case "assistants.profile.send":
             case "assistants.profile.task":
             case "assistants.profile.attach":
-                var startTask = command == "assistants.profile.task";
-                if (!await MaterialiseProfileDraftAsync(startTask, token)) break;
+                var profileOutcome = SelectedOutcome;
+                var startTask = profileOutcome?.StartsTask() ?? command == "assistants.profile.task";
+                if (!await MaterialiseProfileDraftAsync(startTask, token, profileOutcome)) break;
                 if (command == "assistants.profile.attach") await PickOriginalAttachmentAsync(token);
                 else if (Bindings.IsActionAvailable(startTask ? "assistants.task.start" : "assistants.send") == true)
-                    await SendAsync(startTask, token);
+                    await SendAsync(startTask, profileOutcome, token);
                 break;
             case "assistants.profile.current":
                 if (await PrepareNavigationAsync(token)) PublishSynchronous(Bindings.ShowProfile);
@@ -676,10 +693,42 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
             case "assistants.attachment.pick": await PickOriginalAttachmentAsync(token); break;
             case "assistants.attachment.detach": await DetachOriginalAttachmentAsync(parameter, token); break;
             case "assistants.draft.save": await SaveDraftAsync(token); break;
-            case "assistants.send": await SendAsync(false, token); break;
+            case "assistants.send":
+                var outcome = SelectedOutcome;
+                if (outcome?.StartsTask() == true)
+                {
+                    // Main is always an ordinary conversation. A task gets its own
+                    // canonical conversation and approval context. Never transplant
+                    // attachment identifiers into a different conversation.
+                    if (_binding is null || _binding.Conversation.Kind != ConversationKind.Chat ||
+                        Bindings.HasProfileDraft || Bindings.StartingProfile ||
+                        AssistantDraftAttachmentProjection.DemandIds(_controller.Snapshot.Conversation).Count != 0)
+                    {
+                        PublishSynchronous(() => Bindings.SetConversationStatus(
+                            "Choose a response here or start a task from the profile and attach files there."));
+                        break;
+                    }
+                    var originalPrompt = Bindings.Prompt;
+                    if (string.IsNullOrWhiteSpace(originalPrompt) ||
+                        !await MaterialiseProfileDraftAsync(true, token, outcome, originalPrompt)) break;
+                    if (Bindings.Prompt != originalPrompt || Bindings.IsActionAvailable("assistants.task.start") != true)
+                    {
+                        PublishSynchronous(() => Bindings.SetConversationStatus(
+                            "Task draft saved. Review the model and message before starting."));
+                        break;
+                    }
+                    await SendAsync(true, outcome, token);
+                }
+                else await SendAsync(false, outcome, token);
+                break;
             case "assistants.conversation.stop" when parameter is AssistantOriginalConversationObservation actualReply:
                 await RequestOriginalReplyStopAsync(actualReply, token); break;
-            case "assistants.task.start": await SendAsync(true, token); break;
+            case "assistants.task.start":
+                var level = SelectedOutcome;
+                if (level is { } chosen && !chosen.StartsTask())
+                    PublishSynchronous(() => Bindings.SetConversationStatus("Select a task level to start work in this task."));
+                else await SendAsync(true, level, token);
+                break;
             case "assistants.task.steer":
             case "assistants.task.queue":
                 await SubmitOriginalFollowUpAsync(command == "assistants.task.steer" ? TaskFollowUpMode.Steer : TaskFollowUpMode.Queue, token); break;
@@ -710,9 +759,11 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
     private ProviderExecutionContext DemandTask() => _controller.Snapshot.Work?.Controls?.CanonicalTaskContext
         ?? throw new InvalidOperationException("This conversation has no current canonical Task control.");
 
-    private async Task<bool> MaterialiseProfileDraftAsync(bool task, CancellationToken token)
+    private async Task<bool> MaterialiseProfileDraftAsync(bool task, CancellationToken token,
+        ModelOutcome? outcome = null, string? fromChat = null)
     {
-        if (!Bindings.ProfileVisible || Bindings.StartingProfile) return false;
+        if (Bindings.StartingProfile || Bindings.ProfileVisible != (fromChat is null) ||
+            fromChat != null && (Bindings.HasProfileDraft || Bindings.Prompt != fromChat)) return false;
         var identity = DemandDefinition().Identity;
         var prompt = Bindings.Prompt.Trim();
         var name = prompt.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim();
@@ -732,14 +783,16 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
                 var current = _controller.Snapshot;
                 if (current.SelectedAssistant?.Identity != identity || current.ConversationBinding?.Conversation.Id != id) return;
                 if (current.Revision >= _appliedSnapshot) ApplySnapshot(current);
-                Bindings.AdoptProfilePrompt();
+                Bindings.AdoptProfilePrompt(fromChat);
+                if (outcome is { } choice) _bindOutcome?.Invoke(id, choice);
                 adopted = true;
             });
             if (!adopted) return false;
             if (prompt.Length != 0) await SaveDraftAsync(token);
             await RefreshOriginalConversationModelsAsync(token);
             if (_controller.Snapshot.ConversationBinding?.Conversation.Id != id) return false;
-            if (model is not null && Bindings.SelectedModel?.Model.Name != model.Model.Name)
+            if (model is not null && (Bindings.SelectedModel?.Model.Name != model.Model.Name ||
+                Bindings.SelectedModel?.ProviderId != model.ProviderId))
             {
                 var same = _controller.Snapshot.Models.FirstOrDefault(choice => choice.ProviderId == model.ProviderId &&
                     choice.Model.Name == model.Model.Name);
@@ -820,7 +873,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
         if (ReferenceEquals(_binding, binding)) { _savedPromptConversation = binding.Conversation.Id; _savedPrompt = submitted; }
     }
 
-    private async Task SendAsync(bool task, CancellationToken token)
+    private async Task SendAsync(bool task, ModelOutcome? outcome, CancellationToken token)
     {
         var binding = _controller.Snapshot.ConversationBinding ?? throw new InvalidOperationException("Open a canonical conversation first.");
         if (Bindings.ProfileVisible) PublishSynchronous(Bindings.ShowWork);
@@ -837,7 +890,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
             _savedPromptConversation = binding.Conversation.Id; _savedPrompt = prompt;
         }
         var input = new AssistantTaskInput(prompt, model.Model, binding.Definition.Configuration.Model.Effort,
-            attachmentIds, model.ProviderId);
+            attachmentIds, model.ProviderId) { RequestedOutcome = outcome };
         PublishSynchronous(() => Bindings.SetStreaming(true));
         AssistantOriginalSendObservation? taskObservation = null;
         AssistantOriginalConversationObservation? conversationObservation = null;

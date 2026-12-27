@@ -20,6 +20,9 @@ public sealed partial class DenAssistantCanonicalBridge : IAssistantOriginalConv
     private async Task<ModelDescriptor> SelectModelAsync(AssistantConversationBinding binding, AssistantTaskInput input,
         OriginalAssistantMemoryRequest memory, CancellationToken token)
     {
+        if (input.RequestedOutcome is { } outcome &&
+            (!Enum.IsDefined(outcome) || outcome.StartsTask() != (binding.Conversation.Kind == ConversationKind.Task)))
+            throw new AssistantCommandRefusedException("The selected level no longer matches this conversation.");
         if (string.IsNullOrWhiteSpace(input.Prompt) || string.IsNullOrWhiteSpace(input.ProviderId))
             throw new AssistantCommandRefusedException("A prompt and an actual owner-issued provider/model choice are required.");
         if (_models is null) throw new AssistantCommandRefusedException("The canonical model selection owner is not composed.");
@@ -119,7 +122,8 @@ public sealed partial class DenAssistantCanonicalBridge : IAssistantOriginalConv
             token.ThrowIfCancellationRequested();
             return _originals.Invoke(() => _ordinary.StartOriginal(binding, _chat, current.Conversation,
                 input.Prompt, model, input.Effort, current.Definition.Configuration.Name, current.Definition.Configuration.Instructions,
-                OriginalAttachmentRoutingOptions(OriginalMemoryRoutingOptions(memory), attachments)));
+                OriginalAttachmentRoutingOptions(OriginalMemoryRoutingOptions(memory), attachments)
+                    with { RequestedOutcome = input.RequestedOutcome }));
         }, token)).ConfigureAwait(false);
         _originals.Observe(observation.CloseAndDrainAsync, () => observation.OriginalClose);
         return observation;
@@ -158,7 +162,7 @@ public sealed partial class DenAssistantCanonicalBridge : IAssistantOriginalConv
                     prepared, () => _chat.StartObservedOriginalProjectTaskSendAsync(prepared.OriginalConversation,
                         prepared, input.Prompt, model, input.Effort, selected.Active,
                         current.Definition.Configuration.Name, current.Definition.Configuration.Instructions,
-                        DuoMode.Solo, token, generationOptions: OriginalAttachmentRoutingOptions(OriginalMemoryRoutingOptions(memory), attachments) with { RequestedToolSelectionConstraints = selected.ToolSelection },
+                        DuoMode.Solo, token, generationOptions: OriginalAttachmentRoutingOptions(OriginalMemoryRoutingOptions(memory), attachments) with { RequestedToolSelectionConstraints = selected.ToolSelection, RequestedOutcome = input.RequestedOutcome },
                         filePermission: selected.FilePermission, commandPermission: selected.CommandPermission,
                         browserPermission: selected.BrowserPermission, explicitCapabilities: selected.RequiredModel,
                         availableCapabilities: selected.Active), CapabilityScope, _originals.Retain)).ConfigureAwait(false);
@@ -188,7 +192,7 @@ public sealed partial class DenAssistantCanonicalBridge : IAssistantOriginalConv
                 filePermission: selected.FilePermission, commandPermission: selected.CommandPermission,
                 browserPermission: selected.BrowserPermission, explicitCapabilities: selected.RequiredModel,
                 availableCapabilities: selected.Active,
-                generationOptions: OriginalAttachmentRoutingOptions(OriginalMemoryRoutingOptions(memory), attachments) with { RequestedToolSelectionConstraints = selected.ToolSelection })).ConfigureAwait(false);
+                generationOptions: OriginalAttachmentRoutingOptions(OriginalMemoryRoutingOptions(memory), attachments) with { RequestedToolSelectionConstraints = selected.ToolSelection, RequestedOutcome = input.RequestedOutcome })).ConfigureAwait(false);
         }
 
         if (!_chat.IsIssuedOriginalTaskObservation(lease)) throw new InvalidOperationException("The actual Chat owner did not issue this observation.");

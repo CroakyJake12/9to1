@@ -13,9 +13,9 @@ public sealed partial class AssistantsCuiBindings
     public bool StartingProfile => _startingProfile;
     internal bool HasProfileDraft => !string.IsNullOrWhiteSpace(_profilePrompt);
     internal void SetStartingProfile(bool value) { _startingProfile = value; Refresh(); }
-    internal void AdoptProfilePrompt()
+    internal void AdoptProfilePrompt(string? fromChat = null)
     {
-        _prompt = _profilePrompt;
+        _prompt = fromChat ?? _profilePrompt;
         _profilePrompt = "";
         _showProfile = false;
         Refresh();

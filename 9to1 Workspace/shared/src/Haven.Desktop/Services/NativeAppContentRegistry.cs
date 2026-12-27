@@ -53,6 +53,7 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
     {
         IBrowseAppContentSession OriginalSession { get; }
         Guid ConversationId { get; }
+        bool Assistant => false;
         HavenTopBarModelInfo? ReadPresentation(AuthenticatedResourceActor actor, HavenModelProjectionSnapshot? homeSnapshot = null);
         void Apply(HavenModelProjectionSnapshot? snapshot, AuthenticatedResourceActor actor);
         HavenOS.Home.Core.IHomeModelPickerConversationSource CreateConversationPickerSource(AuthenticatedResourceActor actor);
@@ -245,8 +246,16 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
                 var address = WithinOriginal(() => spaces.Address);
                 if (!IsExactOwnerCurrent(spaces, address)) return null;
                 var target = WithinOriginal(spaces.CaptureSelectedChatModelTarget);
-                if (target is null || !IsExactOwnerCurrent(spaces, address)) return null;
-                return new RegisteredChatModelTarget(this, spaces, address, target, tabId, profileId);
+                if (!IsExactOwnerCurrent(spaces, address)) return null;
+                if (target != null) return new RegisteredChatModelTarget(this, spaces, address, target, tabId, profileId);
+#if !ANDROID
+                if (WithinOriginal(() => spaces.CurrentAssistantWork()) is { } page &&
+                    page.OriginalSurface is { CurrentConversationBinding: { } binding } surface &&
+                    IsExactOwnerCurrent(spaces, address))
+                    return new AssistantModelTarget(this, spaces, address, page, binding, surface.PresentationGeneration,
+                        tabId, profileId, surface.Bindings.ProfileVisible);
+#endif
+                return null;
             }
         }
 
