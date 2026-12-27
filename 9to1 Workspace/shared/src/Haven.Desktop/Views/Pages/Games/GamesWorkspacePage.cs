@@ -41,7 +41,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         bool? SnapScaleEnabled = null, double? SnapScaleIncrement = null,
         double? CameraSpeed = null, double? CameraFieldOfViewDegrees = null,
         string[]? ContentsPinned = null, string[]? ContentsRecent = null,
-        string[]? CanonicalProjects = null, string? CanonicalRoot = null);
+        string[]? CanonicalProjects = null, string? CanonicalRoot = null, string[]? PinnedNativeGames = null);
     private readonly IGodotProjectWorkspace _workspace;
     private readonly IGameEngineCatalog _engineCatalog;
     private readonly GodotProcessRunner _runner;
@@ -173,6 +173,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         MountSceneCreationControls();
         MountNewProjectControls();
         MountCanonicalControls();
+        MountGameLibrary();
         MountAuthoringStudioControls();
         MountGraphControls();
         MountProjectTaskControls();
@@ -331,6 +332,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             return Task.CompletedTask;
         }
         if (_busy || _loadingProject) return Task.CompletedTask;
+        if (_showNewProject && action is not ("project-create" or "project-create-cancel" or "new-project-browse"))
+            return Task.CompletedTask;
         var leafAction = action is "rename-scene-leaf" or "delete-scene-leaf" ? CapturePlainSceneLeafAction() : null;
         var reparentAction = action == "reparent-scene-node" ? CaptureSceneReparentAction() : null;
         var reorderAction = action == "reorder-scene-node-up" ? CaptureSceneReorderAction(-1)
@@ -392,7 +395,11 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                         await SynchronizeEngineAuthoringSafelyAsync(token);
                     break;
                 case "create-scene": await CreateSceneAsync(sceneCreation!, token); break;
-                case "clear-search": Input("project-search").Text = ""; break;
+                case "game.pin":
+                case "game.open":
+                    await UseGameAsync(action == "game.pin", token);
+                    break;
+                case "clear-search": Input("project-search").Text = ""; Input("project-search").Focus(); break;
                 case "hud-attach-review": await ReviewPreparedHudAsync(token); break;
                 case "hud-attach-existing": await AttachExistingHudAsync(token); break;
                 case "hud-attach-apply": await ApplyPreparedHudReviewAsync(token); break;
@@ -409,7 +416,12 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "open-diagnostic": case "open-node-script": case "view-scene": case "go-to-line":
                     await ActBrowsingAsync(action, token); break;
                 case "projects":
-                    DismissSceneCreationForDestination("projects"); SetWorkspaceView("projects"); break;
+                    DismissSceneCreationForDestination("projects");
+                    _managingNative = false;
+                    SetWorkspaceView("projects");
+                    Label("status", "");
+                    PresentProjects();
+                    break;
                 case "scene":
                     DismissSceneCreationForDestination("scene");
                     await ShowSceneViewAsync("auto", token); break;
@@ -882,6 +894,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     .Concat((_preferences.Projects ?? []).Where(x => x.Root != project.Root)).Take(100).ToArray() };
             // The visible identity and file list must match the admitted project even
             // when durable preference publication fails. Run/Open use this same root.
+            _managingNative = false;
             _showProjects = false;
             SetWorkspaceView("assets");
             Label("project", project.Name); Label("location", project.Root);
@@ -1358,15 +1371,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             .OrderByDescending(x => x.Pinned).ToArray();
         Select("recent").ItemsSource = projects;
         Select("recent").SelectedItem = projects.FirstOrDefault(x => x.Root == selected) ?? projects.FirstOrDefault();
-        _bindings.Set("Games.HasProjectChoices", projects.Length > 0);
-        _bindings.Set("Games.MultipleProjectChoices", projects.Length > 1);
-        // A canonical UE6 project is not a legacy project choice, but it is a
-        // saved project in the view: do not also show the empty-state card.
-        _bindings.Set("Games.EmptyProjects", projects.Length == 0 && _canonicalProjectRoot is null);
-        Label("empty-title", query.Length == 0 ? "Create or open a project" : "No matching projects");
-        Label("empty-description", query.Length == 0
-            ? "Name your game and choose where it lives. Games creates the project folder, main scene, starter C# script and starter CUI HUD for you — or open an existing project to edit its scenes, assets, gameplay and UI."
-            : "Try another search, open a different project, or create a new game.");
+        PresentLibrary(query);
         PresentProjectCard();
     }
     private void PresentProjectCard()
@@ -1404,7 +1409,11 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _bindings.Set("Games.LibraryHeadingRow", stackedHeading ? 1 : 0);
         var available = Math.Max(0, width - (narrow ? 24 : 48) - 20);
         _bindings.Set("Games.LibrarySearchWidth", stackedHeading ? available : Math.Min(280, available));
-        _bindings.Set("Games.LibraryProjectWidth", Math.Min(900, available));
+        _bindings.Set("Games.LibraryProjectWidth", Math.Min(980, available));
+        _bindings.Set("Games.RoomForOpen", width >= 560);
+        _bindings.Set("Games.HeroSpace", Math.Clamp((int)(pageHeight * .27 - 92), 0, 270));
+        _bindings.Set("Games.NewGameWidth", Math.Min(464, Math.Max(220, width - 30)));
+        _bindings.Set("Games.NewGameHeight", Math.Max(160, pageHeight - 32));
         _bindings.Set("Games.LibraryProjectColumns", stackedProject ? "1fr" : "4fr 5fr");
         _bindings.Set("Games.LibraryProjectRows", stackedProject ? "Auto Auto" : "Auto");
         _bindings.Set("Games.LibraryInfoColumn", stackedProject ? 0 : 1);
@@ -1441,7 +1450,9 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             || _ownedRunCancellation is not null || _runner.IsRunning);
         _bindings.Set("Games.EngineRunning", _ownedRunCancellation is not null || _runner.IsRunning || _authoringVisible || _enginePreview);
         _bindings.Set("Games.EngineDiagnostics", !_showProjects);
-        _bindings.Set("Games.ManageGameHeader", !pictureDocument
+        _bindings.Set("Games.Library", !ShowNativeGame);
+        _bindings.Set("Games.LegacyProjectActions", _project != null && !ShowNativeGame);
+        _bindings.Set("Games.ManageGameHeader", !pictureDocument && (ShowNativeGame || destination != "projects")
             && _levelDocument is null && _codeDocument is null);
         _bindings.Set("Games.PictureDocument", pictureDocument);
         _bindings.Set("Games.Projects", !pictureDocument && destination == "projects");
@@ -1451,6 +1462,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _bindings.Set("Games.ContentsCreate", _showContentsCreate);
         PresentNewProject();
         PresentCanonical();
+        if (ShowNativeGame) Label("project", _canonicalProject!.Name);
+        else if (_project != null) Label("project", _project.Name);
         _bindings.Set("Games.HudAttachReview", _pendingHudReview is not null);
         Enabled("hud-attach-apply", _pendingHudReview is not null && !_busy);
         Enabled("hud-attach-cancel", _pendingHudReview is not null && !_busy);
@@ -1464,7 +1477,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         // The engine status row belongs to an open project. A refusal while choosing a
         // project (no folder picked, no native picker, no open project) is reported
         // beside the project actions instead, so the click is never a silent no-op.
-        var notice = destination == "projects" && !_showNewProject && !string.IsNullOrWhiteSpace(_statusMessage)
+        var notice = destination == "projects" && !ShowNativeGame && !_showNewProject && !string.IsNullOrWhiteSpace(_statusMessage)
             && !_statusMessage.StartsWith("Opening a project reads its files.", StringComparison.Ordinal);
         _bindings.Set("Games.ProjectNotice", notice ? _statusMessage : "");
         _bindings.Set("Games.ProjectNoticeVisible", notice);
