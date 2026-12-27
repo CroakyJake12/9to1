@@ -505,7 +505,12 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                 UnwireChatAssistants(chat);
                 #endif
                 UnobserveConversationRoute(chat);
-                try { await chat.DisposeAsync(); _ownedChats.Remove(chat); }
+                try
+                {
+                    await chat.DisposeAsync();
+                    RememberRetiredDraft(chat);
+                    _ownedChats.Remove(chat);
+                }
                 catch (Exception error) { failures.Add(error); }
             }
             if (_spacesPage is not null && _stateChangedHandlerSpaces is not null)

@@ -214,6 +214,10 @@ public sealed partial class NewChatPage
     private long _originalDraftRestoreRevision = -1;
     private Guid _originalDraftRestoreConversationId;
 
+    // A departure receipt is issued only after the canonical branch draft was saved.
+    // No draft contents, attachment paths or temporary identities enter tab metadata.
+    internal Guid? SavedDepartureDraftId { get; private set; }
+
     private Conversation OriginalDraftInputOwner => _originalDraftInputOwner ?? _conversation;
 
     private sealed record OriginalDraftMutation(Conversation Target, string Content, Guid[] AttachmentIds, Guid? BranchId,
@@ -222,6 +226,7 @@ public sealed partial class NewChatPage
         // This is the destination of THIS mutation's actual canonical write, never a live
         // alias for whichever branch becomes current later. Access is under _originalDraftGate.
         public bool PublishRegularOnDeparture { get; set; }
+        public bool DraftCommitted { get; set; }
         public Guid? ResolvedBranchId { get; private set; } = BranchId;
         public void BindResolvedBranch(Guid branchId) => ResolvedBranchId = branchId;
 
@@ -467,6 +472,9 @@ public sealed partial class NewChatPage
             _pendingAttachmentIds);
         final.PublishRegularOnDeparture = true;
         await WriteOriginalDraftAsync(final).ConfigureAwait(false);
+        if (final.DraftCommitted && !final.Target.IsTemporary && final.Target.Id == ConversationId &&
+            final.Target.SpaceId == _conversation.SpaceId && HasSavedConversationRoute)
+            SavedDepartureDraftId = final.Target.Id;
     }
 
     /// <summary>The one canonical draft write. A durability write is a bounded local commit: it
@@ -529,6 +537,7 @@ public sealed partial class NewChatPage
                 JsonSerializer.Serialize(mutation.AttachmentIds),
                 DateTimeOffset.UtcNow) { CatalogueReferencesJson = mutation.CatalogueReferences },
             CancellationToken.None).ConfigureAwait(false);
+        mutation.DraftCommitted = true;
     }
 
     /// <summary>Publishes text into the composer as a PROGRAMMATIC publication, never as a user

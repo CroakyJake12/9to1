@@ -2205,6 +2205,12 @@ public sealed partial class App
                         try { if (_fontLibrary is not null) await _fontLibrary.DisposeAsync(); }
                         catch (Exception error) { AddAppCause(failures, error); }
                     }
+                    if (_session != null && _actor != null && _acceptedPreparation is { } accepted &&
+                        _workspaceClose is { IsCompletedSuccessfully: true })
+                    {
+                        try { await Join(_session.RetainClosedDraftsAsync(_actor.ProfileId, accepted.ClosedDraftRoutes(_actor.ProfileId))); }
+                        catch (Exception error) { AddAppCause(failures, error); }
+                    }
                     try { if (_session is not null) _sessionClose = _session.SealAndDrainAsync(); }
                     catch (Exception error) { AddAppCause(failures, error); }
                     await Join(_sessionClose);

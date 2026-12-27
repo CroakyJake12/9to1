@@ -2,6 +2,8 @@
 using Avalonia.Threading;
 using HavenOS.Apps.Browse;
 using Haven.Application;
+using Haven.Core;
+using Haven.Desktop.Services;
 
 namespace Haven.Desktop;
 
@@ -41,6 +43,20 @@ public sealed partial class App
                 _startup = owner._initialization is null or { IsCompleted: false } || owner._chrome is null;
                 _legacyOwners = captureOwners ? Capture(_chrome) : []; _strong = captureOwners && HasStrongOwner(_chrome);
             }
+            // Resolve only after the exact accepted publishers have drained. A veto or a
+            // temporary chat must leave the session alone. Editing during preparation stays
+            // possible because we never promote a fresh draft merely to inspect it.
+            internal IReadOnlyDictionary<Guid, (string Previous, string Next)> ClosedDraftRoutes(string profileId)
+            {
+                var routes = new Dictionary<Guid, (string Previous, string Next)>();
+                if (!IsAcceptedOriginal || _startup) return routes;
+                foreach (var (id, owner, _, location) in _legacyOwners)
+                    if (owner is IBrowseAppContentSession session && location is AppContentAddress previous &&
+                        NativeAppContentRegistry.ResumeClosedDraft(session, id, profileId, previous) is { } next)
+                        routes.Add(id, (previous.Value, next));
+                return routes;
+            }
+
             internal bool IsStrong => Chrome is not null;
             internal bool Startup => _startup;
             internal bool IsCurrent { get { lock (_owner._gate) return Current; } }

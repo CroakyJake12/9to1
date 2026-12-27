@@ -239,6 +239,36 @@ internal sealed class UnifiedWorkspaceSession : IWorkspaceSessionSource
             throw new InvalidOperationException("Workspace projection admission is sealed.");
     }
 
+    /// <summary>Enqueue the final draft destinations behind ordinary tab saves. This
+    /// changes only the address of an exact, still-open tab owned by this window. The
+    /// existing final workspace capture remains the sole writer of the final snapshot.</summary>
+    internal Task RetainClosedDraftsAsync(string profileId,
+        IReadOnlyDictionary<Guid, (string Previous, string Next)> destinations)
+    {
+        if (destinations.Count == 0) return Task.CompletedTask;
+        var routes = destinations.ToDictionary(pair => pair.Key, pair => pair.Value);
+        return Admit(operation => OnUiAsync(operation, () =>
+        {
+            if (!_ports.TryGetValue(MainWindowId, out var port) || port.ProfileId != profileId) return false;
+            var window = _snapshot.Windows.Single(item => item.Id == MainWindowId);
+            var rows = _snapshot.Tabs.ToArray();
+            var changed = false;
+            for (var i = 0; i < rows.Length; ++i)
+            {
+                var row = rows[i];
+                if (!routes.TryGetValue(row.Id, out var route) || !port.ManagedIds.Contains(row.Id) ||
+                    !window.OrderedTabIds.Contains(row.Id) || row.AppKey != "spaces" ||
+                    !UnifiedWorkspaceTabState.TryProject(row, profileId, out var projected) ||
+                    projected is not { Privacy: BrowserTabPrivacy.Standard, RestoreOnRequest: false } tab ||
+                    tab.ProfileId != profileId || tab.Address != route.Previous) continue;
+                rows[i] = UnifiedWorkspaceTabState.Merge(row, tab with { Address = route.Next });
+                changed = true;
+            }
+            if (changed) _snapshot = _snapshot with { Tabs = Array.AsReadOnly(rows) };
+            return changed;
+        }));
+    }
+
     internal Task SealAndDrainAsync()
     {
         CloudflareOriginalExecutionGuard.DemandExternalJoin(this);

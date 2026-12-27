@@ -60,6 +60,10 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
 
     // Browse publishes the registered owner. Prove the request (including its one-use
     // read token) and the resulting durable location without exposing the inner session.
+    internal static string? ResumeClosedDraft(IBrowseAppContentSession session,
+        Guid tabId, string profileId, AppContentAddress previous) =>
+        session is RegisteredSession owner ? owner.ResumeClosedDraft(tabId, profileId, previous) : null;
+
     internal static bool PublishedWritableBoard(IBrowseAppContentSession? session,
         Guid tabId, string profileId, AppContentAddress admitted) =>
         session is RegisteredSession owner && owner.PublishedWritableBoard(tabId, profileId, admitted);
@@ -201,6 +205,14 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
 
         internal bool MatchesOriginalProfile(Guid tabId, string profileId) =>
             _request.TabId == tabId && string.Equals(_request.ProfileId, profileId, StringComparison.Ordinal);
+
+        internal string? ResumeClosedDraft(Guid tabId, string profileId, AppContentAddress previous)
+        {
+            if (!MatchesOriginalProfile(tabId, profileId) || _request.Privacy != BrowserTabPrivacy.Standard ||
+                _close is not { IsCompletedSuccessfully: true } || _inner is not SpacesBrowseAppContentSession spaces ||
+                !ReferenceEquals(_createdOwner, spaces) || !IsOwnedAddress(previous)) return null;
+            return spaces.ResumeClosedDraft(tabId, profileId, previous);
+        }
 
         internal bool PublishedWritableBoard(Guid tabId, string profileId, AppContentAddress admitted)
         {

@@ -35,6 +35,24 @@ internal sealed partial class SpacesBrowseAppContentSession
         return null;
     }
 
+    private AppContentAddress? _retiredDraftAddress;
+
+    private void RememberRetiredDraft(NewChatPage page)
+    {
+        if (_request.Privacy != BrowserTabPrivacy.Standard || _publishedChatRoute is not { } route ||
+            !ReferenceEquals(page, route.Page) || !ReferenceEquals(_chatPage, page) || _address != route.Address ||
+            ReadConversationRoute(route.Address) != null || page.SavedDepartureDraftId != page.ConversationId ||
+            !page.HasSavedConversationRoute) return;
+        var address = ConversationAddress(page);
+        if (ReadConversationRoute(address) is { } saved && saved.ConversationId == page.ConversationId &&
+            saved.ExpectedSpaceId == page.CurrentConversation.SpaceId)
+            _retiredDraftAddress = address;
+    }
+
+    internal string? ResumeClosedDraft(Guid tabId, string profileId, AppContentAddress previous) =>
+        _request.TabId == tabId && _request.ProfileId == profileId && _address == previous &&
+        _close is { IsCompletedSuccessfully: true } ? _retiredDraftAddress?.Value : null;
+
     private static AppContentAddress ConversationAddress(NewChatPage page)
     {
         var conversation = page.CurrentConversation;
