@@ -248,6 +248,7 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
             // absent instead of fabricating a Build-local composer. Lane08 contract:
             // per-actor caller capture at first use per session; durable approval
             // decisions still go through HomePermissionTrustService as that caller.
+            session.CloudModels = new DesktopCloudModels(_services, request.ProfileId);
             session.AttachSharedAiBarFactoryProvider(async ct =>
             {
                 try

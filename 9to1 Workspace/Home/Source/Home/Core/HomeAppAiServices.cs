@@ -55,6 +55,46 @@ public sealed class HomeAppAiServices : IAppAiCoordinatorFactory, IDulcheAppClie
     public FloatingAiBarState Create(IAppAiContext context, IAppAiActions actions, IAppAiDatabaseMutationGuard? databaseGuard = null) =>
         new(new AppAiCoordinator(new RegisteringContext(this, context, actions), actions, this, this, this, databaseGuard, this, this, _invocations));
 
+    // An explicit, reviewed, one-use cloud request. Do not change ambient
+    // picker eligibility or disclose a serialized Home snapshot to the provider.
+    public FloatingAiBarState CreateReviewedWorkforceTurn(IAppAiContext context, IAppAiActions actions,
+        AppAiModelOption option, string modelName, string reviewedPrompt, Func<CancellationToken, Task<IDisposable>> admit)
+    {
+        var client = new ReviewedTurn(_providers, option, modelName, reviewedPrompt, admit);
+        return new(new AppAiCoordinator(new RegisteringContext(this, context, actions), actions, this,
+            client, this, null, this, client, _invocations));
+    }
+
+    private sealed class ReviewedTurn(IModelProviderRegistry providers, AppAiModelOption selected, string name,
+        string reviewed, Func<CancellationToken, Task<IDisposable>> admit) : IDulcheAppClient, IAppAiModelPicker
+    {
+        private int _used;
+        public ValueTask<IReadOnlyList<AppAiModelOption>> GetModelsAsync(CancellationToken token) =>
+            ValueTask.FromResult<IReadOnlyList<AppAiModelOption>>([selected]);
+        public ValueTask<AppAiModelSelection?> GetSelectionAsync(CancellationToken token) =>
+            ValueTask.FromResult<AppAiModelSelection?>(null);
+        public ValueTask<bool> SelectAsync(string id, CancellationToken token) => ValueTask.FromResult(false);
+
+        public async IAsyncEnumerable<AppAiResponseChunk> StreamAsync(AppAiPrompt prompt,
+            [EnumeratorCancellation] CancellationToken token)
+        {
+            if (Interlocked.Exchange(ref _used, 1) != 0 || selected.IsLocal || !selected.IsAvailable ||
+                prompt.AccessMode != AppAiAccessMode.ReadOnly || prompt.Context.AppId != "dev" ||
+                prompt.Context.HostState != "ReadOnly" || prompt.Prompt != reviewed ||
+                prompt.AvailableActions is { Count: > 0 } || prompt.Invocations is { Count: > 0 } ||
+                prompt.ModelSelection?.ModelId != selected.Id || selected.Id != selected.ProviderId + ":" + name)
+                throw new UnauthorizedAccessException();
+            using var lease = await admit(token).ConfigureAwait(false);
+            var provider = providers.GetRequired(selected.ProviderId);
+            if (provider.IsLocal || provider.Id != selected.ProviderId) throw new UnauthorizedAccessException();
+            var effort = Enum.TryParse<EffortLevel>(prompt.ModelSelection.Effort, true, out var value) ? value : EffortLevel.Medium;
+            var answer = await provider.CompleteAsync(new OllamaChatRequest(name,
+                [new OllamaMessage("user", reviewed)], effort, prompt.SystemInstructions), token).ConfigureAwait(false);
+            yield return new(answer);
+            yield return new(string.Empty, IsFinal: true);
+        }
+    }
+
     private sealed class RegisteringContext(HomeAppAiServices owner, IAppAiContext inner, IAppAiActions actions) : IAppAiContext
     {
         public async ValueTask<AppAiContextSnapshot> CaptureAsync(CancellationToken cancellationToken)

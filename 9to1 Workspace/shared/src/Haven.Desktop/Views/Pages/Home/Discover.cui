@@ -223,7 +223,17 @@
           <Input id="cloud-address" Type="Text" PlaceholderText="https://api.example.com/v1" AccessibleName="API base URL" MinHeight="42" Padding="15 10" CornerRadius="16" />
           <Text Text="API key" FontWeight="650" FontSize="13" />
           <Input id="cloud-key" Type="Text" PasswordChar="•" PlaceholderText="Paste a private key" AccessibleName="Masked cloud provider API key" MinHeight="42" Padding="15 10" CornerRadius="16" />
-          <Text Text="9to1 saves the key on this device and requests the provider’s model list. You choose which model to use." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="12">
+            <Container Type="Vertical Stack" CellGap="8">
+              <Text Text="Model ID" FontWeight="650" FontSize="13" />
+              <Input id="cloud-model-id" Type="Text" PlaceholderText="Auto-discover" AccessibleName="Provider model ID" MinHeight="42" Padding="15 10" CornerRadius="16" />
+            </Container>
+            <Container Type="Vertical Stack" Column="1" CellGap="8">
+              <Text Text="Model title" FontWeight="650" FontSize="13" />
+              <Input id="cloud-model-title" Type="Text" PlaceholderText="Use model ID" AccessibleName="Model display title" MinHeight="42" Padding="15 10" CornerRadius="16" />
+            </Container>
+          </Container>
+          <Text Text="Leave the ID blank to discover models. The key stays in this device’s credential store." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           <Container Type="Wrap" CellGap="8">
             <Button id="cloud-connect" Content="{Binding cloud.connect, fallback=Connect}" Action="models.cloud-connect" AccentRole="Primary" Padding="17 9" CornerRadius="19" />
             <Button id="cloud-disconnect" Content="{Binding cloud.disconnect, fallback=Disconnect}" Action="models.cloud-forget" IsVisible="{Binding cloud.connected, fallback=false}" Padding="17 9" CornerRadius="19" />

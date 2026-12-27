@@ -7,6 +7,8 @@ public sealed partial class HomeDiscoverPage
 {
     private DesktopCloudModels? _cloud;
     private readonly TextBox _cloudAddress = new() { IsUndoEnabled = false, MaxLength = 1024 };
+    private readonly TextBox _cloudModelId = new() { IsUndoEnabled = false, MaxLength = 256 };
+    private readonly TextBox _cloudTitle = new() { IsUndoEnabled = false, MaxLength = 96 };
     private readonly TextBox _cloudKey = new() { PasswordChar = '•', RevealPassword = false, IsUndoEnabled = false, MaxLength = 4096 };
     private string _cloudId = "openai-compatible";
     private bool _cloudBusy, _forget;
@@ -42,6 +44,8 @@ public sealed partial class HomeDiscoverPage
         var forget = command == "models.cloud-forget";
         var secret = save ? _cloudKey.Text?.Trim() ?? "" : "";
         var endpoint = _cloudAddress.Text?.Trim() ?? "";
+        var model = _cloudModelId.Text?.Trim() ?? "";
+        var title = _cloudTitle.Text?.Trim() ?? "";
         ClearCloudInput();
         _catalogueSource = "cloud";
         _cloudId = command switch
@@ -61,7 +65,7 @@ public sealed partial class HomeDiscoverPage
         _bindings.Set("cloud.connected", false);
         _bindings.Set("cloud.connect", save ? "Connecting…" : "Connect");
         _cloudAddress.IsReadOnly = true;
-        _cloudKey.IsReadOnly = true;
+        _cloudKey.IsReadOnly = _cloudModelId.IsReadOnly = _cloudTitle.IsReadOnly = true;
         ShowView("catalogue");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(18));
@@ -70,12 +74,14 @@ public sealed partial class HomeDiscoverPage
         {
             if (save || forget)
             {
-                var count = await _cloud.SaveAsync(_cloudId, endpoint, secret, forget, timeout.Token);
-                message = forget ? "Disconnected." : count == 0 ? "Connected. No chat models were listed." :
+                var count = await _cloud.SaveAsync(_cloudId, endpoint, secret, model, title, forget, timeout.Token);
+                message = forget ? "Disconnected." : model.Length != 0 ?
+                    "Model saved. The provider will verify the ID and key on first use." : count == 0 ? "Connected. No chat models were listed." :
                     $"Connected · {count} chat {(count == 1 ? "model" : "models")}. Open Build → Ask AI → Workforce to choose one.";
             }
         }
-        catch (ArgumentException) { message = "Enter an HTTPS base URL without credentials or a query, and a valid API key."; }
+        catch (ArgumentException) { message = title.Length > 0 && model.Length == 0 ?
+            "Enter the provider’s model ID to use a custom title." : "Check the base URL, API key and model ID. Use HTTPS and keep credentials out of the URL."; }
         catch (HttpRequestException) { message = "Couldn’t load models. Check your base URL, key and network, then try again."; }
         catch (OperationCanceledException) { message = "Provider check timed out."; }
         catch (InvalidOperationException error) when (error.Message is "Disconnect before changing endpoints." or "Local-only mode is on.")
@@ -90,16 +96,21 @@ public sealed partial class HomeDiscoverPage
                 if (CurrentPanel())
                 {
                     var connected = cfg?.IsEnabled == true;
-                    _cloudAddress.Text = custom ? save ? endpoint : cfg?.Endpoint ?? "" : DesktopCloudModels.BaseUrl(_cloudId, "");
+                    _cloudAddress.Text = custom ? save && !connected ? endpoint : cfg?.Endpoint ?? "" : DesktopCloudModels.BaseUrl(_cloudId, "");
+                    if (!save)
+                    {
+                        _cloudModelId.Text = cfg?.Metadata.GetValueOrDefault("specifiedModel") ?? "";
+                        _cloudTitle.Text = cfg?.Metadata.GetValueOrDefault("specifiedTitle") ?? "";
+                    }
                     _cloudAddress.IsReadOnly = !custom || connected;
                     _bindings.Set("cloud.connected", connected);
-                    _bindings.Set("cloud.connect", connected ? "Check connection" : "Connect");
+                    _bindings.Set("cloud.connect", connected ? "Save changes" : "Connect");
                     if (connected && message.Length == 0) message = "Key saved on this device. Leave it blank to reuse it.";
                 }
             }
             catch { message = "Provider settings are unavailable for this profile."; }
             _cloudBusy = false;
-            _cloudKey.IsReadOnly = false;
+            _cloudKey.IsReadOnly = _cloudModelId.IsReadOnly = _cloudTitle.IsReadOnly = false;
             if (CurrentPanel()) _bindings.Set("cloud.status", message);
         }
     }

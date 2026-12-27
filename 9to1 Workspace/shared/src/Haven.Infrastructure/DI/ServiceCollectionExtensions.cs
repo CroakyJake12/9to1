@@ -207,9 +207,12 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IOllamaClient>(provider => provider.GetRequiredService<OllamaClient>());
         services.AddSingleton<ILocalOllamaClient, LocalOllamaClientAdapter>();
 
-        services.AddHttpClient("Haven.ModelProvider.openai");
-        services.AddHttpClient("Haven.ModelProvider.openrouter");
-        services.AddHttpClient("Haven.ModelProvider.openai-compatible");
+        services.AddHttpClient("Haven.ModelProvider.openai")
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+        services.AddHttpClient("Haven.ModelProvider.openrouter")
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+        services.AddHttpClient("Haven.ModelProvider.openai-compatible")
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
         services.AddHttpClient("Haven.ModelProvider.anthropic");
         services.AddHttpClient("Haven.ModelProvider.gemini");
         services.AddSingleton<IProviderConfigurationStore, ProviderConfigurationStore>();

@@ -11,7 +11,7 @@ namespace Haven.Desktop.Services;
 internal sealed class DeveloperWorkforceSession(
     FloatingAiBarState bar, IAppAiCoordinatorFactory factory, IAppAiContext context,
     Func<DeveloperWorkforceSession.Target?> capture, Func<DeveloperWorkforceSession.Target, Proposal, CancellationToken, Task<(bool Changed, string Message)>> apply,
-    Func<Func<CancellationToken, Task>, CancellationToken, Task> run, Action changed)
+    Func<Func<CancellationToken, Task>, CancellationToken, Task> run, Action changed, DesktopCloudModels? cloud)
 {
     internal sealed record Target(Guid? TabId, string Project, string Revision, string? EditablePath, string? Text);
     internal sealed record Seat(Role Role, AppAiModelOption? Model = null, bool Enabled = true)
@@ -55,9 +55,29 @@ internal sealed class DeveloperWorkforceSession(
             return $"{roles}   ·   {model.DisplayName}\n{id}";
         }));
 
-    private bool Admitted(AppAiModelOption model) => model.IsAvailable && model.IsLocal &&
+    private DesktopCloudModels.Choice[] _remote = [];
+    private int _catalogueEpoch;
+    private bool UsesCloud => _seats.Any(s => s.Enabled && s.Model is { IsLocal: false });
+    internal IEnumerable<AppAiModelOption> Options => bar.Models.Where(m => m.IsLocal && m.IsAvailable)
+        .Concat(_remote.Select(r => r.Option));
+
+    internal async Task RefreshCloudAsync(CancellationToken ct)
+    {
+        if (cloud == null || factory is not HavenOS.Home.Core.HomeAppAiServices || !Active || Locked) return;
+        var generation = ++_catalogueEpoch;
+        var list = await cloud.ListAsync(ct);
+        if (ct.IsCancellationRequested || generation != _catalogueEpoch || !Active || Locked) return;
+        _remote = list;
+        foreach (var seat in _seats.Where(s => s.Model is { IsLocal: false }))
+            if (!_remote.Any(r => ReferenceEquals(r.Option, seat.Model)))
+                _seats[(int)seat.Role] = seat with { Model = null };
+        changed();
+    }
+
+    private bool Admitted(AppAiModelOption model) => model.IsAvailable &&
         !string.IsNullOrWhiteSpace(model.ProviderId) && !string.IsNullOrWhiteSpace(model.Id) &&
-        bar.Models.Count(m => m.Id == model.Id) == 1 && bar.Models.Contains(model);
+        Options.Count(m => m.Id == model.Id) == 1 && (model.IsLocal
+            ? bar.Models.Contains(model) : _remote.Any(r => ReferenceEquals(r.Option, model)));
     private void Publish(string message)
     {
         _notice = message;
@@ -104,12 +124,15 @@ internal sealed class DeveloperWorkforceSession(
         "WorkforceHasNotice" => _notice.Length > 0,
         "WorkforceReview" => _target != null && !Busy && !_finished,
         "WorkforceSummary" => _target == null ? "" :
-            $"{_steps.Length} local turns, one at a time · " + (_draft == null ? "Brief and project details" :
-                $"{_draft.Values.Count} editable {(_draft.Values.Count == 1 ? "value" : "values")} from {_draft.Path} and project details"),
+            UsesCloud ? $"{_steps.Length} turns · Cloud providers receive the brief, earlier team reports" +
+                (_draft == null ? "" : " and the listed 9UI values") + ". Charges may apply." :
+                $"{_steps.Length} local turns, one at a time · " + (_draft == null ? "Brief and project details" :
+                    $"{_draft.Values.Count} editable {(_draft.Values.Count == 1 ? "value" : "values")} from {_draft.Path} and project details"),
         "WorkforceValues" => _draft == null ? "" : string.Join("\n", _draft.Values.Select(v => $"#{v.Id} · {v.Property}   {v.Value}")),
         "WorkforceShowValues" => _draft != null && !Busy && !_finished,
         "WorkforceBrief" => _brief,
-        "WorkforceStart" => _attempt > 0 || _reports.Count != 0 ? "Resume team" : "Start team",
+        "WorkforceStart" => UsesCloud ? (_attempt > 0 ? "Resume with cloud" : "Start with cloud") :
+            _attempt > 0 || _reports.Count != 0 ? "Resume team" : "Start team",
         "WorkforceCanStart" => Allowed("TeamStart"),
         "WorkforceCanReview" => CanReview,
         "WorkforcePause" => Allowed("TeamPause"),
@@ -159,6 +182,7 @@ internal sealed class DeveloperWorkforceSession(
                 Active = !Active;
                 _choice = null;
                 Publish(_notice);
+                if (Active) await RefreshCloudAsync(token);
                 break;
             case "TeamSeat":
                 if (parameter is not Seat seat || !_seats.Any(s => ReferenceEquals(s, seat))) return;
@@ -284,7 +308,7 @@ internal sealed class DeveloperWorkforceSession(
                 catch (Exception error) when (error is TargetChangedException or UnauthorizedAccessException)
                 { message = "The project, draft or permissions changed. Return to the original or review a new brief."; }
                 catch (Exception error) when (error is not OutOfMemoryException)
-                { message = "Build could not verify this step. Check the project and local models."; }
+                { message = "Build could not verify this step. Check the project and selected models."; }
             }, stop.Token);
         }
         catch (OperationCanceledException) { message = "Stopped."; }
@@ -319,7 +343,17 @@ internal sealed class DeveloperWorkforceSession(
     {
         if (!Admitted(route) || prompt.Length > 24000) return null;
         var bound = new ReadOnlyTurn(this, expected);
-        using var turn = factory.Create(bound, bound);
+        FloatingAiBarState CreateTurn()
+        {
+            if (route.IsLocal) return factory.Create(bound, bound);
+            if (cloud == null || factory is not HavenOS.Home.Core.HomeAppAiServices home || !_seats.Any(s =>
+                s.Enabled && ReferenceEquals(s.Model, route)) || _target != expected || !Busy)
+                throw new UnauthorizedAccessException();
+            var picked = _remote.Single(r => ReferenceEquals(r.Option, route));
+            return home.CreateReviewedWorkforceTurn(bound, bound, route, picked.Name, prompt,
+                ct => cloud.AdmitAsync(picked, ct));
+        }
+        using var turn = CreateTurn();
         turn.SetReadOnly();
         await turn.RefreshModelsAsync(token);
         if (!turn.Models.Contains(route) || turn.Models.Count(m => m.Id == route.Id) != 1 ||

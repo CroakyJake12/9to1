@@ -17,6 +17,7 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
 {
     private readonly FloatingAiBarState _state = state ?? throw new ArgumentNullException(nameof(state));
     internal DeveloperWorkforceSession Team { get; } = team;
+    private IEnumerable<AppAiModelOption> Options => Team.Active ? Team.Options : _state.Models.Where(m => m.IsAvailable);
     internal void NotifyTeam() => OnStateChanged(this, EventArgs.Empty);
     private volatile bool _disposed;
     private bool _choosing;
@@ -29,7 +30,7 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
     {
         value = Team.Item(item, path);
         if (value != null) return true;
-        if (item is not AppAiModelOption model || !_state.Models.Any(m => ReferenceEquals(m, model)) || !model.IsAvailable) return false;
+        if (item is not AppAiModelOption model || !Options.Any(m => ReferenceEquals(m, model)) || !model.IsAvailable) return false;
         value = path switch
         {
             "Id" => model.Id,
@@ -80,8 +81,8 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
             "HasResponse" => !Team.Active && !string.IsNullOrEmpty(_state.Response),
             "IsIdle" => !Streaming && !Team.Busy,
             "ChoosingModel" => Team.Active ? Team.Choosing : _choosing,
-            "AvailableModels" => _state.Models.Where(m => m.IsAvailable).ToArray(),
-            "NoModels" => !_state.Models.Any(m => m.IsAvailable),
+            "AvailableModels" => Options.ToArray(),
+            "NoModels" => !Options.Any(),
             "ModelPickerLabel" => _state.ModelSelection is { } selection &&
                 _state.Models.FirstOrDefault(m => m.IsAvailable && m.Id == selection.ModelId) is { } active
                 ? active.DisplayName : "Choose model",
@@ -162,10 +163,11 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
                 OnStateChanged(this, EventArgs.Empty);
                 break;
             case "RefreshModels":
+                if (Team.Active) await Team.RefreshCloudAsync(cancellationToken);
                 await _state.RefreshModelsAsync(cancellationToken).ConfigureAwait(false);
                 break;
             case "ChooseModel" when Team.Active:
-                if (parameter is AppAiModelOption item && _state.Models.Any(m => ReferenceEquals(m, item))) Team.Select(item);
+                if (parameter is AppAiModelOption item && Options.Any(m => ReferenceEquals(m, item))) Team.Select(item);
                 break;
             case "ChooseModel":
                 if (!_choosing || parameter is not AppAiModelOption choice || !choice.IsAvailable ||

@@ -177,6 +177,18 @@ public abstract class OpenAiCompatibleModelProviderBase(
         try { configuration = await ProviderHttp.RequireEnabledAsync(configurations, Id, DefaultEndpoint, cancellationToken).ConfigureAwait(false); }
         catch (InvalidOperationException) { return []; }
         using var client = await CreateClientAsync(configuration, cancellationToken).ConfigureAwait(false);
+        // Some compatible providers offer chat completions with no listing API.
+        // An explicitly supplied ID remains the wire identity. The title is presentation only.
+        if (!IsLocal && configuration.Metadata.TryGetValue("specifiedModel", out var specified) &&
+            !string.IsNullOrWhiteSpace(specified) && specified.Length <= 256 && !specified.Any(char.IsControl))
+        {
+            var title = configuration.Metadata.TryGetValue("specifiedTitle", out var label) &&
+                !string.IsNullOrWhiteSpace(label) ? label : specified;
+            return [new ProviderModelDescriptor(Id, false,
+                new ModelDescriptor(specified, 0, DisplayName, string.Empty, string.Empty,
+                    new HashSet<ToolCapability> { ToolCapability.Text, ToolCapability.Streaming }, DateTimeOffset.UtcNow),
+                null, title)];
+        }
         using var response = await client.GetAsync("models", cancellationToken).ConfigureAwait(false);
         await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));

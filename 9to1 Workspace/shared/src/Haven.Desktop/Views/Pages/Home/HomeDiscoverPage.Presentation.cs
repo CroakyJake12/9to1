@@ -136,9 +136,9 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         "models.discover" or "models.mine" or "models.downloaded" or "models.created" or
         "models.downloaded-list" or "models.downloaded-profiles" or
         "models.review-suggestion" or
-        "models.back" or "models.compare" or
+        "models.back" or "models.compare" => !_disposed && !_work.IsRetiring && _active,
         "models.cloud-custom" or "models.cloud-openai" or "models.cloud-openrouter" or
-        "models.cloud-connect" or "models.cloud-forget" or "models.catalogue-cloud" => _cloud is not null && !_cloudBusy && !_disposed && !_work.IsRetiring && _active,
+        "models.cloud-connect" or "models.cloud-forget" or "models.catalogue-cloud" => _cloud is not null && !_disposed && !_work.IsRetiring && _active,
         "models.details" or "models.compare-selection" or "models.catalogue-local" or "models.catalogue-huggingface" or
         "models.filter" or "models.filters" => !_disposed && !_work.IsRetiring && _active,
         "models.picker" => !_disposed && !_work.IsRetiring && _active && _openModelPicker is not null,
@@ -238,6 +238,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
     {
         if (_disposed || !_active) return;
         ShowView("catalogue");
+        if (_catalogueSource == "cloud") { await CloudActionAsync("models.catalogue-cloud", token); return; }
         await ReadRecommendationsAsync(token);
         if (!_active || _view != "catalogue") return;
         if (_catalogueSource == "huggingface" && !_huggingFaceActivated)
@@ -398,7 +399,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
             "local-details" => "Inspect the selected model, then choose an action.",
             "profile" => "The selected model's profile settings, saved for this local profile.",
             "new-profile" => "Choose how this blank profile will reach its model. An incomplete setup stays editable here and is not a picker profile.",
-            "catalogue" => "Choose a model that fits your device.",
+            "catalogue" => "Choose a local model or connect a cloud provider.",
             "compare" => "Compare reported metadata for the models you selected.",
             _ => "Find and manage models."
         });

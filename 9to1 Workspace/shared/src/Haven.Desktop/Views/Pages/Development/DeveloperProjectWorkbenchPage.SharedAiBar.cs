@@ -37,7 +37,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
 
     internal bool HasSharedAiBar { get { lock (_gate) return _aiBarState is not null; } }
 
-    internal void BindSharedAiBar(FloatingAiBarState state, IAppAiCoordinatorFactory factory, IAppAiContext context)
+    internal void BindSharedAiBar(FloatingAiBarState state, IAppAiCoordinatorFactory factory, IAppAiContext context, DesktopCloudModels? cloud = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         Dispatcher.UIThread.VerifyAccess();
@@ -48,7 +48,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 throw new InvalidOperationException("Bind the shared AI bar once, before workbench activation.");
             _aiBarState = state;
             var team = new DeveloperWorkforceSession(state, factory, context, CaptureTeamTarget,
-                ApplyTeamProposalAsync, RunTeamAsync, () => _aiBarBridge?.NotifyTeam());
+                ApplyTeamProposalAsync, RunTeamAsync, () => _aiBarBridge?.NotifyTeam(), cloud);
             _aiBarBridge = new DeveloperSharedAiBarBinding(state, team);
             _aiBarBridge.Attach();
             var controls = DeveloperBuildCuiControls.Create();

@@ -103,6 +103,8 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
                 string.Join("; ", parser.Diagnostics.Diagnostics
                     .Where(item => item.Severity == CuiDiagnosticSeverity.Error)
                     .Select(item => item.ToString())));
+        _loader.BindAuthoredControl("cloud-model-id", _ => _cloudModelId);
+        _loader.BindAuthoredControl("cloud-model-title", _ => _cloudTitle);
         _loader.BindAuthoredControl("cloud-address", _ => _cloudAddress);
         _loader.BindAuthoredControl("cloud-key", _ => _cloudKey);
         _loader.BindAuthoredControl("discover-browse", _ => _browse);

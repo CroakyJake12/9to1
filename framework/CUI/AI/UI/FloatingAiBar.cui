@@ -23,7 +23,7 @@
           <Button id="AiModel" Active="{Binding SingleAi}" Content="{Binding ModelPickerLabel}" Action="ToggleModels" AccessibleName="Choose AI model" MinHeight="36" Padding="14 6" CornerRadius="18" MaxWidth="252" Interactive="{Binding IsIdle}" />
         </Container>
         <Container id="team-setup" Type="Vertical Stack" Active="{Binding WorkforceIdle}" CellGap="8">
-          <Text id="team-models-label" Text="Choose local models for this tab" FontWeight="700" FontSize="14" />
+          <Text id="team-models-label" Text="Choose models for this tab" FontWeight="700" FontSize="14" />
           <Container Type="Wrap" CellGap="6">
             <Repeat Source="{Binding WorkforceSeats}" As="seat" Key="{Binding seat.Id}">
               <Button id="team-choice" Action="PickTeamSeat" Content="{Binding seat.Label}" Selected="{Binding seat.Selected}" AccessibleName="{Binding seat.Label}" CornerRadius="17" Padding="12 7" MinHeight="34" MaxWidth="256" />
@@ -40,7 +40,7 @@
           <Repeat Source="{Binding AvailableModels}" As="model" Key="{Binding model.Id}">
             <Button id="ai-model-choice" Content="{Binding model.Label}" Selected="{Binding model.Selected}" Action="PickModel" MinHeight="36" Padding="14 7" CornerRadius="14" HorizontalContentAlignment="Left" AccessibleName="{Binding model.Label}" />
           </Repeat>
-          <Text id="ai-model-hint" Text="Set up a model in the toolbar, then refresh." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Active="{Binding NoModels}" />
+          <Text id="ai-model-hint" Text="Connect a provider in Models → Add model or set up a local model, then refresh." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Active="{Binding NoModels}" />
           <Button id="refresh-ai-models" Content="Refresh models" Action="RefreshModels" MinHeight="32" Padding="11 6" CornerRadius="16" HorizontalAlignment="Left" />
         </Container>
         <Text id="AiRequestStatus" Text="{Binding RequestStateLabel}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" Active="{Binding IsStreaming}" AccessibleName="AI request status" />

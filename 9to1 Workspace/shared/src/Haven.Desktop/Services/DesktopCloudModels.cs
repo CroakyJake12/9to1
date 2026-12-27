@@ -73,11 +73,11 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
         return models.Where(m => m.ProviderId == cfg.Id && !m.IsLocal && m.Supports(ToolCapability.Text) &&
                 !string.IsNullOrWhiteSpace(m.Name) && m.Name.Length <= 256 && !m.Name.Any(char.IsControl))
             .DistinctBy(m => m.Key).OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(m => new Choice(new(m.Key, m.Name + " · " + host, m.ProviderId, false, true),
+            .Select(m => new Choice(new(m.Key, m.Label + " · " + host, m.ProviderId, false, true),
                 m.Name, cfg.Endpoint, cfg.UpdatedAt)).ToArray();
     }
 
-    internal async Task<int> SaveAsync(string id, string endpoint, string key, bool forget, CancellationToken ct)
+    internal async Task<int> SaveAsync(string id, string endpoint, string key, string model, string title, bool forget, CancellationToken ct)
     {
         await Gate.WaitAsync(ct);
         try
@@ -97,10 +97,21 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
                 throw new ArgumentException();
             if (key.Any(char.IsWhiteSpace) || key.Any(char.IsControl)) throw new ArgumentException();
 
+            if (model.Length > 256 || title.Length > 96 || model.Any(char.IsControl) || title.Any(char.IsControl) ||
+                title.Length > 0 && model.Length == 0 || model.Any(char.IsWhiteSpace) ||
+                key.Length > 0 && (title.Contains(key, StringComparison.Ordinal) || model.Contains(key, StringComparison.Ordinal) ||
+                    url.Contains(key, StringComparison.Ordinal)) ||
+                HavenOS.Apps.Dev.Autonomous.DeveloperWorkforceRedaction.ContainsSecret(url + " " + model + " " + title))
+                throw new ArgumentException();
+            var metadata = new Dictionary<string, string>(current.Metadata) { ["connectedProfile"] = profile };
+            metadata.Remove("specifiedModel");
+            metadata.Remove("specifiedTitle");
+            if (model.Length > 0) metadata["specifiedModel"] = model;
+            if (title.Length > 0) metadata["specifiedTitle"] = title;
             var saved = current with
             {
                 Endpoint = url, IsEnabled = true, AllowCloudFallback = false,
-                Metadata = new Dictionary<string, string>(current.Metadata) { ["connectedProfile"] = profile }
+                Metadata = metadata
             };
             // Disable the old route before touching its key. A failed write can never
             // leave the new secret attached to the previous destination.
@@ -139,9 +150,17 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
         finally { Gate.Release(); }
     }
 
-    // Only used by a reviewed TeamStart. No route fallback, project snapshot,
-    // tools, transcripts or implicit workspace attachments are added here.
-    internal async Task<string?> AskAsync(Choice choice, string prompt, CancellationToken ct)
+    private sealed class Lease : IDisposable
+    {
+        private int _released;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0) Gate.Release();
+        }
+    }
+
+    // The reviewed connection is stable for exactly one authorised Dulche turn.
+    internal async Task<IDisposable> AdmitAsync(Choice choice, CancellationToken ct)
     {
         await Gate.WaitAsync(ct);
         try
@@ -150,12 +169,10 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
             if (await ReadAsync(id, ct) is not { IsEnabled: true } cfg ||
                 cfg.UpdatedAt != choice.Revision || cfg.Endpoint != choice.Endpoint ||
                 !cfg.Metadata.TryGetValue("connectedProfile", out var owner) || owner != profile ||
-                choice.Option.Id != id + ":" + choice.Name) return null;
+                choice.Option.Id != id + ":" + choice.Name) throw new UnauthorizedAccessException();
             await CheckAsync(ct, true);
-            var response = await Source(id).CompleteAsync(new OllamaChatRequest(choice.Name,
-                [new OllamaMessage("user", prompt)], EffortLevel.Medium), ct);
-            return response?.Trim();
+            return new Lease();
         }
-        finally { Gate.Release(); }
+        catch { Gate.Release(); throw; }
     }
 }
