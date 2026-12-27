@@ -11,6 +11,7 @@ internal sealed class AssistantConfigurationCapabilityPreferences
     private AssistantConfigurationDraft.Submission? _submission;
     private AssistantOriginalConfigurationCapabilityCatalogue? _catalogue;
     internal IReadOnlyList<Row> Rows { get; private set; } = [];
+    internal AssistantConfigurationDraft.Submission? CurrentSubmission => _submission;
     internal bool Busy { get; set; }
     internal string Detail { get; set; } = "Save the Assistant, then review its current Tools and connected Apps.";
 
@@ -53,9 +54,12 @@ internal sealed class AssistantConfigurationCapabilityPreferences
             !ReferenceEquals(choice.Catalogue, _catalogue) ||
             !Rows.Any(row => row.CanChoose && ReferenceEquals(row.Original, choice.Selected))) return false;
         draft!.TogglePreference(choice);
-        Rows = []; _catalogue = null;
-        Detail = "The exact observed preference is in this draft. Save configuration to keep it, or review the catalogue to choose another.";
-        return true;
+        // Only a validated toggle may advance this correlation. Keep the same
+        // owner-issued catalogue and re-project selection. The controller
+        // revalidates that catalogue before admitting every subsequent choice.
+        var changed = draft.CaptureSubmission();
+        _submission = changed;
+        return PublishCatalogue(draft, changed, choice.Catalogue);
     }
 
     internal sealed class Row(AssistantOriginalConfigurationCapabilityCatalogue sameCatalogue, CapabilityDefinition sameOriginal, int rowId)

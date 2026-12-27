@@ -135,6 +135,6 @@ public sealed partial class AssistantsCuiBindings
         Set("SetupProposal", _proposal);
         Set("SetupGuideDismiss", _guideMessage.Length > 0 && !_guideBusy && _proposal.Length == 0);
         Set("ShowSavedModelDetails", advanced && edit?.Identity != null);
-        Set("HasCapabilityRows", _configurationCapabilities.HasCurrentRows(edit) && _configurationCapabilities.Rows.Count > 0);
+        Set("HasCapabilityRows", _configurationCapabilities.HasCurrentRows(edit) && _configurationCapabilities.Rows.Any(row => row.CanChoose));
     }
 }

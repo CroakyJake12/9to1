@@ -136,6 +136,8 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     internal bool ApplyOriginalConfigurationCapabilityChoice(AssistantConfigurationDraft.Submission submitted,
         AssistantOriginalConfigurationCapabilityChoice choice)
     { var accepted = _configurationCapabilities.ApplyChoice(_draft, submitted, choice); Refresh(); return accepted; }
+    internal AssistantConfigurationDraft.Submission? ActiveIntegrationSubmission =>
+        _configurationCapabilities.HasCurrentRows(_draft) ? _configurationCapabilities.CurrentSubmission : null;
     internal void SetConfigurationCapabilityBusy(bool busy)
     { _configurationCapabilities.Busy = busy; Refresh(); }
     internal void SetConfigurationCapabilityStatus(string detail)
@@ -532,7 +534,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         });
     }
 
-    private bool Busy => _startingProfile || _conversationSearchBusy || _branchBusy || _attachmentBusy || _snapshot.IsLoading || _snapshot.IsSaving || _configurationInitializationBusy || _configurationModelsBusy;
+    private bool Busy => _libraryBusy || _startingProfile || _conversationSearchBusy || _branchBusy || _attachmentBusy || _snapshot.IsLoading || _snapshot.IsSaving || _configurationInitializationBusy || _configurationModelsBusy;
     private bool CanNewConversation => _snapshot.SelectedAssistant is { Configuration.Enabled: true, Configuration.Archived: false } && !Busy && !_streaming;
     private bool CanStopOriginalReply => _streaming && !_replyStopPending && !Busy &&
         _originalChatStopObservation is { } actual && _snapshot.ConversationBinding is { } current &&
@@ -808,8 +810,16 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         Set("CanDiscardConfiguration", usable && _draft?.IsDirty == true && !Busy);
         Set("SaveConfigurationLabel", _snapshot.IsSaving ? "Saving…" : _draft?.Identity is null ? "Create Assistant" : "Save changes");
         Set("ConfigurationStatus", _draft?.IsDirty == true ? "Unsaved changes" : "");
-        Set("ConfigurationError", _snapshot.Error is null ? "" : _snapshot.Error.Contains("catalogue", StringComparison.OrdinalIgnoreCase)
-            ? "Some models are offline. You can still edit this assistant." : _snapshot.Error);
+        Set("ConfigurationError", _snapshot.Error switch
+        {
+            null => "",
+            var reason when reason.Contains("model catalogue", StringComparison.OrdinalIgnoreCase)
+                => "Couldn’t refresh the model list. Your saved choice is unchanged.",
+            var reason when reason.Contains("SQLite", StringComparison.OrdinalIgnoreCase) ||
+                reason.Contains("capability", StringComparison.OrdinalIgnoreCase)
+                => "Couldn’t read your local library. Reopen Integrations and check access.",
+            _ => "Couldn’t finish that change. Review the form and try again."
+        });
         Set("HasConfigurationError", _snapshot.Error is not null);
         RefreshAvatarConfiguration();
         Set("EffectivePolicyLabel", string.Join(" · ", selected?.Capabilities.Select(capability => $"{capability.Feature}: {capability.State}") ?? []));
@@ -829,7 +839,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         Set("CanReadConfigurationCapabilities", IsActionAvailable("assistants.configuration.capabilities.read") == true);
         Set("CanChooseConfigurationCapability", IsActionAvailable("assistants.configuration.capability.choose") == true);
         Set("ConfigurationCapabilityStatus", _configurationCapabilities.Busy ? "Checking integrations…" :
-            _configurationCapabilities.HasCurrentRows(_draft) ? _configurationCapabilities.Rows.Count == 0
+            _configurationCapabilities.HasCurrentRows(_draft) ? !_configurationCapabilities.Rows.Any(row => row.CanChoose)
                 ? "No selectable integrations are available. Review setup in Advanced." : "Select any integration to toggle it."
             : "Review the tools and connected apps available to this assistant.");
         DisplayLibrary();

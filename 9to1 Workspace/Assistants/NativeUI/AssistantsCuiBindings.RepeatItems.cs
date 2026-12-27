@@ -148,7 +148,8 @@ public sealed partial class AssistantsCuiBindings
                 value = path switch
                 {
                     "Id" => row.Id,
-                    "Name" => row.Name,
+                    "Name" => _draft?.Settings.Integrations == HavenOS.Apps.Assistants.Contracts.AssistantIntegrationMode.Blocklist &&
+                        _draft.ContainsPreference(row.Original) ? row.Name + " · excluded" : row.Name,
                     "Description" => row.Description,
                     "Chosen" => _draft?.ContainsPreference(row.Original) == true,
                     "Kind" => row.Original.IsBuiltIn ? "Tool" : "Connected app",
