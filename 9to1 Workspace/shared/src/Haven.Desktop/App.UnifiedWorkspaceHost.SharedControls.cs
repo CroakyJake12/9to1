@@ -625,10 +625,15 @@ public sealed partial class App
 
         private void OnSharedPanelKeyDown(object? sender, KeyEventArgs args)
         {
-            if (args.Key == Key.Escape && args.KeyModifiers == KeyModifiers.None &&
-                _shellBindings?.ModelPicker is { IsSettingsOpen: true } &&
-                ShowModelPickerView(settingsOpen: false))
+            if (args.Handled || args.Key != Key.Escape || args.KeyModifiers != KeyModifiers.None ||
+                !IsCurrent || _shellBindings is not { HasOpenPanel: true } shell) return;
+            if (shell.ModelPicker is { IsSettingsOpen: true })
+                args.Handled = ShowModelPickerView(settingsOpen: false);
+            else if (shell.IsPopover)
+            {
                 args.Handled = true;
+                HideSharedPanel();
+            }
         }
 
         private bool ShowModelPickerView(bool settingsOpen)

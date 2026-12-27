@@ -279,17 +279,14 @@
           </Container>
         </Container>
         <Container id="discover-new-profile-view" Type="Vertical Stack" CellGap="14" IsVisible="{Binding setup.visible, fallback=false}" AccessibleName="New model profile">
-          <Container id="setup-top-actions" Type="Wrap" CellGap="10">
-            <Button id="setup-cancel-top" Content="Back to models" Action="CancelProviderSetup" MinHeight="32" Padding="10 7" Chromeless="True" />
-            <Text id="setup-hub-label" Text="Model Hub" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
-          </Container>
-          <Container id="setup-heading" Type="Vertical Stack" CellGap="6">
-            <Text Text="New model profile" FontSize="30" FontRole="PageTitle" />
-            <Text Text="Choose how this blank profile will reach its model. Each choice opens its own setup; an incomplete setup stays editable in Model Hub and is not a usable picker profile." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Container id="setup-heading" Type="Grid" ColumnSizes="Auto 1fr" CellGap="12">
+            <Button id="setup-cancel-top" AccessibleName="Back to models" Tooltip="Back to models" Action="CancelProviderSetup" Height="36" Width="36" Padding="0" CornerRadius="18" Chromeless="True">
+              <Image Source="icon:arrow-left" Width="17" Height="17" IsHitTestVisible="False" />
+            </Button>
+            <Text Column="1" Text="New model profile" FontSize="24" FontRole="PageTitle" VerticalAlignment="Center" />
           </Container>
           <Container id="setup-card" Type="Vertical Stack" CellGap="12" Padding="20" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
-            <Text Text="Select Provider" FontSize="21" FontRole="SectionTitle" />
-            <Text Text="Choose one:" FontSize="13" FontWeight="650" />
+            <Text Text="Choose a provider" FontSize="18" FontRole="SectionTitle" />
             <Container id="setup-provider-choices" Type="Vertical Stack" CellGap="6">
               <Button id="setup-provider-local" Content="Local GGUF/Zip" Action="ProviderSetupLocal" Selected="{Binding setup.localSelected}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="40" Padding="14 10" />
               <Button id="setup-provider-remote" Content="Remote Server/API Key" Action="ProviderSetupRemote" Selected="{Binding setup.remoteSelected}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="40" Padding="14 10" />

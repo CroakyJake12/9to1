@@ -438,17 +438,18 @@
         </Container>
         <Container id="expanded-model-settings" Type="Vertical Stack" IsVisible="{Binding IsSettingsOpen, fallback=false}" Padding="0" CellGap="0">
           <Container id="model-settings-surface" Type="Vertical Stack" MaxWidth="1120" HorizontalAlignment="Center" CellGap="0">
-            <Container id="model-picker-header" Type="Grid" ColumnSizes="1fr Auto" CellGap="20" Margin="0 0 0 23">
-              <Container Type="Vertical Stack" CellGap="0">
-                <Text id="model-settings-eyebrow" Text="Across 9to1" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Text id="model-picker-title" Text="Model settings" FontSize="27" FontRole="PageTitle" Margin="0 7 0 0" Foreground="{Resource CuiTextBrush}" TextWrapping="Wrap" />
-                <Text id="model-picker-description" Text="Choose defaults for new work. Active tasks keep their original model." FontSize="13" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Container id="model-picker-header" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="12" Margin="0 0 0 18">
+              <Button id="model-settings-back" Action="ShowCompactPicker" AccessibleName="Back to current session" Tooltip="Back to current session"
+                      Background="Transparent" BorderWidth="0" CornerRadius="18" Padding="0" Width="36" Height="36" VerticalAlignment="Top">
+                <Image id="model-settings-back-icon" Source="icon:arrow-left" Width="17" Height="17" IsHitTestVisible="False" />
+              </Button>
+              <Container Column="1" Type="Vertical Stack" CellGap="5">
+                <Text id="model-picker-title" Text="Model settings" FontSize="24" FontRole="PageTitle" Foreground="{Resource CuiTextBrush}" TextWrapping="Wrap" />
+                <Text id="model-picker-description" Text="Defaults for new work. Active tasks keep their model." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
-              <Container Column="1" Type="Wrap" CellGap="8" VerticalAlignment="Center">
-                <Button id="model-picker-refresh" Action="Refresh" Content="Refresh" AccessibleName="Refresh model routes" VerticalAlignment="Center" />
-                <Button id="model-settings-back" Action="ShowCompactPicker" Content="Back to models" AccessibleName="Return to the compact model picker"
-                        Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="10" Padding="9 7" />
-              </Container>
+              <Button id="model-picker-refresh" Column="2" Action="Refresh" AccessibleName="Refresh model routes" Tooltip="Refresh" MinHeight="36" Width="36" Height="36" VerticalAlignment="Top" Padding="0" CornerRadius="18">
+                <Image id="model-settings-refresh-icon" Source="icon:refresh" Width="16" Height="16" IsHitTestVisible="False" />
+              </Button>
             </Container>
             <Container id="model-settings-panel" Type="Vertical Stack" Background="{Resource CuiPanelBrush}" CornerRadius="19" Padding="19 22" CellGap="0">
               <Container id="model-settings-roles" Type="Grid" ColumnSizes="1fr 1fr 1fr" CellGap="5" Padding="5" CornerRadius="14"
