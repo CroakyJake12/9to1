@@ -55,9 +55,11 @@ internal sealed partial class InspectorDock
                 Message("The browser could not capture this page. Refresh after it finishes loading.");
                 return;
             }
-            if (old != null && old.DocumentId != page.DocumentId)
+            if (old != null && old.DocumentId != page.DocumentId ||
+                _changes.Any(change => change.Web?.DocumentId != page.DocumentId))
             {
                 _log.Clear(); _changes.Clear(); _closedBranches.Clear();
+                ResetPaintSelection();
                 selector = null;
             }
             _web = page;
@@ -82,6 +84,10 @@ internal sealed partial class InspectorDock
         }
         else
         {
+            // Layout edits, panel docking and resizing can all move the same
+            // node. Sample the new geometry before reporting the next bounds.
+            _window.UpdateLayout();
+            if (!Current(generation)) return;
             _native = CuiSurfaceTree.Capture(target.Root, InspectorTarget.Allowed);
             _partial = _native.Partial;
             foreach (var node in _native.Nodes)
@@ -342,6 +348,7 @@ internal sealed partial class InspectorDock
         var row = Picked;
         var native = _target?.IsWeb != true;
         _view.Set("IsWeb", !native);
+        _view.Set("CanDraft", _target is { Privacy: Haven.Core.BrowserTabPrivacy.Standard });
         _view.Set("IsNative", native);
         _view.Set("Kind", native ? "9UI inspector" : "HTML inspector");
         _view.Set("Address", _target?.Caption ?? "");

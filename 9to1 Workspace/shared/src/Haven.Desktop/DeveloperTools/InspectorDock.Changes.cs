@@ -104,9 +104,9 @@ internal sealed partial class InspectorDock
         _overwrite = _forget = false;
     }
 
-    private void ReleaseNativePaint()
+    private static void ReleaseNativePaint(IEnumerable<InspectorChange> edits)
     {
-        foreach (var change in _changes.AsEnumerable().Reverse())
+        foreach (var change in edits.Reverse())
             if (change.Native is { } original && CuiPropertyPresentation.TryGetExisting(original, out var properties))
                 properties!.RemoveSource(CuiPropertyLevel.Overlay, change.Key);
     }
@@ -127,6 +127,9 @@ internal sealed partial class InspectorDock
                 (p.Enabled ? "   ·   Active" : ""), ["Active"] = p.Enabled
         }).ToArray());
         _view.Set("HasActivePaint", Active != null && MayPersist);
+        _view.Set("HasImport", _imported != null);
+        _view.Set("ShowShare", _imported == null && MayPersist);
+        _view.Set("ShowPaintActions", _imported == null && Active != null && MayPersist);
         _view.Set("MayPersist", MayPersist);
         _view.Set("MaySave", MayPersist && (edits.Length > 0 || _imported != null));
         _view.Set("ForgetTitle", _forget ? "Confirm removal" : "Remove preset");
@@ -180,7 +183,8 @@ internal sealed partial class InspectorDock
         }
         var generation = _generation;
         var key = "Haven Paint " + Guid.NewGuid().ToString("N");
-        var site = (string.IsNullOrWhiteSpace(node.Location) ? target.Caption : node.Location) + "  ·  " + node.Selector;
+        var site = node.Location.Length == 0 || node.Selector.Contains("@" + node.Location, StringComparison.Ordinal)
+            ? node.Selector : node.Location + "  ·  " + node.Selector;
         if (target.IsWeb && _web is { } page && target.Browser is { } browser)
         {
             var handle = new BrowseInspectorTarget(page.DocumentId, page.Origin, node.Id, rule.Selector, page.DocumentRevision);
@@ -350,10 +354,25 @@ internal sealed partial class InspectorDock
         }
         if (command == "inspect.exportText") { await ExportAsync(ChangesText(), "9to1 changes.txt", token); return; }
         if (command == "inspect.copyText") { await CopyAsync(ChangesText()); return; }
-        if (command == "inspect.saveOpen") { SwitchTab("Paint"); _presetName.Focus(); return; }
+        if (command == "inspect.saveOpen")
+        {
+            SwitchTab("Paint");
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (Visible && _tab == "Paint" && Current(_generation)) _presetName.Focus();
+            }, DispatcherPriority.Loaded);
+            return;
+        }
         if (!MayPersist || _library.Current is not { Value: { } library }) return;
         if (command == "inspect.export" && Active is { } export)
         { await ExportAsync(JsonSerializer.Serialize(export with { Enabled = false }, PresetJson), "Haven Paint.json", token); return; }
+        if (command == "inspect.dismissImport")
+        {
+            _imported = null;
+            _presetName.Text = Active?.Name ?? "";
+            _overwrite = false;
+            return;
+        }
         if (command == "inspect.import") { await ImportAsync(token); return; }
         if (command == "inspect.forget" && !_forget) { _forget = true; return; }
         if (command is "inspect.disable" or "inspect.forget")
@@ -427,6 +446,8 @@ internal sealed partial class InspectorDock
             _target?.Same(target) == true && (_changes.Count > 0 || _applied != null)) return;
         if (!await _authorise(token) || !target.Same(_locate())) return;
         _target = target;
+        RecoverEdits(target);
+        if (_changes.Count > 0) return;
         await CaptureAsync(token);
         if (_target?.Same(target) == true && MatchesCurrentPage(preset))
             await ApplyPresetAsync(preset, token);

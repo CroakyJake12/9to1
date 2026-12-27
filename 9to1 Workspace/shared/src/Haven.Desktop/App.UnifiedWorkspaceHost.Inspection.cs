@@ -33,7 +33,7 @@ public sealed partial class App
                 _actor.ProfileId, "paints", ObserveAppearanceAuthorityAsync, EnsureLayoutStoreAsync,
                 new([]), PaintLibrary.IsValid);
             _inspector = new InspectorDock(_actualWindow, dock, guide, _homeTheme.Context,
-                LocateTarget, ObserveAppearanceAuthorityAsync, paints,
+                LocateTarget, RetainsDocument, ObserveAppearanceAuthorityAsync, paints, PrepareInspectorDraftAsync,
                 () => _shellBindings.UpdateInspector(), message => PublishSharedRefusal("DocumentInspector", message));
             _actualWindow.BindInspector(InspectKeyDown);
             _actualWindow.AddHandler(BrowseInspectEventArgs.InspectEvent, InspectFromPage);
@@ -49,6 +49,25 @@ public sealed partial class App
             _workspace?.ReleaseDocumentTools();
             _inspector = null;
             return inspector.FinishAsync();
+        }
+
+        private async Task<string> PrepareInspectorDraftAsync(InspectorTarget origin, string text, CancellationToken token)
+        {
+            if (origin.Privacy != BrowserTabPrivacy.Standard || text.Length is < 1 or > 24000 || !origin.Same(LocateTarget()))
+                return "Select a regular page and a shorter change set to open in Spaces.";
+            var chrome = _chrome;
+            var workspace = _workspace;
+            if (chrome == null || workspace == null) return "The original page is no longer available.";
+            var request = new BrowseAppContentRequest(origin.Tab, origin.Address, origin.Profile, origin.Privacy);
+            var address = await CreateChatDraftAsync(request, text, () => origin.Same(LocateTarget()), token);
+            // This is explicitly an unsent draft. Do not invoke DeliverAsk or
+            // consume the worker's model route on behalf of an annotation.
+            if (!origin.Same(LocateTarget()) ||
+                !workspace.TryQueueNavigationOriginal(new(origin.Tab, address, OpenInNewTab: true), Task.CompletedTask, out var movement) ||
+                movement is null) return "The draft was saved. Open Spaces to review it.";
+            await movement;
+            return chrome.State.SelectedTab.Address == address
+                ? "Draft opened in Spaces." : "Draft saved. Review it in Spaces.";
         }
 
         private bool CanInspect(BrowseTabSnapshot tab)
@@ -67,6 +86,19 @@ public sealed partial class App
                     s.Equals("devtools", StringComparison.OrdinalIgnoreCase))) return false;
             return address.Namespace == AppContentNamespace.NativeApp ||
                 address.Namespace == AppContentNamespace.Browse && address.Authority is "home" or "newtab";
+        }
+
+        private bool RetainsDocument(InspectorTarget target)
+        {
+            if (!IsCurrent || _chrome is not { } chrome || _workspace == null ||
+                chrome.State.Tabs.FirstOrDefault(t => t.Id == target.Tab) is not { } tab ||
+                tab.IsLoading || !CanInspect(tab) || tab.ProfileId != target.Profile || tab.Privacy != target.Privacy ||
+                tab.Address.Value != target.Address.Value || tab.Engine != target.Engine) return false;
+            if (target.IsWeb) return ReferenceEquals(chrome.ObserveOriginalEngine(tab.Id), target.Owner);
+            // Built-in utility pages all use one shared frame. Never retain an
+            // overlay on it across tabs, even if two URLs are identical.
+            return tab.NativePage == BrowserNativePage.None && target.Owner is IBrowseNativeAppContentSession app &&
+                ReferenceEquals(chrome.ObserveOriginalAppContent(tab.Id), app) && app.IsPublicationCurrent;
         }
 
         private InspectorTarget? LocateTarget()

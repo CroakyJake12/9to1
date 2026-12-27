@@ -91,6 +91,7 @@
                   <Input id="inspect-note" Type="Text" PlaceholderText="Describe the change you want" AccessibleName="Describe the change you want" Padding="12 7" MinHeight="34" CornerRadius="12" Multiline="True" Height="72" />
                   <Container Type="Wrap" CellGap="6">
                     <Button id="inspect-send-note" Action="inspect.submitNote" Content="Request change" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" IsVisible="{Binding HasBuild}" AccentRole="Primary" />
+                    <Button id="inspect-draft-note" Action="inspect.draftNote" Content="Draft in Spaces" IsVisible="{Binding CanDraft}" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" />
                     <Button id="inspect-copy-note" Action="inspect.copyNote" Content="Copy request" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0"  />
                     <Button id="inspect-end-note" Action="inspect.annotate" Content="Done" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Background="Transparent" />
                   </Container>
@@ -148,10 +149,11 @@
               <Button id="inspect-save-as" Action="inspect.save" Content="{Binding SaveTitle}" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Column="1" AccentRole="Primary" Interactive="{Binding MaySave}" />
             </Container>
             <Container Type="Wrap" CellGap="7">
-              <Button id="inspect-disable" Action="inspect.disable" Content="Turn off" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Interactive="{Binding HasActivePaint}" />
-              <Button id="inspect-import" Action="inspect.import" Content="Import preset" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Interactive="{Binding MayPersist}" />
-              <Button id="inspect-export" Action="inspect.export" Content="Export preset" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Interactive="{Binding HasActivePaint}" />
-              <Button id="inspect-remove" Action="inspect.forget" Content="{Binding ForgetTitle}" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" AccentRole="Negative" Interactive="{Binding HasActivePaint}" />
+              <Button id="inspect-cancel-import" Action="inspect.dismissImport" Content="Cancel import" IsVisible="{Binding HasImport}" MinHeight="32" Padding="12 6" CornerRadius="16" />
+              <Button id="inspect-disable" IsVisible="{Binding ShowPaintActions}" Action="inspect.disable" Content="Turn off" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Interactive="{Binding HasActivePaint}" />
+              <Button id="inspect-import" IsVisible="{Binding ShowShare}" Action="inspect.import" Content="Import preset" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Interactive="{Binding MayPersist}" />
+              <Button id="inspect-export" IsVisible="{Binding ShowPaintActions}" Action="inspect.export" Content="Export preset" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Interactive="{Binding HasActivePaint}" />
+              <Button id="inspect-remove" IsVisible="{Binding ShowPaintActions}" Action="inspect.forget" Content="{Binding ForgetTitle}" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" AccentRole="Negative" Interactive="{Binding HasActivePaint}" />
             </Container>
             <Repeat id="inspect-presets" Source="{Binding Presets}" As="paint" Key="{Binding paint.Key}">
               <Button id="inspect-preset" Action="UsePreset" HorizontalContentAlignment="Left" Content="{Binding paint.Title}" Selected="{Binding paint.Active}" MinHeight="36" CornerRadius="14" />
@@ -160,6 +162,8 @@
           <Container id="inspect-changes" Type="Vertical Stack" CellGap="9" IsVisible="{Binding TabChanges}" VerticalScrolling="True" HorizontalScrolling="False" Padding="16 12">
             <Container Type="Wrap" CellGap="7">
               <Button id="inspect-export-changes" Action="inspect.exportText" Content="Export changes…" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" AccentRole="Primary" Interactive="{Binding CanUndo}" />
+              <Button id="inspect-draft-changes" Action="inspect.draftChanges" Content="Open in Spaces" Tooltip="Open just the changes in an unsent draft"
+                      IsVisible="{Binding CanDraft}" Interactive="{Binding CanUndo}" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" />
               <Button id="inspect-copy-changes" Action="inspect.copyText" Content="Copy changes" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Interactive="{Binding CanUndo}" />
               <Button id="inspect-save-changes" Action="inspect.saveOpen" Content="Save to Paint" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Interactive="{Binding CanUndo}" />
               <Button id="inspect-reset-changes" Action="inspect.reset" Content="Undo all" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Interactive="{Binding CanUndo}" />

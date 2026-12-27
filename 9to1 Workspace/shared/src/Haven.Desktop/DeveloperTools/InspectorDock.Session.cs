@@ -51,8 +51,14 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
     private readonly CuiContainerControl _overlay;
     private readonly CuiThemePreferenceContext _theme;
     private readonly Func<InspectorTarget?> _locate;
+    private readonly Func<InspectorTarget, bool> _retains;
+    // Keep only a user's pending edits on their original tab. A snapshot,
+    // query log or inspected data tree is never borrowed by another target.
+    private sealed record TabEdits(InspectorTarget Target, InspectorChange[] Changes, string? Preset);
+    private readonly Dictionary<Guid, TabEdits> _tabEdits = [];
     private readonly Func<CancellationToken, Task<bool>> _authorise;
     private readonly HavenLayoutPreferences<PaintLibrary> _library;
+    private readonly Func<InspectorTarget, string, CancellationToken, Task<string>> _draft;
     private readonly Action _frameChanged;
     private readonly Action<string> _notify;
     private readonly DesktopOriginalWorkLifetime _work;
@@ -92,13 +98,20 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
     private CuiSurfaceNode? SelectedNative => _native?.Nodes.FirstOrDefault(n => n.Id.Value == _selected.FirstOrDefault());
 
     internal InspectorDock(Window window, CuiContainerControl dock, CuiContainerControl overlay, CuiThemePreferenceContext theme,
-        Func<InspectorTarget?> locate, Func<CancellationToken, Task<bool>> authorise,
-        HavenLayoutPreferences<PaintLibrary> library, Action frameChanged, Action<string> notify)
+        Func<InspectorTarget?> locate, Func<InspectorTarget, bool> retains, Func<CancellationToken, Task<bool>> authorise,
+        HavenLayoutPreferences<PaintLibrary> library, Func<InspectorTarget, string, CancellationToken, Task<string>> draft,
+        Action frameChanged, Action<string> notify)
     {
         _window = window; _dock = dock; _overlay = overlay; _theme = theme;
-        _locate = locate; _authorise = authorise; _library = library;
-        _frameChanged = frameChanged; _notify = notify;
+        _locate = locate; _retains = retains; _authorise = authorise; _library = library;
+        _frameChanged = frameChanged; _notify = notify; _draft = draft;
         _work = new(() => Task.CompletedTask, CleanUpAsync);
+        _presetName.TextChanged += (_, _) =>
+        {
+            if (!_overwrite) return;
+            _overwrite = false;
+            _view.Set("SaveTitle", _imported == null ? "Save preset" : "Import and apply");
+        };
         _filter.TextChanged += (_, _) =>
         {
             if (!Visible || _refreshing || _closing) return;
@@ -167,10 +180,13 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
         return RunAsync(async ct =>
         {
             if (!await _authorise(ct) || !Current(generation)) { Unavailable(); return; }
+            RecoverEdits(target);
             var wasVisible = Visible;
             if (!wasVisible && _target?.IsWeb == true && _detail == "Bindings") _detail = "Rules";
-            Mount();
             _tab = "Inspector";
+            _message = "Reading the active page…";
+            Update();
+            Mount();
             Visible = true;
             _frameChanged();
             await Dispatcher.UIThread.InvokeAsync(() => _window.UpdateLayout(), DispatcherPriority.Loaded);
@@ -213,6 +229,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
 
     private void Unavailable()
     {
+        ForgetClosedTabs(all: true);
         ClearTarget();
         _notify("This page or profile changed. Reopen Developer tools to inspect the current page.");
     }
@@ -227,13 +244,37 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
         if (_target is { } current && current.Same(_locate())) current.Root.Focus();
     }
 
-    private void ClearTarget()
+    private void RecoverEdits(InspectorTarget target)
+    {
+        if (!_tabEdits.Remove(target.Tab, out var saved)) return;
+        if (!target.Same(saved.Target) || !_retains(target))
+        {
+            ReleaseNativePaint(saved.Changes);
+            return;
+        }
+        _changes.AddRange(saved.Changes);
+        _applied = saved.Preset;
+    }
+
+    private void ForgetClosedTabs(bool all)
+    {
+        foreach (var (id, edits) in _tabEdits.ToArray())
+        {
+            if (!all && _retains(edits.Target)) continue;
+            _tabEdits.Remove(id);
+            ReleaseNativePaint(edits.Changes);
+        }
+    }
+
+    private void ClearTarget(bool preserveEdits = false)
     {
         _generation++;
         Visible = false;
         CancelPicking();
         _guide.Clear();
-        ReleaseNativePaint();
+        if (preserveEdits && _changes.Count > 0 && _target is { } origin && _retains(origin))
+            _tabEdits[origin.Tab] = new(origin, _changes.ToArray(), _applied);
+        else ReleaseNativePaint(_changes);
         _target = null; _native = null; _web = null; _sourceKey = "";
         _detail = "Rules"; _partial = false;
         _bounds.Clear(); _nativeById.Clear(); _sourceLocations.Clear(); _nodes.Clear(); _tags.Clear(); _selected.Clear(); _closedBranches.Clear();
@@ -252,8 +293,11 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
     internal void PageChanged()
     {
         if (_closing) return;
-        if (_target != null && !_target.Same(_locate())) ClearTarget();
+        if (_tabEdits.Count > 0) ForgetClosedTabs(all: false);
+        if (_target != null && !_target.Same(_locate())) ClearTarget(preserveEdits: true);
         if (_pending && _operationCount > 0) return;
+        if (_libraryRead && (_library.Current?.Value.Items.Length ?? 0) == 0)
+        { _pending = false; return; }
         _pending = true;
         if (_operationCount > 0 || _scheduled != null) return;
         _scheduled = Dispatcher.UIThread.InvokeAsync(() =>
@@ -298,6 +342,14 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
                 case "inspect.clear": _log.Clear(); break;
                 case "inspect.query": ExecuteQuery(); break;
                 case "inspect.copyNote": await CopyAsync(AnnotationText()); break;
+                case "inspect.draftChanges":
+                case "inspect.draftNote":
+                    var text = command == "inspect.draftChanges" ? ChangesText() : AnnotationText();
+                    if (string.IsNullOrWhiteSpace(text) || _target is not { Privacy: BrowserTabPrivacy.Standard } original)
+                    { Message("Choose an element and describe your change."); break; }
+                    var receipt = await _draft(original, text, token);
+                    if (Current(generation)) Message(receipt);
+                    break;
                 default: await PaintActionAsync(command, parameter as string, token); break;
             }
             if (Current(generation) && Visible) Update();
@@ -331,6 +383,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
 
     private Task CleanUpAsync() => Dispatcher.UIThread.InvokeAsync<Task>(async () =>
     {
+        ForgetClosedTabs(all: true);
         ClearTarget();
         if (_root != null)
         {
