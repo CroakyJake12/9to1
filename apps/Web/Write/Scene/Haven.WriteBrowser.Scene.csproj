@@ -23,7 +23,9 @@
     <Compile Include="$(WriteOwnerRoot)/Haven.Desktop/HavenUI/Tokens/HavenUiFont.cs" Link="Owner/HavenUiFont.cs" />
     <Compile Include="$(WriteOwnerRoot)/Haven.Desktop/HavenUI/Tokens/HavenDocumentFont.cs" Link="Owner/HavenDocumentFont.cs" />
     <!-- The emoji catalogue now belongs to the referenced Haven.UI assembly. -->
-    <Compile Include="$(WriteOwnerRoot)/Haven.Desktop/Services/MotionPreferencesService.cs;$(WriteOwnerRoot)/Haven.Desktop/Services/AvatarStore.cs;$(WriteOwnerRoot)/Haven.Desktop/Prefabs/ChatComposerController.cs;$(WriteOwnerRoot)/Haven.Infrastructure/Preferences/LocalMotionPreferencesService.cs" Link="Owner/Dependencies/%(Filename)%(Extension)" />
+    <!-- WriteRetainedSceneControl takes the browser's reduceMotion delegate.
+         Keep the presenter dependency here without compiling the native OS preferences store. -->
+    <Compile Include="$(WriteOwnerRoot)/Haven.Desktop/Services/MotionPreferencesService.cs;$(WriteOwnerRoot)/Haven.Desktop/Services/AvatarStore.cs;$(WriteOwnerRoot)/Haven.Desktop/Prefabs/ChatComposerController.cs" Link="Owner/Dependencies/%(Filename)%(Extension)" />
     <ProjectReference Include="$(WriteOwnerRoot)/Haven.Application/Haven.Application.csproj" />
     <ProjectReference Include="$(WriteOwnerRoot)/Haven.UI/Haven.UI.csproj" />
     <ProjectReference Include="../../../../framework/CUI/Runtime/CakeOS.Cui.Runtime.csproj" />
