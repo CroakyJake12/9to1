@@ -251,25 +251,25 @@
         <Container id="dulche-catalogue-manager" Type="Vertical Stack" CellGap="12" IsVisible="{Binding CatalogueVisible, fallback=false}" AccessibleName="Dulche catalogue and transfers">
           <Text Text="Dulche catalogue" FontSize="20" FontRole="SectionTitle" />
           <Text id="dulche-search-label" Text="Search models" FontSize="12" TextWrapping="Wrap" />
-          <Container Type="Wrap" CellGap="8">
-            <Input id="dulche-search" Type="Text" PlaceholderText="Model name or repository" AccessibleName="Find local or downloadable models" Width="255" />
-            <Button id="dulche-find" Content="Search catalogue" />
-            <Button id="dulche-installed" Content="Installed files" />
+          <Container Type="Vertical Stack" CellGap="6">
+            <Input id="dulche-search" Type="Text" PlaceholderText="Model name or repository" AccessibleName="Find local or downloadable models" HorizontalAlignment="Stretch" MinHeight="38" />
+            <Button id="dulche-find" Content="Search catalogue" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="38" Padding="13 8" />
+            <Button id="dulche-installed" Content="Installed files" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="38" Padding="13 8" />
           </Container>
-          <Container Type="Wrap" CellGap="8">
-            <Container Type="Vertical Stack" Width="200" CellGap="4">
+          <Container Type="Vertical Stack" CellGap="10">
+            <Container Type="Vertical Stack" CellGap="4">
               <Text id="dulche-filter-architecture-label" Text="Architecture / family" FontSize="12" TextWrapping="Wrap" />
               <Input id="dulche-filter-architecture" Type="Text" PlaceholderText="Any architecture" AccessibleName="Architecture filter" HorizontalAlignment="Stretch" />
             </Container>
-            <Container Type="Vertical Stack" Width="210" CellGap="4">
+            <Container Type="Vertical Stack" CellGap="4">
               <Text id="dulche-filter-size-label" Text="Maximum parameters (billions)" FontSize="12" TextWrapping="Wrap" />
               <Input id="dulche-filter-size" Type="Text" PlaceholderText="Any size" AccessibleName="Maximum billions of parameters" HorizontalAlignment="Stretch" />
             </Container>
-            <Container Type="Vertical Stack" Width="175" CellGap="4">
+            <Container Type="Vertical Stack" CellGap="4">
               <Text id="dulche-filter-capability-label" Text="Capability" FontSize="12" TextWrapping="Wrap" />
               <Input id="dulche-filter-capability" Type="Text" PlaceholderText="Any capability" AccessibleName="Capability filter" HorizontalAlignment="Stretch" />
             </Container>
-            <Container Type="Vertical Stack" Width="170" CellGap="4">
+            <Container Type="Vertical Stack" CellGap="4">
               <Text id="dulche-filter-quant-label" Text="Quantisation" FontSize="12" TextWrapping="Wrap" />
               <Input id="dulche-filter-quant" Type="Text" PlaceholderText="Any quantisation" AccessibleName="Quantisation filter" HorizontalAlignment="Stretch" />
             </Container>
@@ -277,9 +277,9 @@
           <Text id="dulche-results-label" Text="Results" FontSize="13" FontWeight="700" />
           <Text id="dulche-results-status" Text="{Binding CatalogueResultsStatus}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
           <Input id="dulche-results" Type="Select" AccessibleName="Catalogue results" HorizontalAlignment="Stretch" IsVisible="{Binding CatalogueHasResults, fallback=false}" />
-          <Container Type="Wrap" CellGap="8">
-            <Button id="dulche-inspect" Content="Details and files" />
-            <Button id="dulche-remove" Content="Uninstall selected file" />
+          <Container Type="Vertical Stack" CellGap="6">
+            <Button id="dulche-inspect" Content="Details and files" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="38" Padding="13 8" />
+            <Button id="dulche-remove" Content="Uninstall selected file" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="38" Padding="13 8" />
           </Container>
           <Text id="dulche-removal-status" Text="{Binding CatalogueRemovalStatus}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding CatalogueHasRemovalStatus, fallback=false}" />
           <Text id="dulche-catalog-detail" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
@@ -291,17 +291,17 @@
           <Text id="dulche-import-path-label" Text="Model file or directory path" FontSize="12" TextWrapping="Wrap" />
           <Input id="dulche-import-path" Type="Text" PlaceholderText="Absolute file or model directory path" AccessibleName="Local model path" HorizontalAlignment="Stretch" />
           <Text id="dulche-import-base-label" Text="Base model for an adapter (optional)" FontSize="12" TextWrapping="Wrap" />
-          <Container Type="Wrap" CellGap="8">
-            <Input id="dulche-import-base" Type="Text" Width="220" PlaceholderText="Base model for an adapter" AccessibleName="Adapter base model" />
-            <Button id="dulche-import" Content="Import local model" />
+          <Container Type="Vertical Stack" CellGap="6">
+            <Input id="dulche-import-base" Type="Text" HorizontalAlignment="Stretch" PlaceholderText="Base model for an adapter" AccessibleName="Adapter base model" />
+            <Button id="dulche-import" Content="Import local model" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="38" Padding="13 8" />
           </Container>
           <Text Text="Transfers" FontSize="16" FontRole="SectionTitle" Margin="0 8 0 0" />
           <Text id="dulche-transfers-status" Text="{Binding CatalogueTransfersStatus}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
           <Input id="dulche-jobs" Type="Select" HorizontalAlignment="Stretch" AccessibleName="Model transfers" IsVisible="{Binding CatalogueHasTransfers, fallback=false}" />
-          <Container Type="Wrap" CellGap="8">
-            <Button id="dulche-pause" Content="Pause transfer" />
-            <Button id="dulche-resume" Content="Resume transfer" />
-            <Button id="dulche-cancel" Content="Cancel transfer" />
+          <Container Type="Vertical Stack" CellGap="6">
+            <Button id="dulche-pause" Content="Pause transfer" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="38" Padding="13 8" />
+            <Button id="dulche-resume" Content="Resume transfer" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="38" Padding="13 8" />
+            <Button id="dulche-cancel" Content="Cancel transfer" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="38" Padding="13 8" />
           </Container>
         </Container>
       </Container>
