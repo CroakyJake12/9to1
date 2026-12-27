@@ -672,6 +672,15 @@ public sealed partial class ChatSessionService(
         CurrentCanonicalTask = null;
         await (ordinaryOriginal is null ? safety.EnsureMayActAsync(conversation.Id, "chat.send", cancellationToken)
                     : ordinaryOriginal.Read(() => safety.EnsureMayActAsync(conversation.Id, "chat.send", cancellationToken), cancellationToken)).ConfigureAwait(false);
+        // This is Space-scoped memory. It never opts the conversation into
+        // global Learn Me or the independent Assistant memory source.
+        var offerChatMemory = !canonicalIntent && ordinaryOriginal != null && existingUserInput == null &&
+            generationOptions is { OfferChatSpaceMemory: true, SpecialistId: null, OriginalPrivateContext: null,
+                RequireOriginalPrivateContext: false, OriginalAttachmentInput: null, OriginalPersistentMemoryInput: null } &&
+            generationOptions.RequestedContextConstraints?.AllowPersistentMemoryRead != false &&
+            conversation is { Mode: HavenMode.Chat, Kind: ConversationKind.Chat, IsTemporary: false,
+                IsArchived: false, ContainerId: null, LessonId: null } && conversation.SpaceId == SpaceRegistry.ChatSpaceId &&
+            images is not { Count: > 0 } && branchAttachmentIds is not { Count: > 0 };
         var originalSpacePolicy = await CaptureOriginalSpacePolicyAsync(conversation, generationOptions,
             ordinaryOriginal, originalCustody, cancellationToken).ConfigureAwait(false);
         if (originalSpacePolicy is not null)
@@ -1321,6 +1330,28 @@ public sealed partial class ChatSessionService(
         if (selectedContext.Summary.Length != 0) system += "\n\n" + selectedContext.Summary;
         if (requestedOutcome is { } chosen)
             system += "\n\n" + OutcomeInstruction(chosen, canonicalIntent);
+        IChatSpaceMemoryTurn? chatMemory = null;
+        ChatMemoryDecision? memoryDecision = null;
+        if (offerChatMemory && originalSpacePolicy != null && !canUseTools &&
+            turnModel.ProviderIdentity is { IsLocal: true, ProviderId: "dulche-local" or "llama-cpp" })
+        {
+            chatMemory = await originalSpacePolicy.OpenMemoryAsync(userMessage, cancellationToken).ConfigureAwait(false);
+            if (chatMemory is not null)
+            {
+                // The same actual transport guard is applied to every pass.
+                generationOptions = generationOptions! with
+                {
+                    OriginalPrivateContext = chatMemory, RequireOriginalPrivateContext = true,
+                    RequestedRoutingConstraints = new(AllowCloud: false, AllowFallback: false)
+                };
+                if (chatMemory.Context.Length != 0) system += "\n\n" + chatMemory.Context;
+                if (chatMemory.Candidate is { } fact)
+                {
+                    system += ChatMemoryDecision.Question(fact);
+                    memoryDecision = new();
+                }
+            }
+        }
         var contributingHistoryIds = contextMessages.Select(message => message.Id).ToHashSet();
         // Keep real stored flags in the canonical inventory; the false flags above affect only
         // prompt-window inclusion and never rewrite persisted source observations.
@@ -2194,9 +2225,16 @@ public sealed partial class ChatSessionService(
                         }
                         else
                         {
-                            buffer.Append(chunk);
-                            if (reviewPasses == 0) yield return ChatStreamEvent.AssistantDelta(assistantId, chunk);
+                            var visible = memoryDecision?.Read(chunk) ?? chunk;
+                            if (visible.Length == 0) continue;
+                            buffer.Append(visible);
+                            if (reviewPasses == 0) yield return ChatStreamEvent.AssistantDelta(assistantId, visible);
                         }
+                    }
+                    if (review is null && memoryDecision?.Flush() is { Length: > 0 } tail)
+                    {
+                        buffer.Append(tail);
+                        if (reviewPasses == 0) yield return ChatStreamEvent.AssistantDelta(assistantId, tail);
                     }
                 }
                 else
@@ -2436,7 +2474,16 @@ public sealed partial class ChatSessionService(
         var stages = ChatStageDuration.Capture(timeLog, DateTimeOffset.UtcNow);
         if (language != null && string.IsNullOrWhiteSpace(buffer.ToString()))
             throw new InvalidOperationException("The model did not return a translation for " + language.Name + ".");
-        var assistantMetadata = language == null ? JsonSerializer.Serialize(new { toolActivities, stages }) :
+        if (memoryDecision?.Accepted == true && chatMemory is not null && ordinaryOriginal is not null &&
+            !string.IsNullOrWhiteSpace(buffer.ToString()))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await originalSpacePolicy!.ValidateAsync(cancellationToken).ConfigureAwait(false);
+            await ordinaryOriginal.Write(() => chatMemory.RememberAsync(cancellationToken)).ConfigureAwait(false);
+        }
+        var assistantMetadata = chatMemory is not null
+            ? JsonSerializer.Serialize(new { toolActivities, stages, chatMemory = chatMemory.Receipt })
+            : language == null ? JsonSerializer.Serialize(new { toolActivities, stages }) :
             JsonSerializer.Serialize(new { toolActivities, stages, translation = new
             {
                 sourceId = userMessage.Id, locale = language.Code, primaryId = primaryTranslation?.Id ?? assistantId,

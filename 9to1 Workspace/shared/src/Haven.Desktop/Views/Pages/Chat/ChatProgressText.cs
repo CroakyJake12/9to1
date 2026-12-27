@@ -35,6 +35,15 @@ internal static class ChatProgressText
             else rows.Add(text);
         }
         if (current is not null) rows.Add(current);
+        if (live is null && message.Metadata.TryGetValue("chatMemory", out var memory) && memory.ValueKind == JsonValueKind.Object)
+        {
+            if (memory.TryGetProperty("Unavailable", out var unavailable) && unavailable.ValueKind == JsonValueKind.True)
+                rows.Add("Couldn’t save memory · Check Personalisation");
+            else if (memory.TryGetProperty("Saved", out var saved) && saved.ValueKind == JsonValueKind.Object)
+                rows.Add("Memory updated · Settings → Personalisation");
+            else if (memory.TryGetProperty("Context", out var used) && used.ValueKind == JsonValueKind.Array && used.GetArrayLength() > 0)
+                rows.Add("Used Chat memory");
+        }
         if (rows.Count > 0) return string.Join("\n", rows.TakeLast(5));
         return elapsed is { } age && (streaming || age > 0) ? Format(streaming, age) : "";
     }

@@ -38,7 +38,7 @@ internal static class HomeSettingsCatalog
         new("ai", "global", "AI", "sparkles", "Model routes and shared AI preferences.",
             Actions: [Panel("Model settings", "Review model roles and routes in the existing model picker.", HomeSettingsOwner.ModelPicker),
                 Open("Discover models", "Browse the model catalogue.", "browse://home/models"), Related("local-models")]),
-        new("ai-personalisation", "ai", "Personalisation", "agents", "Memory and learning preferences for your account.",
+        new("ai-personalisation", "ai", "Personalisation", "agents", "Control what local Chat remembers across conversations.",
             "personality memory frequency background learning", "Account-wide memory and learning controls are unavailable in this workspace.",
             Actions: [Related("security-privacy")]),
         new("context-compaction", "ai", "Context compaction", "layers", "Strategy and retained records for the current conversation.",

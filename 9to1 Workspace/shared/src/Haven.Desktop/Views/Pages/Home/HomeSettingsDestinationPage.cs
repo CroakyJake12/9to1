@@ -96,6 +96,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             _externalHost.Child = _external;
         }
         MountPersonalFields();
+        _loader.BindAuthoredControl("memory-correction", _ => _memoryEditor);
         _loader.BindAuthoredControl("home-settings-dulche-provider-host", _ => _externalHost);
         _loader.BindAuthoredControl("home-settings-legacy-owner-host", _ => _legacyHost);
         _loader.SetThemePreferenceContext(source.Context);
@@ -277,7 +278,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     private static string? LegacySection(string category) => category switch
     {
         "ai-providers" => "integrations",
-        "ai-personalisation" or "security-privacy" => "privacy",
+        "security-privacy" => "privacy",
         "ai-plugins" or "ai-skills" => "extensions",
         "ai-voice" => "voice",
         "security-general" or "security-permissions" or "security-sandbox" => "permissions",
@@ -287,6 +288,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
 
     private void DeactivateAdditionalOwners()
     {
+        LeaveChatMemory();
         LeavePersonalPage();
         if (_externalActive) _external?.Deactivate();
         _externalActive = false;
@@ -363,6 +365,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         "SettingsInterfaceScaleRevert" => CanRevertInterfaceScale,
         "SettingsNarrowNavigation" => _active && IsAlive && _narrowLayout == true,
         "SettingsNarrowClose" => _active && IsAlive && _narrowNavOpen,
+        _ when command.StartsWith("Memory.", StringComparison.Ordinal) => MemoryAvailable(command),
         _ when command.StartsWith("Personal.", StringComparison.Ordinal) => PersonalAvailable(command),
         _ when IsLocalGeneralCommand(command) => LocalGeneralActionAvailable(command),
         _ when IsV10SandboxCommand(command) => V10SandboxActionAvailable(command),
@@ -392,6 +395,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         if (IsV10ActiveWorkCommand(command)) return new(RunV10ActiveWorkActionAsync(command, parameter, cancellationToken));
         if (IsV10ScheduledWorkCommand(command)) return new(RunV10ScheduledWorkActionAsync(command, parameter, cancellationToken));
         if (IsV10AgentCommand(command)) return new(RunV10AgentActionAsync(command, parameter, cancellationToken));
+        if (command.StartsWith("Memory.", StringComparison.Ordinal)) return new(ChangeMemoryAsync(command, parameter, cancellationToken));
         if (command.StartsWith("Personal.", StringComparison.Ordinal)) return new(RunPersonalAsync(command, parameter, cancellationToken));
         if (IsLocalGeneralCommand(command)) return new(RunLocalGeneralActionAsync(command, cancellationToken));
         if (IsV10SandboxCommand(command)) return new(RunV10SandboxActionAsync(command, parameter, cancellationToken));
@@ -826,6 +830,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         MaybeScheduleV10SandboxLoad();
         RefreshV10GuardianBindings();
         MaybeScheduleV10GuardianLoad();
+        PublishChatMemory();
         RefreshV10CompactionBindings();
         MaybeScheduleV10CompactionLoad();
         RefreshV10ActiveWorkBindings();
@@ -834,7 +839,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         MaybeScheduleV10ScheduledWorkLoad();
         RefreshV10AgentBindings();
         MaybeScheduleV10AgentLoad();
-        _bindings.Set("SettingsHasCatalogAvailability", item.Availability is not null && !PersonalPage &&
+        _bindings.Set("SettingsHasCatalogAvailability", item.Availability is not null && !PersonalPage && !MemoryPage &&
             !(_dulche is not null && IsDulcheLifecyclePage) &&
             !(_external is not null && _category == "ai-providers") &&
             !(_legacyFactory is not null && LegacySection(_category) is not null) &&
@@ -1203,6 +1208,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         MaybeScheduleV10SandboxLoad();
         RefreshV10GuardianBindings();
         MaybeScheduleV10GuardianLoad();
+        PublishChatMemory();
         RefreshV10CompactionBindings();
         MaybeScheduleV10CompactionLoad();
         RefreshV10ActiveWorkBindings();

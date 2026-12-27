@@ -247,6 +247,8 @@ public interface IMemoryService
     Task<MemoryRecord> DeleteAsync(string recordId, string expectedRevision, RequestContext ctx, CancellationToken ct = default);
     Task<RevocationReceipt> RevokeAccessAsync(string subjectPrincipalId, string reason, RequestContext ctx, CancellationToken ct = default);
     Task<IReadOnlyList<MemoryProjection>> ListAsync(RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<MemoryProjection>> ListOwnedAsync(string typeName, string scopeKey, RequestContext ctx, CancellationToken ct = default)
+        => throw new NotSupportedException("This memory service does not support scoped lookups.");
 }
 
 public interface IToolHandler

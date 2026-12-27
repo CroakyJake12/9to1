@@ -1,5 +1,7 @@
 <Cui id="home.settings" version="1">
   <Actions>
+    <Action name="ChooseMemoryFrequency" command="Memory.Frequency" parameter="{Binding frequency.Name}" />
+    <Action name="OpenMemory" command="Memory.Open" parameter="{Binding remembered.Key}" />
     <Action name="PersonalRow" command="Personal.Row" parameter="{Binding cloudRow.Target}" />
     <Action name="WidthCompact" command="SetContentWidth" parameter="Compact" />
     <Action name="WidthNatural" command="SetContentWidth" parameter="Natural" />
@@ -90,6 +92,54 @@
               <Text id="home-settings-haven-page-title" Text="{Binding SettingsCatalogTitle}" FontSize="24" FontRole="PageTitle" TextWrapping="Wrap" />
               <Text Text="{Binding SettingsCatalogDescription}" IsVisible="{Binding SettingsShowCatalogDescription}"
                     FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+            <Container id="memory-panel" Type="Vertical Stack" CellGap="15" IsVisible="{Binding MemoryVisible, fallback=false}" IsEnabled="{Binding MemoryReady, fallback=false}">
+              <Container Type="Vertical Stack" Padding="18" CellGap="14" Background="{Resource CuiPanelBrush}" CornerRadius="20">
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="16">
+                  <Container Type="Vertical Stack" CellGap="5" VerticalAlignment="Center">
+                    <Text Text="Chat memory" FontSize="17" FontWeight="750" />
+                    <Text Text="Use saved preferences in other chats on this device. Temporary chats stay separate." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="13" />
+                  </Container>
+                  <Button id="memory-toggle" Column="1" Action="Memory.Toggle" Content="{Binding MemoryToggleLabel}" Selected="{Binding MemoryEnabled}" SelectionRole="Navigation" AccessibleName="Toggle local Chat memory" MinWidth="74" MinHeight="38" CornerRadius="19" Padding="14 8" />
+                </Container>
+                <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding MemoryEnabled, fallback=false}">
+                  <Text Text="Remember new details" FontSize="14" FontWeight="650" />
+                  <Container Type="Wrap" CellGap="6">
+                    <Repeat id="memory-frequencies" Source="{Binding MemoryFrequencies}" As="frequency" Key="{Binding frequency.Name}">
+                      <Button id="memory-frequency" Action="ChooseMemoryFrequency" Content="{Binding frequency.Name}" Selected="{Binding frequency.Selected}" SelectionRole="Navigation" MinHeight="34" Padding="14 7" CornerRadius="17" />
+                    </Repeat>
+                  </Container>
+                  <Text Text="{Binding MemoryHint}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="13" />
+                </Container>
+              </Container>
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Margin="4 4 0 0">
+                <Text Text="Saved memories" FontWeight="700" VerticalAlignment="Center" FontSize="16" />
+                <Button id="memory-refresh" Action="Memory.Refresh" Content="Refresh" Column="1" CornerRadius="17" MinHeight="34" Padding="13 7" />
+              </Container>
+              <Text Text="{Binding MemoryStatus}" IsVisible="{Binding MemoryHasStatus, fallback=false}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="13" Margin="4 0" />
+              <Container id="memory-edit" Type="Vertical Stack" IsVisible="{Binding MemoryEditing, fallback=false}" Background="{Resource CuiPanelBrush}" CornerRadius="20" Padding="16" CellGap="12">
+                <Text Text="{Binding MemoryOrigin}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Input id="memory-correction" Type="Text" AccessibleName="Correct memory" MinHeight="44" Padding="16 11" />
+                <Text Text="Forget this preference? The original chat will stay in your history." TextWrapping="Wrap" IsVisible="{Binding MemoryConfirming, fallback=false}" />
+                <Container Type="Wrap" CellGap="8">
+                  <Button id="memory-save" Action="Memory.Save" Content="Save correction" AccentRole="Primary" CornerRadius="18" MinHeight="36" Padding="14 8" IsVisible="{Binding MemoryEditActions, fallback=false}" />
+                  <Button id="memory-delete" Action="Memory.Forget" Content="{Binding MemoryForgetLabel}" AccentRole="Negative" CornerRadius="18" MinHeight="36" Padding="14 8" />
+                  <Button id="memory-cancel" Action="Memory.Cancel" Content="Cancel" CornerRadius="18" MinHeight="36" Padding="14 8" />
+                </Container>
+              </Container>
+              <Container id="memory-entries" Type="Vertical Stack" CellGap="9" IsVisible="{Binding MemoryListVisible, fallback=false}">
+                <Repeat id="memory-rows" Source="{Binding MemoryRows}" As="remembered" Key="{Binding remembered.Key}">
+                  <Button id="memory-entry" Action="OpenMemory" HorizontalContentAlignment="Stretch" Padding="18 13" Background="{Resource CuiPanelBrush}" CornerRadius="18" BorderWidth="0">
+                    <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                      <Container Type="Vertical Stack" CellGap="6">
+                        <Text Text="{Binding remembered.Text}" FontWeight="650" TextWrapping="Wrap" />
+                        <Text Text="{Binding remembered.Detail}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                      </Container>
+                      <Text Column="1" Text="Manage" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
+                    </Container>
+                  </Button>
+                </Repeat>
+              </Container>
             </Container>
             <Container id="personal-cloud" IsEnabled="{Binding PersonalReady, fallback=true}" Type="Vertical Stack" CellGap="14" IsVisible="{Binding PersonalVisible, fallback=false}">
               <Container id="personal-login" Type="Vertical Stack" MaxWidth="540" HorizontalAlignment="Stretch" CellGap="13" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="20" IsVisible="{Binding PersonalSignedOut, fallback=false}">

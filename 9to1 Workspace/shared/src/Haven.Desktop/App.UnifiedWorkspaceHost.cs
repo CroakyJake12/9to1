@@ -593,6 +593,7 @@ public sealed partial class App
                     FontLibrary = _fontLibrary,
                     ToolbarPreferences = toolbar,
                     ConversationPreferences = conversationLayout,
+                    MemoryOwner = _services.GetService<OriginalSpaceRequestPolicySource>(),
                     SidebarPreferences = sidebar,
                     SidebarLocations = bookmarks => SidebarLocations(request, bookmarks),
                     AppPaths = _services.GetRequiredService<IAppPaths>(),

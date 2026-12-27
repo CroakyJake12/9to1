@@ -290,6 +290,11 @@ public sealed record GenerationOptions(double Temperature = 0.7, int ContextLimi
     public ModelOutcome? RequestedOutcome { get; init; }
     public IReadOnlyList<string>? TranslationTargets { get; init; }
 
+    // A foreground send can invite the real local Chat owner to evaluate its
+    // preference. Never persisted as a durable authorisation or used on replay.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool OfferChatSpaceMemory { get; init; }
+
     /// <summary>Canonical selected AgentDefinition identity, captured for this send's
     /// Specialist adapter selection. Null selects the model default; this grants no authority.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

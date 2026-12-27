@@ -1997,7 +1997,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                                generationOptions: WithAppReferences(CaptureCompactionGenerationOptions(originalConversation) with
                                {
                                    RequestedOutcome = outcome,
-                                   TranslationTargets = translationTargets
+                                   TranslationTargets = translationTargets,
+                                   OfferChatSpaceMemory = regeneration is null && _activeAgent is null &&
+                                       _activeInstructions.Count == 0 && _attachedImages.Count == 0 &&
+                                       _appReferences.Count == 0 && _attachedContext.Count == 0 && _persistedAttachments.Count == 0 &&
+                                       originalConversation.SpaceId == SpaceRegistry.ChatSpaceId
                                }),
                                filePermission: _preferences.FilePermission,
                                commandPermission: _preferences.CommandPermission,

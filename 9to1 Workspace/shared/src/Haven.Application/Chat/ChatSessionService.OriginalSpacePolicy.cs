@@ -47,6 +47,13 @@ public sealed partial class ChatSessionService
                 await originals.AwaitAsync(actual).ConfigureAwait(false);
             }).ConfigureAwait(false);
         }
+        internal Task<IChatSpaceMemoryTurn?> OpenMemoryAsync(ChatMessage accepted, CancellationToken token) =>
+            source is IChatSpaceMemorySource owner && ordinary != null && canonical == null &&
+            !Snapshot.Policy.MemoryCategoryDisabled && Snapshot.CapturedContext == null &&
+            Snapshot.UserMessageGraph == null && Snapshot.Policy.Memory.AllowedScopes?.Contains(SpaceMemoryScope.Space) == true
+                ? ordinary.Read(() => owner.OpenMemoryAsync(input, conversation, accepted, Acquire, token), token)
+                : Task.FromResult<IChatSpaceMemoryTurn?>(null);
+
         internal IOriginalSpacePolicyDispatchGuard DispatchGuard => new Guard(this);
         private sealed class Guard(OriginalSpacePolicyBinding binding) : IOriginalSpacePolicyDispatchGuard
         {

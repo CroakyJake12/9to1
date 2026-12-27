@@ -253,10 +253,23 @@ public sealed class MemoryService : IMemoryService
         return receipt;
     }
 
-    public async Task<IReadOnlyList<MemoryProjection>> ListAsync(RequestContext ctx, CancellationToken ct = default)
+    public Task<IReadOnlyList<MemoryProjection>> ListAsync(RequestContext ctx, CancellationToken ct = default) =>
+        ListCoreAsync(ctx, null, null, ct);
+
+    public Task<IReadOnlyList<MemoryProjection>> ListOwnedAsync(string typeName, string scopeKey, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.Required(typeName, nameof(typeName));
+        V10Guard.Required(scopeKey, nameof(scopeKey));
+        return ListCoreAsync(ctx, typeName, scopeKey, ct);
+    }
+
+    private async Task<IReadOnlyList<MemoryProjection>> ListCoreAsync(RequestContext ctx, string? typeName, string? scopeKey, CancellationToken ct)
     {
         V10Guard.EnsureContext(ctx, ct);
-        var records = await _state.ReadAsync(state => state.Records.Values.Where(record => !record.Deleted && record.Compartment != MemoryCompartment.Secret).ToArray(), ct).ConfigureAwait(false);
+        var records = await _state.ReadAsync(state => state.Records.Values.Where(record =>
+            !record.Deleted && record.Compartment != MemoryCompartment.Secret &&
+            (typeName is null || record.TypeName == typeName && record.ScopeKey == scopeKey &&
+                record.OwnerPrincipalId == ctx.Principal.PrincipalId)).ToArray(), ct).ConfigureAwait(false);
         var result = new List<MemoryProjection>();
         foreach (var record in records)
         {
