@@ -115,6 +115,8 @@ public sealed class CuiWorkspaceLayoutControl : Panel, IDisposable
     /// <summary>Display title for a tool id; defaults to the id itself.</summary>
     public Func<string, string>? TitleFactory { get; set; }
 
+    /// <summary>Original editor bodies with their own scroll hosts need a finite viewport.</summary>
+    public bool BodiesOwnScrolling { get; init; }
     public bool Editing { get; private set; }
 
     public event EventHandler? LayoutChanged;
@@ -198,8 +200,10 @@ public sealed class CuiWorkspaceLayoutControl : Panel, IDisposable
             };
             var body = new ScrollViewer
             {
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto
+                VerticalScrollBarVisibility = BodiesOwnScrolling ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = BodiesOwnScrolling ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                VerticalContentAlignment = VerticalAlignment.Stretch
             };
             var dock = new DockPanel();
             DockPanel.SetDock(head, Dock.Top);

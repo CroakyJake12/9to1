@@ -82,6 +82,26 @@ internal sealed class BuildProjectStartPreferences
         _key = "haven.build.start.v1." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(profileId)));
     }
 
+    private string LayoutKey(DeveloperProjectReference project) =>
+        $"haven.build.layout.v1.{_key.Split('.')[^1]}.{project.WorkspaceId:N}.{project.ProjectId:N}.{project.RootId:N}";
+
+    internal async Task<string?> ReadLayoutAsync(DeveloperProjectReference project, CancellationToken token)
+    {
+        await _admit(token).ConfigureAwait(false);
+        var snapshot = await _settings.ExportAsync(token).ConfigureAwait(false);
+        await _admit(token).ConfigureAwait(false);
+        return snapshot.Settings.GetValueOrDefault(LayoutKey(project));
+    }
+
+    internal async Task<bool> SaveLayoutAsync(DeveloperProjectReference project, string? expected,
+        string serialized, CancellationToken token)
+    {
+        if (_settings is not IVersionedSettingsGuardedCompareExchange store || serialized.Length > 32768) return false;
+        var result = await store.CompareExchangeGuardedAsync(LayoutKey(project), expected, serialized,
+            NoAdditionalGuards, new Admission(_admit), token).ConfigureAwait(false);
+        return result.Exchanged && !result.AdmissionRejected;
+    }
+
     internal bool CanEdit => _settings is IVersionedSettingsGuardedCompareExchange;
 
     internal async Task<Snapshot> ReadAsync(CancellationToken token)

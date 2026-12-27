@@ -16,7 +16,7 @@ namespace Haven.Desktop.Views.Pages.Development;
 /// for a legacy panel restores every section to its original cell.</summary>
 public sealed partial class DeveloperProjectWorkbenchPage
 {
-    private sealed record WorkspacePlacement(Control Control, Avalonia.Visual Parent, int Index, int Column, int Row, int ColumnSpan, int RowSpan);
+    private sealed record WorkspacePlacement(string Tool, Control Control, Avalonia.Visual Parent, int Index, int Column, int Row, int ColumnSpan, int RowSpan);
 
     private static readonly (string Tool, string Title, string SectionId)[] WorkspaceTools =
     [
@@ -39,7 +39,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
 
     private string WorkspaceFileKind()
     {
-        var path = CurrentSourceTab()?.Path ?? "";
+        var path = CurrentSourceTab()?.Path ?? _havenSourceDocumentPath ?? "";
         if (path.EndsWith(".cui", StringComparison.OrdinalIgnoreCase)) return "cui";
         if (path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) return "cs";
         return "other";
@@ -56,18 +56,6 @@ public sealed partial class DeveloperProjectWorkbenchPage
         };
     }
 
-    private string[] WorkspaceDefaults(CuiWorkspaceLayoutKind kind, string fileKind, bool running)
-    {
-        if (running) return kind == CuiWorkspaceLayoutKind.FixedStates || kind == CuiWorkspaceLayoutKind.Adaptive
-            ? ["code", "test"] : ["code", "explorer"];
-        return kind switch
-        {
-            CuiWorkspaceLayoutKind.Fixed => ["code", "explorer"],
-            CuiWorkspaceLayoutKind.Adaptive => ["code", "visual"],
-            _ => fileKind == "cui" ? ["visual", "code", "test", "props"] : ["code", "explorer"]
-        };
-    }
-
     private Control? FindAuthored(string automationId) =>
         this.GetVisualDescendants().OfType<Control>().FirstOrDefault(c =>
             AutomationProperties.GetAutomationId(c) == automationId);
@@ -79,31 +67,46 @@ public sealed partial class DeveloperProjectWorkbenchPage
         if (_workspaceCaptured) return;
         var main = FindAuthored("dev-workbench-main") as CuiContainerControl;
         _workspaceMainLayout = main?.Layout;
-        if (_workspaceMainLayout is null) return;
+        if (_workspaceMainLayout is null || main == null) return;
+        // CUI unmounts invisible cells from the visual tree. Traverse the original
+        // authored children before moving any section, including nested Properties.
+        static IEnumerable<Control> Walk(CuiContainerControl node)
+        {
+            foreach (var child in node.AuthoredChildren)
+            {
+                yield return child;
+                if (child is CuiContainerControl sub)
+                    foreach (var nested in Walk(sub)) yield return nested;
+            }
+        }
+        var authored = Walk(main).ToArray();
         foreach (var (tool, _, sectionId) in WorkspaceTools)
         {
-            if (FindAuthored(sectionId) is not Control section) continue;
+            var section = authored.FirstOrDefault(c => c.Name == sectionId || AutomationProperties.GetAutomationId(c) == sectionId);
+            if (section == null) continue;
             if (section.Parent is not Avalonia.Visual parent) continue;
             // CUI cells host sections under a Border cell inside the layout
             // panel; record the real visual parent (and panel index when the
             // parent is a panel) so restoration returns the section exactly.
             var index = parent is Panel panel ? panel.Children.IndexOf(section) : -1;
-            _workspacePlacements.Add(new WorkspacePlacement(section, parent, index,
+            _workspacePlacements.Add(new WorkspacePlacement(tool, section, parent, index,
                 Grid.GetColumn(section), Grid.GetRow(section), Grid.GetColumnSpan(section), Grid.GetRowSpan(section)));
         }
-        _workspaceCaptured = _workspacePlacements.Count > 0;
+        _workspaceCaptured = _workspacePlacements.Count == WorkspaceTools.Length;
+        if (!_workspaceCaptured) _workspacePlacements.Clear();
     }
 
-    private Control WorkspaceSection(string tool)
+    private Control WorkspaceSection(string tool) => _workspacePlacements.Single(p => p.Tool == tool).Control;
+
+    private void DetachWorkspaceBodies()
     {
-        var sectionId = WorkspaceTools.First(t => t.Tool == tool).SectionId;
-        var section = FindAuthored(sectionId) ?? new TextBlock { Text = "No content available." };
-        // Detach from the fixed grid cell; the tile ScrollViewer adopts it.
-        // CUI cells sit under Border/ContentControl hosts, not only Panels.
-        if (section.Parent is Panel panel) panel.Children.Remove(section);
-        else if (section.Parent is ContentControl content && ReferenceEquals(content.Content, section)) content.Content = null;
-        else if (section.Parent is Decorator decorator && ReferenceEquals(decorator.Child, section)) decorator.Child = null;
-        return section;
+        foreach (var entry in _workspacePlacements)
+        {
+            var section = entry.Control;
+            if (entry.Parent is Panel panel) panel.Children.Remove(section);
+            else if (entry.Parent is ContentControl content && ReferenceEquals(content.Content, section)) content.Content = null;
+            else if (entry.Parent is Decorator decorator && ReferenceEquals(decorator.Child, section)) decorator.Child = null;
+        }
     }
 
     private void SaveWorkspaceState()
@@ -123,21 +126,39 @@ public sealed partial class DeveloperProjectWorkbenchPage
         }
         else
         {
-            var defaults = WorkspaceDefaults(kind, WorkspaceFileKind(), _operationLiveTestView is not null);
-            control.Model.LoadState(_workspaceStateKey, defaults, [], null, null, null);
+            var designer = WorkspaceFileKind() == "cui" && HasCuiDesignerSource();
+            var running = _operationLiveTestView != null;
+            var defaults = designer || running ? new[] { "code", running ? "test" : "visual" } : new[] { "explorer", "code" };
+            var groups = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var tracks = new Dictionary<int, (double[], double[])>();
+            if (designer || running)
+            {
+                groups["code"] = ["code", "explorer", "output"];
+                groups[defaults[1]] = designer
+                    ? running ? ["test", "visual", "props"] : ["visual", "props", "test"] : ["test"];
+            }
+            else
+            {
+                groups["code"] = ["code", "test", "output"];
+                tracks[2] = ([.23, .77], [1d]);
+            }
+            control.Model.LoadState(_workspaceStateKey, defaults, [], groups, null, tracks);
         }
         control.Refresh();
     }
 
-    private void EnterWorkspace(bool notify = true)
+    private void EnterWorkspace(bool notify = true, bool editing = true)
     {
         CaptureWorkspaceSections();
-        if (_workspaceMainLayout is null) return;
+        if (_workspaceMainLayout is null || !_workspaceCaptured)
+        { _status = "The workspace is still loading. Try Edit layout again."; return; }
         if (_workspaceControl is null)
         {
+            DetachWorkspaceBodies();
             _workspaceControl = new CuiWorkspaceLayoutControl
             {
                 ContentFactory = WorkspaceSection,
+                BodiesOwnScrolling = true,
                 TitleFactory = tool => WorkspaceTools.FirstOrDefault(t => t.Tool == tool) is { } entry ? entry.Title : tool,
                 Name = "dev-workspace-layout"
             };
@@ -145,13 +166,16 @@ public sealed partial class DeveloperProjectWorkbenchPage
             AutomationProperties.SetName(_workspaceControl, "Build workspace tiles");
             _workspaceControl.LayoutChanged += (_, _) =>
             {
+                if (_work.IsRetiring || !_active) return;
                 lock (_gate) SaveWorkspaceState();
+                RefreshWorkspaceSidebarCards();
             };
             _workspaceMainLayout.Children.Add(_workspaceControl);
             Grid.SetColumn(_workspaceControl, 0);
             Grid.SetRow(_workspaceControl, 0);
             Grid.SetColumnSpan(_workspaceControl, 1);
             Grid.SetRowSpan(_workspaceControl, 1);
+            _workspaceControl.Model.Kind = _initialKind;
             _workspaceStateKey = ComputeWorkspaceStateKey();
             LoadWorkspaceState(_workspaceControl.Model.Kind);
         }
@@ -163,9 +187,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
             LoadWorkspaceState(kind);
         }
         _workspaceActive = true;
-        _workspaceEditing = true;
-        _workspaceControl.SetEditing(true);
-        EnsureWorkspaceSidebar();
+        _draftPreviewOpened |= HasCuiDesignerSource();
+        SetWorkspaceEditing(editing, notify: false);
         if (notify) NotifyWorkspaceBindings();
     }
 
@@ -205,6 +228,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 _workspaceMainLayout.Children.Remove(_workspaceSidebar);
                 _workspaceSidebar = null;
             }
+            _workspaceControl.Dispose();
             _workspaceControl = null;
         }
         _workspaceActive = false;
@@ -273,7 +297,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private void EnsureWorkspaceSidebar()
     {
         if (_workspaceSidebar is not null || _workspaceMainLayout is null || _workspaceControl is null) return;
-        var sidebar = new StackPanel { Spacing = 8, Width = 280, Margin = new Thickness(8, 0, 0, 0) };
+        var sidebar = new StackPanel { Spacing = 12, Width = 252, Margin = new Thickness(14, 8, 8, 0) };
         AutomationProperties.SetAutomationId(sidebar, "dev-workspace-sidebar");
         sidebar.Children.Add(new TextBlock { Text = "Workspace", FontSize = 18, FontWeight = Avalonia.Media.FontWeight.Bold });
         var search = new TextBox { PlaceholderText = "Find windows…" };
@@ -298,11 +322,12 @@ public sealed partial class DeveloperProjectWorkbenchPage
         foreach (var (tool, title, _) in WorkspaceTools)
         {
             if (filter.Length > 0 && !title.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
+            if (tool is "visual" or "props" && !HasCuiDesignerSource()) continue;
             var placed = _workspaceControl.Model.IsPlaced(tool);
             var card = new Button
             {
                 Content = placed ? title + " ✓" : title,
-                MinHeight = 44, MinWidth = 120, Margin = new Thickness(0, 0, 6, 6),
+                MinHeight = 40, MinWidth = 111, CornerRadius = new CornerRadius(13), Margin = new Thickness(0, 0, 6, 6),
                 HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Left
             };
             AutomationProperties.SetAutomationId(card, "dev-workspace-card-" + tool);
@@ -330,7 +355,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
     {
         value = path switch
         {
-            "WorkspaceInactive" => !_workspaceActive,
+            "WorkspaceInactive" => !_workspaceEditing,
+            "WorkspaceShortcuts" => !_workspaceActive || _workbenchTools,
+            "WorkspaceNormal" => _workspaceActive && !_workspaceEditing,
             "WorkspaceEditing" => _workspaceActive && _workspaceEditing,
             "WorkspaceTypeFixed" => _workspaceControl?.Model.Kind == CuiWorkspaceLayoutKind.Fixed,
             "WorkspaceTypeAdaptive" => _workspaceControl?.Model.Kind == CuiWorkspaceLayoutKind.Adaptive,

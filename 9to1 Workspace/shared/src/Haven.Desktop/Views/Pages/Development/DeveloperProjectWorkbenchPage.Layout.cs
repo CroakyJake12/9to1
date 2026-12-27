@@ -23,7 +23,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
 
     private bool ShowsCodeAndVisual => _workbenchPanel == "split-visual";
     private bool ShowsEditorSplit => _workbenchPanel == "split" || ShowsCodeAndVisual;
-    private bool ShowsCuiVisualEditor => _workbenchPanel == "preview" || ShowsCodeAndVisual;
+    private bool ShowsCuiVisualEditor => _workspaceActive
+        ? _workspaceControl?.Model.AnchorOf("visual") != null : _workbenchPanel == "preview" || ShowsCodeAndVisual;
     private bool ShowsWorkbenchOutput => _workbenchOutputVisible || _manualRunStop is not null;
     private double WorkbenchOutputHeight => _workbenchHeight <= 650 ? 150d : 210d;
     private bool NeedsFullVisualForComponents => ShowsCodeAndVisual && _workbenchWidth < SplitSideBySideWidth &&
@@ -62,11 +63,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
         // small no-target notice should not displace a second editor-sized pane.
         var editorWidth = Math.Max(0, _workbenchWidth - (offset == 1 ? WorkbenchExplorerWidth : 0)) *
             (splitAcross ? 1 - SplitSecondaryFraction : 1);
-        var compactEditorHeader = editorWidth < 560;
+        var compactEditorHeader = _workspaceActive || editorWidth < 560;
         var preview = _workbenchPanel == "preview";
         var details = _workbenchFind || _workbenchLineEndings || _workbenchReview || _manualRecoveryCandidates.Count != 0;
         var detailsBesideEditor = details && !split && _workbenchWidth - (explorer ? WorkbenchExplorerWidth : 0) >= 900;
-        var outputVisible = ShowsWorkbenchOutput;
+        var outputVisible = _workspaceActive || ShowsWorkbenchOutput;
         if (TryGetWorkspaceLayoutValue(path, out value)) return true;
         value = path switch
         {
@@ -273,6 +274,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         // Opening Visual is an explicit request to render the current in-memory
         // draft, regardless of the preference for subsequent automatic refreshes.
         // Preserve a current rendering and never bypass Pause.
+        if (command == "dev.layout.workspace-done") await SaveLayoutPreferenceAsync(token);
         if (command is "dev.layout.preview" or "dev.layout.preview-from-test" or "dev.layout.split-visual" or "dev.preview.open-components-full")
         {
             if (ShowsCuiVisualEditor && !ShowsSavedLandingInVisual() && !IsCurrentCuiPreviewMounted() &&

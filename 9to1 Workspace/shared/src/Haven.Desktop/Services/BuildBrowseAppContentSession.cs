@@ -477,6 +477,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
             throw new InvalidOperationException("This Build host cannot open a Haven source tab.");
         page.BindStacksNavigator(StacksOpener());
         page.BindAnnotationProfile(_request.ProfileId);
+        await page.BindProjectLayoutAsync(_startPreferences, token);
         await BindSharedAiBarIfAvailableAsync(page, token);
         await page.ActivateAsync(token);
         if (documentPath is not null)
@@ -695,6 +696,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
             throw new InvalidOperationException("This Build host cannot open a Haven source tab.");
         page.BindStacksNavigator(StacksOpener());
         page.BindAnnotationProfile(_request.ProfileId);
+        await page.BindProjectLayoutAsync(_startPreferences, token);
         if (documentPath is null && _gitEnrollment is { } enrollment)
             await page.BindOriginalGitEnrollmentAsync(enrollment.Owner, enrollment.Present,
                 next => PublishOriginalGitEnrollmentAddress(page, resolved.Reference, next), token);

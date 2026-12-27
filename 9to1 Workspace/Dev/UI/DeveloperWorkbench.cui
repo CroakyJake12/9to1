@@ -56,7 +56,7 @@
           </Container>
           <Container Type="Wrap" Column="{Binding LayoutHeaderModesColumn}" Row="{Binding LayoutHeaderModesRow}" CellGap="6"
                      HorizontalAlignment="{Binding LayoutHeaderModesAlignment}" MinWidth="0">
-            <Container Type="Horizontal Stack" CellGap="2" Background="{Resource CuiPanel2Brush}" CornerRadius="18" Padding="3">
+            <Container Type="Horizontal Stack" CellGap="2" Background="{Resource CuiPanel2Brush}" CornerRadius="18" Padding="3" IsVisible="{Binding WorkspaceShortcuts}">
               <Button FontSize="13" FontWeight="650" CornerRadius="15" Content="Code" Action="dev.layout.code" id="dev-view-code" Selected="{Binding LayoutCodeSelected}" Padding="11 5" MinHeight="32" BorderWidth="0" />
               <Button FontSize="13" FontWeight="650" CornerRadius="15" Content="Visual" Action="dev.layout.preview" id="dev-view-preview" AccessibleName="Open the 9UI visual editor" Selected="{Binding LayoutPreviewSelected}" Padding="11 5" MinHeight="32" BorderWidth="0" IsVisible="{Binding CuiDraftPreviewHasSource}" />
               <Button FontSize="13" FontWeight="650" CornerRadius="15" Content="Code + Visual" Action="dev.layout.split-visual"
@@ -77,7 +77,7 @@
               <Button FontSize="12" FontWeight="600" CornerRadius="15" Content="AI sidebar" Action="dev.ai-bar.sidebar" id="dev-ai-bar-sidebar" AccessibleName="Dock shared AI bar at the side" Selected="{Binding AiBarSidebarSelected}" MinHeight="30" Padding="10 5" BorderWidth="0" />
               <Button FontSize="12" FontWeight="600" CornerRadius="15" Content="AI hidden" Action="dev.ai-bar.hidden" id="dev-ai-bar-hidden" AccessibleName="Hide shared AI bar without ending its session" Selected="{Binding AiBarHiddenSelected}" MinHeight="30" Padding="10 5" BorderWidth="0" />
             </Container>
-            <Button FontSize="12" FontWeight="600" CornerRadius="17" Content="Edit layout" Action="dev.layout.workspace-edit" id="dev-workspace-edit" AccessibleName="Edit workspace layout" MinHeight="34" Padding="11 6" IsVisible="{Binding WorkspaceInactive}" />
+            <Button FontSize="12" FontWeight="600" CornerRadius="17" Content="Edit layout" Action="dev.layout.workspace-edit" id="dev-workspace-edit" Tooltip="Add, drag, resize or group panels" AccessibleName="Edit workspace layout" MinHeight="34" Padding="11 6" IsVisible="{Binding WorkspaceInactive}" />
             <Container Type="Wrap" CellGap="3" IsVisible="{Binding WorkspaceEditing}">
               <Button FontSize="12" FontWeight="600" CornerRadius="17" Content="{Binding WorkspacePoppedLabel}" Action="dev.layout.workspace-popped" id="dev-workspace-popped" AccessibleName="Popped-out windows" MinHeight="34" Padding="11 6" IsVisible="{Binding WorkspaceHasPopped}" />
               <Button FontSize="12" FontWeight="600" CornerRadius="17" Content="Fixed" Action="dev.layout.workspace-type-fixed" id="dev-workspace-type-fixed" Selected="{Binding WorkspaceTypeFixed}" AccessibleName="Fixed workspace layout" MinHeight="34" Padding="11 6" />
