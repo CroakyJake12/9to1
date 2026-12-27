@@ -19,7 +19,13 @@ internal sealed partial class HomeSettingsDestinationPage
             _bindings.Set("ContentWidth" + option, selected == option);
         _bindings.Set("ContentWidthHint", _widthMessage.Length != 0 ? _widthMessage :
             ConversationPreferences?.Current is null ? "Reopen Settings to read this preference." :
-            "Sets the width of messages and the composer in Spaces.");
+            "Message and composer width in Spaces.");
+    }
+
+    private void PublishWidth()
+    {
+        RefreshContentWidth();
+        _loader.RefreshBindings();
     }
 
     private ValueTask SetContentWidthAsync(object? parameter, CancellationToken cancellationToken)
@@ -35,7 +41,7 @@ internal sealed partial class HomeSettingsDestinationPage
             _widthSaving = true;
             try
             {
-                RefreshBindings();
+                PublishWidth();
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(original.Token, cancellationToken);
                 if (!await original.AwaitAsync(IsAdmittedAsync(linked.Token))) { Deny(original, false); return; }
                 if (!original.IsAcceptedPublicationCurrent) return;
@@ -52,7 +58,7 @@ internal sealed partial class HomeSettingsDestinationPage
             finally
             {
                 _widthSaving = false;
-                if (original.IsAcceptedPublicationCurrent) RefreshBindings();
+                if (original.IsAcceptedPublicationCurrent) PublishWidth();
             }
         }));
     }

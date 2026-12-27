@@ -454,7 +454,34 @@ public static class CuiThemeResourceApplier
         resources["CuiSelectionIndicatorRadius"] = new CornerRadius(2);
         CuiPresetSurfaceResources.Apply(resources, palette, settings);
         ApplyGlowSurfaceResources(resources, palette, settings);
+        ApplyPopupRowSurface(resources, settings);
         ApplyApplicationSurfaceRoles(resources);
+    }
+
+    // Nested rows read as a small lift from the popup itself. Keep them distinct
+    // from base panels and bound the lift by the actual secondary text contrast.
+    internal static void ApplyPopupRowSurface(IResourceDictionary resources, CuiAccessibilitySettings settings)
+    {
+        var panel = resources["CuiPanelBrush"];
+        resources["CuiPopupRowBrush"] = panel;
+        if (settings.HighContrast || resources["CuiTextBrush"] is not ISolidColorBrush foreground ||
+            resources["CuiTextSoftBrush"] is not ISolidColorBrush description) return;
+        var surface = resources["CuiPopupSurfaceBrush"] as ISolidColorBrush
+            ?? resources["CuiPanel2Brush"] as ISolidColorBrush;
+        if (surface is null) return;
+        var background = WithAlpha(surface.Color, 255);
+        var dark = Luminance(foreground.Color) > Luminance(background);
+        var lift = dark ? .065 : .045;
+        while (lift > .002)
+        {
+            var row = Blend(background, foreground.Color, lift);
+            if (CuiContrast.Ratio(foreground.Color, row) >= 4.5 && CuiContrast.Ratio(description.Color, row) >= 4.5)
+            {
+                resources["CuiPopupRowBrush"] = new SolidColorBrush(row);
+                return;
+            }
+            lift /= 2;
+        }
     }
 
     internal static void ApplyApplicationSurfaceRoles(IResourceDictionary resources)

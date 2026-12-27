@@ -74,7 +74,7 @@
             </Container>
               <Container id="compact-model-picker-roles" Type="Grid" ColumnSizes="1fr 1fr 1fr"
                          CellGap="2" Padding="3" CornerRadius="20"
-                         Background="{Resource CuiPanelBrush}" AccessibleName="Model role">
+                         Background="{Resource CuiPopupRowBrush}" AccessibleName="Model role">
                 <Button id="compact-model-main-role" Column="0" Action="CompactMainRole" Content="Inference" Selected="{Binding IsMainRole}"
                         Height="32" MinHeight="32" Padding="8 5" CornerRadius="16" BorderWidth="0"
                         Background="Transparent" FontSize="13" FontWeight="650" />
@@ -86,41 +86,45 @@
                         Background="Transparent" FontSize="13" FontWeight="650" />
               </Container>
             <Container id="compact-model-role-panel" Type="Vertical Stack" CellGap="0" Margin="0 10 0 0">
-              <Container id="compact-model-current" Type="Grid" ColumnSizes="18 1fr" CellGap="10"
-                         IsVisible="{Binding HasCurrentModel, fallback=false}" Background="{Resource CuiPanelBrush}" CornerRadius="14" Padding="12 10">
-                <Image Source="icon:cpu" Width="18" Height="18" VerticalAlignment="Center" />
-                <Container Column="1" Type="Vertical Stack" CellGap="3">
-                  <Text id="compact-model-picker-selection" Text="{Binding CompactModelName}" FontWeight="700" FontSize="15" TextWrapping="Wrap" />
-                  <Text Text="{Binding ModelByline}" IsVisible="{Binding HasModelByline, fallback=false}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              <Container id="compact-model-current" Type="Vertical Stack" CellGap="10" Margin="0 0 0 5"
+                         IsVisible="{Binding ShowSessionTile, fallback=false}" Background="{Resource CuiPopupRowBrush}" CornerRadius="18" Padding="13 12">
+                <Container Type="Grid" ColumnSizes="18 1fr Auto Auto" CellGap="9" IsVisible="{Binding HasCurrentModel, fallback=false}">
+                  <Image Source="icon:cpu" Width="18" Height="18" VerticalAlignment="Center" />
+                  <Text id="compact-model-picker-selection" Column="1" Text="{Binding CompactModelName}" FontWeight="700" FontSize="15"
+                        MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Tooltip="{Binding CompactModelName}" />
+                  <Text Column="2" Text="{Binding SessionContext}" FontSize="12" FontWeight="550" VerticalAlignment="Center"
+                        Foreground="{Resource CuiTextSoftBrush}" Tooltip="{Binding SessionContextHint}" />
+                  <Text Column="3" Text="{Binding SessionLoadState}" FontSize="12" FontWeight="650" VerticalAlignment="Center"
+                        Foreground="{Resource CuiTextSoftBrush}" Tooltip="{Binding CompactRuntimeStatus}" />
                 </Container>
+                <If condition="{Binding ShowOutcome, fallback=false}">
+                  <Container id="model-outcome" Type="Vertical Stack" Margin="0 2 0 0" CellGap="4">
+                    <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                      <Text Text="{Binding OutcomeName}" FontSize="14" FontWeight="700" VerticalAlignment="Center" />
+                      <Text Column="1" Text="{Binding OutcomeMark}" FontSize="14" FontWeight="750" Foreground="{Resource CuiAccentTextForegroundBrush}" VerticalAlignment="Center" />
+                    </Container>
+                    <Input id="model-outcome-slider" Type="Slider" Class="cui-spectrum" Minimum="0" Maximum="6"
+                           TickFrequency="1" IsSnapToTickEnabled="true" SmallChange="1" LargeChange="1"
+                           Value="{Binding OutcomeStep, Mode=TwoWay}" Height="40" MinHeight="40" HorizontalAlignment="Stretch"
+                           AccessibleName="Reasoning and work mode" AccessibleDescription="{Binding OutcomeDescription}" Tooltip="{Binding OutcomeDescription}" />
+                    <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
+                      <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
+                        <Text Text="{Binding OutcomeScope}" FontSize="12" FontWeight="650" TextWrapping="Wrap" />
+                        <Text Text="{Binding OutcomeEffort}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                      </Container>
+                      <Container Type="Horizontal Stack" Column="1" CellGap="4" VerticalAlignment="Center">
+                        <Button id="model-outcome-reset" Action="UseDefaultOutcome" AccessibleName="Use default effort" Tooltip="{Binding OutcomeResetHint}"
+                                Width="30" Height="30" MinHeight="30" Padding="7" BorderWidth="0" Background="Transparent" IsVisible="{Binding ShowOutcomeReset}">
+                          <Image Source="icon:refresh" Width="15" Height="15" />
+                        </Button>
+                        <Button id="model-outcome-default" Action="SaveDefaultOutcome" Content="{Binding OutcomeSaveLabel}" FontSize="12" FontWeight="650"
+                                Padding="10 5" MinHeight="30" CornerRadius="15" BorderWidth="0" IsEnabled="{Binding CanSaveOutcome}"
+                                Tooltip="Set the default for new tabs and conversations" />
+                      </Container>
+                    </Container>
+                  </Container>
+                </If>
               </Container>
-              <If condition="{Binding ShowOutcome, fallback=false}">
-                <Container id="model-outcome" Type="Vertical Stack" Margin="7 14 7 9" CellGap="4">
-                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
-                    <Text Text="{Binding OutcomeName}" FontSize="14" FontWeight="700" VerticalAlignment="Center" />
-                    <Text Column="1" Text="{Binding OutcomeMark}" FontSize="14" FontWeight="750" Foreground="{Resource CuiAccentTextForegroundBrush}" VerticalAlignment="Center" />
-                  </Container>
-                  <Input id="model-outcome-slider" Type="Slider" Class="cui-spectrum" Minimum="0" Maximum="6"
-                         TickFrequency="1" IsSnapToTickEnabled="true" SmallChange="1" LargeChange="1"
-                         Value="{Binding OutcomeStep, Mode=TwoWay}" Height="40" MinHeight="40" HorizontalAlignment="Stretch"
-                         AccessibleName="Reasoning and work mode" AccessibleDescription="{Binding OutcomeDescription}" Tooltip="{Binding OutcomeDescription}" />
-                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
-                    <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
-                      <Text Text="{Binding OutcomeScope}" FontSize="12" FontWeight="650" TextWrapping="Wrap" />
-                      <Text Text="{Binding OutcomeEffort}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                    </Container>
-                    <Container Type="Horizontal Stack" Column="1" CellGap="4" VerticalAlignment="Center">
-                      <Button id="model-outcome-reset" Action="UseDefaultOutcome" AccessibleName="Use default effort" Tooltip="{Binding OutcomeResetHint}"
-                              Width="30" Height="30" MinHeight="30" Padding="7" BorderWidth="0" Background="Transparent" IsVisible="{Binding ShowOutcomeReset}">
-                        <Image Source="icon:refresh" Width="15" Height="15" />
-                      </Button>
-                      <Button id="model-outcome-default" Action="SaveDefaultOutcome" Content="{Binding OutcomeSaveLabel}" FontSize="12" FontWeight="650"
-                              Padding="10 5" MinHeight="30" CornerRadius="15" BorderWidth="0" IsEnabled="{Binding CanSaveOutcome}"
-                              Tooltip="Set the default for new tabs and conversations" />
-                    </Container>
-                  </Container>
-                </Container>
-              </If>
               <Button id="compact-model-collection" Action="ToggleCompactModel" Tooltip="Choose a model for new messages and tasks" AccessibleName="{Binding CompactModelDisclosureName}" HorizontalContentAlignment="Stretch"
                       Background="Transparent" Padding="8 6" MinHeight="34" CornerRadius="12" BorderWidth="0">
                 <Container Type="Grid" ColumnSizes="1fr 16" CellGap="8" VerticalAlignment="Center" IsHitTestVisible="False">
@@ -142,7 +146,7 @@
                     <Repeat Source="{Binding CompactCatalogue}" As="model" Key="{Binding model.Identity}">
                       <Button Action="ChooseCompactModel" AccessibleName="{Binding model.CompactChooseName}"
                               Selected="{Binding model.IsSelected}" IsEnabled="{Binding model.CanChoose, fallback=false}"
-                              HorizontalContentAlignment="Stretch" MinHeight="48" Padding="12 9" BorderWidth="0" Margin="0 2" Background="{Resource CuiPanelBrush}" CornerRadius="14">
+                              HorizontalContentAlignment="Stretch" MinHeight="48" Padding="12 9" BorderWidth="0" Margin="0 2" Background="{Resource CuiPopupRowBrush}" CornerRadius="14">
                         <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsHitTestVisible="false">
                           <Container Type="Vertical Stack" CellGap="3">
                             <Text Text="{Binding model.DisplayName}" FontWeight="750" FontSize="13" TextWrapping="Wrap" />
@@ -179,17 +183,19 @@
                       <Text IsVisible="{Binding HasSuggestionStatus, fallback=false}" Text="{Binding SuggestionStatus}" TextWrapping="Wrap"
                             FontSize="12" Foreground="{Resource CuiTextSoftBrush}" Margin="8 0" />
                       <Repeat Source="{Binding SuggestedModels}" As="suggestion" Key="{Binding suggestion.Key}">
-                        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Padding="9 7" CornerRadius="13" Background="{Resource CuiPanelBrush}">
+                        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Padding="9 7" CornerRadius="13" Background="{Resource CuiPopupRowBrush}">
                           <Container Type="Vertical Stack" CellGap="3" Tooltip="{Binding suggestion.Details}">
                             <Text Text="{Binding suggestion.Name}" TextTrimming="CharacterEllipsis" MaxLines="1" TextWrapping="NoWrap" FontSize="13" FontWeight="650" />
                             <Text Text="{Binding suggestion.Summary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                           </Container>
-                          <Button Column="1" Content="Download" Action="ReviewSuggestion" AccessibleName="{Binding suggestion.Action}" VerticalAlignment="Center"
-                                  FontSize="12" Padding="11 6" CornerRadius="16" MinHeight="32" BorderWidth="0" />
+                          <Button Column="1" Action="ReviewSuggestion" AccessibleName="{Binding suggestion.Action}" Tooltip="{Binding suggestion.Action}"
+                                  VerticalAlignment="Center" Width="34" Height="34" MinHeight="34" Padding="8" Background="Transparent" CornerRadius="17" BorderWidth="0">
+                            <Image Source="icon:download" Width="17" Height="17" IsHitTestVisible="False" />
+                          </Button>
                         </Container>
                       </Repeat>
                       <If condition="{Binding ReviewSuggestion, fallback=false}">
-                        <Container id="picker-download-review" Type="Vertical Stack" Padding="12" CellGap="7" Background="{Resource CuiPanelBrush}" CornerRadius="14">
+                        <Container id="picker-download-review" Type="Vertical Stack" Padding="12" CellGap="7" Background="{Resource CuiPopupRowBrush}" CornerRadius="14">
                           <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
                             <Text Text="{Binding SuggestionName}" FontSize="14" FontWeight="700" VerticalAlignment="Center" TextWrapping="Wrap" />
                             <Button Column="1" Action="ToggleSuggestionInfo" Content="{Binding DetailsLabel}" MinHeight="26" Background="Transparent" BorderWidth="0" FontSize="12" Padding="6 3" />
@@ -401,7 +407,7 @@
                        HorizontalScrolling="False" ScrollBarThickness="5" IsVisible="{Binding HasWork, fallback=false}">
               <Repeat Source="{Binding WorkItems}" As="work" Key="{Binding work.Key}">
                 <Container Type="Grid" ColumnSizes="1fr Auto Auto Auto" CellGap="3" CornerRadius="17" Padding="7 5 9 5"
-                           Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}">
+                           Background="{Resource CuiPopupRowBrush}" BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}">
                   <Button action="OpenModelWork" AccessibleName="{Binding work.OpenName}" Tooltip="{Binding work.OpenName}"
                           HorizontalContentAlignment="Stretch" Padding="6 6" Background="Transparent" BorderWidth="0">
                     <Container Type="Grid" ColumnSizes="1fr 15" CellGap="6" IsHitTestVisible="False">

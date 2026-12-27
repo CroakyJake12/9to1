@@ -34,7 +34,7 @@
             <Image Source="icon:settings" Width="18" Height="18" VerticalAlignment="Center" IsHitTestVisible="False" />
           </Button>
         </Container>
-        <Container Type="Wrap" CellGap="5" HorizontalAlignment="Left" Padding="3" Background="{Resource CuiPanelBrush}" CornerRadius="20">
+        <Container Type="Wrap" CellGap="5" HorizontalAlignment="Left" Padding="3" Background="{Resource CuiPopupRowBrush}" CornerRadius="20">
           <Button id="notifications-all" action="FilterAll" Selected="{Binding FilterIsAll}" SelectionRole="Navigation" MinHeight="32" Padding="11 6"
                   FontSize="13" FontWeight="650" CornerRadius="16" BorderWidth="0" Text="{Binding AllFilterLabel}" Background="Transparent" AccessibleName="Show all notifications" />
           <Button id="notifications-attention" action="FilterAttention" Selected="{Binding FilterIsAttention}" SelectionRole="Navigation" MinHeight="32" Padding="11 6"
@@ -44,7 +44,7 @@
                   IsVisible="{Binding HasSnoozed, fallback=false}" AccessibleName="Show snoozed notifications" />
         </Container>
         <If condition="{Binding HasReminder, fallback=false}">
-          <Container Type="Vertical Stack" Background="{Resource CuiPanelBrush}" CornerRadius="16" Padding="8" CellGap="6">
+          <Container Type="Vertical Stack" Background="{Resource CuiPopupRowBrush}" CornerRadius="16" Padding="8" CellGap="6">
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
               <Button Action="Durations" HorizontalContentAlignment="Stretch" Padding="7 5" MinHeight="32" BorderWidth="0" Background="Transparent" AccessibleName="Change snooze duration">
                 <Container Type="Horizontal Stack" CellGap="8" IsHitTestVisible="False">
@@ -65,7 +65,7 @@
         <Text Text="{Binding SnoozeError}" IsVisible="{Binding HasSnoozeError, fallback=false}" TextWrapping="Wrap" Foreground="{Resource CuiErrorBrush}" />
         <Repeat id="notification-items" Source="{Binding Notifications}" As="n" Key="{Binding n.Id}">
           <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" Padding="14 9 9 9" CornerRadius="17"
-                     Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}">
+                     Background="{Resource CuiPopupRowBrush}" BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}">
             <Container Type="Vertical Stack" CellGap="4" VerticalAlignment="Center">
               <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="7">
                 <Container Type="Overlay" Width="8" Height="8" CornerRadius="4" VerticalAlignment="Center" IsVisible="{Binding n.Unread}">

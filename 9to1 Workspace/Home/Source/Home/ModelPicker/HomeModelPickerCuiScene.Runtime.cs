@@ -188,20 +188,26 @@ public sealed partial class HomeModelPickerCuiSurface
         NotifyChanged();
     }
 
-    private string? ModelByline
+    // A route, an installed file and a resident model are different states.
+    // Only an observation for this selection can report that it is loaded.
+    private string SessionLoadState => CurrentRuntime switch
     {
-        get
-        {
-            var model = CompactCatalogueModel;
-            if (CompactIdentity is null) return ConversationModel is null ? null : "In this conversation";
-            var source = model?.IsLocal == true ? "On this device" : model?.ProviderName;
-            if (model is null) return "Saved model unavailable";
-            if (CurrentRuntime is { IsReady: true }) source = model.IsLocal == true ? "Ready on this device" : source;
-            return model.ContextWindow is > 0
-                ? string.IsNullOrWhiteSpace(source) ? $"{model.ContextWindow:N0} tokens" : $"{source}  ·  {model.ContextWindow:N0} tokens"
-                : source;
-        }
-    }
+        { IsReady: true } => "Loaded",
+        { State: "on-demand" } => "On demand",
+        { State: "waiting_for_resources" } => "Waiting",
+        { IsBusy: true } => "Loading…",
+        { State: "suspended" } => "Suspended",
+        { State: "suspending" or "unloading" } => "Stopping…",
+        { State: "failed" } => "Failed",
+        { State: "unloaded" or "stopped" } => "Unloaded",
+        null when !_catalogueObserved => "Checking…",
+        _ => "Unavailable"
+    };
+
+    private string SessionContextHint => _savedContextPolicy is { } saved
+        ? $"Configured context · {saved.EffectiveTokens:N0} tokens"
+        : CompactCatalogueModel?.ContextWindow is > 0 and var capacity
+            ? $"Context capacity · {capacity:N0} tokens" : "Context capacity unavailable";
 
     private bool TryGetRuntimeValue(string path, out object? value)
     {
@@ -228,8 +234,12 @@ public sealed partial class HomeModelPickerCuiSurface
             case "CompactModelPreparing": value = _preparationWaiting; return true;
             case "CompactCanStopWaiting": value = _canStopPreparationWait; return true;
             case "CompactRuntimeBusy": value = _preparationWaiting || CurrentRuntime?.IsBusy == true; return true;
-            case "ModelByline": value = ModelByline ?? ""; return true;
-            case "HasModelByline": value = !string.IsNullOrWhiteSpace(ModelByline); return true;
+            case "SessionContext":
+                value = _savedContextPolicy is { } saved ? $"{saved.EffectiveTokens:N0}" :
+                    CompactCatalogueModel?.ContextWindow is > 0 and var capacity ? $"{capacity:N0}" : "—";
+                return true;
+            case "SessionContextHint": value = SessionContextHint; return true;
+            case "SessionLoadState": value = SessionLoadState; return true;
             case "NeedsRuntimeAction": value = _operationMessage is not null ||
                 CurrentRuntime is { IsReady: false, State: not "on-demand" }; return true;
             case "HasCompactRuntimeStatus": value = _operationMessage is not null || CurrentRuntime is not null; return true;
