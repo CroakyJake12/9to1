@@ -132,7 +132,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
     {
         "models.discover" or "models.mine" or "models.downloaded" or "models.created" or
         "models.downloaded-list" or "models.downloaded-profiles" or
-        "models.review-suggestion" or "models.end-review" or
+        "models.review-suggestion" or
         "models.back" or "models.compare" or
         "models.details" or "models.compare-selection" or "models.catalogue-local" or "models.catalogue-huggingface" or
         "models.filter" or "models.filters" => !_disposed && !_work.IsRetiring && _active,
@@ -156,7 +156,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         return new(RunDiscoverAsync(async token =>
         {
             if (_disposed || !_active) return;
-            if (_huggingFace.IsInstalling && command is "models.back" or "models.end-review" or
+            if (_huggingFace.IsInstalling && command is "models.back" or
                 "models.catalogue-local" or "models.catalogue-huggingface") return;
             switch (command)
             {
@@ -164,7 +164,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
                     if (parameter is HomeModelSuggestions.Row selectedRow)
                         await ReviewDownloadAsync(selectedRow, token);
                     break;
-                case "models.end-review":
+                case "models.back" when _reviewingDownload:
                     if (_reviewingDownload)
                     {
                         EndReview();
@@ -178,6 +178,8 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
                 case "models.downloaded-list": _section = "downloaded"; ShowView("mine"); break;
                 case "models.downloaded-profiles": _section = "downloaded"; ShowView("profiles"); break;
                 case "models.created": _section = "created"; ShowView("created"); break;
+                case "models.back" when _view == "catalogue":
+                    _section = "discover"; ShowView("discover"); break;
                 case "models.back": ShowView(_detailsOrigin); break;
                 case "models.compare": ShowView("compare"); break;
                 case "models.filters": _filtersExpanded = !_filtersExpanded; RefreshPresentation(); break;
@@ -388,7 +390,8 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         _bindings.Set("models.compareCount", SelectedModels().Length == 0 ? "Compare models" : $"Compare ({SelectedModels().Length})");
         _bindings.Set("models.canChoose", _openModelPicker is not null && _active && !_disposed && !_work.IsRetiring);
         _bindings.Set("models.pickerReason", _openModelPicker is null ? "The shared model picker is unavailable in this view." : "Choose the model for the intended role in the shared picker.");
-        _bindings.Set("models.backVisible", !_reviewingDownload && _view is ("details" or "local-details" or "compare" or "catalogue"));
+        _bindings.Set("models.backLabel", _reviewingDownload ? "Back to recommendations" : "Back to models");
+        _bindings.Set("models.backVisible", _view is "details" or "local-details" or "compare");
         _bindings.Set("models.hasInspected", _inspectedModel is not null);
         _bindings.Set("model.name", _inspectedModel?.DisplayName ?? _inspectedModel?.Name ?? "Model no longer present");
         _bindings.Set("model.metadata", _inspectedModel is { } inspected ? Describe(inspected) : "Refresh discovery to inspect a current catalogue entry.");
