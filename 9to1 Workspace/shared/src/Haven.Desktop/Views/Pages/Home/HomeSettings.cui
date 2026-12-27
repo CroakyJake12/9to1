@@ -92,65 +92,65 @@
                     FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
             <Container id="personal-cloud" IsEnabled="{Binding PersonalReady, fallback=true}" Type="Vertical Stack" CellGap="14" IsVisible="{Binding PersonalVisible, fallback=false}">
-              <Container Type="Vertical Stack" MaxWidth="580" HorizontalAlignment="Left" CellGap="13" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="20" IsVisible="{Binding PersonalSignedOut, fallback=false}">
-                <Text Text="{Binding PersonalHeading}" FontSize="19" FontWeight="800" TextWrapping="Wrap" />
-                <Text Text="{Binding PersonalHint}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
-                <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding PersonalClaim, fallback=false}">
+              <Container id="personal-login" Type="Vertical Stack" MaxWidth="580" HorizontalAlignment="Left" CellGap="13" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="20" IsVisible="{Binding PersonalSignedOut, fallback=false}">
+                <Text id="personal-login-title" Text="{Binding PersonalHeading}" FontSize="19" FontWeight="800" TextWrapping="Wrap" />
+                <Text id="personal-login-subtitle" Text="{Binding PersonalHint}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container id="personal-claim-info" Type="Vertical Stack" CellGap="9" IsVisible="{Binding PersonalClaim, fallback=false}">
                   <Image id="personal-code-image" Width="176" Height="176" HorizontalAlignment="Left" AccessibleName="Authenticator setup QR code" />
-                  <Text Text="Scan in your authenticator app, then enter its six-digit code." TextWrapping="Wrap" FontSize="13" />
+                  <Text id="personal-scan" Text="Scan in your authenticator app, then enter its six-digit code." TextWrapping="Wrap" FontSize="13" />
                   <Input id="personal-name" Type="Text" MinHeight="44" Padding="16 10" PlaceholderText="Display name" AccessibleName="Display name" />
                 </Container>
                 <Input id="personal-email" Type="Text" MinHeight="44" Padding="16 10" PlaceholderText="Email address" AccessibleName="Account email address" />
                 <Input id="personal-password" Type="Text" MinHeight="44" Padding="16 10" PasswordChar="●" PlaceholderText="Password" AccessibleName="Account password" />
-                <Text Text="Choose a password of at least 15 characters." IsVisible="{Binding PersonalClaim, fallback=false}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text id="personal-password-tip" Text="Choose a password of at least 15 characters." IsVisible="{Binding PersonalClaim, fallback=false}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Input id="personal-code" Type="Text" PasswordChar="●" MinHeight="44" Padding="16 10" PlaceholderText="Six-digit code" AccessibleName="Six-digit sign-in code" />
-                <Container Type="Wrap" CellGap="8">
-                  <Button Action="Personal.SignIn" Content="{Binding PersonalSignInLabel}" AccentRole="Primary" MinHeight="40" Padding="18 9" CornerRadius="20" />
-                  <Button Action="Personal.EmailCode" Content="Email me a code" MinHeight="40" Padding="14 8" CornerRadius="20" IsVisible="{Binding PersonalOfferEmail, fallback=false}" />
-                  <Button Action="Personal.Totp" Content="Use authenticator" MinHeight="40" Padding="14 8" CornerRadius="20" IsVisible="{Binding PersonalUseEmail, fallback=false}" />
-                  <Button Action="Personal.Invitation" Content="Set up from invitation" MinHeight="40" Padding="14 8" CornerRadius="20" IsVisible="{Binding PersonalOfferClaim, fallback=false}" />
-                  <Button Action="Personal.CancelClaim" Content="Cancel setup" MinHeight="40" Padding="14 8" CornerRadius="20" IsVisible="{Binding PersonalClaim, fallback=false}" />
+                <Container id="personal-login-actions" Type="Wrap" CellGap="8">
+                  <Button id="personal-sign-in" Action="Personal.SignIn" Content="{Binding PersonalSignInLabel}" AccentRole="Primary" MinHeight="40" Padding="18 9" CornerRadius="20" />
+                  <Button id="personal-email-code" Action="Personal.EmailCode" Content="Email me a code" MinHeight="40" Padding="14 8" CornerRadius="20" IsVisible="{Binding PersonalOfferEmail, fallback=false}" />
+                  <Button id="personal-authenticator" Action="Personal.Totp" Content="Use authenticator" MinHeight="40" Padding="14 8" CornerRadius="20" IsVisible="{Binding PersonalUseEmail, fallback=false}" />
+                  <Button id="personal-invite" Action="Personal.Invitation" Content="Set up from invitation" MinHeight="40" Padding="14 8" CornerRadius="20" IsVisible="{Binding PersonalOfferClaim, fallback=false}" />
+                  <Button id="personal-cancel" Action="Personal.CancelClaim" Content="Cancel setup" MinHeight="40" Padding="14 8" CornerRadius="20" IsVisible="{Binding PersonalClaim, fallback=false}" />
                 </Container>
               </Container>
-              <Container Type="Vertical Stack" CellGap="15" IsVisible="{Binding PersonalSignedIn, fallback=false}">
-                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Padding="18" CornerRadius="18" Background="{Resource CuiPanelBrush}">
-                  <Container Type="Vertical Stack" CellGap="5" VerticalAlignment="Center">
-                    <Text Text="{Binding PersonalHeading}" FontSize="19" FontWeight="800" TextWrapping="Wrap" />
-                    <Text Text="{Binding PersonalHint}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Container id="personal-setup-done" Type="Vertical Stack" CellGap="15" IsVisible="{Binding PersonalSignedIn, fallback=false}">
+                <Container id="personal-summary" Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Padding="18" CornerRadius="18" Background="{Resource CuiPanelBrush}">
+                  <Container id="personal-summary-copy" Type="Vertical Stack" CellGap="5" VerticalAlignment="Center">
+                    <Text id="personal-title" Text="{Binding PersonalHeading}" FontSize="19" FontWeight="800" TextWrapping="Wrap" />
+                    <Text id="personal-subtitle" Text="{Binding PersonalHint}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                   </Container>
-                  <Button Column="1" Action="Personal.SignOut" Content="Sign out" CornerRadius="20" Padding="14 9" MinHeight="40" VerticalAlignment="Center" />
+                  <Button id="personal-sign-out" Column="1" Action="Personal.SignOut" Content="Sign out" CornerRadius="20" Padding="14 9" MinHeight="40" VerticalAlignment="Center" />
                 </Container>
-                <Container Type="Wrap" CellGap="8">
-                  <Button Action="Personal.Files" Selected="{Binding PersonalShowFiles}" Content="Cloud files" CornerRadius="19" Padding="15 8" MinHeight="38" />
-                  <Button Action="Personal.Devices" Selected="{Binding PersonalShowDevices}" Content="Devices" CornerRadius="19" Padding="15 8" MinHeight="38" />
-                  <Button Action="Personal.Security" Selected="{Binding PersonalShowSecurity}" Content="Security" CornerRadius="19" Padding="15 8" MinHeight="38" />
+                <Container id="personal-sections" Type="Wrap" CellGap="8">
+                  <Button id="personal-files" Action="Personal.Files" Selected="{Binding PersonalShowFiles}" Content="Cloud files" CornerRadius="19" Padding="15 8" MinHeight="38" />
+                  <Button id="personal-devices" Action="Personal.Devices" Selected="{Binding PersonalShowDevices}" Content="Devices" CornerRadius="19" Padding="15 8" MinHeight="38" />
+                  <Button id="personal-security" Action="Personal.Security" Selected="{Binding PersonalShowSecurity}" Content="Security" CornerRadius="19" Padding="15 8" MinHeight="38" />
                 </Container>
-                <Container Type="Wrap" CellGap="9" IsVisible="{Binding PersonalShowFiles, fallback=false}">
-                  <Button Action="Personal.Upload" Content="Upload file" AccentRole="Primary" MinHeight="40" Padding="17 9" CornerRadius="20" />
-                  <Text Text="Only files you choose are uploaded. Up to 64 MB each." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <Container id="personal-upload-group" Type="Wrap" CellGap="9" IsVisible="{Binding PersonalShowFiles, fallback=false}">
+                  <Button id="personal-upload" Action="Personal.Upload" Content="Upload file" AccentRole="Primary" MinHeight="40" Padding="17 9" CornerRadius="20" />
+                  <Text id="personal-upload-tip" Text="Only files you choose are uploaded. Up to 64 MB each." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
                 </Container>
-                <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding PersonalShowSecurity, fallback=false}">
-                  <Text Text="Two-step verification" FontRole="SectionTitle" FontSize="16" />
-                  <Text Text="{Binding PersonalMethods}" TextWrapping="Wrap" FontSize="14" />
-                  <Container Type="Wrap" CellGap="9">
-                    <Button Action="Personal.Enrol" Content="Verify email" CornerRadius="20" Padding="14 9" MinHeight="40" IsVisible="{Binding PersonalOfferVerification, fallback=false}" />
+                <Container id="personal-verification" Type="Vertical Stack" CellGap="10" IsVisible="{Binding PersonalShowSecurity, fallback=false}">
+                  <Text id="personal-verification-title" Text="Two-step verification" FontRole="SectionTitle" FontSize="16" />
+                  <Text id="personal-methods" Text="{Binding PersonalMethods}" TextWrapping="Wrap" FontSize="14" />
+                  <Container id="personal-enroll-group" Type="Wrap" CellGap="9">
+                    <Button id="personal-enroll" Action="Personal.Enrol" Content="Verify email" CornerRadius="20" Padding="14 9" MinHeight="40" IsVisible="{Binding PersonalOfferVerification, fallback=false}" />
                     <Input id="personal-enrol-code" Type="Text" PasswordChar="●" MinHeight="44" Padding="16 10" Width="180" PlaceholderText="Email code" AccessibleName="Email verification code" IsVisible="{Binding PersonalEnrolling, fallback=false}" />
-                    <Button Action="Personal.Confirm" Content="Confirm code" AccentRole="Primary" CornerRadius="20" Padding="14 9" MinHeight="40" IsVisible="{Binding PersonalEnrolling, fallback=false}" />
+                    <Button id="personal-confirm" Action="Personal.Confirm" Content="Confirm code" AccentRole="Primary" CornerRadius="20" Padding="14 9" MinHeight="40" IsVisible="{Binding PersonalEnrolling, fallback=false}" />
                   </Container>
                 </Container>
-                <Container Type="Vertical Stack" CellGap="9">
-                  <Repeat Source="{Binding PersonalRows}" As="cloudRow" Key="{Binding cloudRow.Key}">
-                    <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="14" Padding="17 13" Background="{Resource CuiPanelBrush}" CornerRadius="17">
-                      <Container Type="Vertical Stack" CellGap="5" VerticalAlignment="Center">
-                        <Text Text="{Binding cloudRow.Title}" FontSize="15" FontWeight="700" TextWrapping="Wrap" />
-                        <Text Text="{Binding cloudRow.Detail}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Container id="personal-rows" Type="Vertical Stack" CellGap="9">
+                  <Repeat id="personal-entries" Source="{Binding PersonalRows}" As="cloudRow" Key="{Binding cloudRow.Key}">
+                    <Container id="personal-item" Type="Grid" ColumnSizes="1fr Auto" CellGap="14" Padding="17 13" Background="{Resource CuiPanelBrush}" CornerRadius="17">
+                      <Container id="personal-item-info" Type="Vertical Stack" CellGap="5" VerticalAlignment="Center">
+                        <Text id="personal-item-label" Text="{Binding cloudRow.Title}" FontSize="15" FontWeight="700" TextWrapping="Wrap" />
+                        <Text id="personal-item-detail" Text="{Binding cloudRow.Detail}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                       </Container>
-                      <Button Column="1" Action="PersonalRow" Content="{Binding cloudRow.Action}" AccessibleName="{Binding cloudRow.Label}" IsVisible="{Binding cloudRow.Actionable}" MinHeight="38" CornerRadius="19" Padding="15 8" VerticalAlignment="Center" />
+                      <Button id="personal-item-action" Column="1" Action="PersonalRow" Content="{Binding cloudRow.Action}" AccessibleName="{Binding cloudRow.Label}" IsVisible="{Binding cloudRow.Actionable}" MinHeight="38" CornerRadius="19" Padding="15 8" VerticalAlignment="Center" />
                     </Container>
                   </Repeat>
                 </Container>
               </Container>
-              <Text Text="{Binding PersonalStatus}" FontSize="13" TextWrapping="Wrap" IsVisible="{Binding PersonalHasStatus, fallback=false}" />
+              <Text id="personal-status" Text="{Binding PersonalStatus}" FontSize="13" TextWrapping="Wrap" IsVisible="{Binding PersonalHasStatus, fallback=false}" />
             </Container>
             <Button id="home-settings-review-permissions" Action="SettingsReviewPermissions"
                     Content="Review pending requests" HorizontalAlignment="Left"
