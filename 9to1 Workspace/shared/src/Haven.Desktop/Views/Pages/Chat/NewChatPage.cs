@@ -277,7 +277,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         !_conversation.IsTemporary && !_unpublishedFreshChat.ContainsKey(_conversation.Id);
     public bool HasStarted => _messages.Count > 0 || _startedTemporaryLifecycle.ContainsKey(_conversation.Id);
     public string ActiveAgentName => _activeAgent?.Name ?? "No Agent (Default)";
-    public ChatActionMode EffectiveChatActionMode => _chatActionModeOverride ?? ChatActionMode.AllowBasicActions;
+    private bool PlanOnly => _activeInstructions.Any(item => item.Name == "Plan" && PromptCatalog.ControlTitle(item) != null);
+    public ChatActionMode EffectiveChatActionMode => PlanOnly ? ChatActionMode.JustChat
+        : _chatActionModeOverride ?? ChatActionMode.AllowBasicActions;
     public bool IsSending => _isSending || LiveNativeTaskResume() is not null;
 
     /// <summary>Typed access to the current pending composer attachments owned by this page.</summary>
@@ -872,7 +874,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             case PromptDefinition instruction:
                 if (_activeInstructions.All(item => item.Id != instruction.Id)) _activeInstructions.Add(instruction);
                 RefreshAttachmentStatus();
-                SetProjectionStatus($"{instruction.Name} instruction added.");
+                SetProjectionStatus($"{PromptCatalog.DisplayName(instruction)} added.");
                 break;
             case ChatActionMode actionMode:
                 _chatActionModeOverride = actionMode;
@@ -1705,6 +1707,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             return;
         }
         var wantsTask = !translation && (outcome?.StartsTask() == true || GoalExecutionSemantics.IsGoalPrompt(instruction));
+        if (PlanOnly && (originalConversation.Mode == HavenMode.Tasks || wantsTask))
+        {
+            SetProjectionStatus("Plan only needs a response. Choose a response level or remove Plan only before starting a task.");
+            return;
+        }
         if (regeneration is null && originalConversation.Mode == HavenMode.Chat && wantsTask &&
             (originalConversation.IsTemporary || EffectiveChatActionMode == ChatActionMode.JustChat || _dual is { IsActive: true }))
         {

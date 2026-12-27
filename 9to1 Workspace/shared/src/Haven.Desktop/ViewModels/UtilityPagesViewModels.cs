@@ -227,7 +227,8 @@ public sealed partial class CatalogPageViewModel : ObservableObject
             foreach (var item in await _catalog.GetAllAgentsAsync(CancellationToken.None)) Items.Add(new(item.Id, Kind, item.Name, item.IconKey, item.Description, item.PreferredModel, item.IsEnabled, item.IsBuiltIn));
         else if (Kind == CatalogPageKind.Capabilities) { }
         else
-            foreach (var item in await _catalog.GetPromptsAsync(CancellationToken.None)) Items.Add(new(item.Id, Kind, item.Name, item.IconKey, item.Description, item.Persists ? "Persistent" : "One-shot", item.IsEnabled, item.IsBuiltIn));
+            foreach (var item in await _catalog.GetPromptsAsync(CancellationToken.None))
+                if (PromptCatalog.IsSkill(item)) Items.Add(new(item.Id, Kind, PromptCatalog.DisplayName(item), item.IconKey, item.Description, item.Persists ? "Persistent" : "One-shot", item.IsEnabled, item.IsBuiltIn));
         IsLoaded = true;
         Status = $"{Items.Count} {Title.ToLowerInvariant()} available locally.";
     }

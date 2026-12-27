@@ -9,8 +9,8 @@ using HavenText = Haven.UI.Components.Text;
 namespace Haven.Desktop.Prefabs;
 
 /// <summary>
-/// Shared behavior for the Chatbox Add popup. The visual tree is owned by the
-/// ChatAddMenu prefab so Go and Chat cannot drift into separate popup designs.
+/// Go's existing response-management surface. Chat uses the compiled attachment
+/// menu and the same catalogue search ranking and typed selection requests.
 /// </summary>
 internal sealed partial class ChatAddMenuSurface : IDisposable
 {
@@ -142,7 +142,7 @@ internal sealed partial class ChatAddMenuSurface : IDisposable
     {
         _agents = (agents ?? []).Where(item => item.IsEnabled).OrderBy(item => item.Name).ToArray();
         _capabilities = (capabilities ?? []).Where(item => item.IsEnabled && item.IsAttachable).OrderBy(item => item.Name).ToArray();
-        _instructions = (instructions ?? []).Where(item => item.IsEnabled).OrderBy(item => item.Name).ToArray();
+        _instructions = (instructions ?? []).Where(item => item.IsEnabled && PromptCatalog.IsSkill(item)).OrderBy(item => item.Name).ToArray();
         _apps = (apps ?? []).Where(item => item.IsEnabled).OrderBy(item => item.Name).ToArray();
         if (_catalogAction is not null || _searchAll) RebuildCatalogue();
     }

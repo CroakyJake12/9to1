@@ -27,7 +27,19 @@ public static class PromptCatalog
     private static bool Original(PromptDefinition value) => value.IsBuiltIn &&
         BuiltIns.Any(item => item.Id == value.Id && item.Name == value.Name &&
             item.Instructions == value.Instructions && item.Persists == value.Persists &&
-            item.Description == value.Description && item.IconKey == value.IconKey);
+            item.Description == value.Description && item.IconKey == value.IconKey &&
+            item.IsAgentic == value.IsAgentic && item.AllowedModesJson == value.AllowedModesJson);
+
+    public static string DisplayName(PromptDefinition value) => ControlTitle(value) ??
+        (!Original(value) ? value.Name : value.Name switch
+        {
+            "GoldenRules" => "Golden rules",
+            "StressTest" => "Stress test",
+            _ => value.Name
+        });
+
+    public static bool IsSkill(PromptDefinition value) =>
+        !ReplacedByOutcome(value) && ControlTitle(value) == null;
 
     public static bool ReplacedByOutcome(PromptDefinition value) =>
         value.Name is "Rapid" or "Build" && Original(value);

@@ -15,7 +15,8 @@ public sealed partial class NewChatPage
         if (_activeAgent is { } agent)
             chips.Add(new ChatAttachmentChip($"agent:{agent.Id:D}", agent.Name, string.IsNullOrWhiteSpace(agent.IconKey) ? "agents" : agent.IconKey));
         chips.AddRange(_activeInstructions.Select(item =>
-            new ChatAttachmentChip($"instruction:{item.Id:D}", item.Name, string.IsNullOrWhiteSpace(item.IconKey) ? "prompt" : item.IconKey)));
+            new ChatAttachmentChip($"instruction:{item.Id:D}", PromptCatalog.DisplayName(item),
+                PromptCatalog.ControlTitle(item) != null ? "plan" : "skills")));
         if (_messageAttachments is not null)
         {
             chips.AddRange(_persistedAttachments.Select(item =>

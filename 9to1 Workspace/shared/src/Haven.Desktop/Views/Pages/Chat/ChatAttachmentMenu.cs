@@ -143,7 +143,14 @@ internal sealed class ChatAttachmentMenu(ChatComposerCuiView composer, CuiThemeP
             yield return new("Controls", "Permissions", "Review access", "shield-check", Kind.AllowActions, null, Destination.Permissions);
             foreach (var skill in _skills)
                 if (PromptCatalog.ControlTitle(skill) is { } name)
-                    yield return new("Controls", name, skill.Description, "plan", Kind.Instruction, skill);
+                    yield return new("Controls", name, skill.Name switch
+                    {
+                        "Plan" => "No changes",
+                        "Rigid" => "Stick to the brief",
+                        "ExtendedValidation" => "Verify as you go",
+                        "Production" => "Check release readiness",
+                        _ => skill.Description
+                    }, "plan", Kind.Instruction, skill);
         }
         foreach (var agent in _agents)
             yield return new("Specialists", agent.Name, agent.Description, "user-check", Kind.Agent, agent);
@@ -165,8 +172,8 @@ internal sealed class ChatAttachmentMenu(ChatComposerCuiView composer, CuiThemeP
             yield return new("Connectors", capability.Name, state, "plugin", Kind.Capability, capability);
         }
         foreach (var skill in _skills)
-            if (PromptCatalog.ControlTitle(skill) == null && !PromptCatalog.ReplacedByOutcome(skill))
-                yield return new("Skills", skill.Name, skill.Description, "skills", Kind.Instruction, skill);
+            if (PromptCatalog.IsSkill(skill))
+                yield return new("Skills", PromptCatalog.DisplayName(skill), skill.Description, "skills", Kind.Instruction, skill);
         foreach (var app in _apps)
             yield return new("Apps", app.Name, app.Description, "apps", Kind.App, app);
     }
@@ -203,7 +210,11 @@ internal sealed class ChatAttachmentMenu(ChatComposerCuiView composer, CuiThemeP
         if (query.Length == 0) return 1;
         if (query.Length > 96) return -1;
         var hint = row.Hint.Length > 250 ? row.Hint[..250] : row.Hint;
-        return ChatAddMenuSurface.SearchScore(row.Title, row.Group + " " + hint, query);
+        if (row.Item is PromptDefinition prompt && PromptCatalog.ControlTitle(prompt) != null &&
+            string.Equals(prompt.Name, query, StringComparison.OrdinalIgnoreCase)) return 1100;
+        var score = ChatAddMenuSurface.SearchScore(row.Title, row.Group + " " + hint, query);
+        // Exclude a distant spelling match when it is only a short prefix.
+        return score < 500 && (query.Length < 4 || query.Length > 28) ? -1 : score;
     }
 
     internal void OnLayout()
@@ -264,7 +275,8 @@ internal sealed class ChatAttachmentMenu(ChatComposerCuiView composer, CuiThemeP
             ["Hint"] = hint,
             ["Ink"] = Host.Content is Control root && root.Resources.TryGetResource(resource, null, out var brush)
                 && brush is IBrush ink ? ink : Brushes.Gray,
-            ["Label"] = row?.Title + detail,
+            ["Label"] = row?.Title + detail + (row?.Item is CapabilityDefinition capability
+                ? " · " + capability.OwnerAppKey : ""),
             ["Icon"] = "icon:" + (row?.Icon ?? "plus"),
             ["Mark"] = row is { Target: Destination.Item, Kind: not Kind.Assistant } ? "icon:plus" : "icon:chevron-right"
         };

@@ -979,6 +979,7 @@ public sealed class ChatPageViewModel : ObservableObject
         RefreshPluginAvailability();
         foreach (var prompt in await _catalog.GetPromptsAsync(cancellationToken))
         {
+            if (!PromptCatalog.IsSkill(prompt) && !activePrompts.Contains(prompt.Name)) continue;
             var item = new PromptItemViewModel(prompt, Mode, _preferences.ShowAgenticInChat) { IsActive = activePrompts.Contains(prompt.Name) };
             Prompts.Add(item);
         }

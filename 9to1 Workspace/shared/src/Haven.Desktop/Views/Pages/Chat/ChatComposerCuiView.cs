@@ -796,7 +796,8 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 "RemoveName" => "Remove " + chip.Label,
                 "Icon" => "icon:" + (chip.Id.Split(':', 2)[0] switch
                 {
-                    "instruction" => "skills", "agent" => "agents", "capability" => "plugin",
+                    "instruction" => chip.IconKey == "plan" ? "plan" : "skills",
+                    "agent" => "user-check", "capability" => "plugin",
                     "app" => chip.IconKey is "boards" or "present" or "files" or "study" or "chat" or "data" or "mail"
                         or "pen" or "studio" or "table" or "document" or "build" or "gamepad" or "settings"
                         ? chip.IconKey : "apps",

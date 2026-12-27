@@ -14,8 +14,8 @@ public sealed class CatalogRepository(ISqliteConnectionFactory factory) : ICatal
 
     private async Task<IReadOnlyList<AgentDefinition>> ReadAgentsAsync(bool includeDisabled, CancellationToken cancellationToken)
     {
-        await SeedAsync(cancellationToken).ConfigureAwait(false);
         await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await SeedAgentsAsync(connection, cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = includeDisabled
             ? "SELECT * FROM agents ORDER BY is_built_in DESC,name;"
@@ -43,8 +43,8 @@ public sealed class CatalogRepository(ISqliteConnectionFactory factory) : ICatal
 
     public async Task<IReadOnlyList<PromptDefinition>> GetPromptsAsync(CancellationToken cancellationToken)
     {
-        await SeedAsync(cancellationToken).ConfigureAwait(false);
         await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await SeedPromptsAsync(connection, cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = "SELECT * FROM prompts WHERE is_enabled=1 ORDER BY is_built_in DESC,name;";
         var result = new List<PromptDefinition>();
@@ -109,41 +109,56 @@ public sealed class CatalogRepository(ISqliteConnectionFactory factory) : ICatal
     public Task DeleteCustomPromptAsync(Guid id, CancellationToken cancellationToken) =>
         DeleteCustomAsync("prompts", id, cancellationToken);
 
-    private async Task SeedAsync(CancellationToken cancellationToken)
+    // Seed the requested catalogue in its existing connection, with one bounded
+    // transaction. Refresh untouched factory rows only. A disabled or edited item
+    // is never re-enabled or reset by opening the composer.
+    private static async Task SeedAgentsAsync(Microsoft.Data.Sqlite.SqliteConnection connection, CancellationToken token)
     {
+        await using var transaction = connection.BeginTransaction();
         foreach (var agent in AgentCatalog.BuiltIns)
-            await UpsertBuiltInAgentAsync(agent, cancellationToken).ConfigureAwait(false);
+        {
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT INTO agents(id,name,description,instructions,icon_key,preferred_model,fallback_model,detection_rules,permissions_json,is_built_in,is_enabled,updated_at)
+                VALUES($id,$name,$description,$instructions,$iconKey,$preferredModel,$fallbackModel,$detectionRules,$permissionsJson,1,1,$updatedAt)
+                ON CONFLICT(id) DO UPDATE SET description=excluded.description,instructions=excluded.instructions,icon_key=excluded.icon_key,
+                  detection_rules=excluded.detection_rules,permissions_json=excluded.permissions_json
+                WHERE agents.is_built_in=1 AND agents.updated_at=excluded.updated_at AND agents.name=excluded.name
+                  AND (agents.description IS NOT excluded.description OR agents.instructions IS NOT excluded.instructions
+                    OR agents.icon_key IS NOT excluded.icon_key OR agents.detection_rules IS NOT excluded.detection_rules
+                    OR agents.permissions_json IS NOT excluded.permissions_json);
+                """;
+            BindAgent(command, agent);
+            await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }
+        await transaction.CommitAsync(token).ConfigureAwait(false);
+    }
+
+    private static async Task SeedPromptsAsync(Microsoft.Data.Sqlite.SqliteConnection connection, CancellationToken token)
+    {
+        await using var transaction = connection.BeginTransaction();
         foreach (var prompt in PromptCatalog.BuiltIns)
-            await UpsertBuiltInPromptAsync(prompt, cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task UpsertBuiltInAgentAsync(AgentDefinition agent, CancellationToken cancellationToken)
-    {
-        await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
-        await using var command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT INTO agents(id,name,description,instructions,icon_key,preferred_model,fallback_model,detection_rules,permissions_json,is_built_in,is_enabled,updated_at)
-            VALUES($id,$name,$description,$instructions,$iconKey,$preferredModel,$fallbackModel,$detectionRules,$permissionsJson,1,1,$updatedAt)
-            ON CONFLICT(id) DO UPDATE SET description=excluded.description,instructions=excluded.instructions,icon_key=excluded.icon_key,
-              detection_rules=excluded.detection_rules,permissions_json=excluded.permissions_json,is_built_in=1;
-            """;
-        BindAgent(command, agent);
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task UpsertBuiltInPromptAsync(PromptDefinition prompt, CancellationToken cancellationToken)
-    {
-        await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
-        await using var command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT INTO prompts(id,name,description,icon_key,instructions,persists,is_built_in,is_enabled,updated_at,is_agentic,allowed_modes_json)
-            VALUES($id,$name,$description,$iconKey,$instructions,$persists,1,1,$updatedAt,$isAgentic,$allowedModesJson)
-            ON CONFLICT(id) DO UPDATE SET description=excluded.description,icon_key=excluded.icon_key,instructions=excluded.instructions,
-              persists=excluded.persists,is_agentic=excluded.is_agentic,allowed_modes_json=excluded.allowed_modes_json,
-              is_built_in=1,is_enabled=1;
-            """;
-        BindPrompt(command, prompt);
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        {
+            // Historical rows remain resolvable from existing drafts by ID. There is
+            // no reason to install the superseded prompts into new profiles.
+            if (PromptCatalog.ReplacedByOutcome(prompt)) continue;
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT INTO prompts(id,name,description,icon_key,instructions,persists,is_built_in,is_enabled,updated_at,is_agentic,allowed_modes_json)
+                VALUES($id,$name,$description,$iconKey,$instructions,$persists,1,1,$updatedAt,$isAgentic,$allowedModesJson)
+                ON CONFLICT(id) DO UPDATE SET description=excluded.description,icon_key=excluded.icon_key,instructions=excluded.instructions,
+                  persists=excluded.persists,is_agentic=excluded.is_agentic,allowed_modes_json=excluded.allowed_modes_json
+                WHERE prompts.is_built_in=1 AND prompts.updated_at=excluded.updated_at AND prompts.name=excluded.name
+                  AND (prompts.description IS NOT excluded.description OR prompts.icon_key IS NOT excluded.icon_key
+                    OR prompts.instructions IS NOT excluded.instructions OR prompts.persists IS NOT excluded.persists
+                    OR prompts.is_agentic IS NOT excluded.is_agentic OR prompts.allowed_modes_json IS NOT excluded.allowed_modes_json);
+                """;
+            BindPrompt(command, prompt);
+            await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }
+        await transaction.CommitAsync(token).ConfigureAwait(false);
     }
 
     private async Task SetEnabledAsync(string table, Guid id, bool enabled, CancellationToken cancellationToken)

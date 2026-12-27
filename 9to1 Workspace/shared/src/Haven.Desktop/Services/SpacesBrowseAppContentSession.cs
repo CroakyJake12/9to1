@@ -3,6 +3,7 @@ using Avalonia.Threading;
 using System.Text;
 #if !ANDROID
 using Haven.Desktop.Views.Pages.Assistants;
+using HavenOS.Apps.Assistants.NativeUI;
 #endif
 using HavenOS.Apps.Assistants.Contracts;
 using CakeOS.Cui;
@@ -1537,7 +1538,23 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                 throw new UnauthorizedAccessException("Retain the SAME actual Assistants page, acquisition, Home and native Window.");
             }
             if (identity is { } selected)
-                await acquisition.OriginalController.OpenAssistantAsync(selected, token);
+            {
+                // Resolve a fresh row in the actual mounted surface. The rail command
+                // also switches from the library to Work and refreshes the chosen model.
+                var bindings = page!.OriginalSurface?.Bindings;
+                if (bindings != null && bindings.TryGetValue("Assistants", out var offered) &&
+                    offered is AssistantsCuiBindings.AssistantRow[] rows &&
+                    rows.SingleOrDefault(item => item.Identity == selected) is { CanOpen: true } row &&
+                    bindings.IsActionAvailable("assistants.open") == true)
+                    await bindings.DispatchAsync("assistants.open", row, token);
+                if (bindings == null || bindings.Snapshot.SelectedAssistant?.Identity != selected ||
+                    !bindings.TryGetValue("ShowWork", out var work) || work is not true)
+                {
+                    // An unavailable/deleted identity cannot be silently replaced with another one.
+                    if (chat != null) throw new SpacesWorkspaceActionRefusal("This assistant is unavailable. Choose another assistant.");
+                    identity = null;
+                }
+            }
             // Home and Attach deep links bypass the rail's own selection
             // command. Resolve the installed Assistant space before mounting.
             if (_spacesPage is { } spaces && spaces.Controller.State.Selection?.Id != SpaceRegistry.AgentSpaceId)

@@ -149,7 +149,11 @@ internal sealed partial class ChatHavenScene
         // actual available space rather than assuming a fixed header/composer height.
         const double edge = 12;
         const double gap = 8;
-        var above = Math.Max(1, composerPoint.Y - edge - gap);
+        var top = edge;
+        if (ComposerView.GetVisualAncestors().OfType<NewChatPage>().FirstOrDefault() is { } chat &&
+            chat.TranslatePoint(default, owner) is { } origin && origin.Y < composerPoint.Y - 120 * scale)
+            top = Math.Max(edge, origin.Y + 6 * scale);
+        var above = Math.Max(1, composerPoint.Y - top - gap);
         var below = Math.Max(1, viewportHeight - edge - composerPoint.Y - ComposerView.Bounds.Height - gap);
         var openBelow = above < 120 && below > above;
         var maximumHeight = Math.Min(518 * scale, openBelow ? below : above);
