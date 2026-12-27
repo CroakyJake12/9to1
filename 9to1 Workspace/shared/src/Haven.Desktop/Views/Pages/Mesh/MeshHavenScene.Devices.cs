@@ -52,6 +52,8 @@ internal sealed partial class MeshHavenScene
 
     private void BuildDevicesContent(Container parent)
     {
+        if (_pendingRevokeDeviceId is { } pending && !_viewModel.Devices.Any(device => device.Peer.DeviceId == pending))
+            _pendingRevokeDeviceId = null;
         if (_pairing) BuildPairing(parent);
         var tiles = new Container { Name = "Mesh.Devices", Layout = HavenLayout.Wrap };
         Set(tiles, HavenProperties.Width, HavenLength.Percent(100));
@@ -66,7 +68,7 @@ internal sealed partial class MeshHavenScene
                 $"This device · {FormatDeviceClass(kind)} · {FormatPlatform(platform)}",
                 Pill(_viewModel.TransportRunning ? "Listening" : "Offline",
                     _viewModel.TransportRunning ? "check-circle" : "warning",
-                    _viewModel.TransportRunning ? "Success" : "TextSecondary")));
+                    _viewModel.TransportRunning ? "HavenSuccessBrush" : "TextSecondary")));
             if (_details == local.DeviceId || _pairing)
             {
                 var localCard = Card("Mesh.LocalDevice");
@@ -359,7 +361,7 @@ internal sealed partial class MeshHavenScene
     {
         MeshConnectionState.Failed => "Danger",
         MeshConnectionState.Connecting or MeshConnectionState.Reconnecting or MeshConnectionState.Pairing => "Warning",
-        MeshConnectionState.Connected => "Success",
+        MeshConnectionState.Connected => "HavenSuccessBrush",
         _ => "TextSecondary"
     };
 

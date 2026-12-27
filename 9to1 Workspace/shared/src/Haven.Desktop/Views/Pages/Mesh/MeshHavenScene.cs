@@ -49,6 +49,7 @@ internal sealed partial class MeshHavenScene : IDisposable
         {
             _pairing = !_pairing;
             _details = null;
+            _pendingRevokeDeviceId = null;
             pair.Content = _pairing ? "Close" : "Pair device";
             pair.IconKey = _pairing ? "close" : "plus";
             pair.Accessibility.AccessibleName = _pairing ? "Close pairing" : "Pair device";
