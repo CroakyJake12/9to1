@@ -1,6 +1,8 @@
 <Cui id="shared-floating-ai-bar" version="1">
   <Actions>
     <Action name="PickModel" command="ChooseModel" parameter="{Binding model}" />
+    <Action name="PickTeamSeat" command="TeamSeat" parameter="{Binding seat}" />
+    <Action name="PickTeamReport" command="TeamReport" parameter="{Binding report}" />
   </Actions>
   <Page>
     <Container id="floating-ai-surface" AccessibleName="AI assistant" Type="Vertical Stack">
@@ -17,7 +19,22 @@
             <Button id="ReadOnlyMode" Content="Read-only" Action="SetReadOnly" AccessibleName="Set AI access to read-only" SelectionRole="Navigation" Selected="{Binding IsReadOnly}" MinHeight="32" Padding="11 6" CornerRadius="16" BorderWidth="0" Background="Transparent" Interactive="{Binding IsIdle}" />
             <Button id="WriteMode" Active="{Binding CanRequestWrite}" Content="Write" Action="SetWriteMode" AccessibleName="Request write access for reviewed changes" SelectionRole="Navigation" Selected="{Binding IsWriteMode}" MinHeight="32" Padding="11 6" CornerRadius="16" BorderWidth="0" Background="Transparent" Interactive="{Binding IsIdle}" />
           </Container>
-          <Button id="AiModel" Content="{Binding ModelPickerLabel}" Action="ToggleModels" AccessibleName="Choose AI model" MinHeight="36" Padding="14 6" CornerRadius="18" MaxWidth="252" Interactive="{Binding IsIdle}" />
+          <Button id="team-toggle" Action="TeamToggle" Content="Workforce" Selected="{Binding Workforce}" SelectionRole="Navigation" AccessibleName="Configure Build workforce" MinHeight="36" Padding="14 6" CornerRadius="18" />
+          <Button id="AiModel" Active="{Binding SingleAi}" Content="{Binding ModelPickerLabel}" Action="ToggleModels" AccessibleName="Choose AI model" MinHeight="36" Padding="14 6" CornerRadius="18" MaxWidth="252" Interactive="{Binding IsIdle}" />
+        </Container>
+        <Container id="team-setup" Type="Vertical Stack" Active="{Binding WorkforceIdle}" CellGap="8">
+          <Text id="team-models-label" Text="Choose local models for this tab" FontWeight="700" FontSize="14" />
+          <Container Type="Wrap" CellGap="6">
+            <Repeat Source="{Binding WorkforceSeats}" As="seat" Key="{Binding seat.Id}">
+              <Button id="team-choice" Action="PickTeamSeat" Content="{Binding seat.Label}" Selected="{Binding seat.Selected}" AccessibleName="{Binding seat.Label}" CornerRadius="17" Padding="12 7" MinHeight="34" MaxWidth="256" />
+            </Repeat>
+          </Container>
+          <Container Type="Wrap" CellGap="6">
+            <Button id="team-reuse" Action="TeamReuse" Content="Use for all" AccessibleName="Use the coordinator model for all active workers" Active="{Binding WorkforceCanReuse}" CornerRadius="16" MinHeight="32" Padding="12 6" />
+            <Button id="team-source" Action="TeamInclude" Content="Include 9UI values" SelectionRole="Navigation" Selected="{Binding WorkforceInclude}" Active="{Binding WorkforceCanInclude}" CornerRadius="16" MinHeight="32" Padding="12 6" Tooltip="Review editable labels and layout values from the open draft before sharing with your team" />
+            <Text id="team-choice-hint" Text="{Binding WorkforceChoice}" Active="{Binding WorkforceChoosing}" VerticalAlignment="Center" FontWeight="700" />
+            <Button id="team-disable" Action="TeamDisable" Content="Turn off" Active="{Binding WorkforceOptional}" CornerRadius="16" MinHeight="32" Padding="12 6" />
+          </Container>
         </Container>
         <Container id="ai-model-list" Type="Vertical Stack" CellGap="4" Active="{Binding ChoosingModel}" MaxHeight="148" VerticalScrolling="True" HorizontalScrolling="False">
           <Repeat Source="{Binding AvailableModels}" As="model" Key="{Binding model.Id}">
@@ -30,7 +47,43 @@
         <Text id="AiResponse" Text="{Binding Response}" TextWrapping="Wrap" Active="{Binding HasResponse}" />
         <Text id="AiError" Text="{Binding Error}" AccessibleName="AI error" TextWrapping="Wrap" Active="{Binding HasError}" />
         <Button id="FinishActionAudit" Content="Finish audit" Action="FinishActionAudit" AccessibleName="Retry the retained Home completion audit" Active="{Binding HasPendingActionAudit}" />
-        <Container id="ai-shared-composer" Type="Vertical Stack" MinHeight="46" AccessibleName="Ask about this project" />
+        <Container id="team-session" Type="Vertical Stack" Active="{Binding Workforce}" CellGap="8">
+          <Container id="team-review" Type="Vertical Stack" Active="{Binding WorkforceReview}" CellGap="6">
+            <Text id="team-overview" Text="{Binding WorkforceSummary}" FontWeight="700" TextWrapping="Wrap" />
+            <Container Type="Vertical Stack" MaxHeight="138" VerticalScrolling="True" HorizontalScrolling="False" Padding="10" CornerRadius="14" CellGap="4" Background="{Resource CuiPanel2Brush}">
+              <Repeat Source="{Binding WorkforceRoutes}" As="owner" Key="{Binding owner.Id}">
+                <Text id="team-route" Text="{Binding owner.Route}" FontSize="12" TextWrapping="Wrap" />
+              </Repeat>
+              <Text id="team-goal" Text="{Binding WorkforceBrief}" FontSize="14" TextWrapping="Wrap" />
+            </Container>
+            <Container Type="Vertical Stack" MaxHeight="96" VerticalScrolling="True" HorizontalScrolling="False" Active="{Binding WorkforceShowValues}">
+              <Text id="team-fields" Text="{Binding WorkforceValues}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+          </Container>
+          <Text id="team-status" Active="{Binding WorkforceHasNotice}" Text="{Binding WorkforceNotice}" FontSize="13" TextWrapping="Wrap" />
+          <Container Type="Wrap" CellGap="6">
+            <Button id="team-review-button" Action="TeamReview" Active="{Binding WorkforceCanReview}" Content="Review brief" Padding="13 7" CornerRadius="17" MinHeight="34" />
+            <Button id="team-start" Action="TeamStart" Active="{Binding WorkforceCanStart}" Content="{Binding WorkforceStart}" AccentRole="Primary" Padding="13 7" CornerRadius="17" MinHeight="34" />
+            <Button id="team-pause" Action="TeamPause" Active="{Binding WorkforcePause}" Content="Pause after turn" Padding="13 7" CornerRadius="17" MinHeight="34" />
+            <Button id="team-stop" Action="TeamStop" Active="{Binding WorkforceCanStop}" Content="Stop" Padding="13 7" CornerRadius="17" MinHeight="34" />
+            <Button id="team-reset" Action="TeamReset" Active="{Binding WorkforceCanReset}" Content="{Binding WorkforceResetLabel}" Padding="13 7" CornerRadius="17" MinHeight="34" />
+          </Container>
+          <Container Type="Vertical Stack" Active="{Binding WorkforceHasReports}" CellGap="6">
+            <Container Type="Wrap" CellGap="4">
+              <Repeat Source="{Binding WorkforceReports}" As="report" Key="{Binding report.Id}">
+                <Button id="team-report" Action="PickTeamReport" Selected="{Binding report.Selected}" Content="{Binding report.Label}" CornerRadius="16" Padding="10 6" MinHeight="32" />
+              </Repeat>
+            </Container>
+            <Container Type="Vertical Stack" MaxHeight="144" Padding="11" CornerRadius="16" Background="{Resource CuiPanel2Brush}" VerticalScrolling="True" HorizontalScrolling="False">
+              <Text id="team-report-body" Text="{Binding WorkforceDetails}" TextWrapping="Wrap" FontSize="13" />
+            </Container>
+          </Container>
+          <Container Type="Vertical Stack" Active="{Binding WorkforceHasProposal}" CellGap="7">
+            <Text id="team-changes" Text="{Binding WorkforceDiff}" TextWrapping="Wrap" />
+            <Button id="team-apply" Action="TeamApply" Interactive="{Binding WorkforceCanApply}" Content="Apply to draft" HorizontalAlignment="Left" AccentRole="Primary" Padding="14 7" CornerRadius="18" MinHeight="36" />
+          </Container>
+        </Container>
+        <Container id="ai-shared-composer" Active="{Binding ShowAiComposer}" Type="Vertical Stack" MinHeight="46" AccessibleName="Ask about this project" />
       </Container>
     </Container>
   </Page>

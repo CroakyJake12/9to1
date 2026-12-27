@@ -12,10 +12,12 @@ namespace Haven.Desktop.Services;
 /// single authored shared scene; this adapter only projects its typed state onto CUI
 /// bindings/actions. No Build-specific copy of the bar markup or composer exists.
 /// </summary>
-internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state) : ICuiBindingContext,
+internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, DeveloperWorkforceSession team) : ICuiBindingContext,
     ICuiWritableBindingContext, ICuiRepeatItemBindingContext, ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged, IDisposable
 {
     private readonly FloatingAiBarState _state = state ?? throw new ArgumentNullException(nameof(state));
+    internal DeveloperWorkforceSession Team { get; } = team;
+    internal void NotifyTeam() => OnStateChanged(this, EventArgs.Empty);
     private volatile bool _disposed;
     private bool _choosing;
     internal AppAiModelOption? ChosenModel { get; private set; }
@@ -25,13 +27,14 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state) : IC
 
     public bool TryGetItemValue(object item, string path, out object? value)
     {
-        value = null;
+        value = Team.Item(item, path);
+        if (value != null) return true;
         if (item is not AppAiModelOption model || !_state.Models.Any(m => ReferenceEquals(m, model)) || !model.IsAvailable) return false;
         value = path switch
         {
             "Id" => model.Id,
             "Label" => model.DisplayName + (model.IsLocal ? " · local" : " · " + model.ProviderId),
-            "Selected" => model.Id == _state.ModelSelection?.ModelId,
+            "Selected" => Team.Active ? Team.Selected(model) : model.Id == _state.ModelSelection?.ModelId,
             _ => null
         };
         return value != null;
@@ -49,6 +52,7 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state) : IC
     {
         if (_disposed) return;
         _disposed = true;
+        Team.Stop();
         _state.Changed -= OnStateChanged;
     }
 
@@ -67,13 +71,15 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state) : IC
         ObjectDisposedException.ThrowIf(_disposed, this);
         value = path switch
         {
+            "SingleAi" => !Team.Active,
+            "ShowAiComposer" => !Team.Active || Team.Value("WorkforceComposer") is true,
             "AccessModeLabel" => _state.AccessModeLabel,
-            "IsReadOnly" => _state.IsReadOnly,
+            "IsReadOnly" => !Team.Active && _state.IsReadOnly,
             "IsWriteMode" => _state.IsWriteMode,
             "CanRequestWrite" => IsActionAvailable("SetWriteMode") == true,
-            "HasResponse" => !string.IsNullOrEmpty(_state.Response),
-            "IsIdle" => !Streaming,
-            "ChoosingModel" => _choosing,
+            "HasResponse" => !Team.Active && !string.IsNullOrEmpty(_state.Response),
+            "IsIdle" => !Streaming && !Team.Busy,
+            "ChoosingModel" => Team.Active ? Team.Choosing : _choosing,
             "AvailableModels" => _state.Models.Where(m => m.IsAvailable).ToArray(),
             "NoModels" => !_state.Models.Any(m => m.IsAvailable),
             "ModelPickerLabel" => _state.ModelSelection is { } selection &&
@@ -89,10 +95,10 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state) : IC
             "Error" => _state.Error,
             "IsStreaming" => _state.RequestState is AppAiRequestState.CapturingContext or AppAiRequestState.Generating
                 or AppAiRequestState.WaitingForApproval or AppAiRequestState.ExecutingAction,
-            "HasError" => !string.IsNullOrWhiteSpace(_state.Error),
+            "HasError" => !Team.Active && !string.IsNullOrWhiteSpace(_state.Error),
             "HasPendingActionAudit" => _state.HasPendingActionAudit,
             "HasUnconfirmedActionAudit" => _state.HasUnconfirmedActionAudit,
-            _ => null
+            _ => Team.Value(path)
         };
         return value is not null || path is "ContextLabel" or "Error";
     }
@@ -100,7 +106,7 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state) : IC
     public bool TrySetValue(string path, object? value)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (path != "Prompt" || value is not string text) return false;
+        if (path != "Prompt" || value is not string text || Team.Active && Team.Locked) return false;
         _state.Prompt = text;
         return true;
     }
@@ -108,13 +114,16 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state) : IC
     public bool? IsActionAvailable(string command)
     {
         if (_disposed) return false;
+        if (command.StartsWith("Team", StringComparison.Ordinal)) return !Streaming && Team.Allowed(command);
+        if (Team.Active && command is "SetReadOnly" or "Submit" or "ToggleModels" or "SelectNextModel") return false;
+        if (Team.Active && Team.Locked && command is "ChooseModel" or "RefreshModels") return false;
         return command switch
         {
             "SetWriteMode" => false, // These three actions do not include an edit owner.
             "SetReadOnly" or "ChooseModel" or "ToggleModels" or "RefreshModels" => !Streaming,
             "SelectNextModel" => _state.ModelPickerAvailable,
             "Expand" => _state.Mode == FloatingAiBarMode.Collapsed,
-            "Collapse" => _state.Mode != FloatingAiBarMode.Collapsed && !Streaming,
+            "Collapse" => _state.Mode != FloatingAiBarMode.Collapsed && !Streaming && !Team.Busy,
             "Submit" => !string.IsNullOrWhiteSpace(_state.Prompt),
             "Cancel" => _state.RequestState is AppAiRequestState.CapturingContext or AppAiRequestState.Generating
                 or AppAiRequestState.WaitingForApproval or AppAiRequestState.ExecutingAction,
@@ -126,6 +135,13 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state) : IC
     public async ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (command.StartsWith("Team", StringComparison.Ordinal))
+        {
+            if (IsActionAvailable(command) != true) return;
+            _choosing = false;
+            await Team.DispatchAsync(command, parameter, cancellationToken);
+            return;
+        }
         if (IsActionAvailable(command) != true)
             throw new InvalidOperationException("This shared AI bar action is unavailable.");
         switch (command)
@@ -143,6 +159,9 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state) : IC
                 break;
             case "RefreshModels":
                 await _state.RefreshModelsAsync(cancellationToken).ConfigureAwait(false);
+                break;
+            case "ChooseModel" when Team.Active:
+                if (parameter is AppAiModelOption item && _state.Models.Any(m => ReferenceEquals(m, item))) Team.Select(item);
                 break;
             case "ChooseModel":
                 if (!_choosing || parameter is not AppAiModelOption choice || !choice.IsAvailable ||

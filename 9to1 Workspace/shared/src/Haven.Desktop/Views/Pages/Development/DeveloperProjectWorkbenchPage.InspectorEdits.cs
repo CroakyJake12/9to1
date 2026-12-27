@@ -58,12 +58,19 @@ public sealed partial class DeveloperProjectWorkbenchPage
         if (text == result.Text) return (false, "The source already has these values.");
         if (!Ready() || CurrentSourceTab()?.Id != tab.Id || text != CurrentEditorText()) return (false, stale);
 
+        return await CommitVerifiedDraftAsync(tab.Id, result.Text, current, ct);
+    }
+
+    private async Task<(bool Changed, string Message)> CommitVerifiedDraftAsync(
+        Guid tabId, string draft, Func<bool> current, CancellationToken ct)
+    {
         // One normal editor change, hence one Undo and the existing recovery + review flow.
-        if (!TrySetValue("DraftText", result.Text)) return (false, stale);
+        const string stale = "The draft changed. Review the current source before applying.";
+        if (!TrySetValue("DraftText", draft)) return (false, stale);
         const string updated = "Updated the Build draft. Undo in Build or review before saving.";
         try
         {
-            bool SameDraft() => current() && CurrentSourceTab()?.Id == tab.Id && CurrentEditorText() == result.Text;
+            bool SameDraft() => current() && CurrentSourceTab()?.Id == tabId && CurrentEditorText() == draft;
             if (SameDraft() && IsActionAvailable("dev.analyze-cui-draft") == true)
                 await DispatchAsync("dev.analyze-cui-draft", null, ct);
             if (SameDraft() && IsActionAvailable("dev.preview-cui-draft") == true)

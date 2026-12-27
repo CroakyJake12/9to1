@@ -193,7 +193,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
             // BindSharedAiBar verifies UI-thread access; the factory resolution above
             // may continue off-thread, so marshal the bind itself. Any fault here
             // leaves the bar honestly absent rather than failing project open.
-            await Dispatcher.UIThread.InvokeAsync(() => page.BindSharedAiBar(state)).GetTask().ConfigureAwait(false);
+            await Dispatcher.UIThread.InvokeAsync(() => page.BindSharedAiBar(state, factory, context)).GetTask().ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch { /* Shared bar unavailable in this session; workbench remains fully usable. */ }

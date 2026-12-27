@@ -59,7 +59,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
     }
 
     internal AppAiModelOption? AnnotationRoute =>
-        _aiBarBridge?.ChosenModel is { } chosen && _aiBarState is { } bar &&
+        _aiBarBridge is { Team.Active: false, ChosenModel: { } chosen } && _aiBarState is { } bar &&
         bar.ModelSelection?.ModelId == chosen.Id && bar.Models.Count(m => m.Id == chosen.Id) == 1 &&
         bar.Models.Contains(chosen) ? chosen : null;
 
@@ -71,6 +71,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
             return new(BuildAnnotationAcceptanceStatus.Unavailable, "Open the Build assistant and try again.");
         if (string.IsNullOrWhiteSpace(request.Note))
             return new(BuildAnnotationAcceptanceStatus.Refused, "Describe the change first.");
+        if (_aiBarBridge?.Team is { Active: true, Locked: true })
+            return new(BuildAnnotationAcceptanceStatus.Refused, "Finish the team brief or open a new brief in Build first.");
         if (bar.RequestState is AppAiRequestState.CapturingContext or AppAiRequestState.Generating
             or AppAiRequestState.WaitingForApproval or AppAiRequestState.ExecutingAction)
             return new(BuildAnnotationAcceptanceStatus.Refused, "Finish the current Build request first.");

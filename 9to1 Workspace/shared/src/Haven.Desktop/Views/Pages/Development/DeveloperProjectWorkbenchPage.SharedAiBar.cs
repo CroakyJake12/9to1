@@ -37,7 +37,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
 
     internal bool HasSharedAiBar { get { lock (_gate) return _aiBarState is not null; } }
 
-    internal void BindSharedAiBar(FloatingAiBarState state)
+    internal void BindSharedAiBar(FloatingAiBarState state, IAppAiCoordinatorFactory factory, IAppAiContext context)
     {
         ArgumentNullException.ThrowIfNull(state);
         Dispatcher.UIThread.VerifyAccess();
@@ -47,7 +47,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
             if (_active || _aiBarState is not null)
                 throw new InvalidOperationException("Bind the shared AI bar once, before workbench activation.");
             _aiBarState = state;
-            _aiBarBridge = new DeveloperSharedAiBarBinding(state);
+            var team = new DeveloperWorkforceSession(state, factory, context, CaptureTeamTarget,
+                ApplyTeamProposalAsync, RunTeamAsync, () => _aiBarBridge?.NotifyTeam());
+            _aiBarBridge = new DeveloperSharedAiBarBinding(state, team);
             _aiBarBridge.Attach();
             var controls = DeveloperBuildCuiControls.Create();
             _aiComposer = ChatComposerCuiView.CreateDeferred(new WorkbenchComposer(this, state), "dev", _interfaceTheme);
@@ -78,28 +80,67 @@ public sealed partial class DeveloperProjectWorkbenchPage
         }
     }
 
+    private DeveloperWorkforceSession.Target? CaptureTeamTarget()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (!_active || _work.IsRetiring || _pending || !IsEffectivelyVisible || !InspectorDraftIsCurrent()) return null;
+        var current = CaptureSharedAiTarget();
+        var tab = CurrentSourceTab();
+        var editable = _manual && tab != null && _sourcePath == tab.Path && !HasLargeSectionDraft &&
+            !HasUnadoptedRecoveryMerge() && !IsAutonomousMissionActive && HasCuiDesignerSource() &&
+            CurrentEditorText().Length <= 32000;
+        return new(tab?.Id, current.ProjectId.ToString(), current.MetadataScope().Revision,
+            editable ? tab!.Path : null, editable ? CurrentEditorText() : null);
+    }
+
+    private Task RunTeamAsync(Func<CancellationToken, Task> body, CancellationToken caller)
+    {
+        var generation = _generation;
+        return _work.RunAsync(async original =>
+        {
+            original.BindPublicationGuard(() => IsCurrent(generation));
+            using var linked = original.CreateOwnedLinkedScope(caller, _businessToken);
+            original.DemandPublication();
+            await original.AwaitAsync(InvokeOriginalSource(() => body(linked.Token)));
+        });
+    }
+
+    private async Task<(bool Changed, string Message)> ApplyTeamProposalAsync(DeveloperWorkforceSession.Target expected,
+        HavenOS.Apps.Dev.Autonomous.DeveloperWorkforcePlan.Proposal proposal, CancellationToken token)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        token.ThrowIfCancellationRequested();
+        if (expected.TabId is not { } tab || expected.Text == null || CaptureTeamTarget() != expected ||
+            _aiBarBridge?.Team.Active != true)
+            return (false, "Reopen the original draft and review the proposed changes.");
+        _inspectorDraft = null;
+        return await CommitVerifiedDraftAsync(tab, proposal.Text,
+            () => _active && !_work.IsRetiring && !_businessToken.IsCancellationRequested, token);
+    }
+
     private sealed class WorkbenchComposer(DeveloperProjectWorkbenchPage page, FloatingAiBarState state)
         : IChatComposerSource
     {
-        public object? ActionIdentity => (page._generation, page.CurrentSourceTab()?.Id, state.ModelSelection, state.AccessMode);
+        private DeveloperWorkforceSession? Team => page._aiBarBridge?.Team is { Active: true } team ? team : null;
+        public object? ActionIdentity => (Team?.Version, page._generation, page.CurrentSourceTab()?.Id, state.ModelSelection, state.AccessMode);
         public string Draft
         {
             get => state.Prompt;
             set
             {
-                if (IsSafetyLocked || state.Prompt == value) return;
+                if (IsSafetyLocked || Team?.Locked == true || state.Prompt == value) return;
                 if (value.Length == 0) page._inspectorDraft = null;
                 state.Prompt = value;
             }
         }
-        public string Placeholder => HasModel ? "Ask about this project" : "Choose a model first";
+        public string Placeholder => Team != null ? "Describe the work for your team" : HasModel ? "Ask about this project" : "Choose a model first";
         private bool HasModel => state.ModelSelection is { } selected &&
             state.Models.Any(item => item.IsAvailable && item.Id == selected.ModelId);
-        public bool IsSending => state.RequestState is AppAiRequestState.CapturingContext or AppAiRequestState.Generating
+        public bool IsSending => Team?.Busy == true || state.RequestState is AppAiRequestState.CapturingContext or AppAiRequestState.Generating
             or AppAiRequestState.WaitingForApproval or AppAiRequestState.ExecutingAction;
         public bool IsSafetyLocked => page._work.IsRetiring || page._businessToken.IsCancellationRequested ||
             !page._active || !ReferenceEquals(state, page._aiBarState);
-        public bool CanSend => !IsSafetyLocked && !IsSending && HasModel && !string.IsNullOrWhiteSpace(Draft);
+        public bool CanSend => !IsSafetyLocked && !IsSending && (Team?.CanReview ?? HasModel) && !string.IsNullOrWhiteSpace(Draft);
         public bool HasAdd => false;
         public bool HasSettings => false;
         public bool HasFormatting => false;
@@ -115,12 +156,17 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 page._work.RunSynchronous(original => page.NotifyOriginal(original));
                 return;
             }
+            if (Team is { } team)
+            {
+                await team.DispatchAsync("TeamReview", null, page._businessToken);
+                return;
+            }
             var snapshot = Draft;
             await state.SubmitAsync(page._businessToken);
             if (!IsSafetyLocked && state.RequestState == AppAiRequestState.Completed && Draft == snapshot &&
                 state.Turns.LastOrDefault()?.Prompt == snapshot) Draft = "";
         }
-        public ValueTask Stop() { state.Cancel(); return ValueTask.CompletedTask; }
+        public ValueTask Stop() { if (Team is { } team) team.Stop(); else state.Cancel(); return ValueTask.CompletedTask; }
         public ValueTask Add() => ValueTask.CompletedTask;
         public ValueTask OpenSettings() => ValueTask.CompletedTask;
         public ValueTask CloseSettings() => ValueTask.CompletedTask;
@@ -182,7 +228,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 _aiBarOverlay.MinWidth = 0;
                 _aiBarOverlay.MaxWidth = 640;
                 _aiBarOverlay.Height = double.NaN;
-                _aiBarOverlay.MaxHeight = 460;
+                _aiBarOverlay.MaxHeight = _aiBarBridge?.Team.Active == true ? 642 : 460;
                 _aiBarOverlay.Margin = new Thickness(16, 14, 16, 44);
                 break;
         }
