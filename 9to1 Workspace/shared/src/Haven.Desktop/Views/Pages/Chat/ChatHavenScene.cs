@@ -56,7 +56,7 @@ internal sealed partial class ChatHavenScene : IDisposable
     private readonly Dictionary<Guid, DynamicUIItem> _toolItems = [];
     private readonly Dictionary<Guid, Guid> _toolOwners = [];
     private readonly Dictionary<Guid, IReadOnlyList<HavenElement>> _generatedContent = [];
-    private readonly ChatAddMenuSurface _addMenu;
+    private readonly ChatAttachmentMenu _addMenu;
     private readonly IHavenNativeControlRegistrar _nativeResolver;
     private readonly HavenComposerSource _composerSource;
     private PopupMenu? _activeMessagePopup;
@@ -163,8 +163,8 @@ internal sealed partial class ChatHavenScene : IDisposable
         ContextCard.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
         ContextCard.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(12)));
 
-        AddMenuPrefab = _prefabs.Create("ChatAddMenu", "Chat-AddMenu");
-        _addMenu = new ChatAddMenuSurface(AddMenuPrefab, composerOwnsSearch: true, showThreadSettings: false);
+        _addMenu = new ChatAttachmentMenu(ComposerView, interfaceTheme,
+            () => ChangeModelRequested?.Invoke(this, EventArgs.Empty), message => SetStatus(message));
         InitializeAddMenuPopup();
 
         ResolveProblems.Invoked += OnResolveInvoked;
@@ -242,14 +242,8 @@ internal sealed partial class ChatHavenScene : IDisposable
     public HavenText ContextSummaryText { get; }
     public HavenButton ContextClose { get; }
     public Container ContextBody { get; }
-    public Prefab AddMenuPrefab { get; }
-    public Container AddOverlay => _addMenu.Overlay;
-    public HavenButton DismissAddButton => _addMenu.DismissButton;
-    public Container CatalogPanel => _addMenu.CatalogPanel;
-    public Container CatalogRows => _addMenu.CatalogResults;
     public bool IsAssistantCatalogueOpen => _addMenu.IsAssistantCatalogueOpen;
     public long AssistantCatalogueRequestGeneration => _addMenu.AssistantCatalogueRequestGeneration;
-    public Input CatalogSearch => _addMenu.CatalogSearch;
 
     public event EventHandler? SendRequested;
     public event EventHandler? StopRequested;
@@ -540,7 +534,6 @@ internal sealed partial class ChatHavenScene : IDisposable
     {
         _composerSource.ActionMode = actionMode;
         _composerSource.ResponseMode = visualMode;
-        _addMenu.SetResponseState(agentName, actionMode, visualMode);
         ComposerView.RefreshSurface();
     }
 

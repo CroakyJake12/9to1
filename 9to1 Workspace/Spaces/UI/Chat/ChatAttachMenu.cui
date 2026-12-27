@@ -1,0 +1,30 @@
+<Cui id="chat-attach" product="9-1" version="1">
+  <Actions>
+    <Action name="PickAttachment" command="attach.choose" parameter="{Binding item.Key}" />
+  </Actions>
+  <Theme Name="user_preference">
+    <Page AccessibleName="Attach" OwnsBackdrop="False" Background="Transparent">
+      <Container id="attach-card" Type="Grid" RowSizes="1fr" ColumnSizes="1fr" CornerRadius="21" Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Padding="7 9 4 9">
+        <Container id="attach-scroll" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" Padding="0 0 4 0" CellGap="0">
+          <Container id="attach-before" Type="Grid" Height="{Binding Leading, fallback=0}" IsHitTestVisible="False" />
+          <Repeat id="attach-items" Source="{Binding Items}" As="item" Key="{Binding item.Key}">
+            <Container Type="Grid" ColumnSizes="1fr" Height="36">
+              <Text Text="{Binding item.Title}" IsVisible="{Binding item.Heading}" Foreground="{Resource CuiTextSoftBrush}" FontWeight="700" FontSize="12" VerticalAlignment="Center" Margin="12 5 6 0" />
+              <Button Action="PickAttachment" IsVisible="{Binding item.Choice}" Selected="{Binding item.Selected}" AccessibleName="{Binding item.Label}" Tooltip="{Binding item.Label}" Focusable="False"
+                      SelectionRole="Navigation" Background="Transparent" BorderWidth="0" Height="36" MinHeight="36" Padding="11 5" CornerRadius="14" HorizontalContentAlignment="Stretch">
+                <Container Type="Grid" ColumnSizes="18 Auto 1fr 16" CellGap="9" VerticalAlignment="Center" IsHitTestVisible="False">
+                  <Image Source="{Binding item.Icon}" Width="17" Height="17" VerticalAlignment="Center" />
+                  <Text Column="1" Text="{Binding item.Title}" MaxWidth="{Binding item.TitleWidth}" FontSize="14" FontWeight="550" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  <Text Column="2" Text="{Binding item.Hint}" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{Binding item.Ink}" />
+                  <Image Column="3" Source="{Binding item.Mark}" Width="14" Height="14" VerticalAlignment="Center" />
+                </Container>
+              </Button>
+            </Container>
+          </Repeat>
+          <Container id="attach-after" Type="Grid" Height="{Binding Trailing, fallback=0}" IsHitTestVisible="False" />
+          <Text Text="No matching items" IsVisible="{Binding Empty}" Foreground="{Resource CuiTextSoftBrush}" Margin="14 11" TextWrapping="Wrap" />
+        </Container>
+      </Container>
+    </Page>
+  </Theme>
+</Cui>

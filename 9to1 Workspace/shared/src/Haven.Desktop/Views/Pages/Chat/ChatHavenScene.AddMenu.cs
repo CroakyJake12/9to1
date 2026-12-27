@@ -8,8 +8,6 @@ using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CakeOS.Cui.Runtime;
-using Haven.Desktop.HavenUI.Backend;
-using Haven.UI;
 using PopupPositioning = Avalonia.Controls.Primitives.PopupPositioning;
 
 namespace Haven.Desktop.Views.Pages.Chat;
@@ -17,7 +15,7 @@ namespace Haven.Desktop.Views.Pages.Chat;
 internal sealed partial class ChatHavenScene
 {
     private Popup? _addMenuPopup;
-    private HavenSceneControl? _addMenuPopupHost;
+    private ContentControl? _addMenuPopupHost;
     private TopLevel? _addMenuPopupOwner;
     private TopLevel? _addMenuPopupTopLevel;
     private Control? _addMenuPopupTarget;
@@ -27,20 +25,13 @@ internal sealed partial class ChatHavenScene
     private bool _addMenuFocusPending;
     private bool _retiringAddMenuPopup;
 
-    // These read-only seams let the owning Avalonia regression inspect the actual native popup
-    // and hosted scene, rather than treating an in-scene z-index as proof of correct layering.
     internal Popup? AddMenuPopup => _addMenuPopup;
-    internal HavenSceneControl? AddMenuPopupHost => _addMenuPopupHost;
+    internal ContentControl? AddMenuPopupHost => _addMenuPopupHost;
     private (double Width, double Height, bool Compact)? _attachViewport;
 
     private void InitializeAddMenuPopup()
     {
-        _addMenuPopupHost = new HavenSceneControl(new HavenDesktopImageResolver(),
-            new HavenAvaloniaNativeControlResolver())
-        {
-            Root = AddMenuPrefab,
-            Focusable = true
-        };
+        _addMenuPopupHost = _addMenu.Host;
         _addMenuPopupHost.AddHandler(InputElement.KeyDownEvent, OnAddMenuPopupKeyDown,
             RoutingStrategies.Tunnel, handledEventsToo: true);
         _addMenuPopupHost.LayoutUpdated += OnAddMenuPopupLayoutUpdated;
@@ -98,28 +89,15 @@ internal sealed partial class ChatHavenScene
             HideAddMenu();
             return;
         }
-        var key = e.Key switch
+        if (e.Key is Key.Up or Key.Down)
         {
-            Key.Up => HavenKey.Up,
-            Key.Down => HavenKey.Down,
-            Key.Home => HavenKey.Home,
-            Key.End => HavenKey.End,
-            _ => HavenKey.Unknown
-        };
-        if (_addMenu.TryGetAdjacentAttachCategory(key, out var next) && next is not null)
-        {
-            e.Handled = _addMenuPopupHost?.FocusElement(next) == true;
-            _addMenu.RevealFocusedAttachControl();
+            e.Handled = true;
+            _addMenu.MoveComposerAttachChoice(e.Key == Key.Down ? 1 : -1);
         }
-        else if (e.Key == Key.Tab)
+        else if (e.Key == Key.Enter)
         {
-            // The existing Haven router owns Tab. Reveal its settled target without moving
-            // focus or trapping the search input in a second keyboard/navigation owner.
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (!_disposed && !_retiringAddMenuPopup && _addMenuPopup?.IsOpen == true)
-                    _addMenu.RevealFocusedAttachControl();
-            }, DispatcherPriority.Input);
+            e.Handled = true;
+            _addMenu.ActivateComposerAttachChoice();
         }
     }
 
@@ -146,6 +124,7 @@ internal sealed partial class ChatHavenScene
 
     private void OnAddMenuPopupLayoutUpdated(object? sender, EventArgs e)
     {
+        _addMenu.OnLayout();
         if (_addMenuFocusPending) TryFocusFirstAddMenuRow();
     }
 
@@ -160,7 +139,8 @@ internal sealed partial class ChatHavenScene
         var compact = viewportWidth <= 600;
         var availableWidth = Math.Max(1, viewportWidth - 24);
         var composerWidth = ComposerView.Bounds.Width > 0 ? ComposerView.Bounds.Width : availableWidth;
-        var width = Math.Min(596, Math.Min(composerWidth, availableWidth));
+        var scale = CuiInterfaceScale.For(ComposerView);
+        var width = Math.Min(464 * scale, Math.Min(composerWidth, availableWidth));
         if (ComposerView.TranslatePoint(default, owner) is not { } composerPoint
             || _addMenuPopupTarget.TranslatePoint(default, owner) is not { } targetPoint) return;
 
@@ -172,12 +152,12 @@ internal sealed partial class ChatHavenScene
         var above = Math.Max(1, composerPoint.Y - edge - gap);
         var below = Math.Max(1, viewportHeight - edge - composerPoint.Y - ComposerView.Bounds.Height - gap);
         var openBelow = above < 120 && below > above;
-        var maximumHeight = Math.Min(470, openBelow ? below : above);
+        var maximumHeight = Math.Min(518 * scale, openBelow ? below : above);
         var viewport = (width, maximumHeight, compact);
         if (_attachViewport != viewport)
         {
             _attachViewport = viewport;
-            _addMenu.UpdateAttachViewport(width, maximumHeight, compact);
+            _addMenu.UpdateAttachViewport(width);
         }
         // Avoid invalidating measure again for a layout callback that observes the same
         // viewport. Size and gravity settle before offsets are applied.
@@ -289,8 +269,7 @@ internal sealed partial class ChatHavenScene
             return;
         // Overlay realization can finish after Open returns. Focus only this explicit Add
         // opening, once its real first row is arranged; mention updates never request it.
-        var row = _addMenu.AttachFilesButton;
-        if (row.Bounds.Width <= 0 || row.Bounds.Height <= 0) return;
+        if (_addMenuPopupHost.Bounds.Width <= 0 || _addMenuPopupHost.Bounds.Height <= 0) return;
         _addMenuPopupTopLevel = TopLevel.GetTopLevel(_addMenuPopupHost);
         var focused = _addMenuPopupOwner?.FocusManager?.GetFocusedElement() as Control;
         if (focused is not null && !ReferenceEquals(focused, _focusBeforeAddMenuPopup)
@@ -299,7 +278,7 @@ internal sealed partial class ChatHavenScene
             _addMenuFocusPending = false;
             return;
         }
-        if (_addMenuPopupHost.FocusElement(row) && PopupOwnsFocus()) _addMenuFocusPending = false;
+        if (_addMenuPopupHost.Focus() && PopupOwnsFocus()) _addMenuFocusPending = false;
     }
 
     private bool PopupOwnsFocus()
@@ -378,7 +357,6 @@ internal sealed partial class ChatHavenScene
             {
                 _addMenuPopupHost.RemoveHandler(InputElement.KeyDownEvent, OnAddMenuPopupKeyDown);
                 _addMenuPopupHost.LayoutUpdated -= OnAddMenuPopupLayoutUpdated;
-                _addMenuPopupHost.Root = null;
                 _addMenuPopupHost = null;
             }
             _addMenu.Hide();

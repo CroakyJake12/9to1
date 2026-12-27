@@ -56,7 +56,6 @@ internal sealed partial class ChatHavenScene
     private void InitializeAttachQuery()
     {
         _addMenu.ExecuteComposerSelection = ExecuteAttachQuerySelection;
-        _addMenu.AttachCategoryChanged = FocusAttachQueryInput;
         Input.TextChanged += OnAttachQueryTextChanged;
         ComposerView.AddHandler(InputElement.TextInputEvent, OnAttachQueryTextInput, RoutingStrategies.Tunnel);
     }
@@ -223,7 +222,6 @@ internal sealed partial class ChatHavenScene
         Input.TextChanged -= OnAttachQueryTextChanged;
         ComposerView.RemoveHandler(InputElement.TextInputEvent, OnAttachQueryTextInput);
         _addMenu.ExecuteComposerSelection = null;
-        _addMenu.AttachCategoryChanged = null;
         _attachQueryOwnerCurrent = null;
         AttachQueryStarted = null;
     }

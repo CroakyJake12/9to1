@@ -365,12 +365,14 @@ public sealed partial class ChatComposerCuiView
         }
     }
 
-    private static CuiDocument LoadLinkFormattingDocument()
+    private static CuiDocument LoadLinkFormattingDocument() =>
+        LoadComposerPopupDocument("UI/Chat/ChatComposerLinkDialog.cui");
+
+    internal static CuiDocument LoadComposerPopupDocument(string source)
     {
         // Stateless documents are packaged separately from the stateful composer. Recover
         // genuine V1 typed semantics through the canonical Core reader, admit the whole bundle,
         // and fail closed. There is no raw-source parser or stateful-bundle fallback.
-        const string source = "UI/Chat/ChatComposerLinkDialog.cui";
         var span = CuiSourceSpan.At(source, 1, 1);
         using var stream = typeof(ChatComposerCuiDocument).Assembly.GetManifestResourceStream("CUI.Compilation.v1")
             ?? throw new InvalidDataException("The compiled Spaces stateless bundle is unavailable.");
@@ -384,9 +386,9 @@ public sealed partial class ChatComposerCuiView
         }
         CuiRuntimeCompatibility.ValidateArtifactHostSupport(artifact, span);
         var document = artifact.Documents.SingleOrDefault(item => item.Source == source)
-            ?? throw new InvalidDataException("The compiled Spaces bundle does not contain the link editor.");
+            ?? throw new InvalidDataException("The requested composer panel is missing from the compiled Spaces bundle.");
         if (document.Semantics.Components.Count == 0)
-            throw new InvalidDataException("The compiled Spaces link editor contains no controls.");
+            throw new InvalidDataException("The compiled composer panel contains no controls.");
         return document.Semantics;
     }
 

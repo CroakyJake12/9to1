@@ -22,6 +22,25 @@ public static class PromptCatalog
         BuiltIn("Handoff", "Create a portable, evidence-backed handoff.", "handoff", "Produce a structured handoff with objective, current state, decisions, constraints, changed files, verification, unresolved risks, and exact next steps. In Tasks or Studio attach evidence and timestamps to claims about completed work.", agentic: true)
     ];
 
+    // Match the shipped identities and instructions. Imported, renamed or edited
+    // skills remain discoverable even if their display names match old system skills.
+    private static bool Original(PromptDefinition value) => value.IsBuiltIn &&
+        BuiltIns.Any(item => item.Id == value.Id && item.Name == value.Name &&
+            item.Instructions == value.Instructions && item.Persists == value.Persists &&
+            item.Description == value.Description && item.IconKey == value.IconKey);
+
+    public static bool ReplacedByOutcome(PromptDefinition value) =>
+        value.Name is "Rapid" or "Build" && Original(value);
+
+    public static string? ControlTitle(PromptDefinition value) => Original(value) ? value.Name switch
+    {
+        "Plan" => "Plan only",
+        "ExtendedValidation" => "Check each step",
+        "Rigid" => "Stay in scope",
+        "Production" => "Production review",
+        _ => null
+    } : null;
+
     private static PromptDefinition BuiltIn(string name, string description, string icon, string instructions, bool persists = false, bool agentic = false, string allowedModes = "[]") =>
         new(GuidUtility.FromStableName($"haven.prompt.{name}"), name, description, icon, instructions, persists, true, true, DateTimeOffset.UnixEpoch, agentic, allowedModes);
 }
