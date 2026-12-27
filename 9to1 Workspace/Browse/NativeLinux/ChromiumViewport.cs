@@ -4,6 +4,9 @@ namespace HavenOS.Apps.Browse;
 
 internal sealed record ChromiumViewport(int Width, int Height, double Scale)
 {
+    // Physical monitor bounds are translated to CSS pixels by the owning surface.
+    internal int ScreenWidth { get; init; } = Width;
+    internal int ScreenHeight { get; init; } = Height;
     internal static readonly ChromiumViewport Default = new(1280, 800, 1);
     internal int CaptureWidth => Math.Max(1, (int)Math.Ceiling(Width * Scale));
     internal int CaptureHeight => Math.Max(1, (int)Math.Ceiling(Height * Scale));

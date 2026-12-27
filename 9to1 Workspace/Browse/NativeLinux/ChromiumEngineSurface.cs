@@ -119,6 +119,14 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         EnsureTopLevel();
         if (!_attached || Bounds.Width <= 0 || Bounds.Height <= 0) return;
         var next = ChromiumViewport.From(Bounds.Size, _topLevel?.RenderScaling ?? 1);
+        if (_topLevel?.Screens?.ScreenFromVisual(this) is { } screen && screen.Scaling > 0)
+        {
+            next = next with
+            {
+                ScreenWidth = Math.Max(next.Width, (int)Math.Round(screen.Bounds.Width / screen.Scaling)),
+                ScreenHeight = Math.Max(next.Height, (int)Math.Round(screen.Bounds.Height / screen.Scaling))
+            };
+        }
         if (next == _requestedViewport) return;
         Volatile.Write(ref _requestedViewport, next);
         _frameViewport.Request(next);

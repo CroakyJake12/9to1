@@ -243,6 +243,7 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
         await SendVoidAsync("Emulation.setDeviceMetricsOverride", new Dictionary<string, object?>
         {
             ["width"] = viewport.Width, ["height"] = viewport.Height,
+            ["screenWidth"] = viewport.ScreenWidth, ["screenHeight"] = viewport.ScreenHeight,
             ["deviceScaleFactor"] = viewport.Scale, ["mobile"] = false
         }, token).ConfigureAwait(false);
         lock (_gate) _frameViewport = viewport;

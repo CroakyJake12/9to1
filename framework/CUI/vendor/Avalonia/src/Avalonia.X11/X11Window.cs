@@ -257,6 +257,7 @@ namespace Avalonia.X11
             var data = new List<IntPtr> { _x11.Atoms.WM_DELETE_WINDOW, _x11.Atoms._NET_WM_SYNC_REQUEST };
 
             _mode.AppendWmProtocols(data);
+            AdvertiseDrops();
 
             XChangeProperty(_x11.Display, _handle, _x11.Atoms.WM_PROTOCOLS, _x11.Atoms.ATOM, 32,
                     PropertyMode.Replace, data.ToArray(), data.Count);
@@ -554,6 +555,7 @@ namespace Avalonia.X11
                 return;
 
             _activationTracker?.OnEvent(ref ev);
+            if (HandleDropEvent(ref ev)) return;
 
             if (ev.type == XEventName.MapNotify)
             {
@@ -562,7 +564,10 @@ namespace Avalonia.X11
                     XMapWindow(_x11.Display, _renderHandle);
             }
             else if (ev.type == XEventName.UnmapNotify)
+            {
                 _mapped = false;
+                ForgetDrop();
+            }
             else if (ev.type == XEventName.Expose ||
                      (ev.type == XEventName.VisibilityNotify &&
                       ev.VisibilityEvent.state < 2))
@@ -1094,6 +1099,7 @@ namespace Avalonia.X11
             if(_cleaningUp)
                 return;
             _cleaningUp = true;
+            ForgetDrop();
             
             // Remove from AT-SPI tree before closing
             _platform.UntrackWindow(this);
