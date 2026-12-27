@@ -222,6 +222,7 @@ public sealed partial class App
         // Finite capability queries borrow the SAME Chat/project input. They must
         // settle before the independent input issuer or protected store can retire.
         if (_actualAssistantCapabilityOwner is { } capabilities) await Join(capabilities.CloseAndDrainAsync);
+        if (_actualToolLibrary is { } library) await Join(library.Session.CloseAndDrainAsync);
         ThrowAppCauses(failures);
         // Setup owns process SQL/Home, not the retired presentation delivery.
         // Withdraw only its unresolved reviews and join any accepted commit

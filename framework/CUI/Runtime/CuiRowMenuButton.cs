@@ -8,6 +8,8 @@ namespace CakeOS.Cui.Runtime;
 /// authored menu serves a click, keyboard invocation or a context request.</summary>
 public sealed class CuiRowMenuButton : Button
 {
+    /// <summary>Message actions can appear without tinting the whole transcript row.</summary>
+    public bool HighlightRow { get; init; } = true;
     private CuiContainerControl? _row;
     protected override Type StyleKeyOverride => typeof(Button);
 
@@ -34,7 +36,7 @@ public sealed class CuiRowMenuButton : Button
     {
         var show = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() || _row is null ||
             _row.IsPointerOver || _row.IsKeyboardFocusWithin || ContextMenu?.IsOpen == true;
-        if (_row is not null)
+        if (HighlightRow && _row is not null)
         {
             if (show && _row.TryFindResource("CuiButtonHoverBrush", out var hover))
                 CuiPropertyPresentation.Set(_row, "Background", hover, CuiPropertyLevel.Overlay, "Row menu highlight");

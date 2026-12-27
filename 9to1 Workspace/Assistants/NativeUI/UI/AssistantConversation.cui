@@ -58,6 +58,7 @@
           <Repeat Source="{Binding Messages}" As="message" Key="{Binding message.Id}">
             <Container Type="Vertical Stack" Margin="0,0,0,20" CellGap="8">
               <Text Text="{Binding message.RoleLabel}" FontSize="14" FontWeight="650" HorizontalAlignment="{Binding message.ActionAlignment}" />
+              <Text Text="{Binding message.Thinking}" FontSize="13" FontStyle="Italic" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Active="{Binding message.HasThinking}" />
               <Container Type="Vertical Stack" MaxWidth="{Binding message.MessageMaximumWidth}" HorizontalAlignment="{Binding message.MessageAlignment}">
                 <Container id="assistant-message-bubble" Type="Overlay">
                   <Container id="assistant-user-surface" Type="Vertical Stack" Background="{Resource CuiPanelBrush}" CornerRadius="18" IsVisible="{Binding message.IsUser}" />
@@ -66,9 +67,8 @@
                   </Container>
                 </Container>
               </Container>
-              <Text Text="{Binding message.Thinking}" FontSize="13" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Active="{Binding message.HasThinking}" />
               <Text Text="{Binding message.Activity}" FontSize="12" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Active="{Binding message.HasActivity}" />
-              <Button action="ContinueBranch" AccessibleName="Continue conversation from this message" Interactive="{Binding message.CanContinue}" HorizontalAlignment="{Binding message.ActionAlignment}" Padding="6,4" Background="Transparent" BorderWidth="0" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" FontWeight="SemiBold">Continue from here</Button>
+              <Button id="assistant-branch-action" Tooltip="Continue from here" action="ContinueBranch" AccessibleName="Continue conversation from this message" Interactive="{Binding message.CanContinue}" HorizontalAlignment="{Binding message.ActionAlignment}" Padding="0,4" MinHeight="26" Background="Transparent" BorderWidth="0" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" FontWeight="SemiBold">Continue from here</Button>
             </Container>
           </Repeat>
         </Container>

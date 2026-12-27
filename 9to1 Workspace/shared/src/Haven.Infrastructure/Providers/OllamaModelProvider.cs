@@ -73,8 +73,23 @@ public sealed class OllamaModelProvider(IOllamaClient client, IProviderConfigura
         var configuration = await configurations.GetAsync(Id, cancellationToken).ConfigureAwait(false);
         if (configuration?.IsEnabled == false) return [];
         var isLocal = configuration?.IsLocal ?? true;
-        return (await client.GetModelsAsync(cancellationToken).ConfigureAwait(false))
-            .Select(model => new ProviderModelDescriptor(Id, isLocal, model)).ToArray();
+        try
+        {
+            return (await client.GetModelsAsync(cancellationToken).ConfigureAwait(false))
+                .Select(model => new ProviderModelDescriptor(Id, isLocal, model)).ToArray();
+        }
+        catch (HttpRequestException failure) when (!cancellationToken.IsCancellationRequested &&
+            isLocal && client is OllamaClient { IsOptionalLocalDiscovery: true } &&
+            (configuration is null || configuration.Endpoint == "http://127.0.0.1:11434/") &&
+            failure.InnerException is System.Net.Sockets.SocketException
+                { SocketErrorCode: System.Net.Sockets.SocketError.ConnectionRefused })
+        {
+            // No listener means no locally discoverable Ollama models. Keep
+            // the original failure semantics for health, inference, explicit
+            // hosts, HTTP responses, corrupt data, timeouts and cancellation.
+            cancellationToken.ThrowIfCancellationRequested();
+            return [];
+        }
     }
 
     /// <summary>

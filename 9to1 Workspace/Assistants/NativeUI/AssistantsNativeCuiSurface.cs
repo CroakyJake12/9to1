@@ -107,6 +107,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
             configurationRegistry.BindAuthoredControl("assistant-setup-composer", _ => SetupComposerSlot);
             var configuration = OwnScene(new CuiSceneHost(configurationRegistry)); DemandCurrent();
             var conversationRegistry = CreateConversationRegistry();
+            conversationRegistry.BindAuthoredControl("assistant-branch-action", _ => new CuiRowMenuButton { HighlightRow = false });
             var conversation = OwnScene(new CuiSceneHost(conversationRegistry));
             _richConversationScene = conversation; DemandCurrent();
             var workRegistry = CreateChromeRegistry(portraits);
@@ -508,6 +509,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
                 break;
             case "assistants.project.newtask": await BeginProjectSelectionAsync(false, token); break;
             case "assistants.resources.add": await BeginConfigurationProjectPreferenceAsync(null, token); break;
+            case "assistant.library.advance": await AdvanceLibraryAsync(token); break;
             case "assistants.configuration.capabilities.read": await ReadConfigurationCapabilitiesAsync(token); break;
             case "assistants.configuration.capabilities.setup.review": await ReviewConfigurationCapabilityInitializationAsync(token); break;
             case "assistants.configuration.capabilities.setup.start": await StartConfigurationCapabilityInitializationAsync(token); break;

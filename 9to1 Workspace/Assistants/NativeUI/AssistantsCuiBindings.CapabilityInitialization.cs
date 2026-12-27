@@ -13,11 +13,11 @@ public sealed partial class AssistantsCuiBindings
     {
         _configurationInitializationConfigured = present;
         _configurationInitializationDetail = present
-            ? "Save this Assistant, then review which built-in Tools need setup."
+            ? "Check which built-in tools are available on this device."
             : "Individual Home setup is unavailable on this host.";
         Refresh();
     }
-    private bool CanReviewOriginalCapabilityInitialization() => _configurationInitializationConfigured &&
+    private bool CanReviewOriginalCapabilityInitialization() => _configurationInitializationConfigured && !_libraryBusy &&
         CanChooseOriginalConfigurationProject() && _draft?.IsDirty == false;
     private bool CanStartOriginalCapabilityInitialization() => CanReviewOriginalCapabilityInitialization() &&
         _configurationInitializationSubmission is { } submitted &&
@@ -28,7 +28,7 @@ public sealed partial class AssistantsCuiBindings
     internal void BeginOriginalCapabilityInitializationReview(AssistantConfigurationDraft.Submission submitted)
     {
         _configurationInitializationSubmission = submitted; _configurationInitializationIntent = null;
-        _configurationInitializationDetail = "Reviewing the current built-in Tools setup…";
+        _configurationInitializationDetail = "Checking built-in tools…";
         Refresh();
     }
     internal bool PublishOriginalCapabilityInitializationIntent(AssistantConfigurationDraft.Submission submitted,
@@ -39,7 +39,7 @@ public sealed partial class AssistantsCuiBindings
             intent.Definition.Identity != submitted.Identity || intent.Definition.Revision != submitted.ExpectedRevision) return false;
         _configurationInitializationIntent = intent;
         _configurationInitializationDetail = intent.MissingDefinitions.Count == 0
-            ? "The built-in Tools are already set up. Review the current Tools and Apps to choose preferences."
+            ? "Built-in tools are ready. Select integrations above."
             : $"{intent.MissingDefinitions.Count} built-in Tools need setup. Request their individual approval in Home.";
         Refresh(); return true;
     }

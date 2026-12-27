@@ -114,11 +114,11 @@ internal sealed partial class NativeAssistantsDesktopPage
                     return;
                 // Only the three visible identity fields and the typed request.
                 // No tools, caller history, connected content, or permission changes.
-                var payload = JsonSerializer.Serialize(new { request = input, name = config.Name,
+                var payload = JsonSerializer.Serialize(new { request = input, assistantName = config.Name,
                     description = config.Description, currentInstructions = config.Instructions });
                 var request = new OllamaChatRequest(before.ProviderId + ":" + before.ModelId,
                     [new OllamaMessage("user", payload)], EffortLevel.Low,
-                    "Draft concise custom instructions for this assistant, using the user's request. Keep the role and useful existing preferences. " +
+                    "Write instructions addressed to the assistant as you. The assistantName field names the assistant. Follow the request carefully, retaining useful preferences. " +
                     "Return only the new instructions in ordinary text, without a preamble, claims of access, or tool calls.",
                     Options: new GenerationOptions(0.25, 8192, 0)
                     {
@@ -149,6 +149,9 @@ internal sealed partial class NativeAssistantsDesktopPage
                 if (ReferenceEquals(_suggestion, call)) _suggestion = null;
                 if (!_work.IsRetiring && !_window.IsCancellationRequested && _surface is { IsRetiring: false })
                 {
+                    if (result != null && ReferenceEquals(bindings.Draft, draft) && draft.Revision == version &&
+                        _setupSource is { } source && source.Draft.Trim() == input)
+                        source.Draft = "";
                     bindings.EndSuggestion(draft, result, message);
                     _setupBar?.RefreshSurface();
                 }

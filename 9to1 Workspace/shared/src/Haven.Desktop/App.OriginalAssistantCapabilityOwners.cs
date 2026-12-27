@@ -12,6 +12,9 @@ namespace Haven.Desktop;
 
 public sealed partial class App
 {
+    internal sealed record ToolLibrarySource(HomeNativeWindowsComposition Home, CanonicalSqliteOriginalStoreOwner Store,
+        CanonicalSqliteOriginalStoreEvidenceProvider Evidence, HomeOriginalLocalStoreImportSession Session);
+    private ToolLibrarySource? _actualToolLibrary;
     private CanonicalCapabilityCatalogueReadOwner? _actualAssistantCapabilityCatalogue;
     private CanonicalConnectionCapabilityReadOwner? _actualAssistantConnectionCapabilityRead;
     private AssistantOriginalCapabilityOwner? _actualAssistantCapabilityOwner;
@@ -22,7 +25,7 @@ public sealed partial class App
         _originalAppWork.RunSynchronous(original => AcquireOriginalAppSynchronous(original, () =>
         {
             original.DemandPublication();
-            Type[] owned = [typeof(CanonicalCapabilityCatalogueReadOwner), typeof(ICapabilityOriginalRepositoryReadSource),
+            Type[] owned = [typeof(ToolLibrarySource), typeof(CanonicalCapabilityCatalogueReadOwner), typeof(ICapabilityOriginalRepositoryReadSource),
                 typeof(CanonicalConnectionCapabilityReadOwner),
                 typeof(AssistantOriginalCapabilityOwner), typeof(IAssistantOriginalCapabilityOwner),
                 typeof(IAssistantOriginalPreparedProjectCapabilityContextOwner),
@@ -31,6 +34,20 @@ public sealed partial class App
                 typeof(ICapabilityOriginalInitializationHomeWriteSource), typeof(ICapabilityOriginalInitializationHomeReviewWithdrawalSource)];
             if (collection.Any(row => owned.Contains(row.ServiceType)))
                 throw new InvalidOperationException("The SAME protected catalogue and original capability owners cannot be replaced.");
+
+            collection.AddSingleton<ToolLibrarySource>(provider => AcquireOriginalAssistantCapabilitySingleton(() =>
+            {
+                _ = provider.RequireOriginalWindowsHomeComponents(home);
+                var store = provider.GetRequiredService<CanonicalSqliteOriginalStoreOwner>();
+                const string kind = CanonicalProjectContextStoreReadOwner.CanonicalResourceKind;
+                if (!HasOriginalAssistantProvider(provider) || _actualToolLibrary != null ||
+                    !ReferenceEquals(store, _actualAssistantSqliteStore) || !ReferenceEquals(store.OriginalProfiles, home.Profiles) ||
+                    _actualAssistantSqliteEvidence is not { } evidence || !evidence.HasOriginalComposition(store, kind))
+                    throw new UnauthorizedAccessException("The library must belong to the current local profile.");
+                var imports = new HomeOriginalLocalStoreImportSession(kind, store, home.Profiles, home.LocalStoreOwnership,
+                    evidence, home.Permissions, home.Ownership);
+                return _actualToolLibrary = new ToolLibrarySource(home, store, evidence, imports);
+            }));
 
             // This READ owner borrows the maintained catalogue/registry. Construction
             // neither opens Den nor seeds SQLite or discovers remote capabilities.
@@ -170,6 +187,7 @@ public sealed partial class App
 
     private void DemandOriginalAssistantCapabilityInputsJoin()
     {
+        _actualToolLibrary?.Session.DemandExternalOriginalRetirementJoin();
         _actualAssistantCapabilityOwner?.DemandExternalOriginalRetirementJoin();
         _actualAssistantCapabilityInitialization?.DemandExternalOriginalJoin();
         _actualAssistantCapabilityInitializationWrites?.DemandExternalOriginalJoin();

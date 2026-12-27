@@ -10,7 +10,7 @@ namespace Haven.Infrastructure;
 /// <summary>Physical custody of the SAME configured SQLite database and immutable logical
 /// identity. This owner grants no Home/content access. Target owners must independently
 /// verify their exact Home resource-kind receipt before querying product rows.</summary>
-public sealed class CanonicalSqliteOriginalStoreOwner : IResourceStoreIdentitySource, IAsyncDisposable
+public sealed class CanonicalSqliteOriginalStoreOwner : IHomeOriginalScopedResourceStoreIdentitySource, IAsyncDisposable
 {
     public const string IdentityKey = "canonical.sqlite.store-identity.v1";
     private readonly SqliteDatabase _database;
@@ -87,9 +87,13 @@ public sealed class CanonicalSqliteOriginalStoreOwner : IResourceStoreIdentitySo
         try { await lease.CloseAndDrainAsync().ConfigureAwait(false); } catch (Exception cause) { errors.Add(cause); }
         Throw(errors); return result!;
     });
-    public ValueTask<ResourceStoreIdentity> GetStoreIdentityAsync(CancellationToken token) => new(Admit(async invocation =>
+    public ValueTask<ResourceStoreIdentity> GetStoreIdentityAsync(CancellationToken token) =>
+        GetStoreIdentityWithinOriginalSourceAsync(body => body(), _ => { }, token);
+
+    public ValueTask<ResourceStoreIdentity> GetStoreIdentityWithinOriginalSourceAsync(
+        Action<Action> scope, Action<Task> retain, CancellationToken token) => new(Admit(async invocation =>
     {
-        var source = new CanonicalSqliteOriginalSourceScope(this, body => body(), _ => { });
+        var source = new CanonicalSqliteOriginalSourceScope(this, scope, retain);
         invocation.Source = source;
         var actor = await source.Read(() => _profiles.GetCurrentAsync(source.Run, source.Retain, token).AsTask()).ConfigureAwait(false)
             ?? throw new UnauthorizedAccessException();

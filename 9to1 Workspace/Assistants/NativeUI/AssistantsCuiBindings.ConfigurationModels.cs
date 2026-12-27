@@ -31,7 +31,8 @@ public sealed partial class AssistantsCuiBindings
             catalogue.Definition.Identity != submitted.Identity || catalogue.Definition.Revision != submitted.ExpectedRevision) return;
         _configurationModelCatalogue = catalogue;
         _configurationModelRows = Array.AsReadOnly(catalogue.Models.Select((model, index) => new ConfigurationModelRow(catalogue, model, index)).ToArray());
-        _configurationModelDetail = catalogue.Detail; Refresh();
+        _configurationModelDetail = catalogue.Models.Count == 0 ? "No models match these preferences." : "Choose a preferred model.";
+        Refresh();
     }
     internal ConfigurationModelRow? CurrentConfigurationModelRow(object? value) => HasCurrentConfigurationModels && value is ConfigurationModelRow row &&
         _configurationModelRows.Any(actual => ReferenceEquals(actual, row)) ? row : null;
@@ -51,11 +52,11 @@ public sealed partial class AssistantsCuiBindings
         Set("CanReadConfigurationModels", usable && CanReadConfigurationModels);
         Set("CanChooseConfiguredModel", usable && CanChooseConfigurationModel);
         Set("ConfigurationModelStatus", _draft?.Identity is null
-            ? "Save your Assistant first, then choose from models available under its saved preferences."
+            ? "Save this assistant to choose a model."
             : !_hasConfigurationModelSource ? "Model discovery is not configured on this host. Your saved preferences are preserved."
             : _draft.IsDirty ? "Save your changes to check models under the updated preferences."
             : HasCurrentConfigurationModels || _configurationModelsBusy ? _configurationModelDetail
-            : "Refresh models to choose a preferred model for this saved Assistant. No conversation is needed.");
+            : "");
     }
 
     public sealed class ConfigurationModelRow

@@ -119,7 +119,11 @@
                   <Button id="setup-review-integrations" Content="Choose integrations" action="assistants.configuration.capabilities.read" Interactive="{Binding CanReadConfigurationCapabilities}" MinHeight="35" CornerRadius="18" Padding="14 7" />
                   <Button id="setup-clear-integrations" Content="Clear list" action="assistant.setup.clear" Active="{Binding ShowClearOverrides}" MinHeight="35" CornerRadius="18" Padding="14 7" />
                 </Container>
-                <Text Text="{Binding ConfigurationCapabilityStatus}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Container id="library-Integrations" Type="Vertical Stack" Active="{Binding LibraryWithIntegrations}" CellGap="8">
+                  <Text Text="{Binding LibraryStatus}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Button id="assistant-library-Integrations" Content="{Binding LibraryAction}" action="assistant.library.advance" Active="{Binding ShowLibraryAction}" MinHeight="36" CornerRadius="18" Padding="14 8" HorizontalAlignment="Left" AccentRole="Primary" />
+                </Container>
+                <Text Text="{Binding ConfigurationCapabilityStatus}" Active="{Binding ShowIntegrationHint}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Container id="integration-rows" Type="Wrap" CellGap="8" Active="{Binding HasCapabilityRows}">
                   <Repeat Source="{Binding ConfigurationCapabilityRows}" As="capability" Key="{Binding capability.Id}">
                     <Button id="integration-toggle" Action="ChooseCapabilityPreference" Active="{Binding capability.CanChoose}" Selected="{Binding capability.Chosen}" Content="{Binding capability.Name}" Tooltip="{Binding capability.Description}" MinHeight="34" CornerRadius="17" Padding="13 6" />
@@ -194,7 +198,7 @@
             <Text Text="{Binding ConfigurationModelStatus}" TextWrapping="Wrap" />
             <Button id="configuration-refresh-models" action="assistants.configuration.models.read" Active="{Binding ShowSavedModelDetails}" Interactive="{Binding CanReadConfigurationModels}" Padding="14 7" MinHeight="34" CornerRadius="17" HorizontalAlignment="Left">Choose a model</Button>
             <Repeat Source="{Binding ConfigurationModels}" As="model" Key="{Binding model.Id}">
-              <Button action="ChoosePreferredModel" Text="{Binding model.Label}" Margin="0,0,0,4" Interactive="{Binding CanChooseConfiguredModel}" />
+              <Button action="ChoosePreferredModel" Text="{Binding model.Label}" HorizontalAlignment="Left" MinHeight="35" CornerRadius="18" Padding="14 7" Interactive="{Binding CanChooseConfiguredModel}" />
             </Repeat>
             <Text FontWeight="650">Reasoning</Text>
             <Container Type="Wrap" CellGap="7">
@@ -206,9 +210,13 @@
             <Input id="assistant-allow-fallback" Type="Checkbox" Content="Allow configured fallback routing" AccessibleName="Allow configured fallback routing" Checked="{Binding DraftAllowFallback, Mode=TwoWay}" Interactive="{Binding CanEditConfiguration}" />
             <Container id="assistant-tools-advanced" Type="Vertical Stack" CellGap="8" Active="{Binding ShowSavedSettings}">
               <Text Text="Built-in tools" FontSize="14" FontWeight="700" />
-              <Text Text="{Binding CapabilityInitializationStatus}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-              <Button id="assistant-tools-setup-review" action="assistants.configuration.capabilities.setup.review" Interactive="{Binding CanReviewCapabilityInitialization}">Review built-in Tools setup</Button>
-              <Button id="assistant-tools-setup-start" action="assistants.configuration.capabilities.setup.start" Active="{Binding CanStartCapabilityInitialization}">Request setup approval in Home</Button>
+              <Container id="library-Tools" Type="Vertical Stack" Active="{Binding LibraryWithTools}" CellGap="8">
+                  <Text Text="{Binding LibraryStatus}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Button id="assistant-library-Tools" Content="{Binding LibraryAction}" action="assistant.library.advance" Active="{Binding ShowLibraryAction}" MinHeight="36" CornerRadius="18" Padding="14 8" HorizontalAlignment="Left" AccentRole="Primary" />
+                </Container>
+                <Text Text="{Binding CapabilityInitializationStatus}" Active="{Binding ShowToolHint}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              <Button id="assistant-tools-setup-review" HorizontalAlignment="Left" MinHeight="35" CornerRadius="18" Padding="14 7" action="assistants.configuration.capabilities.setup.review" Interactive="{Binding CanReviewCapabilityInitialization}">Check built-in tools</Button>
+              <Button id="assistant-tools-setup-start" HorizontalAlignment="Left" MinHeight="35" CornerRadius="18" Padding="14 7" action="assistants.configuration.capabilities.setup.start" Active="{Binding CanStartCapabilityInitialization}">Request setup approval in Home</Button>
             </Container>
           </Container>
         </Container>

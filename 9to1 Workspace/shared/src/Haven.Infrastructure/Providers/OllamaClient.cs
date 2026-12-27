@@ -26,6 +26,11 @@ public sealed class OllamaClient(HttpClient httpClient, ProviderUsageCaptureBuff
     /// </summary>
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    // Local discovery probes the standard, optional listener even on a fresh
+    // installation. An explicitly configured endpoint must still report faults.
+    internal bool IsOptionalLocalDiscovery => httpClient.BaseAddress?.AbsoluteUri == "http://127.0.0.1:11434/" &&
+        string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OLLAMA_HOST"));
+
     /// <summary>
     /// Reports whether available async applies to the current state.
     /// </summary>

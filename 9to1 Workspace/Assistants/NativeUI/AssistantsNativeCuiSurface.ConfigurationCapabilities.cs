@@ -17,6 +17,7 @@ public sealed partial class AssistantsNativeCuiSurface
     private async Task ReadConfigurationCapabilitiesAsync(CancellationToken token)
     {
         if (Bindings.IsActionAvailable("assistants.configuration.capabilities.read") != true) return;
+        if (!await CheckLibraryAsync(false, null, token)) return;
         var draft = Bindings.OriginalDraft!; var submitted = draft.CaptureSubmission();
         var request = checked(++_configurationCapabilityRequest); _configurationCapabilityTarget = submitted;
         PublishSynchronous(() => { Bindings.BeginConfigurationCapabilityReview(submitted); Bindings.SetConfigurationCapabilityBusy(true); });

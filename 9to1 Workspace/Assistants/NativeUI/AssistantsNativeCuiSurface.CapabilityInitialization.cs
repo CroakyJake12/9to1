@@ -21,6 +21,7 @@ public sealed partial class AssistantsNativeCuiSurface
     private async Task ReviewConfigurationCapabilityInitializationAsync(CancellationToken token)
     {
         if (Bindings.IsActionAvailable("assistants.configuration.capabilities.setup.review") != true) return;
+        if (!await CheckLibraryAsync(true, null, token)) return;
         var submitted = Bindings.OriginalDraft!.CaptureSubmission();
         var request = checked(++_configurationInitializationRequest);
         _configurationInitializationTarget = submitted; _configurationInitializationIntent = null;
@@ -38,6 +39,12 @@ public sealed partial class AssistantsNativeCuiSurface
                     Bindings.PublishOriginalCapabilityInitializationIntent(submitted, intent))
                     _configurationInitializationIntent = intent;
             });
+        }
+        catch
+        {
+            if (IsConfigurationInitializationCurrent(submitted, request))
+                PublishSynchronous(() => Bindings.SetOriginalCapabilityInitializationStatus("Couldn’t check tools. Review your local library and try again."));
+            throw;
         }
         finally { CompleteConfigurationInitializationBusy(submitted, request); }
     }

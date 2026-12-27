@@ -164,6 +164,9 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     public void EditConfiguration(AssistantDefinitionSnapshot? definition)
     {
         _draft = new(definition);
+        _libraryBusy = false; _libraryReview = null; _libraryDraft = null;
+        _configurationInitializationDetail = _configurationInitializationConfigured
+            ? "Check which built-in tools are available on this device." : "Tool setup is unavailable on this device.";
         ResetGuide();
         _sections.Clear();
         _sections.Add("Instructions");
@@ -346,7 +349,9 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         "assistants.project.choose" => !_hasPendingProjectSubmission && _projectChooserVisible && _projectRows.Count != 0 &&
             _publishedProjectSearchRevision == _projectSearchRevision && !_projectBusy && !Busy,
         "assistants.resources.add" => CanChooseOriginalConfigurationProject(),
-        "assistants.configuration.capabilities.read" => CanChooseOriginalConfigurationProject() && !_configurationCapabilities.Busy,
+        "assistant.library.advance" => !_libraryBusy && !_configurationCapabilities.Busy && !_configurationInitializationBusy &&
+            CanChooseOriginalConfigurationProject() && ReviewedLibrary is { Ready: false, Action: not null },
+        "assistants.configuration.capabilities.read" => !_libraryBusy && CanChooseOriginalConfigurationProject() && !_configurationCapabilities.Busy,
         "assistants.configuration.capabilities.setup.review" => CanReviewOriginalCapabilityInitialization(),
         "assistants.configuration.capabilities.setup.start" => CanStartOriginalCapabilityInitialization(),
         "assistants.configuration.capability.choose" => CanChooseOriginalConfigurationProject() &&
@@ -367,7 +372,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         "assistants.avatar.choose" or "assistants.avatar.image" or "assistants.avatar.flat" => CanChooseAvatar,
         "assistants.avatar.select" => HasCurrentAvatarRows,
         "assistants.avatar.photo" => CanChooseAvatar && CanImportPhoto,
-        "assistants.configuration.save" => _draft?.CanSubmit == true && !Busy && !_guideBusy,
+        "assistants.configuration.save" => _draft is { CanSubmit: true, IsDirty: true } && !Busy && !_guideBusy && !_libraryBusy,
         "assistants.configuration.discard" => _draft?.IsDirty == true && !Busy,
         "assistants.configuration.model.choose" => CanChooseConfigurationModel,
         "assistants.configuration.models.read" => CanReadConfigurationModels,
@@ -798,7 +803,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         Set("EffortChoices", Enum.GetValues<EffortLevel>().Select(effort => new EffortRow(effort.ToString(), effort,
             configuration?.Model.Effort == effort ? $"{effort} · selected" : effort.ToString(), usable && _draft is not null && !Busy)).ToArray());
         Set("CanEditConfiguration", usable && !Busy && _draft is not null); Set("CanLeaveConfiguration", _draft?.IsDirty != true && !Busy);
-        Set("CanSaveConfiguration", usable && _draft?.CanSubmit == true && !Busy && !_guideBusy);
+        Set("CanSaveConfiguration", usable && _draft is { CanSubmit: true, IsDirty: true } && !Busy && !_guideBusy && !_libraryBusy);
         RefreshEditor();
         Set("CanDiscardConfiguration", usable && _draft?.IsDirty == true && !Busy);
         Set("SaveConfigurationLabel", _snapshot.IsSaving ? "Saving…" : _draft?.Identity is null ? "Create Assistant" : "Save changes");
@@ -827,6 +832,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
             _configurationCapabilities.HasCurrentRows(_draft) ? _configurationCapabilities.Rows.Count == 0
                 ? "No selectable integrations are available. Review setup in Advanced." : "Select any integration to toggle it."
             : "Review the tools and connected apps available to this assistant.");
+        DisplayLibrary();
         RefreshConfigurationInitialization();
         Set("ConfiguredToolPreferences", (configuration?.ToolIds.Count ?? 0) + " saved tool preferences");
         Set("ConfiguredAppPreferences", (configuration?.ConnectedAppIds.Count ?? 0) + " saved connected App preferences");
