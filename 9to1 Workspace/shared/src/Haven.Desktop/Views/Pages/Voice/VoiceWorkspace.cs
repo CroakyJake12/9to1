@@ -43,6 +43,8 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
     private bool _renderTurns, _ending;
     private long _startedAt;
     private int _elapsed;
+    private double _level;
+    private double _lastLevel = -1;
     private CallState _lastState;
     private Guid? _owned;
     private ModelDescriptor? _selected;
@@ -84,6 +86,8 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
             button.Click += async (_, _) => await ActionAsync(key);
         }
         _bindings.Set("Voice.Keep", false);
+        _bindings.Set("Voice.Review", false);
+        Level(0);
         Set("Lines", Array.Empty<Dictionary<string, object?>>());
         Set("Empty", true);
         Set("EmptyLabel", "Your conversation will appear here.");
@@ -140,6 +144,7 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
         _ready = true;
         _call.StateChanged += OnStateChanged;
         _call.TranscriptChanged += OnTranscript;
+        _call.AudioLevelChanged += OnLevel;
         _updates.Start();
         await RunUserActionAsync("refresh", cancellationToken);
     }
@@ -189,6 +194,7 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
             VoiceName: voice?.Id, EnableSpeechOutput: voice != null)
         {
             EnableSpeechInput = mode.HasValue,
+            ReviewSpeech = mode == CallInputMode.PushToTalk && _bindings.Get("Voice.Review") is true,
             KeepTranscript = _bindings.Get("Voice.Keep") is true,
             RequireLocalModel = true,
             WarmOnStart = false
@@ -250,12 +256,17 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
                     if (_recording)
                     {
                         _recording = false;
+                        _elapsed = 0;
+                        _startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+                        Render();
                         await _call.EndPushToTalkAsync(token);
                     }
                     else
                     {
                         await _call.BeginPushToTalkAsync(token);
-                        _recording = true;
+                        _recording = !_call.IsMuted && !Paused && Live;
+                        _elapsed = 0;
+                        _startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
                     }
                     break;
                 case "screen" when _call.IsScreenSharing:
@@ -423,6 +434,13 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
         Dispatcher.UIThread.Post(() =>
         {
             if (!_active || _disposed || session != _owned || !Live) return;
+            if (args.IsDraft)
+            {
+                _draft = string.IsNullOrWhiteSpace(_draft) ? args.Text : _draft.TrimEnd() + " " + args.Text;
+                _status = "Check the transcript, then send when ready.";
+                Render();
+                return;
+            }
             int index = _lines.FindIndex(line => line.Id == args.MessageId);
             var text = !args.IsDelta || index < 0 ? args.Text : _lines[index].Text + args.Text;
             var line = new Line(args.MessageId, args.Role == MessageRole.User, text);
@@ -432,9 +450,26 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
         });
     }
 
+    private void OnLevel(object? sender, CallAudioLevelEventArgs args)
+    {
+        if (!_disposed && Live) Volatile.Write(ref _level, Math.Clamp(args.Level, 0, 1));
+    }
+
+    private void Level(double level)
+    {
+        var strength = Math.Round(Math.Sqrt(level) * 16);
+        if (_lastLevel == strength) return;
+        _lastLevel = strength;
+        Set("BarEdge", 8d + strength * 0.5);
+        Set("BarMiddle", 18d + strength);
+        Set("BarCenter", 27d + strength * 1.5);
+    }
+
     private void OnRenderTick(object? sender, EventArgs args)
     {
         if (!_active) return;
+        var meter = Live && Mic && !_call.IsMuted && !Paused && (_recording || _liveInput == CallInputMode.HandsFree);
+        Level(meter ? Interlocked.Exchange(ref _level, 0) : 0);
         if (Live && _call.State is CallState.Thinking or CallState.Transcribing)
         {
             var elapsed = (int)System.Diagnostics.Stopwatch.GetElapsedTime(_startedAt).TotalSeconds;
@@ -477,13 +512,14 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
         Set("Ready", !live && !_controlsBusy && chosen != null && (!mode || speech?.IsInstalled == true));
         Set("Mic", mode);
         Set("Ptt", live && _liveInput == CallInputMode.PushToTalk);
+        Set("CanReview", Selected(_input) is CallInputMode.PushToTalk);
         Set("Capability", chosen == null ? "Choose a model to get started." :
             visual ? "Text and image input" : "Text input · choose a vision model for images");
         Set("SourceInfo", !mode ? "Microphone off. Your screen and camera stay private." :
             Selected(_input) is CallInputMode.PushToTalk ? "Only records while you use Push to talk, up to 45 seconds." :
             "The microphone starts with the session. Pause or mute to stop it.");
         Set("Install", mode && speech is { IsInstalled: false });
-        Set("InstallLabel", _download != null ? "Downloading…" : $"Download · {speech?.ApproximateSizeBytes / 1048576d:0} MB");
+        Set("InstallLabel", _download != null ? "Downloading…" : $"{speech?.ApproximateSizeBytes / 1048576d:0} MiB");
         Set("Downloading", _download != null);
         Set("HasVision", visual);
         Set("HasImage", _image != null);
@@ -522,6 +558,7 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
             _call.IsScreenSharing && Live ? "Sharing your selected screen." :
             Paused ? "Resume when you’re ready." :
             _call.State == CallState.Thinking ? (_elapsed >= 12 ? "Still waiting for " + _selected?.Label + ". Use Stop to interrupt." : "Waiting for " + _selected?.Label + ".") :
+            _call.State == CallState.Transcribing ? "Recognising your words on this device." :
             Mic && _liveInput == CallInputMode.PushToTalk ? "Choose Push to talk when you’re ready." :
             "Type a message below.");
     }
@@ -536,6 +573,7 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
         _lifetime.Cancel();
         _call.StateChanged -= OnStateChanged;
         _call.TranscriptChanged -= OnTranscript;
+        _call.AudioLevelChanged -= OnLevel;
     }
 
     public async Task FinishAsync()

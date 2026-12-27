@@ -55,8 +55,10 @@ public sealed class LinuxSpeechInput : ISpeechInputService, IAsyncDisposable
         }
     }
 
-    public Task BeginPushToTalkAsync(CancellationToken cancellationToken)
+    public async Task BeginPushToTalkAsync(CancellationToken cancellationToken)
     {
+        Task<float[]> capture;
+        Armed started;
         lock (_gate)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -78,9 +80,25 @@ public sealed class LinuxSpeechInput : ISpeechInputService, IAsyncDisposable
             var child = Process.Start(start) ?? throw new IOException("Couldn’t start microphone capture.");
             active.Finish = CancellationTokenSource.CreateLinkedTokenSource(active.Lifetime.Token);
             active.Finish.CancelAfter(TimeSpan.FromSeconds(45));
-            active.Capture = CaptureAsync(child, active, active.Finish.Token);
+            started = active;
+            capture = active.Capture = CaptureAsync(child, active, active.Finish.Token);
         }
-        return Task.CompletedTask;
+        // A missing PipeWire target can close the child immediately. Surface
+        // that failure on Start and never display a recording that did not begin.
+        await Task.WhenAny(capture, Task.Delay(240, cancellationToken)).ConfigureAwait(false);
+        if (capture.IsCompleted && !capture.IsCompletedSuccessfully)
+        {
+            lock (_gate)
+            {
+                if (_armed == started && !started.Processing && started.Capture == capture)
+                {
+                    started.Capture = null;
+                    started.Finish?.Dispose();
+                    started.Finish = null;
+                }
+            }
+            await capture.ConfigureAwait(false);
+        }
     }
 
     private static async Task<float[]> CaptureAsync(Process child, Armed active, CancellationToken token)

@@ -29,7 +29,16 @@
                 <Container id="voice-speech" Type="Vertical Stack" CellGap="9" IsVisible="{Binding Voice.Mic}">
                   <Text id="voice-recognition-label" Text="Speech recognition" FontSize="13" FontWeight="650" />
                   <Input id="voice-recognition" Type="Select" AccessibleName="Transcription model" HorizontalAlignment="Stretch" MinHeight="42" Padding="16 10" />
-                  <Button id="voice-install" IsVisible="{Binding Voice.Install}" Content="{Binding Voice.InstallLabel}" HorizontalAlignment="Left" Padding="15 8" CornerRadius="18" MinHeight="36" />
+                  <Button id="voice-install" IsVisible="{Binding Voice.Install}" HorizontalAlignment="Left" Padding="15 8" CornerRadius="18" MinHeight="36" AccessibleName="Download speech recognition model">
+                    <Container id="voice-download-content" Type="Horizontal Stack" CellGap="8" IsHitTestVisible="False">
+                      <Image id="voice-download-icon" Source="icon:download" Width="16" Height="16" VerticalAlignment="Center" />
+                      <Text id="voice-download-label" Text="{Binding Voice.InstallLabel}" VerticalAlignment="Center" FontSize="13" />
+                    </Container>
+                  </Button>
+                  <Container id="voice-draft-choice" Type="Grid" ColumnSizes="1fr Auto" CellGap="10" IsVisible="{Binding Voice.CanReview}">
+                    <Text id="voice-draft-label" Text="Review words before sending" VerticalAlignment="Center" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+                    <Input id="voice-review" Column="1" Type="Switch" Checked="{Binding Voice.Review, mode=TwoWay, fallback=false}" AccessibleName="Review words before sending" />
+                  </Container>
                   <Text id="voice-publisher" Text="Whisper from Hugging Face · verified before use" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding Voice.Install}" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
               </Container>
@@ -53,6 +62,15 @@
         </Container>
         <Container id="voice-live" Type="Grid" Row="1" RowSizes="Auto 1fr Auto" CellGap="12" IsVisible="{Binding Voice.Live}" MaxWidth="900" HorizontalAlignment="Stretch">
           <Container id="voice-stage" Type="Vertical Stack" CellGap="10" Background="{Resource CuiPanelBrush}" Padding="22" CornerRadius="22">
+            <Container id="voice-level" Type="Overlay" Width="68" Height="68" CornerRadius="34" HorizontalAlignment="Center" Background="{Resource CuiAccentSoftBrush}">
+              <Container id="voice-signal" Type="Horizontal Stack" CellGap="4" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Container id="voice-bar-one" Type="Overlay" Width="5" Height="{Binding Voice.BarEdge}" CornerRadius="3" VerticalAlignment="Center" Background="{Resource CuiAccentPrimaryBrush}" />
+                <Container id="voice-bar-two" Type="Overlay" Width="5" Height="{Binding Voice.BarMiddle}" CornerRadius="3" VerticalAlignment="Center" Background="{Resource CuiAccentPrimaryBrush}" />
+                <Container id="voice-bar-three" Type="Overlay" Width="5" Height="{Binding Voice.BarCenter}" CornerRadius="3" VerticalAlignment="Center" Background="{Resource CuiAccentPrimaryBrush}" />
+                <Container id="voice-bar-four" Type="Overlay" Width="5" Height="{Binding Voice.BarMiddle}" CornerRadius="3" VerticalAlignment="Center" Background="{Resource CuiAccentPrimaryBrush}" />
+                <Container id="voice-bar-five" Type="Overlay" Width="5" Height="{Binding Voice.BarEdge}" CornerRadius="3" VerticalAlignment="Center" Background="{Resource CuiAccentPrimaryBrush}" />
+              </Container>
+            </Container>
             <Text id="voice-state" Text="{Binding Voice.State}" FontSize="19" FontWeight="750" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" />
             <Text id="voice-state-note" Text="{Binding Voice.StateNote}" HorizontalAlignment="Center" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" TextAlignment="Center" />
             <Container id="voice-controls" Type="Wrap" CellGap="7" HorizontalAlignment="Center">

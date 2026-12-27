@@ -322,7 +322,12 @@ public sealed partial class CallCoordinator : ICallCoordinator, ICallImageInput,
 
         await InterruptAsync(cancellationToken).ConfigureAwait(false);
         SetState(CallState.Transcribing, "Push-to-talk recording… release to send");
-        await _speechInput.BeginPushToTalkAsync(cancellationToken).ConfigureAwait(false);
+        try { await _speechInput.BeginPushToTalkAsync(cancellationToken).ConfigureAwait(false); }
+        catch
+        {
+            if (IsActive && State == CallState.Transcribing) SetState(CallState.Listening, "Couldn’t start recording.");
+            throw;
+        }
     }
 
     /// <summary>
@@ -331,9 +336,14 @@ public sealed partial class CallCoordinator : ICallCoordinator, ICallImageInput,
     public async Task EndPushToTalkAsync(CancellationToken cancellationToken)
     {
         EnsureActive();
-        if (!_speechInput.IsAvailable || IsMuted || State == CallState.Paused) return;
+        if (IsMuted || State == CallState.Paused) return;
         SetState(CallState.Transcribing, "Transcribing…");
-        await _speechInput.EndPushToTalkAsync(cancellationToken).ConfigureAwait(false);
+        try { await _speechInput.EndPushToTalkAsync(cancellationToken).ConfigureAwait(false); }
+        finally
+        {
+            if (IsActive && State == CallState.Transcribing)
+                SetState(CallState.Listening, "Ready.");
+        }
     }
 
     /// <summary>
@@ -816,6 +826,7 @@ public sealed partial class CallCoordinator : ICallCoordinator, ICallImageInput,
                 break;
             case SpeechInputEventKind.PartialTranscript when !string.IsNullOrWhiteSpace(inputEvent.Text):
                 if (_discardTranscriptUntilSpeechStarted) break;
+                if (_options is { ReviewSpeech: true, InputMode: CallInputMode.PushToTalk }) break;
                 if (_partialUserMessageId == Guid.Empty) _partialUserMessageId = Guid.NewGuid();
                 TranscriptChanged?.Invoke(this, new(
                     _partialUserMessageId, MessageRole.User, inputEvent.Text!, false, false));
@@ -826,6 +837,15 @@ public sealed partial class CallCoordinator : ICallCoordinator, ICallImageInput,
                 if (_partialUserMessageId == Guid.Empty) _partialUserMessageId = Guid.NewGuid();
                 var messageId = _partialUserMessageId;
                 _partialUserMessageId = Guid.Empty;
+                if (_options is { ReviewSpeech: true, InputMode: CallInputMode.PushToTalk })
+                {
+                    // Reviewed speech belongs to the draft. No message, reaction,
+                    // model request or saved transcript until explicit Send.
+                    TranscriptChanged?.Invoke(this, new(messageId, MessageRole.User, inputEvent.Text!, false, true)
+                        { IsDraft = true });
+                    SetState(CallState.Listening, "Review your words before sending.");
+                    break;
+                }
                 var reactions = _voiceReactionRuntime?.ObserveFinal(inputEvent.Text!);
                 if (_voiceReactionRuntime is not null && reactions is { Count: 0 })
                     break;

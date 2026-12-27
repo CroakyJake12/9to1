@@ -35,6 +35,7 @@ public sealed record CallStartOptions(
     // Existing call sites opt into speech by starting a voice call. The
     // standalone workspace's typed mode must never open a microphone.
     public bool EnableSpeechInput { get; init; } = true;
+    public bool ReviewSpeech { get; init; }
     public bool? KeepTranscript { get; init; }
     public bool RequireLocalModel { get; init; }
     public bool WarmOnStart { get; init; } = true;
@@ -175,6 +176,7 @@ public sealed class CallTranscriptEventArgs(
     /// Gets or updates was interrupted, the bindable or domain state represented by this property.
     /// </summary>
     public bool WasInterrupted { get; } = wasInterrupted;
+    public bool IsDraft { get; init; }
 }
 
 /// <summary>
