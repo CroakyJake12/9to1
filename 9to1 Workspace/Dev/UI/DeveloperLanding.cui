@@ -37,16 +37,13 @@
         </Container>
         <Container Type="Vertical Stack" CellGap="9" Padding="13 0" IsVisible="{Binding StartSidebarLabels}">
           <Text Text="DEVELOP" FontSize="10" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
-          <Text Text="Open a project to edit source, inspect its preview or run its declared tasks." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
         <Container id="dev-start-stacks-card" Type="Vertical Stack" CellGap="7" Padding="13" CornerRadius="14" Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" IsVisible="{Binding StartSidebarLabels}">
           <Container Type="Horizontal Stack" CellGap="8">
             <Image Source="icon:layers" Width="16" Height="16" VerticalAlignment="Center" id="landing-icon-5" />
             <Text Text="Stacks" FontSize="13" FontWeight="750" VerticalAlignment="Center" />
           </Container>
-          <Text Text="Review branches and resolve changes for a registered project in Stacks. Open Files, select the project folder, then choose Open in Stacks." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-          <Button id="dev-start-open-stacks" Content="Open Files for Stacks" Action="dev.start.open-stacks" IsEnabled="{Binding StartCanNavigate}" MinHeight="34" Padding="12 6" CornerRadius="12" HorizontalAlignment="Left" AccessibleName="Open Files to reach Stacks for a registered project" />
-          <Text id="dev-start-stacks-status" Text="{Binding StacksActionStatus}" IsVisible="{Binding StacksActionStatusVisible}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
+          <Text Text="Use Open in Stacks on a saved project to review its domains, compare changes and resolve conflicts." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
       </Container>
       <Container Type="Vertical Stack" id="dev-start-main" Column="1" CellGap="18" Padding="{Binding StartPagePadding}" VerticalScrolling="True" HorizontalScrolling="False" Background="{Resource CuiTransparentBrush}">
@@ -59,18 +56,6 @@
           </Container>
           <Container id="dev-landing-heading-actions" Type="Wrap" CellGap="9" Column="{Binding StartHeadingActionColumn}" Row="{Binding StartHeadingActionRow}" VerticalAlignment="Center" HorizontalAlignment="{Binding StartHeadingActionAlignment}">
             <Button Content="Back to projects" Action="dev.start.projects" id="dev-start-back" IsVisible="{Binding StartShowsBack}" IsEnabled="{Binding StartCanNavigate}" MinHeight="38" Padding="15 8" CornerRadius="19" Chromeless="True" />
-            <Button id="dev-heading-open" Action="dev.start.open" IsVisible="{Binding StartIsProjects}" IsEnabled="{Binding StartCanNavigate}" MinHeight="38" Padding="15 8" CornerRadius="19" AccessibleName="Open project">
-              <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
-                <Image Source="icon:folder-open" Width="16" Height="16" VerticalAlignment="Center" id="landing-icon-6" />
-                <Text Text="Open project" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
-              </Container>
-            </Button>
-            <Button id="dev-heading-new" Action="dev.start.new" IsVisible="{Binding StartIsProjects}" IsEnabled="{Binding StartCanNavigate}" MinHeight="38" Padding="16 8" CornerRadius="19" AccentRole="Primary" AccessibleName="New project">
-              <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
-                <Image Source="icon:plus" Width="16" Height="16" VerticalAlignment="Center" id="landing-icon-7" />
-                <Text Text="New project" FontSize="13" FontWeight="750" VerticalAlignment="Center" />
-              </Container>
-            </Button>
           </Container>
         </Container>
         <Container id="dev-start-cards" Type="Grid" ColumnSizes="1fr 1fr 1fr" RowSizes="Auto" CellGap="14" IsVisible="{Binding StartIsProjects}">
@@ -278,6 +263,7 @@
             <Button id="dev-open-selected-space" action="dev.references.open-space" content="Open Space" Interactive="{Binding CanOpenSpace}" IsVisible="{Binding CanOpenSpace}" accessible-name="Open the selected Space" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
             <Button Content="{Binding StartDiagnosticsLabel}" Action="dev.start.diagnostics" id="dev-project-details-toggle" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
           </Container>
+          <Text id="dev-stacks-action-status" Text="{Binding StacksActionStatus}" IsVisible="{Binding StacksActionStatusVisible}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" Role="status" accessible-name="Stacks open status" />
           <Container Type="Vertical Stack" id="dev-projects-empty" CellGap="10" Padding="28 34" Background="{Resource CuiPanelBrush}" CornerRadius="20" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" IsVisible="{Binding StartEmptyProjects}" Role="status" HorizontalAlignment="Stretch">
             <Container Type="Grid" Width="52" Height="52" CornerRadius="14" Background="{Resource CuiPanel2Brush}" HorizontalAlignment="Center">
               <Image Source="icon:folder-open" Width="25" Height="25" HorizontalAlignment="Center" VerticalAlignment="Center" id="landing-icon-15" />
@@ -285,8 +271,6 @@
             <Text Text="{Binding StartEmptyTitle}" FontSize="17" FontWeight="750" TextAlignment="Center" TextWrapping="Wrap" />
             <Text Text="{Binding StartEmptyMessage}" TextWrapping="Wrap" TextAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" MaxWidth="520" HorizontalAlignment="Center" />
             <Container Type="Wrap" CellGap="8" HorizontalAlignment="Center">
-              <Button id="dev-empty-new" Content="New project" Action="dev.start.new" IsVisible="{Binding StartEmptyCanStart}" IsEnabled="{Binding StartCanNavigate}" AccentRole="Primary" MinHeight="36" Padding="16 7" CornerRadius="18" />
-              <Button id="dev-empty-open" Content="Open project" Action="dev.start.open" IsVisible="{Binding StartEmptyCanStart}" IsEnabled="{Binding StartCanNavigate}" MinHeight="36" Padding="16 7" CornerRadius="18" />
               <Button id="dev-empty-clear-search" Content="Clear search" Action="dev.references.clear-search" IsVisible="{Binding StartEmptyIsSearch}" MinHeight="36" Padding="16 7" CornerRadius="18" />
             </Container>
           </Container>
@@ -308,7 +292,7 @@
                 </Container>
                 <Container Type="Wrap" Column="{Binding StartProjectToolsColumn}" CellGap="6" VerticalAlignment="Center">
                   <Button id="dev-open-task" action="dev.references.open-task" content="{Binding item.OpenLabel}" Interactive="{Binding item.CanOpen}" accessible-name="{Binding item.OpenAccessibleName}" HorizontalAlignment="Left" FontSize="12" MinHeight="32" Padding="11 6" CornerRadius="16" />
-                  <Button id="dev-open-stacks-task" Action="dev.references.open-stacks" Content="Stacks" Interactive="{Binding item.CanOpenStacks}" IsVisible="{Binding item.CanOpenStacks}" AccessibleName="Open this project in Stacks" FontSize="12" MinHeight="32" Padding="10 5" CornerRadius="16" />
+                  <Button id="dev-open-stacks-task" Action="dev.references.open-stacks" Content="Open in Stacks" Interactive="{Binding item.CanOpenStacks}" IsVisible="{Binding item.CanOpenStacks}" AccessibleName="Open this project in Stacks" FontSize="12" MinHeight="32" Padding="10 5" CornerRadius="16" />
                   <Button id="dev-project-pin" Content="{Binding item.PinLabel}" Action="dev.setup.pin-project" IsEnabled="{Binding item.CanPin}" AccessibleName="Pin or unpin this exact project" FontSize="12" MinHeight="32" Padding="10 5" CornerRadius="16" />
                   <Button Content="{Binding item.DetailsLabel}" Action="dev.start.details" AccessibleName="Inspect this project reference" FontSize="12" MinHeight="32" Padding="10 5" CornerRadius="16" />
                 </Container>

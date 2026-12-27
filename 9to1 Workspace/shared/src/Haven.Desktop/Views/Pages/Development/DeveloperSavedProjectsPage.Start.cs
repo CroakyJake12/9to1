@@ -60,9 +60,9 @@ public sealed partial class DeveloperSavedProjectsPage
                 await PublishAsync(original, () => _stacksActionStatus = message).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
-            catch (Exception error)
+            catch
             {
-                await PublishAsync(original, () => _stacksActionStatus = "Stacks couldn’t be opened from here: " + error.Message).ConfigureAwait(false);
+                await PublishAsync(original, () => _stacksActionStatus = "Stacks couldn’t be opened from here. Try again, or open Files and select the registered project folder.").ConfigureAwait(false);
             }
         }));
     }
@@ -100,7 +100,7 @@ public sealed partial class DeveloperSavedProjectsPage
                 "new" => _editingSetupDraftWasSaved ? SetupDraftDescription() : "Name the project, choose the location that will contain it and pick a starting point.",
                 "open" => "Choose a saved project or open existing source.",
                 "extension" => "An extension needs a target SDK and a compatible contribution.",
-                _ => "Your development workspace"
+                _ => "Pick up where you left off, or start something new."
             },
             "StartProjectsSelected" => _startSurface == "projects",
             "StartIsProjects" => _startSurface == "projects",
@@ -133,7 +133,7 @@ public sealed partial class DeveloperSavedProjectsPage
             "StartEmptyMessage" => !_metadataAvailable ? _status : !_manualMetadataAvailable ? _manualCatalogStatus :
                 _projectView == "pinned" ? "Pin a project or setup draft to keep it here. Pinning never changes its files." :
                 _projectQuery.Trim().Length > 0 ? "No saved project or setup draft matches this search. Clear it to see all projects again." :
-                "Create a project from a starting point, or open a folder that already contains your work.",
+                "Nothing here yet. Use the options above to create or open a project.",
             "StartEmptyCanStart" => _metadataAvailable && _manualMetadataAvailable && _projectView != "pinned",
             "StartEmptyIsSearch" => _metadataAvailable && _projectView != "pinned" && _projectQuery.Trim().Length > 0,
             "StartDiagnosticsVisible" => _showStartDiagnostics,

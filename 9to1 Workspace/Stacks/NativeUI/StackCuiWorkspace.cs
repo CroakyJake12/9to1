@@ -167,6 +167,8 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
             "CanOpenInBuild" => IsActionAvailable("9to1.Stacks.OpenInBuild"),
             "HasSelectedSource" => _tab?.SelectedPath is not null,
             "HasDraft" => HasDraft, "CanEditText" => CanEditText, "CanApply" => IsActionAvailable("9to1.Stacks.ApplyText"),
+            "CanEditSourcePath" => !_busy && !IsRetiring && _registeredProjectId is null &&
+                _tab is { SelectedPath: null } sourceTab && sourceTab.Source.Actor.Can(StackCapability.Contribute),
             "CanCreateDomain" => IsActionAvailable("9to1.Stacks.CreateDomain"), "CanCommit" => IsActionAvailable("9to1.Stacks.Commit"),
             "CanNavigate" => !_busy && !IsRetiring && !HasDraft,
             "DomainPageLabel" => $"Domains · page {(_tab?.DomainPage ?? 0) + 1}",

@@ -639,14 +639,14 @@
               <Image Source="icon:layers" Width="18" Height="18" VerticalAlignment="Center" id="workbench-icon-8" />
               <Text Text="Stacks" FontSize="15" FontWeight="750" VerticalAlignment="Center" />
             </Container>
-            <Text Text="Review protected domains, compare committed changes and resolve conflicts for this registered project in Stacks. Stacks never pushes or changes Main without an explicit review." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
-            <Button id="dev-open-stacks" action="dev.open-stacks" Interactive="{Binding CanOpenStacks}" HorizontalAlignment="Left" MinHeight="34" Padding="14 6" CornerRadius="17" AccessibleName="Open Files to reach Stacks for this registered project">
+            <Text Text="Review protected domains, compare changes and resolve conflicts for this project in Stacks." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+            <Button id="dev-open-stacks" action="dev.open-stacks" Interactive="{Binding CanOpenStacks}" HorizontalAlignment="Left" MinHeight="34" Padding="14 6" CornerRadius="17" AccessibleName="Open this project in Stacks">
               <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
                 <Image Source="icon:layers" Width="15" Height="15" VerticalAlignment="Center" id="workbench-icon-9" />
-                <Text Text="Open Files for Stacks" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
+                <Text Text="Open in Stacks" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
               </Container>
             </Button>
-            <Text Text="In Files, select this project’s registered folder and choose Open in Stacks. Returning here keeps your unsaved editor drafts." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" />
+            <Text Text="Opens this project’s registered Stacks folder. Returning here keeps your unsaved editor drafts." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" />
           </Container>
         </Container>
         <Container id="dev-context-panel" Type="Vertical Stack" Row="0" Column="{Binding LayoutEditorColumn}" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18" Padding="12" CellGap="7" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding DevContextPanelOpen}" AccessibleName="Development context beside active project">

@@ -65,9 +65,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 await PublishAsync(original, () => _status = "Files opened. Select this project’s registered folder and choose Open in Stacks. Your drafts remain here.").ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
-            catch (Exception error)
+            catch
             {
-                await PublishAsync(original, () => _status = "Stacks couldn’t be opened from here: " + error.Message + " Your drafts remain in this tab.").ConfigureAwait(false);
+                await PublishAsync(original, () => _status = "Stacks couldn’t be opened from here. Try again, or open Files and select the registered project folder. Your drafts remain in this tab.").ConfigureAwait(false);
             }
         }));
     }

@@ -90,9 +90,9 @@
               <Text Text="Select a registered project folder in Files and open it in Stacks." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
           </Container>
-          <Container Type="Vertical Stack" CellGap="6" Padding="12" Background="{Resource CuiPanel2Brush}" CornerRadius="12">
-            <Text Text="Protected domains" FontSize="12" FontWeight="700" />
-            <Text Text="Root protects the main branch and its history. Frozen resources keep their boundary until an authorised review thaws them. Accepting a resolution without merging never commits it." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Container Type="Vertical Stack" CellGap="4" Padding="12" Background="{Resource CuiPanel2Brush}" CornerRadius="12">
+            <Text Text="Protected boundaries" FontSize="12" FontWeight="700" />
+            <Text Text="Root, Frozen and merge rules are explained in About Stacks." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
         </Container>
 
@@ -163,23 +163,23 @@
           <Container Type="Vertical Stack" CellGap="6" MaxWidth="680" HorizontalAlignment="Left">
             <Text Text="STACKS" FontSize="11" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
             <Text Text="{Binding HomePage}" FontSize="30" FontWeight="800" TextWrapping="Wrap" />
-            <Text Text="Stacks connects a project’s shared source with its Main, Branch, Twig and Leaf development domains. Open an authorised project to inspect its source, compare committed changes and review conflicts before anything is merged." FontSize="14" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="Inspect a project’s shared source, follow its development domains and review changes before they are merged." FontSize="14" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Container Type="Grid" ColumnSizes="1fr 1fr 1fr" RowSizes="Auto" CellGap="12">
             <Container Type="Vertical Stack" CellGap="6" Padding="16" Background="{Resource CuiPanelBrush}" CornerRadius="16" BorderColor="{Resource CuiLineBrush}" BorderThickness="1">
               <Image Source="icon:layers" Width="20" Height="20" HorizontalAlignment="Left" id="stacks-icon-11" />
               <Text Text="Domains" FontSize="14" FontWeight="750" />
-              <Text Text="Move between Main, Branch, Twig and Leaf without losing project identity." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Move between Main, Branch, Twig and Leaf." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
             <Container Column="1" Type="Vertical Stack" CellGap="6" Padding="16" Background="{Resource CuiPanelBrush}" CornerRadius="16" BorderColor="{Resource CuiLineBrush}" BorderThickness="1">
               <Image Source="icon:shield-check" Width="20" Height="20" HorizontalAlignment="Left" id="stacks-icon-12" />
               <Text Text="Protected boundaries" FontSize="14" FontWeight="750" />
-              <Text Text="Root and Frozen resources stay protected while you review changes." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Root and Frozen resources keep their restrictions." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
             <Container Column="2" Type="Vertical Stack" CellGap="6" Padding="16" Background="{Resource CuiPanelBrush}" CornerRadius="16" BorderColor="{Resource CuiLineBrush}" BorderThickness="1">
               <Image Source="icon:file" Width="20" Height="20" HorizontalAlignment="Left" id="stacks-icon-13" />
               <Text Text="Review before merge" FontSize="14" FontWeight="750" />
-              <Text Text="Compare base, local, incoming and proposed content before accepting a resolution." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Compare base, local, incoming and proposed content." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
           </Container>
           <Container Type="Vertical Stack" IsVisible="{Binding NoProjects}" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="16" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" MaxWidth="620" HorizontalAlignment="Left">
@@ -267,6 +267,10 @@
               </Container>
               <Text Column="1" Text="{Binding SourcePath}" IsVisible="{Binding HasSelectedSource}" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="360" />
             </Container>
+            <Container Type="Vertical Stack" CellGap="4" IsVisible="{Binding CanEditSourcePath}">
+              <Text Text="New file path" FontSize="12" FontWeight="700" />
+              <Input name="StacksSourcePath" accessible-name="Source path" PlaceholderText="For example notes/new-file.txt" Type="Text" Value="{Binding SourcePath, mode=TwoWay}" Interactive="{Binding CanEditSourcePath}" MinHeight="36" />
+            </Container>
             <Input IsVisible="{Binding ShowsAuthoring}" name="StacksSourceEditor" min-height="220" accessible-name="Effective source text" PlaceholderText="Select a file or create a new text file" Type="Text" Value="{Binding SourceText, mode=TwoWay}" Multiline="True" FontFamily="monospace" FontSize="13" Interactive="{Binding CanEditText}" />
             <Container Type="Wrap" CellGap="8" IsVisible="{Binding ShowsAuthoring}">
               <Button name="StacksApplyText" Action="9to1.Stacks.ApplyText" Content="Save working change" Interactive="{Binding CanApply}" AccentRole="Primary" MinHeight="34" Padding="14 6" CornerRadius="17" />
@@ -283,7 +287,7 @@
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
               <Container Type="Vertical Stack" CellGap="2">
                 <Text Text="Changes against parent" FontSize="15" FontWeight="750" />
-                <Text Text="Added, removed and changed lines between the inherited base and the effective source. Nothing is committed by viewing this comparison." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text Text="Line changes between the inherited base and the effective source." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
               <Text Column="1" Text="{Binding DiffPageLabel}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
             </Container>
@@ -314,14 +318,14 @@
 
           <Container Type="Vertical Stack" CellGap="8" Background="{Resource CuiPanelBrush}" CornerRadius="16" Padding="16" BorderColor="{Resource CuiLineBrush}" BorderThickness="1">
             <Text Text="Promotion comparison" FontSize="15" FontWeight="750" />
-            <Text Text="Compare committed changes with the parent domain before promoting. Comparison only: no merge or push occurs." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="Compare committed changes with the parent domain." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             <Button name="StacksPreviewPromotion" Action="9to1.Stacks.PreviewPromotion" Content="Compare committed changes with parent" Interactive="{Binding CanPreviewPromotion}" HorizontalAlignment="Left" MinHeight="34" Padding="14 6" CornerRadius="17" />
             <Container Type="Vertical Stack" CellGap="4" Padding="12" Background="{Resource CuiPanel2Brush}" CornerRadius="12">
               <Text Text="{Binding PromotionSummary}" FontFamily="monospace" FontSize="12" TextWrapping="Wrap" AccessibleName="Read-only source and parent revision comparison" />
             </Container>
             <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding ShowsAuthoring}" Padding="12" Background="{Resource CuiPanel2Brush}" CornerRadius="12">
               <Text Text="Commit working changes" FontSize="13" FontWeight="700" />
-              <Text Text="A commit records your saved working changes in this domain. It does not merge or push." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Records saved working changes in this domain." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Input name="StacksCommitMessage" AccessibleName="Commit message" PlaceholderText="Describe this change" Type="Text" Value="{Binding CommitMessage, mode=TwoWay}" MinHeight="36" />
               <Button name="StacksCommit" Action="9to1.Stacks.Commit" Content="Commit working changes" Interactive="{Binding CanCommit}" HorizontalAlignment="Left" MinHeight="34" Padding="14 6" CornerRadius="17" AccentRole="Primary" />
             </Container>
