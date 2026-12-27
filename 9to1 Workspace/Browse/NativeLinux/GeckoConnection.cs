@@ -42,11 +42,11 @@ internal sealed class GeckoProfilePool
     internal GeckoProfilePool(FirefoxRuntimeResolver? resolver = null)
     {
         var r = resolver ?? FirefoxRuntimeResolver.Instance;
-        _connect = (profile, token) =>
+        _connect = async (profile, token) =>
         {
-            var runtime = r.Find() ?? throw new PlatformNotSupportedException(
+            var runtime = await Task.Run(r.ForLaunch, token).ConfigureAwait(false) ?? throw new PlatformNotSupportedException(
                 "No verified Firefox (Gecko) runtime is available on this Linux system.");
-            return GeckoConnection.StartAsync(profile, runtime, token);
+            return await GeckoConnection.StartAsync(profile, runtime, token).ConfigureAwait(false);
         };
     }
 

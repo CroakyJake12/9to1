@@ -129,7 +129,7 @@ internal sealed class GeckoBiDiClient : IAsyncDisposable
                     if (pending is null) continue;
                     if (root.TryGetProperty("result", out var resultEl))
                         pending.TrySetResult(resultEl.Clone());
-                    else if (root.TryGetProperty("error", out var errorEl))
+                    else if (root.TryGetProperty("error", out _))
                     {
                         // Firefox error strings may quote a script, URL or pasted content.
                         // Never propagate renderer-supplied text into a host receipt.

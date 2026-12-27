@@ -65,6 +65,8 @@ public class FirefoxRuntimeResolver
 
     internal const string EnvironmentKey = "HAVEN_FIREFOX_RUNTIME_MANIFEST";
     internal const string InstalledRoot = "/opt/9to1";
+    // Generated from the signature-verified Mozilla archive by stage-firefox-linux.py.
+    internal const string ManifestPin = "82f72e7b4aafa47e46863ca05c8ed35907d788cbaca718f3cd80490f96ce8951";
     internal const string ManifestRel = "engines/firefox/runtime-manifest.json";
     internal const string ManifestSchema = "9to1.firefox-explicit-runtime/v1";
 
@@ -73,16 +75,20 @@ public class FirefoxRuntimeResolver
         long BinaryLength, long BinaryTicks, long RootTicks, FirefoxRuntime Value);
     private CacheEntry? _cache;
 
-    public virtual FirefoxRuntime? Find()
+    public virtual FirefoxRuntime? Find() => Resolve(launch: false);
+
+    internal FirefoxRuntime? ForLaunch() => Resolve(launch: true);
+
+    private FirefoxRuntime? Resolve(bool launch)
     {
         if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return null;
-        return FindVerified(Path.Combine(InstalledRoot, ManifestRel), requireProtectedRoot: true)
-            ?? FindVerified(Environment.GetEnvironmentVariable(EnvironmentKey), requireProtectedRoot: false)
-            ?? FindBundledVerified()
+        return FindVerified(Path.Combine(InstalledRoot, ManifestRel), requireProtectedRoot: true, launch)
+            ?? FindBundledVerified(launch)
+            ?? FindVerified(Environment.GetEnvironmentVariable(EnvironmentKey), requireProtectedRoot: false, launch)
             ?? FindSnap();
     }
 
-    private FirefoxRuntime? FindBundledVerified()
+    private FirefoxRuntime? FindBundledVerified(bool launch)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var candidates = new List<string>();
@@ -101,13 +107,13 @@ public class FirefoxRuntimeResolver
         if (!string.IsNullOrWhiteSpace(processPath)) AddDir(Path.GetDirectoryName(processPath));
         foreach (var dir in candidates)
         {
-            var found = FindVerified(Path.Combine(dir, ManifestRel), requireProtectedRoot: false);
+            var found = FindVerified(Path.Combine(dir, ManifestRel), requireProtectedRoot: false, launch);
             if (found is not null) return found;
         }
         return null;
     }
 
-    private FirefoxRuntime? FindVerified(string? manifestPath, bool requireProtectedRoot)
+    private FirefoxRuntime? FindVerified(string? manifestPath, bool requireProtectedRoot, bool launch)
     {
         if (!OperatingSystem.IsLinux()) return null;
         if (string.IsNullOrWhiteSpace(manifestPath) || !Path.IsPathFullyQualified(manifestPath)) return null;
@@ -120,7 +126,7 @@ public class FirefoxRuntimeResolver
         var binaryName = binary?.FullName ?? "";
         lock (_cacheGate)
         {
-            if (_cache is { } hit && hit.Manifest == manifestPath && hit.ManifestLength == mStamp.Length &&
+            if (!launch && _cache is { } hit && hit.Manifest == manifestPath && hit.ManifestLength == mStamp.Length &&
                 hit.ManifestTicks == mStamp.Ticks && hit.Binary == binaryName &&
                 hit.BinaryLength == bStamp.Length && hit.BinaryTicks == bStamp.Ticks && hit.RootTicks == dirStamp)
                 return hit.Value;
@@ -131,9 +137,12 @@ public class FirefoxRuntimeResolver
             if (root is null) return null;
             for (DirectoryInfo? parent = root; parent is not null; parent = parent.Parent)
                 if (parent.LinkTarget is not null) return null;
+            var binRoot = Path.Combine(root.FullName, "firefox");
+            if (!Directory.Exists(binRoot) || new DirectoryInfo(binRoot).LinkTarget != null) return null;
             if (requireProtectedRoot && (!ProtectedObject(manifest.FullName, allowSymlink: false) || !ProtectedObject(root.FullName, allowSymlink: false)))
                 return null;
             var inventory = File.ReadAllBytes(manifest.FullName);
+            if (!Convert.ToHexString(SHA256.HashData(inventory)).Equals(ManifestPin, StringComparison.OrdinalIgnoreCase)) return null;
             using var json = JsonDocument.Parse(inventory);
             var value = json.RootElement;
             if (value.ValueKind != JsonValueKind.Object ||
@@ -160,12 +169,19 @@ public class FirefoxRuntimeResolver
                 if (!Sha256Equals(sha, full)) return null;
             }
             if (!declared.Contains("firefox/firefox")) return null;
-            var binRoot = Path.Combine(root.FullName, "firefox");
-            if (!Directory.Exists(binRoot)) return null;
-            foreach (var entry in new DirectoryInfo(binRoot).EnumerateFileSystemInfos("*", SearchOption.AllDirectories))
+            var dirs = new Stack<DirectoryInfo>();
+            dirs.Push(new DirectoryInfo(binRoot));
+            while (dirs.TryPop(out var dir))
             {
-                if (entry.LinkTarget is not null) return null;
-                if (entry is FileInfo && !declared.Contains("firefox/" + Path.GetRelativePath(binRoot, entry.FullName).Replace('\\', '/'))) return null;
+                if (requireProtectedRoot && !ProtectedObject(dir.FullName, allowSymlink: false)) return null;
+                foreach (var entry in dir.EnumerateFileSystemInfos())
+                {
+                    if (entry.LinkTarget is not null) return null;
+                    var rel = "firefox/" + Path.GetRelativePath(binRoot, entry.FullName);
+                    if (entry is DirectoryInfo child && declared.Any(path => path.StartsWith(rel + "/", StringComparison.Ordinal)))
+                        dirs.Push(child);
+                    else if (entry is not FileInfo || !declared.Contains(rel)) return null;
+                }
             }
             var binaryPath = Path.Combine(binRoot, "firefox");
             using (var handle = File.OpenRead(binaryPath))
