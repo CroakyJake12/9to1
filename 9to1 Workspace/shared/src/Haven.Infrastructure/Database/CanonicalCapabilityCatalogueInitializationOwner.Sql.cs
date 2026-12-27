@@ -37,25 +37,28 @@ public sealed partial class CanonicalCapabilityCatalogueInitializationOwner
         var rawRows = new List<object?[]>(); var rowDigests = new Dictionary<Guid, string>(); string[] columns = [];
         try
         {
+            command = lease.CreateOriginalCommand();
             lease.InvokeOriginalSource(() =>
             {
-                command = lease.Connection.CreateCommand(); command.Transaction = lease.Transaction;
+                command.Transaction = lease.Transaction;
                 command.CommandText = "SELECT type FROM sqlite_master WHERE name='capabilities';";
             });
             if (await lease.ReadOriginalSourceAsync(() => command!.ExecuteScalarAsync(token)).ConfigureAwait(false) is not "table")
                 throw new InvalidDataException("The actual owning SQLite initialization must prepare the capabilities table; setup never creates or repairs schema.");
             await lease.CloseOriginalResourceAsync(command!).ConfigureAwait(false); command = null;
+            command = lease.CreateOriginalCommand();
             lease.InvokeOriginalSource(() =>
             {
-                command = lease.Connection.CreateCommand(); command.Transaction = lease.Transaction;
+                command.Transaction = lease.Transaction;
                 command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND tbl_name IN ('capabilities','settings');";
             });
             if (Convert.ToInt64(await lease.ReadOriginalSourceAsync(() => command!.ExecuteScalarAsync(token)).ConfigureAwait(false)) != 0)
                 throw new InvalidDataException("Preserve custom capability/settings triggers for explicit recovery; setup cannot authorize their unknown side effects.");
             await lease.CloseOriginalResourceAsync(command!).ConfigureAwait(false); command = null;
+            command = lease.CreateOriginalCommand();
             lease.InvokeOriginalSource(() =>
             {
-                command = lease.Connection.CreateCommand(); command.Transaction = lease.Transaction;
+                command.Transaction = lease.Transaction;
                 command.CommandText = "SELECT * FROM capabilities ORDER BY id COLLATE BINARY LIMIT 1025;";
             });
             try { reader = await lease.ReadOriginalSourceAsync(() => rawReader = command!.ExecuteReaderAsync(token)).ConfigureAwait(false); }
@@ -93,9 +96,10 @@ public sealed partial class CanonicalCapabilityCatalogueInitializationOwner
         SqliteCommand? command = null; var errors = new List<Exception>(); Receipt? result = null;
         try
         {
+            command = lease.CreateOriginalCommand();
             lease.InvokeOriginalSource(() =>
             {
-                command = lease.Connection.CreateCommand(); command.Transaction = lease.Transaction;
+                command.Transaction = lease.Transaction;
                 command.CommandText = "SELECT value FROM settings WHERE key=$key;";
                 command.Parameters.AddWithValue("$key", ReceiptPrefix + operationId.ToString("N"));
             });
@@ -117,9 +121,11 @@ public sealed partial class CanonicalCapabilityCatalogueInitializationOwner
         SqliteCommand? command = null; var errors = new List<Exception>();
         try
         {
+            lease.InvokeOriginalSource(demand);
+            command = lease.CreateOriginalCommand();
             lease.InvokeOriginalSource(() =>
             {
-                demand(); command = lease.Connection.CreateCommand(); command.Transaction = lease.Transaction;
+                demand(); command.Transaction = lease.Transaction;
                 command.CommandText = "INSERT INTO settings(key,value,updated_at) VALUES($key,$value,$updated);";
                 command.Parameters.AddWithValue("$key", ReceiptPrefix + receipt.OperationId.ToString("N"));
                 command.Parameters.AddWithValue("$value", JsonSerializer.Serialize(receipt));

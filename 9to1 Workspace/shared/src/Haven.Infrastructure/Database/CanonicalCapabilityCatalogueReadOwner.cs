@@ -154,9 +154,10 @@ public sealed partial class CanonicalCapabilityCatalogueReadOwner : ICapabilityO
         Microsoft.Data.Sqlite.SqliteCommand? command = null; var errors = new List<Exception>(); object? result = null;
         try
         {
+            command = lease.CreateOriginalCommand();
             lease.InvokeOriginalSource(() =>
             {
-                command = lease.Connection.CreateCommand(); command.Transaction = lease.Transaction;
+                command.Transaction = lease.Transaction;
                 command.CommandText = "SELECT type FROM sqlite_master WHERE name=$name;";
                 command.Parameters.AddWithValue("$name", "capabilities");
             });
@@ -175,9 +176,10 @@ public sealed partial class CanonicalCapabilityCatalogueReadOwner : ICapabilityO
         var rows = new List<CapabilityDefinition>(); var errors = new List<Exception>();
         try
         {
+            command = lease.CreateOriginalCommand();
             lease.InvokeOriginalSource(() =>
             {
-                command = lease.Connection.CreateCommand(); command.Transaction = lease.Transaction;
+                command.Transaction = lease.Transaction;
                 command.CommandText = "SELECT * FROM capabilities WHERE is_enabled=1 ORDER BY owner_app_key,name LIMIT 1025;";
             });
             try { reader = await lease.ReadOriginalSourceAsync(() => actualReader = command!.ExecuteReaderAsync(token)).ConfigureAwait(false); }

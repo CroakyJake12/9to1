@@ -17,6 +17,8 @@ namespace Haven.Infrastructure;
 /// </summary>
 internal sealed class LocalOllamaClientAdapter(OllamaClient inner) : ILocalOllamaClient
 {
+    internal bool IsOptionalLocalDiscovery => inner.IsOptionalLocalDiscovery;
+
     /// <summary>
     /// Reports whether available async applies to the current state.
     /// </summary>

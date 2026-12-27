@@ -136,9 +136,10 @@ public sealed partial class CanonicalCapabilityCatalogueInitializationOwner
                 Demand(); SqliteCommand? command = null; var errors = new List<Exception>(); int changed = 0;
                 try
                 {
+                    command = pin.CreateOriginalCommand();
                     pin.InvokeOriginalSource(() =>
                     {
-                        command = pin.Connection.CreateCommand(); command.Transaction = pin.Transaction;
+                        command.Transaction = pin.Transaction;
                         CapabilityRepository.BindOriginalMissingBuiltInCommand(command, definition);
                     });
                     changed = await pin.ReadOriginalSourceAsync(() => command!.ExecuteNonQueryAsync(token)).ConfigureAwait(false);

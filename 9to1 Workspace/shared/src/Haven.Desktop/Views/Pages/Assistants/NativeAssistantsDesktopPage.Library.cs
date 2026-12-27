@@ -1,5 +1,6 @@
 #if !ANDROID
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Haven.Application;
 using Haven.Desktop.Services;
 using HavenOS.Apps.Assistants.NativeUI;
@@ -59,11 +60,18 @@ internal sealed partial class NativeAssistantsDesktopPage
                 current = await original.AwaitAsync(Acquire(original, () => imports.CompleteImportWithinOriginalSourceAsync(Scope, Keep, token)));
             else if (current.CanRetryAudit)
                 current = await original.AwaitAsync(Acquire(original, () => imports.RetryAuditWithinOriginalSourceAsync(Scope, Keep, token)));
-            else if (current is { State: HomeOriginalLocalStoreImportState.PendingApproval, RequestId: { } id })
+            // A click on Review access may open Home immediately. Neither the
+            // pending decision nor the following connection is auto-approved.
+            if (current is { State: HomeOriginalLocalStoreImportState.PendingApproval, RequestId: { } id } &&
+                imports.IsIssuedOriginalSnapshot(current) && current.StoreId == previous.StoreId)
             {
                 Dispatcher.UIThread.VerifyAccess();
                 var approvals = Acquire(original, () => _provider.GetRequiredService<HomeNativeApprovalWindowOwner>());
-                var decision = await original.AwaitAsync(Acquire(original, () => approvals.OpenAndObserveDecisionOriginalAsync(id, token)));
+                RequireView();
+                var theme = this.GetVisualAncestors().OfType<App.UnifiedWorkspaceHost>().FirstOrDefault()?.RecoveryTheme;
+                var decision = await original.AwaitAsync(Acquire(original, () => theme == null
+                    ? approvals.OpenAndObserveDecisionOriginalAsync(id, token)
+                    : approvals.PresentLibraryReviewAsync(_originalWindow, id, token, theme, null)));
                 if (!decision.MatchesRequest(id, _den.Actor))
                     throw new UnauthorizedAccessException("Review this request in the original profile.");
                 current = await Inspect();
@@ -79,7 +87,7 @@ internal sealed partial class NativeAssistantsDesktopPage
         return _presentedLibrary = current.State switch
         {
             HomeOriginalLocalStoreImportState.Imported => new AssistantLibraryReview(true, "Your local library is connected.", null),
-            HomeOriginalLocalStoreImportState.RequiresReview => new(false, "Connect this device’s existing 9to1 library to your local profile to see tools and integrations. Tool permissions are separate.", "Request access"),
+            HomeOriginalLocalStoreImportState.RequiresReview => new(false, "Connect this device’s existing 9to1 library to your local profile to see tools and integrations. Tool permissions are separate.", "Review access"),
             HomeOriginalLocalStoreImportState.PendingApproval => new(false, "Home needs your approval to connect this local library.", "Review in Home"),
             HomeOriginalLocalStoreImportState.Approved => new(false, "Home approved access. Connect this library to the current profile.", "Connect library"),
             HomeOriginalLocalStoreImportState.Declined => new(false, "Access declined. Your library is unchanged.", "Request again"),

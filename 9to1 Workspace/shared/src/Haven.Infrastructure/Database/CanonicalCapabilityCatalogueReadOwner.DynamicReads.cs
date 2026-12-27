@@ -99,9 +99,10 @@ public sealed partial class CanonicalCapabilityCatalogueReadOwner
         var errors = new List<Exception>(); var rows = new List<T>();
         try
         {
+            command = lease.CreateOriginalCommand();
             lease.InvokeOriginalSource(() =>
             {
-                command = lease.Connection.CreateCommand(); command.Transaction = lease.Transaction;
+                command.Transaction = lease.Transaction;
                 command.CommandText = fixedOriginalSql;
             });
             try { reader = await lease.ReadOriginalSourceAsync(() => actualReader = command!.ExecuteReaderAsync(token)).ConfigureAwait(false); }

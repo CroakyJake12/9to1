@@ -487,11 +487,17 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         var selected = local && LibrarySelection is { Length: > 0 and <= 128 } name &&
             !name.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format)
             ? name : null;
+        var localTools = local && request!.Scope is
+            { TargetAppId: "9to1.home.local-profile", ActionName: "home.profile.importStore",
+                IncludesAllObjects: false, Objects: [{ ObjectType: "local-resource-store", ObjectId: var store }] } &&
+            store?.StartsWith("canonical.sqlite:", StringComparison.Ordinal) == true &&
+            Guid.TryParseExact(store["canonical.sqlite:".Length..], "D", out var libraryId) && libraryId != Guid.Empty;
         var localTitle = local ? request!.Scope switch
         {
             { TargetAppId: "9to1.home.local-profile", ActionName: "home.profile.importStore",
                 Objects: [{ ObjectType: "local-resource-store", ObjectId: var target }] }
                 when target?.StartsWith("notes:", StringComparison.Ordinal) == true => "Connect local documents?",
+            _ when localTools => "Connect this device’s 9to1 library?",
             { TargetAppId: "write", ActionName: "write.library.read" } => "Show Write documents?",
             { TargetAppId: "boards", ActionName: "boards.library.read" } when selected is null => "Show Boards notebooks?",
             { TargetAppId: "boards", ActionName: "boards.library.read" } => "Open this notebook?",
@@ -506,6 +512,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             ? preview[(divider + HomeModelPickerFeatureProvider.DetailsHeading.Length)..] : localTitle is not null ? preview : "");
         SetOriginalModel("Preview", localModel ? preview[..divider] : localTitle is null ? preview : request!.Scope.ActionName switch
         {
+            "home.profile.importStore" when localTools => "Link the existing local database to this profile. This records ownership for 9to1 apps. Each tool still checks its own permissions.",
             "home.profile.importStore" => "Link the existing Write and Boards library on this device to the current profile.",
             "write.library.read" => "Show titles and document details in this Library tab. Document contents require a separate decision.",
             "boards.library.read" when selected is null => "Show notebook titles and details in this Library tab. Contents require a separate decision.",

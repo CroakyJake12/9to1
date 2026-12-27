@@ -79,7 +79,8 @@ public sealed class OllamaModelProvider(IOllamaClient client, IProviderConfigura
                 .Select(model => new ProviderModelDescriptor(Id, isLocal, model)).ToArray();
         }
         catch (HttpRequestException failure) when (!cancellationToken.IsCancellationRequested &&
-            isLocal && client is OllamaClient { IsOptionalLocalDiscovery: true } &&
+            isLocal && client is (LocalOllamaClientAdapter { IsOptionalLocalDiscovery: true } or
+                OllamaClient { IsOptionalLocalDiscovery: true }) &&
             (configuration is null || configuration.Endpoint == "http://127.0.0.1:11434/") &&
             failure.InnerException is System.Net.Sockets.SocketException
                 { SocketErrorCode: System.Net.Sockets.SocketError.ConnectionRefused })
