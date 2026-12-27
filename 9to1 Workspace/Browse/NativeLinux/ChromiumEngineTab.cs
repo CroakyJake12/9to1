@@ -1083,13 +1083,14 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
     {
         if (_view is not ChromiumEngineSurface surface || _retiring || _disposed) return;
         var generation = Interlocked.Read(ref _documentGeneration);
-        _ = QueueInputAsync(() => HandleClipboardActionAsync(surface, action, generation, plainOnly));
+        var focus = surface.ClipboardFocusEpoch;
+        _ = QueueInputAsync(() => HandleClipboardActionAsync(surface, action, generation, focus, plainOnly));
     }
 
     private async Task HandleClipboardActionAsync(ChromiumEngineSurface surface, ChromiumContextAction action,
-        long generation, bool plainOnly)
+        long generation, long focus, bool plainOnly)
     {
-        if (!await _clipboardSerial.WaitAsync(0).ConfigureAwait(false)) return;
+        if (!await _clipboardSerial.WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false)) return;
         string? id = null;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(_settledCaptureLifetime.Token);
         stop.CancelAfter(TimeSpan.FromSeconds(8));
@@ -1098,7 +1099,8 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             if (stop.IsCancellationRequested || _retiring || _disposed ||
                 generation != Interlocked.Read(ref _documentGeneration)) return false;
             return await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
-                surface.CanUseClipboard && generation == Interlocked.Read(ref _documentGeneration)).GetTask().ConfigureAwait(false);
+                surface.CanUseClipboard && focus == surface.ClipboardFocusEpoch && InspectorCurrent(generation))
+                .GetTask().ConfigureAwait(false);
         }
         async Task<JsonElement> Edit(string name, string? value = null, string? png = null)
         {
@@ -1119,8 +1121,11 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         try
         {
             if (!await Current().ConfigureAwait(false)) return;
+            var world = await EnsureInspectorContextAsync(generation, stop.Token).ConfigureAwait(false);
+            if (!await Current().ConfigureAwait(false)) return;
             var response = await SendCommandAsync("Runtime.evaluate", new Dictionary<string, object?>
             {
+                ["contextId"] = world,
                 ["expression"] = ChromiumClipboard.FocusExpression,
                 ["returnByValue"] = false
             }, stop.Token).ConfigureAwait(false);
@@ -1134,12 +1139,12 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
                     var cut = action == ChromiumContextAction.Cut;
                     var selection = ChromiumClipboard.ParseSelection(await Edit(cut ? "cut" : "copy").ConfigureAwait(false));
                     if (selection is null || selection.Text.Length == 0 || !await Current().ConfigureAwait(false)) return;
-                    if (!await surface.TryWriteClipboardTextAsync(selection.Text).ConfigureAwait(false)) return;
+                    if (!await surface.TryWriteClipboardTextAsync(selection.Text, focus).ConfigureAwait(false)) return;
                     if (cut && selection.Editable) await Edit("delete", selection.Text).ConfigureAwait(false);
                     break;
                 case ChromiumContextAction.Paste:
                     if (await Current().ConfigureAwait(false) &&
-                        await surface.ReadClipboardGestureAsync(plainOnly).ConfigureAwait(false) is { } data)
+                        await surface.ReadClipboardGestureAsync(plainOnly, focus).ConfigureAwait(false) is { } data)
                         await Edit("paste", data.Text, data.Png).ConfigureAwait(false);
                     break;
                 case ChromiumContextAction.SelectAll:

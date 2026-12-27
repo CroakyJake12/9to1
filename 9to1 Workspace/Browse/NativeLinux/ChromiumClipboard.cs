@@ -6,7 +6,7 @@ internal sealed record ChromiumSelection(string Text, bool Editable);
 internal sealed record ChromiumPaste(string? Text, string? Png);
 
 /// <summary>Page-side selection inspection for the host clipboard bridge. Headless
-/// Chromium has no system clipboard bridge, so explicit user copy/cut/paste gestures
+/// Chromium and Firefox have no system clipboard bridge, so explicit user copy/cut/paste gestures
 /// are translated between the Avalonia clipboard and the focused document here.
 /// Expressions are bounded and return only the selected text and whether it can be
 /// deleted by a cut; no page content is logged or stored.</summary>
@@ -30,8 +30,10 @@ internal static class ChromiumClipboard
         })()
         """;
 
-    // CDP holds the precise element as an ephemeral object handle. Values passed
-    // to this function are serialised arguments, never interpolated page code.
+    // CDP/BiDi holds the precise element as an ephemeral object/reference handle.
+    // Values passed to this function are serialised arguments, never interpolated
+    // page code. If an engine ignored the clipboardData option, attach the same
+    // bounded transfer before dispatch. A cancelled paste belongs to the page.
     internal const string EditFunction = """
         function(action, value, png) {
           const active = this, doc = active.ownerDocument, win = doc.defaultView;
@@ -85,11 +87,44 @@ internal static class ChromiumClipboard
           const event = new win.ClipboardEvent(action, {
             bubbles:true, cancelable:true, composed:true, clipboardData:transfer
           });
+          if (event.clipboardData !== transfer) {
+            try {
+              Object.defineProperty(event, 'clipboardData', { value: transfer, configurable: true });
+            } catch (e) {}
+          }
           const proceed = active.dispatchEvent(event);
           if (action === 'paste') {
             if (!proceed) return true;
             if (!editable || !focused()) return false;
-            if (png && !field) return doc.execCommand('insertImage', false, 'data:image/png;base64,' + png);
+            if (png && !field) {
+              if (active.contentEditable === 'plaintext-only') return false;
+              const dataUrl = 'data:image/png;base64,' + png;
+              if (doc.execCommand('insertImage', false, dataUrl)) return true;
+              const selection = (active.getRootNode().getSelection?.() || win.getSelection());
+              if (!selection || selection.rangeCount !== 1 || !focused() || !active.isContentEditable) return false;
+              const range = selection.getRangeAt(0);
+              if (!range.collapsed || !active.contains(range.startContainer)) return false;
+              if (!active.dispatchEvent(new win.InputEvent('beforeinput', {
+                inputType:'insertFromPaste', dataTransfer:transfer, bubbles:true, composed:true, cancelable:true
+              }))) return true;
+              if (!focused() || !active.isContentEditable || selection.rangeCount !== 1 ||
+                  selection.getRangeAt(0) !== range || !range.collapsed ||
+                  !active.contains(range.startContainer)) return false;
+              const image = doc.createElement('img');
+              image.src = dataUrl;
+              image.alt = '';
+              range.insertNode(image);
+              range.setStartAfter(image);
+              range.collapse(true);
+              selection.removeAllRanges();
+              selection.addRange(range);
+              try {
+                active.dispatchEvent(new win.InputEvent('input', {
+                  inputType:'insertFromPaste', data:null, bubbles:true, composed:true
+                }));
+              } catch (e) {}
+              return true;
+            }
             if (!value) return false;
             if (!active.dispatchEvent(new win.InputEvent('beforeinput', {
               inputType:'insertFromPaste', data:value, bubbles:true, composed:true, cancelable:true

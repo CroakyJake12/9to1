@@ -805,12 +805,14 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             _completedMainFrame != null && generation == Interlocked.Read(ref _documentGeneration);
     }
 
-    private async Task<WebTarget?> ResolveNodeAsync(string expression, long generation)
+    private async Task<WebTarget?> ResolveNodeAsync(string expression, long generation, bool clipboard = false)
     {
         if (!Current(generation)) return null;
+        var target = new Dictionary<string, object?> { ["context"] = RequireContext() };
+        if (clipboard) target["sandbox"] = _inspectorSandboxName;
         var value = await SendCommandAsync("script.evaluate", new
         {
-            expression, target = new { context = RequireContext() }, awaitPromise = false, resultOwnership = "none",
+            expression, target, awaitPromise = false, resultOwnership = "none",
             serializationOptions = new { maxDomDepth = 0, maxObjectDepth = 0 }
         }, _lifetime.Token).ConfigureAwait(false);
         if (!Current(generation) || !value.TryGetProperty("realm", out var realm) ||
@@ -837,15 +839,17 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
     private void QueueClipboard(ChromiumContextAction action, bool plainOnly)
     {
         var generation = Interlocked.Read(ref _documentGeneration);
-        FireAndForget(() => HandleClipboardActionAsync(action, generation, plainOnly));
+        var focus = _surface.ClipboardFocusEpoch;
+        FireAndForget(() => HandleClipboardActionAsync(action, generation, focus, plainOnly));
     }
 
-    private async Task HandleClipboardActionAsync(ChromiumContextAction action, long generation, bool plainOnly)
+    private async Task HandleClipboardActionAsync(ChromiumContextAction action, long generation, long focus, bool plainOnly)
     {
         async Task<bool> Focused() => Current(generation) && await Avalonia.Threading.Dispatcher.UIThread
-            .InvokeAsync(() => _surface.CanUseClipboard).GetTask().ConfigureAwait(false);
+            .InvokeAsync(() => _surface.CanUseClipboard && _surface.ClipboardFocusEpoch == focus && Current(generation))
+            .GetTask().ConfigureAwait(false);
         if (!await Focused().ConfigureAwait(false)) { EmitDiagnostic("Firefox clipboard lost host focus."); return; }
-        var target = await ResolveNodeAsync(ChromiumClipboard.FocusExpression, generation).ConfigureAwait(false);
+        var target = await ResolveNodeAsync(ChromiumClipboard.FocusExpression, generation, clipboard: true).ConfigureAwait(false);
         if (target == null || !await Focused().ConfigureAwait(false))
         {
             EmitDiagnostic("Firefox clipboard target unavailable.");
@@ -869,14 +873,14 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
                     var value = doc.RootElement;
                     if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty("text", out var payload) ||
                         payload.GetString() is not { Length: > 0 and <= ChromiumClipboard.MaxTextCharacters } text) return;
-                    var copied = await _surface.TryWriteClipboardTextAsync(text).ConfigureAwait(false);
+                    var copied = await _surface.TryWriteClipboardTextAsync(text, focus).ConfigureAwait(false);
                     if (cut && copied && value.TryGetProperty("editable", out var editable) &&
                         editable.ValueKind == JsonValueKind.True && await Focused().ConfigureAwait(false))
                         await CallNodeAsync(target, edit, "delete", text).ConfigureAwait(false);
                 }
                 break;
             case ChromiumContextAction.Paste:
-                var data = await _surface.ReadClipboardGestureAsync(plainOnly).ConfigureAwait(false);
+                var data = await _surface.ReadClipboardGestureAsync(plainOnly, focus).ConfigureAwait(false);
                 if (data != null && await Focused().ConfigureAwait(false))
                 {
                     var result = await CallNodeAsync(target, edit, "paste", data.Text ?? "", data.Png ?? "").ConfigureAwait(false);

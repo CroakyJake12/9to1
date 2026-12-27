@@ -172,6 +172,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
 
     public ChromiumEngineSurface()
     {
+        LostFocus += (_, _) => Interlocked.Increment(ref _focusEpoch);
         Focusable = true;
         DragDrop.SetAllowDrop(this, true);
         DragDrop.AddDragEnterHandler(this, OnHostDragOver);
@@ -482,6 +483,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        Interlocked.Increment(ref _focusEpoch);
         base.OnDetachedFromVisualTree(e);
         CancelHostDrag();
         _contextMenu?.Close();
@@ -497,22 +499,29 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         (current as IDisposable)?.Dispose();
     }
 
+    // A clipboard gesture expires when its original surface loses focus, even
+    // if the user switches straight back before the transfer completes.
+    private long _focusEpoch;
+    internal long ClipboardFocusEpoch => Interlocked.Read(ref _focusEpoch);
+
     internal bool CanUseClipboard => _attached && IsEffectivelyVisible && IsKeyboardFocusWithin &&
         _frameViewport.CanAcceptInput && _topLevel is Window { IsActive: true };
 
-    internal async Task<ChromiumPaste?> ReadClipboardGestureAsync(bool plainOnly)
+    internal async Task<ChromiumPaste?> ReadClipboardGestureAsync(bool plainOnly, long focus)
     {
         if (!Dispatcher.UIThread.CheckAccess())
-            return await Dispatcher.UIThread.InvokeAsync(() => ReadClipboardGestureAsync(plainOnly));
-        if (!CanUseClipboard || _topLevel?.Clipboard is not { } clipboard) return null;
+            return await Dispatcher.UIThread.InvokeAsync(() => ReadClipboardGestureAsync(plainOnly, focus));
+        if (!CanUseClipboard || ClipboardFocusEpoch != focus || _topLevel?.Clipboard is not { } clipboard) return null;
         using var transfer = await clipboard.TryGetDataAsync();
-        if (transfer is null || !CanUseClipboard) return null;
+        if (transfer is null || !CanUseClipboard || ClipboardFocusEpoch != focus) return null;
         // Image viewers may also advertise their local file URI as text.
         // Send regenerated pixels only. Never expose a file-manager path.
-        if (plainOnly || !transfer.Contains(DataFormat.Bitmap))
+        var bitmap = transfer.Contains(DataFormat.Bitmap);
+        if (plainOnly || !bitmap)
         {
             if (transfer.Contains(DataFormat.File)) return null;
             var text = await transfer.TryGetTextAsync();
+            if (bitmap && Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.IsFile) return null;
             return CanUseClipboard && text is { Length: > 0 and <= ChromiumClipboard.MaxTextCharacters }
                 ? new(text, null) : null;
         }
@@ -531,13 +540,13 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         });
     }
 
-    internal async Task<bool> TryWriteClipboardTextAsync(string text)
+    internal async Task<bool> TryWriteClipboardTextAsync(string text, long focus)
     {
         if (!Dispatcher.UIThread.CheckAccess())
-            return await Dispatcher.UIThread.InvokeAsync(() => TryWriteClipboardTextAsync(text));
-        if (!CanUseClipboard || _topLevel?.Clipboard is not { } clipboard) return false;
+            return await Dispatcher.UIThread.InvokeAsync(() => TryWriteClipboardTextAsync(text, focus));
+        if (!CanUseClipboard || ClipboardFocusEpoch != focus || _topLevel?.Clipboard is not { } clipboard) return false;
         await clipboard.SetTextAsync(text);
-        return CanUseClipboard;
+        return CanUseClipboard && ClipboardFocusEpoch == focus;
     }
 
     private void RequestContextMenu()
