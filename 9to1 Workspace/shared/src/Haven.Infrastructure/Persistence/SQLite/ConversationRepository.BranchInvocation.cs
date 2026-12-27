@@ -1,6 +1,7 @@
 using Haven.Application;
 using Haven.Core;
 using Microsoft.Data.Sqlite;
+using System.Text.Json;
 
 namespace Haven.Infrastructure;
 
@@ -70,11 +71,13 @@ public sealed partial class ConversationRepository
         return turnId.Value;
     }
 
-    private sealed class BranchInvocation(ConversationRepository owner, Guid conversationId, Guid? requestedBranchId) : IConversationBranchInvocation, IConversationBranchPromptContextSource
+    private sealed class BranchInvocation(ConversationRepository owner, Guid conversationId, Guid? requestedBranchId) : IConversationBranchInvocation, IConversationBranchPromptContextSource, ITranslationVariantSink
     {
         private readonly SemaphoreSlim _operations = new(1, 1);
         private int _closed;
         private AdmittedBranchInput? _input;
+        private ChatMessage? _firstReply;
+        private int _replyCount;
         public Guid ConversationId { get; } = conversationId;
         public Guid BranchId => Volatile.Read(ref _input)?.BranchId ?? requestedBranchId ?? throw new InvalidOperationException("The current branch is not known until the original input commits.");
 
@@ -132,6 +135,11 @@ public sealed partial class ConversationRepository
                     throw new InvalidOperationException("This invocation has already admitted its original user input.");
                 var receipt = await owner.AddMessageCoreAsync(message, _input?.BranchId ?? requestedBranchId, requireCurrentBranch: _input is null,
                     cancellationToken, attachmentIds, createOnly: true, originalInput: _input).ConfigureAwait(false);
+                if (message.Role == MessageRole.Assistant)
+                {
+                    _firstReply = message;
+                    _replyCount = 1;
+                }
                 if (_input is null)
                 {
                     Volatile.Write(ref _input, new(receipt.BranchId, message,
@@ -139,6 +147,75 @@ public sealed partial class ConversationRepository
                 }
             }
             finally { _operations.Release(); }
+        }
+
+        public async Task AddTranslationVariantAsync(ChatMessage primary, ChatMessage variant, CancellationToken cancellationToken)
+        {
+            await _operations.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                ObjectDisposedException.ThrowIf(Volatile.Read(ref _closed) != 0, this);
+                if (_input is not { } input || !ReferenceEquals(_firstReply, primary) || _replyCount < 1 ||
+                    variant.ConversationId != ConversationId || variant.Id == Guid.Empty || variant.Role != MessageRole.Assistant ||
+                    string.IsNullOrWhiteSpace(variant.Content) || variant.IsCompacted ||
+                    !MatchesTranslationSet(primary, variant, input.Message.Id, _replyCount))
+                    throw new InvalidOperationException("The translation set changed. Reopen the original message.");
+
+                await using var connection = await owner.BranchInvocationFactory.OpenAsync(cancellationToken).ConfigureAwait(false);
+                await using var txn = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+                // Validate both the source version and the original reply under
+                // the very same branch transaction as the create-only insert.
+                foreach (var original in new[] { input.Message, primary })
+                {
+                    var rows = await ReadBranchMessagesAsync(connection, txn, ConversationId, input.BranchId,
+                        false, cancellationToken, original.Id).ConfigureAwait(false);
+                    if (rows.Count != 1 || rows[0] != original)
+                        throw new InvalidOperationException("The original translation is no longer current.");
+                }
+                await using var admission = connection.CreateCommand();
+                admission.Transaction = txn;
+                admission.CommandText = """
+                    SELECT 1 FROM conversation_turns AS t JOIN conversations AS c ON t.conversation_id = c.id
+                    WHERE t.id=$turn AND t.conversation_id=$conversation AND t.branch_id=$branch
+                      AND t.user_message_id=$source AND t.assistant_message_id=$primary
+                      AND c.space_id=$translate AND c.is_archived=0 AND c.is_temporary=0
+                      AND NOT EXISTS(SELECT 1 FROM conversation_turns AS next
+                                     WHERE next.branch_id=t.branch_id AND next.sequence>t.sequence);
+                    """;
+                admission.Parameters.AddWithValue("$turn", input.TurnId.ToString());
+                admission.Parameters.AddWithValue("$conversation", ConversationId.ToString());
+                admission.Parameters.AddWithValue("$branch", input.BranchId.ToString());
+                admission.Parameters.AddWithValue("$source", input.Message.Id.ToString());
+                admission.Parameters.AddWithValue("$primary", primary.Id.ToString());
+                admission.Parameters.AddWithValue("$translate", SpaceRegistry.TranslateSpaceId.ToString());
+                if (await admission.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is null)
+                    throw new InvalidOperationException("The translation source has changed. Saved languages are unchanged.");
+                await AddMessageWithinTransactionAsync(connection, txn, variant, input.BranchId, requireCurrentBranch: true,
+                    cancellationToken, createOnly: true, originalInput: input, verifiedVariantParent: primary.Id).ConfigureAwait(false);
+                await txn.CommitAsync(cancellationToken).ConfigureAwait(false);
+                _replyCount++;
+            }
+            finally { _operations.Release(); }
+        }
+
+        private static bool MatchesTranslationSet(ChatMessage first, ChatMessage next, Guid source, int index)
+        {
+            static string[]? Read(ChatMessage message, Guid sourceId, Guid parentId, int ordinal)
+            {
+                if (!message.Metadata.TryGetValue("translation", out var data) || data.ValueKind != JsonValueKind.Object ||
+                    !data.TryGetProperty("sourceId", out var id) || !id.TryGetGuid(out var original) || sourceId != original ||
+                    !data.TryGetProperty("primaryId", out var parent) || !parent.TryGetGuid(out var primaryId) || parentId != primaryId ||
+                    !data.TryGetProperty("targets", out var set) || set.ValueKind != JsonValueKind.Array ||
+                    !data.TryGetProperty("locale", out var locale) || locale.ValueKind != JsonValueKind.String ||
+                    set.GetArrayLength() <= ordinal || set.GetArrayLength() > TranslationLanguage.All.Count) return null;
+                var codes = set.Deserialize<string[]>()!;
+                if (codes[ordinal] != locale.GetString() || !TranslationLanguage.Resolve(codes).Select(v => v.Code).SequenceEqual(codes))
+                    return null;
+                return codes;
+            }
+
+            return Read(first, source, first.Id, 0) is { } targets &&
+                Read(next, source, first.Id, index) is { } other && targets.SequenceEqual(other);
         }
 
         public async Task<IReadOnlyList<ChatMessage>> GetContextMessagesAsync(CancellationToken cancellationToken)

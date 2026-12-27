@@ -35,7 +35,8 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
     INotifyPropertyChanged, IDisposable, IAsyncDisposable
 {
     internal static bool SupportsOrganisationDestinations(Guid spaceId) => spaceId != Guid.Empty &&
-        spaceId != SpaceRegistry.TasksSpaceId && spaceId != SpaceRegistry.StudySpaceId && spaceId != SpaceRegistry.AgentSpaceId;
+        spaceId != SpaceRegistry.TasksSpaceId && spaceId != SpaceRegistry.StudySpaceId &&
+        spaceId != SpaceRegistry.TranslateSpaceId && spaceId != SpaceRegistry.AgentSpaceId;
 
     private readonly SpaceRegistry _registry;
     private readonly SpacesHomeController _controller;

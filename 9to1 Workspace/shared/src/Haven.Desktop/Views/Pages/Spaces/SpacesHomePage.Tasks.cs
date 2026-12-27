@@ -189,7 +189,8 @@ public sealed partial class SpacesHomePage
             value = path switch
             {
                 "spaces.isTasksSpace" => IsTasksSelection,
-                "spaces.newConversationLabel" => IsTasksSelection ? "New task" : "New chat",
+                "spaces.newConversationLabel" => IsTasksSelection ? "New task" :
+                    _controller.State.Selection?.Id == SpaceRegistry.TranslateSpaceId ? "New translation" : "New chat",
                 "spaces.newConversationAccessibleLabel" => IsTasksSelection ? "Start a new explicit task in this Space" : "Start a new chat in this Space",
                 "spaces.taskRows" => _taskRows,
                 "spaces.hasTaskRows" => _taskRows.Count > 0,

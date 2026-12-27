@@ -46,3 +46,11 @@ public sealed record TranslationLanguage(string Code, string Name)
         "Preserve names, meaning, tone, formatting and placeholders. Never translate code or URLs. " +
         "Return only the translated text, without a heading, label or explanatory notes. If already in the target language, return it unchanged.";
 }
+
+/// <summary>Only a branch owner that committed the primary translation may
+/// append a sibling. Ordinary turns remain single response.</summary>
+public interface ITranslationVariantSink
+{
+    Task AddTranslationVariantAsync(global::Haven.Core.ChatMessage primary,
+        global::Haven.Core.ChatMessage variant, CancellationToken cancellationToken);
+}

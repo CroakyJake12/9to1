@@ -1697,7 +1697,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         // become a persisted tool-using task through this shortcut.
         var startsNewTask = false;
         var translation = originalConversation.SpaceId == SpaceRegistry.TranslateSpaceId;
-        var translationTargets = translation ? _scene.ComposerSource.Translation?.Snapshot() : null;
+        var translationTargets = translation
+            ? regeneration?.TranslationTargets ?? _scene.ComposerSource.Translation?.Snapshot() : null;
         if (translation && _dual is { IsActive: true })
         {
             SetProjectionStatus("Leave model comparison to translate into the selected languages.");
@@ -2536,6 +2537,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             var elapsed = _thinkingStartTick.TryGetValue(message.Id, out var start)
                 ? Math.Max(0, (_thinkingEndTick.GetValueOrDefault(message.Id, Environment.TickCount64) - start) / 1000)
                 : (long?)null;
+            if (live != null && _conversation.SpaceId == SpaceRegistry.TranslateSpaceId)
+            {
+                var offset = Math.Max(0, live.Log.TakeWhile(stage => stage.Timestamp <= message.CreatedAt).Count() - 1);
+                live = live with { Log = live.Log.Skip(offset).ToArray() };
+            }
             thinking = _stoppedResponses.Contains(message.Id) ? "Response stopped" :
                 ChatProgressText.ForMessage(message, live, isStreaming, elapsed);
         }

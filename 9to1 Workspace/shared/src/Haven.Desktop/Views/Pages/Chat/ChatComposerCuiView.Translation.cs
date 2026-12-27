@@ -21,6 +21,11 @@ internal sealed class TranslationPicker(Guid conversation, IReadOnlyList<Transla
 
 public sealed partial class NewChatPage
 {
+    private static string[]? TranslationTargetsFor(global::Haven.Core.ChatMessage message) =>
+        message.Metadata.TryGetValue("translation", out var data) && data.ValueKind == System.Text.Json.JsonValueKind.Object &&
+        data.TryGetProperty("locale", out var language) && language.ValueKind == System.Text.Json.JsonValueKind.String &&
+        language.GetString() is { } code && TranslationLanguage.All.Any(item => item.Code == code) ? [code] : null;
+
     private void PresentTranslation()
     {
         var source = _scene.ComposerSource;

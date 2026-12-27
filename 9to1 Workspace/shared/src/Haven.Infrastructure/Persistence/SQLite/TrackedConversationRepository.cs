@@ -102,7 +102,7 @@ public sealed partial class UsageTrackingConversationRepository(
     public IConversationBranchInvocation BindCurrentInvocation(Guid conversationId) =>
         new TrackedBranchInvocation(this, inner.BindCurrentInvocation(conversationId));
 
-    private sealed partial class TrackedBranchInvocation(UsageTrackingConversationRepository owner, IConversationBranchInvocation original) : IConversationBranchInvocation
+    private sealed partial class TrackedBranchInvocation(UsageTrackingConversationRepository owner, IConversationBranchInvocation original) : IConversationBranchInvocation, ITranslationVariantSink
     {
         private readonly SemaphoreSlim _operations = new(1, 1);
         private int _closed;
@@ -119,6 +119,16 @@ public sealed partial class UsageTrackingConversationRepository(
             WithinLifetimeAsync(async () =>
             {
                 await owner.AddAndTrackMessageAsync(message, () => original.AddMessageAsync(message, cancellationToken),
+                    () => original.GetContextMessagesAsync(cancellationToken), cancellationToken).ConfigureAwait(false);
+                return true;
+            }, cancellationToken);
+        public Task AddTranslationVariantAsync(ChatMessage primary, ChatMessage variant, CancellationToken cancellationToken) =>
+            WithinLifetimeAsync(async () =>
+            {
+                if (original is not ITranslationVariantSink variants)
+                    throw new InvalidOperationException("The original branch cannot admit translation variants.");
+                await owner.AddAndTrackMessageAsync(variant,
+                    () => variants.AddTranslationVariantAsync(primary, variant, cancellationToken),
                     () => original.GetContextMessagesAsync(cancellationToken), cancellationToken).ConfigureAwait(false);
                 return true;
             }, cancellationToken);

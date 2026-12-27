@@ -39,6 +39,7 @@ internal sealed partial class ChatHavenScene
         public string Placeholder { get; set; } = "Ask anything";
         public bool IsSending => _scene._isSending || ActiveTask?.IsRunning == true;
         public bool IsSafetyLocked => _scene._safetyLocked;
+        public bool HasSettings => Translation == null;
         public bool HasAdd { get; set; } = true;
         // The composer starts loading before the scene finishes constructing its Attach owner.
         public bool IsAttachOpen => _scene._addMenu?.IsOpen == true;

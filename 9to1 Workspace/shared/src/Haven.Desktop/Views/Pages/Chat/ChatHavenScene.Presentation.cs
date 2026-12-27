@@ -93,6 +93,11 @@ internal sealed partial class ChatHavenScene
         {
             _readingClearance = clearance;
             _readingInset.SetValue(HavenProperties.Height, HavenLength.Px(clearance));
+            // Both the welcome block and composer are centred independently.
+            // Move the welcome block up as language controls or a draft expand.
+            if (EmptyState is { } empty)
+                empty.SetValue(HavenProperties.Margin, HavenThickness.Zero with
+                    { Bottom = HavenLength.Px(Math.Max(212, clearance + 96)) });
         }
         ToolsView.SetWorkspaceSize(bounds.Width, bounds.Height);
         var scale = ToolsView.InterfaceScale;

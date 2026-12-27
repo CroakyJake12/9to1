@@ -299,8 +299,13 @@ public sealed partial class ConversationRepository(ISqliteConnectionFactory fact
 
     private static async Task<BranchMessageWriteReceipt> AddMessageWithinTransactionAsync(SqliteConnection connection, SqliteTransaction transaction,
         ChatMessage message, Guid? boundBranchId, bool requireCurrentBranch, CancellationToken cancellationToken,
-        IReadOnlyList<Guid>? attachmentIds = null, bool createOnly = false, AdmittedBranchInput? originalInput = null)
+        IReadOnlyList<Guid>? attachmentIds = null, bool createOnly = false, AdmittedBranchInput? originalInput = null,
+        Guid? verifiedVariantParent = null)
     {
+        if (verifiedVariantParent.HasValue && (verifiedVariantParent == Guid.Empty || !createOnly || !requireCurrentBranch ||
+            originalInput == null || boundBranchId != originalInput.BranchId || message.Role != MessageRole.Assistant ||
+            originalInput.Message.ConversationId != message.ConversationId))
+            throw new InvalidOperationException("Missing the admitted translation branch.");
         if (boundBranchId is { } expected)
         {
             await using var admission = connection.CreateCommand();
@@ -359,7 +364,10 @@ public sealed partial class ConversationRepository(ISqliteConnectionFactory fact
             version.Parameters.AddWithValue("$createdAt", message.CreatedAt.ToString("O"));
             await version.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
-        var turnId = await UpdateTurnsForMessageAsync(connection, transaction, branchId, message, cancellationToken, originalInput).ConfigureAwait(false);
+        // A validated sibling is another branch message under the same response.
+        // The original turn still points to exactly one primary assistant reply.
+        var turnId = verifiedVariantParent.HasValue ? originalInput!.TurnId :
+            await UpdateTurnsForMessageAsync(connection, transaction, branchId, message, cancellationToken, originalInput).ConfigureAwait(false);
         foreach (var attachmentId in (attachmentIds ?? []).Distinct())
         {
             await using var attachment = connection.CreateCommand();

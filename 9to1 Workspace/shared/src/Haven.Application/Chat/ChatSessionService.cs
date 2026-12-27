@@ -1430,6 +1430,7 @@ public sealed partial class ChatSessionService(
         }
 
         var languageIndex = 0;
+        ChatMessage? primaryTranslation = null;
         var baseSystem = system;
         var sourceMessages = translating ? requestMessages.ToArray() : null;
         // All variants share the same committed source. Each has a real response
@@ -1444,6 +1445,7 @@ public sealed partial class ChatSessionService(
             system = baseSystem + "\n\n" + language.Directive();
         }
         var responseName = language?.Name ?? agentName;
+        var variantLogStart = language == null ? 0 : execution.Snapshot.Log.Count;
         var assistantId = Guid.NewGuid();
         var buffer = new StringBuilder();
         var toolActivities = new List<ToolActivity>();
@@ -2429,18 +2431,30 @@ public sealed partial class ChatSessionService(
         }
         await (ordinaryOriginal is null ? safety.EnsureMayActAsync(conversation.Id, "chat.complete", cancellationToken)
                     : ordinaryOriginal.Read(() => safety.EnsureMayActAsync(conversation.Id, "chat.complete", cancellationToken), cancellationToken)).ConfigureAwait(false);
-        var stages = ChatStageDuration.Capture(execution.Snapshot, DateTimeOffset.UtcNow);
+        var timeLog = execution.Snapshot;
+        if (variantLogStart > 0) timeLog = timeLog with { Log = timeLog.Log.Skip(variantLogStart).ToArray() };
+        var stages = ChatStageDuration.Capture(timeLog, DateTimeOffset.UtcNow);
         if (language != null && string.IsNullOrWhiteSpace(buffer.ToString()))
             throw new InvalidOperationException("The model did not return a translation for " + language.Name + ".");
         var assistantMetadata = language == null ? JsonSerializer.Serialize(new { toolActivities, stages }) :
             JsonSerializer.Serialize(new { toolActivities, stages, translation = new
             {
-                sourceId = userMessage.Id, locale = language.Code
+                sourceId = userMessage.Id, locale = language.Code, primaryId = primaryTranslation?.Id ?? assistantId,
+                targets = languages!.Select(item => item.Code).ToArray()
             }});
         var assistant = new ChatMessage(assistantId, conversation.Id, MessageRole.Assistant, buffer.ToString(), responseName, turnModel.Name, assistantMetadata, DateTimeOffset.UtcNow);
         if (!conversation.IsTemporary)
-            await (ordinaryOriginal is null ? WriteOriginalMessageAsync(assistant)
-                    : ordinaryOriginal.Write(() => WriteOriginalMessageAsync(assistant))).ConfigureAwait(false);
+        {
+            Task SaveReply()
+            {
+                if (primaryTranslation == null) return WriteOriginalMessageAsync(assistant);
+                return originalBranch is ITranslationVariantSink sink
+                    ? sink.AddTranslationVariantAsync(primaryTranslation, assistant, cancellationToken)
+                    : throw new InvalidOperationException("This conversation cannot save a second translation.");
+            }
+            await (ordinaryOriginal == null ? SaveReply() : ordinaryOriginal.Write(SaveReply)).ConfigureAwait(false);
+        }
+        if (language != null) primaryTranslation ??= assistant;
         if (taskCoordinator is not null && canonicalTask?.OwnerBinding is not null)
         {
             var current = await taskCoordinator.GetAsync(canonicalTask.TaskId, cancellationToken).ConfigureAwait(false)

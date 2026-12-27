@@ -6,7 +6,7 @@ namespace Haven.Desktop.Views.Pages.Chat;
 public sealed partial class NewChatPage
 {
     private sealed record OriginalResponseRegeneration(Guid BranchId, ChatMessage UserInput, ModelDescriptor Model,
-        IReadOnlyList<string>? Images, IReadOnlyList<string> AttachmentContext);
+        IReadOnlyList<string>? Images, IReadOnlyList<string> AttachmentContext, string[]? TranslationTargets = null);
 
     private async Task RegenerateResponseOriginalBodyAsync(Conversation originalConversation, long originalGeneration,
         ChatMessage message, ResponseRegenerationMode requestedMode)
@@ -98,7 +98,8 @@ public sealed partial class NewChatPage
                 RefreshMessages();
             }));
             await AwaitChatOriginalAsync(SubmitCurrentInstructionOriginalBodyAsync(originalConversation, originalGeneration,
-                precedingUser.Content, new(branch.Id, precedingUser, admittedModel, images, attachmentContext)));
+                precedingUser.Content, new(branch.Id, precedingUser, admittedModel, images, attachmentContext,
+                TranslationTargetsFor(message))));
             if (changedBranch && !_originalWork.IsRetiring)
                 await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
                     SetProjectionStatus((string.IsNullOrWhiteSpace(_projectionStatus) ? string.Empty : _projectionStatus + " ") +
