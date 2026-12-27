@@ -492,6 +492,42 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         (current as IDisposable)?.Dispose();
     }
 
+    internal bool CanUseClipboard => _attached && IsEffectivelyVisible && IsKeyboardFocusWithin &&
+        _frameViewport.CanAcceptInput && _topLevel is Window { IsActive: true };
+
+    internal async Task<ChromiumPaste?> ReadClipboardGestureAsync(bool plainOnly)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+            return await Dispatcher.UIThread.InvokeAsync(() => ReadClipboardGestureAsync(plainOnly));
+        if (!CanUseClipboard || _topLevel?.Clipboard is not { } clipboard) return null;
+        var text = await clipboard.TryGetTextAsync();
+        if (!CanUseClipboard) return null;
+        if (!string.IsNullOrEmpty(text))
+            return text.Length > ChromiumClipboard.MaxTextCharacters ? null : new(text, null);
+        if (plainOnly) return null;
+        using var image = await clipboard.TryGetBitmapAsync();
+        if (image is null || !CanUseClipboard || image.PixelSize.Width < 1 || image.PixelSize.Height < 1 ||
+            (long)image.PixelSize.Width * image.PixelSize.Height > 12_000_000) return null;
+        // Transport only regenerated PNG pixels. Ignore arbitrary clipboard
+        // formats, metadata, file lists and application-specific payloads.
+        return await Task.Run(() =>
+        {
+            using var bytes = new MemoryStream();
+            image.Save(bytes);
+            if (bytes.Length is 0 or > 8 * 1024 * 1024) return null;
+            return new ChromiumPaste(null, Convert.ToBase64String(bytes.GetBuffer(), 0, (int)bytes.Length));
+        });
+    }
+
+    internal async Task<bool> TryWriteClipboardTextAsync(string text)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+            return await Dispatcher.UIThread.InvokeAsync(() => TryWriteClipboardTextAsync(text));
+        if (!CanUseClipboard || _topLevel?.Clipboard is not { } clipboard) return false;
+        await clipboard.SetTextAsync(text);
+        return CanUseClipboard;
+    }
+
     /// <summary>Reads selected text from the owning platform clipboard on the UI thread.
     /// Only explicit user clipboard gestures call this; it never runs in the background.</summary>
     internal Task<string?> ReadClipboardTextAsync()
@@ -551,8 +587,11 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         item.Click += (_, _) =>
         {
             _contextMenu?.Close();
-            ContextAction?.Invoke(this, action);
-            Dispatcher.UIThread.Post(() => { if (_attached) Focus(); });
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_attached && _topLevel is Window { IsActive: true } && Focus())
+                    ContextAction?.Invoke(this, action);
+            }, DispatcherPriority.Input);
         };
         menu.Items.Add(item);
     }

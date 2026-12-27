@@ -1029,7 +1029,7 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
             {
                 _suppressedKeyUps.Add(args.Key);
                 if (!args.AutoRepeat)
-                    _ = QueueInputAsync(() => HandleClipboardActionAsync(action));
+                    QueueClipboard(action, args.Modifiers == 10);
                 return;
             }
         }
@@ -1074,78 +1074,95 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
     private void OnContextAction(object? sender, ChromiumContextAction action)
     {
         if (_retiring || _disposed) return;
-        _ = QueueInputAsync(() => HandleClipboardActionAsync(action));
+        QueueClipboard(action);
     }
 
-    private async Task HandleClipboardActionAsync(ChromiumContextAction action)
+    private readonly SemaphoreSlim _clipboardSerial = new(1, 1);
+
+    private void QueueClipboard(ChromiumContextAction action, bool plainOnly = false)
     {
+        if (_view is not ChromiumEngineSurface surface || _retiring || _disposed) return;
+        var generation = Interlocked.Read(ref _documentGeneration);
+        _ = QueueInputAsync(() => HandleClipboardActionAsync(surface, action, generation, plainOnly));
+    }
+
+    private async Task HandleClipboardActionAsync(ChromiumEngineSurface surface, ChromiumContextAction action,
+        long generation, bool plainOnly)
+    {
+        if (!await _clipboardSerial.WaitAsync(0).ConfigureAwait(false)) return;
+        string? id = null;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(_settledCaptureLifetime.Token);
+        stop.CancelAfter(TimeSpan.FromSeconds(8));
+        async Task<bool> Current()
+        {
+            if (stop.IsCancellationRequested || _retiring || _disposed ||
+                generation != Interlocked.Read(ref _documentGeneration)) return false;
+            return await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+                surface.CanUseClipboard && generation == Interlocked.Read(ref _documentGeneration)).GetTask().ConfigureAwait(false);
+        }
+        async Task<JsonElement> Edit(string name, string? value = null, string? png = null)
+        {
+            if (id is null || !await Current().ConfigureAwait(false)) return default;
+            return await SendCommandAsync("Runtime.callFunctionOn", new Dictionary<string, object?>
+            {
+                ["objectId"] = id,
+                ["functionDeclaration"] = ChromiumClipboard.EditFunction,
+                ["arguments"] = new[]
+                {
+                    new Dictionary<string, object?> { ["value"] = name },
+                    new Dictionary<string, object?> { ["value"] = value ?? string.Empty },
+                    new Dictionary<string, object?> { ["value"] = png ?? string.Empty }
+                },
+                ["returnByValue"] = true
+            }, stop.Token).ConfigureAwait(false);
+        }
         try
         {
+            if (!await Current().ConfigureAwait(false)) return;
+            var response = await SendCommandAsync("Runtime.evaluate", new Dictionary<string, object?>
+            {
+                ["expression"] = ChromiumClipboard.FocusExpression,
+                ["returnByValue"] = false
+            }, stop.Token).ConfigureAwait(false);
+            if (!response.TryGetProperty("result", out var result) ||
+                !result.TryGetProperty("objectId", out var handle) || handle.GetString() is not { } target) return;
+            id = target;
             switch (action)
             {
                 case ChromiumContextAction.Copy:
-                    await CopySelectionAsync(cut: false).ConfigureAwait(false);
-                    break;
                 case ChromiumContextAction.Cut:
-                    await CopySelectionAsync(cut: true).ConfigureAwait(false);
+                    var cut = action == ChromiumContextAction.Cut;
+                    var selection = ChromiumClipboard.ParseSelection(await Edit(cut ? "cut" : "copy").ConfigureAwait(false));
+                    if (selection is null || selection.Text.Length == 0 || !await Current().ConfigureAwait(false)) return;
+                    if (!await surface.TryWriteClipboardTextAsync(selection.Text).ConfigureAwait(false)) return;
+                    if (cut && selection.Editable) await Edit("delete", selection.Text).ConfigureAwait(false);
                     break;
                 case ChromiumContextAction.Paste:
-                    await PasteFromHostClipboardAsync().ConfigureAwait(false);
+                    if (await Current().ConfigureAwait(false) &&
+                        await surface.ReadClipboardGestureAsync(plainOnly).ConfigureAwait(false) is { } data)
+                        await Edit("paste", data.Text, data.Png).ConfigureAwait(false);
                     break;
                 case ChromiumContextAction.SelectAll:
-                    await SelectAllAsync().ConfigureAwait(false);
+                    await Edit("select").ConfigureAwait(false);
                     break;
             }
         }
-        catch (OperationCanceledException) when (_retiring || _disposed) { }
-        catch (ChromiumCdpException) { EmitDiagnostic("clipboard action failed action=" + action); }
-        catch (Exception fault) { EmitDiagnostic("clipboard action failed action=" + action + " kind=" + fault.GetType().Name); }
-    }
-
-    private async Task CopySelectionAsync(bool cut)
-    {
-        if (_view is not ChromiumEngineSurface surface) return;
-        var generation = Interlocked.Read(ref _documentGeneration);
-        var response = await SendCommandAsync("Runtime.evaluate", new Dictionary<string, object?>
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        catch (Exception error) { EmitDiagnostic("clipboard action failed action=" + action + " kind=" + error.GetType().Name); }
+        finally
         {
-            ["expression"] = ChromiumClipboard.ReadSelectionScript,
-            ["returnByValue"] = true,
-            ["userGesture"] = true
-        }, CancellationToken.None).ConfigureAwait(false);
-        var selection = ChromiumClipboard.ParseSelection(response);
-        if (selection is null || selection.Text.Length == 0) return;
-        await surface.WriteClipboardTextAsync(selection.Text).ConfigureAwait(false);
-        if (!cut || !selection.Editable || Interlocked.Read(ref _documentGeneration) != generation) return;
-        await SendCommandAsync("Runtime.evaluate", new Dictionary<string, object?>
-        {
-            ["expression"] = ChromiumClipboard.DeleteSelectionScript,
-            ["returnByValue"] = true,
-            ["userGesture"] = true
-        }, CancellationToken.None).ConfigureAwait(false);
-    }
-
-    private async Task PasteFromHostClipboardAsync()
-    {
-        if (_view is not ChromiumEngineSurface surface) return;
-        var text = await surface.ReadClipboardTextAsync().ConfigureAwait(false);
-        if (string.IsNullOrEmpty(text)) return;
-        text = ChromiumClipboard.Bound(text);
-        if (string.IsNullOrEmpty(text)) return;
-        await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { surface.Focus(); }).GetTask().ConfigureAwait(false);
-        await SendVoidAsync("Input.insertText", new Dictionary<string, object?>
-        {
-            ["text"] = text
-        }, CancellationToken.None).ConfigureAwait(false);
-    }
-
-    private async Task SelectAllAsync()
-    {
-        await SendCommandAsync("Runtime.evaluate", new Dictionary<string, object?>
-        {
-            ["expression"] = ChromiumClipboard.SelectAllScript,
-            ["returnByValue"] = true,
-            ["userGesture"] = true
-        }, CancellationToken.None).ConfigureAwait(false);
+            if (id is not null && !_disposed && !_retiring)
+            {
+                try
+                {
+                    using var release = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                    await SendVoidAsync("Runtime.releaseObject", new Dictionary<string, object?> { ["objectId"] = id },
+                        release.Token).ConfigureAwait(false);
+                }
+                catch (Exception) { EmitDiagnostic("clipboard target was released with its document"); }
+            }
+            _clipboardSerial.Release();
+        }
     }
 
     internal void OnText(object? sender, ChromiumTextArgs args)
@@ -1360,6 +1377,7 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
         }
         await _lease.DisposeAsync().ConfigureAwait(false);
         lock (_gate) _disposed = true;
+        _clipboardSerial.Dispose();
         _settledCaptureLifetime.Dispose();
         if (failures.Count != 0) throw new AggregateException("Chromium retained its engine source failures.", failures);
     }

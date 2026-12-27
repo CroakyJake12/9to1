@@ -3,6 +3,7 @@ using System.Text.Json;
 namespace HavenOS.Apps.Browse;
 
 internal sealed record ChromiumSelection(string Text, bool Editable);
+internal sealed record ChromiumPaste(string? Text, string? Png);
 
 /// <summary>Page-side selection inspection for the host clipboard bridge. Headless
 /// Chromium has no system clipboard bridge, so explicit user copy/cut/paste gestures
@@ -13,74 +14,87 @@ internal static class ChromiumClipboard
 {
     internal const int MaxTextCharacters = 500_000;
 
-    internal const string ReadSelectionScript = """
+    // Resolve focus inside open shadow trees and accessible subframes. A
+    // cross-origin child is never read or substituted with its parent.
+    internal const string FocusExpression = """
         (() => {
-          const limit = 500000;
-          const clip = s => !s ? '' : (s.length > limit ? s.slice(0, limit) : s);
-          const active = document.activeElement;
-          if (active) {
-            const tag = active.tagName;
-            if (tag === 'INPUT' || tag === 'TEXTAREA') {
-              try {
-                if (typeof active.selectionStart === 'number' &&
-                    typeof active.selectionEnd === 'number' &&
-                    active.selectionEnd > active.selectionStart) {
-                  const slice = active.value.substring(active.selectionStart, active.selectionEnd);
-                  if (slice) return { text: clip(slice), editable: true };
-                }
-              } catch (e) {}
-            }
+          let doc = document, target = doc.activeElement;
+          for (let i = 0; target && i < 32; ++i) {
+            if (target.shadowRoot?.activeElement) { target = target.shadowRoot.activeElement; continue; }
+            if (target.localName !== 'iframe' && target.localName !== 'frame') return target;
+            doc = target.contentDocument;
+            if (!doc) return null;
+            target = doc.activeElement;
           }
-          const sel = window.getSelection ? window.getSelection() : null;
-          if (sel && !sel.isCollapsed) {
-            const text = clip(sel.toString());
-            if (text) {
-              let editable = false;
-              try {
-                editable = document.designMode === 'on' ||
-                  !!(active && active.isContentEditable === true) ||
-                  !!(sel.anchorNode && (sel.anchorNode.isContentEditable === true ||
-                    (sel.anchorNode.parentElement && sel.anchorNode.parentElement.isContentEditable === true)));
-              } catch (e) {}
-              return { text: text, editable: editable };
-            }
-          }
-          return { text: '', editable: false };
+          return null;
         })()
         """;
 
-    internal const string DeleteSelectionScript = """
-        (() => {
-          const active = document.activeElement;
-          if (active) {
-            const tag = active.tagName;
-            if (tag === 'INPUT' || tag === 'TEXTAREA') {
-              try {
-                if (typeof active.selectionStart === 'number' &&
-                    typeof active.selectionEnd === 'number' &&
-                    active.selectionEnd > active.selectionStart) {
-                  active.setRangeText('', active.selectionStart, active.selectionEnd, 'end');
-                  try {
-                    active.dispatchEvent(new InputEvent('input', {
-                      bubbles: true, inputType: 'deleteByCut', data: null
-                    }));
-                  } catch (e) {
-                    active.dispatchEvent(new Event('input', { bubbles: true }));
-                  }
-                  return true;
-                }
-              } catch (e) {}
+    // CDP holds the precise element as an ephemeral object handle. Values passed
+    // to this function are serialised arguments, never interpolated page code.
+    internal const string EditFunction = """
+        function(action, value, png) {
+          const active = this, doc = active.ownerDocument, win = doc.defaultView;
+          const focused = () => active.isConnected && doc.hasFocus() &&
+            active.getRootNode().activeElement === active;
+          if (!focused()) return false;
+          const field = active.localName === 'textarea' || active.localName === 'input';
+          const editable = field ? !active.readOnly && !active.disabled :
+            (active.isContentEditable || doc.designMode === 'on');
+          const selected = () => {
+            if (field) {
+              if (active.type === 'password' || typeof active.selectionStart !== 'number') return '';
+              return active.value.substring(active.selectionStart, active.selectionEnd);
+            }
+            return (active.getRootNode().getSelection?.() || win.getSelection())?.toString() || '';
+          };
+          if (action === 'select') {
+            if (field && active.select) { active.select(); return true; }
+            return doc.execCommand('selectAll');
+          }
+          if (action === 'delete') {
+            if (!editable || !value || selected() !== value || !focused()) return false;
+            return doc.execCommand('delete');
+          }
+          if (field && active.type === 'password' && action !== 'paste') return false;
+          const transfer = new win.DataTransfer();
+          if (action === 'paste') {
+            if (value) transfer.setData('text/plain', value);
+            if (png) {
+              const bytes = win.atob(png);
+              const raw = new Uint8Array(bytes.length);
+              for (let i = 0; i < bytes.length; ++i) raw[i] = bytes.charCodeAt(i);
+              transfer.items.add(new win.File([raw], 'clipboard.png', {type:'image/png'}));
             }
           }
-          try { return !!(document.execCommand && document.execCommand('delete')); } catch (e) { return false; }
-        })()
+          const event = new win.ClipboardEvent(action, {
+            bubbles:true, cancelable:true, composed:true, clipboardData:transfer
+          });
+          const proceed = active.dispatchEvent(event);
+          if (action === 'paste') {
+            if (!proceed) return true;
+            if (!editable || !focused()) return false;
+            if (png && !field) return doc.execCommand('insertImage', false, 'data:image/png;base64,' + png);
+            if (!value) return false;
+            if (!active.dispatchEvent(new win.InputEvent('beforeinput', {
+              inputType:'insertFromPaste', data:value, bubbles:true, composed:true, cancelable:true
+            }))) return true;
+            return focused() && doc.execCommand('insertText', false, value);
+          }
+          const text = proceed ? selected() : transfer.getData('text/plain');
+          if (!text || text.length > 500000) return false;
+          return {text, editable: proceed && editable && focused()};
+        }
         """;
 
-    internal const string SelectAllScript = """
-        (() => {
-          try { return !!(document.execCommand && document.execCommand('selectAll')); } catch (e) { return false; }
-        })()
-        """;
+    // Gecko evaluates the same single-purpose functions through BiDi.
+    internal static readonly string ReadSelectionScript = InvokeOnFocus("copy");
+    internal static readonly string SelectAllScript = InvokeOnFocus("select");
+
+    internal static string InvokeOnFocus(string action, string? value = null, string? png = null) =>
+        "(target => target ? (" + EditFunction + ").call(target," +
+        JsonSerializer.Serialize(action) + "," + JsonSerializer.Serialize(value) + "," +
+        JsonSerializer.Serialize(png) + ") : false)(" + FocusExpression + ")";
 
     internal static string Bound(string text)
     {
