@@ -289,8 +289,8 @@
               <Button id="dulche-import" Content="Import local model" HorizontalAlignment="Left" MinHeight="34" CornerRadius="17" Padding="14 6" />
             </Container>
           </Container>
-          <Text id="dulche-results-label" Text="Results" FontSize="13" FontWeight="700" />
-          <Text id="dulche-results-status" Text="{Binding CatalogueResultsStatus}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text id="dulche-results-label" IsVisible="{Binding CatalogueObserved, fallback=false}" Text="Results" FontSize="13" FontWeight="700" />
+          <Text id="dulche-results-status" IsVisible="{Binding CatalogueObserved, fallback=false}" Text="{Binding CatalogueResultsStatus}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
           <Input id="dulche-results" Type="Select" AccessibleName="Catalogue results" HorizontalAlignment="Stretch" IsVisible="{Binding CatalogueHasResults, fallback=false}" />
           <Container Type="Wrap" CellGap="6" IsVisible="{Binding CatalogueHasResults, fallback=false}">
             <Button id="dulche-inspect" Content="Details and files" HorizontalAlignment="Left" MinHeight="34" CornerRadius="17" Padding="14 6" />
@@ -302,8 +302,8 @@
           <Text id="dulche-files-status" IsVisible="{Binding CatalogueHasResults, fallback=false}" Text="{Binding CatalogueFilesStatus}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
           <Input id="dulche-files" Type="Select" HorizontalAlignment="Stretch" AccessibleName="Repository file" IsVisible="{Binding CatalogueHasFiles, fallback=false}" />
           <Button id="dulche-download" IsVisible="{Binding CatalogueHasFiles, fallback=false}" AccentRole="Primary" CornerRadius="17" Content="Download selected file" HorizontalAlignment="Left" />
-          <Text Text="Transfers" FontSize="16" FontRole="SectionTitle" Margin="0 8 0 0" />
-          <Text id="dulche-transfers-status" Text="{Binding CatalogueTransfersStatus}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="Transfers" IsVisible="{Binding CatalogueHasTransfers, fallback=false}" FontSize="16" FontRole="SectionTitle" Margin="0 8 0 0" />
+          <Text id="dulche-transfers-status" IsVisible="{Binding CatalogueHasTransfers, fallback=false}" Text="{Binding CatalogueTransfersStatus}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
           <Input id="dulche-jobs" Type="Select" HorizontalAlignment="Stretch" AccessibleName="Model transfers" IsVisible="{Binding CatalogueHasTransfers, fallback=false}" />
           <Container Type="Wrap" CellGap="6" IsVisible="{Binding CatalogueHasTransfers, fallback=false}">
             <Button id="dulche-pause" Content="Pause transfer" HorizontalAlignment="Left" MinHeight="34" CornerRadius="17" Padding="14 6" />

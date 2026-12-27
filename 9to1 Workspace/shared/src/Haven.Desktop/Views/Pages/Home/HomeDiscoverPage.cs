@@ -214,11 +214,11 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
             if (!Current(generation, token)) return;
             foreach (var model in _catalogueModels.Where(model => selected.Contains(model.Identity.StableKey)))
                 _models.SelectedItems?.Add(model);
-            var problems = page.Providers.Where(provider => provider.ErrorMessage is not null)
-                .Select(provider => $"{provider.DisplayName}: {provider.ErrorMessage}");
-            SetDiscoverValue(_status, "Text", $"{page.State} · {_catalogueModels.Length} observed models · {page.Providers.Count} registered providers" +
-                (_observedModelCount <= MaximumObservedModels ? string.Empty : $". Showing up to {MaximumObservedModels} of {_observedModelCount} models. Narrow the filters and refresh to find more.") +
-                string.Concat(problems.Select(problem => "\n" + problem)));
+            var offline = page.Providers.Where(provider => provider.ErrorMessage is not null)
+                .Select(provider => provider.DisplayName).Distinct(StringComparer.Ordinal).ToArray();
+            var problem = offline.Length > 0 ? "Unavailable providers · " + string.Join(", ", offline) : "";
+            SetDiscoverValue(_status, "Text", _observedModelCount <= MaximumObservedModels ? problem :
+                $"Showing up to {MaximumObservedModels} of {_observedModelCount} models. Narrow your search and refresh.\n" + problem);
             if (_view == "catalogue" && _catalogueSource == "huggingface" && !_huggingFaceActivated)
             {
                 await _huggingFace.ActivateAsync(token);

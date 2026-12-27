@@ -78,6 +78,7 @@ internal sealed partial class HomeDulchePanel
         State(_controls["results"], "IsEnabled", available && _catalogueObserved && resultCount > 0);
         State(_controls["files"], "IsEnabled", available && _projects && result is not null && fileCount > 0);
         State(_controls["jobs"], "IsEnabled", available && _transfersObserved && jobCount > 0);
+        _bindings.Set("CatalogueObserved", _catalogueObserved);
         _bindings.Set("CatalogueHasResults", _catalogueObserved && resultCount > 0);
         _bindings.Set("CatalogueHasFiles", _projects && result is not null && fileCount > 0);
         _bindings.Set("CatalogueHasTransfers", _transfersObserved && jobCount > 0);

@@ -484,7 +484,7 @@ public sealed class HomeAppsCuiBindings : ICuiWritableBindingContext, ICuiAction
             "apps.hasPinned" => Presentation.HasPinned,
             "apps.hasResults" => Presentation.HasApps,
             "apps.hasNoResults" => !Presentation.HasApps,
-            "apps.resultCount" => snapshot.CountLabel,
+            "apps.resultCount" => Presentation.CountLabel,
             "apps.resultEmptyTitle" => Presentation.EmptyTitle,
             "apps.resultEmptyDetail" => Presentation.EmptyDetail,
             "apps.catalogueColumns" => Presentation.CatalogueGridColumns,

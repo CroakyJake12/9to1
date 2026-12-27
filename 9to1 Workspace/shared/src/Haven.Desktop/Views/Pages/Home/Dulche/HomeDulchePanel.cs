@@ -219,7 +219,8 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
             {
                 failed?.Invoke();
                 if (!_lifetime.IsCancellationRequested && _active)
-                    Text(statusField, error.Message);
+                    Text(statusField, statusField == "status" && error is (HttpRequestException or IOException)
+                        ? "Dulche is offline. Reconnect it to manage local models." : error.Message);
             }
         }, _lifetime.Token);
 
@@ -271,7 +272,7 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
             }, "status", () => _connected = false);
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested || !_active) { }
-        catch (Exception error) { _connected = false; if (_active) Text("status", "Dulche unavailable · " + error.Message); }
+        catch (Exception error) when (error is not OutOfMemoryException) { _connected = false; if (_active) Text("status", "Dulche is unavailable. Check the local service."); }
         finally { _polling = false; if (_active && !_lifetime.IsCancellationRequested) Render(); }
     }
     private void Replace(string key, IEnumerable<Item> source, string? preferred)

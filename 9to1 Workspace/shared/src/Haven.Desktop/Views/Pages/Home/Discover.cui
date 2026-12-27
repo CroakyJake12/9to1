@@ -229,7 +229,7 @@
         </Container>
         <Container id="discover-empty" Type="Vertical Stack" CellGap="8" Padding="24" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}" IsVisible="{Binding models.empty, fallback=false}">
           <Text Text="No models in this view" FontSize="19" FontRole="SectionTitle" />
-          <Text Text="Adjust the filters, refresh your providers, or find a model to install. Unreported installation and capability checks stay unverified." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="Change your filters, refresh providers or choose Add model." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
         <Container id="discover-provider-details" Type="Vertical Stack" CellGap="15" IsVisible="{Binding models.details, fallback=false}">
           <Container id="discover-details-summary" Type="Vertical Stack" CellGap="10" Padding="21" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">

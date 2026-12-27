@@ -253,8 +253,15 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
             if (Current(generation) && catalogue) Label("status", "");
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception error) { if (Current(generation)) Label("status", error is HttpRequestException or IOException
-            ? "Can’t reach Dulche. Check the local service, then refresh." : error.Message); }
+        catch (Exception error)
+        {
+            if (Current(generation))
+            {
+                var disconnected = error is HttpRequestException || error is IOException { InnerException: System.Net.Sockets.SocketException };
+                Label("status", disconnected ? "Can’t reach Dulche. Check the local service, then refresh." : error.Message);
+                if (catalogue && disconnected) Label("recent", "Reconnect Dulche to see recent activity.");
+            }
+        }
         finally
         {
             _refreshing = false;

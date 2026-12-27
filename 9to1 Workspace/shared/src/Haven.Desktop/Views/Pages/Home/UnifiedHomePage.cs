@@ -732,7 +732,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
             query,
             status ?? (_appsCatalogue.Count == 0
                 ? "No apps are available in this profile."
-                : "Select an app to open it in this tab."),
+                : string.Empty),
             launcher,
             group,
             groupVisible);
