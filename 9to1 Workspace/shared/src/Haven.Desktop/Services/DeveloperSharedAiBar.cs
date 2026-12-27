@@ -34,7 +34,7 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
         value = path switch
         {
             "Id" => model.Id,
-            "Label" => model.DisplayName + (model.IsLocal ? " · local" : " · " + model.ProviderId),
+            "Label" => model.DisplayName + (model.IsLocal ? " · local" : " · cloud"),
             "Selected" => Team.Active ? Team.Selected(model) : model.Id == _state.ModelSelection?.ModelId,
             _ => null
         };

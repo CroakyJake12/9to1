@@ -16,7 +16,19 @@ internal sealed class DeveloperWorkforceSession(
     internal sealed record Target(Guid? TabId, string Project, string Revision, string? EditablePath, string? Text);
     internal sealed record Seat(Role Role, AppAiModelOption? Model = null, bool Enabled = true)
     {
-        internal string Label => Role + "   ·   " + (!Enabled ? "Off" : Model?.DisplayName ?? "Choose model");
+        internal string Label
+        {
+            get
+            {
+                if (!Enabled || Model == null) return Role + " · " + (Enabled ? "Choose model" : "Off");
+                var title = Model.DisplayName;
+                var end = title.LastIndexOf(" · ", StringComparison.Ordinal);
+                if (!Model.IsLocal && end > 0) title = title[..end];
+                var points = System.Globalization.StringInfo.ParseCombiningCharacters(title);
+                if (points.Length > 15) title = title[..points[14]] + "…";
+                return $"{Role} · {title}";
+            }
+        }
     }
 
     internal bool Active { get; private set; }
@@ -52,6 +64,8 @@ internal sealed class DeveloperWorkforceSession(
             var roles = string.Join(", ", group.Select(s => s.Role));
             var id = model.Id.StartsWith(model.ProviderId + ":", StringComparison.Ordinal)
                 ? model.Id : model.ProviderId + " · " + model.Id;
+            if (!model.IsLocal && _remote.FirstOrDefault(r => ReferenceEquals(r.Option, model)) is { } route)
+                return $"{roles} · {model.DisplayName}\n{route.Name} → {route.Endpoint}";
             return $"{roles}   ·   {model.DisplayName}\n{id}";
         }));
 
@@ -67,10 +81,16 @@ internal sealed class DeveloperWorkforceSession(
         var generation = ++_catalogueEpoch;
         var list = await cloud.ListAsync(ct);
         if (ct.IsCancellationRequested || generation != _catalogueEpoch || !Active || Locked) return;
-        _remote = list;
+        var prior = _remote;
+        _remote = list.Select(next => Array.Find(prior, previous => previous == next) ?? next).ToArray();
         foreach (var seat in _seats.Where(s => s.Model is { IsLocal: false }))
-            if (!_remote.Any(r => ReferenceEquals(r.Option, seat.Model)))
-                _seats[(int)seat.Role] = seat with { Model = null };
+        {
+            if (_remote.Any(r => ReferenceEquals(r.Option, seat.Model))) continue;
+            var cleared = seat with { Model = null };
+            if (ReferenceEquals(_choice, seat)) _choice = cleared;
+            _seats[(int)seat.Role] = cleared;
+        }
+        Version++;
         changed();
     }
 
@@ -124,7 +144,7 @@ internal sealed class DeveloperWorkforceSession(
         "WorkforceHasNotice" => _notice.Length > 0,
         "WorkforceReview" => _target != null && !Busy && !_finished,
         "WorkforceSummary" => _target == null ? "" :
-            UsesCloud ? $"{_steps.Length} turns · Cloud providers receive the brief, earlier team reports" +
+            UsesCloud ? $"{_steps.Length} turns · Cloud providers receive the brief and prior reports" +
                 (_draft == null ? "" : " and the listed 9UI values") + ". Charges may apply." :
                 $"{_steps.Length} local turns, one at a time · " + (_draft == null ? "Brief and project details" :
                     $"{_draft.Values.Count} editable {(_draft.Values.Count == 1 ? "value" : "values")} from {_draft.Path} and project details"),
@@ -285,7 +305,12 @@ internal sealed class DeveloperWorkforceSession(
                         void OnTick(object? sender, EventArgs args) => changed();
                         await CheckAsync(expected, ct);
                         if (answer == null)
-                        { message = $"{step.Member} could not finish. Check {route.DisplayName} and resume or edit the brief."; return; }
+                        {
+                            message = route.IsLocal
+                                ? $"{step.Member} could not finish. Check {route.DisplayName} and resume or edit the brief."
+                                : $"{step.Member} couldn’t get a response. Check the connection, key and model ID in Add model. If the connection changed, edit the brief and refresh models.";
+                            return;
+                        }
                         if (step.Member == Role.Developer && _draft is { } draft)
                         {
                             _proposal = await Task.Run(() => Validate(draft, answer, ct), ct);

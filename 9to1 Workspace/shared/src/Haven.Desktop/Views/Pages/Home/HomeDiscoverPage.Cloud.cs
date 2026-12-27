@@ -63,7 +63,7 @@ public sealed partial class HomeDiscoverPage
         _bindings.Set("cloud.disconnect", "Disconnect");
         _bindings.Set("cloud.status", save ? "Checking models…" : "");
         _bindings.Set("cloud.connected", false);
-        _bindings.Set("cloud.connect", save ? "Connecting…" : "Connect");
+        _bindings.Set("cloud.connect", save ? "Saving…" : "Connect");
         _cloudAddress.IsReadOnly = true;
         _cloudKey.IsReadOnly = _cloudModelId.IsReadOnly = _cloudTitle.IsReadOnly = true;
         ShowView("catalogue");
@@ -82,7 +82,18 @@ public sealed partial class HomeDiscoverPage
         }
         catch (ArgumentException) { message = title.Length > 0 && model.Length == 0 ?
             "Enter the provider’s model ID to use a custom title." : "Check the base URL, API key and model ID. Use HTTPS and keep credentials out of the URL."; }
-        catch (HttpRequestException) { message = "Couldn’t load models. Check your base URL, key and network, then try again."; }
+        catch (HttpRequestException error)
+        {
+            message = error.StatusCode switch
+            {
+                System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden =>
+                    "The provider declined access. Check your key and account permissions.",
+                System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed =>
+                    "No model list found. Check the base URL or enter the model ID.",
+                System.Net.HttpStatusCode.TooManyRequests => "The provider is busy or has reached a limit. Try again later.",
+                _ => "Couldn’t load models. Check the address and your connection."
+            };
+        }
         catch (OperationCanceledException) { message = "Provider check timed out."; }
         catch (InvalidOperationException error) when (error.Message is "Disconnect before changing endpoints." or "Local-only mode is on.")
         { message = error.Message; }

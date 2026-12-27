@@ -61,6 +61,9 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
         return cfg;
     }
 
+    private static bool UnsafeLabel(string text) => text.Any(c => char.IsControl(c) ||
+        char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format);
+
     internal sealed record Choice(AppAiModelOption Option, string Name, string Endpoint, DateTimeOffset Revision);
 
     private async Task<IReadOnlyList<Choice>> ModelsAsync(ProviderConfiguration cfg, CancellationToken ct)
@@ -71,7 +74,7 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
         var models = await Source(cfg.Id).GetModelsAsync(ct);
         var host = new Uri(cfg.Endpoint).Authority;
         return models.Where(m => m.ProviderId == cfg.Id && !m.IsLocal && m.Supports(ToolCapability.Text) &&
-                !string.IsNullOrWhiteSpace(m.Name) && m.Name.Length <= 256 && !m.Name.Any(char.IsControl))
+                !string.IsNullOrWhiteSpace(m.Name) && m.Name.Length <= 256 && !UnsafeLabel(m.Name) && !UnsafeLabel(m.Label))
             .DistinctBy(m => m.Key).OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
             .Select(m => new Choice(new(m.Key, m.Label + " · " + host, m.ProviderId, false, true),
                 m.Name, cfg.Endpoint, cfg.UpdatedAt)).ToArray();
@@ -97,7 +100,7 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
                 throw new ArgumentException();
             if (key.Any(char.IsWhiteSpace) || key.Any(char.IsControl)) throw new ArgumentException();
 
-            if (model.Length > 256 || title.Length > 96 || model.Any(char.IsControl) || title.Any(char.IsControl) ||
+            if (model.Length > 256 || title.Length > 96 || UnsafeLabel(model) || UnsafeLabel(title) ||
                 title.Length > 0 && model.Length == 0 || model.Any(char.IsWhiteSpace) ||
                 key.Length > 0 && (title.Contains(key, StringComparison.Ordinal) || model.Contains(key, StringComparison.Ordinal) ||
                     url.Contains(key, StringComparison.Ordinal)) ||
@@ -130,14 +133,17 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
     internal async Task<Choice[]> ListAsync(CancellationToken ct)
     {
         var options = new List<Choice>();
-        await Gate.WaitAsync(ct);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(15));
+        if (!await Gate.WaitAsync(TimeSpan.FromSeconds(2), ct)) return [];
+
         try
         {
             foreach (var id in Ids)
             {
                 try
                 {
-                    using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    using var limit = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
                     limit.CancelAfter(TimeSpan.FromSeconds(12));
                     if (await ReadAsync(id, limit.Token) is { IsEnabled: true } cfg)
                         options.AddRange(await ModelsAsync(cfg, limit.Token));

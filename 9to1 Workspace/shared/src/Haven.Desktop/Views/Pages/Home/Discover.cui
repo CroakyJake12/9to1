@@ -233,7 +233,7 @@
               <Input id="cloud-model-title" Type="Text" PlaceholderText="Use model ID" AccessibleName="Model display title" MinHeight="42" Padding="15 10" CornerRadius="16" />
             </Container>
           </Container>
-          <Text Text="Leave the ID blank to discover models. The key stays in this device’s credential store." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="Leave the ID blank to discover models. Your key is saved here and sent to this provider." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           <Container Type="Wrap" CellGap="8">
             <Button id="cloud-connect" Content="{Binding cloud.connect, fallback=Connect}" Action="models.cloud-connect" AccentRole="Primary" Padding="17 9" CornerRadius="19" />
             <Button id="cloud-disconnect" Content="{Binding cloud.disconnect, fallback=Disconnect}" Action="models.cloud-forget" IsVisible="{Binding cloud.connected, fallback=false}" Padding="17 9" CornerRadius="19" />
