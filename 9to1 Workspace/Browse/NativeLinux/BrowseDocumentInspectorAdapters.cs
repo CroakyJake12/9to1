@@ -318,6 +318,18 @@ internal static class BrowseDocumentInspectorSupport
           if (P.expectedDocumentId && P.expectedDocumentId !== st.docId) return { status: 'DocumentChanged', message: 'The active page document changed.' };
           // Nodes from a previous viewport must not accumulate or become
           // fresh targets after their selectors are recycled.
+          const point = P.hitPoint;
+          const hit = point ? document.elementFromPoint(point[0] * window.innerWidth, point[1] * window.innerHeight) : null;
+          const focus = hit || st.idToNode.get(P.revealNodeId);
+          const branch = new Map();
+          if (focus && focus.isConnected && focus.ownerDocument === document) {
+            let child = focus;
+            for (let i = 0; i < P.maxDepth && child.parentElement; i++) {
+              branch.set(child.parentElement, child);
+              child = child.parentElement;
+            }
+            if (child !== document.documentElement || branch.size >= P.maxNodes) branch.clear();
+          }
           st.idToNode.clear();
           st.leaf = new WeakMap();
           const nodes = [];
@@ -354,7 +366,16 @@ internal static class BrowseDocumentInspectorSupport
             if (SKIP_CHILDREN_TAGS.has(tag)) return;
             let children = [];
             try { children = el.children || []; } catch (e) {}
+            // Keep the original hit path even when a long page exhausts
+            // the snapshot budget before reaching the requested element.
+            const wanted = branch.get(el);
             for (const child of children) {
+              if (nodes.length + branch.size >= maxNodes && branch.size > 0) {
+                truncated = true; limitReason = 'node-limit';
+                if (wanted && branch.delete(el)) visit(wanted, nodeId, depth + 1);
+                break;
+              }
+              if (wanted === child) branch.delete(el);
               if (nodes.length >= maxNodes) { truncated = true; limitReason = 'node-limit'; break; }
               if (depth + 1 > maxDepth) { truncated = true; limitReason = 'depth-limit'; break; }
               visit(child, nodeId, depth + 1);
@@ -371,6 +392,7 @@ internal static class BrowseDocumentInspectorSupport
               nodes, resources: resourceSummary(P.includeResources, P.maxResources),
               timing: timingSummary(P.includeResources),
               sources: sourceSummary(st, P.includeSources, P.maxSources),
+              hitNodeId: focus && st.idToNode.get(st.nodeToId.get(focus)) === focus ? st.nodeToId.get(focus) : null,
               truncated, limitReason
             }
           };
@@ -555,6 +577,9 @@ internal static class BrowseDocumentInspectorSupport
         ["newDocumentId"] = newDocumentId,
         ["expectedDocumentId"] = request.ExpectedDocumentId,
         ["expectedOrigin"] = request.ExpectedOrigin,
+        ["hitPoint"] = request.HitPoint is { X: >= 0 and < 1, Y: >= 0 and < 1 } point
+            ? new[] { point.X, point.Y } : null,
+        ["revealNodeId"] = request.RevealNodeId is { Length: > 0 and <= 64 } ? request.RevealNodeId : null,
         ["maxNodes"] = Math.Clamp(request.MaxNodes, 1, BrowseInspectorLimits.MaximumNodes),
         ["maxDepth"] = Math.Clamp(request.MaxDepth, 0, BrowseInspectorLimits.MaximumDepth),
         ["maxTextLength"] = Math.Clamp(request.MaxTextLength, 0, BrowseInspectorLimits.MaximumTextLength),
@@ -791,7 +816,11 @@ internal static class BrowseDocumentInspectorSupport
         var limitReason = CleanText(GetString(value, "limitReason"), 80);
         return new BrowseInspectorSnapshot(documentId, origin, sanitizedUrl, title, viewportWidth, viewportHeight, dpr,
             revision, DateTimeOffset.UtcNow, nodes, resources, timing, sources, truncated,
-            limitReason.Length == 0 ? null : limitReason);
+            limitReason.Length == 0 ? null : limitReason)
+        {
+            HitNodeId = GetString(value, "hitNodeId") is { Length: > 0 and <= 64 } id &&
+                nodes.Any(node => node.NodeId == id) ? id : null
+        };
     }
 
     private static BrowseInspectorStyles ParseStyles(JsonElement node) =>
@@ -1147,6 +1176,11 @@ internal sealed partial class ChromiumEngineTab : IBrowseDocumentInspector
         await _inspectorGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            // The shared dock changes the frame before the renderer finishes
+            // its emulation update. Never scale old rectangles into the new size.
+            Task? viewport;
+            lock (_gate) viewport = _viewportUpdate;
+            if (viewport != null) await viewport.WaitAsync(cancellationToken).ConfigureAwait(false);
             if (!InspectorAvailable()) return new(BrowseInspectorStatus.Unsupported, null, "This tab does not have an active HTTP or HTTPS document.");
             var generation = Interlocked.Read(ref _documentGeneration);
             var arguments = BrowseDocumentInspectorSupport.CaptureArguments(_inspectorStateKey,
@@ -1304,6 +1338,11 @@ internal sealed partial class GeckoEngineTab : IBrowseDocumentInspector
         await _inspectorGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            // BiDi viewport changes and pointer scrolling use the same queue.
+            // Await the work already accepted before this snapshot.
+            Task previous;
+            lock (_queueGate) previous = _queueTail;
+            await previous.WaitAsync(cancellationToken).ConfigureAwait(false);
             if (!InspectorAvailable()) return new(BrowseInspectorStatus.Unsupported, null, "This tab does not have an active HTTP or HTTPS document.");
             var generation = Interlocked.Read(ref _documentGeneration);
             var arguments = BrowseDocumentInspectorSupport.CaptureArguments(_inspectorStateKey,

@@ -112,7 +112,15 @@ public sealed record BrowseInspectorCaptureRequest(
     bool IncludeComputedStyles = true,
     bool IncludeBoxModel = true,
     bool IncludeResources = true,
-    bool IncludeSources = true);
+    bool IncludeSources = true)
+{
+    /// <summary>Position in the content viewport, expressed as a fraction of
+    /// each dimension before docking. The browser resolves stacking order.</summary>
+    public BrowseInspectorPoint? HitPoint { get; init; }
+    public string? RevealNodeId { get; init; }
+}
+
+public sealed record BrowseInspectorPoint(double X, double Y);
 
 /// <summary>Opaque per-document identity and viewport coordinates. DocumentId and
 /// NodeId are not derived from page-controlled text and must be revalidated for
@@ -144,7 +152,10 @@ public sealed record BrowseInspectorSnapshot(
     BrowseInspectorTimingSummary Timing,
     IReadOnlyList<BrowseInspectorSourceRef> Sources,
     bool Truncated,
-    string? LimitReason);
+    string? LimitReason)
+{
+    public string? HitNodeId { get; init; }
+}
 
 public sealed record BrowseInspectorNode(
     string NodeId,

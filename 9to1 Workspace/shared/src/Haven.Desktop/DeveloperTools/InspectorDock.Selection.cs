@@ -119,7 +119,7 @@ internal sealed partial class InspectorDock
 
     private void Press(object? sender, PointerPressedEventArgs args)
     {
-        if (_pointer != null || !InspectableGesture(args) || !args.GetCurrentPoint(_window).Properties.IsLeftButtonPressed) return;
+        if (_operationCount > 0 || _pointer != null || !InspectableGesture(args) || !args.GetCurrentPoint(_window).Properties.IsLeftButtonPressed) return;
         args.Handled = true;
         _pointer = args.Pointer;
         args.Pointer.Capture(_window);
@@ -201,6 +201,26 @@ internal sealed partial class InspectorDock
                 if (_selected.Count == 0) { Message("Draw around the centre of an element."); return; }
                 _filter.Text = "";
                 RevealSelected(false);
+            }
+            else if (target.IsWeb)
+            {
+                var relative = new Point(point.X / target.Root.Bounds.Width, point.Y / target.Root.Bounds.Height);
+                var generation = _generation;
+                Observe(RunAsync(async token =>
+                {
+                    if (!await _authorise(token) || !Current(generation) || !Visible || !_picking) return;
+                    await CaptureAsync(token, relative);
+                    if (!Current(generation) || !Visible || !_picking) return;
+                    if (_web?.HitNodeId is not { } hit)
+                    { Message("Choose an element in the current document."); return; }
+                    _filter.Text = "";
+                    _picking = false; _hover = null; _message = "";
+                    Select(hit, true);
+                    Update();
+                    RevealSelected(false);
+                    if (Annotating) _note.Focus();
+                }));
+                return;
             }
             else PickAt(point, true);
             _picking = false;

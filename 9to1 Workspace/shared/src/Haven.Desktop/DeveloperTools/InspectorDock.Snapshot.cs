@@ -25,7 +25,7 @@ internal sealed partial class InspectorDock
     private static string Box(Rect rect) => FormattableString.Invariant(
         $"{rect.Width:0.#} × {rect.Height:0.#}   at   {rect.X:0.#}, {rect.Y:0.#}");
 
-    private async Task CaptureAsync(CancellationToken token)
+    private async Task CaptureAsync(CancellationToken token, Point? hit = null, string? reveal = null)
     {
         if (_target is not { } target) return;
         var generation = _generation;
@@ -33,6 +33,7 @@ internal sealed partial class InspectorDock
         var watch = Stopwatch.StartNew();
         var selector = Picked?.Selector;
         var old = _web;
+        var previousSelection = Picked?.Id;
         _native = null;
         _web = null;
         _nodes.Clear(); _nativeById.Clear(); _bounds.Clear(); _tags.Clear(); _sourceLocations.Clear();
@@ -47,7 +48,11 @@ internal sealed partial class InspectorDock
                 return;
             }
             var captured = await target.Browser.CaptureAsync(new(ExpectedOrigin: target.Scope,
-                MaxNodes: BrowseInspectorLimits.MaximumNodes), token);
+                MaxNodes: BrowseInspectorLimits.MaximumNodes, MaxDepth: BrowseInspectorLimits.MaximumDepth)
+            {
+                HitPoint = hit is { } point ? new(point.X, point.Y) : null,
+                RevealNodeId = reveal ?? (old == null ? null : previousSelection)
+            }, token);
             if (!Current(generation)) return;
             if (captured is not { Status: BrowseInspectorStatus.Ok, Snapshot: { } page } ||
                 !SameOrigin(page.Origin, target.Scope))

@@ -190,10 +190,10 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
             string? pointedNode = null, pointedDocument = null;
             if (point is { } at && target.IsWeb)
             {
-                await CaptureAsync(ct);
+                await CaptureAsync(ct, at);
                 if (!Current(generation)) return;
                 pointedDocument = _web?.DocumentId;
-                pointedNode = At(new Point(at.X * target.Root.Bounds.Width, at.Y * target.Root.Bounds.Height));
+                pointedNode = _web?.HitNodeId;
             }
             _tab = "Inspector";
             _message = "Reading the active page…";
@@ -203,7 +203,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
             _frameChanged();
             await Dispatcher.UIThread.InvokeAsync(() => _window.UpdateLayout(), DispatcherPriority.Loaded);
             if (!Current(generation)) return;
-            if (!wasVisible || point != null || _nodes.Count == 0) await CaptureAsync(ct);
+            if (!wasVisible || point != null || _nodes.Count == 0) await CaptureAsync(ct, reveal: pointedNode);
             if (!Current(generation)) return;
             if (point != null && target.IsWeb)
             {
@@ -351,10 +351,21 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
             { _detail = command[15..]; }
             else switch (command)
             {
-                case "inspect.grow": _expanded = !_expanded; _frameChanged(); _guide.Clear(); break;
+                case "inspect.grow":
+                    _expanded = !_expanded; _frameChanged(); _guide.Clear();
+                    await Dispatcher.UIThread.InvokeAsync(() => _window.UpdateLayout(), DispatcherPriority.Loaded);
+                    if (Visible && Current(generation) && !Annotating) await CaptureAsync(token);
+                    break;
                 case "inspect.capture": await CaptureAsync(token); break;
-                case "inspect.pick": if (_picking) CancelPicking(); else StartPicking(false, false); break;
-                case "inspect.annotate": if (Annotating) CancelPicking(); else StartPicking(true, false); break;
+                case "inspect.pick" or "inspect.annotate":
+                    var annotate = command == "inspect.annotate";
+                    if (annotate ? Annotating : _picking) CancelPicking();
+                    else
+                    {
+                        if (_target?.IsWeb == true) await CaptureAsync(token);
+                        if (Visible && Current(generation)) StartPicking(annotate, false);
+                    }
+                    break;
                 case "inspect.node": Select(parameter as string, true); break;
                 case "inspect.expand": if (parameter is string id && !_closedBranches.Add(id)) _closedBranches.Remove(id); break;
                 case "inspect.source": _sourceKey = parameter as string ?? ""; break;
