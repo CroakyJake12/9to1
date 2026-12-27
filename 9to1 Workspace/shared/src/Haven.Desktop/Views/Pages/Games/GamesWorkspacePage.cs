@@ -180,8 +180,14 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _loader.SetBindingContext(_bindings);
         var result = _loader.TryLoad(document);
         if (result.Root is null || parser.Diagnostics.Diagnostics.Concat(result.Diagnostics).Any(d => d.Severity == CuiDiagnosticSeverity.Error))
+        {
+            var diagnostics = parser.Diagnostics.Diagnostics.Concat(result.Diagnostics).ToArray();
+            // This scene is an embedded resource. Only include diagnostic codes and authored lines.
+            Console.Error.WriteLine("GamesWorkspace.cui: " + string.Join(", ", diagnostics
+                .Where(d => d.Severity == CuiDiagnosticSeverity.Error).Take(8).Select(d => d.Code + "@" + d.Span.Start.Line)));
             throw new InvalidDataException("The Games CUI document could not be rendered: " +
-                string.Join("; ", parser.Diagnostics.Diagnostics.Concat(result.Diagnostics).Select(d => d.Message)));
+                string.Join("; ", diagnostics.Select(d => d.Message)));
+        }
         _loader.WireBindings(result.Root); Content = result.Root;
         InitializeBrowsing();
         InitializeSettings();
