@@ -4,7 +4,7 @@ namespace NineToOne.V10.Information;
 
 /// <summary>Haven inspector entry, layout, element tree, snapshot details, query
 /// console and target-change authorization contracts.</summary>
-public sealed class HavenInspectorService : IHavenInspectorService
+public sealed partial class HavenInspectorService : IHavenInspectorService
 {
     private static readonly string[] CanonicalEntries =
         ["Inspect this page", "HTML inspector", "9UI inspector"];

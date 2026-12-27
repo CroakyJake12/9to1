@@ -1717,6 +1717,11 @@ public sealed partial class App
                 value = path switch
                 {
                     "HasOpenPanel" => _hasOpenPanel,
+                    "InspectorVisible" => host._inspector?.Visible == true,
+                    "InspectorHeight" => host._inspector?.Height ?? 0d,
+                    "ShowInspectorMode" => host._inspector?.Annotating == true && host._inspector.Visible,
+                    "SelectingOne" => host._inspector?.Area != true,
+                    "SelectingArea" => host._inspector?.Area == true,
                     "PanelBackdrop" => IsPopover ? "#00000000" : "#667F7F7F",
                     "PanelHorizontalAlignment" => HorizontalAlignment.Stretch,
                     "PanelVerticalAlignment" => IsPopover ? _compactPlacement.VerticalAlignment : VerticalAlignment.Stretch,
@@ -1767,6 +1772,12 @@ public sealed partial class App
 
             private void Notify(string property) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
 
+            public void UpdateInspector()
+            {
+                foreach (var key in new[] { "InspectorHeight", "InspectorVisible", "ShowInspectorMode", "SelectingOne", "SelectingArea" })
+                    Notify(key);
+            }
+
             private void ReadCompactPlacement()
             {
                 if (host.Content is not Control root || host._scene is not { } scene) return;
@@ -1783,6 +1794,11 @@ public sealed partial class App
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 Dispatcher.UIThread.VerifyAccess();
+                if (command is "inspect.elementMode" or "inspect.areaMode" or "inspect.endPick")
+                {
+                    if (host.IsCurrent && !HasOpenPanel) host._inspector?.ChangePickMode(command);
+                    return ValueTask.CompletedTask;
+                }
                 if (command == "9to1.Haven.DismissNotice")
                 {
                     ClearNotice();

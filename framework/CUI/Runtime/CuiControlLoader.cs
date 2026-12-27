@@ -1585,6 +1585,7 @@ public sealed partial class CuiControlLoader : IDisposable
             var layer = ResolveLayer(component, parentLayer);
             control.ZIndex = layer;
             _authoredControls.Add(control, component);
+            PublishTraceOwner(control);
             CuiRuntimeIdentity.SetStableId(control, identityOverride ?? ComposeStableId(component.StableId));
             if (!string.IsNullOrWhiteSpace(component.Name))
             {
@@ -2226,6 +2227,7 @@ public sealed partial class CuiControlLoader : IDisposable
             }
             CuiRuntimeIdentity.SetStableId(root, hostScope);
             _authoredControls.Add(root, instance);
+            PublishTraceOwner(root);
             ApplyProperties(root, instance);
             ApplyClasses(root, instance);
             ApplyActionTag(root, instance);

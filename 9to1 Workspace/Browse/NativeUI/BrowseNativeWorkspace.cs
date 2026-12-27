@@ -681,7 +681,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "9to1.Browse.Navigate" or "9to1.Browse.OpenBookmark" or "9to1.Browse.OpenHistory" => tab.EngineState != BrowseEngineState.Crashed,
             "9to1.Browse.Reload" => !tab.Address.IsWeb || interactive,
             "9to1.Browse.OpenFind" or "9to1.Browse.FindNext" or "9to1.Browse.FindPrevious" or
-                "9to1.Browse.ZoomIn" or "9to1.Browse.ZoomOut" or "9to1.Browse.ZoomReset" or "9to1.Browse.DevTools" => interactive,
+                "9to1.Browse.ZoomIn" or "9to1.Browse.ZoomOut" or "9to1.Browse.ZoomReset" => interactive,
+            "9to1.Browse.DevTools" => _mayInspect?.Invoke(tab) ?? interactive,
             "9to1.Browse.Stop" => interactive && tab.IsLoading,
             "9to1.Browse.Bookmark" => tab.CanSaveLocation,
             "9to1.Browse.AllowPopups" or "9to1.Browse.DenyPopups" => tab.Address.IsWeb,
@@ -1293,8 +1294,11 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 case "9to1.Browse.DefaultFirefox": await Operation(() => _chrome.SetDefaultEngineAsync(BrowseEngineKind.Gecko, token)); break;
                 case "9to1.Browse.DefaultChromium": await Operation(() => _chrome.SetDefaultEngineAsync(BrowseEngineKind.Chromium, token)); break;
                 case "9to1.Browse.DevTools":
-                    var engine = _chrome.ObserveOriginalEngine(tabId) ?? throw new PlatformNotSupportedException("The original tab engine is unavailable.");
-                    var originalTools = engine.OpenDeveloperToolsAsync(token) ?? throw new InvalidOperationException("The tab engine did not produce its original developer-tools task.");
+                    DismissTransientMenus();
+                    var originalTools = _inspectDocument is { } inspect
+                        ? inspect(tabId, token)
+                        : _chrome.ObserveOriginalEngine(tabId)?.OpenDeveloperToolsAsync(token)
+                            ?? throw new PlatformNotSupportedException("The original tab engine is unavailable.");
                     lock (_sourceGate) Retain(_originalOperations, originalTools);
                     await originalTools; break;
                 case "9to1.Browse.DiscardAddress":

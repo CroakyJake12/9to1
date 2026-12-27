@@ -83,6 +83,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
     private readonly HashSet<string> _pressedMouseButtons = new(StringComparer.Ordinal);
     private int _clickCount = 1;
     private ContextMenu? _contextMenu;
+    private Point _menuPosition;
     private bool _hostDragActive;
     private object? _hostDragTransfer;
     private ChromiumHostDragPayload? _hostDragPayload;
@@ -366,7 +367,11 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         if (_pressedMouseButtons.Count == 0) e.Pointer.Capture(null);
         MouseGesture?.Invoke(this, new ChromiumMouseArgs("mouseReleased", x, y, button, buttons, _clickCount,
             Modifiers: ChromiumKeyMap.ToCdpModifiers(e.KeyModifiers)));
-        if (canUsePage && button == "right") RequestContextMenu();
+        if (canUsePage && button == "right")
+        {
+            _menuPosition = e.GetPosition(this);
+            RequestContextMenu();
+        }
         e.Handled = true;
     }
 
@@ -552,6 +557,20 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         AddContextItem(menu, "Paste", ChromiumContextAction.Paste);
         menu.Items.Add(new Separator());
         AddContextItem(menu, "Select All", ChromiumContextAction.SelectAll);
+        menu.Items.Add(new Separator());
+        var inspect = new MenuItem { Header = "Inspect", InputGesture = new KeyGesture(Key.F12) };
+        Avalonia.Automation.AutomationProperties.SetName(inspect, "Inspect element");
+        inspect.Click += (_, _) =>
+        {
+            var point = _menuPosition;
+            menu.Close();
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_attached && _topLevel is Window { IsActive: true } && _frameViewport.CanAcceptInput)
+                    RaiseEvent(new BrowseInspectEventArgs(point));
+            }, DispatcherPriority.Input);
+        };
+        menu.Items.Add(inspect);
         return menu;
     }
 

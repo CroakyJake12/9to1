@@ -2,8 +2,8 @@
   FILE DOCUMENTATION
   Where: src/Haven.SharedHeader/Haven.SharedHeader.csproj in the shared Haven composition layer.
   What: This MSBuild/XML file declares a genuine production CUI component-owner boundary for the
-        embedded Haven shared-header panels (the persistent shared-panel shell and the unified
-        notifications panel). It OWNS the two authored .cui documents and compiles them through the
+        embedded Haven shared-header panels (the persistent shared-panel shell, inspector and
+        notifications). It owns the authored .cui documents and compiles them through the
         canonical CUI Build.Tasks/SDK into the shipped compiled bundle (genuine V1 for these stateless
         documents), then embeds the emitted artifact. Haven.Desktop references this component and
         consumes the emitted artifact; it is a reusable shipping component, not a separate app, a
@@ -31,10 +31,11 @@
   </ItemGroup>
   <Import Project="../../../../framework/CUI/Compiler/buildTransitive/CakeOS.Cui.props" />
   <ItemGroup>
-    <!-- The two REAL authored shared-panel documents, wired through the canonical Build.Tasks/SDK.
+    <!-- The authored shared-panel documents, wired through the canonical Build.Tasks/SDK.
          Actual source item type is @(Cui) (canonical), not an invented item. These are the only
          documents owned by this component; no .hui/.axaml/.xaml inputs exist here. -->
     <Cui Include="Documents/HavenNotifications.cui" />
+    <Cui Include="Documents/HavenInspector.cui" />
     <Cui Include="Documents/HavenSharedPanelShell.cui" />
   </ItemGroup>
   <Import Project="../../../../framework/CUI/Compiler/buildTransitive/CakeOS.Cui.targets" />

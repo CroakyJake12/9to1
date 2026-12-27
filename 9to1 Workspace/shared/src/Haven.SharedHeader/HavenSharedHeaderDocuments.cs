@@ -7,9 +7,9 @@ using CakeOS.Cui.Runtime;
 namespace Haven.SharedHeader;
 
 /// <summary>
-/// Loads the authored Haven shared-header shell and notifications panels from the DISTINCT packaged
+/// Loads the authored Haven shell, inspector and notifications panels from the DISTINCT packaged
 /// genuine V1 compiled CUI artifact embedded in this component assembly (<c>CUI.Compilation.v1</c>).
-/// Both documents are stateless, so the canonical Build.Tasks/SDK emit a genuine V1 compiled
+/// These documents are stateless, so the canonical Build.Tasks/SDK emit a genuine V1 compiled
 /// projection (format version 1 / ABI 1); this consumer reads it with
 /// <see cref="CuiV1ArtifactCodec.ReadArtifact"/> and uses its reconstructed typed Semantics — never a
 /// raw-source reparse or a compiler/source-text reconstruction. A missing or rejected artifact,
@@ -32,6 +32,7 @@ public static class HavenSharedHeaderDocuments
 
     /// <summary>Loads the authored shared-panel shell (scene frame host + overlay panel host).</summary>
     public static CuiDocument LoadShell() => Load(ShellSourceName);
+    public static CuiDocument LoadInspector() => Load("Documents/HavenInspector.cui");
 
     /// <summary>Loads the authored Haven notifications panel.</summary>
     public static CuiDocument LoadNotifications() => Load(NotificationsSourceName);

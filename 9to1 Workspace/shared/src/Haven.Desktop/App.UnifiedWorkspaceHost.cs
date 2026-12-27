@@ -771,6 +771,7 @@ public sealed partial class App
             // legacy fallback. It may remain visible in a transient action-status
             // strip; no opacity inference or change to the CUI material is made.
             _actualWindow.UseOriginalUnifiedWorkspaceStaticFallback(this);
+            BindDocumentInspector();
         }
 
         private Haven.Desktop.Views.Pages.Create.CreateWorkspaceTarget? CaptureActiveCreateTarget()
@@ -2123,6 +2124,8 @@ public sealed partial class App
                     lock (_gate) AcceptPreparation(_activePreparation ?? new ClosePreparation(this, captureOwners: false));
                     KeyDown -= OnWorkspaceKeyDown;
                     _actualWindow.RemoveHandler(KeyDownEvent, OnSharedPanelKeyDown);
+                    try { await Join(RetireDocumentInspector()); }
+                    catch (Exception error) { AddAppCause(failures, error); }
                     if (_scene is { } startupScene) startupScene.AttachedToVisualTree -= OnOriginalBrowseSceneAttached;
                     try { _startupCancellation.Cancel(); } catch (Exception error) { AddAppCause(failures, error); }
                     try { _sceneClose = _scene?.CloseOriginalAsync(); } catch (Exception error) { AddAppCause(failures, error); }
@@ -2164,6 +2167,8 @@ public sealed partial class App
                 foreach (var actual in _acceptedChromeSources.Distinct()) await Join(actual);
                 KeyDown -= OnWorkspaceKeyDown;
                 _actualWindow.RemoveHandler(KeyDownEvent, OnSharedPanelKeyDown);
+                try { await Join(RetireDocumentInspector()); }
+                catch (Exception error) { AddAppCause(failures, error); }
                 if (_scene is { } scene) scene.AttachedToVisualTree -= OnOriginalBrowseSceneAttached;
                 if (_workspace is not null)
                 {

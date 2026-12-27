@@ -18,9 +18,6 @@ namespace Haven.Desktop;
 
 public sealed partial class App : Avalonia.Application
 {
-#if DEBUG
-    private static int _developerToolsAttached;
-#endif
     private ServiceProvider? _services;
 #if !ANDROID
     private DulcheLocalClient? _localDulche;
@@ -35,16 +32,8 @@ public sealed partial class App : Avalonia.Application
         // CUI owns the primitive shell presentation; do not load donor Fluent theme
         // or application AXAML resources.
         CuiNativeHost.InitialisePrimitiveTheme(this, "Home");
-        #if DEBUG
-            // Avalonia's developer-tools service is process-wide. Headless tests create
-            // multiple isolated App instances in one process, so attaching per instance
-            // causes cleanup failures after otherwise successful tests.
-
-
-
-            if (Interlocked.Exchange(ref _developerToolsAttached, 1) == 0)
-                this.AttachDeveloperTools();
-        #endif
+        // The active content owner handles inspection. Attaching process-wide
+        // debug tools here would also expose shell and account surfaces.
     }
 
     public override void OnFrameworkInitializationCompleted()
