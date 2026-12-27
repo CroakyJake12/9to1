@@ -108,11 +108,37 @@ internal sealed partial class SpacesBrowseAppContentSession
 
     private async Task ValidateSavedConversationAsync(Conversation row, SavedConversationRoute route, CancellationToken token)
     {
-        var supported = row is { Mode: HavenMode.Chat, Kind: ConversationKind.Chat } or
+        // A Study session uses the shared composer, but its persisted row is a
+        // QuickChat or LessonChat. Only restore it in the explicit Study route.
+        var study = row.Mode == HavenMode.Study && row.SpaceId == SpaceRegistry.StudySpaceId &&
+            route.ExpectedSpaceId == SpaceRegistry.StudySpaceId &&
+            row is { Kind: ConversationKind.QuickChat, ContainerId: null, LessonId: null } or
+                { Kind: ConversationKind.LessonChat, ContainerId: not null, LessonId: not null };
+        var supported = study || row is { Mode: HavenMode.Chat, Kind: ConversationKind.Chat } or
             { Mode: HavenMode.Tasks, Kind: ConversationKind.Task, SpaceId: not null };
         if (row.Id != route.ConversationId || !supported
             || row.IsTemporary || row.IsArchived || route.ExpectedSpaceId is { } expected && row.SpaceId != expected)
             throw new SavedConversationUnavailable("The saved target is not an available Chat in this Space.");
+        if (study)
+        {
+            try
+            {
+                var authority = await ReadStudyAuthorityAsync(token);
+                if (row.ContainerId is { } subjectId && row.LessonId is { } lessonId)
+                {
+                    var subjects = _services.GetRequiredService<IContainerRepository>();
+                    if (!(await subjects.GetByModeAsync(HavenMode.Study, token)).Any(item => item.Id == subjectId && !item.IsArchived) ||
+                        !(await subjects.GetLessonsAsync(subjectId, token)).Any(item => item.Id == lessonId && item.SubjectId == subjectId))
+                        throw new SavedConversationUnavailable("The saved Study subject or topic is unavailable.");
+                }
+                await DemandStudyAuthorityAsync(authority, token);
+            }
+            catch (SpacesWorkspaceActionRefusal)
+            {
+                throw new SavedConversationUnavailable("Reopen Study from the current profile.");
+            }
+            return;
+        }
         if (row.SpaceId is { } spaceId)
         {
             var space = await _services.GetRequiredService<SpaceRegistry>().GetAsync(spaceId, token);
