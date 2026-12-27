@@ -302,6 +302,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         DeactivateAdditionalOwners();
         _additionalCategory = _category;
         if (PersonalPage) PublishPersonal();
+        if (MemoryPage) PublishChatMemory();
         if (_category == "ai-providers" && _external is not null)
         {
             _externalActive = true;

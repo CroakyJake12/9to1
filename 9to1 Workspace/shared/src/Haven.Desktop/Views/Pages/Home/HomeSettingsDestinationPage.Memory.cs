@@ -39,7 +39,7 @@ internal sealed partial class HomeSettingsDestinationPage
     {
         _bindings.Set("MemoryVisible", MemoryPage);
         if (!MemoryPage) return;
-        if (_active && !_memoryRequested && !_work.IsRetiring && !_readingMemory)
+        if (_active && _additionalCategory == _category && !_memoryRequested && !_work.IsRetiring && !_readingMemory)
         {
             _memoryRequested = true;
             Dispatcher.UIThread.Post(() =>
@@ -51,11 +51,11 @@ internal sealed partial class HomeSettingsDestinationPage
         var enabled = _memoryView?.Choices.Enabled == true;
         var frequency = _memoryView?.Choices.Frequency;
         var editing = _editingMemory != null;
-        var message = _memoryStatus;
+        var message = _memoryView is null && _memoryStatus.Length == 0 ? "Checking local memory…" : _memoryStatus;
         if (_memoryView?.Rows.Count == 0 && message.Length == 0)
             message = enabled ? "No details saved yet." : "Off. Your local model can remember preferences once you turn this on.";
         _bindings.Set("MemoryReady", !_readingMemory);
-        _bindings.Set("MemoryToggleLabel", enabled ? "On" : "Off");
+        _bindings.Set("MemoryToggleLabel", _memoryView is null ? "…" : enabled ? "On" : "Off");
         _bindings.Set("MemoryEnabled", enabled);
         _bindings.Set("MemoryHint", frequency switch
         {
@@ -67,6 +67,7 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("MemoryFrequencies", Enum.GetValues<RememberFrequency>().Select(f =>
             new Dictionary<string, object?> { ["Name"] = f.ToString(), ["Selected"] = frequency == f }).ToArray());
         _bindings.Set("MemoryHasStatus", message.Length != 0);
+        _bindings.Set("MemoryCanToggle", !editing && _memoryView is not null && !_readingMemory);
         _bindings.Set("MemoryStatus", message);
         _bindings.Set("MemoryEditing", editing);
         _bindings.Set("MemoryOrigin", _editingMemory is null ? "" : Source(_editingMemory));

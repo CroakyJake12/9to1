@@ -100,7 +100,7 @@
                     <Text Text="Chat memory" FontSize="17" FontWeight="750" />
                     <Text Text="Use saved preferences in other chats on this device. Temporary chats stay separate." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="13" />
                   </Container>
-                  <Button id="memory-toggle" Column="1" Action="Memory.Toggle" Content="{Binding MemoryToggleLabel}" Selected="{Binding MemoryEnabled}" SelectionRole="Navigation" AccessibleName="Toggle local Chat memory" MinWidth="74" MinHeight="38" CornerRadius="19" Padding="14 8" />
+                  <Button id="memory-toggle" Column="1" Interactive="{Binding MemoryCanToggle, fallback=false}" Action="Memory.Toggle" Content="{Binding MemoryToggleLabel}" Selected="{Binding MemoryEnabled}" SelectionRole="Navigation" AccessibleName="Toggle local Chat memory" MinWidth="74" MinHeight="38" CornerRadius="19" Padding="14 8" />
                 </Container>
                 <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding MemoryEnabled, fallback=false}">
                   <Text Text="Remember new details" FontSize="14" FontWeight="650" />
