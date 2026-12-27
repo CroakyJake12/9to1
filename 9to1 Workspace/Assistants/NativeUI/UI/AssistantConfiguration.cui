@@ -131,6 +131,16 @@
                 </Container>
               </Container>
             </Container>
+            <Container id="assistant-tools-advanced" Type="Vertical Stack" CellGap="8" Active="{Binding ShowToolSetup}">
+              <Text Text="Built-in tools" FontSize="14" FontWeight="700" />
+              <Container id="library-Tools" Type="Vertical Stack" Active="{Binding LibraryWithTools}" CellGap="8">
+                  <Text id="assistant-access-Tools" Text="{Binding LibraryStatus}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Button id="assistant-library-Tools" Content="{Binding LibraryAction}" action="assistant.library.advance" Active="{Binding ShowLibraryAction}" MinHeight="36" CornerRadius="18" Padding="14 8" HorizontalAlignment="Left" AccentRole="Primary" />
+                </Container>
+                <Text Text="{Binding CapabilityInitializationStatus}" Active="{Binding ShowToolHint}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              <Button id="assistant-tools-setup-review" HorizontalAlignment="Left" MinHeight="35" CornerRadius="18" Padding="14 7" action="assistants.configuration.capabilities.setup.review" Interactive="{Binding CanReviewCapabilityInitialization}">Check built-in tools</Button>
+              <Button id="assistant-tools-setup-start" HorizontalAlignment="Left" MinHeight="35" CornerRadius="18" Padding="14 7" action="assistants.configuration.capabilities.setup.start" Active="{Binding CanStartCapabilityInitialization}">Review and add tools</Button>
+            </Container>
           </Container>
         </Container>
         <Container id="setup-section-Permissions" Type="Vertical Stack" CellGap="6">
@@ -187,9 +197,9 @@
           </Container>
         </Container>
         <Container id="setup-section-Models" Type="Vertical Stack" CellGap="6" Active="{Binding AdvancedSetup}">
-          <Button id="setup-open-Models" action="assistant.setup.section.Models" AccessibleName="Toggle Models and tools" Background="Transparent" BorderWidth="0" MinHeight="42" CornerRadius="14" HorizontalContentAlignment="Stretch" Padding="10 7">
+          <Button id="setup-open-Models" action="assistant.setup.section.Models" AccessibleName="Toggle Model preferences" Background="Transparent" BorderWidth="0" MinHeight="42" CornerRadius="14" HorizontalContentAlignment="Stretch" Padding="10 7">
             <Container id="setup-heading-Models" Type="Grid" ColumnSizes="1fr Auto" VerticalAlignment="Center" IsHitTestVisible="False">
-              <Text id="setup-title-Models" Text="Models and tools" FontSize="16" FontWeight="750" VerticalAlignment="Center" />
+              <Text id="setup-title-Models" Text="Model preferences" FontSize="16" FontWeight="750" VerticalAlignment="Center" />
               <Object id="setup-mark-Models" Type="AssistantChromeIcon" Column="1" Width="16" Height="16" Text="{Binding MarkModels}" VerticalAlignment="Center" />
             </Container>
           </Button>
@@ -208,16 +218,6 @@
             </Container>
             <Input id="assistant-allow-cloud" Type="Checkbox" Content="Allow authorized cloud models" AccessibleName="Allow authorized cloud models" Checked="{Binding DraftAllowCloud, Mode=TwoWay}" Interactive="{Binding CanEditConfiguration}" />
             <Input id="assistant-allow-fallback" Type="Checkbox" Content="Allow configured fallback routing" AccessibleName="Allow configured fallback routing" Checked="{Binding DraftAllowFallback, Mode=TwoWay}" Interactive="{Binding CanEditConfiguration}" />
-            <Container id="assistant-tools-advanced" Type="Vertical Stack" CellGap="8" Active="{Binding ShowSavedSettings}">
-              <Text Text="Built-in tools" FontSize="14" FontWeight="700" />
-              <Container id="library-Tools" Type="Vertical Stack" Active="{Binding LibraryWithTools}" CellGap="8">
-                  <Text id="assistant-access-Tools" Text="{Binding LibraryStatus}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
-                  <Button id="assistant-library-Tools" Content="{Binding LibraryAction}" action="assistant.library.advance" Active="{Binding ShowLibraryAction}" MinHeight="36" CornerRadius="18" Padding="14 8" HorizontalAlignment="Left" AccentRole="Primary" />
-                </Container>
-                <Text Text="{Binding CapabilityInitializationStatus}" Active="{Binding ShowToolHint}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-              <Button id="assistant-tools-setup-review" HorizontalAlignment="Left" MinHeight="35" CornerRadius="18" Padding="14 7" action="assistants.configuration.capabilities.setup.review" Interactive="{Binding CanReviewCapabilityInitialization}">Check built-in tools</Button>
-              <Button id="assistant-tools-setup-start" HorizontalAlignment="Left" MinHeight="35" CornerRadius="18" Padding="14 7" action="assistants.configuration.capabilities.setup.start" Active="{Binding CanStartCapabilityInitialization}">Request setup approval in Home</Button>
-            </Container>
           </Container>
         </Container>
         <Container id="setup-section-Memory" Type="Vertical Stack" CellGap="6" Active="{Binding AdvancedSetup}">

@@ -166,7 +166,7 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
             { actualSurface.BindOriginalGeneratedUiHost(generated); return true; });
             if (_attachmentPicker is { } picker) Acquire(original, () =>
             { actualSurface.BindOriginalAttachmentPicker(picker); return true; });
-            Acquire(original, () => { actualSurface.BindLibraryReview(ReviewLibraryAsync); return true; });
+            Acquire(original, () => { actualSurface.BindLibraryReview(ReviewLibraryAsync, PresentToolSetupAsync); return true; });
             await MountSetupBarAsync(original, actualSurface, token);
             var conversation = Acquire(original, () => AttachConversation(actualSurface));
             await original.AwaitAsync(conversation.ComposerInitialization);

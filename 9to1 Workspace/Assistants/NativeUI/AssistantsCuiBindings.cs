@@ -167,6 +167,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     {
         _draft = new(definition);
         _libraryBusy = false; _libraryReview = null; _libraryDraft = null;
+        _configurationInitializationIntent = null; _configurationInitializationSubmission = null;
         _configurationInitializationDetail = _configurationInitializationConfigured
             ? "Check which built-in tools are available on this device." : "Tool setup is unavailable on this device.";
         ResetGuide();
@@ -840,7 +841,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         Set("CanChooseConfigurationCapability", IsActionAvailable("assistants.configuration.capability.choose") == true);
         Set("ConfigurationCapabilityStatus", _configurationCapabilities.Busy ? "Checking integrations…" :
             _configurationCapabilities.HasCurrentRows(_draft) ? !_configurationCapabilities.Rows.Any(row => row.CanChoose)
-                ? "No selectable integrations are available. Review setup in Advanced." : "Select any integration to toggle it."
+                ? "There are no integrations to select yet." : "Select any integration to toggle it."
             : "Review the tools and connected apps available to this assistant.");
         DisplayLibrary();
         RefreshConfigurationInitialization();

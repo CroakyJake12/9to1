@@ -44,11 +44,14 @@ public sealed partial class AssistantsCuiBindings
 public sealed partial class AssistantsNativeCuiSurface
 {
     private Func<AssistantLibraryReview?, CancellationToken, Task<AssistantLibraryReview>>? _reviewLibrary;
-    public void BindLibraryReview(Func<AssistantLibraryReview?, CancellationToken, Task<AssistantLibraryReview>> handler)
+    private Func<string, CancellationToken, Task>? _presentToolSetup;
+    public void BindLibraryReview(Func<AssistantLibraryReview?, CancellationToken, Task<AssistantLibraryReview>> handler,
+        Func<string, CancellationToken, Task>? presentToolSetup = null)
     {
         if (IsRetiring || _initialization != null || _reviewLibrary != null)
             throw new InvalidOperationException("Bind the original Home library once before opening Assistants.");
         _reviewLibrary = handler ?? throw new ArgumentNullException(nameof(handler));
+        _presentToolSetup = presentToolSetup;
     }
 
     private async Task<bool> CheckLibraryAsync(bool tools, AssistantLibraryReview? previous, CancellationToken token)

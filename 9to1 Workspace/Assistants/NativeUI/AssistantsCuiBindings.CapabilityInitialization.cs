@@ -40,16 +40,21 @@ public sealed partial class AssistantsCuiBindings
         _configurationInitializationIntent = intent;
         _configurationInitializationDetail = intent.MissingDefinitions.Count == 0
             ? "Built-in tools are ready. Select integrations above."
-            : $"{intent.MissingDefinitions.Count} built-in Tools need setup. Request their individual approval in Home.";
+            : $"{intent.MissingDefinitions.Count} built-in tools are available to add. You still control which tools can run.";
         Refresh(); return true;
     }
+    internal void ClearInitializationIntent() => _configurationInitializationIntent = null;
     internal void SetOriginalCapabilityInitializationBusy(bool busy)
     { _configurationInitializationBusy = busy; Refresh(); }
     internal void SetOriginalCapabilityInitializationStatus(string detail)
     { _configurationInitializationDetail = detail; Refresh(); }
     private void RefreshConfigurationInitialization()
     {
-        Set("CapabilityInitializationStatus", _configurationInitializationDetail);
+        Set("ShowToolSetup", _draft?.Identity != null && _configurationInitializationConfigured &&
+            (_draft.Advanced || _configurationInitializationBusy || _configurationInitializationIntent != null ||
+                _configurationCapabilities.HasCurrentRows(_draft) && !_configurationCapabilities.Rows.Any(r => r.CanChoose)));
+        Set("CapabilityInitializationStatus", _draft?.IsDirty == true
+            ? "Save your choices before checking built-in tools." : _configurationInitializationDetail);
         Set("CanReviewCapabilityInitialization", IsActionAvailable("assistants.configuration.capabilities.setup.review") == true);
         Set("CanStartCapabilityInitialization", IsActionAvailable("assistants.configuration.capabilities.setup.start") == true);
     }

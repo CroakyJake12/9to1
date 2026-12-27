@@ -57,6 +57,7 @@ public sealed partial class AssistantsNativeCuiSurface
             Bindings.IsActionAvailable("assistants.configuration.capabilities.setup.start") != true) return;
         AssistantOriginalCapabilityInitializationObservation? delivery = null;
         var failures = new List<Exception>();
+        var initialized = false;
         PublishSynchronous(() => Bindings.SetOriginalCapabilityInitializationBusy(true));
         try
         {
@@ -71,16 +72,24 @@ public sealed partial class AssistantsNativeCuiSurface
             // observation delivery only; normal close first retires that delivery
             // and then joins the SAME wait. Unsaved form edits remain protected.
             ReleasePreparationBlock();
+            if (IsRetiring) delivery.RequestOriginalRetirement();
+            if (_presentToolSetup is { } present && IsConfigurationInitializationCurrent(submitted, request) &&
+                await SourceAsync(delivery.ObservePendingReviewAsync) is { Length: > 0 } requestId &&
+                IsConfigurationInitializationCurrent(submitted, request))
+                await SourceAsync(() => present(requestId, token), viewWithdrawal: true);
             var completion = await SourceAsync(() => _controller.WaitOriginalConfigurationCapabilityInitializationAsync(delivery, CancellationToken.None));
             if (!ReferenceEquals(completion.OriginalObservation, delivery))
                 throw new UnauthorizedAccessException("The setup result belongs to another original delivery.");
             if (IsConfigurationInitializationCurrent(submitted, request)) PublishSynchronous(() =>
             {
                 if (!IsConfigurationInitializationCurrent(submitted, request)) return;
+                initialized = completion.Kind == CapabilityOriginalInitializationCompletionKind.Initialized;
+                _configurationInitializationIntent = null;
+                Bindings.ClearInitializationIntent();
                 Bindings.SetOriginalCapabilityInitializationStatus(completion.Kind switch
                 {
-                    CapabilityOriginalInitializationCompletionKind.Initialized => "Built-in Tools setup completed. Review the current Tools and Apps to choose preferences.",
-                    CapabilityOriginalInitializationCompletionKind.DeclinedBeforeEffect => "Setup was declined before any change. Review Home before trying again.",
+                    CapabilityOriginalInitializationCompletionKind.Initialized => "Built-in tools are ready. Choose the integrations to use.",
+                    CapabilityOriginalInitializationCompletionKind.DeclinedBeforeEffect => "Setup declined. No tools were added.",
                     CapabilityOriginalInitializationCompletionKind.ObservationRetired => "This view detached from setup. The original operation remains owned by the application.",
                     _ => throw new InvalidOperationException("The actual setup delivery returned an unsupported outcome.")
                 });
@@ -94,9 +103,13 @@ public sealed partial class AssistantsNativeCuiSurface
             if (delivery is not null)
                 try { await SourceAsync(() => _controller.CloseOriginalObservationAsync(delivery)); }
                 catch (Exception cause) { failures.Add(cause); }
+            if (ReferenceEquals(delivery, _configurationInitializationDelivery))
+                _configurationInitializationDelivery = null;
             try { CompleteConfigurationInitializationBusy(submitted, request); }
             catch (Exception cause) { failures.Add(cause); }
         }
+        if (initialized && failures.Count == 0 && IsConfigurationInitializationCurrent(submitted, request))
+            await ReadConfigurationCapabilitiesAsync(token);
         if (failures.Count == 1) ExceptionDispatchInfo.Capture(failures[0]).Throw();
         if (failures.Count > 1) throw new AggregateException("Actual setup delivery/publication/close originals failed.", failures);
     }

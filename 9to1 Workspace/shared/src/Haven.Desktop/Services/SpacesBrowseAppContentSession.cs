@@ -1533,6 +1533,16 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             }
             if (identity is { } selected)
                 await acquisition.OriginalController.OpenAssistantAsync(selected, token);
+            // Home and Attach deep links bypass the rail's own selection
+            // command. Resolve the installed Assistant space before mounting.
+            if (_spacesPage is { } spaces && spaces.Controller.State.Selection?.Id != SpaceRegistry.AgentSpaceId)
+            {
+                if (chat != null && (_routeEpoch != routeEpoch || !ReferenceEquals(_publishedChatRoute?.Page, chat)))
+                    throw new OperationCanceledException("The source chat was changed.", token);
+                if (!await spaces.Controller.SelectSpaceAsync(SpaceRegistry.AgentSpaceId, token) ||
+                    spaces.Controller.State.Selection?.Id != SpaceRegistry.AgentSpaceId)
+                    throw new SpacesWorkspaceActionRefusal("Couldn’t select the Assistant space.");
+            }
             token.ThrowIfCancellationRequested();
             if (await home.Profiles.GetCurrentAsync(token) != expectedActor)
                 throw new SpacesHistoryAuthorityRefusal("The authenticated Home profile changed before the Assistant page could publish.");

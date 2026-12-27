@@ -16,6 +16,8 @@ public sealed partial class CanonicalCapabilityCatalogueInitializationOwner
         internal Task? DriverObservation;
         internal int DriverJoined;
         internal Commit? Commit;
+        internal readonly TaskCompletionSource<ICapabilityOriginalInitializationHomeWriteClaim> ReviewClaim =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal bool Withdraw;
         internal Original? Withdrawal;
     }
@@ -136,6 +138,8 @@ public sealed partial class CanonicalCapabilityCatalogueInitializationOwner
         {
             if (!_processes.TryGetValue(commit.Intent, out process)) return;
             process.Commit = commit;
+            if (commit.Claim is { } claim && ReferenceEquals(claim.OriginalIntent, process.Intent))
+                process.ReviewClaim.TrySetResult(claim);
         }
         StartOriginalWithdrawal(process);
     }
@@ -193,6 +197,22 @@ public sealed partial class CanonicalCapabilityCatalogueInitializationOwner
         public ICapabilityOriginalInitializationIntent OriginalIntent => OriginalProcess.Intent;
         public Task? OriginalClose { get { lock (_gate) return _close; } }
         internal void Publish(Task<ICapabilityOriginalInitializationAcknowledgment> driver) => _publication.TrySetResult(driver);
+        public async Task<string?> ObservePendingReviewAsync()
+        {
+            // Join only the presentation signal. The original driver remains
+            // the single owner of approval, SQL commit, failure and recovery.
+            if (await Task.WhenAny(_publication.Task, _retired.Task).ConfigureAwait(false) != _publication.Task)
+                return null;
+            var driver = await _publication.Task.ConfigureAwait(false);
+            var claimReady = OriginalProcess.ReviewClaim.Task;
+            if (await Task.WhenAny(claimReady, _retired.Task, driver).ConfigureAwait(false) != claimReady) return null;
+            var claim = await claimReady.ConfigureAwait(false);
+            var pending = claim.PendingOriginalReview;
+            if (await Task.WhenAny(pending, _retired.Task, driver).ConfigureAwait(false) != pending) return null;
+            var id = await pending.ConfigureAwait(false);
+            return !_retired.Task.IsCompleted && !driver.IsCompleted && claim.OriginalClose is null &&
+                ReferenceEquals(claim.OriginalIntent, OriginalIntent) && id == claim.OriginalApprovalRequestId ? id : null;
+        }
         public Task<ICapabilityOriginalInitializationCompletion> WaitOriginalCompletionAsync(CancellationToken token)
         {
             token.ThrowIfCancellationRequested();

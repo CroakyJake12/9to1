@@ -51,6 +51,9 @@ public interface ICapabilityOriginalInitializationHomeWriteClaim : IAsyncDisposa
 {
     ICapabilityOriginalInitializationIntent OriginalIntent { get; }
     string? OriginalApprovalRequestId { get; }
+    /// <summary>Presentation only, after the broker confirms a pending request.
+    /// Null if no decision is needed. This is never a Home approval.</summary>
+    Task<string?> PendingOriginalReview => Task.FromResult<string?>(null);
     Task OriginalAcquisition { get; }
     Task? OriginalClose { get; }
     void DemandExternalOriginalJoin();

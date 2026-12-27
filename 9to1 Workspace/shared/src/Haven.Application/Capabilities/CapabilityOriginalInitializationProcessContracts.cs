@@ -17,6 +17,7 @@ public interface ICapabilityOriginalInitializationObservation : IAsyncDisposable
 {
     ICapabilityOriginalInitializationIntent OriginalIntent { get; }
     Task? OriginalClose { get; }
+    Task<string?> ObservePendingReviewAsync() => Task.FromResult<string?>(null);
     Task<ICapabilityOriginalInitializationCompletion> WaitOriginalCompletionAsync(CancellationToken token);
     bool IsIssuedOriginalCompletion(ICapabilityOriginalInitializationCompletion sameActual);
     void RequestOriginalRetirement();

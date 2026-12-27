@@ -498,6 +498,8 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
                 Objects: [{ ObjectType: "local-resource-store", ObjectId: var target }] }
                 when target?.StartsWith("notes:", StringComparison.Ordinal) == true => "Connect local documents?",
             _ when localTools => "Connect this device’s 9to1 library?",
+            { TargetAppId: "assistants", ActionName: HomeCapabilityCatalogueInitializationWriteSource.WriteAction }
+                => "Add built-in tools?",
             { TargetAppId: "write", ActionName: "write.library.read" } => "Show Write documents?",
             { TargetAppId: "boards", ActionName: "boards.library.read" } when selected is null => "Show Boards notebooks?",
             { TargetAppId: "boards", ActionName: "boards.library.read" } => "Open this notebook?",
@@ -512,6 +514,8 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             ? preview[(divider + HomeModelPickerFeatureProvider.DetailsHeading.Length)..] : localTitle is not null ? preview : "");
         SetOriginalModel("Preview", localModel ? preview[..divider] : localTitle is null ? preview : request!.Scope.ActionName switch
         {
+            HomeCapabilityCatalogueInitializationWriteSource.WriteAction =>
+                "Add missing tool definitions to this local library. Your disabled and custom tools are preserved. This does not authorise any tool to run.",
             "home.profile.importStore" when localTools => "Link the existing local database to this profile. This records ownership for 9to1 apps. Each tool still checks its own permissions.",
             "home.profile.importStore" => "Link the existing Write and Boards library on this device to the current profile.",
             "write.library.read" => "Show titles and document details in this Library tab. Document contents require a separate decision.",

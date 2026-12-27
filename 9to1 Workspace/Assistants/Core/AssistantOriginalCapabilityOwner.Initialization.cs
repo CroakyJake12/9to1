@@ -131,7 +131,8 @@ public sealed partial class AssistantOriginalCapabilityOwner : IAssistantOrigina
             var result = new AssistantOriginalCapabilityInitializationObservation(_initializationIssuer, captured, actual,
                 waitToken => WaitOriginalInitializationDeliveryAsync(captured, waitToken),
                 captured.Original.RequestOriginalRetirement, captured.Original.DemandExternalOriginalJoin,
-                captured.Original.CloseAndDrainOriginalAsync, () => captured.Original.OriginalClose);
+                captured.Original.CloseAndDrainOriginalAsync, () => captured.Original.OriginalClose,
+                captured.Original.ObservePendingReviewAsync);
             captured.Public = result; _initializationObservations.Add(result, captured); return result;
         }); }
         catch (Exception cause)

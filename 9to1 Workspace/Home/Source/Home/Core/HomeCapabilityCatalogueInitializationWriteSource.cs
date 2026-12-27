@@ -154,6 +154,8 @@ public sealed partial class HomeCapabilityCatalogueInitializationWriteSource : I
         private JsonElement _arguments; internal ResourceScope? Scope;
         internal AuthenticatedResourceActor? Actor; private VerifiedResourceStoreOwnership? _ownership;
         public string? OriginalApprovalRequestId { get { lock (_gate) return _review?.RequestId; } }
+        private readonly TaskCompletionSource<string?> _pendingReview = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task<string?> PendingOriginalReview => _pendingReview.Task;
         public Task? OriginalClose { get { lock (_gate) return _close; } }
         internal bool IsLive { get { lock (_gate) return !_retired && _close is null; } }
         internal bool IsReviewEligible { get { lock (_gate) return !_retired && _close is null && _entry is null && _settlement is null; } }
@@ -165,7 +167,7 @@ public sealed partial class HomeCapabilityCatalogueInitializationWriteSource : I
             _acquisitionContext = new(owner, this, scope, retain);
             var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             Acquisition = Drive(start.Task, _acquisitionContext, async current =>
-            { try { await AcquireBody(current, token).ConfigureAwait(false); return (ICapabilityOriginalInitializationHomeWriteClaim)this; } finally { _originalReviewPrepared.TrySetResult(null); } });
+            { try { await AcquireBody(current, token).ConfigureAwait(false); return (ICapabilityOriginalInitializationHomeWriteClaim)this; } finally { _originalReviewPrepared.TrySetResult(null); _pendingReview.TrySetResult(null); } });
             _operations.Add(Acquisition); _contexts.Add(_acquisitionContext); return start;
         }
         internal void PublishToCaller(Action<ICapabilityOriginalInitializationHomeWriteClaim>? capture)
@@ -236,6 +238,9 @@ public sealed partial class HomeCapabilityCatalogueInitializationWriteSource : I
             }
             finally { _originalReviewPrepared.TrySetResult(null); }
             await DemandReviewNotWithdrawn(sources).ConfigureAwait(false);
+            if (observed is { State: HomePreparedReviewState.RequestObserved, Request.State: HomePermissionRequestState.PendingApproval }
+                && observed.Request.RequestId == _review.RequestId)
+                _pendingReview.TrySetResult(_review.RequestId);
             for (var poll = 0; observed.Request?.State == HomePermissionRequestState.PendingApproval && poll < 300; poll++)
             {
                 DemandLive(); await sources.Read(() => Task.Delay(TimeSpan.FromSeconds(1), token)).ConfigureAwait(false);

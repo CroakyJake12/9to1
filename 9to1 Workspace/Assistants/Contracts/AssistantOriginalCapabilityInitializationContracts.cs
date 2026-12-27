@@ -37,9 +37,12 @@ public sealed class AssistantOriginalCapabilityInitializationObservation : IAsyn
     internal AssistantOriginalCapabilityInitializationObservation(object issuer, object original,
         AssistantOriginalCapabilityInitializationIntent intent,
         Func<CancellationToken, Task<AssistantOriginalCapabilityInitializationCompletion>> wait,
-        Action requestRetirement, Action demandJoin, Func<Task> close, Func<Task?> peekClose)
+        Action requestRetirement, Action demandJoin, Func<Task> close, Func<Task?> peekClose,
+        Func<Task<string?>>? review = null)
     { Issuer = issuer; Original = original; OriginalIntent = intent; _wait = wait; _request = requestRetirement;
-        _demand = demandJoin; _close = close; _peek = peekClose; }
+        _demand = demandJoin; _close = close; _peek = peekClose; _review = review; }
+    private readonly Func<Task<string?>>? _review;
+    public Task<string?> ObservePendingReviewAsync() => _review?.Invoke() ?? Task.FromResult<string?>(null);
     internal object Issuer { get; }
     internal object Original { get; }
     public AssistantOriginalCapabilityInitializationIntent OriginalIntent { get; }

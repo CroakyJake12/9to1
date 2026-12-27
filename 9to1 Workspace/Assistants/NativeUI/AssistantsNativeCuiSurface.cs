@@ -410,6 +410,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
         _migrationBindings?.Revoke();
         _bindings?.Revoke(); // Synchronous read/write/action fence; private values cannot be read after revocation.
         try { _viewCancellation.Cancel(); } catch (Exception failure) { Add(failure); }
+        try { _configurationInitializationDelivery?.RequestOriginalRetirement(); } catch (Exception failure) { Add(failure); }
         try { _miniComputerManagement?.RequestRetirement(); } catch (Exception failure) { Add(failure); }
         try { _memoryManagement?.RequestRetirement(); } catch (Exception failure) { Add(failure); }
         try { _migration?.RequestRetirement(); } catch (Exception failure) { Add(failure); }
