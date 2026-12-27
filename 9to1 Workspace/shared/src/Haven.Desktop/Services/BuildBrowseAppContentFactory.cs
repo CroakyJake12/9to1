@@ -330,7 +330,7 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
             return "This project is not in the registered Stacks folder yet. Reopen or re-register the project from Build, then try Stacks again.";
         var observed = await publisher.ObserveStackAsync(row.Id, actor, expectedProjectId: null, token).ConfigureAwait(false);
         if (!observed.IsSuccess || observed.Value is null)
-            return "Stacks could not verify this project's registration: " + (observed.Error?.Message ?? "the published project is unavailable.") + " No project was opened.";
+            return "Stacks could not verify this project. Check the registered folder in Files.";
         var link = observed.Value.Registration.SourceRegistration;
         if (link is null || link.SourceProjectId != reference.ProjectId || link.BackingFolderId != row.Id.Value ||
             link.FilesStoreId != configuration.StoreId)

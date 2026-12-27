@@ -474,7 +474,8 @@ public sealed partial class App
                     : Task.FromResult(Haven.Application.Haven.HavenSharedOpenResult.Refused("ModelPickerUnavailable",
                         "The shared model picker is not ready.")));
             var build = BuildBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime,
-                (intent, settlement) => OriginalClose is null && _workspace is { } workspace && workspace.QueueNavigation(intent, settlement), interfaceTheme: actualTheme.Context, approvalHost: _actualWindow);
+                (intent, settlement) => OriginalClose is null && _workspace is { } workspace && workspace.QueueNavigation(intent, settlement),
+                interfaceTheme: actualTheme.Context, approvalHost: _actualWindow, stackHost: stacks.ForFilesTab);
             var boards = BoardsBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime,
                 () => actualTheme.Current.Accessibility.ReduceMotion, actualTheme.Context,
                 (token, store, folder, file, revision) => (_boardReadSource ?? throw new UnauthorizedAccessException(

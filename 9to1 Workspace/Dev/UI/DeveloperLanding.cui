@@ -35,22 +35,18 @@
             </Container>
           </Button>
         </Container>
-        <Container Type="Vertical Stack" CellGap="9" Padding="13 0" IsVisible="{Binding StartSidebarLabels}">
-          <Text Text="DEVELOP" FontSize="10" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
-        </Container>
         <Container id="dev-start-stacks-card" Type="Vertical Stack" CellGap="7" Padding="13" CornerRadius="14" Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" IsVisible="{Binding StartSidebarLabels}">
           <Container Type="Horizontal Stack" CellGap="8">
             <Image Source="icon:layers" Width="16" Height="16" VerticalAlignment="Center" id="landing-icon-5" />
             <Text Text="Stacks" FontSize="13" FontWeight="750" VerticalAlignment="Center" />
           </Container>
-          <Text Text="Use Open in Stacks on a saved project to review its domains, compare changes and resolve conflicts." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="Open a saved project in Stacks to compare changes and resolve conflicts." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
       </Container>
       <Container Type="Vertical Stack" id="dev-start-main" Column="1" CellGap="18" Padding="{Binding StartPagePadding}" VerticalScrolling="True" HorizontalScrolling="False" Background="{Resource CuiTransparentBrush}">
         <!-- Atlas v5b-heading: heading region and right-aligned action shelf; responsive stack on narrow content. -->
         <Container id="dev-landing-header" Type="Grid" ColumnSizes="{Binding StartHeadingColumns}" RowSizes="{Binding StartHeadingRows}" CellGap="24">
           <Container id="dev-landing-heading-copy" Type="Vertical Stack" CellGap="5">
-            <Text Text="YOUR DEVELOPMENT WORKSPACE" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding StartIsProjects}" />
             <Text Text="{Binding StartTitle}" id="dev-title" FontSize="{Binding StartTitleSize}" FontWeight="900" TextWrapping="Wrap" />
             <Text Text="{Binding StartDescription}" FontSize="14" FontWeight="550" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
@@ -58,8 +54,8 @@
             <Button Content="Back to projects" Action="dev.start.projects" id="dev-start-back" IsVisible="{Binding StartShowsBack}" IsEnabled="{Binding StartCanNavigate}" MinHeight="38" Padding="15 8" CornerRadius="19" Chromeless="True" />
           </Container>
         </Container>
-        <Container id="dev-start-cards" Type="Grid" ColumnSizes="1fr 1fr 1fr" RowSizes="Auto" CellGap="14" IsVisible="{Binding StartIsProjects}">
-          <Button id="dev-start-card-new" Action="dev.start.new" IsEnabled="{Binding StartCanNavigate}" AccessibleName="New project" Tooltip="Create a project from a starting point" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Padding="18" MinHeight="112" CornerRadius="18" Background="{Resource CuiPanelBrush}" BorderWidth="1" BorderColor="{Resource CuiLineBrush}">
+        <Container id="dev-start-cards" Type="Grid" ColumnSizes="{Binding StartActionColumns}" RowSizes="{Binding StartActionRows}" CellGap="14" IsVisible="{Binding StartIsProjects}">
+          <Button id="dev-start-card-new" Action="dev.start.new" IsEnabled="{Binding StartCanNavigate}" AccessibleName="New project" Tooltip="Create a project from a starting point" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Padding="{Binding StartActionPadding}" MinHeight="{Binding StartActionMinimum}" CornerRadius="18" Background="{Resource CuiPanelBrush}" BorderWidth="1" BorderColor="{Resource CuiLineBrush}">
             <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="13" VerticalAlignment="Center" IsHitTestVisible="False">
               <Container Type="Grid" Width="42" Height="42" CornerRadius="12" Background="{Resource CuiAccentSoftBrush}">
                 <Image Source="icon:plus" Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center" id="landing-icon-8" />
@@ -71,7 +67,7 @@
               <Image Column="2" Source="icon:arrow-right" Width="17" Height="17" VerticalAlignment="Center" id="landing-icon-9" />
             </Container>
           </Button>
-          <Button id="dev-start-card-open" Column="1" Action="dev.start.open" IsEnabled="{Binding StartCanNavigate}" AccessibleName="Open your work" Tooltip="Open an existing folder or saved project" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Padding="18" MinHeight="112" CornerRadius="18" Background="{Resource CuiPanelBrush}" BorderWidth="1" BorderColor="{Resource CuiLineBrush}">
+          <Button id="dev-start-card-open" Column="{Binding StartOpenColumn}" Row="{Binding StartOpenRow}" Action="dev.start.open" IsEnabled="{Binding StartCanNavigate}" AccessibleName="Open your work" Tooltip="Open an existing folder or saved project" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Padding="{Binding StartActionPadding}" MinHeight="{Binding StartActionMinimum}" CornerRadius="18" Background="{Resource CuiPanelBrush}" BorderWidth="1" BorderColor="{Resource CuiLineBrush}">
             <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="13" VerticalAlignment="Center" IsHitTestVisible="False">
               <Container Type="Grid" Width="42" Height="42" CornerRadius="12" Background="{Resource CuiPanel2Brush}">
                 <Image Source="icon:folder-open" Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center" id="landing-icon-10" />
@@ -83,7 +79,7 @@
               <Image Column="2" Source="icon:arrow-right" Width="17" Height="17" VerticalAlignment="Center" id="landing-icon-11" />
             </Container>
           </Button>
-          <Button id="dev-start-card-extension" Column="2" Action="dev.start.extension" IsEnabled="{Binding StartCanNavigate}" AccessibleName="9to1 Extension" Tooltip="Prepare a 9to1 Extension project" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Padding="18" MinHeight="112" CornerRadius="18" Background="{Resource CuiPanelBrush}" BorderWidth="1" BorderColor="{Resource CuiLineBrush}">
+          <Button id="dev-start-card-extension" Column="{Binding StartExtensionColumn}" Row="{Binding StartExtensionRow}" Action="dev.start.extension" IsEnabled="{Binding StartCanNavigate}" AccessibleName="9to1 Extension" Tooltip="Prepare a 9to1 Extension project" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Padding="{Binding StartActionPadding}" MinHeight="{Binding StartActionMinimum}" CornerRadius="18" Background="{Resource CuiPanelBrush}" BorderWidth="1" BorderColor="{Resource CuiLineBrush}">
             <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="13" VerticalAlignment="Center" IsHitTestVisible="False">
               <Container Type="Grid" Width="42" Height="42" CornerRadius="12" Background="{Resource CuiPanel2Brush}">
                 <Image Source="icon:layers" Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center" id="landing-icon-12" />
@@ -240,13 +236,13 @@
           <Text id="dev-setup-draft-status" Text="{Binding SetupStatus}" TextWrapping="Wrap" FontSize="11" Role="status" />
         </Container>
         <Container id="dev-landing-saved-section" Type="Vertical Stack" CellGap="14" IsVisible="{Binding StartShowsProjects}">
-          <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="16" Margin="0 2 0 0">
+          <Container Type="Grid" ColumnSizes="{Binding StartHeadingColumns}" RowSizes="{Binding StartHeadingRows}" CellGap="12" Margin="0 2 0 0">
             <Container Type="Vertical Stack" CellGap="3">
               <Text Text="Your projects" FontSize="18" FontRole="SectionTitle" VerticalAlignment="Center" />
               <Text Text="Saved projects open where they live. Nothing is copied or rewritten." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
-            <Container Column="1" Type="Horizontal Stack" CellGap="6" VerticalAlignment="Center">
-              <Input id="dev-project-query" Type="Text" Value="{Binding ProjectQuery}" placeholdertext="Search projects" accessible-name="Filter saved project and task references" Width="250" MinWidth="0" MinHeight="38" CornerRadius="19" Padding="14 6" VerticalAlignment="Center" />
+            <Container Column="{Binding StartHeadingActionColumn}" Row="{Binding StartHeadingActionRow}" Type="Horizontal Stack" CellGap="6" VerticalAlignment="Center">
+              <Input id="dev-project-query" Type="Text" Value="{Binding ProjectQuery}" placeholdertext="Search projects" accessible-name="Filter saved project and task references" Width="{Binding StartQueryWidth}" MinWidth="0" MinHeight="38" CornerRadius="19" Padding="14 6" VerticalAlignment="Center" />
               <Button id="dev-project-query-clear" Content="Clear" Action="dev.references.clear-search" IsVisible="{Binding HasProjectQuery}" MinHeight="38" Padding="13 7" CornerRadius="19" AccessibleName="Clear project search" />
             </Container>
           </Container>
@@ -290,7 +286,7 @@
                   <Text Text="{Binding item.StateLabel}" FontSize="10" FontWeight="600" />
                   <Text Text="{Binding item.EnvironmentLabel}" FontSize="10" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
-                <Container Type="Wrap" Column="{Binding StartProjectToolsColumn}" CellGap="6" VerticalAlignment="Center">
+                <Container Type="Wrap" Column="{Binding StartProjectToolsColumn}" Row="{Binding StartProjectToolsRow}" CellGap="6" VerticalAlignment="Center">
                   <Button id="dev-open-task" action="dev.references.open-task" content="{Binding item.OpenLabel}" Interactive="{Binding item.CanOpen}" accessible-name="{Binding item.OpenAccessibleName}" HorizontalAlignment="Left" FontSize="12" MinHeight="32" Padding="11 6" CornerRadius="16" />
                   <Button id="dev-open-stacks-task" Action="dev.references.open-stacks" Content="Open in Stacks" Interactive="{Binding item.CanOpenStacks}" IsVisible="{Binding item.CanOpenStacks}" AccessibleName="Open this project in Stacks" FontSize="12" MinHeight="32" Padding="10 5" CornerRadius="16" />
                   <Button id="dev-project-pin" Content="{Binding item.PinLabel}" Action="dev.setup.pin-project" IsEnabled="{Binding item.CanPin}" AccessibleName="Pin or unpin this exact project" FontSize="12" MinHeight="32" Padding="10 5" CornerRadius="16" />
@@ -306,14 +302,14 @@
           </Container>
           <Container id="dev-setup-drafts-list" Type="Vertical Stack" CellGap="0" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" IsVisible="{Binding SetupDraftListVisible}">
             <Repeat id="dev-setup-drafts" Source="{Binding SetupDrafts}" As="item" Key="{Binding item.SelectionKey}">
-              <Container id="dev-setup-draft-item" Type="Grid" ColumnSizes="1fr Auto" RowSizes="Auto" CellGap="16" Padding="12 8" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+              <Container id="dev-setup-draft-item" Type="Grid" ColumnSizes="{Binding StartHeadingColumns}" RowSizes="{Binding StartHeadingRows}" CellGap="16" Padding="12 8" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
                 <Container id="dev-setup-draft-description" Type="Vertical Stack" CellGap="5">
                   <Text id="dev-saved-setup-name" Text="{Binding item.Title}" FontSize="13" FontWeight="700" TextWrapping="Wrap" />
                   <Text id="dev-saved-setup-destination" Text="{Binding item.Destination}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                   <Text id="dev-saved-setup-template" Text="{Binding item.TemplateSummary}" FontSize="11" TextWrapping="Wrap" />
                   <Text id="dev-saved-setup-time" Text="{Binding item.SavedLabel}" FontSize="10" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
-                <Container id="dev-setup-draft-tools" Type="Vertical Stack" Column="1" CellGap="6" VerticalAlignment="Center">
+                <Container id="dev-setup-draft-tools" Type="Wrap" Column="{Binding StartHeadingActionColumn}" Row="{Binding StartHeadingActionRow}" CellGap="6" VerticalAlignment="Center">
                   <Button id="dev-resume-setup-draft" Content="Resume setup" Action="dev.setup.resume" IsEnabled="{Binding item.CanResume}" FontSize="11" Padding="9 7" />
                   <Button id="dev-setup-draft-pin" Content="{Binding item.PinLabel}" Action="dev.setup.pin-draft" IsEnabled="{Binding item.CanPin}" AccessibleName="{Binding item.PinAccessibleName}" FontSize="11" Padding="9 7" />
                 </Container>

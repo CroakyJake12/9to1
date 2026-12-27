@@ -75,7 +75,11 @@ public sealed partial class DeveloperSavedProjectsPage
     {
         var rail = _startWidth <= 520 ? 0 : _startWidth <= 850 ? 72 : 210;
         var content = Math.Max(0, _startWidth - rail);
-        var compactCards = content <= 660;
+        var compactCards = content <= 700;
+        // The icon, arrow and text all occupy real width. Switch to a single
+        // column before the three first actions or the project row compete.
+        var stackActions = content < 975;
+        var stackRow = content < 900;
         var editing = _startSurface == "new";
         // Atlas v5b setup grid: two equal cards when the actual form can accommodate them.
         // Reserve the vertical scroll gutter; this is presentation only.
@@ -89,6 +93,15 @@ public sealed partial class DeveloperSavedProjectsPage
             "StartSidebarPadding" => _startWidth <= 850 ? "11 22 11 16" : "16 25 16 16",
             "StartPagePadding" => _startWidth <= 520 ? "16 18 16 26" : content <= 900 ? "28" : "38 34 38 36",
             "StartTitleSize" => _startWidth <= 520 ? 28d : 34d,
+            "StartActionColumns" => stackActions ? "1fr" : "1fr 1fr 1fr",
+            "StartActionRows" => stackActions ? "Auto Auto Auto" : "Auto",
+            "StartOpenColumn" => stackActions ? 0 : 1,
+            "StartOpenRow" => stackActions ? 1 : 0,
+            "StartExtensionColumn" => stackActions ? 0 : 2,
+            "StartExtensionRow" => stackActions ? 2 : 0,
+            "StartActionPadding" => stackActions ? "14 12" : "18",
+            "StartActionMinimum" => stackActions ? 72d : 112d,
+            "StartQueryWidth" => Math.Clamp(content - 152, 110, 250),
             "StartHeadingColumns" => compactCards ? "1fr" : "1fr Auto",
             "StartHeadingRows" => compactCards ? "Auto Auto" : "Auto",
             "StartHeadingActionColumn" => compactCards ? 0 : 1,
@@ -100,7 +113,7 @@ public sealed partial class DeveloperSavedProjectsPage
                 "new" => _editingSetupDraftWasSaved ? SetupDraftDescription() : "Name the project, choose the location that will contain it and pick a starting point.",
                 "open" => "Choose a saved project or open existing source.",
                 "extension" => "An extension needs a target SDK and a compatible contribution.",
-                _ => "Pick up where you left off, or start something new."
+                _ => "Create a project or return to your work."
             },
             "StartProjectsSelected" => _startSurface == "projects",
             "StartIsProjects" => _startSurface == "projects",
@@ -115,13 +128,14 @@ public sealed partial class DeveloperSavedProjectsPage
             "StartSummaryColumn" => compactCards ? 0 : 1,
             "StartSummaryRow" => compactCards ? 2 : 0,
             "StartSummaryRowSpan" => compactCards ? 1 : 2,
-            "StartProjectRowColumns" => compactCards ? "1fr Auto" : "1fr 150 Auto",
-            "StartProjectRowRows" => compactCards ? "Auto Auto Auto" : "Auto Auto",
-            "StartProjectStateColumn" => compactCards ? 0 : 1,
-            "StartProjectStateRow" => compactCards ? 1 : 0,
-            "StartProjectToolsColumn" => compactCards ? 1 : 2,
-            "StartProjectDetailsRow" => compactCards ? 2 : 1,
-            "StartProjectDetailsSpan" => compactCards ? 2 : 3,
+            "StartProjectRowColumns" => stackRow ? "1fr" : "1fr 124 Auto",
+            "StartProjectRowRows" => stackRow ? "Auto Auto Auto Auto" : "Auto Auto",
+            "StartProjectStateColumn" => stackRow ? 0 : 1,
+            "StartProjectStateRow" => stackRow ? 1 : 0,
+            "StartProjectToolsColumn" => stackRow ? 0 : 2,
+            "StartProjectToolsRow" => stackRow ? 2 : 0,
+            "StartProjectDetailsRow" => stackRow ? 3 : 1,
+            "StartProjectDetailsSpan" => stackRow ? 1 : 3,
             "StartHasProjects" => MergeProjectItems().Length != 0,
             "HasProjectQuery" => _projectQuery.Length > 0,
             "StacksActionStatus" => _stacksActionStatus,
@@ -133,7 +147,7 @@ public sealed partial class DeveloperSavedProjectsPage
             "StartEmptyMessage" => !_metadataAvailable ? _status : !_manualMetadataAvailable ? _manualCatalogStatus :
                 _projectView == "pinned" ? "Pin a project or setup draft to keep it here. Pinning never changes its files." :
                 _projectQuery.Trim().Length > 0 ? "No saved project or setup draft matches this search. Clear it to see all projects again." :
-                "Nothing here yet. Use the options above to create or open a project.",
+                "Projects you create or open will appear here.",
             "StartEmptyCanStart" => _metadataAvailable && _manualMetadataAvailable && _projectView != "pinned",
             "StartEmptyIsSearch" => _metadataAvailable && _projectView != "pinned" && _projectQuery.Trim().Length > 0,
             "StartDiagnosticsVisible" => _showStartDiagnostics,
@@ -203,7 +217,7 @@ public sealed partial class DeveloperSavedProjectsPage
     {
         var content = _startWidth - (_startWidth <= 520 ? 0 : _startWidth <= 850 ? 72 : 210);
         var available = content - (_startWidth <= 520 ? 32 : content <= 900 ? 56 : 76);
-        if (_startSurface == "new" && content > 660) available -= 24 + (content <= 900 ? 240 : 290);
+        if (_startSurface == "new" && content > 700) available -= 24 + (content <= 900 ? 240 : 290);
         return available >= 500 ? 2 : 1;
     }
 
