@@ -56,8 +56,24 @@ public sealed class DeveloperManualSourceEditOwner(
         return CreateCoreAsync(project, relativePath, reviewedText, token, allowExpectedRefusal: true);
     }
 
+    // The visible template flow can request the registered-folder read
+    // dialog for its own preview, create preflight and verification reads.
+    // The exact CREATE approval and all native create-only checks stay intact.
+    internal Task PreviewTemplateFileAsync(DeveloperResolvedProject project, string path,
+        Func<string, CancellationToken, Task>? review, CancellationToken token) =>
+        CreateCoreAsync(project, path, null, token, presentHumanRead: review);
+
+    internal async Task<string> CreateTemplateFileAsync(DeveloperResolvedProject project, string path, string text,
+        Func<string, CancellationToken, Task>? review, CancellationToken token) =>
+        (await CreateCoreAsync(project, path, text, token, presentHumanRead: review).ConfigureAwait(false)).Sha256!;
+
+    internal Task<(string Text, string Sha256)> ReadTemplateFileAsync(DeveloperResolvedProject project, string path,
+        Func<string, CancellationToken, Task>? review, CancellationToken token) =>
+        ReadOriginalAsync(project, path, token, review);
+
     private async Task<(string? Sha256, DeveloperSourceCreateRefusal? Refusal)> CreateCoreAsync(
-        DeveloperResolvedProject project, string relativePath, string? reviewedText, CancellationToken token, bool allowExpectedRefusal = false)
+        DeveloperResolvedProject project, string relativePath, string? reviewedText, CancellationToken token, bool allowExpectedRefusal = false,
+        Func<string, CancellationToken, Task>? presentHumanRead = null)
     {
         DemandSafeProjectRelativePath(relativePath);
         if (relativePath.Contains('/') || relativePath.Contains('\\'))
@@ -67,7 +83,7 @@ public sealed class DeveloperManualSourceEditOwner(
         DeveloperSourceCreateRefusal? refusal = null;
         try
         {
-            lease = await AcquireReadAsync(project, token).ConfigureAwait(false);
+            lease = await AcquireReadAsync(project, token, presentHumanRead).ConfigureAwait(false);
             await lease.ReadAdmission.RevalidateOriginalAsync(token).ConfigureAwait(false);
             try { await capture.ValidateOriginalCreateTargetAsync(lease.Capture, relativePath, token).ConfigureAwait(false); }
             catch (DeveloperSourceCreateRefusalException outcome) when (allowExpectedRefusal && outcome.Reason == DeveloperSourceCreateRefusal.ExistingEntry)
@@ -317,7 +333,7 @@ public sealed class DeveloperManualSourceEditOwner(
             return reads.AcquireOriginalAsync(selection, token);
         if (reads is not HomeDeveloperProjectReadAdmissionSource home)
             throw new InvalidOperationException("The canonical Home source review is unavailable.");
-        // This explicit human Save Reviewed presenter may reuse only the previously
+        // This explicit human project review presenter may reuse only the previously
         // affirmed exact Files registration. Every fresh read and the separate
         // individual WRITE approval and native final fence still run as before.
         var descriptor = selections.GetOriginalRegisteredDescriptor(selection);

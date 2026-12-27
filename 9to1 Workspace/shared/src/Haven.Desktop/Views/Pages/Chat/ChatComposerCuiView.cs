@@ -993,7 +993,10 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
         : this(source, readiness, owningAppId, themePreference, true) { }
 
     internal static ChatComposerCuiView CreateDeferred(IChatComposerSource source) =>
-        new(source, ChatComposerReadiness.Instance, null, null, false);
+        CreateDeferred(source, null, null);
+
+    internal static ChatComposerCuiView CreateDeferred(IChatComposerSource source, string? app,
+        CuiThemePreferenceContext? theme) => new(source, ChatComposerReadiness.Instance, app, theme, false);
 
     private ChatComposerCuiView(IChatComposerSource source, ICuiSceneReadiness readiness,
         string? owningAppId, CuiThemePreferenceContext? themePreference, bool initializeImmediately)

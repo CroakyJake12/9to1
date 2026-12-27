@@ -8,7 +8,7 @@ public sealed class DeveloperCuiProjectTemplateProvider : IDeveloperProjectTempl
     public const string RegisteredTemplateId = "cui-page-project";
 
     private static readonly DeveloperProjectTemplate Template = new(
-        RegisteredTemplateId, "CUI page project", "cui-page-project", ["CUI"], [], [], ["Dev"], [],
+        RegisteredTemplateId, "9UI page project", "cui-page-project", ["CUI"], [], [], ["Dev"], [],
         RegisteredProviderId, IsFirstParty: true);
 
     private static readonly IReadOnlyList<DeveloperProjectTemplateFile> Files =
@@ -17,17 +17,17 @@ public sealed class DeveloperCuiProjectTemplateProvider : IDeveloperProjectTempl
             <Cui version="1">
               <Page id="main" role="main" accessible-name="Main page">
                 <Container id="content" Type="Vertical Stack" margin="16" CellGap="12">
-                  <Text id="title" text="New CUI project" font-size="24" />
+                  <Text id="title" text="New 9UI project" font-size="24" />
                   <Text id="body" text="Replace this text with your page content." text-wrapping="Wrap" />
                 </Container>
               </Page>
             </Cui>
             """),
         new("README.md", """
-            # CUI page project
+            # 9UI page project
 
-            Edit `Main.cui` in Build. CUI is the source format for 9to1 application interfaces.
-            Use Build's current-draft preview to inspect the supported static CUI subset.
+            Edit `Main.cui` in Build. This is the 9UI source for your interface.
+            Use Build's current-draft preview to inspect the supported static 9UI elements.
             """)
     ];
 

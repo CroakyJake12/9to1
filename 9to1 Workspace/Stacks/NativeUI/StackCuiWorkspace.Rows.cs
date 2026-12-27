@@ -12,6 +12,7 @@ public sealed record StackNativeDiffRow(string Key, string BeforeNumber, string 
 public sealed partial class StackCuiWorkspace
 {
     private const int PageSize = 100;
+    private int _filteredCount;
     private abstract record RowTarget(StackCuiWorkspace Owner, object Snapshot);
     private sealed record ProjectTarget(StackCuiWorkspace Owner, object Snapshot, ProjectTab Tab) : RowTarget(Owner, Snapshot);
     private sealed record DomainTarget(StackCuiWorkspace Owner, object Snapshot, ProjectTab Tab, StackPersistedDomainInfo Domain) : RowTarget(Owner, Snapshot);
@@ -75,6 +76,7 @@ public sealed partial class StackCuiWorkspace
     {
         _issuedRows.RemoveWhere(row => row is FileTarget);
         var all = FilteredFiles();
+        _filteredCount = all.Count;
         if (_tab is not null) _tab.FilePage = Math.Clamp(_tab.FilePage, 0, Math.Max(0, (all.Count - 1) / PageSize));
         _fileRows = _tab is null ? [] : all.Skip(_tab.FilePage * PageSize).Take(PageSize).Select(path =>
         {

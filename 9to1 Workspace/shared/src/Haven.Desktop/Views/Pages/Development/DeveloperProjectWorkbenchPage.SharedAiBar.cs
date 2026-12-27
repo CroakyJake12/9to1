@@ -9,6 +9,7 @@ using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
 using Haven.Application;
 using Haven.Desktop.Services;
+using Haven.Desktop.Views.Pages.Chat;
 using NineToOne.Cui.AI;
 
 namespace Haven.Desktop.Views.Pages.Development;
@@ -25,6 +26,7 @@ namespace Haven.Desktop.Views.Pages.Development;
 public sealed partial class DeveloperProjectWorkbenchPage
 {
     private FloatingAiBarState? _aiBarState;
+    private ChatComposerCuiView? _aiComposer;
     private DeveloperSharedAiBarBinding? _aiBarBridge;
     private CuiSceneHost? _aiBarHost;
     private CuiDocument? _aiBarDocument;
@@ -47,7 +49,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
             _aiBarState = state;
             _aiBarBridge = new DeveloperSharedAiBarBinding(state);
             _aiBarBridge.Attach();
-            _aiBarHost = new CuiSceneHost(DeveloperBuildCuiControls.Create());
+            var controls = DeveloperBuildCuiControls.Create();
+            _aiComposer = ChatComposerCuiView.CreateDeferred(new WorkbenchComposer(this, state), "dev", _interfaceTheme);
+            controls.BindAuthoredControl("ai-shared-composer", _ => _aiComposer);
+            _aiBarBridge.PropertyChanged += RefreshAiBar;
+            _aiBarHost = new CuiSceneHost(controls);
             var parser = new CuiRichParser();
             _aiBarDocument = parser.Parse(FloatingAiBarScene.ReadSource(), "FloatingAiBar.cui");
             if (parser.Diagnostics.Diagnostics.Any(item => item.Severity == CuiDiagnosticSeverity.Error))
@@ -72,9 +78,75 @@ public sealed partial class DeveloperProjectWorkbenchPage
         }
     }
 
+    private sealed class WorkbenchComposer(DeveloperProjectWorkbenchPage page, FloatingAiBarState state)
+        : IChatComposerSource
+    {
+        public object? ActionIdentity => (page._generation, page.CurrentSourceTab()?.Id, state.ModelSelection, state.AccessMode);
+        public string Draft
+        {
+            get => state.Prompt;
+            set { if (!IsSafetyLocked && state.Prompt != value) state.Prompt = value; }
+        }
+        public string Placeholder => HasModel ? "Ask about this project" : "Choose a model first";
+        private bool HasModel => state.ModelSelection is { } selected &&
+            state.Models.Any(item => item.IsAvailable && item.Id == selected.ModelId);
+        public bool IsSending => state.RequestState is AppAiRequestState.CapturingContext or AppAiRequestState.Generating
+            or AppAiRequestState.WaitingForApproval or AppAiRequestState.ExecutingAction;
+        public bool IsSafetyLocked => page._work.IsRetiring || page._businessToken.IsCancellationRequested ||
+            !page._active || !ReferenceEquals(state, page._aiBarState);
+        public bool CanSend => !IsSafetyLocked && !IsSending && HasModel && !string.IsNullOrWhiteSpace(Draft);
+        public bool HasAdd => false;
+        public bool HasSettings => false;
+        public bool HasFormatting => false;
+        public bool HasQueueAction => false;
+        public bool IsEditing => false;
+        public IReadOnlyList<ChatComposerChip> Chips => [];
+        public async ValueTask Send()
+        {
+            if (!CanSend) return;
+            var snapshot = Draft;
+            await state.SubmitAsync(page._businessToken);
+            if (!IsSafetyLocked && state.RequestState == AppAiRequestState.Completed && Draft == snapshot &&
+                state.Turns.LastOrDefault()?.Prompt == snapshot) Draft = "";
+        }
+        public ValueTask Stop() { state.Cancel(); return ValueTask.CompletedTask; }
+        public ValueTask Add() => ValueTask.CompletedTask;
+        public ValueTask OpenSettings() => ValueTask.CompletedTask;
+        public ValueTask CloseSettings() => ValueTask.CompletedTask;
+        public ValueTask SetActionMode(string mode) => ValueTask.CompletedTask;
+        public ValueTask SetResponseMode(string mode) => ValueTask.CompletedTask;
+        public ValueTask InvokeChip(string id) => ValueTask.CompletedTask;
+        public ValueTask RemoveChip(string id) => ValueTask.CompletedTask;
+        public ValueTask FormatSelection(string command) => ValueTask.CompletedTask;
+        public ValueTask InsertEmoji(string emoji) => ValueTask.CompletedTask;
+        public ValueTask CancelEdit() => ValueTask.CompletedTask;
+    }
+
+    private void RefreshAiBar(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (_work.IsRetiring || _aiBarBridge == null || !_active) return;
+        Dispatcher.UIThread.VerifyAccess();
+        lock (_gate) ApplyAiBarPlacementLocked();
+        _aiComposer?.RefreshSurface();
+    }
+
     private void ApplyAiBarPlacementLocked()
     {
         if (_aiBarOverlay is null) return;
+        var collapsed = _aiBarState?.Mode == FloatingAiBarMode.Collapsed;
+        _host.Margin = _aiBarPlacement == "sidebar" && !collapsed && Bounds.Width > 820
+            ? new Thickness(0, 0, 328, 0) : default;
+        if (collapsed && _aiBarPlacement != "hidden")
+        {
+            _aiBarOverlay.IsVisible = true;
+            _aiBarOverlay.HorizontalAlignment = HorizontalAlignment.Right;
+            _aiBarOverlay.VerticalAlignment = VerticalAlignment.Bottom;
+            _aiBarOverlay.Width = double.NaN; _aiBarOverlay.MinWidth = 0;
+            _aiBarOverlay.MaxWidth = 170;
+            _aiBarOverlay.Height = double.NaN; _aiBarOverlay.MaxHeight = 46;
+            _aiBarOverlay.Margin = new Thickness(10, 10, 22, 38);
+            return;
+        }
         switch (_aiBarPlacement)
         {
             case "sidebar":
@@ -86,21 +158,21 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 _aiBarOverlay.MaxWidth = double.PositiveInfinity;
                 _aiBarOverlay.Height = double.NaN;
                 _aiBarOverlay.MaxHeight = double.PositiveInfinity;
-                _aiBarOverlay.Margin = new Thickness(0);
+                _aiBarOverlay.Margin = new Thickness(0, 60, 8, 36);
                 break;
             case "hidden":
                 _aiBarOverlay.IsVisible = false;
                 break;
             default: // floating (initial default, BUI-12)
                 _aiBarOverlay.IsVisible = true;
-                _aiBarOverlay.HorizontalAlignment = HorizontalAlignment.Center;
+                _aiBarOverlay.HorizontalAlignment = HorizontalAlignment.Stretch;
                 _aiBarOverlay.VerticalAlignment = VerticalAlignment.Bottom;
                 _aiBarOverlay.Width = double.NaN;
-                _aiBarOverlay.MinWidth = 420;
-                _aiBarOverlay.MaxWidth = 680;
+                _aiBarOverlay.MinWidth = 0;
+                _aiBarOverlay.MaxWidth = 640;
                 _aiBarOverlay.Height = double.NaN;
                 _aiBarOverlay.MaxHeight = 460;
-                _aiBarOverlay.Margin = new Thickness(12);
+                _aiBarOverlay.Margin = new Thickness(16, 14, 16, 44);
                 break;
         }
     }
@@ -267,12 +339,21 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     _aiBarDocument, _aiBarBridge, _aiBarBridge, _readiness) { ThemePreference = _interfaceTheme, IsPublicationCurrent = () => IsCurrent(generation) }, token));
             }).GetTask().ConfigureAwait(false);
             if (show is not null) await show.ConfigureAwait(false);
+            if (_aiComposer is { } composer)
+            {
+                var initialize = await Dispatcher.UIThread.InvokeAsync<Task>(() =>
+                    InvokeOriginalSource(() => composer.InitializeAsync(token))).GetTask().ConfigureAwait(false);
+                await initialize.ConfigureAwait(false);
+            }
             if (!IsCurrent(generation)) return;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch
         {
-            lock (_gate) { if (_aiBarOverlay is not null) _aiBarOverlay.IsVisible = false; }
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                lock (_gate) { if (_aiBarOverlay is not null) _aiBarOverlay.IsVisible = false; }
+            }).GetTask().ConfigureAwait(false);
         }
     }
 }

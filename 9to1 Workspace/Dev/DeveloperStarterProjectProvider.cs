@@ -11,7 +11,7 @@ public sealed class DeveloperStarterProjectProvider : IDeveloperProjectTemplateC
         Make("blank", "Blank", [], [], ["Dev"]),
         Make("start-ai", "Start with AI", [], [], ["Dev"]),
         Make("csharp-console", "C# Console", ["C#"], [".NET"], ["Dev"]),
-        Make("csharp-cui", "C# (CUI)", ["C#", "CUI"], [".NET", "CUI"], ["Dev"]),
+        Make("csharp-cui", "C# (9UI)", ["C#", "CUI"], [".NET", "CUI"], ["Dev"]),
         Make("python", "Python", ["Python"], [], ["Dev"]),
         Make("website-html", "Website (HTML)", ["HTML", "CSS"], [], ["Dev"]),
         Make("godot-game", "Game (Godot)", ["C#"], ["Godot"], ["Dev", "Games"])
@@ -77,7 +77,7 @@ public sealed class DeveloperStarterProjectProvider : IDeveloperProjectTemplateC
             case "csharp-cui":
                 var cui = new DeveloperCuiProjectTemplateProvider();
                 var source = await cui.GetFilesAsync((await cui.GetTemplatesAsync(token))[0], token);
-                return [new("App.csproj", CuiProject()), new("Program.cs", CuiProgram), source[0], new("README.md", "# C# (CUI) application\n\nRun with dotnet run. Main.cui is rendered by the actual CUI runtime. The starter references this installed 9to1 SDK; override CuiSdkDirectory if you move the project or upgrade 9to1.\n")];
+                return [new("App.csproj", CuiProject()), new("Program.cs", CuiProgram), source[0], new("README.md", "# C# (9UI) application\n\nRun with dotnet run. Main.cui uses the shared 9UI runtime. The starter references this installed 9to1 SDK; override CuiSdkDirectory if you move the project or upgrade 9to1.\n")];
             case "python": return [new("main.py", "if __name__ == '__main__':\n    print('Hello, world!')\n")];
             case "godot-game": return [new("project.godot", "; Engine configuration file.\nconfig_version=5\n\n[application]\nconfig/name=\"New game\"\nrun/main_scene=\"res://main.tscn\"\nconfig/features=PackedStringArray(\"4.3\", \"GL Compatibility\")\n\n[rendering]\nrenderer/rendering_method=\"gl_compatibility\"\nrenderer/rendering_method.mobile=\"gl_compatibility\"\n"), new("main.tscn", "[gd_scene format=3]\n\n[node name=\"Main\" type=\"Node2D\"]\n"), new("README.md", "# Godot game\n\nOpen project.godot in 9to1 Games.\n")];
             case "website-html": return [new("index.html", "<!doctype html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>New website</title><link rel=\"stylesheet\" href=\"style.css\"></head>\n<body><main><h1>Hello, world!</h1></main></body>\n</html>\n"), new("style.css", "body { margin: 2rem; font-family: system-ui, sans-serif; }\n")];

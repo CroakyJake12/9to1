@@ -65,7 +65,7 @@ public sealed class BuiltInModeSeed
         { InvocationOperability = new(AppOperabilityClassification.OrdinaryApplication, AppOperabilityPath.TypedApi) },
         new ModeDefinition(
             Guid.Parse("a0000000-0000-0000-0000-000000000028"),
-            "dev", "Build", "Reopen saved development projects and their existing tasks", "code",
+            "dev", "Build", "Projects, code and visual previews", "code",
             HavenMode.Studio, "[\"Build\"]", "[]", "[]", "[]", "Open saved development project references and the same existing canonical task and run. Opening a saved project starts no task, grants no permission, and does not authorize replay of accepted work.",
             ModeSource.BuiltIn, ModeInstallState.BuiltIn, "Haven", "1.0.0", "[\"developer\",\"productivity\"]",
             DateTimeOffset.MinValue, DateTimeOffset.MinValue)

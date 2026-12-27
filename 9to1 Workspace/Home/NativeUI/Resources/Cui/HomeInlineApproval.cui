@@ -29,11 +29,12 @@
           <Button id="approval-accept" IsEnabled="{Binding InlineOrdinaryChoicesReady, fallback=false}" action="Accept" Content="{Binding InlineAcceptLabel}" MinHeight="40" MinWidth="112" AccentRole="Primary" />
         </Container>
         <Container Type="Vertical Stack" Active="{Binding InlineRegisteredRead}">
-          <Text Text="Read this folder only. Always allow lasts until revoked in Home Permissions. It does not allow AI access, edits, or commands." Margin="0 8 0 0" FontSize="13" TextWrapping="Wrap" />
+          <Text Text="Read this project only. Session access ends when 9to1 closes. Always allow lasts until revoked in Home Permissions. AI access, edits and commands are separate." Margin="0 8 0 0" FontSize="13" TextWrapping="Wrap" />
           <Container Type="Wrap" HorizontalAlignment="Right" Margin="0 16 0 0">
-            <Button id="approval-decline-read" action="Decline" Content="Decline" MinHeight="40" MinWidth="96" Margin="0 0 8 0" />
-            <Button id="approval-accept-once-read" action="Accept" Content="Allow once" MinHeight="40" MinWidth="112" Margin="0 0 8 0" />
-            <Button id="approval-always-read" action="AllowRegisteredRead" Content="Always allow" MinHeight="40" MinWidth="112" AccentRole="Primary" />
+            <Button id="approval-decline-read" action="Decline" Content="Decline" MinHeight="38" Margin="0 0 5 0" Padding="11 6" CornerRadius="19" />
+            <Button id="approval-accept-once-read" action="Accept" Content="Allow once" MinHeight="38" Margin="0 0 5 0" Padding="11 6" CornerRadius="19" />
+            <Button id="approval-session-read" action="AllowRegisteredReadSession" Content="This session" AccessibleName="Allow reading this project for this session" MinHeight="38" Margin="0 0 5 0" Padding="11 6" CornerRadius="19" AccentRole="Primary" />
+            <Button id="approval-always-read" action="AllowRegisteredRead" Content="Always allow" MinHeight="38" Padding="11 6" CornerRadius="19" />
           </Container>
         </Container>
       </Container>

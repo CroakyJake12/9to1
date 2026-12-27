@@ -226,9 +226,7 @@ public sealed partial class DeveloperSavedProjectsPage
         if (!_templateCatalogAvailable) return "Template discovery is unavailable. Refresh to check the installed providers.";
         var option = _templateOptions.SingleOrDefault(IsSelectedTemplate);
         if (option is null) return "Select a template to inspect its required toolchains.";
-        if (option.CanCreate) return option.Template.Requirements.Count == 0
-            ? "This template declares no required compiler or runtime. Destination access is checked before creation."
-            : "The provider reports the required toolchains ready. Destination access is checked before creation.";
+        if (option.CanCreate) return "";
         return string.Join("\n", option.Readiness.Where(item => item.State != HavenOS.Apps.Dev.DeveloperToolchainState.Ready)
             .Select(item => item.Message ?? item.RequirementId + ": " + item.State));
     }

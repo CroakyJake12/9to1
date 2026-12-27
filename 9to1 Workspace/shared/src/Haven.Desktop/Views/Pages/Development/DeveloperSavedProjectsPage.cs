@@ -512,7 +512,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                         Path.TrimEndingDirectorySeparator(text!)) ?? "";
                     _templateInputRevision = checked(_templateInputRevision + 1);
                     _templateReview = null;
-                    _templateReviewStatus = "The target folder changed. Review the exact files for this folder again.";
+                    _templateReviewStatus = "";
                 }
                 else if (path == "TemplateProjectName")
                 {
@@ -941,8 +941,8 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
     private string ProjectFilterStatus()
     {
         var count = FilteredProjectItems().Length;
-        return count == 0 ? "No saved projects match this filter. Project details below show whether the list is empty or unavailable."
-            : $"Showing {_projectPage * ProjectPageSize + 1}–{Math.Min((long)count, (_projectPage + 1L) * ProjectPageSize)} of {count} saved project locations.";
+        return count <= ProjectPageSize ? "" :
+            $"{_projectPage * ProjectPageSize + 1}–{Math.Min((long)count, (_projectPage + 1L) * ProjectPageSize)} of {count} projects";
     }
 
     private TemplateItem[] FilteredTemplateItems()
@@ -977,7 +977,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                 "blank" => "Start with a README and add your own files.",
                 "start-ai" => "Save a project brief for an AI-assisted task.",
                 "csharp-console" => "Create a .NET console app with a C# entry point.",
-                "csharp-cui" => "Build a C# app with a visually editable CUI page.",
+                "csharp-cui" => "Create a C# app with an editable 9UI page.",
                 "python" => "Start with a Python script in main.py.",
                 "website-html" => "Create a web page with HTML and CSS.",
                 "godot-game" => "Open a 2D scene in Games and add C# gameplay.",
@@ -1168,7 +1168,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         // followed by restoring the old text. Never fall back to a previous destination.
         _templateInputRevision = checked(_templateInputRevision + 1);
         _templateReview = null;
-        _templateReviewStatus = "The project name or destination changed. Review the exact files for this target again.";
+        _templateReviewStatus = "";
         _manualFolderPath = "";
         if (!SafeProjectName(_templateProjectName)) return;
         var parent = Path.TrimEndingDirectorySeparator(_templateDestinationParent ?? string.Empty);
@@ -1239,7 +1239,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                     _selectedTemplateProviderId = selectedOption.Template.ProviderId;
                     _templateReview = null;
                     _templateInputRevision = checked(_templateInputRevision + 1);
-                    _templateReviewStatus = "Template selection changed. Review its exact files before creation.";
+                    _templateReviewStatus = "";
                 }
                 NotifyOriginal(original);
             });

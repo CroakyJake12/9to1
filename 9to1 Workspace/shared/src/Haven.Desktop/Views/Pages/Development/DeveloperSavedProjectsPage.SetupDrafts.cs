@@ -43,7 +43,7 @@ public sealed partial class DeveloperSavedProjectsPage
             _startPreferencesSnapshot = observed;
         _startPreferencesAvailable = true;
         _setupStatus = _startPreferences!.CanEdit
-            ? "Save setup choices without creating source, folders or projects. Creation still requires the existing review and approvals."
+            ? ""
             : "Saved setup choices are read-only because guarded preference updates are unavailable.";
     }
 
@@ -53,6 +53,9 @@ public sealed partial class DeveloperSavedProjectsPage
         {
             "SetupDraftName" => _setupDraftName,
             "SetupStatus" => _setupStatus,
+            "ShowSetupStatus" => _setupStatus.Length > 0,
+            "ShowPageSummary" => _projectView != "drafts" && FilteredProjectItems().Length > ProjectPageSize,
+            "ShowProjectViewStatus" => _projectView != "recent" && ProjectViewStatus().Length > 0,
             "SetupValidation" => SetupValidationText(),
             "SetupFormVisible" => _startSurface is "new" or "extension",
             "SetupSaveLabel" => _editingSetupDraftWasSaved ? "Save draft changes" : "Save setup draft",
@@ -150,12 +153,12 @@ public sealed partial class DeveloperSavedProjectsPage
     private string ProjectViewStatus()
     {
         if (_projectView == "drafts") return "Setup drafts contain saved choices only. Resume does not create a project or start tools.";
-        if (_projectView == "recent") return "Recently opened projects appear first. Other current saved projects remain available below.";
+        if (_projectView == "recent") return "";
         if (!_startPreferencesAvailable || _startPreferencesSnapshot is null) return _setupStatus;
         if (!_metadataAvailable) return _status;
         var current = UnfilteredProjectItems().Select(item => ProjectIdentity(item.Value)).Where(identity => identity is not null).ToHashSet();
         var missing = _startPreferencesSnapshot.List.Projects.Count(project => project.Pinned && !current.Contains(project.Identity));
-        return missing == 0 ? "Pinned projects still use their current canonical source. Pinned setup drafts remain uncreated."
+        return missing == 0 ? ""
             : $"{missing} pinned project reference(s) are unavailable in the current source. Refresh to recheck; no replacement project was selected.";
     }
 
@@ -345,7 +348,7 @@ public sealed partial class DeveloperSavedProjectsPage
         var option = _templateOptions.SingleOrDefault(IsSelectedTemplate);
         if (option is null) return "Choose a starting point template.";
         if (!option.CanCreate) return "The selected template is not ready. " + StartTemplateReadiness();
-        return "Ready to check. Review lists the exact files before anything is created.";
+        return "Review the files before they are written.";
     }
 
     private BuildSetupDraft? EditingSetupDraft() => _editingSetupDraftId is { } id

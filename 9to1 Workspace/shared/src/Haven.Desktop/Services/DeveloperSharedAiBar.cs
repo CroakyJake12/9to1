@@ -13,10 +13,29 @@ namespace Haven.Desktop.Services;
 /// bindings/actions. No Build-specific copy of the bar markup or composer exists.
 /// </summary>
 internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state) : ICuiBindingContext,
-    ICuiWritableBindingContext, ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged, IDisposable
+    ICuiWritableBindingContext, ICuiRepeatItemBindingContext, ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged, IDisposable
 {
     private readonly FloatingAiBarState _state = state ?? throw new ArgumentNullException(nameof(state));
-    private bool _disposed;
+    private volatile bool _disposed;
+    private bool _choosing;
+    private int _refreshQueued;
+    private bool Streaming => _state.RequestState is AppAiRequestState.CapturingContext or AppAiRequestState.Generating
+        or AppAiRequestState.WaitingForApproval or AppAiRequestState.ExecutingAction;
+
+    public bool TryGetItemValue(object item, string path, out object? value)
+    {
+        value = null;
+        if (item is not AppAiModelOption model || !_state.Models.Any(m => ReferenceEquals(m, model)) || !model.IsAvailable) return false;
+        value = path switch
+        {
+            "Id" => model.Id,
+            "Label" => model.DisplayName + (model.IsLocal ? " · local" : " · " + model.ProviderId),
+            "Selected" => model.Id == _state.ModelSelection?.ModelId,
+            _ => null
+        };
+        return value != null;
+    }
+    public bool TrySetItemValue(object item, string path, object? value) => false;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -32,8 +51,15 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state) : IC
         _state.Changed -= OnStateChanged;
     }
 
-    private void OnStateChanged(object? sender, EventArgs args) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    private void OnStateChanged(object? sender, EventArgs args)
+    {
+        if (_disposed || Interlocked.Exchange(ref _refreshQueued, 1) != 0) return;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            Interlocked.Exchange(ref _refreshQueued, 0);
+            if (!_disposed) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+        });
+    }
 
     public bool TryGetValue(string path, out object? value)
     {
@@ -41,11 +67,20 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state) : IC
         value = path switch
         {
             "AccessModeLabel" => _state.AccessModeLabel,
-            "ModelPickerLabel" => _state.ModelPickerLabel,
+            "IsReadOnly" => _state.IsReadOnly,
+            "IsWriteMode" => _state.IsWriteMode,
+            "HasResponse" => !string.IsNullOrEmpty(_state.Response),
+            "IsIdle" => !Streaming,
+            "ChoosingModel" => _choosing,
+            "AvailableModels" => _state.Models.Where(m => m.IsAvailable).ToArray(),
+            "NoModels" => !_state.Models.Any(m => m.IsAvailable),
+            "ModelPickerLabel" => _state.ModelSelection is { } selection &&
+                _state.Models.FirstOrDefault(m => m.IsAvailable && m.Id == selection.ModelId) is { } active
+                ? active.DisplayName : "Choose model",
             "ModelPickerAvailable" => _state.ModelPickerAvailable,
             "IsCollapsed" => _state.Mode == FloatingAiBarMode.Collapsed,
             "IsExpanded" => _state.Mode != FloatingAiBarMode.Collapsed,
-            "ContextLabel" => _state.ContextLabel,
+            "ContextLabel" => string.IsNullOrWhiteSpace(_state.ContextLabel) ? "Ask AI" : _state.ContextLabel,
             "Prompt" => _state.Prompt,
             "RequestStateLabel" => _state.RequestStateLabel,
             "Response" => _state.Response,
@@ -73,11 +108,10 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state) : IC
         if (_disposed) return false;
         return command switch
         {
-            "SetReadOnly" => !_state.IsReadOnly,
-            "SetWriteMode" => !_state.IsWriteMode,
+            "SetReadOnly" or "SetWriteMode" or "ChooseModel" or "ToggleModels" or "RefreshModels" => !Streaming,
             "SelectNextModel" => _state.ModelPickerAvailable,
             "Expand" => _state.Mode == FloatingAiBarMode.Collapsed,
-            "Collapse" => _state.Mode != FloatingAiBarMode.Collapsed,
+            "Collapse" => _state.Mode != FloatingAiBarMode.Collapsed && !Streaming,
             "Submit" => !string.IsNullOrWhiteSpace(_state.Prompt),
             "Cancel" => _state.RequestState is AppAiRequestState.CapturingContext or AppAiRequestState.Generating
                 or AppAiRequestState.WaitingForApproval or AppAiRequestState.ExecutingAction,
@@ -97,11 +131,25 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state) : IC
             case "SetWriteMode": _state.SetWriteMode(); break;
             case "SelectNextModel": await _state.SelectNextModelAsync(cancellationToken).ConfigureAwait(false); break;
             case "Expand":
-                _state.Expand();
-                await _state.RefreshModelsAsync(cancellationToken).ConfigureAwait(false);
-                await _state.RefreshContextAsync(cancellationToken).ConfigureAwait(false);
+                await _state.ExpandAsync(cancellationToken).ConfigureAwait(false);
                 break;
-            case "Collapse": _state.Collapse(); break;
+            case "Collapse": _choosing = false; _state.Minimise(); break;
+            case "ToggleModels":
+                _choosing = !_choosing;
+                OnStateChanged(this, EventArgs.Empty);
+                break;
+            case "RefreshModels":
+                await _state.RefreshModelsAsync(cancellationToken).ConfigureAwait(false);
+                break;
+            case "ChooseModel":
+                if (!_choosing || parameter is not AppAiModelOption choice || !choice.IsAvailable ||
+                    !_state.Models.Any(m => ReferenceEquals(m, choice))) return;
+                if (await _state.SelectModelAsync(choice.Id, cancellationToken))
+                {
+                    _choosing = false;
+                    OnStateChanged(this, EventArgs.Empty);
+                }
+                break;
             case "Submit": await _state.SubmitAsync(cancellationToken).ConfigureAwait(false); break;
             case "Cancel": _state.Cancel(); break;
             case "FinishActionAudit": await _state.FinishActionAuditAsync(cancellationToken).ConfigureAwait(false); break;

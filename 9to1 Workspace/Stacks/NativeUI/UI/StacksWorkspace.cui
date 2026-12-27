@@ -101,7 +101,7 @@
             <Text Text="{Binding DomainLabel}" FontSize="17" FontWeight="750" TextWrapping="Wrap" />
             <Text name="StacksActiveDomain" Text="{Binding ActiveDomainLabel}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             <Button name="StacksSetActive" Action="9to1.Stacks.SetActive" Content="Set selected domain active" IsVisible="{Binding ShowsAuthoring}" Interactive="{Binding CanSetActiveDomain}" MinHeight="34" Padding="13 6" CornerRadius="17" HorizontalAlignment="Left" />
-            <Text Text="Read-only project" IsVisible="{Binding IsBorrowedReadOnly}" FontSize="12" FontWeight="650" Foreground="{Resource CuiAccentPrimaryBrush}" />
+            <Text Text="Read-only project" IsVisible="{Binding IsBorrowedReadOnly}" FontSize="12" FontWeight="650" Foreground="{Resource CuiAccentTextForegroundBrush}" />
           </Container>
           <Container Type="Vertical Stack" CellGap="5" Padding="12" Background="{Resource CuiPanel2Brush}" CornerRadius="12">
             <Text Text="Current domain" FontSize="11" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
@@ -111,7 +111,7 @@
 
           <Container Type="Vertical Stack" CellGap="6">
             <Text Text="DOMAINS" FontSize="10" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
-            <Text Text="{Binding DomainPageLabel}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="{Binding DomainPageLabel}" IsVisible="{Binding DomainPages}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
             <Container MaxHeight="220" Type="Overlay" VerticalScrolling="True" HorizontalScrolling="False">
               <Container Type="Vertical Stack" CellGap="3">
                 <Repeat Source="{Binding Domains}" As="domain" Key="{Binding domain.Key}">
@@ -121,7 +121,7 @@
                 </Repeat>
               </Container>
             </Container>
-            <Container Type="Horizontal Stack" CellGap="6">
+            <Container IsVisible="{Binding DomainPages}" Type="Horizontal Stack" CellGap="6">
               <Button Action="9to1.Stacks.PreviousDomains" Content="Previous" AccessibleName="Previous domains" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
               <Button Action="9to1.Stacks.NextDomains" Content="Next" AccessibleName="Next domains" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
             </Container>
@@ -139,7 +139,7 @@
           <Container Type="Vertical Stack" CellGap="6">
             <Text Text="FILES" FontSize="10" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
             <Input name="StacksFileFilter" PlaceholderText="Filter source paths" AccessibleName="Filter source paths" Type="Text" Value="{Binding FileFilter, mode=TwoWay}" MinHeight="36" />
-            <Text Text="{Binding FilePageLabel}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="{Binding FilePageLabel}" IsVisible="{Binding FilePages}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
             <Container MaxHeight="260" Type="Overlay" VerticalScrolling="True" HorizontalScrolling="False">
               <Container Type="Vertical Stack" CellGap="3">
                 <Repeat Source="{Binding Files}" As="file" Key="{Binding file.Key}">
@@ -149,7 +149,7 @@
                 </Repeat>
               </Container>
             </Container>
-            <Container Type="Wrap" CellGap="6">
+            <Container IsVisible="{Binding FilePages}" Type="Wrap" CellGap="6">
               <Button Action="9to1.Stacks.PreviousFiles" Content="Previous" AccessibleName="Previous files" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
               <Button Action="9to1.Stacks.NextFiles" Content="Next" AccessibleName="Next files" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
               <Button name="StacksNewTextFile" Action="9to1.Stacks.NewTextFile" Content="New text file" IsVisible="{Binding ShowsAuthoring}" Interactive="{Binding CanNewTextFile}" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
@@ -276,20 +276,18 @@
               <Button name="StacksApplyText" Action="9to1.Stacks.ApplyText" Content="Save working change" Interactive="{Binding CanApply}" AccentRole="Primary" MinHeight="34" Padding="14 6" CornerRadius="17" />
               <Button name="StacksDiscardDraft" Action="9to1.Stacks.DiscardDraft" Content="Discard pending text" Interactive="{Binding HasDraft}" MinHeight="34" Padding="14 6" CornerRadius="17" />
             </Container>
-            <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding IsBorrowedReadOnly}" Padding="12" Background="{Resource CuiPanel2Brush}" CornerRadius="12">
-              <Text Text="{Binding SourcePath}" IsVisible="{Binding HasSelectedSource}" FontWeight="700" FontSize="12" />
-              <Button Action="OpenInBuild" Content="Open in Build" IsVisible="{Binding CanOfferBuildRead}" Interactive="{Binding CanOpenInBuild}" HorizontalAlignment="Left" MinHeight="34" Padding="14 6" CornerRadius="17" />
+            <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding ShowSourceText}" Padding="12" Background="{Resource CuiPanel2Brush}" CornerRadius="12">
               <Text Text="{Binding SourceText}" IsVisible="{Binding HasSelectedSource}" FontFamily="monospace" FontSize="12" TextWrapping="Wrap" AccessibleName="Effective source text" />
             </Container>
           </Container>
 
-          <Container Type="Vertical Stack" CellGap="8" Background="{Resource CuiPanelBrush}" CornerRadius="16" Padding="16" BorderColor="{Resource CuiLineBrush}" BorderThickness="1">
+          <Container IsVisible="{Binding HasDiff}" Type="Vertical Stack" CellGap="8" Background="{Resource CuiPanelBrush}" CornerRadius="16" Padding="16" BorderColor="{Resource CuiLineBrush}" BorderThickness="1">
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
               <Container Type="Vertical Stack" CellGap="2">
                 <Text Text="Changes against parent" FontSize="15" FontWeight="750" />
                 <Text Text="Line changes between the inherited base and the effective source." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
-              <Text Column="1" Text="{Binding DiffPageLabel}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+              <Text Column="1" Text="{Binding DiffPageLabel}" IsVisible="{Binding DiffPages}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
             </Container>
             <Container Type="Grid" ColumnSizes="44 1fr 44 1fr" CellGap="8" Padding="10 6" Background="{Resource CuiPanel2Brush}" CornerRadius="10">
               <Container Type="Vertical Stack" ColumnSpan="2">
@@ -304,23 +302,23 @@
                 <Text Text="{Binding line.BeforeNumber}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Right" />
                 <Text Text="{Binding line.BeforeText}" FontFamily="monospace" FontSize="12" TextWrapping="Wrap" Column="1" />
                 <Text Text="{Binding line.AfterNumber}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Right" Column="2" />
-                <Container Type="Horizontal Stack" Column="3" CellGap="6">
-                  <Text Text="{Binding line.Change}" FontSize="12" FontWeight="750" Foreground="{Resource CuiAccentPrimaryBrush}" VerticalAlignment="Top" />
-                  <Text Text="{Binding line.AfterText}" FontFamily="monospace" FontSize="12" TextWrapping="Wrap" />
+                <Container Type="Grid" ColumnSizes="Auto 1fr" Column="3" CellGap="6">
+                  <Text Text="{Binding line.Change}" FontSize="12" FontWeight="750" Foreground="{Resource CuiAccentTextForegroundBrush}" VerticalAlignment="Top" />
+                  <Text Column="1" Text="{Binding line.AfterText}" FontFamily="monospace" FontSize="12" TextWrapping="Wrap" />
                 </Container>
               </Container>
             </Repeat>
-            <Container Type="Horizontal Stack" CellGap="6">
+            <Container IsVisible="{Binding DiffPages}" Type="Horizontal Stack" CellGap="6">
               <Button Action="9to1.Stacks.PreviousDiff" Content="Previous diff" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
               <Button Action="9to1.Stacks.NextDiff" Content="Next diff" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
             </Container>
           </Container>
 
-          <Container Type="Vertical Stack" CellGap="8" Background="{Resource CuiPanelBrush}" CornerRadius="16" Padding="16" BorderColor="{Resource CuiLineBrush}" BorderThickness="1">
-            <Text Text="Promotion comparison" FontSize="15" FontWeight="750" />
-            <Text Text="Compare committed changes with the parent domain." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-            <Button name="StacksPreviewPromotion" Action="9to1.Stacks.PreviewPromotion" Content="Compare committed changes with parent" Interactive="{Binding CanPreviewPromotion}" HorizontalAlignment="Left" MinHeight="34" Padding="14 6" CornerRadius="17" />
-            <Container Type="Vertical Stack" CellGap="4" Padding="12" Background="{Resource CuiPanel2Brush}" CornerRadius="12">
+          <Container IsVisible="{Binding HasActions}" Type="Vertical Stack" CellGap="8" Background="{Resource CuiPanelBrush}" CornerRadius="16" Padding="16" BorderColor="{Resource CuiLineBrush}" BorderThickness="1">
+            <Text IsVisible="{Binding HasParent}" Text="Promotion comparison" FontSize="15" FontWeight="750" />
+            <Text IsVisible="{Binding HasParent}" Text="Compare committed changes with the parent domain." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Button name="StacksPreviewPromotion" IsVisible="{Binding HasParent}" Action="9to1.Stacks.PreviewPromotion" Content="Compare committed changes with parent" Interactive="{Binding CanPreviewPromotion}" HorizontalAlignment="Left" MinHeight="34" Padding="14 6" CornerRadius="17" />
+            <Container IsVisible="{Binding HasComparison}" Type="Vertical Stack" CellGap="4" Padding="12" Background="{Resource CuiPanel2Brush}" CornerRadius="12">
               <Text Text="{Binding PromotionSummary}" FontFamily="monospace" FontSize="12" TextWrapping="Wrap" AccessibleName="Read-only source and parent revision comparison" />
             </Container>
             <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding ShowsAuthoring}" Padding="12" Background="{Resource CuiPanel2Brush}" CornerRadius="12">

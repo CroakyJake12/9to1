@@ -715,7 +715,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         }
         if (template is not null)
         {
-            try { await page.CreateTemplateProjectFilesAsync(template, token); }
+            try { await page.CreateTemplateProjectFilesAsync(template, token, _presentSourceReview); }
             catch (OperationCanceledException) { throw; }
             catch (Exception) when (page.HasRetainedTemplateImportFailure)
             {

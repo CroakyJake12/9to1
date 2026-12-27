@@ -21,7 +21,10 @@ public sealed partial class DeveloperProjectWorkbenchPage
     /// owner, and every successful write is cold-read and hash-checked before the next file begins.
     /// A partial result is retained and never replayed automatically.</summary>
     public Task CreateTemplateProjectFilesAsync(DeveloperProjectTemplateMaterialization materialization,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) => CreateTemplateProjectFilesAsync(materialization, cancellationToken, null);
+
+    internal Task CreateTemplateProjectFilesAsync(DeveloperProjectTemplateMaterialization materialization,
+        CancellationToken cancellationToken, Func<string, CancellationToken, Task>? review)
     {
         ArgumentNullException.ThrowIfNull(materialization);
         var manualEditor = _manualEditor;
@@ -79,16 +82,16 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     // The exact file is reviewed in the landing. This fresh absent-target check
                     // and the following Home CREATE approval are still required for each write.
                     await original.AwaitAsync(InvokeOriginalSource(() =>
-                        manualEditor.PreviewCreateAsync(project, file.RelativePath, token))).ConfigureAwait(false);
+                        manualEditor.PreviewTemplateFileAsync(project, file.RelativePath, review, token))).ConfigureAwait(false);
                     lock (_gate) _templateFileCreations.Add(new(file.RelativePath, file.ContentSha256,
                         "Target absent; Home CREATE has not started."));
                     SetTemplateFileOutcome(file.RelativePath, "Home CREATE is in progress; inspect this target if interrupted.");
                     var hash = await original.AwaitAsync(InvokeOriginalSource(() =>
-                        manualEditor.CreateAsync(project, file.RelativePath, file.Text, token))).ConfigureAwait(false);
+                        manualEditor.CreateTemplateFileAsync(project, file.RelativePath, file.Text, review, token))).ConfigureAwait(false);
                     SetTemplateFileOutcome(file.RelativePath, "Home CREATE returned success; cold-read verification is pending.");
 
                     var read = await original.AwaitAsync(InvokeOriginalSource(() =>
-                        manualEditor.ReadAsync(project, file.RelativePath, token))).ConfigureAwait(false);
+                        manualEditor.ReadTemplateFileAsync(project, file.RelativePath, review, token))).ConfigureAwait(false);
                     if (!StringComparer.Ordinal.Equals(hash, file.ContentSha256) ||
                         !StringComparer.Ordinal.Equals(read.Sha256, file.ContentSha256) ||
                         !StringComparer.Ordinal.Equals(read.Text, file.Text))
@@ -109,12 +112,12 @@ public sealed partial class DeveloperProjectWorkbenchPage
                             new(initial.Text, initial.Text, initial.Text, "", initial.Hash, "", 1, -1, false))
                         { IsPinned = true, IsPreview = false, GroupId = group };
                         _sourceTabs.Add(tab); SelectTab(tab);
-                        _templateImportStatus = $"Created and verified {created.Count} template files through Home CREATE. Opened {initial.File.RelativePath}. " + FormatTemplateFileOutcomes();
+                        _templateImportStatus = $"Created {created.Count} files. Opened {initial.File.RelativePath}.";
                     }).ConfigureAwait(false);
                 }
                 else
                     await PublishAsync(original, () => _templateImportStatus =
-                        $"Created and verified {created.Count} template files through Home CREATE. No CUI source tab was selected. " + FormatTemplateFileOutcomes()).ConfigureAwait(false);
+                        $"Created and verified {created.Count} files.").ConfigureAwait(false);
             }
             catch (OperationCanceledException error)
             {

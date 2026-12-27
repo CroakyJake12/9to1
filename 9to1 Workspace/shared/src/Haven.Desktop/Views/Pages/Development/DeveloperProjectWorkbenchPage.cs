@@ -1953,7 +1953,25 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         if (_hostClose is not null)
             try { await _hostClose.ConfigureAwait(false); }
             catch (Exception error) { foreach (var cause in _hostClose.Exception?.InnerExceptions ?? new[] { error }.AsEnumerable()) if (!errors.Any(value => ReferenceEquals(value, cause))) errors.Add(cause); }
-        try { _aiBarBridge?.Dispose(); _aiBarBridge = null; } catch (Exception error) { errors.Add(error); }
+        try
+        {
+            if (_aiBarBridge is { } binding)
+            {
+                binding.PropertyChanged -= RefreshAiBar;
+                binding.Dispose();
+                _aiBarBridge = null;
+            }
+        }
+        catch (Exception error) { errors.Add(error); }
+        if (_aiComposer is { } composer)
+        {
+            try
+            {
+                var close = await Dispatcher.UIThread.InvokeAsync<Task>(composer.CloseAsync).GetTask().ConfigureAwait(false);
+                await close.ConfigureAwait(false);
+            }
+            catch (Exception error) { errors.Add(error); }
+        }
         try { _aiBarClose ??= _aiBarHost?.CloseOriginalAsync(); } catch (Exception error) { errors.Add(error); }
         if (_aiBarClose is not null)
             try { await _aiBarClose.ConfigureAwait(false); }

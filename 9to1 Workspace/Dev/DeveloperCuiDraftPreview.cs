@@ -27,10 +27,10 @@ public static class DeveloperCuiDraftPreviewCompiler
     public const int MaximumDepth = 32;
     private const int MaximumGridTracks = 32;
     private readonly record struct GridShape(int Rows, int Columns);
-    public const string SupportedSubset = "Static CUI preview supports one Page with literal Container, Text and inert Button, fixed text, layout and hex colours. Use the default font or monospace. Up to 256,000 characters, 500 elements and 32 nested levels. Bindings, resources, imports, actions, input, media and custom controls are unavailable. This preview does not run your application.";
+    public const string SupportedSubset = "Static 9UI preview supports one Page with literal Container, Text and inert Button, fixed text, layout and hex colours. Use the default font or monospace. Up to 256,000 characters, 500 elements and 32 nested levels. Bindings, resources, imports, actions, input, media and custom controls are unavailable. This preview does not run your application.";
     private static readonly HashSet<string> Attributes = new(StringComparer.OrdinalIgnoreCase)
     {
-        "id", "Type", "text", "width", "height", "min-width", "min-height", "max-width", "max-height",
+        "id", "role", "Type", "text", "width", "height", "min-width", "min-height", "max-width", "max-height",
         "margin", "padding", "CellGap", "font-size", "font-family", "font-weight", "font-style",
         "text-wrapping", "text-alignment", "horizontal-alignment", "vertical-alignment",
         "Position", "position", "OverlapEvent", "overlap-event", "OverlapEffect", "overlap-effect", "MinPadding", "MaxPadding", "MinMargin", "MaxMargin", "min-padding", "max-padding", "min-margin", "max-margin", "foreground", "background", "border-brush", "border-thickness", "corner-radius", "accessible-name", "content"
@@ -250,6 +250,9 @@ public static class DeveloperCuiDraftPreviewCompiler
         }
         var supported = property switch
         {
+            // The installed starter declares a static accessibility landmark.
+            // Do not admit bindings, events, or arbitrary attributes through it.
+            "role" => element == "Page" && value == "main",
             "position" => CuiCanvasCoordinates.TryParse(value, out _),
             "overlapevent" or "overlapeffect" => value is "Share" or "Squash" or "Stretch" or "Hide",
             "fontweight" => value is "Thin" or "ExtraLight" or "Light" or "Normal" or "Medium" or "SemiBold" or "Bold" or "ExtraBold" or "Black",

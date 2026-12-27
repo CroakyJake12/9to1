@@ -142,6 +142,8 @@ public sealed class FloatingAiBarState(AppAiCoordinator coordinator) : IDisposab
         }
         catch (Exception)
         {
+            Models = [];
+            ModelSelection = null;
             Error = "AI model options could not be loaded.";
             SetMode(FloatingAiBarMode.Error);
         }
@@ -181,12 +183,23 @@ public sealed class FloatingAiBarState(AppAiCoordinator coordinator) : IDisposab
         await SelectModelAsync(next.Id, cancellationToken).ConfigureAwait(false);
     }
 
-    public void Expand()
+    public void Expand() => _ = ExpandAsync();
+
+    public async ValueTask ExpandAsync(CancellationToken token = default)
     {
-        if (Mode == FloatingAiBarMode.Collapsed)
-            SetMode(FloatingAiBarMode.Ready);
-        _ = RefreshModelsAsync();
-        _ = RefreshContextAsync();
+        if (_disposed || Mode != FloatingAiBarMode.Collapsed) return;
+        SetMode(FloatingAiBarMode.Ready);
+        await RefreshContextAsync(token).ConfigureAwait(false);
+        if (!_disposed && Mode != FloatingAiBarMode.Collapsed)
+            await RefreshModelsAsync(token).ConfigureAwait(false);
+    }
+
+    // Hiding the panel is independent of ending the conversation.
+    public void Minimise()
+    {
+        if (!_disposed && RequestState is not (AppAiRequestState.Generating or AppAiRequestState.CapturingContext
+            or AppAiRequestState.WaitingForApproval or AppAiRequestState.ExecutingAction))
+            SetMode(FloatingAiBarMode.Collapsed);
     }
 
     public void Collapse()

@@ -58,7 +58,7 @@
                      HorizontalAlignment="{Binding LayoutHeaderModesAlignment}" MinWidth="0">
             <Container Type="Horizontal Stack" CellGap="2" Background="{Resource CuiPanel2Brush}" CornerRadius="18" Padding="3">
               <Button FontSize="13" FontWeight="650" CornerRadius="15" Content="Code" Action="dev.layout.code" id="dev-view-code" Selected="{Binding LayoutCodeSelected}" Padding="11 5" MinHeight="32" BorderWidth="0" />
-              <Button FontSize="13" FontWeight="650" CornerRadius="15" Content="Visual" Action="dev.layout.preview" id="dev-view-preview" AccessibleName="Open the CUI visual editor" Selected="{Binding LayoutPreviewSelected}" Padding="11 5" MinHeight="32" BorderWidth="0" IsVisible="{Binding CuiDraftPreviewHasSource}" />
+              <Button FontSize="13" FontWeight="650" CornerRadius="15" Content="Visual" Action="dev.layout.preview" id="dev-view-preview" AccessibleName="Open the 9UI visual editor" Selected="{Binding LayoutPreviewSelected}" Padding="11 5" MinHeight="32" BorderWidth="0" IsVisible="{Binding CuiDraftPreviewHasSource}" />
               <Button FontSize="13" FontWeight="650" CornerRadius="15" Content="Code + Visual" Action="dev.layout.split-visual"
                       id="dev-view-code-visual" Selected="{Binding LayoutCodeVisualSelected}" Padding="11 5" MinHeight="32"
                       Tooltip="Edit source beside its rendering. This does not run the app." BorderWidth="0" IsVisible="{Binding CuiDraftPreviewHasSource}" />
@@ -113,7 +113,7 @@
           <Container id="dev-explorer-new-file-inline" Type="Vertical Stack" CellGap="7" IsVisible="{Binding LayoutExplorerCreate}">
             <Input id="dev-new-file-name" Type="Text" Value="{Binding NewFileName}" placeholdertext="File name" accessible-name="New file name" Interactive="{Binding CanConfigureNewFile}" MinWidth="0" />
             <Container Type="Wrap" CellGap="6">
-              <Input id="dev-new-file-cui-template" Type="Checkbox" Checked="{Binding NewFileCuiTemplate}" content="CUI starter" Interactive="{Binding CanConfigureNewFile}" MinWidth="0" />
+              <Input id="dev-new-file-cui-template" Type="Checkbox" Checked="{Binding NewFileCuiTemplate}" content="9UI starter" Interactive="{Binding CanConfigureNewFile}" MinWidth="0" />
               <Button id="dev-create-new-source-file" action="dev.create-new-source-file" content="Create" MinHeight="36" Interactive="{Binding CanCreateNewFile}" />
             </Container>
             <Text text="{Binding NewFileStatus}" IsVisible="{Binding ShowNewFileStatus}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="New file status" />
@@ -184,10 +184,10 @@
             <Input id="dev-source-path" placeholdertext="Project file path" accessible-name="Project-relative source file" Type="Text" Value="{Binding SourcePath}" MinWidth="0" MinHeight="36" CornerRadius="10" />
             <Button id="dev-open-source" action="dev.open-source" content="Open / reload file" HorizontalAlignment="Left" Interactive="{Binding CanOpenSource}" />
           </Container>
-          <Container id="dev-explorer-outline" Type="Vertical Stack" CellGap="6" IsVisible="{Binding CanAnalyzeCuiDraft}" AccessibleName="CUI source outline">
+          <Container id="dev-explorer-outline" Type="Vertical Stack" CellGap="6" IsVisible="{Binding CanAnalyzeCuiDraft}" AccessibleName="9UI source outline">
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="4">
               <Text text="Outline" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
-              <Button Column="1" id="dev-analyze-cui-draft" content="Check CUI" action="dev.analyze-cui-draft" Interactive="{Binding CanAnalyzeCuiDraft}" AccessibleName="Update the CUI source outline" MinHeight="36" />
+              <Button Column="1" id="dev-analyze-cui-draft" content="Check 9UI" action="dev.analyze-cui-draft" Interactive="{Binding CanAnalyzeCuiDraft}" AccessibleName="Update the 9UI source outline" MinHeight="36" />
             </Container>
             <Container Type="Vertical Stack" max-height="160" VerticalScrolling="True">
               <Repeat id="dev-cui-outline" Source="{Binding CuiDraftOutline}" As="element" Key="{Binding element.SelectionKey}">
@@ -335,18 +335,18 @@
           <Object id="dev-native-live-test-target" Type="DeveloperOperationLiveTestTarget" Row="1"
                   IsVisible="{Binding OperationLiveTestConnected}" AccessibleName="Running isolated application" />
           <Container Row="1" Type="Vertical Stack" CellGap="5" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="310" IsVisible="{Binding OperationLiveTestUnavailable}">
-            <Text Text="Run target sends output to the console. A static CUI preview does not run the app." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-            <Button id="dev-test-open-static-cui" action="dev.layout.preview-from-test" Content="Open CUI Visual" MinHeight="36" HorizontalAlignment="Left" IsVisible="{Binding CuiDraftPreviewHasSource}" />
+            <Text Text="Run target sends output to the console. A static 9UI preview does not run the app." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Button id="dev-test-open-static-cui" action="dev.layout.preview-from-test" Content="Open 9UI Visual" MinHeight="36" HorizontalAlignment="Left" IsVisible="{Binding CuiDraftPreviewHasSource}" />
 
           </Container>
         </Container>
         <Container id="dev-cui-designer-section" Type="Grid" RowSizes="Auto Auto 1fr" CellGap="8" Background="{Resource CuiWorkspaceBrush}"
                    Padding="12" IsVisible="{Binding LayoutPreviewVisible}" Column="{Binding LayoutPreviewColumn}" Row="{Binding LayoutPreviewRow}" RowSpan="{Binding LayoutSideRowSpan}">
           <Container Type="Wrap" CellGap="8" Padding="4 0">
-            <Text Text="CUI visual editor" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <Text Text="9UI visual editor" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
             <Text IsVisible="{Binding OperationLiveStaticVisual}" Text="{Binding CuiDraftPreviewBadge}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" AccessibleName="Preview revision state" />
           <Container Type="Horizontal Stack" IsVisible="{Binding OperationLiveStaticVisual}">
-              <Button id="dev-preview-cui-draft" action="dev.preview-cui-draft" content="Refresh preview" AccessibleName="Refresh CUI preview from the current draft" MinHeight="36" IsVisible="{Binding CuiDraftPreviewHasSource}" Interactive="{Binding CanPreviewCuiDraft}" />
+              <Button id="dev-preview-cui-draft" action="dev.preview-cui-draft" content="Refresh preview" AccessibleName="Refresh 9UI preview from the current draft" MinHeight="36" IsVisible="{Binding CuiDraftPreviewHasSource}" Interactive="{Binding CanPreviewCuiDraft}" />
             </Container>
             <Text Text="{Binding OperationLiveSavedVisualNotice}" IsVisible="{Binding OperationLiveSavedVisual}" TextWrapping="Wrap" FontSize="13" VerticalAlignment="Center" />
             <Container Type="Horizontal Stack" CellGap="4" IsVisible="{Binding CuiDraftPreviewHasSource}">
@@ -385,7 +385,7 @@
                 <Text Text="{Binding CuiDraftPreviewHint}" IsVisible="{Binding CuiDraftPreviewShowHint}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
               <Container Type="Vertical Stack" Row="1" MinHeight="0" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding CuiDraftPreviewShowScene}">
-                <Object id="dev-cui-draft-preview" type="DeveloperCuiDraftPreview" accessible-name="Static CUI source rendering; app controls are not live" />
+                <Object id="dev-cui-draft-preview" type="DeveloperCuiDraftPreview" accessible-name="Static 9UI source rendering; app controls are not live" />
               </Container>
               <Object id="dev-native-saved-visual-target" Type="DeveloperOperationLiveVisualTarget" Row="1"
                       IsVisible="{Binding OperationLiveSavedVisual}" AccessibleName="Select an authored component on the saved Build page" />
@@ -393,7 +393,7 @@
             <Container Type="Grid" Column="{Binding CuiDraftPreviewRailColumn}" Row="{Binding CuiDraftPreviewRailRow}" IsVisible="{Binding DraftPreviewShowComponents}">
               <Container id="dev-static-preview-inspector" Type="Grid" RowSizes="{Binding CuiDraftPreviewInspectorRows}"
                          CellGap="8" IsVisible="{Binding CuiDraftPreviewHasSource}" MinHeight="0"
-                         Background="{Resource CuiPanelBrush}" Padding="12" CornerRadius="12" AccessibleName="CUI components and properties">
+                         Background="{Resource CuiPanelBrush}" Padding="12" CornerRadius="12" AccessibleName="9UI components and properties">
                 <Container Type="Vertical Stack" CellGap="4">
                   <Container Type="Wrap" CellGap="8">
                     <Text Text="{Binding CuiDraftPreviewInspectorHeading}" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
@@ -430,12 +430,12 @@
                     <Container Type="Vertical Stack" CellGap="4">
                       <Text Text="Width" />
                       <Input id="dev-cui-new-canvas-width" Type="Text" Value="{Binding CuiNewCanvasWidth}" Interactive="{Binding CanEditCuiChildForm}"
-                             AccessibleName="Canvas width in CUI units" />
+                             AccessibleName="Canvas width in 9UI units" />
                     </Container>
                     <Container Column="1" Type="Vertical Stack" CellGap="4">
                       <Text Text="Height" />
                       <Input id="dev-cui-new-canvas-height" Type="Text" Value="{Binding CuiNewCanvasHeight}" Interactive="{Binding CanEditCuiChildForm}"
-                             AccessibleName="Canvas height in CUI units" />
+                             AccessibleName="Canvas height in 9UI units" />
                     </Container>
                   </Container>
                   <Button id="dev-add-cui-text-child" Action="dev.add-cui-text-child" Content="Add Text to draft"
@@ -506,15 +506,15 @@
                       <Container Type="Vertical Stack" CellGap="4" MinWidth="0">
                         <Text id="dev-cui-size-width-label" Text="Width" />
                         <Input id="dev-cui-size-width" Type="Text" Value="{Binding CuiCanvasSizeWidth}" MinWidth="0"
-                               AccessibleName="Width in CUI units" Interactive="{Binding CanEditCuiCanvasSize}" />
+                               AccessibleName="Width in 9UI units" Interactive="{Binding CanEditCuiCanvasSize}" />
                       </Container>
                       <Container Column="1" Type="Vertical Stack" CellGap="4" MinWidth="0">
                         <Text id="dev-cui-size-height-label" Text="Height" />
                         <Input id="dev-cui-size-height" Type="Text" Value="{Binding CuiCanvasSizeHeight}" MinWidth="0"
-                               AccessibleName="Height in CUI units" Interactive="{Binding CanEditCuiCanvasSize}" />
+                               AccessibleName="Height in 9UI units" Interactive="{Binding CanEditCuiCanvasSize}" />
                       </Container>
                     </Container>
-                    <Text Text="16 to 4096 CUI units per side. The Canvas position stays in place." FontSize="12"
+                    <Text Text="16 to 4096 9UI units per side. The Canvas position stays in place." FontSize="12"
                           Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                     <Button id="dev-cui-apply-size" Action="dev.resize-cui-canvas-child" Content="Apply size"
                             HorizontalAlignment="Left" MinHeight="36" Interactive="{Binding CanApplyCuiCanvasSize}" />
@@ -1001,9 +1001,9 @@
             </Container>
             <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding LayoutProblemsSelected}">
               <Object id="dev-live-preview-problems" type="ReadOnlyText" text="{Binding CuiDraftPreviewDiagnostics}" max-height="160" font-family="monospace" accessible-name="Compiled preview diagnostics and source revision" />
-              <Text text="{Binding CuiDraftAnalysisStatus}" text-wrapping="Wrap" accessible-name="CUI draft syntax checks and component outline availability" />
-              <Text text="CUI draft Problems" font-size="14" font-weight="700" />
-              <Container Type="Vertical Stack" max-height="160" VerticalScrolling="True" accessible-name="CUI draft Problems">
+              <Text text="{Binding CuiDraftAnalysisStatus}" text-wrapping="Wrap" accessible-name="9UI draft syntax checks and component outline availability" />
+              <Text text="9UI draft Problems" font-size="14" font-weight="700" />
+              <Container Type="Vertical Stack" max-height="160" VerticalScrolling="True" accessible-name="9UI draft Problems">
                 <Repeat id="dev-cui-problems" Source="{Binding CuiDraftProblems}" As="problem" Key="{Binding problem.SelectionKey}">
                   <Button id="dev-go-to-cui-problem" action="dev.go-to-cui-problem" accessible-name="{Binding problem.AccessibleName}" Interactive="{Binding problem.CanNavigate}" horizontal-content-alignment="Left">
                     <Text text="{Binding problem.Label}" text-wrapping="Wrap" />

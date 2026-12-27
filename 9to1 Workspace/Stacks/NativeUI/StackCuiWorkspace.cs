@@ -102,10 +102,19 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
         foreach (var tab in _projects)
         {
             DemandView(tab.Source);
+            if (_registeredProjectId != null && _demandBorrowedAuthority is { } check)
+                await SourceAsync(() => check(_borrowedAuthority));
             var observed = await SourceAsync(() => tab.Source.Engine.ObservePersistedWorkspaceAsync(_registeredProjectId, null, false, tab.Source.Actor, _borrowedAuthority));
             await SourceAsync(() => tab.Source.Engine.RevalidatePersistedSourceAsync(observed.Source, tab.Source.Actor, _borrowedAuthority));
             tab.Summary = observed.Summary;
             DemandView(tab.Source);
+            if (_registeredProjectId is { } registered && _projects.Length == 1 && registered == observed.Summary.ProjectId)
+            {
+                if (_demandBorrowedAuthority is { } stillCurrent)
+                    await SourceAsync(() => stillCurrent(_borrowedAuthority));
+                _borrowedAuthority.ThrowIfCancellationRequested();
+                if (!IsRetiring) ShowObservedWorkspace(tab, observed, null);
+            }
         }
         if (_projects.Select(p => p.Summary!.ProjectId).Distinct().Count() != _projects.Length)
             throw new InvalidOperationException("Home supplied the same canonical project more than once.");
@@ -151,10 +160,11 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
             "Status" => _status, "Tabs" => _tabRows, "Projects" => _projectRows, "Domains" => _domainRows,
             "Files" => _fileRows, "DiffLines" => _diffRows, "IsHome" => _tab is null,
             "IsProject" => _tab is not null, "IsProjectsPage" => _homePage == "Projects", "IsAboutPage" => _homePage == "About", "NoProjects" => _projects.Length == 0, "HomePage" => _homePage,
-            "ProjectLabel" => _tab?.Summary?.Name ?? "Stacks",
-            "DomainLabel" => _tab?.Domain is { } domain ? $"{domain.Kind} · {domain.Name}" : "Select a domain",
+            "ProjectLabel" => _tab?.Summary?.Name ?? _homePage,
+            "DomainLabel" => _tab?.Domain is { } domain ? domain.Name.Equals(domain.Kind.ToString(), StringComparison.OrdinalIgnoreCase)
+                ? domain.Kind.ToString() : $"{domain.Kind} · {domain.Name}" : "Select a domain",
             "ActiveDomainLabel" => _tab?.Domains.SingleOrDefault(d => d.Id == _tab?.Summary?.ActiveDomainId) is { } active
-                ? $"Active for editor and build · {active.Kind} · {active.Name}" : "No active domain",
+                ? active.Id == _tab.Domain?.Id ? "Active in Build" : $"Active in Build · {active.Name}" : "No active domain",
             "Counts" => _tab?.Changes is { } changes ? $"{changes.Added} added · {changes.Deleted} deleted · {changes.Modified} modified · {changes.Renamed} renamed" : "",
             "Conflicts" => _tab is null ? "" : $"{_tab.Conflicts.Count(c => !c.IsResolved)} unresolved conflicts",
             "SourceDescription" => _diff?.Description ?? "Select a file to view its effective source and owned changes.",
@@ -171,6 +181,14 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
                 _tab is { SelectedPath: null } sourceTab && sourceTab.Source.Actor.Can(StackCapability.Contribute),
             "CanCreateDomain" => IsActionAvailable("9to1.Stacks.CreateDomain"), "CanCommit" => IsActionAvailable("9to1.Stacks.Commit"),
             "CanNavigate" => !_busy && !IsRetiring && !HasDraft,
+            "DomainPages" => _tab?.Domains.Count > PageSize,
+            "FilePages" => _filteredCount > PageSize,
+            "DiffPages" => _diff?.Lines.Count > PageSize,
+            "HasDiff" => _tab?.SelectedPath != null && _diff?.Lines.Count > 0,
+            "ShowSourceText" => _registeredProjectId.HasValue && _tab?.SelectedPath != null,
+            "HasParent" => _tab?.Domain?.ParentId != null,
+            "HasActions" => !_registeredProjectId.HasValue || _tab?.Domain?.ParentId != null,
+            "HasComparison" => _promotion != null,
             "DomainPageLabel" => $"Domains · page {(_tab?.DomainPage ?? 0) + 1}",
             "FilePageLabel" => $"Files · page {(_tab?.FilePage ?? 0) + 1}",
             "DiffPageLabel" => $"Diff · page {(_tab?.DiffPage ?? 0) + 1}", _ => null
@@ -340,15 +358,19 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
         DemandView(tab.Source);
         var observed = await SourceAsync(() => tab.Source.Engine.ObservePersistedWorkspaceAsync(
             tab.Summary!.ProjectId, requestedDomain ?? tab.Domain?.Id, requestedDomain is null, tab.Source.Actor, token));
+        await SourceAsync(() => tab.Source.Engine.RevalidatePersistedSourceAsync(observed.Source, tab.Source.Actor, token));
+        DemandView(tab.Source);
+        token.ThrowIfCancellationRequested();
+        if (IsRetiring) return;
+        ShowObservedWorkspace(tab, observed, requestedDomain);
+    }
+    private void ShowObservedWorkspace(ProjectTab tab, StackPersistedWorkspaceObservation observed, Guid? requestedDomain)
+    {
         var tree = observed.Source.Tree;
         var domain = observed.Domain;
         var changes = observed.Changes;
         var conflicts = observed.Conflicts;
         var proposals = observed.PendingProposals;
-        await SourceAsync(() => tab.Source.Engine.RevalidatePersistedSourceAsync(observed.Source, tab.Source.Actor, token));
-        DemandView(tab.Source);
-        token.ThrowIfCancellationRequested();
-        if (IsRetiring) return;
         if (tab.Domain?.Id != domain.Id || requestedDomain is not null) tab.SelectedPath = null;
         _tab = tab;
         _promotion = null;
@@ -363,7 +385,7 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
         else ClearSource();
         _status = observed.Source.ParentDiffers
             ? "Persisted source loaded. Parent differs from this base; browsing has not reconciled upstream changes."
-            : "Project loaded. Pending fields are kept until applied or discarded.";
+            : _registeredProjectId.HasValue ? "Select a file to compare its source." : "Project loaded.";
     }
     private void ClearSource()
     {
@@ -373,6 +395,7 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
     private void SelectFile(string path)
     {
         var tab = _tab!; tab.SelectedPath = path; tab.DiffPage = 0;
+        _status = path;
         tab.Domain!.BaseTree.TryGetValue(path, out var before); tab.Tree!.Files.TryGetValue(path, out var current);
         _diff = StackNativeSourceDiff.Read(before, current);
         _fields["SourcePath"] = path; _fields["SourceText"] = _loadedText = _diff.CurrentText ?? "";

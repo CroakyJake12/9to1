@@ -105,7 +105,7 @@
             <Text text="Destination folder" font-size="11" foreground="{Resource CuiTextSoftBrush}" />
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
               <Input id="dev-destination-parent" Type="Text" Value="{Binding TemplateDestinationParent}" PlaceholderText="Location that will contain this project" AccessibleName="Parent destination folder" IsEnabled="{Binding StartInputsEnabled}" MinHeight="42" MinWidth="0" Padding="13 11" CornerRadius="10" FontSize="14" />
-              <Button Column="1" Content="Choose" Action="dev.start.browse-folder" id="dev-browse-destination-parent" IsEnabled="{Binding StartCanBrowseFolder}" />
+              <Button Column="1" Content="Choose" Action="dev.start.browse-folder" MinHeight="38" Padding="13 8" CornerRadius="19" id="dev-browse-destination-parent" IsEnabled="{Binding StartCanBrowseFolder}" />
             </Container>
             <Text text="This project gets its own new folder inside this location." font-size="11" TextWrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
             <Text id="dev-creation-hint" text="{Binding StartCreationHint}" TextWrapping="Wrap" role="status" accessible-name="Project destination check" font-size="11" />
@@ -150,11 +150,9 @@
                   </Container>
                 </Button>
               </Repeat>
-              <Button Content="Rust · coming later" IsEnabled="False" Width="{Binding StartStarterTileWidth}" MinHeight="82" />
             </Container>
             <Text Text="Other" FontSize="15" FontWeight="700" Margin="0 8 0 0" />
             <Container Type="Wrap" CellGap="12">
-              <Button Content="Website (Sites) · unavailable" IsEnabled="False" Width="{Binding StartStarterTileWidth}" MinHeight="82" Tooltip="Native Sites project creation is not connected to this flow yet" />
               <Repeat id="dev-other-starter-tiles" Source="{Binding OtherStarters}" As="item" Key="{Binding item.SelectionKey}">
                 <Button id="dev-select-other-starter" Action="dev.templates.select" Selected="{Binding item.Selected}" IsEnabled="{Binding item.TileEnabled}" Width="{Binding StartStarterTileWidth}" MinHeight="82" HorizontalContentAlignment="Stretch" Padding="17 18" Background="{Resource CuiPanelBrush}" AccessibleName="Select project template" CornerRadius="12" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" VerticalContentAlignment="Top">
                   <Container id="dev-other-starter-copy" Type="Vertical Stack" CellGap="5">
@@ -206,12 +204,11 @@
             <Text Text="{Binding StartDestination}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" accessible-name="Final project folder preview" />
             <Text Text="Template" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
             <Text text="{Binding SelectedTemplate}" accessible-name="Selected project template" text-wrapping="Wrap" />
-            <Text Text="{Binding StartTemplateReadiness}" TextWrapping="Wrap" FontSize="11" text-wrapping="Wrap" />
             <Text id="dev-setup-validation" Text="{Binding SetupValidation}" TextWrapping="Wrap" FontSize="11" FontWeight="650" role="status" accessible-name="Setup validation" />
             <Container Type="Wrap" CellGap="8" Margin="0 6 0 0">
-              <Button id="dev-check-and-create" action="dev.templates.check-and-create" content="Check and create" Interactive="{Binding CanCheckAndCreate}" AccentRole="Primary" />
-              <Button id="dev-save-setup-draft" Content="{Binding SetupSaveLabel}" Action="dev.setup.save" IsEnabled="{Binding CanSaveSetupDraft}" />
-              <Button id="dev-setup-cancel" Content="Cancel" Action="dev.start.projects" IsEnabled="{Binding StartCanNavigate}" />
+              <Button id="dev-check-and-create" Padding="14 8" MinHeight="36" CornerRadius="18" action="dev.templates.check-and-create" content="Check and create" Interactive="{Binding CanCheckAndCreate}" AccentRole="Primary" />
+              <Button id="dev-save-setup-draft" Padding="14 8" MinHeight="36" CornerRadius="18" Content="{Binding SetupSaveLabel}" Action="dev.setup.save" IsEnabled="{Binding CanSaveSetupDraft}" />
+              <Button id="dev-setup-cancel" Padding="14 8" MinHeight="36" CornerRadius="18" Content="Cancel" Action="dev.start.projects" IsEnabled="{Binding StartCanNavigate}" />
               <Button id="dev-review-project-template" IsVisible="{Binding StartTemplateFiltersVisible}" action="dev.templates.review" content="Review template files" Interactive="{Binding CanReviewTemplate}" />
               <Button id="dev-create-template-project" IsVisible="{Binding StartTemplateFiltersVisible}" action="dev.templates.create" content="Create reviewed project" Interactive="{Binding CanCreateTemplateProject}" AccentRole="Primary" />
             </Container>
@@ -229,17 +226,16 @@
         <Container id="dev-setup-draft-form" Type="Vertical Stack" CellGap="10" Padding="24" Background="{Resource CuiPanelBrush}" CornerRadius="22" IsVisible="{Binding SetupFormVisible}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1">
           <Text id="dev-setup-draft-heading" Text="Keep your setup choices" FontSize="16" FontRole="SectionTitle" />
           <Input id="dev-setup-draft-name" Type="Text" Value="{Binding SetupDraftName}" PlaceholderText="Setup draft name" AccessibleName="Setup draft name" IsEnabled="{Binding StartInputsEnabled}" MinWidth="0" MinHeight="40" />
-          <Text id="dev-setup-draft-name-help" Text="Saved with your project name by default. Rename the setup only if you want a different label; saving creates no folders and starts no agent." TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text id="dev-setup-draft-name-help" Text="Save this setup as a draft to finish later." TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
           <Container id="dev-setup-draft-actions" Type="Wrap" CellGap="8">
-            <Button id="dev-another-setup-draft" Content="Start another draft" Action="dev.setup.new" IsEnabled="{Binding CanStartAnotherDraft}" />
+            <Button id="dev-another-setup-draft" Padding="14 8" MinHeight="36" CornerRadius="18" Content="Start another draft" Action="dev.setup.new" IsEnabled="{Binding CanStartAnotherDraft}" />
           </Container>
-          <Text id="dev-setup-draft-status" Text="{Binding SetupStatus}" TextWrapping="Wrap" FontSize="11" Role="status" />
+          <Text IsVisible="{Binding ShowSetupStatus}" id="dev-setup-draft-status" Text="{Binding SetupStatus}" TextWrapping="Wrap" FontSize="11" Role="status" />
         </Container>
         <Container id="dev-landing-saved-section" Type="Vertical Stack" CellGap="14" IsVisible="{Binding StartShowsProjects}">
           <Container Type="Grid" ColumnSizes="{Binding StartHeadingColumns}" RowSizes="{Binding StartHeadingRows}" CellGap="12" Margin="0 2 0 0">
             <Container Type="Vertical Stack" CellGap="3">
               <Text Text="Your projects" FontSize="18" FontRole="SectionTitle" VerticalAlignment="Center" />
-              <Text Text="Saved projects open where they live. Nothing is copied or rewritten." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
             <Container Column="{Binding StartHeadingActionColumn}" Row="{Binding StartHeadingActionRow}" Type="Horizontal Stack" CellGap="6" VerticalAlignment="Center">
               <Input id="dev-project-query" Type="Text" Value="{Binding ProjectQuery}" placeholdertext="Search projects" accessible-name="Filter saved project and task references" Width="{Binding StartQueryWidth}" MinWidth="0" MinHeight="38" CornerRadius="19" Padding="14 6" VerticalAlignment="Center" />
@@ -252,7 +248,7 @@
               <Button id="dev-projects-pinned" Content="Pinned" Action="dev.setup.pinned" Selected="{Binding ProjectViewPinned}" IsEnabled="{Binding StartCanNavigate}" MinHeight="36" Padding="15 7" CornerRadius="18" FontSize="13" FontWeight="750" />
               <Button id="dev-projects-setup-drafts" Content="Setup drafts" Action="dev.setup.drafts" Selected="{Binding ProjectViewDrafts}" IsEnabled="{Binding StartCanNavigate}" MinHeight="36" Padding="15 7" CornerRadius="18" FontSize="13" FontWeight="750" />
             </Container>
-            <Text id="dev-project-view-status" Text="{Binding ProjectViewStatus}" TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text IsVisible="{Binding ShowProjectViewStatus}" id="dev-project-view-status" Text="{Binding ProjectViewStatus}" TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Container id="dev-saved-project-controls" Type="Wrap" CellGap="6">
             <Button id="dev-refresh-saved-projects" action="dev.references.refresh" content="Refresh" Interactive="{Binding CanRefresh}" accessible-name="Refresh saved development projects" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
@@ -321,8 +317,8 @@
             <Button id="dev-projects-previous" action="dev.references.previous-projects" content="Previous projects" IsVisible="{Binding CanPreviousProjectPage}" Interactive="{Binding CanPreviousProjectPage}" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
             <Button id="dev-projects-next" action="dev.references.next-projects" content="Next projects" IsVisible="{Binding CanNextProjectPage}" Interactive="{Binding CanNextProjectPage}" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
           </Container>
-          <Text text="{Binding ProjectFilterStatus}" text-wrapping="Wrap" accessible-name="Filtered project list and current page" IsVisible="{Binding ProjectListVisible}" />
-          <Text id="dev-saved-setup-operation-status" Text="{Binding SetupStatus}" TextWrapping="Wrap" FontSize="11" Role="status" />
+          <Text text="{Binding ProjectFilterStatus}" text-wrapping="Wrap" accessible-name="Filtered project list and current page" IsVisible="{Binding ShowPageSummary}" />
+          <Text IsVisible="{Binding ShowSetupStatus}" id="dev-saved-setup-operation-status" Text="{Binding SetupStatus}" TextWrapping="Wrap" FontSize="11" Role="status" />
           <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding StartDiagnosticsVisible}">
             <Text id="dev-reference-coverage" text="{Binding Coverage}" foreground="{Resource CuiTextSoftBrush}" accessible-name="Saved project observation coverage" text-wrapping="Wrap" font-size="11" />
             <Text id="dev-reference-status" text="{Binding Status}" accessible-name="Development project status" text-wrapping="Wrap" font-size="11" />

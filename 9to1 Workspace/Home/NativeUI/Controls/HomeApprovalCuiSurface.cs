@@ -892,7 +892,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             return ValueTask.CompletedTask;
         }
         DecisionDispatch? decision = null;
-        if ((command is "Accept" or "AllowRegisteredRead" or "Trust" or "Decline" or "DeclineBlock" or "ConfirmAlwaysTrust" or "TemporaryDuration" or "TemporaryActions") &&
+        if ((command is "Accept" or "AllowRegisteredRead" or "AllowRegisteredReadSession" or "Trust" or "Decline" or "DeclineBlock" or "ConfirmAlwaysTrust" or "TemporaryDuration" or "TemporaryActions") &&
             CurrentRequest is { } request)
         {
             lock (_originalSync)
@@ -1009,9 +1009,9 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
                     result = await ShowOriginalTrustWarningAsync(shown, fresh,
                         cancellationToken).ConfigureAwait(false);
                 }
-                else if (command == "AllowRegisteredRead")
+                else if (command is "AllowRegisteredRead" or "AllowRegisteredReadSession")
                 {
-                    result = await DispatchRegisteredReadDecisionAsync(fresh, decision, cancellationToken).ConfigureAwait(false);
+                    result = await DispatchRegisteredReadDecisionAsync(fresh, decision, command == "AllowRegisteredReadSession", cancellationToken).ConfigureAwait(false);
                     decidedRequest = shown;
                 }
                 else
@@ -1072,7 +1072,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
     }
 
     private async Task<HomePermissionOperationResult> DispatchRegisteredReadDecisionAsync(
-        HomePermissionRequest fresh, DecisionDispatch? decision, CancellationToken token)
+        HomePermissionRequest fresh, DecisionDispatch? decision, bool forSession, CancellationToken token)
     {
         OriginalPromptDisplay? frame = null;
         await Dispatcher.UIThread.InvokeAsync(() =>
@@ -1095,8 +1095,11 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             if (decision is null || decision.RequestId != fresh.RequestId || _actor is null || decision.Actor != _actor ||
                 !ReferenceEquals(_originalPromptDisplay, frame) || !IsOriginalPromptVisiblyMounted(frame))
                 throw new UnauthorizedAccessException("The original folder or permission changed before approval.");
-            actual = permissions.DecideRegisteredProjectReadTrustAsync(fresh.RequestId, _actor,
-                fresh.Scope.Objects[0].ObjectId, frame.Digest, token);
+            actual = forSession
+                ? permissions.DecideRegisteredProjectReadForSessionAsync(fresh.RequestId, _actor,
+                    fresh.Scope.Objects[0].ObjectId, frame.Digest, token)
+                : permissions.DecideRegisteredProjectReadTrustAsync(fresh.RequestId, _actor,
+                    fresh.Scope.Objects[0].ObjectId, frame.Digest, token);
             decision.Source = actual;
         });
         return await actual!.ConfigureAwait(false);
@@ -1466,7 +1469,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         public bool HasAction(string command) => owner.InlinePresentation
             ? command == "ToggleLibraryDetails" || (owner.DismissOriginalGitEnrollment is not null
                 ? command is "Accept" or "Decline" or "CancelGitEnrollment"
-                : command is "Accept" or "Decline" or "AllowRegisteredRead")
+                : command is "Accept" or "Decline" or "AllowRegisteredRead" or "AllowRegisteredReadSession")
             :
             command is "Refresh" or "Close" or "PreviousRequest" or "NextRequest" or "PreviousGrant" or "NextGrant" or "PreviousBlocked" or "NextBlocked" or
             "Accept" or "Trust" or "Decline" or "DeclineBlock" or "ShowTrustWarning" or "BackFromTrustWarning" or "ConfirmAlwaysTrust" or "TemporaryDuration" or "TemporaryActions" or "RevokeGrant" or "UnblockCaller";

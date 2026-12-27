@@ -1,27 +1,36 @@
 <Cui id="shared-floating-ai-bar" version="1">
+  <Actions>
+    <Action name="PickModel" command="ChooseModel" parameter="{Binding model}" />
+  </Actions>
   <Page>
-    <Container id="floating-ai-surface" accessible-name="AI assistant" Type="Overlay">
-      <Container Type="Vertical Stack" CellGap="8">
-        <Container accessible-name="AI access mode" Type="Horizontal Stack" CellGap="8">
-          <Text text="{Binding AccessModeLabel}" />
-          <Button id="ReadOnlyMode" content="Read-only" action="SetReadOnly" accessible-name="Set AI access to read-only" />
-          <Button id="WriteMode" content="Write" action="SetWriteMode" accessible-name="Set AI access to write mode" />
-          <Button id="AiModel" content="{Binding ModelPickerLabel}" action="SelectNextModel" accessible-name="Choose AI model" Active="{Binding ModelPickerAvailable}" />
-          <Button id="ExpandAi" content="✦" action="Expand" accessible-name="Open AI assistant" Active="{Binding IsCollapsed}" />
+    <Container id="floating-ai-surface" AccessibleName="AI assistant" Type="Vertical Stack">
+      <Button id="ExpandAi" Action="Expand" Active="{Binding IsCollapsed}" Content="Ask AI" AccessibleName="Open AI assistant" Tooltip="Ask about this project" AccentRole="Primary" MinHeight="38" Padding="19 9" CornerRadius="19" HorizontalAlignment="Center" />
+      <Container id="ai-panel" Type="Vertical Stack" Active="{Binding IsExpanded}" CellGap="10" CornerRadius="21" Background="{Resource CuiPanelBrush}" Padding="14" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" VerticalScrolling="True" HorizontalScrolling="False">
+        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+          <Text id="AiContext" Text="{Binding ContextLabel}" TextTrimming="CharacterEllipsis" FontWeight="700" VerticalAlignment="Center" />
+          <Button id="CloseAi" Column="1" Action="Collapse" AccessibleName="Minimise assistant" Tooltip="Minimise" Background="Transparent" BorderWidth="0" Width="32" Height="32" MinHeight="32" CornerRadius="16" Padding="0" Interactive="{Binding IsIdle}">
+            <Image id="ai-minimise-icon" Source="icon:close" Width="15" Height="15" IsHitTestVisible="False" />
+          </Button>
         </Container>
-        <Container Type="Vertical Stack" Active="{Binding IsExpanded}" CellGap="8">
-          <Text id="AiContext" text="{Binding ContextLabel}" />
-          <Input id="AiPrompt" accessible-name="Ask about this app" Type="Text" Value="{Binding Prompt, Mode=TwoWay}" />
-          <Text id="AiRequestStatus" text="{Binding RequestStateLabel}" accessible-name="AI request status" />
-          <Container Type="Horizontal Stack" CellGap="8">
-            <Button id="SendAi" content="Send" action="Submit" />
-            <Button id="StopAi" content="Stop" action="Cancel" Active="{Binding IsStreaming}" />
-            <Button id="FinishActionAudit" content="Finish audit" action="FinishActionAudit" accessible-name="Retry only the retained Home completion audit" Active="{Binding HasPendingActionAudit}" />
-            <Button id="CloseAi" content="Close" action="Collapse" />
+        <Container Type="Wrap" CellGap="7">
+          <Container id="ai-access" AccessibleName="AI access mode" Type="Horizontal Stack" CornerRadius="20" Padding="3" Background="{Resource CuiPanel2Brush}" CellGap="3">
+            <Button id="ReadOnlyMode" Content="Read-only" Action="SetReadOnly" AccessibleName="Set AI access to read-only" SelectionRole="Navigation" Selected="{Binding IsReadOnly}" MinHeight="32" Padding="11 6" CornerRadius="16" BorderWidth="0" Background="Transparent" Interactive="{Binding IsIdle}" />
+            <Button id="WriteMode" Content="Write" Action="SetWriteMode" AccessibleName="Request write access for reviewed changes" SelectionRole="Navigation" Selected="{Binding IsWriteMode}" MinHeight="32" Padding="11 6" CornerRadius="16" BorderWidth="0" Background="Transparent" Interactive="{Binding IsIdle}" />
           </Container>
-          <Text id="AiResponse" text="{Binding Response}" text-wrapping="Wrap" />
-          <Text id="AiError" text="{Binding Error}" accessible-name="AI error" Active="{Binding HasError}" />
+          <Button id="AiModel" Content="{Binding ModelPickerLabel}" Action="ToggleModels" AccessibleName="Choose AI model" MinHeight="36" Padding="14 6" CornerRadius="18" MaxWidth="252" Interactive="{Binding IsIdle}" />
         </Container>
+        <Container id="ai-model-list" Type="Vertical Stack" CellGap="4" Active="{Binding ChoosingModel}" MaxHeight="148" VerticalScrolling="True" HorizontalScrolling="False">
+          <Repeat Source="{Binding AvailableModels}" As="model" Key="{Binding model.Id}">
+            <Button id="ai-model-choice" Content="{Binding model.Label}" Selected="{Binding model.Selected}" Action="PickModel" MinHeight="36" Padding="14 7" CornerRadius="14" HorizontalContentAlignment="Left" AccessibleName="{Binding model.Label}" />
+          </Repeat>
+          <Text id="ai-model-hint" Text="Set up a model in the toolbar, then refresh." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Active="{Binding NoModels}" />
+          <Button id="refresh-ai-models" Content="Refresh models" Action="RefreshModels" MinHeight="32" Padding="11 6" CornerRadius="16" HorizontalAlignment="Left" />
+        </Container>
+        <Text id="AiRequestStatus" Text="{Binding RequestStateLabel}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" Active="{Binding IsStreaming}" AccessibleName="AI request status" />
+        <Text id="AiResponse" Text="{Binding Response}" TextWrapping="Wrap" Active="{Binding HasResponse}" />
+        <Text id="AiError" Text="{Binding Error}" AccessibleName="AI error" TextWrapping="Wrap" Active="{Binding HasError}" />
+        <Button id="FinishActionAudit" Content="Finish audit" Action="FinishActionAudit" AccessibleName="Retry the retained Home completion audit" Active="{Binding HasPendingActionAudit}" />
+        <Container id="ai-shared-composer" Type="Vertical Stack" MinHeight="46" AccessibleName="Ask about this project" />
       </Container>
     </Container>
   </Page>

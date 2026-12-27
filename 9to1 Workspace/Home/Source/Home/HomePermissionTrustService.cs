@@ -26,6 +26,21 @@ public sealed partial class HomePermissionTrustService
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly List<SessionApproval> _sessionApprovals = [];
 
+    // Kept only on this authenticated Home service. Only a decision on the
+    // mounted registered-project prompt can populate this set. Every access
+    // still needs a newly issued, verified read-only registration and claim.
+    private readonly HashSet<(Haven.Application.AuthenticatedResourceActor Actor, string Session, string Folder)>
+        _approvedProjectReads = [];
+
+    private static (Haven.Application.AuthenticatedResourceActor Actor, string Session, string Folder)?
+        ProjectReadKey(HomePermissionRequest request)
+    {
+        if (!IsRegisteredReadAction(request) || !HasExactRegisteredReadScope(request) ||
+            request.Impact.ResourceBinding?.OriginalActor is not { } actor ||
+            request.SessionId != "dev:registered-source:" + actor.AuthenticationRevision) return null;
+        return (actor, request.SessionId, request.Scope.Objects[0].ObjectId);
+    }
+
     public HomePermissionTrustService(
         IHomeCoreStateStore stateStore,
         Func<string, string, HomePermissionActionPolicy?> resolveTargetActionPolicy,
@@ -133,6 +148,21 @@ public sealed partial class HomePermissionTrustService
                 return Authorization(request);
             }
 
+            if (ProjectReadKey(request) is { } key && _approvedProjectReads.Contains(key))
+            {
+                request = request with
+                {
+                    State = HomePermissionRequestState.Approved,
+                    AppliedTrustLevel = HomeTrustLevel.Session,
+                    ResultCode = "HOME_PERMISSION_GRANTED_FOR_SESSION",
+                    ResultMessage = "You allowed Build to read this registered project for the current session."
+                };
+                ReplaceRequest(state, request);
+                AddAudit(state, request, HomePermissionAuditKind.DecisionMade, request.State, request.ResultCode,
+                    request.ResultMessage, now, request.AppliedTrustLevel);
+                await SaveAsync(state, cancellationToken, originalSource).ConfigureAwait(false);
+                return Authorization(request);
+            }
             if (policy.RequiresPerActionApproval || policy.Risk != HomePermissionRisk.Routine)
             {
                 _sessionApprovals.RemoveAll(item => item.CallerId == caller.CallerId &&
@@ -309,6 +339,17 @@ public sealed partial class HomePermissionTrustService
             false, null, (expectedActor, exactDisplayedProjectObjectId, exactDisplayedRequestDigest), cancellationToken);
     }
 
+    public Task<HomePermissionOperationResult> DecideRegisteredProjectReadForSessionAsync(string requestId,
+        Haven.Application.AuthenticatedResourceActor expectedActor, string exactDisplayedProjectObjectId,
+        string exactDisplayedRequestDigest, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(expectedActor);
+        ArgumentException.ThrowIfNullOrWhiteSpace(exactDisplayedProjectObjectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(exactDisplayedRequestDigest);
+        return DecideCoreAsync(requestId, HomeApprovalChoice.Accept, false, null,
+            (expectedActor, exactDisplayedProjectObjectId, exactDisplayedRequestDigest), token);
+    }
+
     private async Task<HomePermissionOperationResult> DecideCoreAsync(
         string requestId, HomeApprovalChoice choice, bool userConfirmedAlwaysTrustWarning,
         HomeTrustGrantOptions? temporaryOptions,
@@ -338,7 +379,8 @@ public sealed partial class HomePermissionTrustService
 
             if (registeredReadAction &&
                 (choice is HomeApprovalChoice.AcceptAndTrust or HomeApprovalChoice.GrantTemporaryTrustedAccess ||
-                 choice == HomeApprovalChoice.AcceptAndAlwaysTrust && exactRegisteredDecision is null))
+                 (choice is HomeApprovalChoice.Accept or HomeApprovalChoice.AcceptAndAlwaysTrust) &&
+                    exactRegisteredDecision is null || choice == HomeApprovalChoice.Accept && ProjectReadKey(request) is null))
                 return Failure("HOME_REGISTERED_READ_DISTINCT_DECISION_REQUIRED",
                     "Use the explicit registered-project read decision, not general persistent access.");
 
@@ -375,7 +417,8 @@ public sealed partial class HomePermissionTrustService
                         "HOME_PERMISSION_ACCEPTED", "Approved this request once.", HomeTrustLevel.Session);
                     break;
                 case HomeApprovalChoice.Accept:
-                    _sessionApprovals.Add(new SessionApproval(request.Caller.CallerId, request.SessionId, request.Scope));
+                    if (!registeredReadAction)
+                        _sessionApprovals.Add(new SessionApproval(request.Caller.CallerId, request.SessionId, request.Scope));
                     request = FinishDecision(request, HomePermissionRequestState.Approved,
                         "HOME_PERMISSION_ACCEPTED", "This exact action and scope was approved for the current session.", HomeTrustLevel.Session);
                     break;
@@ -431,6 +474,13 @@ public sealed partial class HomePermissionTrustService
             AddAudit(state, request, HomePermissionAuditKind.DecisionMade, request.State,
                 request.ResultCode, request.ResultMessage, now, request.AppliedTrustLevel);
             await SaveAsync(state, cancellationToken).ConfigureAwait(false);
+            if (exactRegisteredDecision is not null && choice == HomeApprovalChoice.Accept &&
+                request.State == HomePermissionRequestState.Approved && ProjectReadKey(request) is { } key)
+                _approvedProjectReads.Add(key);
+            if (choice == HomeApprovalChoice.DeclineAndBlock)
+                _approvedProjectReads.RemoveWhere(item => item.Actor.ActorId == request.Caller.CallerId);
+            else if (choice == HomeApprovalChoice.Decline && ProjectReadKey(request) is { } denied)
+                _approvedProjectReads.Remove(denied);
             return Success(request.ResultCode!, request.ResultMessage!);
         }
         finally { _gate.Release(); }
@@ -756,9 +806,8 @@ public sealed partial class HomePermissionTrustService
 
     private static HomePermissionGrant? FindApplicableGrant(PersistedState state, HomePermissionRequest request, DateTimeOffset now)
     {
-        // Registered READ still requires a fresh decision on each request unless the
-        // explicitly affirmed, exact permanent grant applies. Session and temporary trust
-        // are never fallbacks for this exception.
+        // Only an explicit, exact permanent grant can persist for registered
+        // reads. The session choice is held separately in memory.
         var registeredRead = IsRegisteredReadAction(request);
         if (registeredRead ? !HasExactRegisteredReadScope(request) : request.Policy.RequiresPerActionApproval) return null;
         return state.Grants
