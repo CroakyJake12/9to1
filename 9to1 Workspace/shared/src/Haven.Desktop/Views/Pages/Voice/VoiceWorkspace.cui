@@ -1,0 +1,91 @@
+<Cui id="voice.workspace" version="1">
+  <Theme Name="user_preference">
+    <Page id="voice-page" Role="main" AccessibleName="Voice and Vision" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
+      <Container id="voice-view" Type="Grid" RowSizes="Auto 1fr Auto" CellGap="16" Padding="{Binding Voice.Padding}">
+        <Container id="voice-heading" Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+          <Container id="voice-heading-text" Type="Vertical Stack" CellGap="6">
+            <Text id="voice-title" Text="{Binding Voice.Title}" FontRole="PageTitle" FontSize="24" TextWrapping="Wrap" />
+            <Text id="voice-detail" Text="{Binding Voice.Detail}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          </Container>
+          <Button id="voice-refresh" Column="1" IsVisible="{Binding Voice.Setup}" Tooltip="Refresh models" AccessibleName="Refresh models" Width="36" Height="36" CornerRadius="18" Padding="8" VerticalAlignment="Center" Background="Transparent" BorderWidth="0">
+            <Image Source="icon:refresh" Width="17" Height="17" IsHitTestVisible="False" />
+          </Button>
+          <Button id="voice-end" Column="1" IsVisible="{Binding Voice.Live}" Content="End session" AccentRole="Negative" MinHeight="40" CornerRadius="20" Padding="16 8" VerticalAlignment="Center" />
+        </Container>
+        <Container id="voice-setup" Type="Vertical Stack" Row="1" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Voice.Setup}">
+          <Container id="voice-setup-inner" Type="Vertical Stack" MaxWidth="926" HorizontalAlignment="Stretch" CellGap="18" Margin="0 26 0 0">
+            <Container id="voice-setup-intro" Type="Vertical Stack" CellGap="9" Margin="0 8 0 16">
+              <Text id="voice-setup-title" Text="Start a session" FontRole="SectionTitle" FontSize="23" HorizontalAlignment="Center" />
+              <Text id="voice-setup-copy" Text="Type or speak to a local model. Add an image when you want it to take a look." HorizontalAlignment="Center" TextAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            </Container>
+            <Container id="voice-cards" Type="Grid" ColumnSizes="{Binding Voice.Columns}" RowSizes="{Binding Voice.Rows}" CellGap="14">
+              <Container id="voice-session" Type="Vertical Stack" CellGap="12" Background="{Resource CuiPanelBrush}" Padding="21" CornerRadius="22">
+                <Text id="voice-session-title" Text="Session" FontSize="17" FontWeight="800" />
+                <Text id="voice-model-title" Text="Local model" FontSize="13" FontWeight="650" />
+                <Input id="voice-model" Type="Select" AccessibleName="Local model" HorizontalAlignment="Stretch" MinHeight="43" Padding="16 10" />
+                <Text id="voice-capability" Text="{Binding Voice.Capability}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="voice-mode-title" Text="Input" FontSize="13" FontWeight="650" />
+                <Input id="voice-input" Type="Select" AccessibleName="Input mode" HorizontalAlignment="Stretch" MinHeight="43" Padding="16 10" />
+                <Container id="voice-speech" Type="Vertical Stack" CellGap="9" IsVisible="{Binding Voice.Mic}">
+                  <Text id="voice-recognition-label" Text="Speech recognition" FontSize="13" FontWeight="650" />
+                  <Input id="voice-recognition" Type="Select" AccessibleName="Transcription model" HorizontalAlignment="Stretch" MinHeight="42" Padding="16 10" />
+                  <Button id="voice-install" IsVisible="{Binding Voice.Install}" Content="{Binding Voice.InstallLabel}" HorizontalAlignment="Left" Padding="15 8" CornerRadius="18" MinHeight="36" />
+                  <Text id="voice-publisher" Text="Whisper from Hugging Face · verified before use" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding Voice.Install}" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+              </Container>
+              <Container id="voice-sources" Type="Vertical Stack" Column="{Binding Voice.SecondColumn}" Row="{Binding Voice.SecondRow}" CellGap="13" Padding="21" CornerRadius="22" Background="{Resource CuiPanelBrush}">
+                <Text id="voice-privacy-title" Text="Sources and privacy" FontSize="17" FontWeight="800" TextWrapping="Wrap" />
+                <Text id="voice-output-title" Text="Replies" FontSize="13" FontWeight="650" />
+                <Input id="voice-output" Type="Select" AccessibleName="Reply voice" HorizontalAlignment="Stretch" MinHeight="43" Padding="16 10" />
+                <Text id="voice-source-info" Text="{Binding Voice.SourceInfo}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Container id="voice-retention" Type="Grid" ColumnSizes="1fr Auto" CellGap="14">
+                  <Text id="voice-retention-title" Text="Save transcript" FontSize="14" FontWeight="650" VerticalAlignment="Center" />
+                  <Input id="voice-keep" Column="1" Type="Switch" Checked="{Binding Voice.Keep, mode=TwoWay, fallback=false}" AccessibleName="Save a transcript on this device" />
+                </Container>
+                <Text id="voice-retention-detail" Text="Audio and images stay out of saved transcripts. Session times and model details are kept on this device." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
+            </Container>
+            <Container id="voice-start-row" Type="Wrap" HorizontalAlignment="Center" CellGap="10">
+              <Button id="voice-start" Content="Start session" AccentRole="Primary" Padding="24 11" CornerRadius="23" MinHeight="46" IsEnabled="{Binding Voice.Ready}" />
+              <Button id="voice-cancel-install" Content="Cancel download" Padding="16 9" CornerRadius="20" MinHeight="40" IsVisible="{Binding Voice.Downloading}" />
+            </Container>
+          </Container>
+        </Container>
+        <Container id="voice-live" Type="Grid" Row="1" RowSizes="Auto 1fr Auto" CellGap="12" IsVisible="{Binding Voice.Live}" MaxWidth="900" HorizontalAlignment="Stretch">
+          <Container id="voice-stage" Type="Vertical Stack" CellGap="10" Background="{Resource CuiPanelBrush}" Padding="22" CornerRadius="22">
+            <Text id="voice-state" Text="{Binding Voice.State}" FontSize="19" FontWeight="750" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" />
+            <Text id="voice-state-note" Text="{Binding Voice.StateNote}" HorizontalAlignment="Center" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" TextAlignment="Center" />
+            <Container id="voice-controls" Type="Wrap" CellGap="7" HorizontalAlignment="Center">
+              <Button id="voice-speak" Content="{Binding Voice.Speak}" AccentRole="Primary" IsVisible="{Binding Voice.Ptt}" IsEnabled="{Binding Voice.CanRecord}" CornerRadius="20" MinHeight="40" Padding="16 9" />
+              <Button id="voice-mute" Content="{Binding Voice.Mute}" IsVisible="{Binding Voice.Mic}" CornerRadius="20" MinHeight="40" Padding="16 9" />
+              <Button id="voice-captions" Content="Captions" Selected="{Binding Voice.Captions}" CornerRadius="20" MinHeight="40" Padding="16 9" />
+              <Button id="voice-pause" Content="{Binding Voice.Pause}" CornerRadius="20" MinHeight="40" Padding="16 9" />
+              <Button id="voice-image" Content="Add image" IsVisible="{Binding Voice.HasVision}" CornerRadius="20" MinHeight="40" Padding="16 9" />
+              <Button id="voice-screen" Content="{Binding Voice.Screen}" IsVisible="{Binding Voice.CanShare}" CornerRadius="20" MinHeight="40" Padding="16 9" />
+            </Container>
+          </Container>
+          <Container id="voice-transcript" Row="1" Type="Vertical Stack" CellGap="13" VerticalScrolling="True" HorizontalScrolling="False">
+            <Text id="voice-transcript-empty" Text="{Binding Voice.EmptyLabel}" IsVisible="{Binding Voice.Empty}" FontSize="15" Foreground="{Resource CuiTextSoftBrush}" HorizontalAlignment="Center" Margin="0 24" TextWrapping="Wrap" />
+            <Repeat id="voice-turns" Source="{Binding Voice.Lines}" As="turn" Key="{Binding turn.Key}">
+              <Container id="voice-turn" Type="Vertical Stack" CellGap="7" HorizontalAlignment="{Binding turn.Side}" MaxWidth="{Binding Voice.TurnWidth}">
+                <Text id="voice-turn-person" Text="{Binding turn.Name}" HorizontalAlignment="{Binding turn.Side}" FontSize="13" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container id="voice-turn-copy" Type="Vertical Stack" Padding="17 12" Background="{Resource CuiPanelBrush}" CornerRadius="18">
+                  <Text id="voice-turn-text" Text="{Binding turn.Text}" FontSize="15" TextWrapping="Wrap" />
+                </Container>
+              </Container>
+            </Repeat>
+          </Container>
+          <Container id="voice-image-row" Row="2" Type="Grid" ColumnSizes="60 1fr Auto" CellGap="12" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="18" IsVisible="{Binding Voice.HasImage}">
+            <Image id="voice-preview" Width="56" Height="56" AccessibleName="Selected image preview" />
+            <Text id="voice-preview-title" Column="1" Text="{Binding Voice.ImageName}" VerticalAlignment="Center" TextWrapping="Wrap" />
+            <Button id="voice-remove-image" Column="2" Content="Remove" Padding="14 8" MinHeight="36" CornerRadius="18" VerticalAlignment="Center" />
+          </Container>
+        </Container>
+        <Container id="voice-footer" Type="Vertical Stack" Row="2" CellGap="10" MaxWidth="900" HorizontalAlignment="Stretch">
+          <Text id="voice-status" Text="{Binding Voice.Status}" Role="status" FontSize="13" TextWrapping="Wrap" HorizontalAlignment="Center" IsVisible="{Binding Voice.HasStatus}" />
+          <Container id="voice-composer" Type="Vertical Stack" IsVisible="{Binding Voice.Live}" AccessibleName="Session message" />
+        </Container>
+      </Container>
+    </Page>
+  </Theme>
+</Cui>

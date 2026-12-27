@@ -7,6 +7,7 @@
  * Maintenance: Preserve the layer boundary, nullability annotations, cancellation flow, and existing public signatures when changing this file.
  */
 
+using System.Security.Cryptography;
 using Haven.Application;
 using Haven.Core;
 
@@ -26,14 +27,17 @@ public sealed class WhisperModelManager(HttpClient httpClient, IAppPaths paths) 
         new Dictionary<SpeechModelSize, ModelDefinition>
         {
             [SpeechModelSize.Tiny] = new(
-                "Tiny · fastest", "ggml-tiny.bin", 75_000_000,
-                "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin"),
+                "Tiny · fastest", "ggml-tiny.bin", 77691713,
+                "https://huggingface.co/ggerganov/whisper.cpp/resolve/80da2d8bfee42b0e836fc3a9890373e5defc00a6/ggml-tiny.bin",
+                "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21"),
             [SpeechModelSize.Base] = new(
-                "Base · recommended", "ggml-base.bin", 142_000_000,
-                "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin"),
+                "Base · recommended", "ggml-base.bin", 147951465,
+                "https://huggingface.co/ggerganov/whisper.cpp/resolve/80da2d8bfee42b0e836fc3a9890373e5defc00a6/ggml-base.bin",
+                "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"),
             [SpeechModelSize.Small] = new(
-                "Small · more accurate", "ggml-small.bin", 466_000_000,
-                "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin")
+                "Small · more accurate", "ggml-small.bin", 487601967,
+                "https://huggingface.co/ggerganov/whisper.cpp/resolve/80da2d8bfee42b0e836fc3a9890373e5defc00a6/ggml-small.bin",
+                "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b")
         };
 
     /// <summary>
@@ -74,18 +78,26 @@ public sealed class WhisperModelManager(HttpClient httpClient, IAppPaths paths) 
         {
             Directory.CreateDirectory(_modelsDirectory);
             var destination = Path.Combine(_modelsDirectory, definition.FileName);
-            if (File.Exists(destination)) return CreateInfo(size, definition);
+            if (File.Exists(destination))
+            {
+                var present = CreateInfo(size, definition);
+                await VerifyAsync(present, cancellationToken).ConfigureAwait(false);
+                return present;
+            }
 
-            var partial = destination + ".download";
+            var partial = destination + "." + Guid.NewGuid().ToString("N") + ".download";
             try
             {
-                if (File.Exists(partial)) File.Delete(partial);
                 using var response = await httpClient.GetAsync(
                     definition.DownloadUri,
                     HttpCompletionOption.ResponseHeadersRead,
                     cancellationToken).ConfigureAwait(false);
                 response.EnsureSuccessStatusCode();
-                var total = response.Content.Headers.ContentLength ?? definition.ApproximateSizeBytes;
+                var total = definition.ApproximateSizeBytes;
+                if (response.RequestMessage?.RequestUri?.Scheme != Uri.UriSchemeHttps ||
+                    response.Content.Headers.ContentLength is { } expected && expected != total)
+                    throw new InvalidDataException("The speech model did not match the expected release.");
+                using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 await using var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
                 await using var target = new FileStream(
                     partial,
@@ -99,20 +111,25 @@ public sealed class WhisperModelManager(HttpClient httpClient, IAppPaths paths) 
                 int read;
                 while ((read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
                 {
+                    if (written + read > total) throw new InvalidDataException("The speech model exceeded its published size.");
+                    digest.AppendData(buffer, 0, read);
                     await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
                     written += read;
                     progress?.Report(total > 0 ? Math.Clamp((double)written / total, 0, 1) : 0);
                 }
                 await target.FlushAsync(cancellationToken).ConfigureAwait(false);
                 target.Close();
-                File.Move(partial, destination, overwrite: true);
+                if (written != total || !Convert.ToHexString(digest.GetHashAndReset()).Equals(definition.Digest, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("The speech model could not be verified.");
+                cancellationToken.ThrowIfCancellationRequested();
+                File.Move(partial, destination, overwrite: false);
                 progress?.Report(1);
                 return CreateInfo(size, definition);
             }
             catch
             {
                 try { if (File.Exists(partial)) File.Delete(partial); }
-                catch (IOException) { /* a later run will clean the stale partial */ }
+                catch (IOException) { /* Preserve the original transfer error. */ }
                 throw;
             }
         }
@@ -138,6 +155,18 @@ public sealed class WhisperModelManager(HttpClient httpClient, IAppPaths paths) 
     /// <summary>
     /// Creates info with the invariants required by its callers.
     /// </summary>
+    internal static async Task VerifyAsync(SpeechModelInfo model, CancellationToken cancellationToken)
+    {
+        var file = new FileInfo(model.LocalPath);
+        if (!Definitions.TryGetValue(model.Size, out var definition) || !file.Exists || file.LinkTarget != null ||
+            file.Length != definition.ApproximateSizeBytes || file.Name != definition.FileName)
+            throw new InvalidDataException("Choose a verified local Whisper model.");
+        await using var stream = file.OpenRead();
+        var digest = await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
+        if (!Convert.ToHexString(digest).Equals(definition.Digest, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The local Whisper model does not match the published file.");
+    }
+
     private SpeechModelInfo CreateInfo(SpeechModelSize size, ModelDefinition definition)
     {
         var localPath = Path.Combine(_modelsDirectory, definition.FileName);
@@ -157,5 +186,6 @@ public sealed class WhisperModelManager(HttpClient httpClient, IAppPaths paths) 
         string DisplayName,
         string FileName,
         long ApproximateSizeBytes,
-        string DownloadUri);
+        string DownloadUri,
+        string Digest);
 }

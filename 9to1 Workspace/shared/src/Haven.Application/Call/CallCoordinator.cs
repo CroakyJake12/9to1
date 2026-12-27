@@ -18,7 +18,7 @@ namespace Haven.Application;
 /// only expose transcripts/snapshots, which keeps raw audio and video out of
 /// persistence by construction.
 /// </summary>
-public sealed partial class CallCoordinator : ICallCoordinator, IVoiceReactionSource, IVoiceInputStatusSource, ICallDeviceSelection
+public sealed partial class CallCoordinator : ICallCoordinator, ICallImageInput, IVoiceReactionSource, IVoiceInputStatusSource, ICallDeviceSelection
 {
     /// <summary>
     /// Stores default system prompt locally so this component can preserve the dependency, cache, or state between member calls.
@@ -199,6 +199,8 @@ public sealed partial class CallCoordinator : ICallCoordinator, IVoiceReactionSo
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(options);
+        if (options.RequireLocalModel && options.Model.ProviderIdentity is not { IsLocal: true })
+            throw new InvalidOperationException("Choose a local model for this session.");
         if (string.IsNullOrWhiteSpace(options.Model.Name))
             throw new ArgumentException("A local Ollama model must be selected.", nameof(options));
 
@@ -230,7 +232,7 @@ public sealed partial class CallCoordinator : ICallCoordinator, IVoiceReactionSo
             _partialUserMessageId = Guid.Empty;
             _discardTranscriptUntilSpeechStarted = false;
             _speechModel = speechModel;
-            IsMuted = false;
+            IsMuted = !options.EnableSpeechInput;
 
             var now = _timeProvider.GetUtcNow();
             CurrentConversation = existingConversation ?? new Conversation(
@@ -246,7 +248,12 @@ public sealed partial class CallCoordinator : ICallCoordinator, IVoiceReactionSo
                 await _conversations.UpsertConversationAsync(CurrentConversation, cancellationToken).ConfigureAwait(false);
             await _calls.UpsertAsync(CurrentSession, cancellationToken).ConfigureAwait(false);
 
-            if (!_speechInput.IsAvailable)
+            if (!options.EnableSpeechInput)
+            {
+                SetInputStatus(new VoiceInputStatus(VoiceInputState.Muted, "Microphone off."));
+                SetState(CallState.Listening, "Ready for typed input.");
+            }
+            else if (!_speechInput.IsAvailable)
             {
                 SetInputStatus(new VoiceInputStatus(
                     VoiceInputState.Unavailable,
@@ -335,6 +342,8 @@ public sealed partial class CallCoordinator : ICallCoordinator, IVoiceReactionSo
     public async Task SetMutedAsync(bool muted, CancellationToken cancellationToken)
     {
         EnsureActive();
+        if (!muted && _options?.EnableSpeechInput != true)
+            throw new InvalidOperationException("Start a session with microphone input first.");
         if (IsMuted == muted) return;
         IsMuted = muted;
         if (muted)
@@ -546,11 +555,20 @@ public sealed partial class CallCoordinator : ICallCoordinator, IVoiceReactionSo
     /// <summary>
     /// Runs run turn async while preserving the surrounding cancellation and error-handling contract.
     /// </summary>
+    public Task SubmitImageAsync(Guid sessionId, string text, ReadOnlyMemory<byte> image, CancellationToken cancellationToken)
+    {
+        if (image.IsEmpty || image.Length > 8 * 1024 * 1024 || string.IsNullOrWhiteSpace(text))
+            throw new ArgumentException("Choose an image up to 8 MB and enter a question.");
+        return RunTurnAsync(text, false, Guid.NewGuid(), cancellationToken, sessionId, image);
+    }
+
     private async Task RunTurnAsync(
         string text,
         bool fromSpeech,
         Guid userMessageId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? imageSession = null,
+        ReadOnlyMemory<byte> image = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         text = text.Trim();
@@ -565,6 +583,10 @@ public sealed partial class CallCoordinator : ICallCoordinator, IVoiceReactionSo
             EnsureActive();
             await RetireOriginalNarrationAsync().ConfigureAwait(false);
             var options = _options!;
+            if (imageSession.HasValue && (CurrentSession?.Id != imageSession ||
+                !options.Model.Supports(ToolCapability.Vision) || options.Model.ProviderIdentity is not { IsLocal: true } ||
+                !options.RequireLocalModel || _screenShare.IsSharing))
+                throw new InvalidOperationException("This session cannot take the selected image.");
             var conversation = CurrentConversation!;
             var narrationLifetime = _lifetimeCts;
             var narrationCall = CurrentSession!;
@@ -576,7 +598,7 @@ public sealed partial class CallCoordinator : ICallCoordinator, IVoiceReactionSo
 
             if (fromSpeech) SetState(CallState.Transcribing, "Transcript ready");
             var now = _timeProvider.GetUtcNow();
-            var retainTranscript = ActiveVoiceProfile?.RetainTranscript ?? true;
+            var retainTranscript = options.KeepTranscript ?? ActiveVoiceProfile?.RetainTranscript ?? true;
             var userMessage = new ChatMessage(
                 userMessageId,
                 conversation.Id,
@@ -614,7 +636,13 @@ public sealed partial class CallCoordinator : ICallCoordinator, IVoiceReactionSo
                     SetState(CallState.Thinking, $"Screen frame unavailable ({ex.Message}); continuing with voice only.");
                 }
             }
-            if (snapshot is not null && requestMessages.Count > 0)
+            if (imageSession.HasValue)
+            {
+                if (requestMessages.Count == 0 || requestMessages[^1].Role != "user" || requestMessages[^1].Content != text)
+                    throw new InvalidOperationException("The conversation changed before this image could be attached.");
+                requestMessages[^1] = requestMessages[^1] with { Images = [Convert.ToBase64String(image.Span)] };
+            }
+            else if (snapshot is not null && requestMessages.Count > 0)
                 requestMessages[^1] = requestMessages[^1] with { Images = [snapshot.Base64Jpeg] };
 
             var assistantId = Guid.NewGuid();
@@ -636,7 +664,11 @@ public sealed partial class CallCoordinator : ICallCoordinator, IVoiceReactionSo
                     requestMessages,
                     options.Effort,
                     BuildVoiceSystemPrompt(options),
-                    Options: new GenerationOptions(Temperature: 0.65, ContextLimit: 32768, ActionLimit: 0));
+                    Options: new GenerationOptions(Temperature: 0.65, ContextLimit: 32768, ActionLimit: 0)
+                    {
+                        RequestedRoutingConstraints = options.RequireLocalModel
+                            ? new(AllowCloud: false, AllowFallback: false) : null
+                    });
 
                 await foreach (var delta in _ollama.StreamChatAsync(request, turnToken).ConfigureAwait(false))
                 {

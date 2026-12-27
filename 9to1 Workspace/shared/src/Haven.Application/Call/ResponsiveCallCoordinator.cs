@@ -15,7 +15,7 @@ namespace Haven.Application;
 /// Preserves the normal call coordinator contract while reducing cold-start delay
 /// and preventing an enabled spoken call from sitting silently on a slow turn.
 /// </summary>
-public sealed class ResponsiveCallCoordinator : ICallCoordinator, IVoiceReactionSource, IVoiceInputStatusSource, ICallDeviceSelection
+public sealed class ResponsiveCallCoordinator : ICallCoordinator, ICallImageInput, IVoiceReactionSource, IVoiceInputStatusSource, ICallDeviceSelection
 {
     private static readonly TimeSpan CueDelay = TimeSpan.FromMilliseconds(1250);
 
@@ -96,7 +96,7 @@ public sealed class ResponsiveCallCoordinator : ICallCoordinator, IVoiceReaction
         try
         {
             var session = await _inner.StartAsync(options, speechModel, cancellationToken).ConfigureAwait(false);
-            StartWarmup(options.Model);
+            if (options.WarmOnStart) StartWarmup(options.Model);
             return session;
         }
         catch
@@ -105,6 +105,9 @@ public sealed class ResponsiveCallCoordinator : ICallCoordinator, IVoiceReaction
             throw;
         }
     }
+
+    public Task SubmitImageAsync(Guid sessionId, string text, ReadOnlyMemory<byte> image, CancellationToken cancellationToken) =>
+        _inner.SubmitImageAsync(sessionId, text, image, cancellationToken);
 
     public Task SubmitTextAsync(string text, CancellationToken cancellationToken) =>
         _inner.SubmitTextAsync(text, cancellationToken);

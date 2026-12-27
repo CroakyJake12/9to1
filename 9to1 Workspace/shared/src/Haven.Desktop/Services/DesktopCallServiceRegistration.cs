@@ -8,6 +8,7 @@
  */
 
 using Haven.Application;
+using Haven.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Haven.Desktop.Services;
@@ -25,18 +26,25 @@ public static class DesktopCallServiceRegistration
     public static IServiceCollection AddHavenDesktopCallServices(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddSingleton<IScreenShareService, WindowsGraphicsCaptureService>();
-        services.AddSingleton<WindowsNaturalSpeechOutputService>();
-        services.AddSingleton<HybridNaturalSpeechOutputService>();
-        services.AddSingleton<ISpeechOutputService>(provider =>
-            provider.GetRequiredService<HybridNaturalSpeechOutputService>());
-        services.AddSingleton<ISpeechOutputWarmup>(provider =>
-            provider.GetRequiredService<HybridNaturalSpeechOutputService>());
+        if (OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid())
+        {
+            services.AddSingleton<ISpeechInputService, LinuxSpeechInput>();
+            services.AddSingleton<ISpeechOutputService, LinuxSpeechOutput>();
+        }
+        else
+        {
+            services.AddSingleton<IScreenShareService, WindowsGraphicsCaptureService>();
+            services.AddSingleton<WindowsNaturalSpeechOutputService>();
+            services.AddSingleton<HybridNaturalSpeechOutputService>();
+            services.AddSingleton<ISpeechOutputService>(provider =>
+                provider.GetRequiredService<HybridNaturalSpeechOutputService>());
+            services.AddSingleton<ISpeechOutputWarmup>(provider =>
+                provider.GetRequiredService<HybridNaturalSpeechOutputService>());
+        }
 
-        // Call gets a deliberately smaller context and narrow instant social replies.
-        // Re-registering these after Infrastructure keeps ordinary Chat/Studio on the
-        // full IOllamaClient while the live voice surface uses the optimized wrapper.
-        services.AddSingleton<CallOptimizedOllamaClient>();
+        // Calls use the same eligible providers as the picker. Local sessions
+        // carry explicit no-cloud and no-fallback constraints on every turn.
+        services.AddSingleton(provider => new CallOptimizedOllamaClient(provider.GetRequiredService<IProviderModelClient>()));
         services.AddSingleton<IVoiceReactionActionRouter, SurfaceVoiceReactionActionRouter>();
         services.AddSingleton<CallCoordinator>(provider => new CallCoordinator(
             provider.GetRequiredService<ICallRepository>(),
@@ -48,12 +56,7 @@ public static class DesktopCallServiceRegistration
             voiceProfiles: provider.GetRequiredService<VoiceProfileCatalog>(),
             voiceReactionRouter: provider.GetRequiredService<IVoiceReactionActionRouter>()));
         services.AddSingleton<ResponsiveCallCoordinator>();
-        services.AddSingleton<ICallCoordinator>(provider =>
-        {
-            var models = provider.GetRequiredService<CallOptimizedOllamaClient>();
-            _ = models.WarmDefaultSafelyAsync();
-            return provider.GetRequiredService<ResponsiveCallCoordinator>();
-        });
+        services.AddSingleton<ICallCoordinator>(provider => provider.GetRequiredService<ResponsiveCallCoordinator>());
 
         services.AddSingleton<CallVoicePreviewController>(provider => new CallVoicePreviewController(
             provider.GetRequiredService<ISpeechOutputService>(),

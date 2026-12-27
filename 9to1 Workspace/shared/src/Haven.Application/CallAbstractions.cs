@@ -30,7 +30,20 @@ public sealed record CallStartOptions(
         "Do not claim to see a shared screen unless an image is attached to the current turn.",
     string? VoiceProfileId = null,
     VoiceProfile? VoiceProfile = null,
-    Guid? ConversationId = null);
+    Guid? ConversationId = null)
+{
+    // Existing call sites opt into speech by starting a voice call. The
+    // standalone workspace's typed mode must never open a microphone.
+    public bool EnableSpeechInput { get; init; } = true;
+    public bool? KeepTranscript { get; init; }
+    public bool RequireLocalModel { get; init; }
+    public bool WarmOnStart { get; init; } = true;
+}
+
+public interface ICallImageInput
+{
+    Task SubmitImageAsync(Guid sessionId, string text, ReadOnlyMemory<byte> image, CancellationToken cancellationToken);
+}
 
 /// <summary>
 /// Represents call capabilities and keeps its related state and behavior together.

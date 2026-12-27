@@ -3,6 +3,7 @@ using Haven.Application;
 using Haven.Browser;
 using Haven.Core;
 using Haven.Desktop.Views.Pages.Training;
+using Haven.Desktop.Views.Pages.Voice;
 using Haven.Desktop.Views.Shell;
 using HavenOS.Apps.Browse;
 using HavenOS.Home.Core;
@@ -40,6 +41,14 @@ internal sealed class ModelWorkspaceAppContentFactory : IBrowseAppContentFactory
             new ModelWorkspaceAppContentFactory(services, home, app, host, mode));
     }
 
+    internal static NativeAppContentRegistration Voice(IServiceProvider services, HomeNativeWindowsComposition home,
+        CancellationToken app, CancellationToken host)
+    {
+        var mode = BuiltInModeSeed.Modes.Single(item => item.Key == "vision");
+        return new(mode.Id, mode.Key, HavenAppRouteKind.Vision,
+            new ModelWorkspaceAppContentFactory(services, home, app, host, mode));
+    }
+
     public IBrowseAppContentSession CreateSession(BrowseAppContentRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -55,6 +64,8 @@ internal sealed class ModelWorkspaceAppContentFactory : IBrowseAppContentFactory
             {
                 var host = new LocalWorkspaceContent(_home.Profiles, actor, run => _mode.Key switch
                 {
+                    "vision" => new VoiceWorkspace(_services.GetRequiredService<IProviderModelClient>(),
+                        _services.GetRequiredService<ICallCoordinator>(), _services.GetRequiredService<ISpeechModelManager>(), run),
                     "train" => new TrainPage(_services.GetRequiredService<DulcheLocalClient>(),
                         _services.GetRequiredService<IAppPaths>()) { RunInTab = run },
                     _ => throw new NotSupportedException("This workspace has no registered implementation.")

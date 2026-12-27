@@ -41,10 +41,12 @@ public sealed class CallOptimizedOllamaClient(IOllamaClient inner) : IOllamaClie
             request.Messages,
             request.Effort,
             request.SystemPrompt,
-            Options: new GenerationOptions(
-                Temperature: Math.Min(request.Options?.Temperature ?? 0.65, 0.65),
-                ContextLimit: Math.Min(request.Options?.ContextLimit ?? CallContextLimit, CallContextLimit),
-                ActionLimit: 0));
+            Options: (request.Options ?? new GenerationOptions()) with
+            {
+                Temperature = Math.Min(request.Options?.Temperature ?? 0.65, 0.65),
+                ContextLimit = Math.Min(request.Options?.ContextLimit ?? CallContextLimit, CallContextLimit),
+                ActionLimit = 0
+            });
 
         await foreach (var delta in inner.StreamChatAsync(optimized, cancellationToken).ConfigureAwait(false))
             yield return delta;
@@ -82,7 +84,10 @@ public sealed class CallOptimizedOllamaClient(IOllamaClient inner) : IOllamaClie
             [new OllamaMessage("user", "Reply with OK.")],
             EffortLevel.Low,
             "Reply with exactly OK.",
-            Options: new GenerationOptions(0, CallContextLimit, 0));
+            Options: new GenerationOptions(0, CallContextLimit, 0)
+            {
+                RequestedRoutingConstraints = new(AllowCloud: false, AllowFallback: false)
+            });
 
         await foreach (var _ in inner.StreamChatAsync(request, cancellationToken).ConfigureAwait(false))
             break;
