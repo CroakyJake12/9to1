@@ -120,7 +120,7 @@
                   <Button id="setup-clear-integrations" Content="Clear list" action="assistant.setup.clear" Active="{Binding ShowClearOverrides}" MinHeight="35" CornerRadius="18" Padding="14 7" />
                 </Container>
                 <Container id="library-Integrations" Type="Vertical Stack" Active="{Binding LibraryWithIntegrations}" CellGap="8">
-                  <Text Text="{Binding LibraryStatus}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text id="assistant-access-Integrations" Text="{Binding LibraryStatus}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
                   <Button id="assistant-library-Integrations" Content="{Binding LibraryAction}" action="assistant.library.advance" Active="{Binding ShowLibraryAction}" MinHeight="36" CornerRadius="18" Padding="14 8" HorizontalAlignment="Left" AccentRole="Primary" />
                 </Container>
                 <Text Text="{Binding ConfigurationCapabilityStatus}" Active="{Binding ShowIntegrationHint}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
@@ -211,7 +211,7 @@
             <Container id="assistant-tools-advanced" Type="Vertical Stack" CellGap="8" Active="{Binding ShowSavedSettings}">
               <Text Text="Built-in tools" FontSize="14" FontWeight="700" />
               <Container id="library-Tools" Type="Vertical Stack" Active="{Binding LibraryWithTools}" CellGap="8">
-                  <Text Text="{Binding LibraryStatus}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text id="assistant-access-Tools" Text="{Binding LibraryStatus}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
                   <Button id="assistant-library-Tools" Content="{Binding LibraryAction}" action="assistant.library.advance" Active="{Binding ShowLibraryAction}" MinHeight="36" CornerRadius="18" Padding="14 8" HorizontalAlignment="Left" AccentRole="Primary" />
                 </Container>
                 <Text Text="{Binding CapabilityInitializationStatus}" Active="{Binding ShowToolHint}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
