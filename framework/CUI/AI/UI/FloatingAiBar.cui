@@ -51,22 +51,12 @@
           <Container id="team-review" Type="Vertical Stack" Active="{Binding WorkforceReview}" CellGap="6">
             <Text id="team-overview" Text="{Binding WorkforceSummary}" FontWeight="700" TextWrapping="Wrap" />
             <Container Type="Vertical Stack" MaxHeight="138" VerticalScrolling="True" HorizontalScrolling="False" Padding="10" CornerRadius="14" CellGap="4" Background="{Resource CuiPanel2Brush}">
-              <Repeat Source="{Binding WorkforceRoutes}" As="owner" Key="{Binding owner.Id}">
-                <Text id="team-route" Text="{Binding owner.Route}" FontSize="12" TextWrapping="Wrap" />
-              </Repeat>
+              <Text id="team-route" Text="{Binding WorkforceRoutes}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Text id="team-goal" Text="{Binding WorkforceBrief}" FontSize="14" TextWrapping="Wrap" />
             </Container>
             <Container Type="Vertical Stack" MaxHeight="96" VerticalScrolling="True" HorizontalScrolling="False" Active="{Binding WorkforceShowValues}">
               <Text id="team-fields" Text="{Binding WorkforceValues}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
-          </Container>
-          <Text id="team-status" Active="{Binding WorkforceHasNotice}" Text="{Binding WorkforceNotice}" FontSize="13" TextWrapping="Wrap" />
-          <Container Type="Wrap" CellGap="6">
-            <Button id="team-review-button" Action="TeamReview" Active="{Binding WorkforceCanReview}" Content="Review brief" Padding="13 7" CornerRadius="17" MinHeight="34" />
-            <Button id="team-start" Action="TeamStart" Active="{Binding WorkforceCanStart}" Content="{Binding WorkforceStart}" AccentRole="Primary" Padding="13 7" CornerRadius="17" MinHeight="34" />
-            <Button id="team-pause" Action="TeamPause" Active="{Binding WorkforcePause}" Content="Pause after turn" Padding="13 7" CornerRadius="17" MinHeight="34" />
-            <Button id="team-stop" Action="TeamStop" Active="{Binding WorkforceCanStop}" Content="Stop" Padding="13 7" CornerRadius="17" MinHeight="34" />
-            <Button id="team-reset" Action="TeamReset" Active="{Binding WorkforceCanReset}" Content="{Binding WorkforceResetLabel}" Padding="13 7" CornerRadius="17" MinHeight="34" />
           </Container>
           <Container Type="Vertical Stack" Active="{Binding WorkforceHasReports}" CellGap="6">
             <Container Type="Wrap" CellGap="4">
@@ -77,6 +67,14 @@
             <Container Type="Vertical Stack" MaxHeight="144" Padding="11" CornerRadius="16" Background="{Resource CuiPanel2Brush}" VerticalScrolling="True" HorizontalScrolling="False">
               <Text id="team-report-body" Text="{Binding WorkforceDetails}" TextWrapping="Wrap" FontSize="13" />
             </Container>
+          </Container>
+          <Text id="team-status" Active="{Binding WorkforceHasNotice}" Text="{Binding WorkforceNotice}" FontSize="13" TextWrapping="Wrap" />
+          <Container Type="Wrap" CellGap="6">
+            <Button id="team-review-button" Action="TeamReview" Active="{Binding WorkforceCanReview}" Content="Review brief" Padding="13 7" CornerRadius="17" MinHeight="34" />
+            <Button id="team-start" Action="TeamStart" Active="{Binding WorkforceCanStart}" Content="{Binding WorkforceStart}" AccentRole="Primary" Padding="13 7" CornerRadius="17" MinHeight="34" />
+            <Button id="team-pause" Action="TeamPause" Active="{Binding WorkforcePause}" Content="Pause after turn" Padding="13 7" CornerRadius="17" MinHeight="34" />
+            <Button id="team-stop" Action="TeamStop" Active="{Binding WorkforceCanStop}" Content="Stop" Padding="13 7" CornerRadius="17" MinHeight="34" />
+            <Button id="team-reset" Action="TeamReset" Active="{Binding WorkforceCanReset}" Content="{Binding WorkforceResetLabel}" Padding="13 7" CornerRadius="17" MinHeight="34" />
           </Container>
           <Container Type="Vertical Stack" Active="{Binding WorkforceHasProposal}" CellGap="7">
             <Text id="team-changes" Text="{Binding WorkforceDiff}" TextWrapping="Wrap" />

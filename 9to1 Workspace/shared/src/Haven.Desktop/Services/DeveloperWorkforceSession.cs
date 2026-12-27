@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia.Threading;
 using HavenOS.Apps.Dev.Autonomous;
 using NineToOne.Cui.AI;
@@ -41,6 +42,17 @@ internal sealed class DeveloperWorkforceSession(
     private int _attempt;
     private readonly List<Report> _reports = [];
     private Report? _selected;
+    private readonly Stopwatch _elapsed = new();
+
+    private string RouteSummary() => string.Join("\n", _seats.Where(s => s.Enabled && s.Model != null)
+        .GroupBy(s => s.Model!).Select(group =>
+        {
+            var model = group.Key;
+            var roles = string.Join(", ", group.Select(s => s.Role));
+            var id = model.Id.StartsWith(model.ProviderId + ":", StringComparison.Ordinal)
+                ? model.Id : model.ProviderId + " · " + model.Id;
+            return $"{roles}   ·   {model.DisplayName}\n{id}";
+        }));
 
     private bool Admitted(AppAiModelOption model) => model.IsAvailable && model.IsLocal &&
         !string.IsNullOrWhiteSpace(model.ProviderId) && !string.IsNullOrWhiteSpace(model.Id) &&
@@ -65,7 +77,6 @@ internal sealed class DeveloperWorkforceSession(
             return path switch
             {
                 "Id" => seat.Role.ToString(), "Label" => seat.Label, "Selected" => seat == _choice,
-                "Route" => seat.Model == null ? seat.Label : $"{seat.Label} · {seat.Model.ProviderId} · {seat.Model.Id}",
                 _ => null
             };
         if (item is Report result && _reports.Any(r => ReferenceEquals(result, r)))
@@ -81,19 +92,19 @@ internal sealed class DeveloperWorkforceSession(
         "Workforce" => Active,
         "WorkforceIdle" => Active && !Locked && !_finished,
         "WorkforceSeats" => _seats.ToArray(),
-        "WorkforceRoutes" => _seats.Where(s => s.Enabled).ToArray(),
+        "WorkforceRoutes" => RouteSummary(),
         "WorkforceChoice" => _choice == null ? "" : $"Choose for {_choice.Role}",
         "WorkforceChoosing" => Choosing,
         "WorkforceOptional" => Allowed("TeamDisable"),
         "WorkforceInclude" => _include,
         "WorkforceCanInclude" => !Choosing && _seats[(int)Role.Developer].Enabled,
         "WorkforceCanReuse" => Allowed("TeamReuse"),
-        "WorkforceNotice" => _notice,
+        "WorkforceNotice" => _elapsed.IsRunning ? $"{_notice} · {(long)_elapsed.Elapsed.TotalSeconds}s" : _notice,
         "WorkforceHasNotice" => _notice.Length > 0,
-        "WorkforceReview" => _target != null && !_finished,
+        "WorkforceReview" => _target != null && !Busy && !_finished,
         "WorkforceSummary" => _target == null ? "" :
             $"{_steps.Length} local turns, one at a time · " + (_draft == null ? "Brief and project details" :
-                $"{_draft.Values.Count} editable values from {_draft.Path} and project details"),
+                $"{_draft.Values.Count} editable {(_draft.Values.Count == 1 ? "value" : "values")} from {_draft.Path} and project details"),
         "WorkforceValues" => _draft == null ? "" : string.Join("\n", _draft.Values.Select(v => $"#{v.Id} · {v.Property}   {v.Value}")),
         "WorkforceShowValues" => _draft != null && !Busy && !_finished,
         "WorkforceBrief" => _brief,
@@ -107,7 +118,7 @@ internal sealed class DeveloperWorkforceSession(
         "WorkforceReports" => _reports.ToArray(),
         "WorkforceHasReports" => _reports.Count > 0,
         "WorkforceDetails" => _selected == null ? "" :
-            $"{_selected.Step.Member} · {_seats[(int)_selected.Step.Member].Model?.DisplayName} · Attempt {_selected.Attempt}\n{_selected.Answer}",
+            $"{_selected.Step.Member} · {_seats[(int)_selected.Step.Member].Model?.DisplayName} · Attempt {_selected.Attempt} · {(long)_selected.Elapsed.TotalSeconds}s\n{_selected.Answer}",
         "WorkforceHasProposal" => _finished && _proposal != null,
         "WorkforceDiff" => _proposal?.Review ?? "",
         "WorkforceCanApply" => Allowed("TeamApply"),
@@ -237,7 +248,14 @@ internal sealed class DeveloperWorkforceSession(
                         var route = _seats[(int)step.Member].Model!;
                         Publish($"{step.Member} · {step.Title}   {_reports.Count + 1} of {_steps.Length}  ·  {route.DisplayName}");
                         _attempt++;
-                        var answer = await AskAsync(expected, route, Request(step, _brief, _reports, _draft), ct);
+                        string? answer;
+                        var clock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+                        clock.Tick += OnTick;
+                        _elapsed.Restart();
+                        clock.Start();
+                        try { answer = await AskAsync(expected, route, Request(step, _brief, _reports, _draft), ct); }
+                        finally { clock.Stop(); clock.Tick -= OnTick; _elapsed.Stop(); }
+                        void OnTick(object? sender, EventArgs args) => changed();
                         await CheckAsync(expected, ct);
                         if (answer == null)
                         { message = $"{step.Member} could not finish. Check {route.DisplayName} and resume or edit the brief."; return; }
@@ -245,7 +263,7 @@ internal sealed class DeveloperWorkforceSession(
                             _proposal = await Task.Run(() => Validate(draft, answer, ct), ct);
                         ct.ThrowIfCancellationRequested();
                         if (capture() != expected) throw new TargetChangedException();
-                        _selected = new Report(step, answer, _attempt);
+                        _selected = new Report(step, answer, _attempt, _elapsed.Elapsed);
                         _reports.Add(_selected);
                         _attempt = 0;
                         if (_pause && _reports.Count < _steps.Length)

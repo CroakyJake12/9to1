@@ -115,7 +115,8 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
     {
         if (_disposed) return false;
         if (command.StartsWith("Team", StringComparison.Ordinal)) return !Streaming && Team.Allowed(command);
-        if (Team.Active && command is "SetReadOnly" or "Submit" or "ToggleModels" or "SelectNextModel") return false;
+        if (Team.Active && command == "SetReadOnly") return !Streaming && Team.Allowed("TeamToggle");
+        if (Team.Active && command is "Submit" or "ToggleModels" or "SelectNextModel") return false;
         if (Team.Active && Team.Locked && command is "ChooseModel" or "RefreshModels") return false;
         return command switch
         {
@@ -146,7 +147,10 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
             throw new InvalidOperationException("This shared AI bar action is unavailable.");
         switch (command)
         {
-            case "SetReadOnly": _state.SetReadOnly(); break;
+            case "SetReadOnly":
+                if (Team.Active) await Team.DispatchAsync("TeamToggle", null, cancellationToken);
+                _state.SetReadOnly();
+                break;
             case "SetWriteMode": _state.SetWriteMode(); break;
             case "SelectNextModel": await _state.SelectNextModelAsync(cancellationToken).ConfigureAwait(false); break;
             case "Expand":

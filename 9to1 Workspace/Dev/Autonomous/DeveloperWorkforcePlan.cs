@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CakeOS.Cui.Runtime;
 
 namespace HavenOS.Apps.Dev.Autonomous;
 
@@ -8,7 +9,7 @@ public static class DeveloperWorkforcePlan
 {
     public enum Role { Coordinator, Designer, Developer, Reviewer }
     public sealed record Step(Role Member, string Title, string Assignment);
-    public sealed record Report(Step Step, string Answer, int Attempt);
+    public sealed record Report(Step Step, string Answer, int Attempt, TimeSpan Elapsed);
 
     public static Step[] Schedule(IEnumerable<Role> selected, bool editing)
     {
@@ -59,6 +60,9 @@ public static class DeveloperWorkforcePlan
         "Width", "Height", "MinHeight", "MinWidth", "MaxHeight", "MaxWidth", "Text", "Content"
     };
 
+    private static bool Editable(string property) =>
+        CuiControlRegistry.Default.TryGetProperty(property, out var registered) && Allowed.Contains(registered.Name);
+
     // This is a value projection of an already open draft. No project enumeration or file IO.
     public static Draft? Inspect(string path, string text, CancellationToken token)
     {
@@ -74,7 +78,7 @@ public static class DeveloperWorkforcePlan
             if (inspection.UnavailableReason != null) continue;
             foreach (var property in inspection.Properties)
             {
-                if (!property.CanEdit || !Allowed.Contains(property.Name) || property.Value.Length > 128 ||
+                if (!property.CanEdit || !Editable(property.Name) || property.Value.Length > 128 ||
                     DeveloperWorkforceRedaction.ContainsSecret(id) || DeveloperWorkforceRedaction.ContainsSecret(property.Value))
                     continue;
                 fields.Add(new(id, property.Name, property.Value));
@@ -105,7 +109,7 @@ public static class DeveloperWorkforcePlan
                 token.ThrowIfCancellationRequested();
                 if (edit.ValueKind != JsonValueKind.Object || edit.EnumerateObject().Count() != 3 ||
                     !Read(edit, "id", out var id) || !Read(edit, "property", out var name) ||
-                    !Read(edit, "value", out var value) || !Allowed.Contains(name) || !seen.Add((id, name)) ||
+                    !Read(edit, "value", out var value) || !Editable(name) || !seen.Add((id, name)) ||
                     value.Any(ch => char.IsControl(ch) || char.GetUnicodeCategory(ch) == System.Globalization.UnicodeCategory.Format) ||
                     DeveloperWorkforceRedaction.ContainsSecret(value)) return null;
                 var known = original.Values.FirstOrDefault(p => p.Id == id && p.Property == name);
