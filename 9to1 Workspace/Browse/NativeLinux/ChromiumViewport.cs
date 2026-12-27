@@ -8,12 +8,10 @@ internal sealed record ChromiumViewport(int Width, int Height, double Scale)
     internal int CaptureWidth => Math.Max(1, (int)Math.Ceiling(Width * Scale));
     internal int CaptureHeight => Math.Max(1, (int)Math.Ceiling(Height * Scale));
 
-    // A capture budget, not a viewport reduction. The CSS viewport stays the real size of the tab, so
-    // the page still lays out correctly and hit testing still matches, while the streamed bitmap is
-    // capped so the UI thread can afford to decode each frame. Measured owner window on 29 October:
-    // 2850x1820, so an uncapped frame is roughly 5.2 megapixels at scale 1 and four times that at 2x -
-    // and hidden tabs were streaming them too, which is what froze the desktop once a site loaded.
-    private const double CaptureBudgetPixels = 2_000_000;
+    // Keep native pixels through 4K and large high-density desktop windows.
+    // The decoder is off the UI thread. Bound extreme virtual displays and
+    // preserve the full CSS viewport and pointer mapping even above this limit.
+    private const double CaptureBudgetPixels = 12_000_000;
 
     internal double CaptureRatio
     {

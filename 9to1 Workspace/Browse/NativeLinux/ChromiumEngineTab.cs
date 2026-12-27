@@ -252,12 +252,11 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
 
     private async Task StartCaptureAsync(ChromiumViewport viewport, CancellationToken token)
     {
-        // Continuous motion stays within the viewport's bounded pixel budget so the UI
-        // thread can decode frames affordably. A settled page is upgraded to a native
-        // resolution PNG by the debounced capture path below.
+        // Motion and animated pages retain native text detail on high-DPI
+        // screens. The debounced lossless capture handles settled content.
         await SendVoidAsync("Page.startScreencast", new Dictionary<string, object?>
         {
-            ["format"] = "jpeg", ["quality"] = 95, ["maxWidth"] = viewport.ScaledCaptureWidth,
+            ["format"] = "jpeg", ["quality"] = 100, ["maxWidth"] = viewport.ScaledCaptureWidth,
             ["maxHeight"] = viewport.ScaledCaptureHeight, ["everyNthFrame"] = 1
         }, token).ConfigureAwait(false);
         lock (_gate) _captureActive = true;
@@ -699,7 +698,7 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
         }
         try
         {
-            var jpeg = Convert.FromBase64String(data.GetString()!);
+            var jpeg = data.GetBytesFromBase64();
             if (_view is ChromiumEngineSurface surface)
             {
                 ChromiumViewport expected; lock (_gate) expected = _frameViewport;
@@ -707,7 +706,7 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
             }
             else _view.PresentFrame(jpeg);
         }
-        catch (FormatException) { return; }
+        catch (FormatException) { EmitDiagnostic("invalid screencast frame"); }
         Interlocked.Increment(ref _contentRevision);
         Volatile.Write(ref _lastFrameTimestamp, Stopwatch.GetTimestamp());
         EnsureSettledPump();
@@ -868,6 +867,7 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
         }
         if (prior is { } old) DispatchDragEvent("dragCancel", x, y, old, modifiers);
         DispatchDragEvent(cancelOnly ? "dragCancel" : "dragEnter", x, y, clone, modifiers);
+        if (!cancelOnly) DispatchDragEvent("dragOver", x, y, clone, modifiers);
     }
 
     private void DispatchDragEvent(string type, double x, double y, object data, int modifiers)
@@ -925,6 +925,7 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
         if (cancelIntercepted is { } cancelData) DispatchDragEvent("dragCancel", cancelX, cancelY, cancelData, cancelModifiers);
         if (!dispatch) return;
         if (sendEnter) DispatchDragEvent("dragEnter", args.X, args.Y, data, args.Modifiers);
+        if (args.Type == "drop") DispatchDragEvent("dragOver", args.X, args.Y, data, args.Modifiers);
         DispatchDragEvent(args.Type, args.X, args.Y, data, args.Modifiers);
     }
 
@@ -965,7 +966,8 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
             else if (args.Type == "mouseReleased" && _interceptedDragData is { } released)
             {
                 _interceptedDragData = null;
-                dragType = "drop"; dragData = released; sendMouse = false;
+                dragType = args.X < 0 || args.Y < 0 ? "dragCancel" : "drop";
+                dragData = released; sendMouse = false;
             }
             else
             {
@@ -975,6 +977,8 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
         if (cancelDrag is { } priorDrag) DispatchDragEvent("dragCancel", dragX, dragY, priorDrag, dragModifiers);
         if (dragData is { } active)
         {
+            if (dragType == "drop")
+                DispatchDragEvent("dragOver", args.X, args.Y, active, args.Modifiers);
             DispatchDragEvent(dragType, args.X, args.Y, active, args.Modifiers);
             return;
         }
@@ -1345,6 +1349,7 @@ internal sealed class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOrigina
         _connection.Recv -= OnCdpEvent;
         if (_view is ChromiumEngineSurface surface)
         {
+            await Join(surface.CloseFrameDecoderAsync());
             surface.MouseGesture -= OnMouse;
             surface.ViewportChanged -= OnViewportChanged;
             surface.KeyGesture -= OnKey;

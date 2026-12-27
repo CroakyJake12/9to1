@@ -81,7 +81,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
     private ChromiumViewport _requestedViewport = ChromiumViewport.Default;
     private readonly ChromiumViewportFrameState _frameViewport = new();
     private readonly HashSet<string> _pressedMouseButtons = new(StringComparer.Ordinal);
-    private (double X, double Y) _lastPointerPosition;
+    private int _clickCount = 1;
     private ContextMenu? _contextMenu;
     private bool _hostDragActive;
     private object? _hostDragTransfer;
@@ -139,11 +139,13 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
     private readonly object _gate = new();
     private readonly HashSet<Key> _pressedKeys = new();
     private IImage? _current;
-    private sealed record PendingFrame(byte[] Jpeg, ChromiumViewport? Viewport);
-    private volatile PendingFrame? _latestFrame;
-    private volatile int _frameQueued;
+    private sealed record PendingFrame(byte[] Encoded, ChromiumViewport? Viewport, long Epoch);
+    private PendingFrame? _latestFrame;
+    private Task? _decoder;
+    private long _frameEpoch;
+    private bool _decoderClosed;
     private int _framesReceived, _framesDecoded;
-    private bool _attached;
+    private volatile bool _attached;
     private bool _reportedReceived, _reportedDecoded, _reportedAttached, _reportedDetached;
     private bool _reportedEmptyRender, _reportedImageRender;
 
@@ -204,16 +206,19 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
             _reportedReceived = true;
             EmitDiagnostic($"surface received bytes={encoded.Length} frames={received} attached={_attached}");
         }
-        _latestFrame = new(encoded, viewport);
-        if (Interlocked.CompareExchange(ref _frameQueued, 1, 0) == 0)
-            PostDrain();
+        lock (_gate)
+        {
+            if (_decoderClosed) return;
+            _latestFrame = new(encoded, viewport, _frameEpoch);
+            if (_attached) _decoder ??= Task.Run(DecodeFramesAsync);
+        }
     }
 
     // A restored renderer may have different pixels even at the same size.
     // Do not let a stale frame take input for the new document.
     internal void InvalidateDocument()
     {
-        Interlocked.Exchange(ref _latestFrame, null);
+        lock (_gate) { _latestFrame = null; _frameEpoch++; }
         Dispatcher.UIThread.Post(() =>
         {
             CancelHostDrag();
@@ -226,47 +231,61 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         }, DispatcherPriority.Send);
     }
 
-    private void PostDrain()
+    // One decoding worker and at most one queued input per visible tab. Await the
+    // UI handoff before decoding another frame so a busy layout cannot grow a
+    // backlog of decoded 4K bitmaps. Epochs invalidate work across detach/navigation.
+    private async Task DecodeFramesAsync()
     {
-        try { Dispatcher.UIThread.Post(DrainFrames); }
-        catch { Interlocked.Exchange(ref _frameQueued, 0); }
+        while (true)
+        {
+            PendingFrame frame;
+            lock (_gate)
+            {
+                if (!_attached || _decoderClosed || _latestFrame is null)
+                {
+                    _decoder = null;
+                    return;
+                }
+                frame = _latestFrame;
+                _latestFrame = null;
+            }
+            Bitmap? decoded = null;
+            try
+            {
+                using var stream = new MemoryStream(frame.Encoded, writable: false);
+                decoded = new Bitmap(stream);
+                var image = decoded;
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    lock (_gate)
+                    {
+                        if (!_attached || _decoderClosed || frame.Epoch != _frameEpoch) return;
+                        decoded = null; // the surface now owns this bitmap
+                        PublishFrame(frame, image);
+                    }
+                }, DispatcherPriority.Render).GetTask().ConfigureAwait(false);
+            }
+            catch (Exception error)
+            {
+                if (!_reportedDecoded) { _reportedDecoded = true; EmitDiagnostic("surface decode skipped " + error.GetType().Name); }
+            }
+            finally { decoded?.Dispose(); }
+        }
     }
 
-    private void DrainFrames()
+    internal Task CloseFrameDecoderAsync()
     {
-        PendingFrame? frame;
-        try
+        lock (_gate)
         {
-            // Present at most one frame per dispatch so high-rate video cannot
-            // starve shell navigation, input and paints on the UI thread.
-            if ((frame = Interlocked.Exchange(ref _latestFrame, null)) is not null)
-                PublishFrame(frame);
-        }
-        finally
-        {
-            Interlocked.Exchange(ref _frameQueued, 0);
-            // A frame that arrived between the loop exit and clearing the busy flag
-            // would otherwise be stranded until the next frame. Repost so it is
-            // always drained (closes the lost-wakeup window).
-            if (_latestFrame is not null && Interlocked.CompareExchange(ref _frameQueued, 1, 0) == 0)
-                PostDrain();
+            _decoderClosed = true;
+            _frameEpoch++;
+            _latestFrame = null;
+            return _decoder ?? Task.CompletedTask;
         }
     }
 
-    private void PublishFrame(PendingFrame frame)
+    private void PublishFrame(PendingFrame frame, Bitmap image)
     {
-        IImage? image;
-        try
-        {
-            using var stream = new MemoryStream(frame.Jpeg, writable: false);
-            image = new Bitmap(stream);
-        }
-        catch (Exception)
-        {
-            if (!_reportedDecoded) { _reportedDecoded = true; EmitDiagnostic("surface decode failed"); }
-            return; // a corrupt frame is skipped, never fatal
-        }
-
         var decoded = Interlocked.Increment(ref _framesDecoded);
         if (!_reportedDecoded)
         {
@@ -316,12 +335,12 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         Focus();
         var (button, _) = ResolveButton(e);
         var (x, y) = Scale(e.GetPosition(this));
-        _lastPointerPosition = (x, y);
         _pressedMouseButtons.Add(button);
+        _clickCount = Math.Max(1, e.ClickCount);
         // Capture so held-button movement, drag-out and release outside the
         // content bounds keep reaching the page instead of losing the gesture.
         e.Pointer.Capture(this);
-        MouseGesture?.Invoke(this, new ChromiumMouseArgs("mousePressed", x, y, button, PressedButtonMask(), 1,
+        MouseGesture?.Invoke(this, new ChromiumMouseArgs("mousePressed", x, y, button, PressedButtonMask(), _clickCount,
             Modifiers: ChromiumKeyMap.ToCdpModifiers(e.KeyModifiers)));
         e.Handled = true;
     }
@@ -333,12 +352,11 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         if (!_pressedMouseButtons.Remove(button)) { e.Handled = true; return; }
         // Finish an admitted press even while resizing, outside page content so the
         // stale image cannot turn its release into a click on a different element.
-        var canUsePage = _frameViewport.CanAcceptInput;
+        var canUsePage = _frameViewport.CanAcceptInput && new Rect(Bounds.Size).Contains(e.GetPosition(this));
         var (x, y) = canUsePage ? Scale(e.GetPosition(this)) : (-1d, -1d);
-        if (canUsePage) _lastPointerPosition = (x, y);
         var buttons = PressedButtonMask();
         if (_pressedMouseButtons.Count == 0) e.Pointer.Capture(null);
-        MouseGesture?.Invoke(this, new ChromiumMouseArgs("mouseReleased", x, y, button, buttons, 1,
+        MouseGesture?.Invoke(this, new ChromiumMouseArgs("mouseReleased", x, y, button, buttons, _clickCount,
             Modifiers: ChromiumKeyMap.ToCdpModifiers(e.KeyModifiers)));
         if (canUsePage && button == "right") RequestContextMenu();
         e.Handled = true;
@@ -358,8 +376,13 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
             (properties.IsXButton1Pressed ? 8 : 0) |
             (properties.IsXButton2Pressed ? 16 : 0);
         var (x, y) = Scale(e.GetPosition(this));
-        _lastPointerPosition = (x, y);
-        MouseGesture?.Invoke(this, new ChromiumMouseArgs("mouseMoved", x, y, null, buttons, 0,
+        // Chromium consumes both the DOM bitmask and the held button identity
+        // for drag selection and native HTML drag initiation. Only presses that
+        // began on this surface may become a drag in its document.
+        buttons &= PressedButtonMask();
+        var held = (buttons & 1) != 0 ? "left" : (buttons & 2) != 0 ? "right" :
+            (buttons & 4) != 0 ? "middle" : (buttons & 8) != 0 ? "back" : (buttons & 16) != 0 ? "forward" : null;
+        MouseGesture?.Invoke(this, new ChromiumMouseArgs("mouseMoved", x, y, held, buttons, 0,
             Modifiers: ChromiumKeyMap.ToCdpModifiers(e.KeyModifiers)));
         e.Handled = true;
     }
@@ -367,8 +390,8 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);
-        var fallback = _frameViewport.CanAcceptInput ? _lastPointerPosition : (-1d, -1d);
-        ReleaseHeldButtons(fallback);
+        // A revoked capture is cancellation, not permission to finish a drop.
+        ReleaseHeldButtons((-1d, -1d));
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
@@ -376,7 +399,6 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         base.OnPointerWheelChanged(e);
         if (!_frameViewport.CanAcceptInput) { e.Handled = true; return; }
         var (x, y) = Scale(e.GetPosition(this));
-        _lastPointerPosition = (x, y);
         var delta = ChromiumViewport.WheelPixels(e.Delta, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
         MouseGesture?.Invoke(this, new ChromiumMouseArgs("mouseWheel", x, y, null, 0, 0, delta.X, delta.Y,
             Modifiers: ChromiumKeyMap.ToCdpModifiers(e.KeyModifiers)));
@@ -431,7 +453,11 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        _attached = true;
+        lock (_gate)
+        {
+            _attached = true;
+            if (!_decoderClosed && _latestFrame is not null) _decoder ??= Task.Run(DecodeFramesAsync);
+        }
         _topLevel = TopLevel.GetTopLevel(this);
         if (_topLevel is not null) _topLevel.ScalingChanged += OnScalingChanged;
         UpdateViewport();
@@ -447,7 +473,8 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         CancelHostDrag();
         _contextMenu?.Close();
         ReleaseHeldButtons((-1d, -1d));
-        _attached = false;
+        lock (_gate) { _attached = false; _frameEpoch++; _latestFrame = null; }
+        _frameViewport.Publish(null);
         LayoutUpdated -= OnLayoutRetryTopLevel;
         if (_topLevel is not null) _topLevel.ScalingChanged -= OnScalingChanged;
         _topLevel = null;
