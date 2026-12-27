@@ -109,6 +109,24 @@ public sealed partial class DeveloperProjectWorkbenchPage
         }
     }
 
+    private void ShowWorkspaceTool(string tool, bool toggle = false)
+    {
+        if (_workspaceControl == null) return;
+        var model = _workspaceControl.Model;
+        var anchor = model.AnchorOf(tool);
+        if (anchor == null) model.MoveIn(tool);
+        else if (toggle && model.ActiveToolOf(anchor) == tool)
+        {
+            var other = model.MembersOf(anchor).FirstOrDefault(t => t != tool);
+            if (other != null) model.SetActiveTab(anchor, other);
+            else if (model.Order.Count > 1) model.DeleteTool(tool);
+        }
+        else model.SetActiveTab(anchor, tool);
+        _workspaceControl.Refresh();
+        SaveWorkspaceState();
+        RefreshWorkspaceSidebarCards();
+    }
+
     private void SaveWorkspaceState()
     {
         if (_workspaceControl is null) return;

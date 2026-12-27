@@ -328,7 +328,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             if (direct is not null && positionDelta is null) return;
             // Selection and move remain real in compact split. Only the explicitly
             // labelled Components action may change the user's editor layout.
-            if (!ShowsCuiComponentsRail && !NeedsFullVisualForComponents)
+            if (!_workspaceActive && !ShowsCuiComponentsRail && !NeedsFullVisualForComponents)
                 await DispatchWorkbenchLayout("dev.preview.components", token);
             if (CurrentSourceTab()?.Id != press.TabId || CurrentDraftRevision() != press.Revision ||
                 !ReferenceEquals(CurrentCuiAnalysis(), outline) || IsActionAvailable("dev.go-to-cui-element") != true)
@@ -437,7 +437,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         var hasSource = HasCuiDesignerSource();
         var designerWidth = CuiDesignerViewportWidth;
         var wide = designerWidth >= CuiDesignerWideWidth;
-        var showRail = hasSource && ShowsCuiComponentsRail;
+        var showRail = !_workspaceActive && hasSource && ShowsCuiComponentsRail;
         var retainedForSource = HasMountedCuiPreviewForCurrentSource();
         var attemptForSource = HasCuiPreviewAttemptForCurrentSource();
         var showAdd = ShowsCuiChildForm;

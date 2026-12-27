@@ -73,9 +73,10 @@
             </Button>
             <Button FontSize="13" FontWeight="650" CornerRadius="17" Content="Source control" Action="dev.layout.project" id="dev-source-control" AccessibleName="Open source control and Git panel" MinHeight="34" Padding="11 6" />
             <Container Type="Horizontal Stack" CellGap="2" Background="{Resource CuiPanel2Brush}" CornerRadius="18" Padding="3" IsVisible="{Binding AiBarAvailable}">
-              <Button FontSize="12" FontWeight="600" CornerRadius="15" Content="AI floating" Action="dev.ai-bar.floating" id="dev-ai-bar-floating" AccessibleName="Show shared AI bar floating" Selected="{Binding AiBarFloatingSelected}" MinHeight="30" Padding="10 5" BorderWidth="0" />
-              <Button FontSize="12" FontWeight="600" CornerRadius="15" Content="AI sidebar" Action="dev.ai-bar.sidebar" id="dev-ai-bar-sidebar" AccessibleName="Dock shared AI bar at the side" Selected="{Binding AiBarSidebarSelected}" MinHeight="30" Padding="10 5" BorderWidth="0" />
-              <Button FontSize="12" FontWeight="600" CornerRadius="15" Content="AI hidden" Action="dev.ai-bar.hidden" id="dev-ai-bar-hidden" AccessibleName="Hide shared AI bar without ending its session" Selected="{Binding AiBarHiddenSelected}" MinHeight="30" Padding="10 5" BorderWidth="0" />
+              <Text id="dev-ai-placement-label" Text="AI" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" FontWeight="650" Margin="8 0 4 0" VerticalAlignment="Center" />
+              <Button FontSize="12" FontWeight="600" CornerRadius="15" Content="Float" Action="dev.ai-bar.floating" id="dev-ai-bar-floating" AccessibleName="Show shared AI bar floating" Selected="{Binding AiBarFloatingSelected}" MinHeight="30" Padding="10 5" BorderWidth="0" />
+              <Button FontSize="12" FontWeight="600" CornerRadius="15" Content="Dock" Action="dev.ai-bar.sidebar" id="dev-ai-bar-sidebar" AccessibleName="Dock shared AI bar at the side" Selected="{Binding AiBarSidebarSelected}" MinHeight="30" Padding="10 5" BorderWidth="0" />
+              <Button FontSize="12" FontWeight="600" CornerRadius="15" Content="Hide" Action="dev.ai-bar.hidden" id="dev-ai-bar-hidden" AccessibleName="Hide shared AI bar without ending its session" Selected="{Binding AiBarHiddenSelected}" MinHeight="30" Padding="10 5" BorderWidth="0" />
             </Container>
             <Button FontSize="12" FontWeight="600" CornerRadius="17" Content="Edit layout" Action="dev.layout.workspace-edit" id="dev-workspace-edit" Tooltip="Add, drag, resize or group panels" AccessibleName="Edit workspace layout" MinHeight="34" Padding="11 6" IsVisible="{Binding WorkspaceInactive}" />
             <Container Type="Wrap" CellGap="3" IsVisible="{Binding WorkspaceEditing}">

@@ -242,7 +242,7 @@ public sealed class CuiWorkspaceLayoutControl : Panel, IDisposable
         if (_emptyNote.Child is TextBlock note)
             note.Text = Editing ? "Drag a window from the catalogue to begin." : "No windows in this layout.";
         UpdateHeadVisibility();
-        InvalidateArrange();
+        InvalidateMeasure();
     }
 
     private void BuildHead(TileView view)
@@ -264,13 +264,21 @@ public sealed class CuiWorkspaceLayoutControl : Panel, IDisposable
                 var tab = new Button
                 {
                     Content = TitleOf(tool),
-                    Background = isActive && Editing ? _panelBrush : Brushes.Transparent,
+                    Background = isActive ? _panel2Brush : Brushes.Transparent,
+                    CornerRadius = new CornerRadius(14),
+                    FontSize = 12.5,
+                    FontWeight = isActive ? FontWeight.Bold : FontWeight.Medium,
                     BorderThickness = new Thickness(0),
                     Padding = new Thickness(10, 5),
                     MinHeight = 28,
                     VerticalAlignment = VerticalAlignment.Center
                 };
-                AutomationProperties.SetName(tab, TitleOf(tool) + " tab");
+                if (isActive)
+                {
+                    tab.Bind(Button.BackgroundProperty, this.GetResourceObservable("CuiAccentPrimaryBrush"));
+                    tab.Bind(Button.ForegroundProperty, this.GetResourceObservable("CuiAccentPrimaryForegroundBrush"));
+                }
+                AutomationProperties.SetName(tab, TitleOf(tool) + (isActive ? " tab, selected" : " tab"));
                 var capturedTool = tool;
                 var capturedAnchor = anchor;
                 tab.Click += (_, _) =>

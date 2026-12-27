@@ -104,7 +104,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "LayoutTestSelected" => test,
             "LayoutToolsVisible" => _workbenchTools,
             "DraftPreviewShowDetails" => _draftPreviewShowDetails,
-            "DraftPreviewShowComponents" => ShowsCuiComponentsRail,
+            "DraftPreviewShowComponents" => !_workspaceActive && ShowsCuiComponentsRail,
             "DraftPreviewShowTextTools" => _draftPreviewShowTextTools,
             "LayoutPreviewVisible" => _workspaceActive || preview || splitVisual,
             "LayoutMissionVisible" => _workbenchPanel == "mission",
@@ -211,10 +211,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     case "dev.layout.toggle-explorer":
                         if (_workspaceActive && _workspaceControl is not null)
                         {
-                            _workspaceControl.Model.ToggleTool("explorer");
-                            _workspaceControl.Refresh();
-                            SaveWorkspaceState();
-                            RefreshWorkspaceSidebarCards();
+                            ShowWorkspaceTool("explorer", toggle: true);
                         }
                         else if (_workbenchWidth < WorkbenchExplorerThreshold)
                         {
@@ -237,7 +234,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     case "dev.layout.explorer-search": _workbenchExplorer = _workbenchExplorer == "search" ? "files" : "search"; break;
                     case "dev.preview.details": _draftPreviewShowDetails = !_draftPreviewShowDetails; break;
                     case "dev.preview.components":
-                        if (!NeedsFullVisualForComponents) _draftPreviewShowComponents = !_draftPreviewShowComponents;
+                        if (_workspaceActive) ShowWorkspaceTool("props");
+                        else if (!NeedsFullVisualForComponents) _draftPreviewShowComponents = !_draftPreviewShowComponents;
                         break;
                     case "dev.preview.open-components-full":
                         if (!NeedsFullVisualForComponents || !HasCuiDesignerSource()) break;
@@ -260,7 +258,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     // A stale Hide click cannot conceal an admitted operation or its still
                     // settling process. This changes no execution or cancellation owner.
                     case "dev.layout.hide-output":
-                        if (!_pending && _manualRunStop is null) _workbenchOutputVisible = false;
+                        if (!_pending && _manualRunStop is null)
+                        {
+                            _workbenchOutputVisible = false;
+                            if (_workspaceActive) ShowWorkspaceTool("output", toggle: true);
+                        }
                         break;
                     case "dev.layout.find": _workbenchFind = !_workbenchFind; break;
                     case "dev.layout.line-endings": _workbenchLineEndings = !_workbenchLineEndings; break;
