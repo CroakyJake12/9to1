@@ -123,7 +123,9 @@ internal sealed partial class GamesWorkspacePage
     private string? _canonicalPreviewSceneName;
     private readonly ContentControl _canonicalScenePreview = new()
     {
-        MinHeight = 220,
+        MinHeight = 80,
+        HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+        VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Stretch,
         HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
         ClipToBounds = true
     };
@@ -415,7 +417,10 @@ internal sealed partial class GamesWorkspacePage
             .ThenBy(listing => listing.Root, StringComparer.Ordinal).ToList();
         if (savePreference) await RememberCanonicalAsync(root, token);
         _managingNative = !restored;
-        SetGameSection("overview");
+        _operationLog.Clear();
+        _contentDrawer = _showingLog = false;
+        _levelInspector = "Transform";
+        _canonicalSelectedEntity = _canonicalEntities.FirstOrDefault();
         _activeView = "projects";
         PresentProjects();
     }
@@ -518,9 +523,9 @@ internal sealed partial class GamesWorkspacePage
         _canonicalPreviewSceneName = choice.Name;
         _canonicalEntities = BuildCanonicalEntityChoices(choice.Path, choice.Scene);
         _canonicalParentChoices = BuildCanonicalParentChoices();
-        if (_canonicalSelectedEntity is { } selected)
-            _canonicalSelectedEntity = _canonicalEntities.FirstOrDefault(entity =>
-                entity.EntityId == selected.EntityId && entity.ScenePath == selected.ScenePath);
+        _canonicalSelectedEntity = _canonicalEntities.FirstOrDefault(entity =>
+            entity.EntityId == _canonicalSelectedEntity?.EntityId && entity.ScenePath == _canonicalSelectedEntity?.ScenePath)
+            ?? _canonicalEntities.FirstOrDefault();
         _canonicalComponentChoicesEntity = null;
         _canonicalComponentChoices = [];
         _canonicalSelectedComponent = null;
@@ -659,7 +664,10 @@ internal sealed partial class GamesWorkspacePage
         Input("project-search").Text = "";
         _activeView = "projects";
         _managingNative = true;
-        SetGameSection("overview");
+        _operationLog.Clear();
+        _contentDrawer = _showingLog = false;
+        _levelInspector = "Transform";
+        _canonicalSelectedEntity = _canonicalEntities.FirstOrDefault();
         Label("status", "");
         PresentProjects();
         Present();
@@ -718,6 +726,7 @@ internal sealed partial class GamesWorkspacePage
                 ?? throw new GamesCanonicalException("The main scene is missing from this project.");
             string message;
             string? selectComponentId = null;
+            string? addedEntity = null;
             if (action == "add-entity")
             {
                 var scene = await _canonicalStore.OpenSceneAsync(root, sceneRef.Path, token);
@@ -726,6 +735,7 @@ internal sealed partial class GamesWorkspacePage
                 while (scene.Entities.Any(entity => string.Equals(entity.Name, name, StringComparison.OrdinalIgnoreCase)))
                     name = "Entity " + (++index);
                 var entity = await _canonicalStore.AddEntityAsync(root, sceneRef.Path, name, null, token);
+                addedEntity = entity.Id;
                 message = "Added entity " + entity.Name + " to " + sceneRef.Name + ".";
             }
             else if (action == "attach-csharp")
@@ -944,9 +954,10 @@ internal sealed partial class GamesWorkspacePage
             }
             _canonicalStage = await _canonicalStore.StageAsync(root, token);
             await RefreshCanonicalAsync(root, token);
+            if (addedEntity != null)
+                _canonicalSelectedEntity = _canonicalEntities.FirstOrDefault(e => e.EntityId == addedEntity);
             if (selectComponentId is not null) _canonicalPendingComponentId = selectComponentId;
-            _canonicalNotice = message + " Staged " + _canonicalStage.Map.Length +
-                " items; materialized=false (no engine object).";
+            _canonicalNotice = message;
             await RenderCanonicalHudAsync(token);
             Label("status", _canonicalNotice);
         }
@@ -1061,179 +1072,6 @@ internal sealed partial class GamesWorkspacePage
     /// N/M marker, so none is hidden under another or clipped by the fixed
     /// width. The canvas height grows when wrapped rows need more space. This is
     /// not a UE6 viewport, renderer, material/lighting preview or Play session.</summary>
-    private Control BuildCanonicalScenePreview(GamesCanonicalScene? scene, string? sceneName)
-    {
-        if (scene == null || scene.Entities.Length == 0)
-            return StudioText(scene == null ? "Choose a scene." : "Add an entity to preview this scene.",
-                brush: "CuiTextSoftBrush");
-        const double canvasWidth = 820;
-        const double nodeWidth = 190;
-        const double nodeHeight = 100;
-        const double nodeGap = 8;
-        const double rowGap = 10;
-        const double margin = 14;
-        var verticalIndex = scene.Dimension == "2d" ? 1 : 2;
-        var horizontal = scene.Entities.Select(entity => entity.Transform.Position[0]).ToArray();
-        var vertical = scene.Entities.Select(entity => entity.Transform.Position[verticalIndex]).ToArray();
-        var groups = new Dictionary<(double H, double V), List<int>>();
-        for (var index = 0; index < scene.Entities.Length; index++)
-        {
-            var key = (horizontal[index], vertical[index]);
-            if (!groups.TryGetValue(key, out var group))
-            {
-                group = [];
-                groups[key] = group;
-            }
-            group.Add(index);
-        }
-        var maxColumns = Math.Max(1, (int)Math.Floor((canvasWidth - 2 * margin + nodeGap) / (nodeWidth + nodeGap)));
-        var levels = vertical.Distinct().OrderByDescending(value => value).ToArray();
-        var levelBands = new Dictionary<double, (double Top, double Height)>();
-        var totalHeight = margin * 2;
-        foreach (var level in levels)
-        {
-            var rows = groups.Where(pair => pair.Key.V == level)
-                .Max(pair => (pair.Value.Count + maxColumns - 1) / maxColumns);
-            var height = rows * nodeHeight + (rows - 1) * nodeGap;
-            levelBands[level] = (0, height);
-            totalHeight += height;
-        }
-        totalHeight += rowGap * Math.Max(0, levels.Length - 1);
-        var canvasHeight = Math.Max(220, totalHeight);
-        var bandCursor = margin + (canvasHeight - totalHeight) / 2;
-        foreach (var level in levels)
-        {
-            var height = levelBands[level].Height;
-            levelBands[level] = (bandCursor, height);
-            bandCursor += height + rowGap;
-        }
-        var canvas = new Avalonia.Controls.Canvas
-        {
-            Width = canvasWidth,
-            Height = canvasHeight,
-            ClipToBounds = true
-        };
-        BindStudioBrush(canvas, Panel.BackgroundProperty, "CuiWorkspaceBrush");
-        var minH = horizontal.Min(); var maxH = horizontal.Max();
-        var centers = new Dictionary<string, (double X, double Y)>(StringComparer.Ordinal);
-        var sharedOrder = new Dictionary<string, (int Index, int Count)>(StringComparer.Ordinal);
-        for (var index = 0; index < scene.Entities.Length; index++)
-        {
-            var centerX = MapPreviewValue(horizontal[index], minH, maxH, margin + nodeWidth / 2,
-                canvasWidth - margin - nodeWidth / 2);
-            var group = groups[(horizontal[index], vertical[index])];
-            var rows = (group.Count + maxColumns - 1) / maxColumns;
-            var band = levelBands[vertical[index]];
-            var groupHeight = rows * nodeHeight + (rows - 1) * nodeGap;
-            var groupTop = band.Top + (band.Height - groupHeight) / 2;
-            var slot = group.IndexOf(index);
-            var row = slot / maxColumns;
-            var column = slot % maxColumns;
-            if (group.Count > 1)
-            {
-                var columnsInRow = Math.Min(maxColumns, group.Count - row * maxColumns);
-                var totalWidth = columnsInRow * nodeWidth + (columnsInRow - 1) * nodeGap;
-                var maxLeft = Math.Max(margin, canvasWidth - margin - totalWidth);
-                var left = Math.Clamp(centerX - totalWidth / 2, margin, maxLeft);
-                centerX = left + nodeWidth / 2 + column * (nodeWidth + nodeGap);
-                sharedOrder[scene.Entities[index].Id] = (slot + 1, group.Count);
-            }
-            var centerY = groupTop + nodeHeight / 2 + row * (nodeHeight + nodeGap);
-            centers[scene.Entities[index].Id] = (centerX, centerY);
-        }
-        // Connector lines are added first so node boxes paint above them.
-        foreach (var entity in scene.Entities)
-        {
-            if (entity.Parent is null || !centers.TryGetValue(entity.Parent, out var parentCenter)
-                || !centers.TryGetValue(entity.Id, out var childCenter)) continue;
-            var edge = new Avalonia.Controls.Shapes.Line
-            {
-                StartPoint = new Avalonia.Point(parentCenter.X, parentCenter.Y),
-                EndPoint = new Avalonia.Point(childCenter.X, childCenter.Y),
-                StrokeThickness = 2,
-                Opacity = 0.8
-            };
-            BindStudioBrush(edge, Avalonia.Controls.Shapes.Shape.StrokeProperty, "CuiAccentBrush");
-            canvas.Children.Add(edge);
-        }
-        foreach (var entity in scene.Entities)
-        {
-            var center = centers[entity.Id];
-            var components = entity.Components.Length == 0 ? "no components" :
-                string.Join(" · ", entity.Components.Select(component => component.Name + ":" + component.Type));
-            (int Index, int Count)? shared = null;
-            if (sharedOrder.TryGetValue(entity.Id, out var sharedMarker)) shared = sharedMarker;
-            var rotationMarker = scene.Dimension == "2d" ? entity.Transform.Rotation[2] : entity.Transform.Rotation[1];
-            var scaleMarkerX = Math.Clamp(entity.Transform.Scale[0], 0.35, 2.25);
-            var scaleMarkerY = Math.Clamp(scene.Dimension == "2d" ? entity.Transform.Scale[1] : entity.Transform.Scale[2],
-                0.35, 2.25);
-            var markerTransform = new TransformGroup();
-            markerTransform.Children.Add(new ScaleTransform(scaleMarkerX, scaleMarkerY));
-            markerTransform.Children.Add(new RotateTransform(rotationMarker));
-            var markerBar = new Border
-            {
-                Width = 26,
-                Height = 8,
-                CornerRadius = new Avalonia.CornerRadius(4),
-                RenderTransformOrigin = Avalonia.RelativePoint.Center,
-                RenderTransform = markerTransform
-            };
-            BindStudioBrush(markerBar, Border.BackgroundProperty, shared != null ? "CuiTextBrush" : "CuiAccentTextForegroundBrush");
-            var markerCanvas = new Avalonia.Controls.Canvas
-            {
-                Width = nodeWidth - 16,
-                Height = 26,
-                ClipToBounds = false
-            };
-            Avalonia.Controls.Canvas.SetLeft(markerBar, (nodeWidth - 16 - 26) / 2);
-            Avalonia.Controls.Canvas.SetTop(markerBar, 9);
-            markerCanvas.Children.Add(markerBar);
-            var node = new Border
-            {
-                Width = nodeWidth,
-                Height = nodeHeight,
-                BorderThickness = new Avalonia.Thickness(1),
-                CornerRadius = new Avalonia.CornerRadius(16),
-                Padding = new Avalonia.Thickness(12, 7),
-                Child = new StackPanel
-                {
-                    Spacing = 2,
-                    Children =
-                    {
-                        StudioText(entity.Name, 13, FontWeight.Bold, wrap: false),
-                        StudioText(components, 11, brush: "CuiTextSoftBrush", wrap: false),
-                        StudioText("X " + FormatPreviewNumber(entity.Transform.Position[0]) +
-                            "  Y " + FormatPreviewNumber(entity.Transform.Position[1]) +
-                            "  Z " + FormatPreviewNumber(entity.Transform.Position[2]) +
-                            (shared is { } marker ? $" · {marker.Index}/{marker.Count}" : ""),
-                            11, brush: "CuiTextSoftBrush", wrap: false),
-                        StudioText("R " + string.Join(" ", entity.Transform.Rotation.Select(FormatPreviewNumber)) +
-                            "  S " + string.Join(" ", entity.Transform.Scale.Select(FormatPreviewNumber)),
-                            10, brush: "CuiTextSoftBrush", wrap: false),
-                        markerCanvas
-                    }
-                }
-            };
-            BindStudioBrush(node, Border.BackgroundProperty, "CuiPanel2Brush");
-            BindStudioBrush(node, Border.BorderBrushProperty, entity.Parent == null ? "CuiAccentBrush" : "CuiLineBrush");
-            Avalonia.Controls.Canvas.SetLeft(node, center.X - nodeWidth / 2);
-            Avalonia.Controls.Canvas.SetTop(node, center.Y - nodeHeight / 2);
-            canvas.Children.Add(node);
-        }
-        return new ScrollViewer
-        {
-            Content = canvas, MaxHeight = 420,
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
-        };
-    }
-
-    private static double MapPreviewValue(double value, double min, double max, double low, double high)
-    {
-        if (max - min < 1e-6) return (low + high) / 2;
-        return low + (value - min) / (max - min) * (high - low);
-    }
-
     private static string FormatPreviewNumber(double value) =>
         value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
 
@@ -1489,7 +1327,7 @@ internal sealed partial class GamesWorkspacePage
                 propertyList.SelectedItem = null;
                 Label("canonical-csharp", "");
                 Label("canonical-hud", "");
-                _canonicalScenePreview.Content = null;
+                BindSceneViewport(null);
                 Label("canonical-preview-note", "");
                 Label("canonical-transform-note", "");
                 _canonicalScenePreviewShown = null;
@@ -1588,7 +1426,7 @@ internal sealed partial class GamesWorkspacePage
             if (!ReferenceEquals(_canonicalPreviewScene, _canonicalScenePreviewShown)
                 || !string.Equals(_canonicalPreviewSceneName, _canonicalScenePreviewShownName, StringComparison.Ordinal))
             {
-                _canonicalScenePreview.Content = BuildCanonicalScenePreview(_canonicalPreviewScene, _canonicalPreviewSceneName);
+                BindSceneViewport(_canonicalPreviewScene);
                 Label("canonical-preview-note", CanonicalScenePreviewNote(_canonicalPreviewScene, _canonicalPreviewSceneName));
                 _canonicalScenePreviewShown = _canonicalPreviewScene;
                 _canonicalScenePreviewShownName = _canonicalPreviewSceneName;

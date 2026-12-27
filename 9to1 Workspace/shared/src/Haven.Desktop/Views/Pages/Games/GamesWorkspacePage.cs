@@ -1431,6 +1431,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _bindings.Set("Games.Columns", narrow ? "1fr" : "240 1fr");
         _bindings.Set("Games.Rows", narrow ? "Auto Auto" : "Auto");
         _bindings.Set("Games.EditorColumn", narrow ? 0 : 1); _bindings.Set("Games.EditorRow", narrow ? 1 : 0);
+        LayoutLevel();
         LayoutAuthoring(narrow);
         LayoutGraphs(Bounds.Width is > 0 and < 1180);
     }
@@ -1452,7 +1453,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _bindings.Set("Games.EngineDiagnostics", !_showProjects);
         _bindings.Set("Games.Library", !ShowNativeGame);
         _bindings.Set("Games.LegacyProjectActions", _project != null && !ShowNativeGame);
-        _bindings.Set("Games.ManageGameHeader", !pictureDocument && (ShowNativeGame || destination != "projects")
+        _bindings.Set("Games.LibraryPage", !pictureDocument && !ShowNativeGame && destination == "projects");
+        _bindings.Set("Games.ManageGameHeader", !pictureDocument && !ShowNativeGame && destination != "projects"
             && _levelDocument is null && _codeDocument is null);
         _bindings.Set("Games.PictureDocument", pictureDocument);
         _bindings.Set("Games.Projects", !pictureDocument && destination == "projects");
@@ -1462,6 +1464,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _bindings.Set("Games.ContentsCreate", _showContentsCreate);
         PresentNewProject();
         PresentCanonical();
+        PresentLevel();
         if (ShowNativeGame) Label("project", _canonicalProject!.Name);
         else if (_project != null) Label("project", _project.Name);
         _bindings.Set("Games.HudAttachReview", _pendingHudReview is not null);

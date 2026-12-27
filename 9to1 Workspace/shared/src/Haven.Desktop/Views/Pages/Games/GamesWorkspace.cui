@@ -16,8 +16,6 @@
             <Button id="games-projects" SelectionRole="Navigation" CornerRadius="17" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="All games" AccessibleName="Open saved game projects" />
             <Button id="games-scene" IsVisible="{Binding Games.LegacyNavigation}" SelectionRole="Navigation" CornerRadius="17" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Scene" Selected="{Binding Games.Scene}" AccessibleName="Open the project scene workspace" />
             <Button id="games-contents" IsVisible="{Binding Games.LegacyNavigation}" SelectionRole="Navigation" CornerRadius="17" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Contents" Selected="{Binding Games.ContentsView}" AccessibleName="Open the project contents browser" />
-            <Button id="games-open-creation" SelectionRole="Navigation" CornerRadius="17" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Create" Selected="{Binding Games.CreationGallery}" IsVisible="{Binding Games.CanonicalProject}" AccessibleName="Open the Content Browser creation gallery" />
-            <Button id="games-open-components" SelectionRole="Navigation" CornerRadius="17" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Component library" Selected="{Binding Games.ComponentDirectory}" IsVisible="{Binding Games.CanonicalProject}" AccessibleName="Open the Component and Feature Directory" />
             <Button id="games-open-ue6" SelectionRole="Navigation" CornerRadius="17" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="UE6 Editor" Selected="{Binding Games.Ue6Editor}" IsVisible="{Binding Games.CanonicalProject}" AccessibleName="Open the real Unreal Engine 6 editor session" />
             <Button id="games-settings" IsVisible="{Binding Games.LegacyNavigation}" SelectionRole="Navigation" CornerRadius="17" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Project Settings" Selected="{Binding Games.SettingsView}" AccessibleName="Open project input, rendering, physics, dependency and export settings" />
           </Container>
@@ -26,7 +24,7 @@
         <Container Row="1" Type="Grid" RowSizes="1fr Auto" ColumnSizes="1fr" CellGap="0" ClipToBounds="True" Interactive="{Binding Games.NoDialog}" id="games-auto-19">
           <Container Type="Grid" RowSizes="1fr" ColumnSizes="1fr" ClipToBounds="True" id="games-auto-20">
             <!-- PROJECTS -->
-            <Container id="games-library-container-01" Type="Vertical Stack" CellGap="15" IsVisible="{Binding Games.Projects}" Padding="{Binding Games.Padding}" VerticalScrolling="True" HorizontalScrolling="False" VerticalAlignment="Stretch">
+            <Container id="games-library-container-01" Type="Vertical Stack" CellGap="15" IsVisible="{Binding Games.LibraryPage}" Padding="{Binding Games.Padding}" VerticalScrolling="True" HorizontalScrolling="False" VerticalAlignment="Stretch">
               <Container id="games-home" Type="Vertical Stack" HorizontalAlignment="Center" Width="{Binding Games.LibraryProjectWidth}" CellGap="18" IsVisible="{Binding Games.Library}">
                 <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
                   <Container Type="Horizontal Stack" CellGap="11" VerticalAlignment="Center">
@@ -96,52 +94,89 @@
                 <Button id="games-save-native" Content="Save as 9to1 project" IsVisible="{Binding Games.CanSaveNative}" AccessibleName="Save the project manifest" CornerRadius="17" MinHeight="34" Padding="14 6" FontSize="13" />
                 <Button id="games-open-scene-creation" Content="Create scene" IsVisible="{Binding Games.CanCreateLevel}" CornerRadius="17" MinHeight="34" Padding="14 6" FontSize="13" />
               </Container>
-              <Container Type="Vertical Stack" CellGap="14" IsVisible="{Binding Games.CanonicalProject}" Width="{Binding Games.LibraryProjectWidth}" HorizontalAlignment="Center" id="games-canonical-panel">
-                <Text id="games-canonical-name" FontSize="24" FontWeight="750" TextTrimming="CharacterEllipsis" />
-                <Text id="games-canonical-scenes" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Container Type="Wrap" HorizontalAlignment="Left" CellGap="3" Padding="4" Background="{Resource CuiPanelBrush}" CornerRadius="21">
-                  <Button id="games-section-overview" Content="Overview" Selected="{Binding Games.Section.overview}" SelectionRole="Navigation" Padding="14 7" FontSize="13" CornerRadius="17" MinHeight="34" BorderWidth="0" Background="Transparent" />
-                  <Button id="games-section-scene" Content="Scene" Selected="{Binding Games.Section.scene}" SelectionRole="Navigation" Padding="14 7" FontSize="13" CornerRadius="17" MinHeight="34" BorderWidth="0" Background="Transparent" />
-                  <Button id="games-section-objects" Content="Components" Selected="{Binding Games.Section.objects}" SelectionRole="Navigation" Padding="14 7" FontSize="13" CornerRadius="17" MinHeight="34" BorderWidth="0" Background="Transparent" />
-                  <Button id="games-section-assets" Content="Contents" Selected="{Binding Games.Section.assets}" SelectionRole="Navigation" Padding="14 7" FontSize="13" CornerRadius="17" MinHeight="34" BorderWidth="0" Background="Transparent" />
-                  <Button id="games-section-tools" Content="Tools" Selected="{Binding Games.Section.tools}" SelectionRole="Navigation" Padding="14 7" FontSize="13" CornerRadius="17" MinHeight="34" BorderWidth="0" Background="Transparent" />
+            </Container>
+            <Container Type="Grid" id="games-level-editor" RowSizes="{Binding Games.LevelRows}" ColumnSizes="1fr" CellGap="0" Background="{Resource CuiPanelBrush}" IsVisible="{Binding Games.CanonicalProject}" AccessibleName="Level editor" ClipToBounds="True">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="7" Padding="10 6">
+                <Container Type="Horizontal Stack" VerticalAlignment="Center" CellGap="7">
+                  <Button id="games-level-back" MinWidth="32" MinHeight="32" Width="32" Height="32" Padding="0" Background="Transparent" BorderWidth="0" CornerRadius="12" AccessibleName="All games" Tooltip="All games">
+                    <Image Source="icon:chevron-left" Width="16" Height="16" IsHitTestVisible="False" />
+                  </Button>
+                  <Text id="games-canonical-name" FontSize="16" FontWeight="750" TextTrimming="CharacterEllipsis" MaxWidth="185" VerticalAlignment="Center" />
+                  <Input id="games-canonical-scene-select" Type="Select" AccessibleName="Active scene" MinHeight="34" Width="180" CornerRadius="12" FontSize="12" />
                 </Container>
-                <Text id="games-canonical-notice" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding Games.HasCanonicalNotice}" TextWrapping="Wrap" />
-                <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Games.Section.overview}" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="20">
-                  <Text id="games-canonical-path" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                  <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="8" id="games-canonical-scene-row">
-                    <Text Text="Scene" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
-                    <Input id="games-canonical-scene-select" Column="1" Type="Select" AccessibleName="Canonical scene to preview and edit" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
-                  </Container>
-                  <Text Text="Scene preview" FontSize="15" FontWeight="700" Margin="0 5 0 0" id="games-canonical-preview-title" />
-                  <Container Type="Overlay" MinHeight="220" HorizontalAlignment="Stretch" Background="{Resource CuiPanelBrush}"
-                             CornerRadius="8" ClipToBounds="True" id="games-canonical-scene-preview" />
-                  <Text id="games-canonical-preview-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Container Column="1" Type="Horizontal Stack" CellGap="6" VerticalAlignment="Center">
+                  <Button id="games-open-creation" Content="+  Create" FontWeight="650" FontSize="13" MinHeight="34" Padding="13 7" CornerRadius="14" AccessibleName="Create content" />
+                  <Button id="games-open-components" Content="Component library" FontSize="13" MinHeight="34" Padding="13 7" CornerRadius="14" IsVisible="{Binding Games.LevelWide}" />
+                  <Button id="games-level-engine" Content="{Binding Games.LevelEngine}" MinHeight="34" FontSize="13" CornerRadius="14" Padding="13 7" AccessibleName="Unreal Engine 6 editor" />
+                  <Button id="games-level-run" MinHeight="34" CornerRadius="15" Padding="15 7" Content="Play" AccessibleName="Play in Unreal Engine 6" Tooltip="Open the saved Unreal level and start Play" AccentRole="Primary" IsVisible="{Binding Games.HasEditor}" />
                 </Container>
-                <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Games.Section.scene}" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="20">
-                  <Text Text="Entity transform" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-transform-title" />
-                  <Input id="games-canonical-entities" Type="List" AccessibleName="Entities in the main scene; choose one to edit its transform position, rotation and scale" MinHeight="44" MaxHeight="110" FontSize="12" />
-                  <Container Type="Grid" ColumnSizes="Auto 1fr 1fr 1fr Auto" CellGap="8" id="games-canonical-position-row">
-                    <Text Text="Position" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
-                    <Input id="games-canonical-position-x" Column="1" Type="Text" AccessibleName="Entity transform position X" PlaceholderText="X" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
-                    <Input id="games-canonical-position-y" Column="2" Type="Text" AccessibleName="Entity transform position Y" PlaceholderText="Y" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
-                    <Input id="games-canonical-position-z" Column="3" Type="Text" AccessibleName="Entity transform position Z" PlaceholderText="Z" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
-                    <Button id="games-canonical-set-position" Column="4" Content="Set position" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Set the selected entity's canonical transform position X, Y and Z" />
+              </Container>
+              <Container Row="1" Type="Grid" ColumnSizes="{Binding Games.LevelColumns}" RowSizes="1fr" CellGap="5" Padding="6 0" ClipToBounds="True">
+                <Container Type="Grid" RowSizes="Auto 1fr Auto" ColumnSizes="1fr" CellGap="9" Padding="10" CornerRadius="13" Background="{Resource CuiWorkspaceBrush}" IsVisible="{Binding Games.OutlinerVisible}" AccessibleName="Outliner">
+                  <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="8" Padding="4 5">
+                    <Image Source="icon:numbered-list" Width="16" Height="16" VerticalAlignment="Center" />
+                    <Text Column="1" Text="Outliner" FontSize="14" FontWeight="700" />
                   </Container>
-                  <Container Type="Grid" ColumnSizes="Auto 1fr 1fr 1fr Auto" CellGap="8" id="games-canonical-rotation-row">
-                    <Text Text="Rotation" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
-                    <Input id="games-canonical-rotation-x" Column="1" Type="Text" AccessibleName="Entity transform rotation X" PlaceholderText="X" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
-                    <Input id="games-canonical-rotation-y" Column="2" Type="Text" AccessibleName="Entity transform rotation Y" PlaceholderText="Y" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
-                    <Input id="games-canonical-rotation-z" Column="3" Type="Text" AccessibleName="Entity transform rotation Z" PlaceholderText="Z" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
-                    <Button id="games-canonical-set-rotation" Column="4" Content="Set rotation" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Set the selected entity's canonical transform rotation X, Y and Z" />
+                  <Input Row="1" id="games-canonical-entities" Type="List" AccessibleName="Select a scene entity" MinHeight="50" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" FontSize="13" />
+                  <Button Row="2" id="games-canonical-add-entity" Content="+  Add entity" CornerRadius="14" MinHeight="36" FontSize="13" HorizontalAlignment="Stretch" />
+                </Container>
+                <Container Column="1" Type="Grid" RowSizes="Auto 1fr" ColumnSizes="1fr" CellGap="0" ClipToBounds="True" CornerRadius="13" Background="{Resource CuiWorkspaceBrush}">
+                  <Container Type="Wrap" CellGap="4" Padding="9 8">
+                    <Button id="games-level-select" Tooltip="Select (Q)" AccessibleName="Select (Q)" Width="33" Height="33" MinHeight="33" MinWidth="33" CornerRadius="10" BorderWidth="0" Padding="0" Background="Transparent" Selected="{Binding Games.LevelTool.select}" SelectionRole="Navigation">
+                          <Image Source="icon:select" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                        </Button>
+                    <Button id="games-level-move" Tooltip="Move (W)" AccessibleName="Move (W)" Width="33" Height="33" MinHeight="33" MinWidth="33" CornerRadius="10" BorderWidth="0" Padding="0" Background="Transparent" Selected="{Binding Games.LevelTool.move}" SelectionRole="Navigation">
+                          <Image Source="icon:move" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                        </Button>
+                    <Button id="games-level-rotate" Tooltip="Rotate (E)" AccessibleName="Rotate (E)" Width="33" Height="33" MinHeight="33" MinWidth="33" CornerRadius="10" BorderWidth="0" Padding="0" Background="Transparent" Selected="{Binding Games.LevelTool.rotate}" SelectionRole="Navigation">
+                          <Image Source="icon:rotate-right" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                        </Button>
+                    <Button id="games-level-scale" Tooltip="Scale (R)" AccessibleName="Scale (R)" Width="33" Height="33" MinHeight="33" MinWidth="33" CornerRadius="10" BorderWidth="0" Padding="0" Background="Transparent" Selected="{Binding Games.LevelTool.scale}" SelectionRole="Navigation">
+                          <Image Source="icon:scale" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                        </Button>
+                    <Button id="games-level-pan" Tooltip="Pan" AccessibleName="Pan" Width="33" Height="33" MinHeight="33" MinWidth="33" CornerRadius="10" BorderWidth="0" Padding="0" Background="Transparent" Selected="{Binding Games.LevelTool.pan}" SelectionRole="Navigation">
+                          <Image Source="icon:pan" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                        </Button>
+                    <Button id="games-level-frame" Tooltip="Frame selection (F)" AccessibleName="Frame selection (F)" Width="33" Height="33" MinHeight="33" MinWidth="33" CornerRadius="10" BorderWidth="0" Padding="0" Background="Transparent">
+                          <Image Source="icon:fit" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                        </Button>
+                    <Button id="games-level-projection" Content="{Binding Games.Projection}" MinHeight="32" CornerRadius="12" FontSize="12" Padding="10 6" IsVisible="{Binding Games.Projection3d}" Tooltip="Switch between perspective and orthographic views" />
                   </Container>
-                  <Container Type="Grid" ColumnSizes="Auto 1fr 1fr 1fr Auto" CellGap="8" id="games-canonical-scale-row">
-                    <Text Text="Scale" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
-                    <Input id="games-canonical-scale-x" Column="1" Type="Text" AccessibleName="Entity transform scale X" PlaceholderText="X" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
-                    <Input id="games-canonical-scale-y" Column="2" Type="Text" AccessibleName="Entity transform scale Y" PlaceholderText="Y" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
-                    <Input id="games-canonical-scale-z" Column="3" Type="Text" AccessibleName="Entity transform scale Z" PlaceholderText="Z" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
-                    <Button id="games-canonical-set-scale" Column="4" Content="Set scale" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Set the selected entity's canonical transform scale X, Y and Z" />
+                  <Container Row="1" Type="Overlay" id="games-canonical-scene-preview" AccessibleName="Interactive scene viewport" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ClipToBounds="True" />
+                </Container>
+                <Container Column="2" Type="Grid" RowSizes="Auto Auto 1fr" ColumnSizes="1fr" CellGap="9" Padding="12" Background="{Resource CuiWorkspaceBrush}" CornerRadius="13" IsVisible="{Binding Games.DetailsVisible}" AccessibleName="Details">
+                  <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="10" Padding="1 4">
+                    <Text Text="Details" FontSize="14" FontWeight="700" />
+                    <Text Column="1" Text="{Binding Games.SelectedEntity}" TextTrimming="CharacterEllipsis" FontSize="12" TextAlignment="Right" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
                   </Container>
+                  <Container Row="1" Type="Wrap" CellGap="3" Padding="3" Background="{Resource CuiPanelBrush}" CornerRadius="15">
+                    <Button id="games-level-transform" Selected="{Binding Games.DetailTransform}" SelectionRole="Navigation" Background="Transparent" CornerRadius="13" FontSize="12" BorderWidth="0" Padding="9 6" MinHeight="28" Content="Transform" />
+                    <Button id="games-level-components" Selected="{Binding Games.DetailComponents}" SelectionRole="Navigation" Background="Transparent" CornerRadius="13" FontSize="12" BorderWidth="0" Padding="9 6" MinHeight="28" Content="Components" />
+                    <Button id="games-level-world" Selected="{Binding Games.DetailWorld}" SelectionRole="Navigation" Background="Transparent" CornerRadius="13" FontSize="12" BorderWidth="0" Padding="9 6" MinHeight="28" Content="World" />
+                  </Container>
+                  <Container Row="2" Type="Vertical Stack" CellGap="10" VerticalScrolling="True" HorizontalScrolling="False" MinHeight="0">
+                    <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding Games.DetailTransform}">
+                      <Text Text="Position" FontSize="13" FontWeight="650" />
+                      <Container Type="Grid" ColumnSizes="1fr 1fr 1fr Auto" CellGap="5">
+                        <Input id="games-canonical-position-x" Column="0" Type="Text" AccessibleName="Entity transform position X" PlaceholderText="X" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                        <Input id="games-canonical-position-y" Column="1" Type="Text" AccessibleName="Entity transform position Y" PlaceholderText="Y" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                        <Input id="games-canonical-position-z" Column="2" Type="Text" AccessibleName="Entity transform position Z" PlaceholderText="Z" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                        <Button id="games-canonical-set-position" Column="3" Content="Set" Tooltip="Apply position" MinHeight="32" Padding="9 6" FontWeight="600" AccessibleName="Set the selected entity's canonical transform position X, Y and Z" />
+                      </Container>
+                      <Text Text="Rotation" FontSize="13" FontWeight="650" />
+                      <Container Type="Grid" ColumnSizes="1fr 1fr 1fr Auto" CellGap="5">
+                        <Input id="games-canonical-rotation-x" Column="0" Type="Text" AccessibleName="Entity transform rotation X" PlaceholderText="X" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                        <Input id="games-canonical-rotation-y" Column="1" Type="Text" AccessibleName="Entity transform rotation Y" PlaceholderText="Y" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                        <Input id="games-canonical-rotation-z" Column="2" Type="Text" AccessibleName="Entity transform rotation Z" PlaceholderText="Z" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                        <Button id="games-canonical-set-rotation" Column="3" Content="Set" Tooltip="Apply rotation" MinHeight="32" Padding="9 6" FontWeight="600" AccessibleName="Set the selected entity's canonical transform rotation X, Y and Z" />
+                      </Container>
+                      <Text Text="Scale" FontSize="13" FontWeight="650" />
+                      <Container Type="Grid" ColumnSizes="1fr 1fr 1fr Auto" CellGap="5">
+                        <Input id="games-canonical-scale-x" Column="0" Type="Text" AccessibleName="Entity transform scale X" PlaceholderText="X" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                        <Input id="games-canonical-scale-y" Column="1" Type="Text" AccessibleName="Entity transform scale Y" PlaceholderText="Y" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                        <Input id="games-canonical-scale-z" Column="2" Type="Text" AccessibleName="Entity transform scale Z" PlaceholderText="Z" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                        <Button id="games-canonical-set-scale" Column="3" Content="Set" Tooltip="Apply scale" MinHeight="32" Padding="9 6" FontWeight="600" AccessibleName="Set the selected entity's canonical transform scale X, Y and Z" />
+                      </Container>
                   <Text id="games-canonical-transform-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   <Text Text="Entity hierarchy" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-hierarchy-title" />
                   <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" id="games-canonical-rename-row">
@@ -157,9 +192,8 @@
                     <Button id="games-canonical-save-prefab" Column="1" Content="Save entity as prefab" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Save the selected entity and its descendants as a reusable canonical prefab asset" />
                   </Container>
                   <Text id="games-canonical-hierarchy-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                    <Button id="games-canonical-add-entity" Content="Add entity" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Add an entity to the main scene of the canonical UE6 project" />
-                </Container>
-                <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Games.Section.objects}" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="20">
+                    </Container>
+                    <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding Games.DetailComponents}">
                   <Text Text="Components on selected entity" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-components-title" />
                   <Input id="games-canonical-components" Type="List" AccessibleName="Components on the selected entity; choose one to inspect or remove" MinHeight="44" MaxHeight="110" FontSize="12" />
                   <Container Type="Wrap" CellGap="8" id="games-canonical-component-actions">
@@ -168,11 +202,11 @@
                   <Text id="games-canonical-components-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   <Text Text="Event bindings on selected component" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-bindings-title" />
                   <Input id="games-canonical-bindings" Type="List" AccessibleName="Typed event bindings on the selected shared Scene Graph component" MinHeight="44" MaxHeight="110" FontSize="12" />
-                  <Container Type="Grid" ColumnSizes="1fr 1fr 1fr Auto" CellGap="8" id="games-canonical-binding-row">
+                      <Container Type="Vertical Stack" CellGap="6">
                     <Input id="games-canonical-binding-event" Type="Select" AccessibleName="Source event on the selected component" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
-                    <Input id="games-canonical-binding-target" Column="1" Type="Select" AccessibleName="Target component on the same entity" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
-                    <Input id="games-canonical-binding-method" Column="2" Type="Select" AccessibleName="Target method to invoke" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
-                    <Button id="games-canonical-add-binding" Column="3" Content="Add binding" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Add a typed event binding from the selected component to a target method" />
+                    <Input id="games-canonical-binding-target" Type="Select" AccessibleName="Target component on the same entity" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                    <Input id="games-canonical-binding-method" Type="Select" AccessibleName="Target method to invoke" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                    <Button id="games-canonical-add-binding" Content="Add binding" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Add a typed event binding from the selected component to a target method" />
                   </Container>
                   <Container Type="Wrap" CellGap="8" id="games-canonical-bindings-actions">
                     <Button id="games-canonical-remove-binding" Content="Remove selected binding" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Remove the selected typed event binding from the selected shared component" />
@@ -196,8 +230,33 @@
                     <Button id="games-canonical-set-property" Column="1" Content="Set value" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Set the selected component property to this JSON value" />
                   </Container>
                     <Button id="games-canonical-attach" Content="Attach C# component" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Attach a C# source component to an entity in the canonical UE6 project" />
+                    </Container>
+                    <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Games.DetailWorld}">
+                      <Text Text="Project" FontSize="14" FontWeight="700" />
+<Text id="games-canonical-scenes" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+<Text id="games-canonical-path" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+<Text id="games-canonical-preview-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+<Text id="games-canonical-stage" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  <Container Type="Wrap" CellGap="8" id="games-auto-56">
+                    <Button id="games-canonical-open-ue6" Content="Open in UE6 Editor" MinHeight="32" Padding="12 6" FontWeight="650" AccentRole="Primary" AccessibleName="Launch and embed the real Unreal Engine 6 editor for this canonical project" />
+                    <Button id="games-canonical-stage-again" Content="Stage again" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Regenerate the derived GFA staging from canonical project files" />
+                    <Button id="games-canonical-check-tib" Content="Check TIB boundary" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Check the fail-closed C# interop boundary on this canonical project" />
+                    <Button id="games-canonical-close" Content="Close" MinHeight="32" Padding="12 6" FontWeight="600" Chromeless="True" AccessibleName="Close the canonical UE6 project panel; files stay on disk" />
+                  </Container>
+                    </Container>
+                  </Container>
                 </Container>
-                <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Games.Section.assets}" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="20">
+              </Container>
+              <Container Row="2" Type="Grid" ColumnSizes="1fr 2fr" CellGap="16" IsVisible="{Binding Games.LevelDrawer}" Padding="14 10" Background="{Resource CuiWorkspaceBrush}" Margin="6 5 6 0" CornerRadius="12" ClipToBounds="True">
+                <Container Type="Vertical Stack" CellGap="10" VerticalScrolling="True" HorizontalScrolling="False">
+                  <Text Text="Project content" FontSize="14" FontWeight="700" />
+                  <Text Text="{Binding Games.LevelAssets}" FontSize="13" TextWrapping="Wrap" />
+                  <Container Type="Wrap" CellGap="8">
+                    <Button id="games-canonical-open-creation" Content="Content Browser" MinHeight="32" Padding="12 6" FontWeight="650" AccessibleName="Open the Content Browser creation gallery for this canonical UE6 project" />
+                    <Button id="games-canonical-open-components" Content="Components &amp; Features" MinHeight="32" Padding="12 6" FontWeight="650" AccessibleName="Open the Component and Feature Directory for this canonical UE6 project" />
+                  </Container>
+                </Container>
+                <Container Column="1" Type="Vertical Stack" CellGap="7" VerticalScrolling="True" HorizontalScrolling="False">
                   <Text Text="Import asset" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-asset-title" />
                   <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="8" id="games-auto-58">
                     <Input id="games-canonical-asset-path" Type="Text" AccessibleName="Path to an asset file to import" PlaceholderText="/path/to/texture.png" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
@@ -214,20 +273,18 @@
                   <Container Type="Overlay" MinHeight="120" HorizontalAlignment="Stretch" Background="{Resource CuiPanelBrush}"
                              CornerRadius="8" ClipToBounds="True" id="games-canonical-hud-preview" />
                   <Text id="games-canonical-csharp" TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
-                  <Container Type="Wrap" CellGap="8">
-                    <Button id="games-canonical-open-creation" Content="Content Browser" MinHeight="32" Padding="12 6" FontWeight="650" AccessibleName="Open the Content Browser creation gallery for this canonical UE6 project" />
-                    <Button id="games-canonical-open-components" Content="Components &amp; Features" MinHeight="32" Padding="12 6" FontWeight="650" AccessibleName="Open the Component and Feature Directory for this canonical UE6 project" />
-                  </Container>
                 </Container>
-                <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Games.Section.tools}" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="20">
-                  <Text id="games-canonical-stage" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                  <Container Type="Wrap" CellGap="8" id="games-auto-56">
-                    <Button id="games-canonical-open-ue6" Content="Open in UE6 Editor" MinHeight="32" Padding="12 6" FontWeight="650" AccentRole="Primary" AccessibleName="Launch and embed the real Unreal Engine 6 editor for this canonical project" />
-                    <Button id="games-canonical-stage-again" Content="Stage again" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Regenerate the derived GFA staging from canonical project files" />
-                    <Button id="games-canonical-check-tib" Content="Check TIB boundary" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Check the fail-closed C# interop boundary on this canonical project" />
-                    <Button id="games-canonical-close" Content="Close" MinHeight="32" Padding="12 6" FontWeight="600" Chromeless="True" AccessibleName="Close the canonical UE6 project panel; files stay on disk" />
-                  </Container>
-                </Container>
+              </Container>
+              <Container Row="2" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Games.LevelLog}" Background="{Resource CuiWorkspaceBrush}" Margin="6 5 6 0" CornerRadius="12" Padding="16" CellGap="8">
+                <Text Text="Output log" FontSize="14" FontWeight="700" />
+                <Text Text="{Binding Games.LevelMessages}" TextWrapping="Wrap" FontSize="13" />
+              </Container>
+              <Container Row="3" Type="Grid" ColumnSizes="Auto Auto 1fr Auto Auto" CellGap="7" Padding="9 6">
+                <Button id="games-level-content" Content="Content Drawer" Selected="{Binding Games.LevelDrawer}" AccessibleName="Toggle Content Drawer" Tooltip="Content Drawer (Ctrl+Space)" CornerRadius="12" MinHeight="33" FontSize="13" Padding="12 6" />
+                <Button id="games-level-log" Column="1" Content="Output log" Selected="{Binding Games.LevelLog}" MinHeight="33" CornerRadius="12" FontSize="13" Padding="12 6" />
+                <Text id="games-level-status" Column="2" Text="{Binding Games.LevelStatus}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" FontSize="12" HorizontalAlignment="Stretch" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" />
+                <Button Column="3" id="games-level-outliner" Content="Outliner" Selected="{Binding Games.OutlinerVisible}" MinHeight="32" CornerRadius="12" FontSize="12" Padding="10 6" />
+                <Button Column="4" id="games-level-inspector" Content="Details" Selected="{Binding Games.DetailsVisible}" MinHeight="32" CornerRadius="12" FontSize="12" Padding="10 6" />
               </Container>
             </Container>
 

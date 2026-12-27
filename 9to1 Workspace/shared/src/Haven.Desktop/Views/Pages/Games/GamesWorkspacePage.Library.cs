@@ -24,7 +24,6 @@ internal sealed partial class GamesWorkspacePage
     private readonly Dictionary<string, SavedGame> _gameRows = new(StringComparer.Ordinal);
     private SavedGame? _gameSelection;
     private bool _managingNative;
-    private string _gameSection = "overview";
     private bool ShowNativeGame => _managingNative && _canonicalProjectRoot != null && _canonicalProject != null && _activeView == "projects";
 
     private string ShortGamePath(string root)
@@ -110,26 +109,10 @@ internal sealed partial class GamesWorkspacePage
         }
     }
 
-    private void SetGameSection(string section)
-    {
-        _gameSection = section;
-        foreach (var name in new[] { "overview", "scene", "objects", "assets", "tools" })
-            _bindings.Set("Games.Section." + name, section == name);
-    }
-
     private void MountGameLibrary()
     {
+        MountLevelControls();
         _loader.SetActionDispatcher(new LibraryActions(this));
         _bindings.Set("Games.LibraryRows", Array.Empty<Dictionary<string, object?>>());
-        foreach (var section in new[] { "overview", "scene", "objects", "assets", "tools" })
-        {
-            var button = new Button();
-            Mount("section-" + section, button);
-            button.Click += (_, _) =>
-            {
-                if (ShowNativeGame && !_retiring && !_disposed && !_showNewProject) SetGameSection(section);
-            };
-        }
-        SetGameSection(_gameSection);
     }
 }
