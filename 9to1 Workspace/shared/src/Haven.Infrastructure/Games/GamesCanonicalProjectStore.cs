@@ -170,6 +170,27 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
         }
     }
 
+    // A presentation can return only a snapshot of the same, still-current .scene.
+    // The project manifest, scripts, imports and engine files are never rewound.
+    public async Task ApplySceneRevisionAsync(string projectRoot, string scenePath, GamesCanonicalScene expected,
+        GamesCanonicalScene revision, CancellationToken token)
+    {
+        var root = RequireDirectory(projectRoot, "The project folder is unavailable.");
+        var relative = ValidateScenePath(scenePath);
+        var current = await OpenSceneAsync(root, relative, token).ConfigureAwait(false);
+        if (current.Id != revision.Id || current.Name != revision.Name || current.Dimension != revision.Dimension ||
+            !string.Equals(Serialize(current), Serialize(expected), StringComparison.Ordinal))
+            throw new GamesCanonicalException("This scene changed. Reopen the project to read the latest version.");
+        ValidateScene(revision);
+        var text = Serialize(revision);
+        if (Utf8.GetByteCount(text) > GamesCanonicalFormat.MaximumDocumentBytes)
+            throw new GamesCanonicalException("This edit would exceed the scene size limit.");
+        var path = Path.Combine(root, relative);
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new GamesCanonicalException("Reopen the original scene file.");
+        await WriteAtomicAsync(path, text, token).ConfigureAwait(false);
+    }
+
     public async Task<GamesCanonicalEntity> AddEntityAsync(string projectRoot, string scenePath, string name,
         string? parentEntityId, CancellationToken token)
     {

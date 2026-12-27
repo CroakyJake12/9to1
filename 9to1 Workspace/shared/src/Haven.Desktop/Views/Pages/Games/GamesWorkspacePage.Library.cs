@@ -11,7 +11,9 @@ internal sealed partial class GamesWorkspacePage
     {
         public async ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
         {
-            if (cancellationToken.IsCancellationRequested || parameter is not string key ||
+            if (cancellationToken.IsCancellationRequested || parameter is not string key) return;
+            if (command == "level.pick") { page.PickHierarchyNode(key); return; }
+            if (
                 command is not ("game.open" or "game.pin") || !page._gameRows.TryGetValue(key, out var game) ||
                 page._busy || page._retiring || page._disposed || page._loadingProject || !page._initialized ||
                 page._activeView != "projects" || page.ShowNativeGame || page._showNewProject || page._gameSelection != null) return;

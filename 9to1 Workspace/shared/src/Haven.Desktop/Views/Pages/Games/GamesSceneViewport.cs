@@ -118,6 +118,7 @@ internal sealed class GamesSceneViewport : Control
     private string? _selectionBeforeDrag;
     private string? _interactionStatus;
 
+    internal bool Immersive { get; set; }
     public GamesSceneViewport()
     {
         Focusable = true;
@@ -537,7 +538,7 @@ internal sealed class GamesSceneViewport : Control
             GamesSceneViewKind.Top2D => IsCanvas2D ? "2D · canvas X/Y" : "2D · top X/Z",
             _ => $"UI · {HudCanvasSize.Width:0} × {HudCanvasSize.Height:0} canvas"
         };
-        DrawText(context, title, new(14, 12), ink, 13, Math.Max(0, Bounds.Width - 28));
+        if (!Immersive) DrawText(context, title, new(14, 12), ink, 13, Math.Max(0, Bounds.Width - 28));
         var area = DrawingArea;
         using (context.PushClip(area))
         {
@@ -571,7 +572,7 @@ internal sealed class GamesSceneViewport : Control
         // Keyboard focus is a compact accent rule under the view title, never a
         // box around the drawing area. A full-area outline reads as a camera or
         // crop frame and hides the actual editing surface.
-        if (IsFocused)
+        if (IsFocused && !Immersive)
             context.DrawRectangle(accent, null, new Rect(14, 33, 30, 2));
         var selected = _nodes.FirstOrDefault(n => n.NodePath == SelectedPath);
         var hint = _interactionStatus ?? (Tool switch
@@ -587,7 +588,7 @@ internal sealed class GamesSceneViewport : Control
         if (_omitted > 0) hint = $"{_omitted} invalid/over-limit nodes omitted. " + hint;
         // Start clear of the host's left-edge affordance pill, which otherwise
         // covers the hint's first glyph ("lick / arrows select").
-        DrawText(context, hint, new(24, Math.Max(0, Bounds.Height - 24)), ink, 11, Math.Max(0, Bounds.Width - 38));
+        if (!Immersive) DrawText(context, hint, new(24, Math.Max(0, Bounds.Height - 24)), ink, 11, Math.Max(0, Bounds.Width - 38));
     }
 
     /// <summary>The actual scene editing surface: a host-provided Background

@@ -420,6 +420,7 @@ internal sealed partial class GamesWorkspacePage
         _contentDrawer = _showingLog = false;
         _levelInspector = "Transform";
         _canonicalSelectedEntity = _canonicalEntities.FirstOrDefault();
+        OpenLevelPanels();
         _activeView = "projects";
         PresentProjects();
     }
@@ -667,6 +668,7 @@ internal sealed partial class GamesWorkspacePage
         _contentDrawer = _showingLog = false;
         _levelInspector = "Transform";
         _canonicalSelectedEntity = _canonicalEntities.FirstOrDefault();
+        OpenLevelPanels();
         Label("status", "");
         PresentProjects();
         Present();
@@ -725,6 +727,7 @@ internal sealed partial class GamesWorkspacePage
                 ?? throw new GamesCanonicalException("The main scene is missing from this project.");
             string message;
             string? selectComponentId = null;
+            var historyInput = _canonicalPreviewScene;
             string? addedEntity = null;
             if (action == "add-entity")
             {
@@ -949,12 +952,19 @@ internal sealed partial class GamesWorkspacePage
             }
             else
             {
-                message = "Regenerated the derived GFA staging from canonical files.";
+                message = "Scene saved and ready for the editor.";
             }
             _canonicalStage = await _canonicalStore.StageAsync(root, token);
             await RefreshCanonicalAsync(root, token);
+            if (historyInput != null && _canonicalPreviewScene is { } changed &&
+                action is "set-position" or "set-rotation" or "set-scale" or "add-entity" or "rename-entity" or "reparent-entity")
+                RecordLevelChange(root, sceneRef.Path, historyInput, changed);
             if (addedEntity != null)
+            {
                 _canonicalSelectedEntity = _canonicalEntities.FirstOrDefault(e => e.EntityId == addedEntity);
+                _hasPicked = true;
+                Input("level-search").Text = "";
+            }
             if (selectComponentId is not null) _canonicalPendingComponentId = selectComponentId;
             _canonicalNotice = message;
             await RenderCanonicalHudAsync(token);

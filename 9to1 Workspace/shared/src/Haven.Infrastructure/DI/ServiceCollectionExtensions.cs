@@ -588,7 +588,7 @@ public static class ServiceCollectionExtensions
     /// Returns <c>null</c> when neither is set — the rolling lane then stays unconfigured and fail-closed.
     /// Public keys are configuration, not secrets, but private key material must never be placed in either variable.
     /// </summary>
-    private static string? LoadPinnedSigningPublicKey()
+    internal static string? LoadPinnedSigningPublicKey()
     {
         var path = NonBlankEnvironmentVariable("HAVEN_UPDATE_SIGNING_PUBLIC_KEY_PATH");
         if (path is not null && File.Exists(path)) return File.ReadAllText(path);

@@ -20,6 +20,8 @@ internal sealed partial class GamesWorkspacePage
 
     private void MountLevelControls()
     {
+        MountFloatingControls();
+        _levelView.Immersive = true;
         _canonicalScenePreview.Content = _levelView;
         BindStudioBrush(_levelView, GamesSceneViewport.BackgroundProperty, "CuiWorkspaceBrush");
         BindStudioBrush(_levelView, GamesSceneViewport.ForegroundProperty, "CuiTextBrush");
@@ -29,8 +31,9 @@ internal sealed partial class GamesWorkspacePage
         {
             if (!LevelInteractive) return;
             var row = _canonicalEntities.FirstOrDefault(entity => entity.EntityId == args.NodePath);
+            _hasPicked = row != null;
             Select("canonical-entities").SelectedItem = row;
-            if (row != null && !_details) { _details = true; LayoutLevel(); }
+            PresentLevel();
         };
         _levelView.TransformProposed += async (_, args) =>
         {
@@ -54,14 +57,14 @@ internal sealed partial class GamesWorkspacePage
             if (!LevelInteractive) return;
             if (args.Key == Key.Space && args.KeyModifiers == KeyModifiers.Control)
             {
-                _contentDrawer = !_contentDrawer;
-                _showingLog = false;
+                ToggleLevelPanel("content");
                 LayoutLevel();
                 args.Handled = true;
             }
             else if (args.Key == Key.Escape && (_contentDrawer || _showingLog))
             {
-                _contentDrawer = _showingLog = false;
+                if (!_pinnedPanels.Contains("content")) _contentDrawer = false;
+                if (!_pinnedPanels.Contains("log")) _showingLog = false;
                 LayoutLevel();
                 _levelView.Focus();
                 args.Handled = true;
@@ -76,6 +79,7 @@ internal sealed partial class GamesWorkspacePage
             button.Click += async (_, _) =>
             {
                 if (!LevelInteractive) return;
+                _toolMenu = "";
                 switch (action)
                 {
                     case "back":
@@ -87,13 +91,10 @@ internal sealed partial class GamesWorkspacePage
                         }
                         await ActAsync("projects");
                         return;
-                    case "outliner":
-                        _outliner = !_outliner || Bounds.Width < 1050 && _details;
-                        if (_outliner && Bounds.Width < 1050) _details = false;
-                        break;
+                    case "outliner": ToggleLevelPanel("tree"); break;
                     case "inspector": _details = !_details; break;
-                    case "content": _contentDrawer = !_contentDrawer; _showingLog = false; break;
-                    case "log": _showingLog = !_showingLog; _contentDrawer = false; break;
+                    case "content": ToggleLevelPanel("content"); break;
+                    case "log": ToggleLevelPanel("log"); break;
                     case "transform": _levelInspector = "Transform"; break;
                     case "components": _levelInspector = "Components"; break;
                     case "world": _levelInspector = "World"; break;
@@ -139,7 +140,7 @@ internal sealed partial class GamesWorkspacePage
         var narrow = width < 1050;
         var showOutliner = _outliner && (!narrow || !_details);
         _bindings.Set("Games.LevelColumns", $"{(showOutliner ? "224" : "0")} 1fr {(_details ? (width < 900 ? "284" : "328") : "0")}");
-        _bindings.Set("Games.OutlinerVisible", showOutliner);
+        _bindings.Set("Games.OutlinerVisible", _outliner);
         _bindings.Set("Games.DetailsVisible", _details);
         _bindings.Set("Games.LevelDrawer", _contentDrawer);
         _bindings.Set("Games.LevelLog", _showingLog);
@@ -152,6 +153,7 @@ internal sealed partial class GamesWorkspacePage
         _bindings.Set("Games.Projection3d", _canonicalPreviewScene?.Dimension == "3d");
         _bindings.Set("Games.Projection", _levelView.Orthographic ? "Orthographic" : "Perspective");
         _bindings.Set("Games.LevelWide", !narrow);
+        LayoutFloating();
     }
 
     private void PresentLevel()
@@ -160,6 +162,10 @@ internal sealed partial class GamesWorkspacePage
         {
             var installed = _engineCatalog.Get(GameEngineKind.Unreal).CanAuthorProjects;
             _bindings.Set("Games.HasEditor", installed);
+            _bindings.Set("Games.NoEditor", !installed);
+            _bindings.Set("Games.CanUndoLevel", _previousChanges.Count > 0 && !_busy);
+            _bindings.Set("Games.CanRedoLevel", _futureChanges.Count > 0 && !_busy);
+            RefreshHierarchy();
             _bindings.Set("Games.LevelEngine", HasLiveUe6Session ? "Resume UE6" : installed ? "UE6 Editor" : "Get editor");
             _bindings.Set("Games.SelectedEntity", _canonicalSelectedEntity?.Name ?? "Select an entity");
             _bindings.Set("Games.CanInspect", _canonicalSelectedEntity != null);
@@ -175,7 +181,7 @@ internal sealed partial class GamesWorkspacePage
             }
             _bindings.Set("Games.LevelMessages", _operationLog.Count == 0 ? "No recent operations." :
                 string.Join("\n\n", _operationLog.Reverse()));
-            _levelView.SelectedPath = _canonicalSelectedEntity?.EntityId;
+            _levelView.SelectedPath = _hasPicked ? _canonicalSelectedEntity?.EntityId : null;
             _levelView.IsEnabled = !_busy;
             LayoutLevel();
         }
@@ -214,10 +220,16 @@ internal sealed partial class GamesWorkspacePage
                     (entry.Parent == null ? Matrix4x4.Identity : worlds.GetValueOrDefault(entry.Parent, Matrix4x4.Identity));
         }
         _levelView.ViewKind = flat ? GamesSceneViewKind.Top2D : GamesSceneViewKind.Perspective3D;
+        static GamesPrimitiveKind Shape(GamesCanonicalEntity e) =>
+            e.Metadata?.TryGetValue("9to1.blockout", out var kind) == true && kind.ValueKind == System.Text.Json.JsonValueKind.String
+                ? kind.GetString() switch { "plane" => GamesPrimitiveKind.Plane, "box" => GamesPrimitiveKind.Box, _ => GamesPrimitiveKind.Marker }
+                : GamesPrimitiveKind.Marker;
         _levelView.Nodes = scene.Entities.Select(e => new GamesViewportNode(e.Id, e.Name,
             e.Components.FirstOrDefault()?.Name ?? "Entity", Vector(e.Transform.Position),
             Vector(e.Transform.Rotation), Vector(e.Transform.Scale), worlds[e.Id],
-            e.Parent == null ? Matrix4x4.Identity : worlds.GetValueOrDefault(e.Parent, Matrix4x4.Identity), Is2D: flat)).ToArray();
+            e.Parent == null ? Matrix4x4.Identity : worlds.GetValueOrDefault(e.Parent, Matrix4x4.Identity),
+            Primitive: Shape(e), MeshSize: Shape(e) == GamesPrimitiveKind.Plane ? new Vector3(12, .1f, 12) :
+                flat ? new Vector3(52, 52, 1) : Vector3.One, Is2D: flat)).ToArray();
         if (changed) _levelView.ResetCamera();
     }
 }

@@ -214,6 +214,7 @@ internal sealed partial class GamesWorkspacePage
             // Canonical UE6 projects are separate from legacy Godot ProjectChoice
             // entries. An untouched stale page keeps the latest saved list.
             PinnedNativeGames = pins.ToArray(),
+            LevelPanels = SamePreferencePaths(local.LevelPanels, baseline.LevelPanels) ? current.LevelPanels : local.LevelPanels,
             CanonicalProjects = SamePreferencePaths(local.CanonicalProjects, baseline.CanonicalProjects) ? current.CanonicalProjects : local.CanonicalProjects,
             CanonicalRoot = SamePreferenceRoot(local.CanonicalRoot, baseline.CanonicalRoot) ? current.CanonicalRoot : local.CanonicalRoot
         };

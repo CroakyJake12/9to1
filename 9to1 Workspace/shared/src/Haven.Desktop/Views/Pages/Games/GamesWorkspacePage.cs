@@ -41,7 +41,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         bool? SnapScaleEnabled = null, double? SnapScaleIncrement = null,
         double? CameraSpeed = null, double? CameraFieldOfViewDegrees = null,
         string[]? ContentsPinned = null, string[]? ContentsRecent = null,
-        string[]? CanonicalProjects = null, string? CanonicalRoot = null, string[]? PinnedNativeGames = null);
+        string[]? CanonicalProjects = null, string? CanonicalRoot = null, string[]? PinnedNativeGames = null, string[]? LevelPanels = null);
     private readonly IGodotProjectWorkspace _workspace;
     private readonly IGameEngineCatalog _engineCatalog;
     private readonly GodotProcessRunner _runner;
@@ -395,6 +395,10 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                         await SynchronizeEngineAuthoringSafelyAsync(token);
                     break;
                 case "create-scene": await CreateSceneAsync(sceneCreation!, token); break;
+                case "level.undo": case "level.redo": case "level.copy": case "level.delete":
+                case "level.place": case "level.persist":
+                    await ApplyLevelActionAsync(action, token);
+                    break;
                 case "game.pin":
                 case "game.open":
                     await UseGameAsync(action == "game.pin", token);
@@ -839,6 +843,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 // behind the modal, so reporting only there looked like a dead
                 // button. Both places carry the same honest message.
                 Label("status", e.Message);
+                if (action.StartsWith("level.", StringComparison.Ordinal)) _canonicalNotice = e.Message;
                 // Run refusals (unsaved draft, C# build failure, missing engine)
                 // also belong in the diagnostic summary with the output pane
                 // shown: the status row alone is easy to miss below the asset
