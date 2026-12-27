@@ -32,6 +32,7 @@ public sealed class CuiRichParser
         try
         {
             var document = XDocument.Parse(normalized.XmlSource, LoadOptions.SetLineInfo | LoadOptions.PreserveWhitespace);
+            document.AddAnnotation(normalized);
             var root = document.Root;
             if (root is null)
             {
@@ -112,16 +113,13 @@ public sealed class CuiRichParser
         return Parse(File.ReadAllText(fullPath), fullPath);
     }
 
-    private static CuiSourceSpan SpanOf(XElement element, string sourceName)
+    private static CuiSourceSpan SpanOf(XObject element, string sourceName)
     {
         var info = (IXmlLineInfo)element;
-        return CuiSourceSpan.At(sourceName, info.LineNumber, info.LinePosition);
-    }
-
-    private static CuiSourceSpan SpanOf(XAttribute attribute, string sourceName)
-    {
-        var info = (IXmlLineInfo)attribute;
-        return CuiSourceSpan.At(sourceName, info.LineNumber, info.LinePosition);
+        var xml = new CuiSourcePosition(info.LineNumber, info.LinePosition);
+        var map = element.Document?.Annotation<CuiSyntaxNormalizationResult>()?.AuthoredPositions;
+        var location = map != null && map.TryGetValue(xml, out var original) ? original : xml;
+        return CuiSourceSpan.At(sourceName, location.Line, location.Column);
     }
 
     private CuiDocument CreateFailedDocument(string sourceName) =>

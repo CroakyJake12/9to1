@@ -53,10 +53,11 @@
                 <Input id="inspect-filter" Type="Text" PlaceholderText="Find elements by name, ID or type" AccessibleName="Find elements by name, ID or type" Padding="12 7" MinHeight="34" CornerRadius="12"  />
                 <Text Column="1" Text="{Binding NodeCount}" FontSize="12" Margin="2 0 4 0" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
               </Container>
-              <Container id="inspect-tree" Row="1" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="1" Padding="8 0 8 8" AccessibleName="Element tree">
+              <Container id="inspect-tree" Row="1" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="0" Padding="8 0 8 8" AccessibleName="Element tree">
                 <Text Text="{Binding TreeEmptyText}" FontSize="13" Margin="8 6" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding TreeEmpty}" TextWrapping="Wrap" />
+                <Container id="inspect-before" Type="Grid" Height="{Binding TreeBefore, fallback=0}" IsHitTestVisible="False" />
                 <Repeat id="inspect-elements" Source="{Binding Nodes}" As="node" Key="{Binding node.Id}">
-                  <Container id="inspect-line" Type="Grid" ColumnSizes="25 1fr" RowSizes="Auto" Margin="{Binding node.Indent}" Background="{Binding node.RowBrush}" CornerRadius="8" ClipToBounds="True">
+                  <Container id="inspect-line" Type="Grid" Height="29" ColumnSizes="25 1fr" RowSizes="Auto" Margin="{Binding node.Indent}" Background="{Binding node.RowBrush}" CornerRadius="8" ClipToBounds="True">
                     <Button id="inspect-chevron" Action="ToggleNode" Width="24" MinWidth="24" Height="28" MinHeight="28" Padding="0" IsVisible="{Binding node.Parent}"
                             Background="Transparent" AccessibleName="{Binding node.Disclosure}" CornerRadius="7" BorderWidth="0">
                       <Image id="inspect-branch-mark" Source="{Binding node.Chevron}" Width="12" Height="12" IsHitTestVisible="False" />
@@ -70,6 +71,7 @@
                     </Button>
                   </Container>
                 </Repeat>
+                <Container id="inspect-after" Type="Grid" Height="{Binding TreeAfter, fallback=0}" IsHitTestVisible="False" />
               </Container>
             </Container>
             <Container id="inspect-details" Type="Grid" Column="1" RowSizes="Auto 1fr" ColumnSizes="1fr" Padding="14 9 10 4" CellGap="8">

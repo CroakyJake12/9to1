@@ -32,7 +32,7 @@ internal sealed record InspectorTarget(Guid Tab, string Profile, BrowserTabPriva
 
     internal static bool Allowed(Control element)
     {
-        if (element is Window or TopLevel or HomeSettingsDestinationPage or SettingsHavenPage or
+        if (element.Name == "BrowseSettingsPage" || element is TopLevel or HomeSettingsDestinationPage or SettingsHavenPage or
             TextBox { PasswordChar: not '\0' } or MenuItem) return false;
         var name = element.GetType().Name;
         return !name.Contains("PermissionReview", StringComparison.OrdinalIgnoreCase) &&
@@ -99,7 +99,12 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
         _locate = locate; _authorise = authorise; _library = library;
         _frameChanged = frameChanged; _notify = notify;
         _work = new(() => Task.CompletedTask, CleanUpAsync);
-        _filter.TextChanged += (_, _) => { if (Visible && !_refreshing) PublishTree(); };
+        _filter.TextChanged += (_, _) =>
+        {
+            if (!Visible || _refreshing || _closing) return;
+            if (_treeViewport != null) _treeViewport.Offset = default;
+            PublishTree();
+        };
         _query.KeyDown += (_, args) => Enter(args, "inspect.query");
         _value.KeyDown += (_, args) => Enter(args, "inspect.apply");
         _window.SizeChanged += WindowResized;
@@ -163,6 +168,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
         {
             if (!await _authorise(ct) || !Current(generation)) { Unavailable(); return; }
             var wasVisible = Visible;
+            if (!wasVisible && _target?.IsWeb == true && _detail == "Bindings") _detail = "Rules";
             Mount();
             _tab = "Inspector";
             Visible = true;
@@ -229,6 +235,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
         _guide.Clear();
         ReleaseNativePaint();
         _target = null; _native = null; _web = null; _sourceKey = "";
+        _detail = "Rules"; _partial = false;
         _bounds.Clear(); _nativeById.Clear(); _sourceLocations.Clear(); _nodes.Clear(); _tags.Clear(); _selected.Clear(); _closedBranches.Clear();
         _changes.Clear(); _log.Clear(); _captured = _message = "";
         _refreshing = true;
@@ -317,6 +324,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
         _closing = true;
         _scheduled?.Abort();
         _window.SizeChanged -= WindowResized;
+        if (_treeViewport != null) _treeViewport.ScrollChanged -= TreeScroll;
         UnbindPointers();
         return _work.CloseAndDrainAsync();
     }

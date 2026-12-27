@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using CakeOS.Cui.Runtime;
 using Haven.CUI.DevTools;
 using HavenOS.Apps.Browse;
 using NineToOne.V10.Information;
@@ -106,7 +107,7 @@ internal sealed partial class InspectorDock
         _closedBranches.IntersectWith(_nodes.Select(n => n.Id));
         _captured = $"Page snapshot · {DateTime.Now:HH:mm:ss} · {watch.ElapsedMilliseconds} ms" + (_partial ? " · Partial" : "");
         Select(_nodes.FirstOrDefault(n => n.Selector == selector)?.Id ??
-            _nodes.FirstOrDefault(n => n.Styles.Count > 0)?.Id ?? _nodes.FirstOrDefault()?.Id, false);
+            _nodes.FirstOrDefault(n => n.Styles.Count > 0 && n.Location.Length > 0)?.Id ?? _nodes.FirstOrDefault()?.Id, false);
     }
 
     private static bool SameOrigin(string value, string scope) =>
@@ -187,9 +188,32 @@ internal sealed partial class InspectorDock
     private IBrush Ink(string key, IBrush fallback) => _root?.TryFindResource(key, out var value) == true &&
         value is IBrush brush ? brush : fallback;
 
-    private void PublishTree()
+    private ScrollViewer? _treeViewport;
+    private const double LineHeight = 29;
+    private CuiListSource.Window _windowRows;
+    private bool _movingTree;
+
+    private void TreeScroll(object? sender, ScrollChangedEventArgs args)
     {
+        if (!Visible || _tab != "Inspector" || _movingTree || _treeViewport == null || _closing) return;
+        PublishTree(scrollOnly: true);
+    }
+
+    private void PublishTree(bool scrollOnly = false)
+    {
+        if (_treeViewport == null && _root != null)
+        {
+            _treeViewport = _root.GetVisualDescendants().OfType<CuiContainerControl>()
+                .FirstOrDefault(c => c.Name == "inspect-tree")?.Child as ScrollViewer;
+            if (_treeViewport != null) _treeViewport.ScrollChanged += TreeScroll;
+        }
         var rows = VisibleNodes();
+        var interval = CuiListSource.VisibleRows(rows.Length, LineHeight, _treeViewport?.Offset.Y ?? 0,
+            _treeViewport?.Viewport.Height ?? 0, CuiInterfaceScale.For(_dock));
+        if (scrollOnly && interval == _windowRows) return;
+        _windowRows = interval;
+        _view.Set("TreeBefore", interval.Leading);
+        _view.Set("TreeAfter", interval.Trailing);
         var parents = _nodes.Select(n => n.Parent).Where(id => id != null).ToHashSet();
         var ink = Ink("CuiTextBrush", Brushes.Gray);
         var soft = Ink("CuiTextSoftBrush", ink);
@@ -198,7 +222,7 @@ internal sealed partial class InspectorDock
         _view.Set("NodeCount", _partial ? $"{rows.Length}+" : rows.Length.ToString(CultureInfo.CurrentCulture));
         _view.Set("TreeEmpty", rows.Length == 0);
         _view.Set("TreeEmptyText", _nodes.Count == 0 ? "No inspectable elements in this snapshot." : "No matching elements.");
-        _view.Set("Nodes", rows.Select(n =>
+        _view.Set("Nodes", rows.Skip(interval.Start).Take(interval.Count).Select(n =>
         {
             var selected = _selected.Contains(n.Id);
             var collapsed = _closedBranches.Contains(n.Id) && string.IsNullOrWhiteSpace(_filter.Text);
@@ -245,8 +269,20 @@ internal sealed partial class InspectorDock
         {
             if (!Visible || !Current(generation) || Picked?.Id != current || _root == null) return;
             var index = Array.FindIndex(VisibleNodes(), node => node.Id == current);
-            var button = index < 0 ? null : _root.GetVisualDescendants().OfType<Button>()
-                .Where(node => node.Name == "inspect-node").ElementAtOrDefault(index);
+            if (index < 0) return;
+            if (_treeViewport is { } scroll && (index < _windowRows.Start || index >= _windowRows.Start + _windowRows.Count))
+            {
+                _movingTree = true;
+                try
+                {
+                    scroll.Offset = new Vector(0, Math.Max(0, index * LineHeight * CuiInterfaceScale.For(_dock) - scroll.Viewport.Height / 2));
+                    PublishTree();
+                    _root.UpdateLayout();
+                }
+                finally { _movingTree = false; }
+            }
+            var button = _root.GetVisualDescendants().OfType<Button>()
+                .Where(node => node.Name == "inspect-node").ElementAtOrDefault(index - _windowRows.Start);
             if (focus) button?.Focus();
             button?.BringIntoView();
         }, DispatcherPriority.Loaded);
@@ -326,7 +362,7 @@ internal sealed partial class InspectorDock
         _view.Set("RuleHint", !Editable ? "Select an authored element to edit styles." :
             native ? "Select a rule to edit its value on this page." : "Apply a CSS property or edit plain leaf text.");
         _view.Set("Details", DetailText(row));
-        _view.Set("Rules", row == null ? [] : Rules(row).Select(kv =>
+        _view.Set("Rules", row == null || !Editable ? [] : Rules(row).Select(kv =>
             new Dictionary<string, object?> { ["Name"] = kv.Key, ["Value"] = Limit(kv.Value, 220), ["Label"] = kv.Key + " " + Limit(kv.Value) }).ToArray());
         _view.Set("Log", _log.Count == 0 ? HavenInspectorService.QueryHint : string.Join("\n\n", _log.AsEnumerable().Reverse().Take(16)));
         _view.Set("Sources", _sourceLocations.Select(kv => new Dictionary<string, object?>

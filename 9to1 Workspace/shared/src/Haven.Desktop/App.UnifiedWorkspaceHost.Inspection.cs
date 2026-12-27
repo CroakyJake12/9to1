@@ -102,7 +102,11 @@ public sealed partial class App
                 };
                 if (id == null || _scene.GetVisualDescendants().OfType<CuiContainerControl>()
                     .FirstOrDefault(c => c.Name == id && c.IsEffectivelyVisible) is not { } page) return null;
-                root = page;
+                // The shared title belongs to this utility page. It is safe to
+                // include while this exact authorised page is visible. Never
+                // include the adjacent navigation, chrome, or settings body.
+                root = page.GetVisualAncestors().OfType<CuiContainerControl>()
+                    .FirstOrDefault(c => c.Name == "BrowseUtilityBody") ?? page;
                 owner = workspace;
                 scope = "browse://" + tab.Address.Authority;
                 label = scope;

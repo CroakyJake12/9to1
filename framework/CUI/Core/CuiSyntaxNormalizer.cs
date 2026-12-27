@@ -6,7 +6,8 @@ namespace CakeOS.Cui;
 
 internal sealed record CuiSyntaxNormalizationResult(
     string XmlSource,
-    IReadOnlyDictionary<int, string> TextReferences);
+    IReadOnlyDictionary<int, string> TextReferences,
+    IReadOnlyDictionary<CuiSourcePosition, CuiSourcePosition> AuthoredPositions);
 
 /// <summary>
 /// Normalizes CUI's compact lexical forms into the XML-shaped input consumed by
@@ -25,6 +26,7 @@ internal sealed class CuiSyntaxNormalizer(CuiDiagnosticBag diagnostics)
         var textReferences = new Dictionary<int, string>();
         var elementStack = new Stack<string>();
         var nextReferenceId = 0;
+        var anchors = new List<(int Xml, int Authored)>();
 
         for (var index = 0; index < source.Length;)
         {
@@ -53,7 +55,16 @@ internal sealed class CuiSyntaxNormalizer(CuiDiagnosticBag diagnostics)
             if (source[index] == '<' && TryReadTagEnd(source, index, out var tagEnd))
             {
                 var tagContent = source[(index + 1)..tagEnd];
-                output.Append(RewriteTag(tagContent, source, sourceName, index, elementStack));
+                var rewritten = RewriteTag(tagContent, source, sourceName, index, elementStack);
+                if (rewritten.Length > 2 && rewritten[1] is not ('!' or '?' or '/'))
+                {
+                    // XML reports the first character after '<'. Normalising
+                    // shorthand and wrapped attributes changes both columns
+                    // and later line numbers. Retain the two coordinate spaces.
+                    anchors.Add((output.Length + 1, index + 1));
+                    MapAttributeStarts(tagContent, rewritten, output.Length, index, anchors);
+                }
+                output.Append(rewritten);
                 index = tagEnd + 1;
                 continue;
             }
@@ -61,7 +72,57 @@ internal sealed class CuiSyntaxNormalizer(CuiDiagnosticBag diagnostics)
             output.Append(source[index++]);
         }
 
-        return new CuiSyntaxNormalizationResult(output.ToString(), textReferences);
+        var xml = output.ToString();
+        var positions = new Dictionary<CuiSourcePosition, CuiSourcePosition>();
+        var xmlCursor = new Cursor(xml);
+        var sourceCursor = new Cursor(source);
+        foreach (var (generated, authored) in anchors)
+            positions[xmlCursor.Advance(generated)] = sourceCursor.Advance(authored);
+        return new CuiSyntaxNormalizationResult(xml, textReferences, positions);
+    }
+
+    // Anchors are collected in source order. Each cursor sees every input
+    // character at most once, including CR-only and CRLF files.
+    private sealed class Cursor(string text)
+    {
+        private int _offset, _line = 1, _column = 1;
+        internal CuiSourcePosition Advance(int until)
+        {
+            while (_offset < until)
+            {
+                var c = text[_offset++];
+                if (c == '\r' || c == '\n')
+                {
+                    if (c != '\n' || _offset < 2 || text[_offset - 2] != '\r') _line++;
+                    _column = 1;
+                }
+                else _column++;
+            }
+            return new(_line, _column);
+        }
+    }
+
+    private static void MapAttributeStarts(string raw, string normalized, int xmlStart, int sourceStart,
+        List<(int Xml, int Authored)> result)
+    {
+        var offset = 0;
+        var emitted = 1;
+        foreach (var part in SplitHeader(raw))
+        {
+            var pos = raw.IndexOf(part, offset, StringComparison.Ordinal);
+            if (pos < 0) break;
+            var isTag = offset == 0;
+            offset = pos + part.Length;
+            if (isTag) continue;
+            var split = part.IndexOf('=');
+            if (split < 0) split = part.IndexOf(':');
+            if (split <= 0) continue;
+            var key = NormalizeAttributeName(part[..split]);
+            var rendered = normalized.IndexOf(" " + key + "=", emitted, StringComparison.Ordinal);
+            if (rendered < 0) continue;
+            emitted = rendered + 1;
+            result.Add((xmlStart + emitted, sourceStart + 1 + pos));
+        }
     }
 
     private string RewriteTag(

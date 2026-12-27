@@ -53,7 +53,7 @@ public sealed record CuiSurfaceTree(CuiElementTree Tree, IReadOnlyList<CuiSurfac
                     var source = trace?.Span;
                     var file = source.HasValue ? Path.GetFileName(source.Value.SourceName) : "";
                     var label = string.IsNullOrEmpty(file) ? "" : $"{file}:{source!.Value.Start.Line}:{source.Value.Start.Column}";
-                    var stem = name.Length == 0 ? $"{kind}@{label}" : $"{kind}#{name}";
+                    var stem = name.Length != 0 ? $"{kind}#{name}" : label.Length > 0 ? $"{kind}@{label}" : kind;
                     var index = occurrences.GetValueOrDefault(stem) + 1;
                     occurrences[stem] = index;
                     var locator = index == 1 ? stem : $"{stem}[{index}]";

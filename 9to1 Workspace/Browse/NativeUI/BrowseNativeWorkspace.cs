@@ -241,7 +241,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         using var stream = typeof(BrowseNativeWorkspace).Assembly.GetManifestResourceStream("HavenOS.Apps.Browse.NativeUI.UI.BrowseWorkspace.cui")
             ?? throw new InvalidOperationException("The authored Browse CUI document is missing.");
         using var reader = new StreamReader(stream);
-        return new CuiRichParser().Parse(reader.ReadToEnd());
+        return new CuiRichParser().Parse(reader.ReadToEnd(), "BrowseWorkspace.cui");
     }
     public void ObserveReadiness(CuiSceneAvailability actualAvailability)
     {
