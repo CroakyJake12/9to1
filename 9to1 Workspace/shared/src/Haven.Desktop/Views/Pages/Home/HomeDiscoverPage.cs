@@ -124,6 +124,8 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
         if (dulche is not null)
         {
             _dulche = new HomeDulchePanel(dulche, RunDiscoverAsync, specialists, theme);
+            _dulche.ConfigureInstalled = (id, ct) => _catalogueSource == "local" && !_reviewingDownload
+                ? OpenAddedModelAsync(DulcheSocketModelProvider.ProviderId, id, ct) : Task.CompletedTask;
             _dulche.ModelDetailsRequested += OnLocalModelDetails;
             _dulche.CatalogueQueryChanged += PublishRecommendations;
             _loader.BindAuthoredControl("discover-dulche-mount", _ => _dulche);

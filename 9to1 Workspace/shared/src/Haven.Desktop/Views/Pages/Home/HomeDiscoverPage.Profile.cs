@@ -1932,7 +1932,7 @@ public sealed partial class HomeDiscoverPage
         _bindings.Set("profile.contextManualAccent", _profileContextMode == HomeModelContextPolicyMode.Manual ? "Secondary" : "None");
         _bindings.Set("profile.contextCapacity", capacity is > 0 ? $"Up to {capacity.Value:N0} tokens" : "Capacity unknown");
         _bindings.Set("profile.contextTokens", ProfileContextTokensValue);
-        _bindings.Set("profile.contextCanEditTokens", ProfileContextTokensAvailable);
+        _bindings.Set("profile.contextCanEditTokens", !confirmed && ProfileContextTokensAvailable);
         _bindings.Set("profile.contextCanStepUp", ProfileContextTokensAvailable && capacity is > 0 &&
             HomeModelContextPolicy.CanStep(ProfileContextTokensValue, capacity, 1));
         _bindings.Set("profile.contextCanStepDown", ProfileContextTokensAvailable && capacity is > 0 &&
@@ -1946,10 +1946,12 @@ public sealed partial class HomeDiscoverPage
         _bindings.Set("profile.contextHasStatus", !string.IsNullOrWhiteSpace(_profileContextStatus));
         _bindings.Set("profile.contextStatus", _profileContextStatus ?? "");
         _bindings.Set("profile.hasConfirmedContext", confirmed);
+        _bindings.Set("profile.showContextError", capacity is > 0 && !confirmed && context is { Succeeded: false });
+        _bindings.Set("profile.showAllocation", !confirmed && capacity is > 0 && HasProfileRepositories);
         _bindings.Set("profile.confirmedContext", confirmed
             ? $"{(_profileContext!.Mode == HomeModelContextPolicyMode.Auto ? "Auto" : "Set manually")} · {_profileContext.EffectiveTokens:N0} tokens"
             : "");
-        _bindings.Set("profile.canSaveContext", ProfileContextSaveAvailable && !_profileBusy);
+        _bindings.Set("profile.canSaveContext", !confirmed && ProfileContextSaveAvailable && !_profileBusy);
         _bindings.Set("profile.contextSaveLabel", _profileContext is null ? "Save context" : "Save changes");
         _bindings.Set("profile.contextEditing", _profileContextEditing);
         _bindings.Set("profile.contextCanEdit", IsProfileView && ProfileModelCurrent && HasProfileRepositories &&

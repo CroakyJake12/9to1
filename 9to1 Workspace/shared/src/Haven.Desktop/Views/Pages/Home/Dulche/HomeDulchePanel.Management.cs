@@ -175,18 +175,20 @@ internal sealed partial class HomeDulchePanel
             case "download":
                 if (!intent.Projects || file is null || string.IsNullOrWhiteSpace(intent.InspectedRevision))
                     throw new InvalidOperationException("Inspect a repository and select its weights.");
-                await _client.PostAsync("catalog/download", new
+                var download = await _client.PostAsync("catalog/download", new
                 {
                     repo, filename = file.Length == 0 ? null : file, revision = intent.InspectedRevision,
                     base_model = intent.Text("import-base")
                 }, token);
+                _profileTransfer = Value(download, "id");
                 break;
             case "import":
-                await _client.PostAsync("catalog/import", new
+                var import = await _client.PostAsync("catalog/import", new
                 {
                     path = intent.Need("import-path"),
                     base_model = intent.Text("import-base")
                 }, token);
+                _profileTransfer = Value(import, "id");
                 break;
             case "remove":
                 if (intent.Projects || repo is null)
@@ -526,12 +528,30 @@ internal sealed partial class HomeDulchePanel
         return string.Join(" · ", keys.Where(field => model[field.Key] is not null).Select(field => field.Label + ": " + Value(model, field.Key)));
     }
     private void ShowDetails() => Text("catalog-detail", Describe((Select("results").SelectedItem as Item)?.Data));
+    internal Func<string, CancellationToken, Task>? ConfigureInstalled { get; set; }
+    private string? _profileTransfer;
+
     private async Task RefreshManagementAsync(CancellationToken token)
     {
         if (_catalogueVisible)
         {
             var jobs = await _client.GetAsync("catalog/jobs", token);
             if (!_active || !_catalogueVisible) return;
+            // Follow only a transfer started by this view, and only after the
+            // service reports its installed identity in the live model list.
+            if (!string.IsNullOrWhiteSpace(_profileTransfer) && ConfigureInstalled is { } configure)
+            {
+                var transfer = Rows(jobs["items"]).FirstOrDefault(row => Value(row, "id") == _profileTransfer);
+                var state = Value(transfer, "state");
+                if (state is "cancelled" or "canceled" or "failed") _profileTransfer = null;
+                if (state == "completed" && Value(transfer, "installed_id") is { Length: > 0 } installed &&
+                    Select("model").ItemsSource is Item[] current && current.Any(row => row.Id == installed))
+                {
+                    _profileTransfer = null;
+                    await configure(installed, token);
+                    if (!_active || !_catalogueVisible || token.IsCancellationRequested) return;
+                }
+            }
             _transfersObserved = jobs["items"] is JsonArray;
             Replace("jobs", Rows(jobs["items"]).OfType<JsonObject>().Select(x => new Item(Value(x, "id"), $"{Value(x, "name")} {Value(x, "state")} · {Value(x, "done_bytes")}/{Value(x, "total_bytes")} bytes", x)), (Select("jobs").SelectedItem as Item)?.Id);
         }
