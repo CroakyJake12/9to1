@@ -921,6 +921,8 @@ public sealed partial class ResilientProviderRoutingModelClient(
     }
     private void GuardRequestedProvider(string requestedModel, ModelRequestRoutingConstraints? constraints)
     {
+        if (constraints?.PermitsProvider(ResolveRequestedProviderId(requestedModel)) == false)
+            throw new UnauthorizedAccessException("Mesh models are disabled for this request.");
         if (constraints?.AllowCloud != false) return;
         var actual = providers.Find(ResolveRequestedProviderId(requestedModel))
             ?? throw new InvalidOperationException("The selected provider is unavailable under this request's local-only restriction.");
@@ -932,6 +934,7 @@ public sealed partial class ResilientProviderRoutingModelClient(
         var models = new List<ProviderModelDescriptor>();
         var failures = new Dictionary<string, ProviderCatalogueFailure>(StringComparer.OrdinalIgnoreCase);
         foreach (var provider in providers.Providers.Where(item =>
+            constraints?.PermitsProvider(item.Id) != false &&
             (!requirePrivateContextProvider || item is IOriginalPrivateContextModelProvider { IsLocal: true }) &&
             (onlyProvider is null || item.Id.Equals(onlyProvider, StringComparison.OrdinalIgnoreCase)) &&
             ((constraints?.AllowCloud != false && !privacy.Current.LocalOnlyMode && !RuntimeSafetyState.IsSafeMode) || item.IsLocal)))

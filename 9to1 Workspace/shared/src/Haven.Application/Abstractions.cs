@@ -350,7 +350,16 @@ public sealed record GenerationOptions(double Temperature = 0.7, int ContextLimi
     public ChatOriginalPersistentMemoryLineage? RequestedPersistentMemoryLineage { get; init; }
 }
 
-public sealed record ModelRequestRoutingConstraints(bool? AllowCloud = null, bool? AllowFallback = null);
+public sealed record ModelRequestRoutingConstraints(bool? AllowCloud = null, bool? AllowFallback = null)
+{
+    /// <summary>False also excludes remote Mesh providers labelled local.
+    /// A true value never supplies pairing, provider or disclosure authority.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AllowMesh { get; init; }
+
+    public bool PermitsProvider(string providerId) => AllowMesh != false ||
+        !string.Equals(providerId, MeshRemoteModelProvider.MeshProviderId, StringComparison.OrdinalIgnoreCase);
+}
 
 public sealed record ModelRequestContextConstraints(bool? AllowPersistentMemoryRead = null)
 {

@@ -150,11 +150,13 @@ public sealed partial class AssistantsCuiBindings
                     "Id" => row.Id,
                     "Name" => row.Name,
                     "Description" => row.Description,
+                    "Chosen" => _draft?.ContainsPreference(row.Original) == true,
+                    "Kind" => row.Original.IsBuiltIn ? "Tool" : "Connected app",
                     "AvailabilityLabel" => row.AvailabilityLabel,
                     "CanChoose" => row.CanChoose,
                     _ => null
                 };
-                return path is "Id" or "Name" or "Description" or "AvailabilityLabel" or "CanChoose";
+                return path is "Id" or "Name" or "Description" or "AvailabilityLabel" or "CanChoose" or "Chosen" or "Kind";
             case HomeCapabilityReadinessRow row when ContainsOriginalRow(row, "HomeCapabilityReadinessRows"):
                 value = path switch
                 {

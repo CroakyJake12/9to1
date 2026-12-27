@@ -27,8 +27,7 @@ public sealed partial class AssistantOriginalModelSelectionOwner : IAssistantOri
         var allowRemote = definition.Configuration.Model.AllowCloud && !policy.Privacy.LocalOnlyMode && !policy.SafeMode;
         // SAME registry/provider identities and canonical policy filter, before any
         // provider query. Its optional source owns and retains every actual child.
-        var catalogue = await Read(() => providers.GetModelsWithinOriginalSourceAsync(new ModelCataloguePolicy(AllowLocal: true,
-            AllowRemote: allowRemote), originalSynchronousScope, retainOriginalTask, token)).ConfigureAwait(false);
+        var catalogue = await Read(() => providers.GetModelsWithinOriginalSourceAsync(CataloguePolicy(definition, allowRemote), originalSynchronousScope, retainOriginalTask, token)).ConfigureAwait(false);
         await DemandCurrent().ConfigureAwait(false);
         var permissions = await Read(() => _permissions.GetOriginalPolicyAsync(token)).ConfigureAwait(false);
         await DemandCurrent().ConfigureAwait(false);
@@ -57,6 +56,8 @@ public sealed partial class AssistantOriginalModelSelectionOwner : IAssistantOri
         foreach (var observed in catalogue)
         {
             token.ThrowIfCancellationRequested();
+            if (definition.Configuration.Setup is { AllowMesh: false } &&
+                observed.ProviderId.Equals(MeshRemoteModelProvider.MeshProviderId, StringComparison.OrdinalIgnoreCase)) continue;
             var provider = _providers.Find(observed.ProviderId);
             if (provider is null || observed.IsLocal != provider.IsLocal || (!observed.IsLocal && !allowRemote)) continue;
             if (ModelPermissionEvaluator.IsBlockedForAny(permissionPolicy, observed, restricted,

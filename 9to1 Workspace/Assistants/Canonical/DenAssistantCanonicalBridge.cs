@@ -186,6 +186,7 @@ if (configuration.PrimaryConversationId is { } target && metadata.Configuration.
     private static void ValidateConfiguration(ConfiguredIdentityKind kind, AssistantConfiguration config, Guid operation)
     {
         config.Memory.ValidateUcmlPolicy();
+        config.Setup?.Validate();
         if (!Enum.IsDefined(kind) || operation == Guid.Empty || string.IsNullOrWhiteSpace(config.Name))
             throw new AssistantCommandRefusedException("A configured type, nonempty name and operation identity are required.");
         if (kind == ConfiguredIdentityKind.Specialist && (config.Proactive.AllowCheckIns || config.Proactive.AllowUnsolicitedConversations))

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DefinitionMetadata = HavenOS.Apps.Assistants.Canonical.AssistantCanonicalMembershipSource.DefinitionMetadata;
 using MembershipMetadata = HavenOS.Apps.Assistants.Canonical.AssistantCanonicalMembershipSource.MembershipMetadata;
 using Haven.Application;
 using Haven.Core;
@@ -114,6 +115,10 @@ public sealed partial class DenAssistantCanonicalBridge
         var conversation = new Conversation(conversationId, kind == AssistantConversationKind.Task ? HavenMode.Tasks : HavenMode.Chat,
             kind == AssistantConversationKind.Task ? ConversationKind.Task : ConversationKind.Chat,
             string.IsNullOrWhiteSpace(title) ? "New conversation" : title, selected?.Container.Id, null, false, false, now, now);
+        var defaults = ReadMetadata<DefinitionMetadata>(definition, DefinitionKey)?.Configuration.Setup;
+        defaults?.Validate();
+        if (defaults is { Approval: not ConversationApprovalLevel.AskForApproval } && _chat.ConversationApprovalPolicies is null)
+            throw new AssistantCommandRefusedException("The current host cannot apply the assistant’s default approval policy.");
         var metadataPending = new MembershipMetadata(1, identity.DefinitionId, operationId, kind, "pending", conversation, selected?.Project.Reference);
         var pending = new SessionRecord { Id = sessionId, NamespaceId = identity.NamespaceId, ConversationId = conversationId.ToString("D"),
             ExtensionData = WriteMetadata(null, SessionKey, metadataPending) };
@@ -125,6 +130,23 @@ public sealed partial class DenAssistantCanonicalBridge
             throw new AssistantCommandRefusedException("Another canonical row already has this ID. The pending membership is retained for inspection; no existing conversation was overwritten or adopted.");
         var actual = await _originals.Source(() => _conversations.GetAsync(conversationId, token)).ConfigureAwait(false);
         if (actual != conversation) throw new InvalidOperationException("The actual conversation write was not acknowledged with its exact original identity.");
+        // The new conversation has just been created and positively acknowledged.
+        // Copy approval cadence once. Never change a pre-existing conversation,
+        // grant resources, or bypass a separate Task/Home review.
+        var options = ReadMetadata<DefinitionMetadata>(currentDefinition, DefinitionKey)?.Configuration.Setup;
+        if (options != null && options.Approval != ConversationApprovalLevel.AskForApproval)
+        {
+            options.Validate();
+            var approvals = _chat.ConversationApprovalPolicies
+                ?? throw new AssistantCommandRefusedException("Conversation approval settings are unavailable.");
+            var before = await _originals.Source(() => approvals.ReadAsync(conversation, token)).ConfigureAwait(false);
+            if (before.Revision != 0 || before.SessionOnly || before.Level != ConversationApprovalLevel.AskForApproval)
+                throw new AssistantCommandRefusedException("The new conversation already has a permission choice. Its setting was kept.");
+            var definitionBeforeSave = await DefinitionAsync(home, identity, token).ConfigureAwait(false);
+            if (definitionBeforeSave.Revision != expectedDefinitionRevision)
+                throw new AssistantCommandRefusedException("This assistant changed while preparing its conversation. Review the pending conversation.");
+            await _originals.Source(() => approvals.SetAsync(conversation, before, options.Approval, token)).ConfigureAwait(false);
+        }
         var ready = pending with { ExtensionData = WriteMetadata(pending.ExtensionData, SessionKey, metadataPending with { Publication = "ready" }) };
         ready = await _originals.Source(() => home.Den.SaveAsync(ready, pending.Revision, Operation(operationId, "conversation.publish"), token)).ConfigureAwait(false);
         return await BindAsync(home, identity, ready, token).ConfigureAwait(false);

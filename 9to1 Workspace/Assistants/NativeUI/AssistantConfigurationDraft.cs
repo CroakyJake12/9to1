@@ -14,8 +14,9 @@ public sealed partial class AssistantConfigurationDraft
             throw new InvalidOperationException("This form edits configured Assistants only.");
         Identity = saved?.Identity;
         ExpectedRevision = saved?.Revision ?? 0;
-        _saved = Copy(saved?.Configuration ?? new AssistantConfiguration { Name = "" });
+        _saved = Copy(saved?.Configuration ?? new AssistantConfiguration { Name = "", Setup = new() });
         Configuration = Copy(_saved);
+        _advanced = _savedAdvanced = Settings.Advanced || HasAdvancedValues(Configuration);
     }
 
     public AssistantIdentity? Identity { get; private set; }
@@ -47,6 +48,18 @@ public sealed partial class AssistantConfigurationDraft
 
     public bool TrySetBoolean(string field, bool value)
     {
+        if (field == "DraftOverrideConnectors")
+        {
+            var mode = Settings.Integrations;
+            if (value != (mode != AssistantIntegrationMode.Inherit))
+                SetSetup(Settings with { Integrations = value ? AssistantIntegrationMode.Allowlist : AssistantIntegrationMode.Inherit });
+            return true;
+        }
+        if (field == "DraftMeshAccess")
+        {
+            SetSetup(Settings with { AllowMesh = value });
+            return true;
+        }
         var replacement = field switch
         {
             "DraftAllowCloud" => Configuration with { Model = Configuration.Model with { AllowCloud = value } },
@@ -72,13 +85,14 @@ public sealed partial class AssistantConfigurationDraft
     public void DiscardChanges()
     {
         Configuration = Copy(_saved); ResetUcmlPreferenceText();
+        _advanced = _savedAdvanced;
         _generation = checked(_generation + 1);
         _savedGeneration = _generation;
     }
 
     public Submission CaptureSubmission()
     {
-        if (UcmlPreferenceError.Length != 0) throw new InvalidOperationException(UcmlPreferenceError);
+        if (Advanced && UcmlPreferenceError.Length != 0) throw new InvalidOperationException(UcmlPreferenceError);
         return new(this, Identity, ExpectedRevision, _generation, Copy(Configuration));
     }
 
@@ -95,9 +109,11 @@ public sealed partial class AssistantConfigurationDraft
         Identity = observed.Identity;
         ExpectedRevision = observed.Revision;
         _saved = Copy(observed.Configuration);
+        _savedAdvanced = _saved.Setup?.Advanced ?? HasAdvancedValues(_saved);
         if (_generation == submitted.Generation)
         {
             Configuration = Copy(_saved); ResetUcmlPreferenceText();
+            _advanced = _savedAdvanced;
             _savedGeneration = _generation;
         }
         // A successful create binds newer edits to the SAME newly saved identity.

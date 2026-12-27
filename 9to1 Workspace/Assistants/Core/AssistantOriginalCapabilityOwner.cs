@@ -237,6 +237,21 @@ public sealed partial class AssistantOriginalCapabilityOwner : IAssistantOrigina
                      value.OwnerAppKey.Equals(id, StringComparison.OrdinalIgnoreCase))).ToArray(), requested, observations);
             if (configuration.ComputerUseRequested && !requested.Any(value => value.Key == "computer-device-use"))
                 AddRequested("computer-device-use", catalogue.Where(value => value.Key == "computer-device-use").ToArray(), requested, observations);
+            var preferences = configuration.Setup;
+            preferences?.Validate();
+            var inherited = preferences is { Integrations: AssistantIntegrationMode.Inherit or AssistantIntegrationMode.Blocklist };
+            if (inherited)
+            {
+                // Use only capabilities issued by this actor's current catalogue.
+                // An unavailable optional integration must not block unrelated work.
+                requested.Clear();
+                observations.Clear();
+                requested.AddRange(catalogue.Where(item => item.IsEnabled && item.IsAgentUsable &&
+                    item.Availability is CapabilityAvailability.Available or CapabilityAvailability.PermissionRequired &&
+                    item.Key != "computer-device-use" &&
+                    (preferences!.Integrations != AssistantIntegrationMode.Blocklist || !preferences.Exclusions.Contains(item.Id))));
+            }
+            if (preferences is { AllowMesh: false }) requested.RemoveAll(AssistantSetup.UsesMesh);
             var definitions = requested.DistinctBy(value => value.Id).ToArray();
             var activeCandidates = definitions.Where(value => value.IsEnabled && value.IsAgentUsable)
                 .Select(ActiveCapability.FromDefinition).ToArray();
@@ -271,7 +286,8 @@ public sealed partial class AssistantOriginalCapabilityOwner : IAssistantOrigina
                         ? "The current runtime is observed; canonical Task/Home approval remains required for each effect."
                         : "The actual current catalogue, model and prepared source context expose this runtime.";
                 }
-                observations.Add(new(definition.Key, state, reason));
+                if (!inherited || state is AssistantSupportState.Available or AssistantSupportState.RequiresAuthorization)
+                    observations.Add(new(definition.Key, state, reason));
             }
             var observed = Array.AsReadOnly(observations.ToArray());
             var selected = Array.AsReadOnly(active.ToArray());

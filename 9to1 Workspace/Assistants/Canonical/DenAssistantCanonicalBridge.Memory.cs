@@ -66,7 +66,8 @@ public sealed partial class DenAssistantCanonicalBridge
     private static GenerationOptions OriginalMemoryRoutingOptions(OriginalAssistantMemoryRequest request) => new()
     {
         RequestedRoutingConstraints = new(request.Definition.Configuration.Model.AllowCloud,
-            request.Definition.Configuration.Model.AllowFallback),
+            request.Definition.Configuration.Model.AllowFallback)
+            { AllowMesh = request.Definition.Configuration.Setup is { AllowMesh: false } ? false : null },
         RequestedContextConstraints = new(request.Definition.Configuration.Memory.Enabled)
         {
             RequireOriginalPersistentMemoryInput = request.Definition.Configuration.Memory.Enabled

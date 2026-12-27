@@ -52,14 +52,7 @@ internal sealed class AssistantConfigurationCapabilityPreferences
         if (!ReferenceEquals(submitted, _submission) || !IsCurrent(draft, submitted) ||
             !ReferenceEquals(choice.Catalogue, _catalogue) ||
             !Rows.Any(row => row.CanChoose && ReferenceEquals(row.Original, choice.Selected))) return false;
-        var preferences = choice.Selected.IsBuiltIn ? draft!.Configuration.ToolIds : draft!.Configuration.ConnectedAppIds;
-        if (!preferences.Contains(choice.PreferenceId, StringComparer.OrdinalIgnoreCase))
-        {
-            var ids = preferences.Append(choice.PreferenceId).ToArray();
-            draft.SetConfiguration(choice.Selected.IsBuiltIn
-                ? draft.Configuration with { ToolIds = ids }
-                : draft.Configuration with { ConnectedAppIds = ids });
-        }
+        draft!.TogglePreference(choice);
         Rows = []; _catalogue = null;
         Detail = "The exact observed preference is in this draft. Save configuration to keep it, or review the catalogue to choose another.";
         return true;

@@ -162,10 +162,18 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         return row.Original;
     }
     public void EditConfiguration(AssistantDefinitionSnapshot? definition)
-    { _draft = new(definition); _extraIdentityFields = definition is not null; _route = "configuration"; Refresh(); }
+    {
+        _draft = new(definition);
+        ResetGuide();
+        _sections.Clear();
+        _sections.Add("Instructions");
+        _extraIdentityFields = false;
+        _route = "configuration";
+        Refresh();
+    }
     public void ConfigurationSaved(AssistantConfigurationDraft.Submission submitted, AssistantDefinitionSnapshot saved)
     { (_draft ?? throw new InvalidOperationException("The form is unavailable.")).Acknowledge(submitted, saved); Refresh(); }
-    public void DiscardConfiguration() { _draft?.DiscardChanges(); Refresh(); }
+    public void DiscardConfiguration() { _draft?.DiscardChanges(); ResetGuide(); Refresh(); }
     public void ChooseConfiguredModel(AssistantModelChoice choice)
     {
         if (_draft is null || !_snapshot.Models.Contains(choice))
@@ -353,12 +361,13 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
             _publishedProjectSearchRevision == _projectSearchRevision && !_projectBusy && !Busy,
         "assistants.project.cancel" => _projectChooserVisible && !_projectBusy && !Busy,
         "assistants.details" => _route == "home",
+        _ when command.StartsWith("assistant.setup.", StringComparison.Ordinal) => EditorCommand(command),
         "assistants.configuration.more" => _route == "configuration" && !Busy,
         "assistants.create.start" => !Busy && !_streaming,
         "assistants.avatar.choose" or "assistants.avatar.image" or "assistants.avatar.flat" => CanChooseAvatar,
         "assistants.avatar.select" => HasCurrentAvatarRows,
         "assistants.avatar.photo" => CanChooseAvatar && CanImportPhoto,
-        "assistants.configuration.save" => _draft is not null && _draft.UcmlPreferenceError.Length == 0 && !Busy && _draft.Configuration.Name.Trim().Length != 0,
+        "assistants.configuration.save" => _draft?.CanSubmit == true && !Busy && !_guideBusy,
         "assistants.configuration.discard" => _draft?.IsDirty == true && !Busy,
         "assistants.configuration.model.choose" => CanChooseConfigurationModel,
         "assistants.configuration.models.read" => CanReadConfigurationModels,
@@ -398,6 +407,11 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         if (!IsCurrentOriginalRepeatAction(command, parameter)) return ValueTask.CompletedTask;
         if (IsActionAvailable(command) != true)
             return ValueTask.FromException(new InvalidOperationException("This Assistant action is unavailable."));
+        if (command.StartsWith("assistant.setup.", StringComparison.Ordinal))
+        {
+            _publish(() => { if (!cancellationToken.IsCancellationRequested) RunEditorCommand(command); });
+            return ValueTask.CompletedTask;
+        }
         if (command is "assistants.details" or "assistants.configuration.more")
         {
             _publish(() =>
@@ -784,11 +798,14 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         Set("EffortChoices", Enum.GetValues<EffortLevel>().Select(effort => new EffortRow(effort.ToString(), effort,
             configuration?.Model.Effort == effort ? $"{effort} · selected" : effort.ToString(), usable && _draft is not null && !Busy)).ToArray());
         Set("CanEditConfiguration", usable && !Busy && _draft is not null); Set("CanLeaveConfiguration", _draft?.IsDirty != true && !Busy);
-        Set("CanSaveConfiguration", usable && _draft is not null && _draft.UcmlPreferenceError.Length == 0 && !Busy && configuration?.Name.Trim().Length > 0);
+        Set("CanSaveConfiguration", usable && _draft?.CanSubmit == true && !Busy && !_guideBusy);
+        RefreshEditor();
         Set("CanDiscardConfiguration", usable && _draft?.IsDirty == true && !Busy);
         Set("SaveConfigurationLabel", _snapshot.IsSaving ? "Saving…" : _draft?.Identity is null ? "Create Assistant" : "Save changes");
         Set("ConfigurationStatus", _draft?.IsDirty == true ? "Unsaved changes" : "");
-        Set("ConfigurationError", _snapshot.Error ?? ""); Set("HasConfigurationError", _snapshot.Error is not null);
+        Set("ConfigurationError", _snapshot.Error is null ? "" : _snapshot.Error.Contains("catalogue", StringComparison.OrdinalIgnoreCase)
+            ? "Some models are offline. You can still edit this assistant." : _snapshot.Error);
+        Set("HasConfigurationError", _snapshot.Error is not null);
         RefreshAvatarConfiguration();
         Set("EffectivePolicyLabel", string.Join(" · ", selected?.Capabilities.Select(capability => $"{capability.Feature}: {capability.State}") ?? []));
         Set("ConfigurationSettings", (selected?.Capabilities ?? []).Where(capability => capability.Feature != "Own Assistant memory").Select(capability => new SettingRow(capability.Feature, capability.Feature,
@@ -806,7 +823,10 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         Set("ConfigurationCapabilityRows", _configurationCapabilities.HasCurrentRows(_draft) ? _configurationCapabilities.Rows : []);
         Set("CanReadConfigurationCapabilities", IsActionAvailable("assistants.configuration.capabilities.read") == true);
         Set("CanChooseConfigurationCapability", IsActionAvailable("assistants.configuration.capability.choose") == true);
-        Set("ConfigurationCapabilityStatus", _configurationCapabilities.Detail);
+        Set("ConfigurationCapabilityStatus", _configurationCapabilities.Busy ? "Checking integrations…" :
+            _configurationCapabilities.HasCurrentRows(_draft) ? _configurationCapabilities.Rows.Count == 0
+                ? "No selectable integrations are available. Review setup in Advanced." : "Select any integration to toggle it."
+            : "Review the tools and connected apps available to this assistant.");
         RefreshConfigurationInitialization();
         Set("ConfiguredToolPreferences", (configuration?.ToolIds.Count ?? 0) + " saved tool preferences");
         Set("ConfiguredAppPreferences", (configuration?.ConnectedAppIds.Count ?? 0) + " saved connected App preferences");

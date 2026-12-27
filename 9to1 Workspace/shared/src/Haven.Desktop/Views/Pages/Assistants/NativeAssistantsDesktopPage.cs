@@ -166,6 +166,7 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
             { actualSurface.BindOriginalGeneratedUiHost(generated); return true; });
             if (_attachmentPicker is { } picker) Acquire(original, () =>
             { actualSurface.BindOriginalAttachmentPicker(picker); return true; });
+            await MountSetupBarAsync(original, actualSurface, token);
             var conversation = Acquire(original, () => AttachConversation(actualSurface));
             await original.AwaitAsync(conversation.ComposerInitialization);
             await original.AwaitAsync(conversation.HeaderInitialization);
@@ -204,6 +205,8 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
                     await original.AwaitAsync(Acquire(original, scene.ToolsView.CaptureOriginalActionSettlement));
                     await original.AwaitAsync(Acquire(original, scene.RecoveryView.CaptureOriginalActionSettlement));
                 }
+                if (_setupBar is { } setupBar)
+                    await original.AwaitAsync(Acquire(original, setupBar.CaptureOriginalActionSettlement));
                 if (!await original.AwaitAsync(Acquire(original, () => surface.PrepareToCloseAsync(caller)))) return false;
                 await RequireReadyAsync(original, caller);
                 DemandPublication(surface); original.DemandPublication();
@@ -367,9 +370,15 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
                     _spaceChromeBridge?.Dispose(); _spaceChromeBridge = null;
                     if (_conversation is not null && _surface is not null)
                         _surface.Bindings.ComposerChanged -= RefreshComposer;
+                    if (_setupSource is { } guide && _surface != null) _surface.Bindings.ComposerChanged -= guide.ObserveForm;
                     return true;
                 });
             }).GetTask()));
+            if (_setupBar is { } setup)
+            {
+                var finish = await sources.AwaitAsync(sources.Invoke(() => Dispatcher.UIThread.InvokeAsync<Task>(setup.CloseAsync).GetTask()));
+                await sources.AwaitAsync(finish);
+            }
             if (_conversation is { } scene)
             {
                 var close = await sources.AwaitAsync(sources.Invoke(() =>
@@ -412,6 +421,9 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
                 CloudflareOriginalExecutionGuard.InvokeOriginal(this, () =>
                 {
                     Content = null;
+                    if (_surface != null) _surface.SetupComposerSlot.Content = null;
+                    _setupSource = null;
+                    _setupBar = null;
                     _conversation?.Dispose();
                     _conversation = null;
                     _portraits?.Dispose();

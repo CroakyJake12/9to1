@@ -103,7 +103,9 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
             _miniComputerBindings = new(_miniComputerManagement is not null, _miniComputerUnavailableReason, DispatchMiniComputerAsync, PublishSynchronous, () => !IsRetiring);
             _registry = CreateChromeRegistry(portraits);
             var home = OwnScene(new CuiSceneHost(CreateAvatarRegistry(portraits))); DemandCurrent();
-            var configuration = OwnScene(new CuiSceneHost(CreateAvatarRegistry(portraits))); DemandCurrent();
+            var configurationRegistry = CreateChromeRegistry(portraits);
+            configurationRegistry.BindAuthoredControl("assistant-setup-composer", _ => SetupComposerSlot);
+            var configuration = OwnScene(new CuiSceneHost(configurationRegistry)); DemandCurrent();
             var conversationRegistry = CreateConversationRegistry();
             var conversation = OwnScene(new CuiSceneHost(conversationRegistry));
             _richConversationScene = conversation; DemandCurrent();
@@ -129,6 +131,18 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
         }
         catch (Exception failure) { Add(failure); RequestRetirement(); throw; }
         finally { _construction.TrySetResult(); }
+    }
+
+    public ContentControl SetupComposerSlot { get; } = new()
+    { HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
+
+    public void BindSetupComposer(Control composer)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (SetupComposerSlot.Content != null || IsRetiring || _initialization != null)
+            throw new InvalidOperationException("Mount the setup bar once before opening Assistants.");
+        SetupComposerSlot.Content = composer;
+        Bindings.HasSetupComposer = true;
     }
 
     public ContentControl ProfileComposerSlot { get; } = new()
@@ -533,8 +547,11 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
             case "assistants.resources.open":
                 if (await PrepareNavigationAsync(token))
                 {
-                    PublishSynchronous(() => Bindings.EditConfiguration(_controller.Snapshot.SelectedAssistant));
-                    await ReadConfigurationModelsAsync(token);
+                    PublishSynchronous(() =>
+                    {
+                        Bindings.SetConfigurationModelSource(_controller.HasOriginalConfigurationModelCatalogue);
+                        Bindings.EditConfiguration(_controller.Snapshot.SelectedAssistant);
+                    });
                 }
                 break;
             case "assistants.configuration.back":
@@ -746,7 +763,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
     private async Task SaveConfigurationAsync(CancellationToken token)
     {
         var draft = Bindings.Draft ?? throw new InvalidOperationException("The configuration form is unavailable.");
-        var submitted = draft.CaptureSubmission();
+        var submitted = draft.ReviewForSave();
         if (_portraits is not null && submitted.Configuration.IconResourceId is { } key)
         {
             await SourceAsync(() => _portraits.PersistAsync(key, token));
@@ -786,8 +803,9 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
             }
         }
         if (_controller.Snapshot.ConversationBinding is not null)
-            await SourceAsync(() => _controller.ListAvailableModelsAsync(token));
-        await ReadConfigurationModelsAsync(token);
+            await RefreshOriginalConversationModelsAsync(token);
+        if (ReferenceEquals(draft, Bindings.OriginalDraft) && !draft.IsDirty)
+            PublishSynchronous(() => Bindings.ShowWork());
     }
 
     private async Task SaveDraftAsync(CancellationToken token)

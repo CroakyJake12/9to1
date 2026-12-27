@@ -47,6 +47,8 @@ public sealed record AssistantProactivePreferences(bool Enabled = false, bool Al
 public sealed record AssistantConfiguration
 {
     public required string Name { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public AssistantSetup? Setup { get; init; }
     public string? IconResourceId { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? PrimaryConversationId { get; init; }

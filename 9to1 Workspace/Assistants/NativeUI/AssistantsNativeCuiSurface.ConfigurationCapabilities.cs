@@ -67,5 +67,8 @@ public sealed partial class AssistantsNativeCuiSurface
                         Bindings.SetConfigurationCapabilityBusy(false);
                 });
         }
+        if (!IsRetiring && Bindings.ShowingConfiguration && ReferenceEquals(Bindings.OriginalDraft, submitted.Owner) &&
+            _configurationCapabilityRequest == request && submitted.Owner.Revision != submitted.Generation)
+            await ReadConfigurationCapabilitiesAsync(token);
     }
 }

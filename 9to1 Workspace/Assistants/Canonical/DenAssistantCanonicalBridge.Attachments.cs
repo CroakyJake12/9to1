@@ -39,6 +39,7 @@ public sealed partial class DenAssistantCanonicalBridge
             RequestedRoutingConstraints = new(options.RequestedRoutingConstraints?.AllowCloud != false &&
                 _originals.Invoke(() => owner is ITaskOriginalAttachmentEgressSource egress &&
                     egress.CanUseOriginalTaskAttachmentEgress(input)), false)
+                { AllowMesh = options.RequestedRoutingConstraints?.AllowMesh }
         };
     }
 }

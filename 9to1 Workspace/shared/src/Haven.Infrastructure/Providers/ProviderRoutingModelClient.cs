@@ -88,6 +88,8 @@ public sealed class ProviderRoutingModelClient(
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var resolved = Resolve(request.Model);
+        if (request.Options?.RequestedRoutingConstraints?.PermitsProvider(resolved.Provider.Id) == false)
+            throw new UnauthorizedAccessException("Mesh models are disabled for this request.");
         ValidateExplicitBinding(resolved.Provider.Id, resolved.ModelName, request.ReasoningId,
             request.ReasoningTargetProviderId, request.ReasoningTargetModelName);
         await OriginalPrivateContextDispatch.ValidateProviderAsync(request.Options, resolved.Provider, cancellationToken).ConfigureAwait(false);
@@ -101,6 +103,8 @@ public sealed class ProviderRoutingModelClient(
     public async Task<string> CompleteAsync(OllamaChatRequest request, CancellationToken cancellationToken)
     {
         var resolved = Resolve(request.Model);
+        if (request.Options?.RequestedRoutingConstraints?.PermitsProvider(resolved.Provider.Id) == false)
+            throw new UnauthorizedAccessException("Mesh models are disabled for this request.");
         await OriginalPrivateContextDispatch.ValidateProviderAsync(request.Options, resolved.Provider, cancellationToken).ConfigureAwait(false);
         return await NamedReasoningDispatch.Complete(resolved.Provider, request with { Model = resolved.ModelName }, cancellationToken).ConfigureAwait(false);
     }
@@ -111,6 +115,8 @@ public sealed class ProviderRoutingModelClient(
     public async Task<OllamaToolResponse> ChatWithToolsAsync(OllamaToolRequest request, CancellationToken cancellationToken)
     {
         var resolved = Resolve(request.Model);
+        if (request.Options?.RequestedRoutingConstraints?.PermitsProvider(resolved.Provider.Id) == false)
+            throw new UnauthorizedAccessException("Mesh models are disabled for this request.");
         ValidateExplicitBinding(resolved.Provider.Id, resolved.ModelName, request.ReasoningId,
             request.ReasoningTargetProviderId, request.ReasoningTargetModelName);
         await OriginalPrivateContextDispatch.ValidateProviderAsync(request.Options, resolved.Provider, cancellationToken).ConfigureAwait(false);

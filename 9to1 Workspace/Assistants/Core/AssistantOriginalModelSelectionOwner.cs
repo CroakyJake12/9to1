@@ -45,8 +45,7 @@ public sealed partial class AssistantOriginalModelSelectionOwner : IAssistantOri
         var allowRemote = definition.Configuration.Model.AllowCloud && !privacy.LocalOnlyMode && !safeMode;
         // The canonical registry filters providers BEFORE contacting them. Filtering a
         // returned remote list would already have violated local-only catalogue privacy.
-        var catalogue = await AwaitOriginalAsync(_providers.GetModelsAsync(new ModelCataloguePolicy(AllowLocal: true,
-            AllowRemote: allowRemote), token)).ConfigureAwait(false);
+        var catalogue = await AwaitOriginalAsync(_providers.GetModelsAsync(CataloguePolicy(definition, allowRemote), token)).ConfigureAwait(false);
         await DemandUnchangedActorAndPrivacyAsync(actor!, privacy, safeMode, token).ConfigureAwait(false);
         var permissionPolicy = await AwaitOriginalAsync(_permissions.GetOriginalPolicyAsync(token)).ConfigureAwait(false);
         await DemandUnchangedActorAndPrivacyAsync(actor!, privacy, safeMode, token).ConfigureAwait(false);
@@ -73,6 +72,13 @@ public sealed partial class AssistantOriginalModelSelectionOwner : IAssistantOri
     private static bool ValidPersonalActor(AuthenticatedResourceActor? actor) => actor is not null
         && !string.IsNullOrWhiteSpace(actor.ActorId) && !string.IsNullOrWhiteSpace(actor.ProfileId)
         && !string.IsNullOrWhiteSpace(actor.AuthenticationRevision) && actor.AccountId is null && actor.OrganisationId is null;
+    private ModelCataloguePolicy CataloguePolicy(AssistantDefinitionSnapshot definition, bool allowRemote) =>
+        new(AllowLocal: true, AllowRemote: allowRemote,
+            AllowedProviderIds: definition.Configuration.Setup is { AllowMesh: false }
+                ? _providers.Providers.Select(provider => provider.Id)
+                    .Where(id => !id.Equals(MeshRemoteModelProvider.MeshProviderId, StringComparison.OrdinalIgnoreCase))
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase) : null);
+
     private static bool Preferred(AssistantModelChoice choice, AssistantModelPreferences preference) =>
         (string.IsNullOrWhiteSpace(preference.ProviderId) || choice.ProviderId.Equals(preference.ProviderId, StringComparison.OrdinalIgnoreCase))
         && !string.IsNullOrWhiteSpace(preference.ModelId)
