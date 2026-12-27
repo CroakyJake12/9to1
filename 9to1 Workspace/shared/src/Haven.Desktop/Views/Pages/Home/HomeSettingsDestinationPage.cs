@@ -95,6 +95,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             _external = new(_dulche, RunAuthorizedAsync);
             _externalHost.Child = _external;
         }
+        MountPersonalFields();
         _loader.BindAuthoredControl("home-settings-dulche-provider-host", _ => _externalHost);
         _loader.BindAuthoredControl("home-settings-legacy-owner-host", _ => _legacyHost);
         _loader.SetThemePreferenceContext(source.Context);
@@ -286,6 +287,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
 
     private void DeactivateAdditionalOwners()
     {
+        LeavePersonalPage();
         if (_externalActive) _external?.Deactivate();
         _externalActive = false;
         _additionalCategory = null;
@@ -297,6 +299,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         if (!_active || !IsAlive || _additionalCategory == _category) return;
         DeactivateAdditionalOwners();
         _additionalCategory = _category;
+        if (PersonalPage) PublishPersonal();
         if (_category == "ai-providers" && _external is not null)
         {
             _externalActive = true;
@@ -360,6 +363,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         "SettingsInterfaceScaleRevert" => CanRevertInterfaceScale,
         "SettingsNarrowNavigation" => _active && IsAlive && _narrowLayout == true,
         "SettingsNarrowClose" => _active && IsAlive && _narrowNavOpen,
+        _ when command.StartsWith("Personal.", StringComparison.Ordinal) => PersonalAvailable(command),
         _ when IsLocalGeneralCommand(command) => LocalGeneralActionAvailable(command),
         _ when IsV10SandboxCommand(command) => V10SandboxActionAvailable(command),
         "SettingsReviewPermissions" => _category == "security-permissions" && OpenPermissionReviewAsync is not null,
@@ -388,6 +392,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         if (IsV10ActiveWorkCommand(command)) return new(RunV10ActiveWorkActionAsync(command, parameter, cancellationToken));
         if (IsV10ScheduledWorkCommand(command)) return new(RunV10ScheduledWorkActionAsync(command, parameter, cancellationToken));
         if (IsV10AgentCommand(command)) return new(RunV10AgentActionAsync(command, parameter, cancellationToken));
+        if (command.StartsWith("Personal.", StringComparison.Ordinal)) return new(RunPersonalAsync(command, parameter, cancellationToken));
         if (IsLocalGeneralCommand(command)) return new(RunLocalGeneralActionAsync(command, cancellationToken));
         if (IsV10SandboxCommand(command)) return new(RunV10SandboxActionAsync(command, parameter, cancellationToken));
         if (command == "SettingsReviewPermissions")
@@ -798,6 +803,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         AutomationProperties.SetName(this, $"{scope} settings, {(_themePage == ThemePage.Palette ? CategoryTitle : item.Label)}");
         _bindings.Set("SettingsCatalogScope", scope);
         _bindings.Set("SettingsCatalogTitle", item.Label);
+        PublishPersonal();
         _bindings.Set("SettingsCatalogDescription", item.Description);
         PublishKeyboardReference();
         var globalGeneral = item.Key == "global-general";
@@ -1277,6 +1283,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         await Join(_accentEditor.CloseAndDrainAsync());
         await Join(_loader.WhenActionsIdleAsync());
         try { _external?.Dispose(); _legacy?.Dispose(); } catch (Exception cause) { failures.Add(cause); }
+        ForgetSession();
+        _cloud.Dispose();
         _externalHost.Child = null;
         var disposed = false;
         try { _loader.Dispose(); disposed = true; } catch (Exception cause) { failures.Add(cause); }
