@@ -29,6 +29,14 @@ internal unsafe partial class X11Window
         public IDisposable? Timeout;
     }
 
+    // Opt-in protocol stages only. Do not emit window ids, locations,
+    // selection data or file names, even for malformed transfers.
+    private static readonly bool TraceDrops = Environment.GetEnvironmentVariable("AVALONIA_X11_TRACE_DND") == "1";
+    private static void TraceDrop(string stage)
+    {
+        if (TraceDrops) Console.Error.WriteLine("X11 drop: " + stage);
+    }
+
     private DropOffer? _dropOffer;
     private IntPtr DndAtom(string name) => _x11.Atoms.GetAtom(name);
     private void AdvertiseDrops()
@@ -45,6 +53,7 @@ internal unsafe partial class X11Window
             return false;
         if (ev.type == XEventName.SelectionNotify && ev.SelectionEvent.selection == DndAtom("XdndSelection"))
         {
+            TraceDrop("selection notified");
             CompleteDrop(ev.SelectionEvent);
             return true;
         }
@@ -57,6 +66,7 @@ internal unsafe partial class X11Window
             ForgetDrop();
             var flags = unchecked((uint)m.ptr2.ToInt64());
             var version = flags >> 24;
+            TraceDrop($"source offered v{version}");
             var offer = new DropOffer { Source = m.ptr1 };
             _dropOffer = offer;
             if (version is >= 3 and <= 5)
@@ -89,10 +99,13 @@ internal unsafe partial class X11Window
                 current.Location = point;
                 current.Target = DropTargetAt(point);
             }
+            if (TraceDrops)
+                TraceDrop($"position format={current.Format != IntPtr.Zero} owner={current.Owner != IntPtr.Zero} target={current.Target != null}");
             SendDropReply(current, true, current.Target != null);
             return true;
         }
         if (m.message_type != DndAtom("XdndDrop")) return false;
+        TraceDrop("release");
         if (current.Target == null || !TryDropPoint(false, out var release) ||
             DropTargetAt(release) != current.Target || current.Owner != XGetSelectionOwner(_x11.Display, DndAtom("XdndSelection")))
         {
@@ -100,6 +113,7 @@ internal unsafe partial class X11Window
             ForgetDrop();
             return true;
         }
+        TraceDrop("requesting selection");
         current.Location = release;
         current.Pending = true;
         current.Time = m.ptr3;
@@ -171,8 +185,10 @@ internal unsafe partial class X11Window
                 offer.Target == null || DropTargetAt(offer.Location) != offer.Target ||
                 AvaloniaLocator.Current.GetService<IDragDropDevice>() is not { } device || _inputRoot is not { } root)
                 return;
+            TraceDrop("receiving selection");
             var data = ReadDropData(offer, ev.property);
             if (data == null) return;
+            TraceDrop("offering data");
             using (data)
             {
                 DragDropEffects Raise(RawDragEventType type)
@@ -197,6 +213,7 @@ internal unsafe partial class X11Window
         }
         finally
         {
+            TraceDrop(accepted ? "accepted" : "declined");
             SendDropReply(offer, false, accepted);
             ForgetDrop();
         }

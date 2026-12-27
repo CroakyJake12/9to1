@@ -143,6 +143,10 @@ case "${1:-paths}" in
         flock -n 9 || { printf >&2 'A pilot is already open for this profile.\n'; exit 2; }
         cd -- "$stage"
         chromium_env=()
+        # Opt in to bounded protocol diagnostics without inheriting other host settings.
+        if [[ "${AVALONIA_X11_TRACE_DND:-}" == 1 ]]; then
+            chromium_env+=( AVALONIA_X11_TRACE_DND=1 )
+        fi
         if pinned_chromium_manifest "$stage/$chromium_rel"; then
             chromium_env+=( "HAVEN_CHROMIUM_RUNTIME_MANIFEST=$stage/$chromium_rel" )
         fi
