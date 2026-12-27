@@ -2181,7 +2181,7 @@ public sealed partial class ChatSessionService(
                 var originalRequest = new OllamaChatRequest(turnModel.Name, review?.Messages ?? requestMessages,
                     effort, NativeClock.WithFreshSnapshot(review is null ? system :
                         goalExecution ? ObjectiveReview.Instructions : language == null ? ReviewInstruction(reviewPasses) :
-                        "Review the proposed translation against the original text, correcting mistakes. " + language.Directive()),
+                        "The user message is an internal JSON review packet. Review its \"result\" translation against the original \"objective\" text, correcting mistakes. Return only the final translated text, never the JSON review packet. " + language.Directive()),
                     Options: review is null ? generationOptions : generationOptions is null ? null : generationOptions with { SpecialistId = null })
                 {
                     ExecutionContext = await ProviderContextAsync(originalResponse?.ActionId ?? parentActionId).ConfigureAwait(false),
@@ -2389,7 +2389,7 @@ public sealed partial class ChatSessionService(
                     }
                     if (!goalExecution)
                     {
-                        var answer = review.Output.ToString();
+                        var answer = review.ReadReviewedAnswer();
                         if (string.IsNullOrWhiteSpace(answer))
                             throw new InvalidOperationException("The model returned no reviewed answer.");
                         buffer.Clear().Append(answer);
