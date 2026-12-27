@@ -218,9 +218,9 @@
             <Container id="dev-editor-context" Type="Grid" ColumnSizes="{Binding LayoutEditorContextColumns}" RowSizes="{Binding LayoutEditorContextRows}" CellGap="4" Padding="12 6" MinHeight="36">
               <Text text="{Binding EditorTitle}" TextTrimming="CharacterEllipsis" AccessibleName="Selected source and draft revision" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" />
               <Container Type="Wrap" CellGap="4" Column="{Binding LayoutEditorActionsColumn}" Row="{Binding LayoutEditorActionsRow}">
-                <Button Content="Find and go to" Action="dev.layout.find" Selected="{Binding LayoutFindVisible}" FontSize="11" Padding="9 6" />
-                <Button Content="Line endings" Action="dev.layout.line-endings" Selected="{Binding LayoutLineEndingsVisible}" FontSize="11" Padding="9 6" />
-                <Button Content="Compare" Action="dev.layout.review" Tooltip="Show the original file and your draft" Selected="{Binding LayoutReviewVisible}" FontSize="11" Padding="9 6" />
+                <Button Content="Find" Tooltip="Find and go to" Action="dev.layout.find" CornerRadius="17" Selected="{Binding LayoutFindVisible}" FontSize="11" Padding="9 6" />
+                <Button Content="Line endings" Action="dev.layout.line-endings" CornerRadius="17" Selected="{Binding LayoutLineEndingsVisible}" FontSize="11" Padding="9 6" />
+                <Button Content="Compare" Action="dev.layout.review" CornerRadius="17" Tooltip="Show the original file and your draft" Selected="{Binding LayoutReviewVisible}" FontSize="11" Padding="9 6" />
               </Container>
             </Container>
           </Container>
@@ -318,8 +318,8 @@
           </Container>
           <Container id="dev-editor-actions" Type="Vertical Stack" CellGap="5" Row="2" Padding="10 6" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 1 0 0">
             <Container Type="Wrap" CellGap="6">
-              <Button id="dev-undo-source-edit" action="dev.undo-source-edit" content="Undo" accessible-name="Undo the last edit in this document; saving still requires review" Interactive="{Binding CanUndoSourceEdit}" FontSize="11" Padding="9 6" MinHeight="30" />
-              <Button id="dev-redo-source-edit" action="dev.redo-source-edit" content="Redo" accessible-name="Redo the next edit in this document; saving still requires review" Interactive="{Binding CanRedoSourceEdit}" FontSize="11" Padding="9 6" MinHeight="30" />
+              <Button id="dev-undo-source-edit" action="dev.undo-source-edit" CornerRadius="17" content="Undo" accessible-name="Undo the last edit in this document; saving still requires review" Interactive="{Binding CanUndoSourceEdit}" FontSize="11" Padding="9 6" MinHeight="30" />
+              <Button id="dev-redo-source-edit" action="dev.redo-source-edit" CornerRadius="17" content="Redo" accessible-name="Redo the next edit in this document; saving still requires review" Interactive="{Binding CanRedoSourceEdit}" FontSize="11" Padding="9 6" MinHeight="30" />
               <Button id="dev-preview-edit" action="dev.preview-edit" content="Review changes" Interactive="{Binding CanPreview}" IsVisible="{Binding ShowReviewCommand}" AccentRole="Primary" FontSize="12" Padding="13 7" CornerRadius="16" MinHeight="32" />
               <Button id="dev-apply-edit" action="dev.apply-edit" content="Apply reviewed" Interactive="{Binding CanApply}" IsVisible="{Binding ShowApplyCommand}" AccentRole="Primary" FontSize="12" Padding="13 7" CornerRadius="16" MinHeight="32" />
               <Button id="dev-save-current" action="dev.save-current" content="Save file" AccentRole="Primary" accessible-name="Save this reviewed file" Interactive="{Binding CanSaveCurrent}" IsVisible="{Binding ShowCurrentSave}" FontSize="12" Padding="13 7" CornerRadius="16" MinHeight="32" />
@@ -348,10 +348,10 @@
         <Container id="dev-cui-designer-section" Type="Grid" RowSizes="Auto Auto 1fr" CellGap="8" Background="{Resource CuiWorkspaceBrush}"
                    Padding="12" IsVisible="{Binding LayoutPreviewVisible}" Column="{Binding LayoutPreviewColumn}" Row="{Binding LayoutPreviewRow}" RowSpan="{Binding LayoutSideRowSpan}">
           <Container Type="Wrap" CellGap="8" Padding="4 0">
-            <Text Text="9UI visual editor" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <Text Text="9UI" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
             <Text IsVisible="{Binding OperationLiveStaticVisual}" Text="{Binding CuiDraftPreviewBadge}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" AccessibleName="Preview revision state" />
           <Container Type="Horizontal Stack" IsVisible="{Binding OperationLiveStaticVisual}">
-              <Button id="dev-preview-cui-draft" action="dev.preview-cui-draft" content="Refresh preview" AccessibleName="Refresh 9UI preview from the current draft" MinHeight="36" IsVisible="{Binding CuiDraftPreviewHasSource}" Interactive="{Binding CanPreviewCuiDraft}" />
+              <Button id="dev-preview-cui-draft" action="dev.preview-cui-draft" CornerRadius="17" content="Refresh" Tooltip="Refresh preview" AccessibleName="Refresh 9UI preview from the current draft" MinHeight="36" IsVisible="{Binding CuiDraftPreviewHasSource}" Interactive="{Binding CanPreviewCuiDraft}" />
             </Container>
             <Text Text="{Binding OperationLiveSavedVisualNotice}" IsVisible="{Binding OperationLiveSavedVisual}" TextWrapping="Wrap" FontSize="13" VerticalAlignment="Center" />
             <Container Type="Horizontal Stack" CellGap="4" IsVisible="{Binding CuiDraftPreviewHasSource}">
@@ -360,18 +360,18 @@
               <Button id="dev-visual-redo-source-edit" Action="dev.redo-source-edit" Content="Redo" MinHeight="36"
                       AccessibleName="Redo the next edit in this draft" Interactive="{Binding CanRedoSourceEdit}" />
             </Container>
-            <Button id="dev-preview-toggle-components" Action="dev.preview.components" Content="Components" AccessibleName="Show or hide the component tree and properties" MinHeight="36" Selected="{Binding DraftPreviewShowComponents}" IsVisible="{Binding CuiDraftPreviewShowInlineComponents}" />
+            <Button id="dev-preview-toggle-components" Action="dev.preview.components" CornerRadius="17" Content="Components" AccessibleName="Show or hide the component tree and properties" MinHeight="36" Selected="{Binding DraftPreviewShowComponents}" IsVisible="{Binding CuiDraftPreviewShowInlineComponents}" />
             <Button id="dev-preview-open-components-full" Action="dev.preview.open-components-full" Content="Open components in Visual"
                     MinHeight="36" IsVisible="{Binding CuiDraftPreviewShowFullComponents}"
                     Tooltip="Open the component tree in full Visual. Use Code + Visual to return to both panes." />
-            <Button id="dev-preview-toggle-details" Action="dev.preview.details" Content="Details" MinHeight="36" Selected="{Binding DraftPreviewShowDetails}" />
+            <Button id="dev-preview-toggle-details" Action="dev.preview.details" CornerRadius="17" Content="Details" MinHeight="36" Selected="{Binding DraftPreviewShowDetails}" />
+          </Container>
+          <Container id="dev-static-preview-details" Type="Vertical Stack" Row="1" CellGap="8" MaxHeight="145" VerticalScrolling="True"
+                     IsVisible="{Binding DraftPreviewShowDetails}" Background="{Resource CuiPanelBrush}" Padding="12 8" CornerRadius="10">
             <Text Text="{Binding CuiDraftPreviewPickHint}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"
                   Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding CuiDraftPreviewCanPick}" />
             <Text Text="{Binding CuiLiveReloadStatus}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"
                   Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding CuiDraftPreviewHasSource}" AccessibleName="Live Reload mode in the visual editor toolbar" />
-          </Container>
-          <Container id="dev-static-preview-details" Type="Vertical Stack" Row="1" CellGap="8" MaxHeight="145" VerticalScrolling="True"
-                     IsVisible="{Binding DraftPreviewShowDetails}" Background="{Resource CuiPanelBrush}" Padding="12 8" CornerRadius="10">
             <Text text="{Binding CuiDraftPreviewStatus}" text-wrapping="Wrap" accessible-name="Preview status" />
           <Text text="{Binding CuiDraftPreviewSubset}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
           <Text text="Preview refresh mode" font-size="13" font-weight="700" />

@@ -177,6 +177,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             {
                 ContentFactory = WorkspaceSection,
                 BodiesOwnScrolling = true,
+                Margin = new Thickness(12, 4, 12, 12),
                 TitleFactory = tool => WorkspaceTools.FirstOrDefault(t => t.Tool == tool) is { } entry ? entry.Title : tool,
                 Name = "dev-workspace-layout"
             };

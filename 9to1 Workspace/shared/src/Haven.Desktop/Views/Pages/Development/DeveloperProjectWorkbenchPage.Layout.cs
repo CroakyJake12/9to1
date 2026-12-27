@@ -63,7 +63,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         // small no-target notice should not displace a second editor-sized pane.
         var editorWidth = Math.Max(0, _workbenchWidth - (offset == 1 ? WorkbenchExplorerWidth : 0)) *
             (splitAcross ? 1 - SplitSecondaryFraction : 1);
-        var compactEditorHeader = _workspaceActive || editorWidth < 560;
+        var compactEditorHeader = editorWidth < 460;
         var preview = _workbenchPanel == "preview";
         var details = _workbenchFind || _workbenchLineEndings || _workbenchReview || _manualRecoveryCandidates.Count != 0;
         var detailsBesideEditor = details && !split && _workbenchWidth - (explorer ? WorkbenchExplorerWidth : 0) >= 900;

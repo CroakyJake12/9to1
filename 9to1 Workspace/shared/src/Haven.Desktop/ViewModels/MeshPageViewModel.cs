@@ -158,6 +158,8 @@ public sealed class MeshPageViewModel : ObservableObject, IDisposable
         }
     }
 
+    internal bool ShowingSummary => Status == BuildSummary();
+
     private string BuildSummary()
     {
         var synchronization = $"{SyncDeliveries.Count} synchronization result{(SyncDeliveries.Count == 1 ? string.Empty : "s")}";

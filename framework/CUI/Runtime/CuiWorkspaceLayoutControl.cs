@@ -194,9 +194,9 @@ public sealed class CuiWorkspaceLayoutControl : Panel, IDisposable
             var root = new Panel();
             var head = new Border
             {
-                Height = 36,
-                Padding = new Thickness(12, 0, 8, 0),
-                BorderThickness = new Thickness(0, 0, 0, 1)
+                Height = 48,
+                Padding = new Thickness(Editing ? 12 : 4, 3, 4, 5),
+                BorderThickness = new Thickness(0)
             };
             var body = new ScrollViewer
             {
@@ -208,7 +208,7 @@ public sealed class CuiWorkspaceLayoutControl : Panel, IDisposable
             var dock = new DockPanel();
             DockPanel.SetDock(head, Dock.Top);
             dock.Children.Add(head);
-            dock.Children.Add(body);
+            dock.Children.Add(new Border { Child = body, CornerRadius = new CornerRadius(16), ClipToBounds = true });
             root.Children.Add(dock);
             AutomationProperties.SetName(head, TitleOf(anchor) + " window");
 
@@ -257,13 +257,32 @@ public sealed class CuiWorkspaceLayoutControl : Panel, IDisposable
         if (members.Count > 1)
         {
             var active = Model.ActiveToolOf(anchor);
-            var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+            var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
             foreach (var tool in members)
             {
                 var isActive = tool == active;
                 var tab = new Button
                 {
                     Content = TitleOf(tool),
+                    Template = new Avalonia.Controls.Templates.FuncControlTemplate<Button>((owner, _) =>
+                    {
+                        var pill = new Border
+                        {
+                            CornerRadius = new CornerRadius(18),
+                            Padding = new Thickness(13, 8),
+                            Child = new TextBlock
+                            {
+                                Text = TitleOf(tool), FontSize = 13,
+                                FontWeight = isActive ? FontWeight.Bold : FontWeight.Medium,
+                                VerticalAlignment = VerticalAlignment.Center
+                            }
+                        };
+                        void Paint() => pill.Background = isActive ? _panel2Brush : owner.IsPointerOver ? _panelBrush : Brushes.Transparent;
+                        Paint();
+                        owner.PointerEntered += (_, _) => Paint();
+                        owner.PointerExited += (_, _) => Paint();
+                        return pill;
+                    }),
                     Background = isActive ? _panel2Brush : Brushes.Transparent,
                     CornerRadius = new CornerRadius(14),
                     FontSize = 12.5,
@@ -273,11 +292,6 @@ public sealed class CuiWorkspaceLayoutControl : Panel, IDisposable
                     MinHeight = 28,
                     VerticalAlignment = VerticalAlignment.Center
                 };
-                if (isActive)
-                {
-                    tab.Bind(Button.BackgroundProperty, this.GetResourceObservable("CuiAccentPrimaryBrush"));
-                    tab.Bind(Button.ForegroundProperty, this.GetResourceObservable("CuiAccentPrimaryForegroundBrush"));
-                }
                 AutomationProperties.SetName(tab, TitleOf(tool) + (isActive ? " tab, selected" : " tab"));
                 var capturedTool = tool;
                 var capturedAnchor = anchor;
@@ -613,7 +627,7 @@ public sealed class CuiWorkspaceLayoutControl : Panel, IDisposable
         else if (_drag is not null && _drag.Pointer == e.Pointer && _drag.Active) CancelDrag();
     }
 
-    private double Gap => Editing ? 7 : 2;
+    private double Gap => Editing ? 10 : 12;
 
     protected override Size MeasureOverride(Size availableSize)
     {
@@ -638,7 +652,7 @@ public sealed class CuiWorkspaceLayoutControl : Panel, IDisposable
             var rect = cells[view.Anchor];
             view.Bounds = rect;
             view.Root.Arrange(rect);
-            var headHeight = view.Head.IsVisible ? 36 : 0;
+            var headHeight = view.Head.IsVisible ? view.Head.Height : 0;
             view.HeadBounds = new Rect(rect.X, rect.Y, rect.Width, headHeight);
             var handles = view.Handles;
             var showHandles = Editing && _drag is null;

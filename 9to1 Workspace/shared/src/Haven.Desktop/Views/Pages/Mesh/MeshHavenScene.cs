@@ -26,25 +26,37 @@ internal sealed partial class MeshHavenScene : IDisposable
         Set(Root, HavenProperties.Gap, HavenLength.Px(12));
         Set(Root, HavenProperties.Background, "Transparent");
 
-        var header = new Container { Name = "Mesh.Header", Layout = HavenLayout.Grid, Columns = "Auto 1fr Auto", Rows = "auto" };
+        var header = new Container { Name = "Mesh.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto Auto", Rows = "auto" };
         Set(header, HavenProperties.Gap, HavenLength.Px(12));
         Set(header, HavenProperties.Width, HavenLength.Percent(100));
         Set(header, HavenProperties.MaxWidth, HavenLength.Px(1120));
         Set(header, HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Center);
-        header.Add(IconTile("devices-network", 40, "AccentMuted", "AccentSecondary"));
         var titleStack = new Container { Layout = HavenLayout.Vertical };
-        Set(titleStack, HavenProperties.Column, 1);
+        titleStack.Add(Caption("YOUR DEVICES"));
         Set(titleStack, HavenProperties.Gap, HavenLength.Px(2));
-        var title = Heading("Mesh", TextLevel.H1);
+        var title = Heading("Mesh & devices", TextLevel.H1);
         title.Name = "Mesh.Title";
         titleStack.Add(title);
-        var subtitle = Caption("Connect trusted devices to share files, clipboard, sync and assistants running on them.");
+        var subtitle = Caption("Continue work across your authorised devices.");
         Set(subtitle, HavenProperties.FontSize, 12.5d);
         titleStack.Add(subtitle);
         header.Add(titleStack);
-        RefreshButton = Button("Mesh.Refresh", "Refresh", ButtonVariant.Secondary, "refresh");
+        RefreshButton = IconButton("Mesh.Refresh", "refresh", "Refresh Mesh");
+        var pair = Button("Mesh.Pairing.Toggle", "Pair device", ButtonVariant.Primary, "plus");
+        Set(pair, HavenProperties.Column, 2);
+        Set(pair, HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+        pair.Invoked += (_, _) =>
+        {
+            _pairing = !_pairing;
+            _details = null;
+            pair.Content = _pairing ? "Close" : "Pair device";
+            pair.IconKey = _pairing ? "close" : "plus";
+            pair.Accessibility.AccessibleName = _pairing ? "Close pairing" : "Pair device";
+            Render();
+        };
+        header.Add(pair);
         RefreshButton.Accessibility.AccessibleName = "Refresh Mesh";
-        Set(RefreshButton, HavenProperties.Column, 2);
+        Set(RefreshButton, HavenProperties.Column, 1);
         Set(RefreshButton, HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         RefreshButton.Invoked += async (_, _) => await RunAndRenderAsync(token => _viewModel.RefreshAsync(token));
         header.Add(RefreshButton);
@@ -85,6 +97,8 @@ internal sealed partial class MeshHavenScene : IDisposable
     private void Render()
     {
         StatusText.Content = _viewModel.Status;
+        Set(StatusText, HavenProperties.Visibility, _viewModel.HasError || !_viewModel.ShowingSummary
+            ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         Set(StatusText, HavenProperties.Foreground, _viewModel.HasError ? "Danger" : "TextSecondary");
         foreach (var child in ContentPanel.Children.ToArray()) ContentPanel.Remove(child);
         if (_viewModel.HasError) BuildErrorCard(ContentPanel);
@@ -150,9 +164,9 @@ internal sealed partial class MeshHavenScene : IDisposable
         Set(card, HavenProperties.Width, HavenLength.Percent(100));
         Set(card, HavenProperties.Background, "SurfaceRaised");
         Set(card, HavenProperties.BorderColor, "Border");
-        Set(card, HavenProperties.BorderWidth, HavenLength.Px(1));
-        Set(card, HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(14)));
-        Set(card, HavenProperties.Padding, HavenThickness.Parse("16px 18px"));
+        Set(card, HavenProperties.BorderWidth, HavenLength.Px(0));
+        Set(card, HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(20)));
+        Set(card, HavenProperties.Padding, HavenThickness.Parse("22px 22px"));
         Set(card, HavenProperties.Gap, HavenLength.Px(8));
         return card;
     }
@@ -169,7 +183,7 @@ internal sealed partial class MeshHavenScene : IDisposable
         var text = new HavenText(content) { Level = level };
         var (size, weight) = level switch
         {
-            TextLevel.H1 => (26d, 750),
+            TextLevel.H1 => (30d, 800),
             TextLevel.H2 => (16d, 700),
             TextLevel.H3 => (14d, 700),
             TextLevel.H4 => (12.5d, 650),
@@ -220,8 +234,8 @@ internal sealed partial class MeshHavenScene : IDisposable
         var button = new HavenButton { Name = name, Content = content, Variant = variant, IconKey = iconKey };
         button.Accessibility.AccessibleName = string.IsNullOrWhiteSpace(content) ? iconKey : content;
         Set(button, HavenProperties.MinHeight, HavenLength.Px(30));
-        Set(button, HavenProperties.Padding, HavenThickness.Parse(string.IsNullOrWhiteSpace(content) ? "6px" : "12px 8px"));
-        Set(button, HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(8)));
+        Set(button, HavenProperties.Padding, HavenThickness.Parse(string.IsNullOrWhiteSpace(content) ? "6px" : "9px 16px"));
+        Set(button, HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(19)));
         Set(button, HavenProperties.FontSize, 12d);
         Set(button, HavenProperties.FontWeight, 650);
         return button;
@@ -266,7 +280,7 @@ internal sealed partial class MeshHavenScene : IDisposable
         Set(pill, HavenProperties.Background, "Surface");
         Set(pill, HavenProperties.BorderColor, "Border");
         Set(pill, HavenProperties.BorderWidth, HavenLength.Px(1));
-        Set(pill, HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(999)));
+        Set(pill, HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(14)));
         Set(pill, HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         var icon = new HavenIcon { Key = iconKey };
         Set(icon, HavenProperties.Width, HavenLength.Px(12));

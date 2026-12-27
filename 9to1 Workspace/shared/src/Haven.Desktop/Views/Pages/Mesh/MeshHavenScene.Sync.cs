@@ -16,16 +16,10 @@ internal sealed partial class MeshHavenScene
 
     private void BuildSynchronizationContent(Container parent)
     {
-        var card = Card("Mesh.Synchronization");
-        card.Add(Heading("Synchronization", TextLevel.H2));
-        card.Add(Muted("A resource is shared only when you allow it on both devices. Each destination keeps its own result, so a device that was unreachable stays visibly waiting rather than being counted as synchronized."));
-
         if (_viewModel.SyncDeliveries.Count == 0 && _viewModel.PendingSyncs.Count == 0 && _viewModel.SyncConflicts.Count == 0)
-        {
-            card.Add(Muted("Nothing has been synchronized with this device yet."));
-            parent.Add(card);
             return;
-        }
+        var card = Card("Mesh.Synchronization");
+        card.Add(Heading("Sync activity", TextLevel.H2));
 
         if (_viewModel.SyncConflicts.Count > 0)
         {

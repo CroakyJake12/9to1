@@ -14,57 +14,85 @@ internal sealed partial class MeshHavenScene
     internal event Action? PastePairingOfferRequested;
     private Guid? _pendingRevokeDeviceId;
 
+    private bool _pairing;
+    private Guid? _details;
+
+    private Container DeviceTile(Guid id, string name, MeshDeviceClass kind, string description, Container status)
+    {
+        var tile = Card("Mesh.Tile." + id.ToString("N"));
+        Set(tile, HavenProperties.Width, HavenLength.Px(346));
+        Set(tile, HavenProperties.MaxWidth, HavenLength.Percent(100));
+        Set(tile, HavenProperties.Gap, HavenLength.Px(16));
+        var icon = new Haven.UI.Components.Icon { Key = kind switch
+        {
+            MeshDeviceClass.Laptop => "mesh-laptop",
+            MeshDeviceClass.Phone => "mesh-phone",
+            MeshDeviceClass.Tablet => "mesh-tablet",
+            MeshDeviceClass.Desktop or MeshDeviceClass.Tv => "monitor",
+            _ => "devices-network"
+        }};
+        Set(icon, HavenProperties.Width, HavenLength.Px(44));
+        Set(icon, HavenProperties.Height, HavenLength.Px(44));
+        Set(icon, HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Start);
+        Set(icon, HavenProperties.Foreground, "TextSecondary");
+        tile.Add(icon);
+        var row = Row("1fr Auto");
+        row.Add(Heading(name, TextLevel.H2));
+        Set(status, HavenProperties.Column, 1);
+        row.Add(status);
+        tile.Add(row);
+        tile.Add(Muted(description));
+        var more = Button("Mesh.Details." + id.ToString("N"), _details == id ? "Hide details" : "Device details",
+            ButtonVariant.Secondary, _details == id ? "close" : "arrow-right");
+        more.Accessibility.AccessibleName = more.Content + " · " + name;
+        more.Invoked += (_, _) => { _details = _details == id ? null : id; _pendingRevokeDeviceId = null; Render(); };
+        tile.Add(ActionRow("Mesh.Actions." + id.ToString("N"), more));
+        return tile;
+    }
+
     private void BuildDevicesContent(Container parent)
     {
+        if (_pairing) BuildPairing(parent);
+        var tiles = new Container { Name = "Mesh.Devices", Layout = HavenLayout.Wrap };
+        Set(tiles, HavenProperties.Width, HavenLength.Percent(100));
+        Set(tiles, HavenProperties.Gap, HavenLength.Px(18));
+        parent.Add(tiles);
         if (_viewModel.LocalDevice is { } local)
         {
-            var localCard = Card("Mesh.LocalDevice");
-            var header = new Container { Layout = HavenLayout.Grid, Columns = "Auto 1fr Auto", Rows = "auto" };
-            Set(header, HavenProperties.Gap, HavenLength.Px(12));
-            header.Add(IconTile(DeviceIcon(local.Platform), 38, "AccentMuted", "AccentSecondary"));
-            var identity = new Container { Layout = HavenLayout.Vertical };
-            Set(identity, HavenProperties.Column, 1);
-            Set(identity, HavenProperties.Gap, HavenLength.Px(2));
-            identity.Add(Caption("THIS DEVICE"));
-            identity.Add(Heading(local.DisplayName, TextLevel.H3));
-            identity.Add(Muted($"{FormatDeviceClass(local.DeviceClass)} · {FormatPlatform(local.Platform)}"));
-            header.Add(identity);
-            var listening = Pill(_viewModel.TransportRunning ? "Listening" : "Not listening",
-                _viewModel.TransportRunning ? "check-circle" : "warning",
-                _viewModel.TransportRunning ? "AccentSecondary" : "Warning");
-            Set(listening, HavenProperties.Column, 2);
-            header.Add(listening);
-            localCard.Add(header);
+            var linux = OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid();
+            var platform = linux ? CapabilityPlatform.Linux : local.Platform;
+            var kind = linux && local.DeviceClass == MeshDeviceClass.Phone ? MeshDeviceClass.Desktop : local.DeviceClass;
+            tiles.Add(DeviceTile(local.DeviceId, local.DisplayName, kind,
+                $"This device · {FormatDeviceClass(kind)} · {FormatPlatform(platform)}",
+                Pill(_viewModel.TransportRunning ? "Listening" : "Offline",
+                    _viewModel.TransportRunning ? "check-circle" : "warning",
+                    _viewModel.TransportRunning ? "Success" : "TextSecondary")));
+            if (_details == local.DeviceId || _pairing)
+            {
+                var localCard = Card("Mesh.LocalDevice");
+                localCard.Add(Heading(local.DisplayName));
+                localCard.Add(FingerprintLine("Your device fingerprint", local.PublicKeyFingerprint));
+                localCard.Add(Caption("Check this fingerprint on the other device before pairing."));
+                parent.Add(localCard);
+            }
             if (!_viewModel.TransportRunning)
-                localCard.Add(Muted("Mesh is not listening. Refresh or retry before pairing or connecting."));
-            localCard.Add(FingerprintLine("Your device fingerprint", local.PublicKeyFingerprint));
-            localCard.Add(Caption("Other devices compare this name and fingerprint when pairing. Pairing stays on your private local network; no public relay is configured."));
-            parent.Add(localCard);
+                parent.Add(Muted("Mesh is offline. Refresh before pairing or connecting."));
         }
-
-        parent.Add(SectionHeader("shield-check", "Trusted devices",
-            _viewModel.Devices.Count == 0 ? "No trusted peers yet" : $"{_viewModel.Devices.Count} paired"));
-        if (_viewModel.Devices.Count == 0)
+        foreach (var device in _viewModel.Devices)
         {
-            var empty = Card("Mesh.Devices.Empty");
-            var row = Row();
-            row.Add(IconTile("devices-network", 38, "Surface", "TextSecondary"));
-            var copy = new Container { Layout = HavenLayout.Vertical };
-            Set(copy, HavenProperties.Column, 1);
-            Set(copy, HavenProperties.Gap, HavenLength.Px(3));
-            copy.Add(Heading("No trusted devices yet", TextLevel.H3));
-            copy.Add(Muted("Pair another 9to1 device to share files, clipboard, synchronization and assistants running on it."));
-            row.Add(copy);
-            empty.Add(row);
-            parent.Add(empty);
+            var peer = device.Peer;
+            var connection = device.Presence.Connection;
+            tiles.Add(DeviceTile(peer.DeviceId, peer.DisplayName, peer.DeviceClass,
+                device.Presence.LastSeenAt is { } seen ? $"Last seen {seen.LocalDateTime:g}" : FormatPlatform(peer.Platform),
+                Pill(FormatStatusLabel(device.Presence), StatusIcon(connection), StatusToken(connection))));
+            if (_details == peer.DeviceId) parent.Add(BuildDeviceCard(device));
         }
-        else
-        {
-            if (_pendingRevokeDeviceId is { } pending && !_viewModel.Devices.Any(device => device.Peer.DeviceId == pending))
-                _pendingRevokeDeviceId = null;
-            foreach (var device in _viewModel.Devices) parent.Add(BuildDeviceCard(device));
-        }
+        BuildSynchronizationContent(parent);
+        BuildTransferHistory(parent);
+    }
 
+    private void BuildPairing(Container parent)
+    {
         var pairing = Card("Mesh.Devices.Pairing");
         var pairingHead = Row();
         pairingHead.Add(IconTile("link", 30, "Surface", "AccentSecondary"));
@@ -72,7 +100,7 @@ internal sealed partial class MeshHavenScene
         Set(pairingCopy, HavenProperties.Column, 1);
         Set(pairingCopy, HavenProperties.Gap, HavenLength.Px(2));
         pairingCopy.Add(Heading("Pair a device", TextLevel.H2));
-        pairingCopy.Add(Muted("Pair once on the same private network with a five-minute, fingerprint-bound offer. Every capability stays separately controlled."));
+        pairingCopy.Add(Muted("Use the same private network. Offers expire after five minutes."));
         pairingHead.Add(pairingCopy);
         pairing.Add(pairingHead);
 
@@ -120,8 +148,8 @@ internal sealed partial class MeshHavenScene
         }
 
         pairing.Add(Heading("Use an offer from another device", TextLevel.H4));
-        pairing.Add(Muted("Paste the other device's complete offer JSON here. It includes the endpoint, device fingerprint and six-digit verification code."));
-        var incoming = InputField("Mesh.Pairing.IncomingOffer", "Paste the pairing offer JSON from the other device", multiline: false);
+        pairing.Add(Muted("Check the device and verification code before pairing."));
+        var incoming = InputField("Mesh.Pairing.IncomingOffer", "Paste the complete offer", multiline: false);
         incoming.Text = _viewModel.IncomingPairingOffer;
         incoming.Invalidated += (_, _) => _viewModel.IncomingPairingOffer = incoming.Text;
         pairing.Add(incoming);
@@ -141,9 +169,6 @@ internal sealed partial class MeshHavenScene
         pairing.Add(ActionRow("Mesh.Pairing.AcceptActions", accept, paste, clearIncoming));
         pairing.Add(Caption("After pairing, connect the device and allow only the capabilities you intend to use on its card."));
         parent.Add(pairing);
-
-        BuildSynchronizationContent(parent);
-        BuildTransferHistory(parent);
 
         if (_viewModel.NearbyDevices.Count > 0)
         {
@@ -334,7 +359,7 @@ internal sealed partial class MeshHavenScene
     {
         MeshConnectionState.Failed => "Danger",
         MeshConnectionState.Connecting or MeshConnectionState.Reconnecting or MeshConnectionState.Pairing => "Warning",
-        MeshConnectionState.Connected => "AccentSecondary",
+        MeshConnectionState.Connected => "Success",
         _ => "TextSecondary"
     };
 
