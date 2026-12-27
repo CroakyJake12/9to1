@@ -22,6 +22,7 @@ public sealed partial class NewDashboardPage
         if (_modelSource is not null) throw new InvalidOperationException("The dashboard model owner is already configured.");
         _modelSource = source;
         _modelBrowser = new HomeHuggingFaceBrowser(source.Catalogue, source.Profile, RunHomeWorkAsync);
+        _modelBrowser.TransferChanged += busy => _dashboardBindings.Set("CanChangeRecommendation", !busy);
         _modelBrowserHost!.AddChild(_modelBrowser);
         _dashboardBindings.Set("HasModelSource", true);
     }
@@ -33,6 +34,7 @@ public sealed partial class NewDashboardPage
         _dashboardBindings.Set("HasDeviceDetails", false);
         _dashboardBindings.Set("FindModelLabel", "Find suggestions");
         _dashboardBindings.Set("IsReviewingModel", false);
+        _dashboardBindings.Set("BrowsingSuggestions", true);
         _dashboardBindings.Set("DeviceMemory", "Device details stay on this device.");
         _dashboardBindings.Set("ModelStatus", "Loading recommendations…");
         _dashboardBindings.Set("ModelColumns", "1fr");
@@ -42,6 +44,13 @@ public sealed partial class NewDashboardPage
     private Task RefreshDeviceModelsAsync(CancellationToken token)
     {
         if (_modelSource is null || _disposed || !_dashboardActive) return Task.CompletedTask;
+        if (_dashboardBindings.Get("IsReviewingModel") is true)
+        {
+            if (_modelBrowser?.IsInstalling == true) return Task.CompletedTask;
+            _modelBrowser?.Deactivate();
+            _dashboardBindings.Set("IsReviewingModel", false);
+            _dashboardBindings.Set("BrowsingSuggestions", true);
+        }
         if (_modelRefreshTask is { IsCompleted: false } previous)
             return _modelRefreshCancellation?.IsCancellationRequested == true
                 ? RestartModelRefreshAsync(previous, token) : previous;
@@ -66,7 +75,7 @@ public sealed partial class NewDashboardPage
         _dashboardBindings.Set("ShowModelSuggestions", true);
         _dashboardBindings.Set("HasDeviceDetails", false);
         _dashboardBindings.Set("FindModelLabel", "Checking…");
-        _dashboardBindings.Set("ModelStatus", "Checking your device and the Hugging Face catalogue…");
+        _dashboardBindings.Set("ModelStatus", "Checking which models fit…");
         try
         {
             var snapshot = await AwaitHomeSourceAsync(_modelSource!.ReadAsync(cancellation.Token));
@@ -131,6 +140,7 @@ public sealed partial class NewDashboardPage
         }
         token.ThrowIfCancellationRequested();
         if (_disposed || !_dashboardActive) return;
+        _dashboardBindings.Set("BrowsingSuggestions", false);
         _dashboardBindings.Set("IsReviewingModel", true);
         await AwaitHomeSourceAsync(_modelBrowser.ReviewAsync(model, snapshot.Actor, token));
         if (!_disposed && _dashboardActive) _modelBrowser.BringIntoView();
@@ -157,8 +167,10 @@ public sealed partial class NewDashboardPage
         }
         private ValueTask CloseReview()
         {
+            if (owner._modelBrowser?.IsInstalling == true) return ValueTask.CompletedTask;
             owner._modelBrowser?.Deactivate();
             owner._dashboardBindings.Set("IsReviewingModel", false);
+            owner._dashboardBindings.Set("BrowsingSuggestions", true);
             return ValueTask.CompletedTask;
         }
     }

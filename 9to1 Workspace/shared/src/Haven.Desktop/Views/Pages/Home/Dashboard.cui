@@ -150,31 +150,35 @@
                 <Text Text="Local models" FontSize="17" FontRole="SectionTitle" VerticalAlignment="Center" />
                 <Button id="dashboard-discover" Content="Model Hub" AccessibleName="Open Model Hub" Padding="14 7" />
                 <Button action="RefreshRecommendations" Content="{Binding FindModelLabel, fallback=Find suggestions}" IsVisible="{Binding HasModelSource}"
-                        Tooltip="Compare the Hugging Face catalogue with available memory on this device." Padding="14 7" />
+                        Interactive="{Binding CanChangeRecommendation, fallback=true}" Tooltip="Find reviewed models that fit the available memory." Padding="14 7" />
               </Container>
               <Container id="dashboard-device-models" Type="Vertical Stack" IsVisible="{Binding ShowModelSuggestions, fallback=false}" CellGap="12">
-                <Text id="dashboard-device-memory" Text="{Binding DeviceMemory}" IsVisible="{Binding HasDeviceDetails, fallback=false}"
-                      FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Container id="dashboard-model-cards" Type="Grid" ColumnSizes="{Binding ModelColumns}" RowSizes="{Binding ModelRows, fallback=Auto}"
-                           IsVisible="{Binding HasRecommendations, fallback=false}" CellGap="12">
-                  <Repeat Source="{Binding RecommendedModels}" As="model" Key="{Binding model.Key}" ItemRow="{Binding model.Row}" ItemColumn="{Binding model.Column}">
-                    <Button id="dashboard-model-review" action="ReviewModel" AccessibleName="{Binding model.Name}" Tooltip="{Binding model.Explanation}"
-                            Background="{Resource CuiPanelBrush}" BorderWidth="0" CornerRadius="15" HorizontalContentAlignment="Stretch" Padding="16">
-                      <Container id="dashboard-model-card" Type="Vertical Stack" CellGap="7" IsHitTestVisible="False">
-                        <Text Text="{Binding model.Publisher}" FontSize="12" FontWeight="550" TextTrimming="CharacterEllipsis" />
-                        <Text Text="{Binding model.Name}" FontSize="15" FontWeight="700" TextWrapping="Wrap" />
-                        <Container Type="Wrap" CellGap="12">
-                          <Text Text="{Binding model.DownloadSize}" FontSize="12" />
-                          <Text Text="{Binding model.FitLabel}" FontSize="12" />
+                <Container Type="Vertical Stack" IsVisible="{Binding BrowsingSuggestions, fallback=true}" CellGap="10">
+                  <Text id="dashboard-device-memory" Text="{Binding DeviceMemory}" IsVisible="{Binding HasDeviceDetails, fallback=false}"
+                        FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  <Container id="dashboard-model-cards" Type="Grid" ColumnSizes="{Binding ModelColumns}" RowSizes="{Binding ModelRows, fallback=Auto}"
+                             IsVisible="{Binding HasRecommendations, fallback=false}" CellGap="12">
+                    <Repeat Source="{Binding RecommendedModels}" As="model" Key="{Binding model.Key}" ItemRow="{Binding model.Row}" ItemColumn="{Binding model.Column}">
+                      <Button id="dashboard-model-review" action="ReviewModel" AccessibleName="{Binding model.Name}" Tooltip="{Binding model.Explanation}"
+                              Background="{Resource CuiPanelBrush}" BorderWidth="0" CornerRadius="15" HorizontalContentAlignment="Stretch" Padding="16">
+                        <Container id="dashboard-model-card" Type="Vertical Stack" CellGap="7" IsHitTestVisible="False">
+                          <Text Text="{Binding model.Publisher}" FontSize="12" FontWeight="550" TextTrimming="CharacterEllipsis" />
+                          <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                            <Text Text="{Binding model.Name}" FontSize="15" FontWeight="700" TextWrapping="Wrap" />
+                            <Image Column="1" Source="icon:download" Width="17" Height="17" VerticalAlignment="Center" />
+                          </Container>
+                          <Container Type="Wrap" CellGap="12">
+                            <Text Text="{Binding model.DownloadSize}" FontSize="12" />
+                            <Text Text="{Binding model.FitLabel}" FontSize="12" />
+                          </Container>
                         </Container>
-                        <Text Text="Review model" FontSize="13" FontWeight="650" Margin="0 7 0 0" />
-                      </Container>
-                    </Button>
-                  </Repeat>
+                      </Button>
+                    </Repeat>
+                  </Container>
+                  <Text id="dashboard-model-status" Text="{Binding ModelStatus}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 </Container>
-                <Text id="dashboard-model-status" Text="{Binding ModelStatus}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Container Type="Vertical Stack" IsVisible="{Binding IsReviewingModel}" CellGap="8">
-                  <Button action="CloseModelReview" Content="Close model review" HorizontalAlignment="Left" AccessibleName="Close model review" />
+                  <Button action="CloseModelReview" Interactive="{Binding CanChangeRecommendation, fallback=true}" Content="Back to suggestions" HorizontalAlignment="Left" AccessibleName="Back to suggestions" Padding="10 5" CornerRadius="16" Background="Transparent" BorderWidth="0" MinHeight="32" />
                   <Container id="dashboard-model-browser" Type="Vertical Stack" />
                 </Container>
               </Container>

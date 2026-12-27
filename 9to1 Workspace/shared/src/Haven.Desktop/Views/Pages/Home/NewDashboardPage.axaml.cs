@@ -124,6 +124,7 @@ public sealed partial class NewDashboardPage : UserControl, IActivatablePage, ID
         PublishRecommendedModelRows();
         _briefingLibraryPage?.Deactivate();
         _dashboardBindings.Set("IsReviewingModel", false);
+        _dashboardBindings.Set("BrowsingSuggestions", true);
     }
 
     private async Task RefreshAsync(long generation, CancellationToken cancellationToken)

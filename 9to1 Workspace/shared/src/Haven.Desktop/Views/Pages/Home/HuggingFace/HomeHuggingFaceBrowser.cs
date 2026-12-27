@@ -16,6 +16,11 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
     private readonly Func<CancellationToken, ValueTask<AuthenticatedResourceActor?>>? _profile;
     private readonly Func<Func<CancellationToken, Task>, CancellationToken, Task> _runOwned;
     private readonly CuiControlLoader _loader = new();
+    private readonly CuiViewModel _display = new();
+    private readonly Button _access = new();
+    private readonly Button _details = new();
+    private LocalModelRecommendation? _review;
+    private bool _accessOpen, _detailsOpen;
     private readonly TextBox _query = new();
     private readonly ListBox _repositories = new();
     private readonly TextBlock _repositoryDetails = new();
@@ -39,6 +44,8 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
     private long _generation;
     private bool _hasToken;
     private bool _busy;
+    internal bool IsInstalling => _busy;
+    internal event Action<bool>? TransferChanged;
     private bool _disposed;
 
     public HomeHuggingFaceBrowser(IHuggingFaceModelService? service,
@@ -56,6 +63,9 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
         if (parser.Diagnostics.Diagnostics.Any(item => item.Severity == CuiDiagnosticSeverity.Error))
             throw new InvalidDataException("The Hugging Face CUI document is invalid.");
 
+        _loader.SetBindingContext(_display);
+        _loader.BindAuthoredControl("hf-account", _ => _access);
+        _loader.BindAuthoredControl("hf-details", _ => _details);
         _loader.BindAuthoredControl("hf-query", _ => _query);
         _loader.BindAuthoredControl("hf-repositories", _ => _repositories);
         _loader.BindAuthoredControl("hf-repository-details", _ => _repositoryDetails);
@@ -75,36 +85,47 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
         if (loaded.Root is null || loaded.Diagnostics.Any(item => item.Severity == CuiDiagnosticSeverity.Error))
             throw new InvalidDataException("The Hugging Face browser could not be rendered: " +
                 string.Join("; ", loaded.Diagnostics.Select(item => item.Message)));
+        _loader.WireBindings(loaded.Root);
         Content = loaded.Root;
+        _access.Click += (_, _) =>
+        {
+            _accessOpen = !_accessOpen;
+            if (!_accessOpen) ClearTokenInput();
+            PublishPanel();
+            if (_accessOpen) _token.Focus();
+        };
+        _details.Click += (_, _) => { _detailsOpen = !_detailsOpen; PublishPanel(); };
 
         _repositories.ItemTemplate = new FuncDataTemplate<HuggingFaceModelSummary>((model, _) => new TextBlock
         {
-            Text = model is null ? string.Empty : $"{model.RepositoryId} · {model.Downloads:N0} downloads · {model.Likes:N0} likes · {(model.Gated ? "Gated" : "Public")}",
+            Text = model is null ? string.Empty : $"{model.RepositoryId}  ·  {model.Downloads:N0} downloads{(model.Gated ? "  ·  Gated" : "")}",
             TextWrapping = Avalonia.Media.TextWrapping.Wrap
         });
         _files.ItemTemplate = new FuncDataTemplate<HuggingFaceModelFile>((file, _) => new TextBlock
         {
-            Text = file is null ? string.Empty : $"{file.Path} · {FormatBytes(file.Size)} · SHA-256 {file.Sha256[..12]}…",
+            Text = file is null ? string.Empty : $"{file.Path}  ·  {FormatBytes(file.Size)}",
             TextWrapping = Avalonia.Media.TextWrapping.Wrap
         });
         _query.KeyDown += async (_, args) =>
         {
-            if (args.Key != Key.Enter) return;
+            if (args.Key != Key.Enter || _busy || _review is not null) return;
             args.Handled = true;
             await DispatchOwnedAsync(SearchCoreAsync);
         };
         _searchButton.Click += async (_, _) => await DispatchOwnedAsync(SearchCoreAsync);
         _repositories.SelectionChanged += async (_, _) =>
         {
-            if (_repositories.SelectedItem is HuggingFaceModelSummary item)
+            if (!_busy && _review is null && _repositories.SelectedItem is HuggingFaceModelSummary item)
                 await DispatchOwnedAsync(token => LoadDetailsCoreAsync(item, token));
         };
         _files.SelectionChanged += (_, _) =>
         {
+            if (_busy) return;
             _selectedFile = _files.SelectedItem as HuggingFaceModelFile;
+            _detailsOpen = false;
+            SetText(_installStatus, "");
+            _installProgress.IsVisible = false;
             UpdateInstallAvailability();
-            if (_selectedFile is { } file)
-                SetText(_browserStatus, $"Exact file selected: {file.Path} · {FormatBytes(file.Size)} · SHA-256 {file.Sha256}");
         };
         _installButton.Click += async (_, _) => await DispatchOwnedAsync(InstallCoreAsync);
         _cancelInstallButton.Click += (_, _) => CancelInstall();
@@ -113,13 +134,13 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
         _removeTokenButton.Click += async (_, _) => await DispatchOwnedAsync(RemoveTokenCoreAsync);
         SetText(_browserStatus, _service is null || _profile is null
             ? "Hugging Face browsing is unavailable in this Home session."
-            : "Search is public; installation requires verified repository metadata.");
+            : "");
         UpdateInstallAvailability();
     }
 
     public async Task ActivateAsync(CancellationToken cancellationToken)
     {
-        if (_disposed) return;
+        if (_disposed || _busy) return;
         if (!ReadyForHuggingFace()) { SetText(_tokenStatus, "Secure Hugging Face access is unavailable in this Home session."); return; }
         var (generation, token) = BeginOperation(cancellationToken);
         try
@@ -128,10 +149,10 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
             if (actor is null) { ClearProfileState("The active Home profile is unavailable."); return; }
             if (!Equals(_boundActor, actor))
             {
-                ClearProfileState("The active profile changed. Search again to continue.");
+                ClearProfileState(_boundActor is null ? "" : "The active profile changed. Search again to continue.");
                 _boundActor = actor;
             }
-            var hasToken = await _service!.HasTokenAsync(actor.ProfileId, token);
+            var hasToken = _review is null && await _service!.HasTokenAsync(actor.ProfileId, token);
             if (!await IsCurrentActorAsync(actor, token)) { ClearProfileState("The active profile changed. Reopen Discover to continue."); return; }
             if (IsCurrent(generation, token))
             {
@@ -148,6 +169,8 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
     public void Deactivate()
     {
         _generation++;
+        _review = null;
+        _accessOpen = _detailsOpen = false;
         CancelAndDispose(ref _operationCancellation);
         CancelAndDispose(ref _installCancellation);
         _boundActor = null;
@@ -156,11 +179,12 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
         ClearSelectedRepository();
         ClearTokenInput();
         _busy = false;
+        TransferChanged?.Invoke(false);
         _installProgress.IsVisible = false;
         _installProgress.Value = 0;
-        SetText(_installStatus, "No installation is running.");
+        SetText(_installStatus, "");
         SetText(_tokenStatus, "Profile-bound token status is unavailable.");
-        SetText(_browserStatus, "Search is public; installation requires verified repository metadata.");
+        SetText(_browserStatus, "");
         SetEnabled(_cancelInstallButton, false);
         UpdateInstallAvailability();
     }
@@ -170,7 +194,14 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
     public async Task ReviewAsync(LocalModelRecommendation recommendation, AuthenticatedResourceActor expectedActor,
         CancellationToken cancellationToken)
     {
+        if (_busy || _disposed) return;
+        _review = recommendation;
+        _accessOpen = _detailsOpen = false;
+        ClearTokenInput();
+        ClearSelectedRepository();
+        SetText(_browserStatus, "Checking the release…");
         await ActivateAsync(cancellationToken);
+        if (!ReferenceEquals(_review, recommendation)) return;
         cancellationToken.ThrowIfCancellationRequested();
         if (_disposed || !Equals(_boundActor, expectedActor) || !await IsCurrentActorAsync(expectedActor, cancellationToken))
         {
@@ -198,15 +229,14 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
             if (actor is null) { ClearProfileState("The active Home profile is unavailable."); return; }
             if (!Equals(_boundActor, actor))
             {
-                ClearProfileState("The active profile changed. Search again to continue.");
+                ClearProfileState(_boundActor is null ? "" : "The active profile changed. Search again to continue.");
                 _boundActor = actor;
             }
             var result = await _service!.SearchAsync(actor.ProfileId, query, token);
             if (!await IsCurrentActorAsync(actor, token)) { ClearProfileState("The active profile changed. Search again to continue."); return; }
             if (!IsCurrent(generation, token)) return;
             _repositories.ItemsSource = result;
-            SetText(_browserStatus, result.Count == 0 ? "No GGUF repositories matched this public search." :
-                $"Found {result.Count} GGUF repositories. Select one to inspect its exact files and license.");
+            SetText(_browserStatus, result.Count == 0 ? "No matching models. Try another name." : "");
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) { if (IsCurrent(generation, token)) SetText(_browserStatus, SafeMessage(error, "Hugging Face search is temporarily unavailable.")); }
@@ -219,7 +249,8 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
         if (!ReadyForHuggingFace()) return;
         var (generation, token) = BeginOperation(cancellationToken);
         ClearSelectedRepository();
-        SetText(_repositoryDetails, $"Loading verified GGUF files for {repository.RepositoryId}…");
+        SetText(_browserStatus, "");
+        SetText(_repositoryDetails, "Checking files…");
         try
         {
             var actor = await CurrentActorAsync(token);
@@ -244,11 +275,10 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
             }
             _selectedDetails = details;
             _files.ItemsSource = details.Files;
-            SetText(_repositoryDetails, $"{details.RepositoryId} · commit {ShortCommit(details.CommitSha)}\nLicense: {details.License} · {(details.Gated ? "Gated: account approval is required" : "Public repository")}. {details.Files.Count} verified GGUF file(s). Gated access is not granted by 9to1.");
-            SetText(_browserStatus, details.Gated && !_hasToken
-                ? "This repository is gated. Save a token for an account that already has access before installing."
-                : "Choose the exact GGUF file to install. File size and SHA-256 are verified before import.");
-            if (recommendation is not null) _files.SelectedItem = details.Files[0];
+            SetText(_repositoryDetails, recommendation is null ? details.RepositoryId : "");
+            SetText(_browserStatus, details.Gated && !_hasToken ? "This model requires access. Add a read token under Access."
+                : details.Files.Count == 0 ? "No supported GGUF files found." : "");
+            if (details.Files.Count == 1) _files.SelectedItem = details.Files[0];
             UpdateInstallAvailability();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -322,14 +352,16 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
 
     private async Task InstallCoreAsync(CancellationToken cancellationToken)
     {
-        if (!ReadyForHuggingFace() || _selectedDetails is not { } details || _selectedFile is not { } file) return;
+        if (_busy || !ReadyForHuggingFace() || _selectedDetails is not { } details ||
+            _selectedFile is not { } file || !details.Files.Contains(file)) return;
         var (generation, token) = BeginOperation(cancellationToken);
         var installCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
         _installCancellation = installCancellation;
         _busy = true;
+        TransferChanged?.Invoke(true);
         _installProgress.Value = 0;
         _installProgress.IsVisible = true;
-        SetText(_installStatus, $"Preparing {file.Path} for verified installation…");
+        SetText(_installStatus, "Checking the file…");
         SetEnabled(_cancelInstallButton, true);
         UpdateInstallAvailability();
         try
@@ -342,7 +374,7 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
                 _boundActor = actor;
                 return;
             }
-            var hasToken = await _service!.HasTokenAsync(actor.ProfileId, installCancellation.Token);
+            var hasToken = !details.ForRecommendation && await _service!.HasTokenAsync(actor.ProfileId, installCancellation.Token);
             if (!await IsCurrentActorAsync(actor, installCancellation.Token))
             {
                 ClearProfileState("The active profile changed. Installation was cancelled.");
@@ -367,12 +399,9 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
                 operationToken => _service!.InstallAsync(actor.ProfileId, details, file, progress, operationToken));
             if (!await IsCurrentActorAsync(actor, installCancellation.Token)) { ClearProfileState("The active profile changed. Reopen Discover to continue."); return; }
             if (!IsCurrent(generation, installCancellation.Token)) return;
-            var observation = result.RuntimeObserved
-                ? "Dulche observed the installed model; no inference was started."
-                : "Awaiting Dulche engine observation; no inference was started.";
-            var cleanup = result.CleanupPending ? " Temporary download cleanup is pending." : string.Empty;
-            SetText(_installStatus, $"Installed {result.ModelId} from {result.RepositoryId}. {observation}{cleanup}");
-            SetText(_browserStatus, $"Verified commit {ShortCommit(result.CommitSha)} · {result.FilePath} · {FormatBytes(result.Size)} · SHA-256 {result.Sha256}");
+            SetText(_installStatus, (result.RuntimeObserved ? "Model installed." : "Installed. Waiting for Dulche to refresh.") +
+                (result.CleanupPending ? " Temporary file cleanup is pending." : ""));
+            SetText(_browserStatus, "");
         }
         catch (OperationCanceledException) when (installCancellation.IsCancellationRequested)
         {
@@ -389,6 +418,8 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
                 _installCancellation = null;
                 installCancellation.Dispose();
                 _busy = false;
+                TransferChanged?.Invoke(false);
+                _installProgress.IsVisible = false;
                 SetEnabled(_cancelInstallButton, false);
                 UpdateInstallAvailability();
             }
@@ -513,7 +544,9 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
 
     private void EndOperation(long generation)
     {
-        if (generation == _generation) CancelAndDispose(ref _operationCancellation);
+        if (generation != _generation) return;
+        CancelAndDispose(ref _operationCancellation);
+        PublishPanel();
     }
 
     private bool IsCurrent(long generation, CancellationToken token) => !_disposed && !token.IsCancellationRequested && generation == _generation;
@@ -523,19 +556,22 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
         _selectedDetails = null;
         _selectedFile = null;
         _files.ItemsSource = Array.Empty<HuggingFaceModelFile>();
-        SetText(_repositoryDetails, "Select a repository to inspect its exact commit, license, gating and verified GGUF files.");
+        _detailsOpen = false;
+        SetText(_repositoryDetails, "");
+        SetText(_installStatus, "");
         UpdateInstallAvailability();
     }
 
     private void ClearProfileState(string status)
     {
+        _accessOpen = false;
         _boundActor = null;
         _repositories.ItemsSource = Array.Empty<HuggingFaceModelSummary>();
         ClearSelectedRepository();
         _hasToken = false;
         _installProgress.Value = 0;
         _installProgress.IsVisible = false;
-        SetText(_installStatus, "No installation is running.");
+        SetText(_installStatus, "");
         ClearTokenInput();
         SetText(_tokenStatus, "Profile-bound token status is unavailable.");
         SetText(_browserStatus, status);
@@ -556,6 +592,35 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
         SetEnabled(_removeTokenButton, _hasToken && !_busy);
         SetEnabled(_saveTokenButton, !_busy && _service is not null && _profile is not null);
         SetEnabled(_searchButton, !_busy && _service is not null && _profile is not null);
+        SetEnabled(_query, !_busy);
+        SetEnabled(_repositories, !_busy);
+        SetEnabled(_files, !_busy);
+        PublishPanel();
+    }
+
+    private void PublishPanel()
+    {
+        if (_disposed) return;
+        var model = _selectedDetails;
+        var file = _selectedFile;
+        _display.Set("Heading", _review?.Name ?? "Hugging Face");
+        _display.Set("Byline", _review is null ? "" : $"{_review.Publisher}  ·  Hugging Face");
+        _display.Set("HasByline", _review is not null);
+        _display.Set("SearchMode", _review is null);
+        _display.Set("ShowRepositories", _review is null && _repositories.ItemCount != 0);
+        _display.Set("ShowFiles", _review is null && model?.Files.Count > 1);
+        _display.Set("ShowAccess", _review is null && _accessOpen);
+        _display.Set("HasToken", _hasToken);
+        _display.Set("AccessChevron", _accessOpen ? "icon:chevron-up" : "icon:chevron-down");
+        _display.Set("HasFile", file is not null && model is not null);
+        _display.Set("ShowDetails", _detailsOpen && file is not null);
+        _display.Set("DetailsChevron", _detailsOpen ? "icon:chevron-up" : "icon:chevron-down");
+        _display.Set("FileSummary", file is null ? "" : file.Path);
+        _display.Set("Verification", file is null || model is null ? "" :
+            $"{model.RepositoryId}  ·  {model.License}\nRevision  {model.CommitSha}\nSHA-256  {file.Sha256}");
+        _display.Set("DownloadLabel", file is null ? "Download and install" : $"Download and install · {FormatBytes(file.Size)}");
+        _display.Set("ShowDownload", !_busy && file is not null);
+        _display.Set("Downloading", _busy);
     }
 
     private static string SafeMessage(Exception error, string fallback) => error is HuggingFaceModelException typed
@@ -579,8 +644,14 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
         : bytes >= 1024L * 1024 ? $"{bytes / (1024d * 1024):0.##} MiB" : $"{bytes:N0} bytes";
 
     private static string ShortCommit(string value) => value.Length <= 12 ? value : value[..12];
-    private static void SetText(Control control, string value) =>
+    private void SetText(Control control, string value)
+    {
         CuiPropertyPresentation.Set(control, "Text", value, CuiPropertyLevel.Instance, "Home Hugging Face state", order: 1);
+        if (_disposed) return;
+        if (control == _browserStatus) _display.Set("HasNotice", value.Length != 0);
+        if (control == _repositoryDetails) _display.Set("HasRepositoryInfo", value.Length != 0);
+        if (control == _installStatus) _display.Set("HasTransfer", value.Length != 0);
+    }
     private static void SetEnabled(Control control, bool value) =>
         CuiPropertyPresentation.Set(control, "IsEnabled", value, CuiPropertyLevel.Instance, "Home Hugging Face state", order: 1);
 
@@ -597,7 +668,10 @@ public sealed class HomeHuggingFaceBrowser : UserControl, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        TransferChanged = null;
         _generation++;
+        _review = null;
+        _accessOpen = _detailsOpen = false;
         CancelAndDispose(ref _operationCancellation);
         CancelAndDispose(ref _installCancellation);
         ClearTokenInput();

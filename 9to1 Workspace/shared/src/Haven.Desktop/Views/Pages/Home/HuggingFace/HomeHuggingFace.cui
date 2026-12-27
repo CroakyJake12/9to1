@@ -1,39 +1,67 @@
 <Cui id="home.huggingface-browser" version="1">
   <Theme Name="user_preference">
     <Page AccessibleName="Hugging Face model browser">
-      <Container id="hf-browser-root" Type="Grid" RowSizes="Auto Auto Auto Auto Auto Auto Auto Auto" Padding="14" CellGap="8" Background="{Resource CuiPanelBrush}" CornerRadius="12">
-        <Container Type="Vertical Stack" CellGap="2">
-          <Text Text="Hugging Face" FontSize="18" FontRole="SectionTitle" Foreground="{Resource CuiTextBrush}" />
-          <Text Text="Search public GGUF repositories, inspect exact files, and install a verified model into Dulche. Installation does not start inference." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-        </Container>
-        <Container Row="1" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
-          <Input id="hf-query" Type="Text" PlaceholderText="Search Hugging Face models" AccessibleName="Search Hugging Face public model repositories" />
-          <Button id="hf-search" Column="1" Content="Search" AccessibleName="Search public Hugging Face GGUF repositories" />
-        </Container>
-        <Input id="hf-repositories" Row="2" Type="List" Height="126" AccessibleName="Hugging Face GGUF repositories; select a repository to inspect its files" />
-        <Text id="hf-repository-details" Row="3" Text="Search repositories, then select one to inspect its commit, license, gating and files." TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
-        <Input id="hf-files" Row="4" Type="List" Height="88" AccessibleName="Verified GGUF files; select the exact file to install" />
-        <Container id="hf-install-actions" Row="5" Type="Wrap" CellGap="8">
-          <Button id="hf-install" Content="Install selected file" AccessibleName="Install the selected verified Hugging Face GGUF file into Dulche" IsEnabled="False" />
-          <Button id="hf-cancel-install" Content="Cancel install" AccessibleName="Cancel the active Hugging Face model installation" IsEnabled="False" />
-        </Container>
-        <Container Row="6" Type="Vertical Stack" CellGap="4">
-          <Text id="hf-install-status" Text="No installation is running." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-          <Input id="hf-install-progress" Type="Progress" AccessibleName="Hugging Face installation progress" Minimum="0" Maximum="100" Value="0" WriteBack="false" Height="10" IsVisible="False" />
-        </Container>
-        <Container Row="7" Type="Vertical Stack" CellGap="4" Padding="10 8 0 0" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 1 0 0">
-          <Text Text="Optional access token" FontWeight="SemiBold" Foreground="{Resource CuiTextBrush}" />
-          <Text Text="Public search works without a token. Gated downloads require a token for an account that already has repository access. The token is stored securely and never shown again." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-          <Container Type="Vertical Stack" CellGap="6">
-            <Input id="hf-token" Type="Text" PasswordChar="•" PlaceholderText="Paste token; input stays masked" AccessibleName="Optional masked Hugging Face access token" />
-            <Container Type="Wrap" CellGap="6">
-              <Button id="hf-token-save" Content="Save token" AccessibleName="Save the masked Hugging Face token securely" />
-              <Button id="hf-token-clear" Content="Clear" AccessibleName="Clear the unsaved masked token input" />
-              <Button id="hf-token-remove" Content="Remove saved token" AccessibleName="Remove the saved Hugging Face token" IsEnabled="False" />
-            </Container>
+      <Container id="hf-browser-root" Type="Vertical Stack" Padding="18" CellGap="12" Background="{Resource CuiPanelBrush}" CornerRadius="18">
+        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+          <Container Type="Vertical Stack" CellGap="4" VerticalAlignment="Center">
+            <Text Text="{Binding Heading, fallback=Hugging Face}" FontSize="17" FontRole="SectionTitle" TextWrapping="Wrap" />
+            <Text Text="{Binding Byline}" IsVisible="{Binding HasByline, fallback=false}" FontSize="13"
+                  Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           </Container>
-          <Text id="hf-token-status" Text="Checking secure token status…" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-          <Text id="hf-browser-status" Text="Search is public; installing a selected file requires verified repository metadata." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Button id="hf-account" Column="1" MinHeight="34" Padding="12 6" CornerRadius="17" Background="Transparent"
+                  BorderWidth="0" AccessibleName="Hugging Face access token settings" IsVisible="{Binding SearchMode, fallback=true}">
+            <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
+              <Image Source="icon:user" Height="16" Width="16" VerticalAlignment="Center" />
+              <Text Text="Access" FontSize="13" FontWeight="600" VerticalAlignment="Center"/>
+              <Image Source="{Binding AccessChevron, fallback=icon:chevron-down}" Width="13" Height="13" VerticalAlignment="Center"/>
+            </Container>
+          </Button>
+        </Container>
+        <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding ShowAccess, fallback=false}"
+                   Background="{Resource CuiPanel2Brush}" CornerRadius="15" Padding="14">
+          <Text Text="Access token" FontSize="14" FontWeight="700" />
+          <Text Text="Use a read token for repositories you already have access to. Public search works without one."
+                FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Input id="hf-token" Type="Text" PasswordChar="•" PlaceholderText="Paste a token" AccessibleName="Masked Hugging Face access token" />
+          <Container Type="Wrap" CellGap="6">
+            <Button id="hf-token-save" Content="Save token" AccessibleName="Save token securely for this profile" MinHeight="34" CornerRadius="17" />
+            <Button id="hf-token-clear" Content="Clear" AccessibleName="Clear token input" MinHeight="34" CornerRadius="17" Background="Transparent" BorderWidth="0" />
+            <Button id="hf-token-remove" Content="Remove saved token" AccessibleName="Remove saved token" MinHeight="34" CornerRadius="17" AccentRole="Negative"
+                    IsVisible="{Binding HasToken, fallback=false}" IsEnabled="False" />
+          </Container>
+          <Text id="hf-token-status" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
+        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="9" IsVisible="{Binding SearchMode, fallback=true}">
+          <Input id="hf-query" Type="Text" PlaceholderText="Search models or publishers" AccessibleName="Search Hugging Face models" MinHeight="38" />
+          <Button id="hf-search" Column="1" Content="Search" MinHeight="38" CornerRadius="19" Padding="18 7" AccentRole="Primary" AccessibleName="Search Hugging Face for GGUF models" />
+        </Container>
+        <Text id="hf-browser-status" IsVisible="{Binding HasNotice, fallback=false}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        <Input id="hf-repositories" Type="List" MaxHeight="192" IsVisible="{Binding ShowRepositories, fallback=false}" AccessibleName="Search results. Select a model to see files." />
+        <Text id="hf-repository-details" IsVisible="{Binding HasRepositoryInfo, fallback=false}" FontWeight="600" FontSize="14" TextWrapping="Wrap" />
+        <Input id="hf-files" Type="List" MaxHeight="184" IsVisible="{Binding ShowFiles, fallback=false}" AccessibleName="Choose the exact GGUF file to download" />
+        <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding HasFile, fallback=false}">
+          <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="9">
+            <Text Text="{Binding FileSummary}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="13" FontWeight="600" />
+            <Button id="hf-details" Column="1" MinHeight="30" CornerRadius="15" Padding="9 5" Background="Transparent" BorderWidth="0" AccessibleName="File verification details">
+              <Container Type="Horizontal Stack" CellGap="6" IsHitTestVisible="False">
+                <Text Text="Details" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
+                <Image Source="{Binding DetailsChevron, fallback=icon:chevron-down}" Width="13" Height="13" VerticalAlignment="Center"/>
+              </Container>
+            </Button>
+          </Container>
+          <Container Type="Vertical Stack" IsVisible="{Binding ShowDetails, fallback=false}" Padding="13" Background="{Resource CuiPanel2Brush}" CornerRadius="14" CellGap="5">
+            <Text Text="{Binding Verification}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          </Container>
+          <Container id="hf-install-actions" Type="Wrap" CellGap="7">
+            <Button id="hf-install" Content="{Binding DownloadLabel, fallback=Download and install}" MinHeight="38" Padding="16 7"
+                    AccentRole="Primary" CornerRadius="19" AccessibleName="Download, verify and install this model" IsVisible="{Binding ShowDownload, fallback=false}" IsEnabled="False" />
+            <Button id="hf-cancel-install" Content="Cancel download" MinHeight="36" CornerRadius="18" IsVisible="{Binding Downloading, fallback=false}"
+                    AccessibleName="Cancel model installation" IsEnabled="False" />
+          </Container>
+        </Container>
+        <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding HasTransfer, fallback=false}">
+          <Input id="hf-install-progress" Type="Progress" AccessibleName="Model download progress" Minimum="0" Maximum="100" Value="0" WriteBack="false" Height="8" />
+          <Text id="hf-install-status" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
       </Container>
     </Page>
