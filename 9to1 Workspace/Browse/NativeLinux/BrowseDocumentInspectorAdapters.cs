@@ -14,6 +14,7 @@ internal static class BrowseDocumentInspectorSupport
         "font-style", "line-height", "letter-spacing", "text-align", "text-decoration-line",
         "text-transform", "white-space", "overflow-x", "overflow-y", "opacity", "visibility", "z-index",
         "box-sizing", "width", "height", "min-width", "min-height", "max-width", "max-height",
+        "margin", "padding", "border-color", "border-radius",
         "margin-top", "margin-right", "margin-bottom", "margin-left",
         "padding-top", "padding-right", "padding-bottom", "padding-left",
         "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
@@ -30,7 +31,7 @@ internal static class BrowseDocumentInspectorSupport
     internal static readonly string[] SafeAttributeNames =
     [
         "id", "class", "role", "aria-label", "aria-labelledby", "aria-describedby", "alt", "title",
-        "href", "src", "rel", "target", "lang", "dir", "tabindex", "disabled", "checked", "selected",
+        "href", "src", "rel", "target", "lang", "dir", "tabindex", "disabled",
         "readonly", "required", "multiple", "type", "colspan", "rowspan", "for"
     ];
 
@@ -42,7 +43,6 @@ internal static class BrowseDocumentInspectorSupport
         const SAFE_STYLE = __SAFE_STYLE__;
         const SAFE_STYLE_SET = new Set(SAFE_STYLE);
         const SAFE_ATTR = __SAFE_ATTR__;
-        const SAFE_ATTR_SET = new Set(SAFE_ATTR);
         const SKIP_TEXT_TAGS = new Set(["script","style","noscript","template","head","meta","link","title","input","textarea","select","option","optgroup","datalist","progress","meter","canvas","embed","object","audio","video","source","track","br","hr","img","picture","map","area","base","col","param","wbr","output"]);
         const SKIP_CHILDREN_TAGS = new Set(["script","style","noscript","template","head","select","textarea"]);
         const TEXT_EDIT_DISALLOWED_TAGS = new Set(["script","style","noscript","template","head","meta","link","title","input","textarea","select","option","optgroup","datalist","progress","meter","canvas","embed","object","audio","video","source","track","br","hr","img","picture","map","area","base","col","param","wbr","output","iframe","frame","svg","math"]);
@@ -52,40 +52,28 @@ internal static class BrowseDocumentInspectorSupport
         const finite = (v, fallback) => { const n = Number(v); return Number.isFinite(n) ? n : fallback; };
         const clean = (s, max) => {
           if (typeof s !== 'string') return '';
-          let t = s.replace(CONTROL, ' ').replace(/\s+/g, ' ').trim();
-          if (t.length > max) t = t.slice(0, max);
-          return t;
-        };
-        const cleanExact = (s, max) => {
-          if (typeof s !== 'string') return '';
-          let t = s.replace(CONTROL, ' ');
+          let t = s.slice(0, max * 4).replace(CONTROL, ' ').replace(/\s+/g, ' ').trim();
           if (t.length > max) t = t.slice(0, max);
           return t;
         };
         const schemeOk = () => location.protocol === 'http:' || location.protocol === 'https:';
         const sanitizeUrl = raw => {
-          if (typeof raw !== 'string' || raw.length === 0) return '';
+          if (typeof raw !== 'string' || raw.length === 0 || raw.length > 8192) return '';
           try {
-            const u = new URL(raw, location.href);
-            u.username = ''; u.password = ''; u.search = ''; u.hash = '';
-            let out = u.href;
-            if (out.length > 300) out = out.slice(0, 300);
-            return out;
-          } catch (e) {
-            let out = raw.split(/[?#]/)[0] || '';
-            if (out.length > 300) out = out.slice(0, 300);
-            return out;
-          }
+            const u = new URL(raw, document.baseURI);
+            if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+            return (u.origin + u.pathname).slice(0, 300);
+          } catch { return ''; }
         };
-        const styleValueSafe = v => typeof v === 'string' && v.length <= 160 && !CONTROL.test(v) && !BAD_STYLE_VALUE.test(v);
-        CONTROL.lastIndex = 0;
+        const styleValueSafe = v => typeof v === 'string' && v.length <= 160 &&
+          !/[\u0000-\u001f\u007f]/.test(v) && !BAD_STYLE_VALUE.test(v);
         const cssEscape = s => {
           try { if (window.CSS && typeof CSS.escape === 'function') return CSS.escape(s); } catch (e) {}
           return String(s).replace(/[^a-zA-Z0-9_-]/g, c => '\\' + c);
         };
         const selectorFor = el => {
           try {
-            if (el.id) {
+            if (el.id && el.id.length <= 96) {
               const candidate = '#' + cssEscape(el.id);
               if (document.querySelectorAll(candidate).length === 1) return candidate.slice(0, 512);
             }
@@ -183,7 +171,7 @@ internal static class BrowseDocumentInspectorSupport
           if (!r || !cs) return null;
           const edge = name => {
             const n = Number.parseFloat(cs.getPropertyValue(name));
-            return Number.isFinite(n) ? round(Math.max(0, n)) : 0;
+            return Number.isFinite(n) ? round(name.startsWith('margin-') ? n : Math.max(0, n)) : 0;
           };
           const margin = { top: edge('margin-top'), right: edge('margin-right'), bottom: edge('margin-bottom'), left: edge('margin-left') };
           const border = { top: edge('border-top-width'), right: edge('border-right-width'), bottom: edge('border-bottom-width'), left: edge('border-left-width') };
@@ -204,16 +192,16 @@ internal static class BrowseDocumentInspectorSupport
             scrollHeight: Math.max(0, Math.min(10000000, Math.round(finite(el.scrollHeight, 0))))
           };
         };
+        const plainLeaf = el =>
+          el.namespaceURI === 'http://www.w3.org/1999/xhtml' && !el.isContentEditable &&
+          !el.closest('[contenteditable],input,textarea,select,option,datalist,output,[role="textbox"],[role="searchbox"],[role="combobox"],[role="spinbutton"]') &&
+          el.childNodes.length === 1 && el.firstChild.nodeType === Node.TEXT_NODE;
         const leafText = (el, max) => {
           const tag = (el.tagName || '').toLowerCase();
-          if (SKIP_TEXT_TAGS.has(tag) || el.children.length !== 0) return null;
-          if (el.closest && el.closest('[contenteditable=""],[contenteditable="true"],[contenteditable="plaintext-only"]') && tag !== 'body') {
-            // Contenteditable text is visible page content; keep it safe and bounded like any leaf.
-          }
-          let raw = '';
-          try { raw = el.textContent || ''; } catch (e) { raw = ''; }
-          const text = clean(raw, max);
-          return text.length > 0 ? text : null;
+          if (!max || SKIP_TEXT_TAGS.has(tag) || TEXT_EDIT_DISALLOWED_TAGS.has(tag) || !plainLeaf(el)) return null;
+          const text = el.firstChild.data;
+          if (!text || text.length > max || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(text)) return null;
+          return text.trim() ? text : null;
         };
         const stateForCapture = P => {
           const key = P.stateKey;
@@ -227,17 +215,12 @@ internal static class BrowseDocumentInspectorSupport
         };
         const nodeIdFor = (st, el) => {
           let id = st.nodeToId.get(el);
-          if (id) return id;
-          id = 'n' + (st.nextNode++) + '-' + st.docId.slice(0, 8);
-          st.nodeToId.set(el, id);
+          if (!id) {
+            id = 'n' + (st.nextNode++) + '-' + st.docId.slice(0, 8);
+            st.nodeToId.set(el, id);
+          }
           st.idToNode.set(id, el);
           return id;
-        };
-        const parseKind = s => {
-          switch (s) {
-            case 'Document': return 0; case 'Script': return 1; case 'Stylesheet': return 2; case 'Image': return 3;
-            case 'Font': return 4; case 'Fetch': return 5; case 'XmlHttpRequest': return 6; default: return 7;
-          }
         };
         const resourceKind = initiator => {
           switch ((initiator || '').toLowerCase()) {
@@ -333,9 +316,10 @@ internal static class BrowseDocumentInspectorSupport
           if (P.expectedOrigin && P.expectedOrigin !== location.origin) return { status: 'DocumentChanged', message: 'The active page origin changed.' };
           const st = stateForCapture(P);
           if (P.expectedDocumentId && P.expectedDocumentId !== st.docId) return { status: 'DocumentChanged', message: 'The active page document changed.' };
-          for (const [id, el] of st.idToNode) {
-            if (!el || !el.isConnected || el.ownerDocument !== document) st.idToNode.delete(id);
-          }
+          // Nodes from a previous viewport must not accumulate or become
+          // fresh targets after their selectors are recycled.
+          st.idToNode.clear();
+          st.leaf = new WeakMap();
           const nodes = [];
           let truncated = false;
           let limitReason = null;
@@ -351,6 +335,7 @@ internal static class BrowseDocumentInspectorSupport
             const rects = visibleRects(el);
             const visible = rects.length > 0;
             const text = visible ? leafText(el, maxText) : null;
+            if (text !== null) st.leaf.set(el, { node: el.firstChild, value: text });
             const domId = clean(el.getAttribute('id') || '', 80);
             let label = tag;
             if (domId) label += '#' + domId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 32);
@@ -362,7 +347,7 @@ internal static class BrowseDocumentInspectorSupport
             nodes.push({
               nodeId: nodeId, parentNodeId: parentId, depth: depth, tagName: tag.slice(0, 48), label,
               stableSelector: selectorFor(el), domId: domId || null, isVisible: visible,
-              viewportRectangles: rects, safeText: text, safeTextTruncated: text !== null && text.length >= maxText && maxText > 0,
+              viewportRectangles: rects, safeText: text, safeTextTruncated: false,
               safeAttributes: safeAttributes(el), styles, boxModel: P.includeBoxModel ? boxModel(el) : null
             });
             if (tag === 'head') return;
@@ -435,13 +420,27 @@ internal static class BrowseDocumentInspectorSupport
             if (value.length === 0 || value.length > 240 || CONTROL.test(value) || BAD_STYLE_VALUE.test(value))
               return failure('Rejected', 'That style value is not safe or bounded.', st.rev);
           }
+          if (kind === 'Set' && !CSS.supports(property, value))
+            return failure('Rejected', 'The browser does not support this property value.', st.rev);
+          // Before replacing a shorthand, require an unambiguous, restorable
+          // prior value. A mix of inline longhands needs individual edits.
+          const parts = {
+            margin: ['margin-top','margin-right','margin-bottom','margin-left'],
+            padding: ['padding-top','padding-right','padding-bottom','padding-left'],
+            'border-color': ['border-top-color','border-right-color','border-bottom-color','border-left-color'],
+            'border-radius': ['border-top-left-radius','border-top-right-radius','border-bottom-right-radius','border-bottom-left-radius'],
+            gap: ['row-gap', 'column-gap']
+          }[property];
           const before = { value: String(el.style.getPropertyValue(property) || ''), priority: String(el.style.getPropertyPriority(property) || '') };
+          if ((parts && !before.value && parts.some(x => el.style.getPropertyValue(x))) ||
+              before.value.length > 240 || before.priority.length > 16)
+            return failure('Rejected', 'Use individual properties so this change can be undone.', st.rev);
           try {
             if (kind === 'Remove') el.style.removeProperty(property);
             else el.style.setProperty(property, value, '');
           } catch (e) { return failure('Rejected', 'The browser rejected that style value.', st.rev); }
           const after = { value: String(el.style.getPropertyValue(property) || ''), priority: String(el.style.getPropertyPriority(property) || '') };
-          if (after.value.length > 240 || after.priority.length > 16) {
+          if (after.value.length > 240 || after.priority.length > 16 || (kind === 'Set' && !after.value)) {
             try { if (before.value) el.style.setProperty(property, before.value, before.priority); else el.style.removeProperty(property); } catch (e) {}
             return failure('Rejected', 'The resulting style value exceeded the safe bound.', st.rev);
           }
@@ -459,16 +458,19 @@ internal static class BrowseDocumentInspectorSupport
           if (resolved.failure) return resolved.failure;
           const { st, el } = resolved;
           const tag = (el.tagName || '').toLowerCase();
-          if (el.children.length !== 0 || TEXT_EDIT_DISALLOWED_TAGS.has(tag) || el.isContentEditable)
+          if (!plainLeaf(el) || TEXT_EDIT_DISALLOWED_TAGS.has(tag))
             return failure('Unsupported', 'Text editing is available only for a visible plain leaf element.', st.rev);
           if (visibleRects(el).length === 0) return failure('Unsupported', 'The selected element is not visibly rendered.', st.rev);
           if (typeof P.text !== 'string' || P.text.length > 2000 || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(P.text))
             return failure('Rejected', 'The replacement text is not safe or bounded.', st.rev);
-          const beforeExact = String(el.textContent || '');
+          const saved = st.leaf.get(el);
+          if (!saved || saved.node !== el.firstChild || saved.value !== el.firstChild.data)
+            return failure('Conflict', 'This text has changed. Refresh the inspector first.', st.rev);
+          const beforeExact = saved.value;
           const afterExact = P.text;
-          try { el.textContent = afterExact; } catch (e) { return failure('Unsupported', 'The browser refused this text edit.', st.rev); }
+          try { saved.node.data = afterExact; } catch (e) { return failure('Unsupported', 'The browser refused this text edit.', st.rev); }
           const editId = 'e' + (st.nextEdit++) + '-' + st.docId.slice(0, 8);
-          st.edits.set(editId, { kind: 'TextContent', el, nodeId: P.target.nodeId, beforeExact, afterExact });
+          st.edits.set(editId, { kind: 'TextContent', el, nodeId: P.target.nodeId, textNode: saved.node, beforeExact, afterExact });
           trimHistory(st);
           st.rev++;
           const before = beforeExact.length > 2000 ? beforeExact.slice(0, 2000) : beforeExact;
@@ -505,10 +507,12 @@ internal static class BrowseDocumentInspectorSupport
             };
           }
           if (edit.kind === 'TextContent') {
-            const currentExact = String(el.textContent || '');
+            if (!plainLeaf(el) || edit.textNode !== el.firstChild)
+              return failure('Conflict', 'The page replaced this text. Its current contents were kept.', st.rev);
+            const currentExact = edit.textNode.data;
             if (currentExact !== edit.afterExact) return failure('Conflict', 'The text changed outside the inspector edit.', st.rev);
-            try { el.textContent = edit.beforeExact; } catch (e) { return failure('Unsupported', 'The browser refused to undo that text edit.', st.rev); }
-            const restoredExact = String(el.textContent || '');
+            try { edit.textNode.data = edit.beforeExact; } catch (e) { return failure('Unsupported', 'The browser refused to undo that text edit.', st.rev); }
+            const restoredExact = edit.textNode.data;
             st.edits.delete(P.editId);
             st.rev++;
             const before = currentExact.length > 2000 ? currentExact.slice(0, 2000) : currentExact;
@@ -681,7 +685,10 @@ internal static class BrowseDocumentInspectorSupport
             var message = CleanText(GetString(root, "message"), 240);
             var revision = TryGetLong(root, "documentRevision", out var r) ? Math.Max(0, r) : fallbackTarget?.DocumentRevision ?? 0;
             var target = root.TryGetProperty("target", out var targetElement) ? ParseTarget(targetElement) : null;
-            if (status == BrowseInspectorStatus.Ok && target is null) target = fallbackTarget is null ? null : fallbackTarget with { DocumentRevision = revision };
+            if (status == BrowseInspectorStatus.Ok && (target is null || fallbackTarget is null ||
+                revision != fallbackTarget.DocumentRevision + 1 || target != (fallbackTarget with { DocumentRevision = revision })))
+                return new(BrowseInspectorStatus.DocumentChanged, "The original selection could not be confirmed.",
+                    revision, null, null, null, null, null, null, null, null, false);
             var editId = CleanText(GetString(root, "editId"), 64);
             BrowseInspectorEditKind? kind = GetString(root, "editKind") switch
             {
@@ -713,6 +720,8 @@ internal static class BrowseDocumentInspectorSupport
         if (documentId.Length == 0 || origin.Length == 0 ||
             !(origin.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || origin.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
             return null;
+        if ((request.ExpectedDocumentId != null && request.ExpectedDocumentId != documentId) ||
+            (request.ExpectedOrigin != null && request.ExpectedOrigin != origin)) return null;
         var maxNodes = Math.Clamp(request.MaxNodes, 1, BrowseInspectorLimits.MaximumNodes);
         var maxDepth = Math.Clamp(request.MaxDepth, 0, BrowseInspectorLimits.MaximumDepth);
         var maxText = Math.Clamp(request.MaxTextLength, 0, BrowseInspectorLimits.MaximumTextLength);
@@ -795,7 +804,7 @@ internal static class BrowseDocumentInspectorSupport
             !styles.TryGetProperty("inline", out var obj) || obj.ValueKind != JsonValueKind.Object) return output;
         foreach (var property in obj.EnumerateObject())
         {
-            if (output.Count >= 64) break;
+            if (output.Count >= SafeStyleProperties.Length) break;
             if (property.Value.ValueKind != JsonValueKind.String || !SafeStylePropertySet.Contains(property.Name)) continue;
             var text = SanitizeControl(property.Value.GetString() ?? string.Empty);
             if (text.Length > 0 && text.Length <= 160) output[property.Name.ToLowerInvariant()] = text;
@@ -810,7 +819,7 @@ internal static class BrowseDocumentInspectorSupport
             !styles.TryGetProperty("computed", out var obj) || obj.ValueKind != JsonValueKind.Object) return output;
         foreach (var property in obj.EnumerateObject())
         {
-            if (output.Count >= 64) break;
+            if (output.Count >= SafeStyleProperties.Length) break;
             if (property.Value.ValueKind != JsonValueKind.String || !SafeStylePropertySet.Contains(property.Name)) continue;
             var text = SanitizeControl(property.Value.GetString() ?? string.Empty);
             if (text.Length > 0 && text.Length <= 160 &&
@@ -830,7 +839,7 @@ internal static class BrowseDocumentInspectorSupport
         var borderBox = ParseRect(bb);
         var paddingBox = ParseRect(pb);
         var contentBox = ParseRect(cb);
-        var marginEdges = ParseEdges(margin);
+        var marginEdges = ParseEdges(margin, signed: true);
         var borderEdges = ParseEdges(border);
         var paddingEdges = ParseEdges(padding);
         if (borderBox is null || paddingBox is null || contentBox is null || marginEdges is null ||
@@ -937,13 +946,13 @@ internal static class BrowseDocumentInspectorSupport
         return new BrowseInspectorRect(ClampCoordinate(x), ClampCoordinate(y), Math.Max(0, ClampCoordinate(width)), Math.Max(0, ClampCoordinate(height)));
     }
 
-    private static BrowseInspectorEdges? ParseEdges(JsonElement edges)
+    private static BrowseInspectorEdges? ParseEdges(JsonElement edges, bool signed = false)
     {
         if (edges.ValueKind != JsonValueKind.Object) return null;
         if (!TryGetDouble(edges, "top", out var top) || !TryGetDouble(edges, "right", out var right) ||
             !TryGetDouble(edges, "bottom", out var bottom) || !TryGetDouble(edges, "left", out var left)) return null;
-        return new BrowseInspectorEdges(Math.Max(0, ClampCoordinate(top)), Math.Max(0, ClampCoordinate(right)),
-            Math.Max(0, ClampCoordinate(bottom)), Math.Max(0, ClampCoordinate(left)));
+        double Edge(double n) => signed ? ClampCoordinate(n) : Math.Max(0, ClampCoordinate(n));
+        return new BrowseInspectorEdges(Edge(top), Edge(right), Edge(bottom), Edge(left));
     }
 
     private static double ClampCoordinate(double value) => Math.Clamp(double.IsFinite(value) ? value : 0, -1_000_000, 1_000_000);
@@ -1139,7 +1148,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseDocumentInspector
             if (!InspectorCurrent(generation)) return new(BrowseInspectorStatus.DocumentChanged, null, "The active page document changed.");
             return BrowseDocumentInspectorSupport.ParseCapture(raw, request);
         }
-        catch (Exception failure) when (failure is not OperationCanceledException)
+        catch (Exception failure) when (failure is not (OperationCanceledException or OutOfMemoryException))
         {
             return new(BrowseInspectorStatus.Unsupported, null, "This Chromium page could not be inspected.");
         }
@@ -1164,7 +1173,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseDocumentInspector
                 return new(BrowseInspectorStatus.DocumentChanged, "The active page document changed.", request!.Target.DocumentRevision, null, null, null, null, null, null, null, null, false);
             return BrowseDocumentInspectorSupport.ParseMutation(raw, request!.Target, "This Chromium page could not complete the style edit.");
         }
-        catch (Exception failure) when (failure is not OperationCanceledException)
+        catch (Exception failure) when (failure is not (OperationCanceledException or OutOfMemoryException))
         {
             return new(BrowseInspectorStatus.Unsupported, "This Chromium page could not complete the style edit.", request!.Target.DocumentRevision, null, null, null, null, null, null, null, null, false);
         }
@@ -1189,7 +1198,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseDocumentInspector
                 return new(BrowseInspectorStatus.DocumentChanged, "The active page document changed.", request!.Target.DocumentRevision, null, null, null, null, null, null, null, null, false);
             return BrowseDocumentInspectorSupport.ParseMutation(raw, request!.Target, "This Chromium page could not complete the text edit.");
         }
-        catch (Exception failure) when (failure is not OperationCanceledException)
+        catch (Exception failure) when (failure is not (OperationCanceledException or OutOfMemoryException))
         {
             return new(BrowseInspectorStatus.Unsupported, "This Chromium page could not complete the text edit.", request!.Target.DocumentRevision, null, null, null, null, null, null, null, null, false);
         }
@@ -1216,7 +1225,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseDocumentInspector
                 return new(BrowseInspectorStatus.DocumentChanged, "The active page document changed.", request.Target.DocumentRevision, null, null, null, null, null, null, null, null, false);
             return BrowseDocumentInspectorSupport.ParseMutation(raw, request.Target, "This Chromium page could not undo that edit.");
         }
-        catch (Exception failure) when (failure is not OperationCanceledException)
+        catch (Exception failure) when (failure is not (OperationCanceledException or OutOfMemoryException))
         {
             return new(BrowseInspectorStatus.Unsupported, "This Chromium page could not undo that edit.", request.Target.DocumentRevision, null, null, null, null, null, null, null, null, false);
         }
@@ -1284,7 +1293,7 @@ internal sealed partial class GeckoEngineTab : IBrowseDocumentInspector
             if (!InspectorCurrent(generation)) return new(BrowseInspectorStatus.DocumentChanged, null, "The active page document changed.");
             return BrowseDocumentInspectorSupport.ParseCapture(raw, request);
         }
-        catch (Exception failure) when (failure is not OperationCanceledException)
+        catch (Exception failure) when (failure is not (OperationCanceledException or OutOfMemoryException))
         {
             return new(BrowseInspectorStatus.Unsupported, null, "This Firefox page could not be inspected.");
         }
@@ -1308,7 +1317,7 @@ internal sealed partial class GeckoEngineTab : IBrowseDocumentInspector
                 return new(BrowseInspectorStatus.DocumentChanged, "The active page document changed.", request!.Target.DocumentRevision, null, null, null, null, null, null, null, null, false);
             return BrowseDocumentInspectorSupport.ParseMutation(raw, request!.Target, "This Firefox page could not complete the style edit.");
         }
-        catch (Exception failure) when (failure is not OperationCanceledException)
+        catch (Exception failure) when (failure is not (OperationCanceledException or OutOfMemoryException))
         {
             return new(BrowseInspectorStatus.Unsupported, "This Firefox page could not complete the style edit.", request!.Target.DocumentRevision, null, null, null, null, null, null, null, null, false);
         }
@@ -1332,7 +1341,7 @@ internal sealed partial class GeckoEngineTab : IBrowseDocumentInspector
                 return new(BrowseInspectorStatus.DocumentChanged, "The active page document changed.", request!.Target.DocumentRevision, null, null, null, null, null, null, null, null, false);
             return BrowseDocumentInspectorSupport.ParseMutation(raw, request!.Target, "This Firefox page could not complete the text edit.");
         }
-        catch (Exception failure) when (failure is not OperationCanceledException)
+        catch (Exception failure) when (failure is not (OperationCanceledException or OutOfMemoryException))
         {
             return new(BrowseInspectorStatus.Unsupported, "This Firefox page could not complete the text edit.", request!.Target.DocumentRevision, null, null, null, null, null, null, null, null, false);
         }
@@ -1358,7 +1367,7 @@ internal sealed partial class GeckoEngineTab : IBrowseDocumentInspector
                 return new(BrowseInspectorStatus.DocumentChanged, "The active page document changed.", request.Target.DocumentRevision, null, null, null, null, null, null, null, null, false);
             return BrowseDocumentInspectorSupport.ParseMutation(raw, request.Target, "This Firefox page could not undo that edit.");
         }
-        catch (Exception failure) when (failure is not OperationCanceledException)
+        catch (Exception failure) when (failure is not (OperationCanceledException or OutOfMemoryException))
         {
             return new(BrowseInspectorStatus.Unsupported, "This Firefox page could not undo that edit.", request.Target.DocumentRevision, null, null, null, null, null, null, null, null, false);
         }

@@ -46,6 +46,26 @@ internal static class PaintValues
         "margin" or "margin-top" or "margin-left" or "margin-bottom" or "margin-right" or
         "border-radius" or "gap" or "row-gap" or "column-gap";
 
+    internal static string WebValue(string name, string value)
+    {
+        if (name is "color" or "background-color" or "border-color")
+        {
+            if (value.StartsWith("rgb(", StringComparison.Ordinal) && value.EndsWith(')'))
+            {
+                var rgb = value[4..^1].Split(',', StringSplitOptions.TrimEntries);
+                if (rgb.Length == 3 && byte.TryParse(rgb[0], out var r) && byte.TryParse(rgb[1], out var g) &&
+                    byte.TryParse(rgb[2], out var b)) return $"#{r:X2}{g:X2}{b:X2}";
+            }
+            if (value.Length == 4 && value[0] == '#' && value[1..].All(Uri.IsHexDigit))
+                return "#" + string.Concat(value[1..].Select(c => new string(c, 2)));
+            return value;
+        }
+        if (!WebProperty(name) || name is "font-weight" or "text-align" or "line-height") return value;
+        return string.Join(" ", value.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Select(token => double.TryParse(token, NumberStyles.AllowDecimalPoint,
+                CultureInfo.InvariantCulture, out _) ? token + "px" : token));
+    }
+
     internal static bool Valid(PaintRule rule, bool web)
     {
         var name = rule.Property;
@@ -61,14 +81,16 @@ internal static class PaintValues
         var pieces = value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var compound = name is "Padding" or "Margin" or "CornerRadius" or "BorderThickness" or "BorderWidth"
             or "margin" or "padding" or "border-radius";
-        if (compound ? pieces.Length is not (1 or 2 or 4) : pieces.Length != 1) return false;
+        if (compound ? pieces.Length is not (1 or 2 or 4) && !(web && pieces.Length == 3) :
+            pieces.Length != 1 && !(name == "gap" && pieces.Length == 2)) return false;
         foreach (var part in pieces)
         {
             var numeric = web && part.EndsWith("px", StringComparison.Ordinal) ? part[..^2] : part;
             if (!double.TryParse(numeric, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var n) ||
                 !double.IsFinite(n) || n is < 0 or > 96) return false;
             if (name is "FontSize" or "font-size" && n is < 9 or > 56) return false;
-            if (name == "line-height" && n is < 1 or > 80) return false;
+            if (name == "line-height" && (part.EndsWith("px", StringComparison.Ordinal)
+                ? n is < 9 or > 80 : n is < 1 or > 4)) return false;
             if (name == "letter-spacing" && n > 12) return false;
         }
         return true;
@@ -148,7 +170,11 @@ internal sealed partial class InspectorDock
         var selector = selected.Selector;
         var name = _property.Text?.Trim() ?? "";
         var value = _value.Text?.Trim() ?? "";
-        if (_target.IsWeb) name = name.ToLowerInvariant();
+        if (_target.IsWeb)
+        {
+            name = name.ToLowerInvariant();
+            value = name == "text" ? _value.Text ?? "" : PaintValues.WebValue(name, value);
+        }
         else name = selected.Styles.Keys.FirstOrDefault(k => k.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? name;
         if (!await ApplyRuleAsync(new(selector, name, value), token)) return;
         await CaptureAsync(token);
@@ -158,7 +184,8 @@ internal sealed partial class InspectorDock
             Select(now.Id, true);
             SelectRule(name);
         }
-        Message("Applied locally. Undo or save the style in Haven Paint.");
+        Message(name == "text" ? "Text changed on this page. Undo or export it in Changes." :
+            "Applied locally. Undo or save the style in Haven Paint.");
     }
 
     private async Task<bool> ApplyRuleAsync(PaintRule rule, CancellationToken token)
@@ -194,7 +221,16 @@ internal sealed partial class InspectorDock
             if (!Current(generation)) return false;
             if (response is not { Status: BrowseInspectorStatus.Ok, Target: { } actual, EditId: { } editId } ||
                 actual.DocumentId != page.DocumentId || !SameOrigin(actual.Origin, target.Scope))
-            { Message("The page did not accept this change. Check the property and refresh."); return false; }
+            {
+                Message(response.Status switch
+                {
+                    BrowseInspectorStatus.Conflict or BrowseInspectorStatus.StaleSelection or BrowseInspectorStatus.DocumentChanged
+                        => "The page has changed. Refresh and select the element again.",
+                    BrowseInspectorStatus.Rejected => "Check the CSS value. If the element has individual overrides, edit each separately.",
+                    _ => "The page did not accept this change. Check the property and refresh."
+                });
+                return false;
+            }
             var before = response.TextBefore ?? response.StyleBefore?.Value;
             _web = page with { DocumentRevision = response.DocumentRevision };
             _changes.Add(new(key, rule, site, string.IsNullOrEmpty(before) ? "(inherited)" : before,

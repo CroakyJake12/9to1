@@ -142,6 +142,7 @@ internal sealed partial class InspectorDock
             foreach (var kv in node.Styles.Inline.Where(kv => PaintValues.WebProperty(kv.Key))) rows[kv.Key] = kv.Value;
             if (node.SafeText is { Length: > 0 } text && !node.SafeTextTruncated) rows["text"] = text;
         }
+        foreach (var key in rows.Keys.ToArray()) rows[key] = PaintValues.WebValue(key, rows[key]);
         return rows;
     }
 

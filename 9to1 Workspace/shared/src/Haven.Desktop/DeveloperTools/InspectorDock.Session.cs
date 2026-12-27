@@ -183,6 +183,16 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
             RecoverEdits(target);
             var wasVisible = Visible;
             if (!wasVisible && _target?.IsWeb == true && _detail == "Bindings") _detail = "Rules";
+            // Resolve the element against the original viewport. Docking can
+            // change the page height and move everything under a context click.
+            string? pointedNode = null, pointedDocument = null;
+            if (point is { } at && target.IsWeb)
+            {
+                await CaptureAsync(ct);
+                if (!Current(generation)) return;
+                pointedDocument = _web?.DocumentId;
+                pointedNode = At(new Point(at.X * target.Root.Bounds.Width, at.Y * target.Root.Bounds.Height));
+            }
             _tab = "Inspector";
             _message = "Reading the active page…";
             Update();
@@ -193,7 +203,18 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
             if (!Current(generation)) return;
             if (!wasVisible || point != null || _nodes.Count == 0) await CaptureAsync(ct);
             if (!Current(generation)) return;
-            if (point is { } ratio) PickAt(new Point(ratio.X * target.Root.Bounds.Width, ratio.Y * target.Root.Bounds.Height), true);
+            if (point != null && target.IsWeb)
+            {
+                _filter.Text = "";
+                if (pointedNode != null && _web != null && _web.DocumentId == pointedDocument && WebNode(pointedNode) != null)
+                {
+                    Select(pointedNode, true);
+                    RevealSelected(false);
+                }
+                else Message("The page changed under this selection. Use the picker to select it again.");
+            }
+            else if (point is { } ratio)
+                PickAt(new Point(ratio.X * target.Root.Bounds.Width, ratio.Y * target.Root.Bounds.Height), true);
             if (pick) StartPicking(false, false);
             Update();
             if (!pick) _filter.Focus();
