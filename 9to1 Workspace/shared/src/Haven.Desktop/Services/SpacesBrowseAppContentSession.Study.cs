@@ -164,7 +164,7 @@ internal sealed partial class SpacesBrowseAppContentSession
         };
         var snapshot = new StudyWorkspaceSnapshot(generation, title, summary, emptyMessage,
             route is StudyWorkspaceRoute.Overview or StudyWorkspaceRoute.Subjects,
-            route is StudyWorkspaceRoute.Overview or StudyWorkspaceRoute.Subjects or StudyWorkspaceRoute.Planner, rows,
+            route != StudyWorkspaceRoute.RevisionBank && (route != StudyWorkspaceRoute.Subject || !canEditTopics), rows,
             new(generation, StudyWorkspaceRoute.StartSession, subjectId), new(generation, StudyWorkspaceRoute.CreateSubject))
         {
             AddTopic = route == StudyWorkspaceRoute.Subject && canEditTopics ? new(generation, StudyWorkspaceRoute.AddTopic, selected!.Id)

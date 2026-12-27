@@ -124,18 +124,15 @@
               </Container>
             </Container>
           </If>
-          <If Condition="{Binding study.cards}" Negate="true">
-            <If Condition="{Binding study.topicManagement}" Negate="true">
-              <Container Type="Vertical Stack" CellGap="10">
-                <Repeat Source="{Binding study.rows}" As="row" Key="{Binding row.id}">
-                  <Container Type="Vertical Stack" Padding="12" CellGap="5" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" CornerRadius="8">
-                    <Text Text="{Binding row.title}" FontSize="18" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
-                    <Text Text="{Binding row.detail}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                    <If Condition="{Binding row.canOpen}"><Button action="OpenStudyRow"><Text Text="{Binding row.openLabel}" /></Button></If>
-                  </Container>
-                </Repeat>
-              </Container>
-            </If>
+          <If Condition="{Binding study.resourceRows}">
+            <Container Type="Vertical Stack" CellGap="8">
+              <Repeat Source="{Binding study.rows}" As="row" Key="{Binding row.id}">
+                <Container Type="Vertical Stack" Padding="18 14" CellGap="5" Background="{Resource CuiPanelBrush}" CornerRadius="17">
+                  <Text Text="{Binding row.title}" FontSize="15" FontWeight="700" TextWrapping="Wrap" />
+                  <Text Text="{Binding row.detail}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+              </Repeat>
+            </Container>
           </If>
           <Text id="study-topic-status" Text="{Binding study.topicStatus}" IsVisible="{Binding study.hasTopicStatus}" TextWrapping="Wrap" accessible-name="Topic editing status" />
           <If Condition="{Binding study.empty}">

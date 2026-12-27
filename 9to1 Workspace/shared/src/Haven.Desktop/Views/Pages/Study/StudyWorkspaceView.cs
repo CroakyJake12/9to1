@@ -191,6 +191,7 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
         {
             "study.title" => _snapshot.Title, "study.summary" => _snapshot.Summary,
             "study.rows" => _snapshot.Rows, "study.cards" => _snapshot.UseCards && _snapshot.Rows.Count > 0,
+            "study.resourceRows" => !_snapshot.UseCards && _snapshot.AddTopic is null && _snapshot.Rows.Count > 0,
             "study.empty" => !_snapshot.CanCreateSubject && _snapshot.Rows.Count == 0,
             "study.emptyHeading" => _snapshot.Title switch
             {
