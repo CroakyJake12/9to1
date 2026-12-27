@@ -157,6 +157,12 @@ internal sealed partial class GamesWorkspacePage
                 if (latest is null) promoted.Add(key);
             }
         }
+        // Merge per project so another tab's freshly pinned game survives unrelated saves.
+        var pins = (current.PinnedNativeGames ?? []).ToHashSet(PreferencePathComparer);
+        var oldPins = (baseline.PinnedNativeGames ?? []).ToHashSet(PreferencePathComparer);
+        var selectedPins = (local.PinnedNativeGames ?? []).ToHashSet(PreferencePathComparer);
+        pins.ExceptWith(oldPins.Except(selectedPins, PreferencePathComparer));
+        pins.UnionWith(selectedPins.Except(oldPins, PreferencePathComparer));
         var selectionChanged = selectedExplicitly || !SamePreferenceRoot(local.SelectedRoot, baseline.SelectedRoot)
             || local.SelectedFile != baseline.SelectedFile;
         var first = local.Projects?.FirstOrDefault();
@@ -207,6 +213,7 @@ internal sealed partial class GamesWorkspacePage
             ContentsRecent = SamePreferencePaths(local.ContentsRecent, baseline.ContentsRecent) ? current.ContentsRecent : local.ContentsRecent,
             // Canonical UE6 projects are separate from legacy Godot ProjectChoice
             // entries. An untouched stale page keeps the latest saved list.
+            PinnedNativeGames = pins.ToArray(),
             CanonicalProjects = SamePreferencePaths(local.CanonicalProjects, baseline.CanonicalProjects) ? current.CanonicalProjects : local.CanonicalProjects,
             CanonicalRoot = SamePreferenceRoot(local.CanonicalRoot, baseline.CanonicalRoot) ? current.CanonicalRoot : local.CanonicalRoot
         };
@@ -246,6 +253,10 @@ internal sealed partial class GamesWorkspacePage
         if (preferences.CanonicalRoot is { } canonicalRoot
             && (!Path.IsPathFullyQualified(canonicalRoot) || canonicalRoot.Contains('\0')))
             throw new InvalidDataException("The Games workspace contains an invalid canonical UE6 project selection. Its contents were preserved.");
+        if (preferences.PinnedNativeGames is { } pins && (pins.Length > 100 ||
+            pins.Any(path => string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) || path.Contains('\0')) ||
+            pins.Distinct(PreferencePathComparer).Count() != pins.Length))
+            throw new InvalidDataException("The saved game pins are invalid. Your settings were preserved.");
         if (preferences.CanonicalProjects is not null)
         {
             if (preferences.CanonicalProjects.Length > 100)

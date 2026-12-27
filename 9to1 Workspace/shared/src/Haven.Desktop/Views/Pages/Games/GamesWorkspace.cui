@@ -10,14 +10,14 @@
         <Container Row="0" Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Padding="18 10" Interactive="{Binding Games.NoDialog}" IsVisible="{Binding Games.ManageGameHeader}" id="games-auto-6">
           <Container Type="Horizontal Stack" CellGap="10" VerticalAlignment="Center" id="games-auto-7">
             <Text Text="Manage Game" FontSize="19" FontRole="SectionTitle" VerticalAlignment="Center" id="games-auto-8" />
-            <Text id="games-project" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="340" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+            <Text id="games-project" IsVisible="{Binding Games.LegacyNavigation}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="340" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
           </Container>
           <Container Column="1" Type="Wrap" CellGap="3" Padding="4" CornerRadius="20" Background="{Resource CuiPanelBrush}" AccessibleName="Games destinations" HorizontalAlignment="Right" VerticalAlignment="Center" id="games-auto-11">
-            <Button id="games-projects" SelectionRole="Navigation" CornerRadius="17" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Projects" Selected="{Binding Games.Projects}" AccessibleName="Open saved game projects" />
+            <Button id="games-projects" SelectionRole="Navigation" CornerRadius="17" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="All games" AccessibleName="Open saved game projects" />
             <Button id="games-scene" IsVisible="{Binding Games.LegacyNavigation}" SelectionRole="Navigation" CornerRadius="17" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Scene" Selected="{Binding Games.Scene}" AccessibleName="Open the project scene workspace" />
             <Button id="games-contents" IsVisible="{Binding Games.LegacyNavigation}" SelectionRole="Navigation" CornerRadius="17" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Contents" Selected="{Binding Games.ContentsView}" AccessibleName="Open the project contents browser" />
             <Button id="games-open-creation" SelectionRole="Navigation" CornerRadius="17" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Create" Selected="{Binding Games.CreationGallery}" IsVisible="{Binding Games.CanonicalProject}" AccessibleName="Open the Content Browser creation gallery" />
-            <Button id="games-open-components" SelectionRole="Navigation" CornerRadius="17" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Components" Selected="{Binding Games.ComponentDirectory}" IsVisible="{Binding Games.CanonicalProject}" AccessibleName="Open the Component and Feature Directory" />
+            <Button id="games-open-components" SelectionRole="Navigation" CornerRadius="17" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Component library" Selected="{Binding Games.ComponentDirectory}" IsVisible="{Binding Games.CanonicalProject}" AccessibleName="Open the Component and Feature Directory" />
             <Button id="games-open-ue6" SelectionRole="Navigation" CornerRadius="17" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="UE6 Editor" Selected="{Binding Games.Ue6Editor}" IsVisible="{Binding Games.CanonicalProject}" AccessibleName="Open the real Unreal Engine 6 editor session" />
             <Button id="games-settings" IsVisible="{Binding Games.LegacyNavigation}" SelectionRole="Navigation" CornerRadius="17" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Project Settings" Selected="{Binding Games.SettingsView}" AccessibleName="Open project input, rendering, physics, dependency and export settings" />
           </Container>
@@ -78,7 +78,7 @@
                         </Container>
                       </Button>
                       <Container Column="1" Type="Horizontal Stack" CellGap="6" VerticalAlignment="Center" Padding="0 0 6 0">
-                        <Button Action="PinSavedGame" Selected="{Binding game.Pinned}" AccessibleName="{Binding game.Pin}" Tooltip="{Binding game.Pin}" Width="36" Height="36" MinHeight="36" MinWidth="36" CornerRadius="18" Padding="0" BorderWidth="0" Background="Transparent">
+                        <Button Action="PinSavedGame" SelectionRole="Navigation" Selected="{Binding game.Pinned}" AccessibleName="{Binding game.Pin}" Tooltip="{Binding game.Pin}" Width="36" Height="36" MinHeight="36" MinWidth="36" CornerRadius="18" Padding="0" BorderWidth="0" Background="Transparent">
                           <Image Source="icon:pin" Width="16" Height="16" IsHitTestVisible="False" />
                         </Button>
                         <Button Action="OpenSavedGame" Content="Open" IsVisible="{Binding Games.RoomForOpen}" AccessibleName="{Binding game.Open}" FontSize="13" FontWeight="650" Padding="16 7" CornerRadius="17" MinHeight="34" />
@@ -110,7 +110,7 @@
                 <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Games.Section.overview}" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="20">
                   <Text id="games-canonical-path" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="8" id="games-canonical-scene-row">
-                    <Text Text="Scene" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text Text="Scene" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
                     <Input id="games-canonical-scene-select" Column="1" Type="Select" AccessibleName="Canonical scene to preview and edit" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
                   </Container>
                   <Text Text="Scene preview" FontSize="15" FontWeight="700" Margin="0 5 0 0" id="games-canonical-preview-title" />

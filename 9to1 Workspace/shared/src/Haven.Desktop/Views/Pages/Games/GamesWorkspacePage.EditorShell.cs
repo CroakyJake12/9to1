@@ -1270,8 +1270,7 @@ internal sealed partial class GamesWorkspacePage
         if (_disposed || _retiring || !pending.StillRelevant()) { _pendingFocus = null; return; }
         if (!_controls.TryGetValue(pending.Key, out var control)
             || !control.IsEffectivelyVisible || !control.IsEffectivelyEnabled) return;
-        _pendingFocus = null;
-        control.Focus();
+        if (control.Focus()) _pendingFocus = null;
     }
 
     private void PushUndo(string previous, string? coalesceKey = null)

@@ -110,7 +110,7 @@ internal sealed partial class GamesWorkspacePage
             || name.Any(character => char.IsControl(character)
                 || character is '/' or '\\' or '"' or '*' or '?' or '<' or '>' or '|' or ':'
                 || Path.GetInvalidFileNameChars().Contains(character)))
-            throw new InvalidDataException("Choose a name without / \\ \" * ? < > | : or control characters. The name also becomes the project folder name, so it cannot start or end with a dot.");
+            throw new InvalidDataException("Choose a valid folder name without slashes or leading or trailing dots.");
         return name;
     }
 
@@ -145,9 +145,7 @@ internal sealed partial class GamesWorkspacePage
         _showNewProject = true;
         Present();
         FocusNewProjectName();
-        Label("status", HasDirtySource
-            ? "Save the current draft before creating a new game."
-            : "Choose a name and a main scene.");
+        Label("status", "");
     }
 
     private void CloseNewProjectDialog(bool created = false)
@@ -156,8 +154,8 @@ internal sealed partial class GamesWorkspacePage
         _newProjectError = "";
         NewProjectNotice("");
         if (created) Input("new-project-name").Text = "";
-        Present();
         if (!created) Label("status", "");
+        Present();
         FocusWhenAvailable("new-project", () => !_showNewProject);
     }
 
@@ -183,6 +181,7 @@ internal sealed partial class GamesWorkspacePage
     private void FocusNewProjectName()
     {
         FocusWhenAvailable("new-project-name", () => _showNewProject && !_disposed);
+        Avalonia.Threading.Dispatcher.UIThread.Post(TryApplyPendingFocus, Avalonia.Threading.DispatcherPriority.Background);
     }
 
     private void PresentNewProject()
@@ -217,7 +216,7 @@ internal sealed partial class GamesWorkspacePage
             Label("new-project-help", !canCreate
                 ? engine.UnavailableReason ?? "This engine is unavailable. Choose another engine."
                 : unreal && !engine.CanAuthorProjects
-                    ? "You can edit scenes here. Play requires the Unreal Engine 6 editor."
+                    ? "Play requires the Unreal Engine 6 editor."
                     : unreal ? "Includes a main scene and an Unreal project."
                     : "Includes a main scene, C# script and 9UI interface.");
         }

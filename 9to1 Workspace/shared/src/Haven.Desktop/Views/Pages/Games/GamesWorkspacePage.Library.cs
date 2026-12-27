@@ -41,7 +41,7 @@ internal sealed partial class GamesWorkspacePage
         var games = new List<SavedGame>();
         var pins = _preferences.PinnedNativeGames ?? [];
         foreach (var listing in _canonicalListings)
-            games.Add(new(listing.Root, listing.Name, pins.Contains(listing.Root, StringComparer.Ordinal), listing, null));
+            games.Add(new(listing.Root, listing.Name, pins.Contains(listing.Root, PreferencePathComparer), listing, null));
         foreach (var game in _preferences.Projects ?? [])
             games.Add(new(game.Root, game.Name, game.Pinned, null, game.Scene));
         var rows = new List<Dictionary<string, object?>>();
@@ -77,8 +77,12 @@ internal sealed partial class GamesWorkspacePage
             var previous = _preferences;
             if (game.Native != null)
             {
-                var pinned = (_preferences.PinnedNativeGames ?? []).ToHashSet(StringComparer.Ordinal);
-                if (!pinned.Remove(game.Root)) pinned.Add(game.Root);
+                var pinned = (_preferences.PinnedNativeGames ?? []).ToHashSet(PreferencePathComparer);
+                if (!pinned.Remove(game.Root))
+                {
+                    if (pinned.Count >= 100) throw new InvalidOperationException("Unpin a game before adding another.");
+                    pinned.Add(game.Root);
+                }
                 _preferences = _preferences with { PinnedNativeGames = pinned.ToArray() };
             }
             else
@@ -93,6 +97,9 @@ internal sealed partial class GamesWorkspacePage
         if (game.Native != null)
         {
             if (!game.Native.IsValid) throw new InvalidDataException(game.Native.Error ?? "Check the project folder and try again.");
+            var current = await _canonicalStore.DescribeAsync(game.Root, token);
+            if (current is not { IsValid: true } || current.Id != game.Native.Id)
+                throw new InvalidDataException("The project changed on disk. Open its project file to check it again.");
             await OpenCanonicalAsync(game.Root, token, savePreference: true, restored: false);
             Label("status", "");
         }

@@ -105,7 +105,7 @@ internal sealed partial class GamesWorkspacePage
         string Dimension,
         GamesCanonicalScene Scene)
     {
-        public override string ToString() => Name + " · " + Dimension + " · " + Scene.Entities.Length + " entities";
+        public override string ToString() => Name + " · " + Dimension.ToUpperInvariant() + " · " + (Scene.Entities.Length == 1 ? "1 entity" : $"{Scene.Entities.Length} entities");
     }
 
     private readonly IGamesCanonicalProjectStore _canonicalStore = new GamesCanonicalProjectStore();
@@ -1044,23 +1044,13 @@ internal sealed partial class GamesWorkspacePage
 
     private static string CanonicalScenePreviewNote(GamesCanonicalScene? scene, string? sceneName)
     {
-        if (scene is null) return "No canonical main scene loaded. Create or open a canonical project to preview its scene graph.";
-        var links = scene.Entities.Count(entity => entity.Parent is not null);
+        if (scene == null) return "Choose a scene to preview its layout.";
         var axes = scene.Dimension == "2d" ? "X/Y" : "X/Z";
-        var verticalIndex = scene.Dimension == "2d" ? 1 : 2;
-        var sharedGroups = scene.Entities.GroupBy(entity =>
-                (entity.Transform.Position[0], entity.Transform.Position[verticalIndex]))
-            .Where(group => group.Count() > 1).ToArray();
-        var wraps = sharedGroups.Any(group => group.Count() > 4);
-        var sharedNote = sharedGroups.Length == 0 ? "" : " · " +
-            sharedGroups.Sum(group => group.Count()) + " entities share " + sharedGroups.Length +
-            " transform position" + (sharedGroups.Length == 1 ? "" : "s") +
-            (wraps ? " and wrap side by side at 4 per row" : " and are offset side by side") +
-            " (marked shared N/M)";
-        var markerAxes = scene.Dimension == "2d" ? "marker rotation Z / scale X,Y" : "marker rotation Y / scale X,Z";
-        return sceneName + " · " + scene.Dimension + " · " + scene.Entities.Length + " entities · " + links +
-            " parent link" + (links == 1 ? "" : "s") + " · positions mapped " + axes + " · " + markerAxes + sharedNote +
-            " into a 9to1 canonical data preview. This is not a UE6 render, engine Scene Graph object or Play session.";
+        var vertical = scene.Dimension == "2d" ? 1 : 2;
+        var overlaps = scene.Entities.GroupBy(item => (item.Transform.Position[0], item.Transform.Position[vertical]))
+            .Any(group => group.Count() > 1);
+        return $"{sceneName} · {axes} layout · Editor preview only." +
+            (overlaps ? " Overlapping entities are shown side by side." : "");
     }
 
     /// <summary>Read-only 9to1 data preview of the canonical main scene graph:
@@ -1071,40 +1061,11 @@ internal sealed partial class GamesWorkspacePage
     /// N/M marker, so none is hidden under another or clipped by the fixed
     /// width. The canvas height grows when wrapped rows need more space. This is
     /// not a UE6 viewport, renderer, material/lighting preview or Play session.</summary>
-    private static Control BuildCanonicalScenePreview(GamesCanonicalScene? scene, string? sceneName)
+    private Control BuildCanonicalScenePreview(GamesCanonicalScene? scene, string? sceneName)
     {
-        if (scene is null)
-        {
-            return new Border
-            {
-                Background = new SolidColorBrush(Color.Parse("#23262D")),
-                CornerRadius = new Avalonia.CornerRadius(8),
-                Padding = new Avalonia.Thickness(14),
-                Height = 220,
-                Child = new TextBlock
-                {
-                    Text = "No canonical main scene loaded. Create or open a canonical project to preview its scene graph.",
-                    Foreground = new SolidColorBrush(Color.Parse("#9AA4B2")),
-                    TextWrapping = TextWrapping.Wrap
-                }
-            };
-        }
-        if (scene.Entities.Length == 0)
-        {
-            return new Border
-            {
-                Background = new SolidColorBrush(Color.Parse("#23262D")),
-                CornerRadius = new Avalonia.CornerRadius(8),
-                Padding = new Avalonia.Thickness(14),
-                Height = 220,
-                Child = new TextBlock
-                {
-                    Text = (sceneName ?? "Scene") + " · " + scene.Dimension + " · 0 entities. Add an entity to see the canonical scene graph preview.",
-                    Foreground = new SolidColorBrush(Color.Parse("#9AA4B2")),
-                    TextWrapping = TextWrapping.Wrap
-                }
-            };
-        }
+        if (scene == null || scene.Entities.Length == 0)
+            return StudioText(scene == null ? "Choose a scene." : "Add an entity to preview this scene.",
+                brush: "CuiTextSoftBrush");
         const double canvasWidth = 820;
         const double nodeWidth = 190;
         const double nodeHeight = 100;
@@ -1150,9 +1111,9 @@ internal sealed partial class GamesWorkspacePage
         {
             Width = canvasWidth,
             Height = canvasHeight,
-            Background = new SolidColorBrush(Color.Parse("#1B1E24")),
             ClipToBounds = true
         };
+        BindStudioBrush(canvas, Panel.BackgroundProperty, "CuiWorkspaceBrush");
         var minH = horizontal.Min(); var maxH = horizontal.Max();
         var centers = new Dictionary<string, (double X, double Y)>(StringComparer.Ordinal);
         var sharedOrder = new Dictionary<string, (int Index, int Count)>(StringComparer.Ordinal);
@@ -1185,14 +1146,15 @@ internal sealed partial class GamesWorkspacePage
         {
             if (entity.Parent is null || !centers.TryGetValue(entity.Parent, out var parentCenter)
                 || !centers.TryGetValue(entity.Id, out var childCenter)) continue;
-            canvas.Children.Add(new Avalonia.Controls.Shapes.Line
+            var edge = new Avalonia.Controls.Shapes.Line
             {
                 StartPoint = new Avalonia.Point(parentCenter.X, parentCenter.Y),
                 EndPoint = new Avalonia.Point(childCenter.X, childCenter.Y),
-                Stroke = new SolidColorBrush(Color.Parse("#5B8DEF")),
                 StrokeThickness = 2,
                 Opacity = 0.8
-            });
+            };
+            BindStudioBrush(edge, Avalonia.Controls.Shapes.Shape.StrokeProperty, "CuiAccentBrush");
+            canvas.Children.Add(edge);
         }
         foreach (var entity in scene.Entities)
         {
@@ -1212,12 +1174,11 @@ internal sealed partial class GamesWorkspacePage
             {
                 Width = 26,
                 Height = 8,
-                Background = new SolidColorBrush(Color.Parse(shared is not null ? "#E5B567" :
-                    entity.Parent is null ? "#7AA2F7" : "#9AA4B2")),
                 CornerRadius = new Avalonia.CornerRadius(4),
                 RenderTransformOrigin = Avalonia.RelativePoint.Center,
                 RenderTransform = markerTransform
             };
+            BindStudioBrush(markerBar, Border.BackgroundProperty, shared != null ? "CuiTextBrush" : "CuiAccentTextForegroundBrush");
             var markerCanvas = new Avalonia.Controls.Canvas
             {
                 Width = nodeWidth - 16,
@@ -1231,60 +1192,40 @@ internal sealed partial class GamesWorkspacePage
             {
                 Width = nodeWidth,
                 Height = nodeHeight,
-                Background = new SolidColorBrush(Color.Parse(shared is not null ? "#343B48" : "#2B303A")),
-                BorderBrush = new SolidColorBrush(Color.Parse(shared is not null ? "#E5B567" :
-                    entity.Parent is null ? "#7AA2F7" : "#4A5568")),
                 BorderThickness = new Avalonia.Thickness(1),
-                CornerRadius = new Avalonia.CornerRadius(8),
-                Padding = new Avalonia.Thickness(8, 5),
+                CornerRadius = new Avalonia.CornerRadius(16),
+                Padding = new Avalonia.Thickness(12, 7),
                 Child = new StackPanel
                 {
                     Spacing = 2,
                     Children =
                     {
-                        new TextBlock
-                        {
-                            Text = entity.Name, FontSize = 12, FontWeight = Avalonia.Media.FontWeight.Bold,
-                            Foreground = new SolidColorBrush(Color.Parse("#F5F7FA")),
-                            TextTrimming = TextTrimming.CharacterEllipsis
-                        },
-                        new TextBlock
-                        {
-                            Text = components, FontSize = 10,
-                            Foreground = new SolidColorBrush(Color.Parse("#B8C1D1")),
-                            TextTrimming = TextTrimming.CharacterEllipsis
-                        },
-                        new TextBlock
-                        {
-                            Text = "x " + FormatPreviewNumber(entity.Transform.Position[0]) +
-                                   "  y " + FormatPreviewNumber(entity.Transform.Position[1]) +
-                                   "  z " + FormatPreviewNumber(entity.Transform.Position[2]) +
-                                   (shared is { } marker ? " · shared " + marker.Index + "/" + marker.Count : ""),
-                            FontSize = 10,
-                            Foreground = new SolidColorBrush(Color.Parse(shared is not null ? "#F2D49B" : "#8FA0B8")),
-                            TextTrimming = TextTrimming.CharacterEllipsis
-                        },
-                        new TextBlock
-                        {
-                            Text = "r " + FormatPreviewNumber(entity.Transform.Rotation[0]) + " " +
-                                   FormatPreviewNumber(entity.Transform.Rotation[1]) + " " +
-                                   FormatPreviewNumber(entity.Transform.Rotation[2]) + " · s " +
-                                   FormatPreviewNumber(entity.Transform.Scale[0]) + " " +
-                                   FormatPreviewNumber(entity.Transform.Scale[1]) + " " +
-                                   FormatPreviewNumber(entity.Transform.Scale[2]),
-                            FontSize = 9,
-                            Foreground = new SolidColorBrush(Color.Parse("#9FB0C7")),
-                            TextTrimming = TextTrimming.CharacterEllipsis
-                        },
+                        StudioText(entity.Name, 13, FontWeight.Bold, wrap: false),
+                        StudioText(components, 11, brush: "CuiTextSoftBrush", wrap: false),
+                        StudioText("X " + FormatPreviewNumber(entity.Transform.Position[0]) +
+                            "  Y " + FormatPreviewNumber(entity.Transform.Position[1]) +
+                            "  Z " + FormatPreviewNumber(entity.Transform.Position[2]) +
+                            (shared is { } marker ? $" · {marker.Index}/{marker.Count}" : ""),
+                            11, brush: "CuiTextSoftBrush", wrap: false),
+                        StudioText("R " + string.Join(" ", entity.Transform.Rotation.Select(FormatPreviewNumber)) +
+                            "  S " + string.Join(" ", entity.Transform.Scale.Select(FormatPreviewNumber)),
+                            10, brush: "CuiTextSoftBrush", wrap: false),
                         markerCanvas
                     }
                 }
             };
+            BindStudioBrush(node, Border.BackgroundProperty, "CuiPanel2Brush");
+            BindStudioBrush(node, Border.BorderBrushProperty, entity.Parent == null ? "CuiAccentBrush" : "CuiLineBrush");
             Avalonia.Controls.Canvas.SetLeft(node, center.X - nodeWidth / 2);
             Avalonia.Controls.Canvas.SetTop(node, center.Y - nodeHeight / 2);
             canvas.Children.Add(node);
         }
-        return canvas;
+        return new ScrollViewer
+        {
+            Content = canvas, MaxHeight = 420,
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
+        };
     }
 
     private static double MapPreviewValue(double value, double min, double max, double low, double high)
