@@ -8,7 +8,7 @@ public sealed partial class AssistantsCuiBindings
     private AssistantColdTaskRecoveryPreview? _coldTaskPreview;
     private bool _coldTaskBusy;
     private bool HasOriginalColdTask => Current && _snapshot.Work is { RequiresOwnerRenewal: true, CanonicalTask: { } task } &&
-        _snapshot.ConversationBinding is { } binding && task.ContextId == binding.Conversation.Id;
+        HasUnsettledBranchTask(task) && _snapshot.ConversationBinding is { } binding && task.ContextId == binding.Conversation.Id;
     private bool CanReviewOriginalColdTask => HasOriginalColdTask && !_coldTaskBusy && !Busy && !_streaming;
     private bool CanRequestOriginalColdTask => CanReviewOriginalColdTask && _coldTaskPreview?.CanRequestResume == true;
     internal void SetColdTaskRecoveryBusy(bool value) { _coldTaskBusy = value; Refresh(); }
@@ -24,7 +24,7 @@ public sealed partial class AssistantsCuiBindings
     { if (ReferenceEquals(_coldTaskPreview, samePreview)) { _coldTaskPreview = null; Refresh(); } }
     private bool IsOriginalColdTaskPreviewCurrent(AssistantColdTaskRecoveryPreview actual) =>
         _snapshot.Work is { RequiresOwnerRenewal: true, CanonicalTask: { } task } &&
-        task.TaskId == actual.TaskId && task.ExecutionId == actual.RunId && task.ContextId == actual.ConversationId &&
+        HasUnsettledBranchTask(task) && task.TaskId == actual.TaskId && task.ExecutionId == actual.RunId && task.ContextId == actual.ConversationId &&
         task.PersistenceRevision == actual.Revision;
     private void RefreshColdTaskRecovery()
     {

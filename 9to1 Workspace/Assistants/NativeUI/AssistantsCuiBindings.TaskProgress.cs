@@ -60,8 +60,8 @@ public sealed partial class AssistantsCuiBindings
         Set("ShowPrimaryFromTask", IsFinishedTask && EffectivePrimary().HasValue);
         Set("CanOpenPrimaryFromTask", CanOpenPrimaryFromTask);
         Set("HasCheckpoint", actual?.CheckpointId != null);
-        Set("ShowTaskRecovery", actual != null && (_snapshot.Work?.RequiresOwnerRenewal == true ||
-            actual.RecoveryObservation != null || CanResume));
+        Set("ShowTaskRecovery", actual != null && HasUnsettledBranchTask(actual) &&
+            !HasOriginalColdTask && (actual.RecoveryObservation != null || CanResume));
         Set("TaskObjective", actual?.PromptSummary ?? "");
         Set("TaskExecutionStatus", actual is null ? "" : ExecutionState(actual.State));
         var activity = actual?.Plan.LastOrDefault(node =>
@@ -71,13 +71,9 @@ public sealed partial class AssistantsCuiBindings
         var accepted = actual == null ? 0 : TaskExecutionProjection.From(actual).AcceptedActions.Count;
         Set("TaskAcceptanceStatus", accepted == 1 ? "1 step accepted" : $"{accepted} steps accepted");
         Set("HasAcceptedSteps", accepted > 0);
-        Set("TaskRecoveryStatus", actual is null ? "" : _snapshot.Work?.RequiresOwnerRenewal == true
-            ? "Review recovery to continue this Task in your current session."
-            : actual.RecoveryObservation is not null
-            ? "The previous attempt needs review before work can resume."
-            : _snapshot.Work?.Controls is { } controls && (controls.CanResumeUnstartedOriginal || controls.CanResumeOriginalToolCheckpoint)
-                ? "This saved Task can resume using Resume work."
-                : actual.Attempts.Count == 0 ? "No model attempt has started." : "No recovery review is currently recorded.");
+        Set("TaskRecoveryStatus", actual?.RecoveryObservation != null
+            ? "Review the previous attempt before resuming."
+            : CanResume ? "Resume this task to continue." : "");
         Set("TaskPlanRows", _taskPlanRows); Set("TaskSteerRows", _taskSteerRows); Set("TaskQueueRows", _taskQueueRows);
         Set("HasTaskPlan", _taskPlanRows.Count != 0); Set("HasTaskSteers", _taskSteerRows.Count != 0);
         Set("HasTaskQueue", _taskQueueRows.Count != 0);

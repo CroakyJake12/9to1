@@ -39,6 +39,7 @@ internal sealed class DeveloperWorkforceSession(
     private Target? _target;
     private Draft? _draft;
     private Proposal? _proposal;
+    private string? _reviewedChanges;
     private int _attempt;
     private readonly List<Report> _reports = [];
     private Report? _selected;
@@ -118,7 +119,9 @@ internal sealed class DeveloperWorkforceSession(
         "WorkforceReports" => _reports.ToArray(),
         "WorkforceHasReports" => _reports.Count > 0,
         "WorkforceDetails" => _selected == null ? "" :
-            $"{_selected.Step.Member} · {_seats[(int)_selected.Step.Member].Model?.DisplayName} · Attempt {_selected.Attempt} · {(long)_selected.Elapsed.TotalSeconds}s\n{_selected.Answer}",
+            $"Model report  ·  {_selected.Step.Member} · {_seats[(int)_selected.Step.Member].Model?.DisplayName} · Attempt {_selected.Attempt} · {(long)_selected.Elapsed.TotalSeconds}s\n" +
+            (_selected.Step.Member == Role.Developer && _reviewedChanges != null
+                ? "Proposed changes\n" + _reviewedChanges : _selected.Answer),
         "WorkforceHasProposal" => _finished && _proposal != null,
         "WorkforceDiff" => _proposal?.Review ?? "",
         "WorkforceCanApply" => Allowed("TeamApply"),
@@ -180,7 +183,7 @@ internal sealed class DeveloperWorkforceSession(
                 break;
             case "TeamReset":
                 if (_finished && bar.Prompt == _brief) bar.Prompt = "";
-                _target = null; _draft = null; _proposal = null; _selected = null;
+                _target = null; _draft = null; _proposal = null; _selected = null; _reviewedChanges = null;
                 _reports.Clear(); _steps = []; _attempt = 0; _finished = _pause = _include = false;
                 _brief = "";
                 Publish("");
@@ -260,7 +263,10 @@ internal sealed class DeveloperWorkforceSession(
                         if (answer == null)
                         { message = $"{step.Member} could not finish. Check {route.DisplayName} and resume or edit the brief."; return; }
                         if (step.Member == Role.Developer && _draft is { } draft)
+                        {
                             _proposal = await Task.Run(() => Validate(draft, answer, ct), ct);
+                            _reviewedChanges = _proposal?.Review;
+                        }
                         ct.ThrowIfCancellationRequested();
                         if (capture() != expected) throw new TargetChangedException();
                         _selected = new Report(step, answer, _attempt, _elapsed.Elapsed);
@@ -270,7 +276,7 @@ internal sealed class DeveloperWorkforceSession(
                         { message = $"Paused after {step.Title}. {_reports.Count} of {_steps.Length} turns complete."; return; }
                     }
                     _finished = true;
-                    message = _proposal != null ? "Review the proposal before changing the draft." :
+                    message = _proposal != null ? "Awaiting your review. The draft is unchanged." :
                         _draft == null ? "Review complete. No files changed." : "Review complete. No valid 9UI changes to apply.";
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)

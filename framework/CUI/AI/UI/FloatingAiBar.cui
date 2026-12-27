@@ -77,6 +77,7 @@
             <Button id="team-reset" Action="TeamReset" Active="{Binding WorkforceCanReset}" Content="{Binding WorkforceResetLabel}" Padding="13 7" CornerRadius="17" MinHeight="34" />
           </Container>
           <Container Type="Vertical Stack" Active="{Binding WorkforceHasProposal}" CellGap="7">
+            <Text id="team-changes-heading" Text="Proposed draft changes" FontWeight="700" FontSize="14" />
             <Text id="team-changes" Text="{Binding WorkforceDiff}" TextWrapping="Wrap" />
             <Button id="team-apply" Action="TeamApply" Interactive="{Binding WorkforceCanApply}" Content="Apply to draft" HorizontalAlignment="Left" AccentRole="Primary" Padding="14 7" CornerRadius="18" MinHeight="36" />
           </Container>
