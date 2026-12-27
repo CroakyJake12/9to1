@@ -500,12 +500,18 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         if (!Dispatcher.UIThread.CheckAccess())
             return await Dispatcher.UIThread.InvokeAsync(() => ReadClipboardGestureAsync(plainOnly));
         if (!CanUseClipboard || _topLevel?.Clipboard is not { } clipboard) return null;
-        var text = await clipboard.TryGetTextAsync();
-        if (!CanUseClipboard) return null;
-        if (!string.IsNullOrEmpty(text))
-            return text.Length > ChromiumClipboard.MaxTextCharacters ? null : new(text, null);
-        if (plainOnly) return null;
-        using var image = await clipboard.TryGetBitmapAsync();
+        using var transfer = await clipboard.TryGetDataAsync();
+        if (transfer is null || !CanUseClipboard) return null;
+        // Image viewers may also advertise their local file URI as text.
+        // Send regenerated pixels only. Never expose a file-manager path.
+        if (plainOnly || !transfer.Contains(DataFormat.Bitmap))
+        {
+            if (transfer.Contains(DataFormat.File)) return null;
+            var text = await transfer.TryGetTextAsync();
+            return CanUseClipboard && text is { Length: > 0 and <= ChromiumClipboard.MaxTextCharacters }
+                ? new(text, null) : null;
+        }
+        using var image = await transfer.TryGetBitmapAsync();
         if (image is null || !CanUseClipboard || image.PixelSize.Width < 1 || image.PixelSize.Height < 1 ||
             (long)image.PixelSize.Width * image.PixelSize.Height > 12_000_000) return null;
         // Transport only regenerated PNG pixels. Ignore arbitrary clipboard
@@ -514,7 +520,8 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         {
             using var bytes = new MemoryStream();
             image.Save(bytes);
-            if (bytes.Length is 0 or > 8 * 1024 * 1024) return null;
+            if (bytes.Length is < 8 or > 8 * 1024 * 1024 ||
+                !bytes.GetBuffer().AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })) return null;
             return new ChromiumPaste(null, Convert.ToBase64String(bytes.GetBuffer(), 0, (int)bytes.Length));
         });
     }

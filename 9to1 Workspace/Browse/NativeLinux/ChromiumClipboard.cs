@@ -37,7 +37,7 @@ internal static class ChromiumClipboard
           const active = this, doc = active.ownerDocument, win = doc.defaultView;
           const focused = () => active.isConnected && doc.hasFocus() &&
             active.getRootNode().activeElement === active;
-          if (!focused()) return false;
+          if (!focused() || !['copy', 'cut', 'paste', 'select', 'delete'].includes(action)) return false;
           const field = active.localName === 'textarea' || active.localName === 'input';
           const editable = field ? !active.readOnly && !active.disabled :
             (active.isContentEditable || doc.designMode === 'on');
