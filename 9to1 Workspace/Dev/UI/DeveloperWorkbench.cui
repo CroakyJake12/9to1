@@ -216,7 +216,7 @@
               <Container Type="Wrap" CellGap="4" Column="{Binding LayoutEditorActionsColumn}" Row="{Binding LayoutEditorActionsRow}">
                 <Button Content="Find and go to" Action="dev.layout.find" Selected="{Binding LayoutFindVisible}" FontSize="11" Padding="9 6" />
                 <Button Content="Line endings" Action="dev.layout.line-endings" Selected="{Binding LayoutLineEndingsVisible}" FontSize="11" Padding="9 6" />
-                <Button Content="Review" Action="dev.layout.review" Selected="{Binding LayoutReviewVisible}" FontSize="11" Padding="9 6" />
+                <Button Content="Compare" Action="dev.layout.review" Tooltip="Show the original file and your draft" Selected="{Binding LayoutReviewVisible}" FontSize="11" Padding="9 6" />
               </Container>
             </Container>
           </Container>
@@ -316,9 +316,10 @@
             <Container Type="Wrap" CellGap="6">
               <Button id="dev-undo-source-edit" action="dev.undo-source-edit" content="Undo" accessible-name="Undo the last edit in this document; saving still requires review" Interactive="{Binding CanUndoSourceEdit}" FontSize="11" Padding="9 6" MinHeight="30" />
               <Button id="dev-redo-source-edit" action="dev.redo-source-edit" content="Redo" accessible-name="Redo the next edit in this document; saving still requires review" Interactive="{Binding CanRedoSourceEdit}" FontSize="11" Padding="9 6" MinHeight="30" />
-              <Button id="dev-preview-edit" action="dev.preview-edit" content="Review changes" Interactive="{Binding CanPreview}" FontSize="11" Padding="9 6" MinHeight="30" />
-              <Button id="dev-apply-edit" action="dev.apply-edit" content="Apply reviewed" Interactive="{Binding CanApply}" IsVisible="{Binding CanApply}" FontSize="11" Padding="9 6" MinHeight="30" />
-              <Button id="dev-save-reviewed" action="dev.save-reviewed" content="Save changes" AccentRole="Primary" accessible-name="Save all current reviewed drafts through individual Home write approvals" Interactive="{Binding CanSaveReviewed}" FontSize="11" Padding="9 6" MinHeight="30" />
+              <Button id="dev-preview-edit" action="dev.preview-edit" content="Review changes" Interactive="{Binding CanPreview}" IsVisible="{Binding ShowReviewCommand}" AccentRole="Primary" FontSize="12" Padding="13 7" CornerRadius="16" MinHeight="32" />
+              <Button id="dev-apply-edit" action="dev.apply-edit" content="Apply reviewed" Interactive="{Binding CanApply}" IsVisible="{Binding ShowApplyCommand}" AccentRole="Primary" FontSize="12" Padding="13 7" CornerRadius="16" MinHeight="32" />
+              <Button id="dev-save-current" action="dev.save-current" content="Save file" AccentRole="Primary" accessible-name="Save this reviewed file" Interactive="{Binding CanSaveCurrent}" IsVisible="{Binding ShowCurrentSave}" FontSize="12" Padding="13 7" CornerRadius="16" MinHeight="32" />
+              <Button id="dev-save-reviewed" action="dev.save-reviewed" content="{Binding SaveReviewedLabel}" accessible-name="{Binding SaveReviewedLabel}" Interactive="{Binding CanSaveReviewed}" IsVisible="{Binding ShowSaveReviewed}" FontSize="12" Padding="13 7" CornerRadius="16" MinHeight="32" />
               <Button id="dev-revert-pass" action="dev.revert-pass" content="Revert last pass" Interactive="{Binding CanRevert}" IsVisible="{Binding CanRevert}" FontSize="11" Padding="9 6" MinHeight="30" />
             </Container>
             <Container id="dev-save-reviewed-outcomes" Type="Vertical Stack" MaxHeight="48" VerticalScrolling="True" HorizontalScrolling="False">

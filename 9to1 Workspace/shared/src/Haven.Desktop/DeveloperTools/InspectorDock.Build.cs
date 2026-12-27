@@ -86,6 +86,7 @@ internal sealed partial class InspectorDock
         var note = _note.Text ?? "";
         var request = new BuildAnnotationNoteRequest(note, captured.Snapshot,
             captured.Elements.Select(e => e.ElementIdentity).ToArray());
+        _guide.Clear();
         var result = await captured.Page.RequestFromInspectorAsync(request, captured.Route, token);
         if (!Current(generation) || !Visible) return;
         if (result.Status == BuildAnnotationAcceptanceStatus.Accepted && _note.Text == note)

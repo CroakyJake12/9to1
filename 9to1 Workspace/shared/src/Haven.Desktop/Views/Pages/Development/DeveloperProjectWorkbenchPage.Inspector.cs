@@ -86,8 +86,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
 
         var prepared = PrepareAnnotationSubmission(request, token);
         if (prepared.Acceptance != null) return prepared.Acceptance;
-        if (!ReferenceEquals(prepared.Bar, bar) || bar.RequestState != AppAiRequestState.Idle &&
-            bar.RequestState != AppAiRequestState.Completed || _pending)
+        if (!ReferenceEquals(prepared.Bar, bar) || bar.RequestState is not
+            (AppAiRequestState.Idle or AppAiRequestState.Completed or AppAiRequestState.Cancelled) || _pending)
             return new(BuildAnnotationAcceptanceStatus.Refused, "Check the Build assistant before adding the note.");
         _inspectorDraft = prepared.Target;
         bar.Prompt = ComposeAnnotationPrompt(prepared.Elements!, prepared.Note!);

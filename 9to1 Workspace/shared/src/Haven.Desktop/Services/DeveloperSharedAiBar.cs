@@ -70,6 +70,7 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state) : IC
             "AccessModeLabel" => _state.AccessModeLabel,
             "IsReadOnly" => _state.IsReadOnly,
             "IsWriteMode" => _state.IsWriteMode,
+            "CanRequestWrite" => IsActionAvailable("SetWriteMode") == true,
             "HasResponse" => !string.IsNullOrEmpty(_state.Response),
             "IsIdle" => !Streaming,
             "ChoosingModel" => _choosing,

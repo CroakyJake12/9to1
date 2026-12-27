@@ -207,9 +207,9 @@ internal sealed partial class InspectorDock
                 }
                 var leaves = matches.Where(n => !ancestors.Contains(n.Id)).Take(65).ToArray();
                 if (leaves.Length > 64) { Message("Select a smaller area with up to 64 elements."); return; }
-                _selected.Clear();
-                _selected.AddRange(leaves.Select(n => n.Id));
-                if (_selected.Count == 0) { Message("Draw around the centre of an element."); return; }
+                if (leaves.Length == 0) { Message("Draw around the centre of an element."); return; }
+                Select(leaves[0].Id, false);
+                _selected.AddRange(leaves.Skip(1).Select(n => n.Id));
                 _filter.Text = "";
                 RevealSelected(false);
             }

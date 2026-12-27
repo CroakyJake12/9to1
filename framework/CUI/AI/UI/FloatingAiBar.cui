@@ -15,7 +15,7 @@
         <Container Type="Wrap" CellGap="7">
           <Container id="ai-access" AccessibleName="AI access mode" Type="Horizontal Stack" CornerRadius="20" Padding="3" Background="{Resource CuiPanel2Brush}" CellGap="3">
             <Button id="ReadOnlyMode" Content="Read-only" Action="SetReadOnly" AccessibleName="Set AI access to read-only" SelectionRole="Navigation" Selected="{Binding IsReadOnly}" MinHeight="32" Padding="11 6" CornerRadius="16" BorderWidth="0" Background="Transparent" Interactive="{Binding IsIdle}" />
-            <Button id="WriteMode" Content="Write" Action="SetWriteMode" AccessibleName="Request write access for reviewed changes" SelectionRole="Navigation" Selected="{Binding IsWriteMode}" MinHeight="32" Padding="11 6" CornerRadius="16" BorderWidth="0" Background="Transparent" Interactive="{Binding IsIdle}" />
+            <Button id="WriteMode" Active="{Binding CanRequestWrite}" Content="Write" Action="SetWriteMode" AccessibleName="Request write access for reviewed changes" SelectionRole="Navigation" Selected="{Binding IsWriteMode}" MinHeight="32" Padding="11 6" CornerRadius="16" BorderWidth="0" Background="Transparent" Interactive="{Binding IsIdle}" />
           </Container>
           <Button id="AiModel" Content="{Binding ModelPickerLabel}" Action="ToggleModels" AccessibleName="Choose AI model" MinHeight="36" Padding="14 6" CornerRadius="18" MaxWidth="252" Interactive="{Binding IsIdle}" />
         </Container>

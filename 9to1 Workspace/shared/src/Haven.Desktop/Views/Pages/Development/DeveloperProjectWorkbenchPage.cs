@@ -225,6 +225,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             Content = _host;
             _work.DemandAdmission();
             AddHandler(KeyDownEvent, OnWorkbenchKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+            AddHandler(KeyUpEvent, OnWorkbenchKeyUp, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+            LostFocus += (_, _) => _saveKeyHeld = false;
             _work.DemandAdmission();
             return true;
         });
@@ -302,6 +304,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             Content = _host;
             _work.DemandAdmission();
             AddHandler(KeyDownEvent, OnWorkbenchKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+            AddHandler(KeyUpEvent, OnWorkbenchKeyUp, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+            LostFocus += (_, _) => _saveKeyHeld = false;
             _work.DemandAdmission();
             return true;
         });
@@ -462,8 +466,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                     $"{pair.Value.RelativePath}:{pair.Value.LineNumber}:{pair.Value.ColumnNumber} — {pair.Value.Preview}",
                     $"Open matched saved source {pair.Value.RelativePath}, line {pair.Value.LineNumber}, column {pair.Value.ColumnNumber}", !_pending)).ToArray(),
                 "EditorTitle" => _manual
-                    ? CurrentSourceTab() is not { } manualSource ? "Choose an existing registered source document to read it."
-                        : $"{manualSource.Path}; manual source tab. Reviewed edits use the current Home write permission."
+                    ? CurrentSourceTab() is not { } manualSource ? "Open a project file"
+                        : manualSource.Path + (IsTabDirty(manualSource) ? " · Unsaved" : "")
                     : _editor is null ? "Choose an existing registered source document." : $"{_editor.Document.RelativePath}; draft revision {_editor.DraftRevision}" + (_editor.IsDirty ? " — unsaved draft" : ""),
                 "DraftText" => _manual && _editor is null ? _manualDraftText : _editor?.DraftText ?? "",
                 "SourceLocation" => _sourceLocation, "EditorTextSelection" => _editorTextSelection,
@@ -484,9 +488,17 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 "SourceFindMatchCase" => _sourceFindMatchCase, "SourceFindStatus" => _sourceFindStatus,
                 "CanFindSourceText" => IsActionAvailable("dev.find-next-source"),
                 "CanReplaceSourceMatch" => IsActionAvailable("dev.replace-source-match"),
-                "ReviewSummary" => _pass is null ? "Review before applying. Pass history is available for this open editor." : $"Pass {_pass.ChangeSetId:D}: {_pass.State}; before {_pass.BeforeSha256}; after {_pass.AfterSha256}" + (_pass.RevertsChangeSetId is { } inverse ? $"; reverts only pass {inverse:D}" : ""),
+                "ShowReviewCommand" => !_manual || !_manualReviewed || !_workbenchReview,
+                "ShowApplyCommand" => !_manual && IsActionAvailable("dev.apply-edit") == true,
+                "ShowCurrentSave" => _manual && CurrentSourceTab() is { } selected && HasReviewedDraft(selected),
+                "CanSaveCurrent" => IsActionAvailable("dev.save-current"),
+                "ShowSaveReviewed" => _manual && _sourceTabs.Any(t => t.Id != _selectedSourceTab && HasReviewedDraft(t)),
+                "SaveReviewedLabel" => $"Save all reviewed ({_sourceTabs.Count(HasReviewedDraft)})",
+                "ReviewSummary" => _manual ? _manualReviewed ? "Check the changes before saving."
+                    : _manualDraftText == _manualDraftBaseline ? "No unsaved changes." : "Choose Review changes when the draft is ready."
+                    : _pass is null ? "Review before applying. Pass history is available for this open editor." : $"Pass {_pass.ChangeSetId:D}: {_pass.State}; before {_pass.BeforeSha256}; after {_pass.AfterSha256}" + (_pass.RevertsChangeSetId is { } inverse ? $"; reverts only pass {inverse:D}" : ""),
                 "BeforeText" => _manual ? _manualBeforeText : (_pass?.BeforeText ?? ""),
-                "AfterText" => _manual ? _manualAfterText : (_pass?.AfterText ?? ""),
+                "AfterText" => _manual ? (_manualReviewed ? _manualAfterText : _manualDraftText) : (_pass?.AfterText ?? ""),
                 "Command" => _command, "TestCommand" => _testCommand, "StageTaskId" => _stageTaskId, "StageId" => _stageId,
                 "CanRunCommand" => IsActionAvailable("dev.run-command"), "CanRunTests" => IsActionAvailable("dev.run-tests"),
                 "BranchName" => _branchName, "ProcessStatus" => _processStatus, "ProcessOutput" => _processOutput, "Status" => _status,
@@ -534,7 +546,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             "StageTaskId" or "StageId" or "BranchName" or "ProcessStatus" or "ProcessOutput" or "Status" or "CanRunCommand" or "CanRunTests" or "CanOpenSource" or "CanPreview" or "CanApply" or "CanRevert" or
             "SourceTabs" or "SourceTabPinLabel" or "CanPinSourceTab" or "CanEditSource" or "SourceTabsStatus" or
             "ProjectEntries" or "ProjectFolder" or "ProjectExplorerStatus" or "ShowProjectExplorer" or "ShowLegacyFiles" or
-            "CanProjectFolderUp" or "CanProjectEntriesPrevious" or "CanProjectEntriesNext" or "CanSaveReviewed" or "SaveReviewedStatus";
+            "CanProjectFolderUp" or "CanProjectEntriesPrevious" or "CanProjectEntriesNext" or "CanSaveReviewed" or "SaveReviewedStatus" or
+            "ShowReviewCommand" or "ShowApplyCommand" or "ShowCurrentSave" or "CanSaveCurrent" or "ShowSaveReviewed" or "SaveReviewedLabel";
     }
     public bool TrySetValue(string path, object? value)
     {
@@ -759,7 +772,9 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                     "dev.preview-edit" => _manualEditor is not null && CurrentSourceTab() is { SavedConflict: null } previewTab && StringComparer.Ordinal.Equals(previewTab.Path, _sourcePath) &&
                         !StringComparer.Ordinal.Equals(_manualDraftText, _manualDraftBaseline),
                     "dev.apply-edit" => _manualEditor is not null && _manualReviewed && CurrentSourceTab() is { SavedConflict: null } applyTab && StringComparer.Ordinal.Equals(applyTab.Path, _sourcePath),
-                    "dev.save-reviewed" => _manualEditor is not null && _originalManualSaveBatches.Count < 64 && _sourceTabs.Any(IsTabDirty),
+                    "dev.save-current" => _manualEditor is not null && _originalManualSaveBatches.Count < 64 &&
+                        CurrentSourceTab() is { } current && HasReviewedDraft(current),
+                    "dev.save-reviewed" => _manualEditor is not null && _originalManualSaveBatches.Count < 64 && _sourceTabs.Any(HasReviewedDraft),
                     _ => false
                 };
             }
@@ -954,10 +969,13 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             {
                 projectFolder = ""; // Expand all, without leaving the hierarchy.
             }
-            if (command == "dev.save-reviewed")
+            if (command is "dev.save-reviewed" or "dev.save-current")
             {
                 StoreSelectedTab();
-                saveReviewed = Array.AsReadOnly(_sourceTabs.Where(IsTabDirty).Select(tab =>
+                var currentOnly = command == "dev.save-current";
+                command = "dev.save-reviewed";
+                saveReviewed = Array.AsReadOnly(_sourceTabs.Where(tab => (!currentOnly || tab.Id == _selectedSourceTab) &&
+                    HasReviewedDraft(tab)).Select(tab =>
                 {
                     var state = tab.Manual ?? throw new InvalidOperationException("This open source tab has no manual draft owner.");
                     return new DeveloperManualSaveRequest(tab.Id, tab.Path, state.Baseline, state.BeforeSha256,
@@ -1329,11 +1347,14 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                         _originalManualSaveBatches.Add(batch); // Failed raw sources survive later user actions.
                         OriginalManualSaveBatch = batch;
                         ReconcileOriginalManualSaves(batch);
-                        _saveReviewedStatus = string.Join("\n", batch.Select(value =>
-                            value.Request.RelativePath + ": " + (value.State == DeveloperManualSaveState.NeedsReview ? "Needs review" : value.State.ToString()) + " — " + value.Detail));
+                        _saveReviewedStatus = string.Join("\n", batch.Where(value => value.State != DeveloperManualSaveState.Saved)
+                            .Select(value => value.Request.RelativePath + " · " + value.Detail));
                         var saved = batch.Count(value => value.State == DeveloperManualSaveState.Saved);
                         var dirty = _sourceTabs.Count(IsTabDirty);
-                        _status = $"Save reviewed: {saved} / {batch.Count} source writes verified; {dirty} open drafts remain unsaved.";
+                        if (dirty == 0 && saved == batch.Count) _workbenchReview = false;
+                        _status = saved == batch.Count && dirty == 0
+                            ? saved == 1 ? "File saved and verified." : $"{saved} files saved and verified."
+                            : $"Saved {saved} of {batch.Count} reviewed files · {dirty} unsaved.";
                     }
                     foreach (var failure in batch.SelectMany(value => value.OriginalFailures)) original.Retain(failure);
                     await PublishAsync(original, () => { }).ConfigureAwait(false);
@@ -1347,12 +1368,19 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                     var afterSha = DeveloperManualSourceEditOwner.Sha256(manualDraftText);
                     await PublishAsync(original, () =>
                     {
+                        if (_manualDraftText != manualDraftText || _manualBeforeSha256 != manualBeforeSha256 ||
+                            CurrentSourceTab()?.Path != path || _sourcePath != path)
+                        {
+                            _status = "The file changed. Review the current draft again.";
+                            return;
+                        }
+                        _saveReviewedStatus = "";
                         _manualAfterText = manualDraftText; _manualAfterSha256 = afterSha; _manualReviewed = true;
                         // Bind the review to the exact draft revision it observed, so any later
                         // source/file/project/draft/revision change invalidates it.
                         _manualReviewRevision = _manualDraftRevision;
                         StoreSelectedTab();
-                        _status = $"Exact before/after reviewed for {path}; expected current revision {manualBeforeSha256}, after revision {afterSha}.";
+                        _status = $"Reviewing {path}. Saving still requires approval.";
                     }).ConfigureAwait(false); return;
                 }
                 if (command == "dev.apply-edit")
@@ -1537,6 +1565,17 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 live.Baseline, live.BeforeSha256, live.Draft, live.DraftRevision) is not { } confirmed) continue;
             // Only actual exact reopened commits advance the baseline. Typing
             // during another file's approval preserves the newer draft verbatim.
+            // A verified save may advance the editor revision with identical text.
+            // Retain the mounted preview only for the same file and exact unchanged draft.
+            if (tab.Id == _selectedSourceTab && confirmed.Baseline == live.Draft && confirmed.Draft == live.Draft &&
+                tab.Id == _cuiPreviewTab && tab.Id == _cuiPreviewAttemptTab &&
+                _cuiPreviewLastValid is not null && ReferenceEquals(_cuiPreviewLastValid, _cuiPreviewAttempt) &&
+                _cuiPreviewDraftRevision == live.DraftRevision && _cuiPreviewAttemptRevision == live.DraftRevision &&
+                _cuiPreviewAttemptText == live.Draft && _cuiPreviewText == live.Draft)
+            {
+                if (CurrentCuiAnalysis() != null) tab.CuiAnalysisRevision = confirmed.DraftRevision;
+                _cuiPreviewDraftRevision = _cuiPreviewAttemptRevision = confirmed.DraftRevision;
+            }
             tab.SavedConflict = null;
             tab.Manual = live with
             {
@@ -1551,6 +1590,12 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             SelectTab(selected); _sourcePath = typedPath; // Save never switches the user's current tab or path query.
         }
     }
+
+    private bool HasReviewedDraft(SourceTab tab) =>
+        _manual && tab.SavedConflict is null && IsTabDirty(tab) &&
+        (tab.Id == _selectedSourceTab
+            ? _manualReviewed && _manualReviewRevision == _manualDraftRevision && tab.Path == _sourcePath
+            : tab.Manual is { Reviewed: true } state && state.DraftRevision == state.ReviewRevision);
 
     private bool IsTabDirty(SourceTab tab) => tab.Id == _selectedSourceTab
         ? _manual ? !StringComparer.Ordinal.Equals(_manualDraftText, _manualDraftBaseline) : _editor is { IsDirty: true }
