@@ -387,6 +387,8 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         "assistants.branch.create" or "assistants.branch.switch" => CanChangeConversationBranch,
         "assistants.conversation.stop" => CanStopOriginalReply,
         "assistants.send" => CanSend,
+        "assistants.task.details" => CurrentTask != null,
+        "assistants.task.primary" => CanOpenPrimaryFromTask,
         "assistants.task.start" => CanStartTask,
         "assistants.task.stop" => _snapshot.Work?.Controls?.CanStop == true && !Busy,
         "assistants.pause" => _snapshot.Work?.Controls?.CanPause == true && !Busy,
@@ -418,6 +420,18 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         if (command.StartsWith("assistant.setup.", StringComparison.Ordinal))
         {
             _publish(() => { if (!cancellationToken.IsCancellationRequested) RunEditorCommand(command); });
+            return ValueTask.CompletedTask;
+        }
+        if (command == "assistants.task.details")
+        {
+            var original = CurrentTask;
+            _publish(() =>
+            {
+                if (cancellationToken.IsCancellationRequested || original == null ||
+                    CurrentTask is not { } current || !SameTask(original, current)) return;
+                _showTaskDetails = !_showTaskDetails;
+                RefreshTaskProgress();
+            });
             return ValueTask.CompletedTask;
         }
         if (command is "assistants.details" or "assistants.configuration.more")

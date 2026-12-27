@@ -11,6 +11,11 @@ public sealed partial class AssistantsCuiBindings
     private IReadOnlyList<TaskProgressRow> _taskPlanRows = [], _taskSteerRows = [], _taskQueueRows = [];
     private FollowUpDecision? _taskFollowUpDecision;
     private bool _taskFollowUpBusy;
+    private bool _showTaskDetails;
+    public bool IsFinishedTask => !ProfileVisible && CurrentTask?.State is
+        TaskExecutionLifecycle.Completed or TaskExecutionLifecycle.Cancelled or TaskExecutionLifecycle.Failed;
+    private bool CanOpenPrimaryFromTask => IsFinishedTask && !Busy && !_streaming &&
+        _snapshot.SelectedAssistant is not null && EffectivePrimary() is { } id && id != _snapshot.ConversationBinding?.Conversation.Id;
 
     internal void SetTaskFollowUpBusy(bool value) { _taskFollowUpBusy = value; Refresh(); }
 
@@ -37,6 +42,8 @@ public sealed partial class AssistantsCuiBindings
         }
         if (!ReferenceEquals(_taskProgressSnapshot, actual))
         {
+            if (_taskProgressSnapshot is null || actual is null || !SameTask(_taskProgressSnapshot, actual))
+                _showTaskDetails = false;
             _taskProgressSnapshot = actual;
             _taskPlanRows = actual is null ? [] : Array.AsReadOnly(actual.Plan.Select(node => new TaskProgressRow(
                 node.ActionId, node.Summary, PlanState(node.State))).ToArray());
@@ -48,13 +55,22 @@ public sealed partial class AssistantsCuiBindings
         if (actual is null || _taskFollowUpDecision is { } decision && !SameTask(actual, decision.Snapshot))
             _taskFollowUpDecision = null;
         Set("HasTaskProgress", actual is not null);
+        Set("TaskDetailsLabel", _showTaskDetails ? "Hide details" : "Details");
+        Set("ShowTaskDetails", _showTaskDetails && actual != null);
+        Set("ShowPrimaryFromTask", IsFinishedTask && EffectivePrimary().HasValue);
+        Set("CanOpenPrimaryFromTask", CanOpenPrimaryFromTask);
+        Set("HasCheckpoint", actual?.CheckpointId != null);
+        Set("ShowTaskRecovery", actual != null && (_snapshot.Work?.RequiresOwnerRenewal == true ||
+            actual.RecoveryObservation != null || CanResume));
         Set("TaskObjective", actual?.PromptSummary ?? "");
         Set("TaskExecutionStatus", actual is null ? "" : ExecutionState(actual.State));
-        Set("TaskCurrentActivity", actual?.Plan.LastOrDefault(node => node.State is TaskPlanNodeState.Running or TaskPlanNodeState.WaitingSafeBoundary)?.Summary
-            ?? "No action is currently running.");
-        Set("TaskCheckpointStatus", actual?.CheckpointId is not null ? "A recovery checkpoint is saved."
-            : "No recovery checkpoint has been saved.");
-        Set("TaskAcceptanceStatus", actual is null ? "" : $"{TaskExecutionProjection.From(actual).AcceptedActions.Count} steps accepted. Overall verification is separate.");
+        var activity = actual?.Plan.LastOrDefault(node =>
+            node.State is TaskPlanNodeState.Running or TaskPlanNodeState.WaitingSafeBoundary)?.Summary;
+        Set("TaskCurrentActivity", activity ?? "");
+        Set("HasCurrentActivity", !string.IsNullOrWhiteSpace(activity) && !IsFinishedTask);
+        var accepted = actual == null ? 0 : TaskExecutionProjection.From(actual).AcceptedActions.Count;
+        Set("TaskAcceptanceStatus", accepted == 1 ? "1 step accepted" : $"{accepted} steps accepted");
+        Set("HasAcceptedSteps", accepted > 0);
         Set("TaskRecoveryStatus", actual is null ? "" : _snapshot.Work?.RequiresOwnerRenewal == true
             ? "Review recovery to continue this Task in your current session."
             : actual.RecoveryObservation is not null

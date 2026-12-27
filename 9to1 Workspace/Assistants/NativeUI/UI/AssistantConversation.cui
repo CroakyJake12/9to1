@@ -73,16 +73,15 @@
           </Repeat>
         </Container>
         <Text Text="{Binding EmptyConversationHint}" FontSize="14" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Active="{Binding ShowEmptyConversation}" />
-        <Container Type="Vertical Stack" AccessibleName="Current Task progress" CellGap="10" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17" Active="{Binding HasTaskProgress}" id="assistant-task-progress">
-          <Text Text="Current Task" FontSize="18" FontWeight="SemiBold" />
-          <Text Text="{Binding TaskObjective}" FontWeight="SemiBold" TextWrapping="Wrap" />
-          <Text Text="{Binding TaskExecutionStatus}" TextWrapping="Wrap" />
-          <Text Text="{Binding TaskCurrentActivity}" TextWrapping="Wrap" />
+        <Container Type="Vertical Stack" AccessibleName="Task progress" CellGap="6" Padding="14,10" Background="{Resource CuiPanelBrush}" CornerRadius="18" Active="{Binding HasTaskProgress}" id="assistant-task-progress">
+          <Container Type="Wrap" CellGap="8">
+            <Text Text="{Binding TaskExecutionStatus}" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" />
+            <Button id="assistant-task-more" Action="assistants.task.details" Content="{Binding TaskDetailsLabel}" MinHeight="32" Padding="12,6" CornerRadius="16" FontSize="13" AccessibleName="Toggle task details" />
+            <Button id="assistant-task-primary" Action="assistants.task.primary" Active="{Binding ShowPrimaryFromTask}" Interactive="{Binding CanOpenPrimaryFromTask}" Content="Open primary chat" AccentRole="Primary" MinHeight="32" Padding="13,6" CornerRadius="16" FontSize="13" />
+          </Container>
+          <Text Text="{Binding TaskCurrentActivity}" Active="{Binding HasCurrentActivity}" TextWrapping="Wrap" />
           <Text Text="{Binding TaskFollowUpResult}" TextWrapping="Wrap" AccessibleName="Task instruction result" Active="{Binding HasTaskFollowUpResult}" />
-          <Text Text="Checkpoints" FontWeight="SemiBold" />
-          <Text Text="{Binding TaskCheckpointStatus}" TextWrapping="Wrap" />
-          <Text Text="{Binding TaskAcceptanceStatus}" TextWrapping="Wrap" />
-          <Text Text="{Binding TaskRecoveryStatus}" TextWrapping="Wrap" AccessibleName="Task recovery status" />
+          <Text Text="{Binding TaskRecoveryStatus}" TextWrapping="Wrap" Active="{Binding ShowTaskRecovery}" AccessibleName="Task recovery status" />
           <Container Type="Vertical Stack" AccessibleName="Saved Task recovery" CellGap="6" Active="{Binding HasColdTaskRecovery}">
             <Text Text="Continue saved work" FontWeight="SemiBold" />
             <Text Text="{Binding ColdTaskRecoveryReason}" TextWrapping="Wrap" />
@@ -91,14 +90,19 @@
               <Button id="assistant-cold-task-resume" action="assistants.task.recovery.resume" Margin="0,0,8,8" Interactive="{Binding CanResumeColdTaskRecovery}">Resume saved Task</Button>
             </Container>
           </Container>
-          <Container Type="Vertical Stack" CellGap="6" Active="{Binding HasTaskPlan}">
-            <Text Text="Plan" FontWeight="SemiBold" />
-            <Repeat Source="{Binding TaskPlanRows}" As="step" Key="{Binding step.Id}">
-              <Container Type="Vertical Stack" CellGap="3">
-                <Text Text="{Binding step.Summary}" TextWrapping="Wrap" />
-                <Text Text="{Binding step.Status}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-              </Container>
-            </Repeat>
+          <Container Type="Vertical Stack" Active="{Binding ShowTaskDetails}" CellGap="6">
+            <Text Text="{Binding TaskObjective}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <Text Text="Recovery checkpoint saved" Active="{Binding HasCheckpoint}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="{Binding TaskAcceptanceStatus}" Active="{Binding HasAcceptedSteps}" TextWrapping="Wrap" FontSize="12" />
+            <Container Type="Vertical Stack" CellGap="6" Active="{Binding HasTaskPlan}">
+              <Text Text="Plan" FontWeight="SemiBold" />
+              <Repeat Source="{Binding TaskPlanRows}" As="step" Key="{Binding step.Id}">
+                <Container Type="Vertical Stack" CellGap="3">
+                  <Text Text="{Binding step.Summary}" TextWrapping="Wrap" />
+                  <Text Text="{Binding step.Status}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+              </Repeat>
+            </Container>
           </Container>
           <Container Type="Vertical Stack" CellGap="6" Active="{Binding HasTaskSteers}">
             <Text Text="Steering" FontWeight="SemiBold" />

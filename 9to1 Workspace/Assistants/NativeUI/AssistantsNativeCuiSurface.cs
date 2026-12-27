@@ -600,6 +600,16 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
                 else if (Bindings.IsActionAvailable(startTask ? "assistants.task.start" : "assistants.send") == true)
                     await SendAsync(startTask, profileOutcome, token);
                 break;
+            case "assistants.task.primary":
+                if (_controller.Snapshot.SelectedAssistant is not { } selectedOwner ||
+                    Bindings.CurrentTask is not { } finished || !await PrepareNavigationAsync(token) ||
+                    _controller.Snapshot.SelectedAssistant?.Identity != selectedOwner.Identity ||
+                    Bindings.CurrentTask?.ExecutionId != finished.ExecutionId ||
+                    Bindings.IsActionAvailable(command) != true) return;
+                await SourceAsync(() => _controller.OpenAssistantAsync(selectedOwner.Identity, token));
+                PublishSynchronous(Bindings.ShowWork);
+                await RefreshOriginalConversationModelsAsync(token);
+                break;
             case "assistants.profile.current":
                 if (await PrepareNavigationAsync(token)) PublishSynchronous(Bindings.ShowProfile);
                 break;

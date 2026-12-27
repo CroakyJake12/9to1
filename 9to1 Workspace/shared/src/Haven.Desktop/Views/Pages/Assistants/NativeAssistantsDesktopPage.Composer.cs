@@ -62,6 +62,8 @@ internal sealed partial class NativeAssistantsDesktopPage
         var title = owner?.Configuration.Name ?? "Assistant";
         if (conversation?.Title is { Length: > 0 } name && name != "Main") title += " · " + name;
         scene.ShowOwnerProfile(binding.ProfileVisible);
+        // Keep any unsent follow-up visible if the task ends while the user is typing.
+        scene.ComposerView.IsVisible = !binding.IsFinishedTask || binding.Prompt.Length != 0;
         scene.SetConversationHeader((owner?.Identity, conversation?.Id, binding.Snapshot.Conversation?.Draft?.BranchId),
             title, Read("SelectedModelLabel"));
         scene.SetStatus(Read("ReplyStopStatus") is { Length: > 0 } stop ? stop : Read("ComposerAvailability"));
@@ -95,7 +97,7 @@ internal sealed partial class NativeAssistantsDesktopPage
             get => Live ? Bindings.Prompt : string.Empty;
             set { if (!IsSafetyLocked && value != Bindings.Prompt) Bindings.TrySetValue("Prompt", value); }
         }
-        public string Placeholder => RunningTask ? "Steer this task or queue a follow-up" :
+        public string Placeholder => Bindings.IsFinishedTask ? "Task ended" : RunningTask ? "Steer this task or queue a follow-up" :
             IsTask ? "Describe your task" : Bindings.Snapshot.SelectedAssistant is { } owner
                 ? "Ask " + owner.Configuration.Name : "Ask anything";
         public bool IsSending => Bindings.IsResponding || RunningTask;
