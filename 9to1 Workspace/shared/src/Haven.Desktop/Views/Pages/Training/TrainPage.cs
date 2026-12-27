@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using CakeOS.Cui;
 using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
+using CakeOS.Cui.Themes;
 using Haven.Application;
 using Haven.Desktop.Services;
 using Haven.Desktop.ViewModels;
@@ -18,7 +19,7 @@ namespace Haven.Desktop.Views.Pages.Training;
 /// Native Atlas Train workspace. This page observes independently supervised work;
 /// deactivation or disposal cancels observation, never the training owner.
 /// </summary>
-public sealed partial class TrainPage : UserControl, IActivatablePage, IDisposable
+public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
 {
     private sealed record Choice(string Id, string Label, JsonNode? Record = null)
     {
@@ -44,9 +45,15 @@ public sealed partial class TrainPage : UserControl, IActivatablePage, IDisposab
     private long _generation;
     private bool _active, _initialized, _assigning, _busy, _refreshing, _dirty, _disposed;
 
+    internal WorkspaceAction RunInTab { get; init; } = action => action();
+    bool ILocalWorkspaceContent.CanLeave => !_busy && !_dirty && _loader.WhenActionsIdleAsync().IsCompletedSuccessfully;
+    Task ILocalWorkspaceContent.FinishAsync() => _loader.WhenActionsIdleAsync();
+
     public TrainPage(DulcheLocalClient client, IAppPaths paths)
     {
         _client = client;
+        _loader.SetSurface("Train");
+        _loader.SetAppearance(CuiThemeScopeApplier.DetectAppearance());
         _session = new TrainServiceSession(client, new TrainWorkspaceStore(paths));
         using var resource = GetType().Assembly.GetManifestResourceStream("Haven.Desktop.Train.cui")
             ?? throw new InvalidDataException("The Train CUI resource is missing.");
@@ -59,12 +66,12 @@ public sealed partial class TrainPage : UserControl, IActivatablePage, IDisposab
             Mount(key, new TextBox());
         foreach (var key in "status heading subtitle readiness dataset saved current serving dreaming recent progress captured history detail-heading detail-body run-identity pending".Split(' '))
             Mount(key, new TextBlock());
-        foreach (var key in ("overview setup run episodes candidate checkpoints preferences data rewards lineage evaluation recovery retention adapters " +
+        foreach (var key in ("overview setup run episodes candidate checkpoints preferences data rewards lineage evaluation recovery retention adapters more " +
             "new refresh save discard choose-data clear-data start pause resume cancel reconcile retry-gate verify-candidate admit").Split(' '))
         {
             var button = new Button();
             Mount(key, button);
-            button.Click += async (_, _) => await ActObservedAsync(key);
+            button.Click += async (_, _) => await RunInTab(() => ActObservedAsync(key));
         }
         _loader.SetBindingContext(_bindings);
         var view = _loader.TryLoad(document);
@@ -80,14 +87,14 @@ public sealed partial class TrainPage : UserControl, IActivatablePage, IDisposab
         Select("runs").SelectionChanged += async (_, _) =>
         {
             if (_assigning || Selected("runs") is not { } selected) return;
-            await ObserveCommandAsync(async token =>
+            await RunInTab(() => ObserveCommandAsync(async token =>
             {
                 var split = selected.Id.IndexOf(':');
                 if (split < 0) return;
                 SelectRun(selected.Id[..split], selected.Id[(split + 1)..]);
                 await _session.SelectAsync(_selectedKind, _selectedId, token);
                 await ReadSelectedAsync(token);
-            });
+            }));
         };
         SizeChanged += (_, _) => Layout();
         _timer.Tick += OnTick;
@@ -169,7 +176,7 @@ public sealed partial class TrainPage : UserControl, IActivatablePage, IDisposab
 
     private void Edited()
     {
-        if (_assigning) return;
+        if (_assigning || _disposed || !_active) return;
         _dirty = true;
         Label("saved", "Unsaved changes. The captured configuration of an existing run is unchanged.");
         UpdateActions();
@@ -206,7 +213,11 @@ public sealed partial class TrainPage : UserControl, IActivatablePage, IDisposab
         _view?.Cancel();
     }
 
-    private async void OnTick(object? sender, EventArgs e) => await RefreshObservedAsync(catalogue: false);
+    private async void OnTick(object? sender, EventArgs e)
+    {
+        if (_active && !_refreshing && !_busy && IsEffectivelyVisible)
+            await RunInTab(() => RefreshObservedAsync(catalogue: false));
+    }
 
     private async Task RefreshObservedAsync(bool catalogue)
     {
@@ -229,7 +240,7 @@ public sealed partial class TrainPage : UserControl, IActivatablePage, IDisposab
             if (catalogue) { _forceEvidence = true; await ReadCatalogueAsync(token); }
             if (!Current(generation)) return;
             await ReadSelectedAsync(token);
-            if (Current(generation)) Label("status", "Dulche state observed. Work remains owned by the independent training supervisor.");
+            if (Current(generation) && catalogue) Label("status", "");
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) { if (Current(generation)) Label("status", error.Message); }

@@ -1,0 +1,67 @@
+#if !ANDROID
+using Haven.Application;
+using Haven.Browser;
+using Haven.Core;
+using Haven.Desktop.Views.Pages.Training;
+using Haven.Desktop.Views.Shell;
+using HavenOS.Apps.Browse;
+using HavenOS.Home.Core;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Haven.Desktop.Services;
+
+/// <summary>Registers concrete first-party model workspaces on the same
+/// profile, original-tab lifetime and route policy as other native apps.</summary>
+internal sealed class ModelWorkspaceAppContentFactory : IBrowseAppContentFactory
+{
+    private readonly IServiceProvider _services;
+    private readonly HomeNativeWindowsComposition _home;
+    private readonly CancellationToken _app, _host;
+    private readonly ModeDefinition _mode;
+
+    private ModelWorkspaceAppContentFactory(IServiceProvider services, HomeNativeWindowsComposition home,
+        CancellationToken app, CancellationToken host, ModeDefinition mode)
+    {
+        WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(services, home);
+        if (!app.CanBeCanceled || !host.CanBeCanceled)
+            throw new ArgumentException("Retain the application and window lifetimes.");
+        _services = services;
+        _home = home;
+        _app = app;
+        _host = host;
+        _mode = mode;
+    }
+
+    internal static NativeAppContentRegistration Train(IServiceProvider services, HomeNativeWindowsComposition home,
+        CancellationToken app, CancellationToken host)
+    {
+        var mode = BuiltInModeSeed.Modes.Single(item => item.Key == "train");
+        return new(mode.Id, mode.Key, HavenAppRouteKind.Training,
+            new ModelWorkspaceAppContentFactory(services, home, app, host, mode));
+    }
+
+    public IBrowseAppContentSession CreateSession(BrowseAppContentRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        _app.ThrowIfCancellationRequested();
+        _host.ThrowIfCancellationRequested();
+        if (request.TabId == Guid.Empty || string.IsNullOrWhiteSpace(request.ProfileId) ||
+            request.Privacy != BrowserTabPrivacy.Standard || request.Address.Namespace != AppContentNamespace.NativeApp ||
+            request.Address.Authority != _mode.Key || request.Address.ResourceSegments.Count != 0)
+            throw new NotSupportedException("Open this workspace from Apps in a standard tab.");
+        WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(_services, _home);
+        return new OriginalWorkspaceTab(request, _services, _home, _app, _host, _mode.Name, _mode.IconKey,
+            (ledger, actor, retain) => ledger.Invoke(() =>
+            {
+                var host = new LocalWorkspaceContent(_home.Profiles, actor, run => _mode.Key switch
+                {
+                    "train" => new TrainPage(_services.GetRequiredService<DulcheLocalClient>(),
+                        _services.GetRequiredService<IAppPaths>()) { RunInTab = run },
+                    _ => throw new NotSupportedException("This workspace has no registered implementation.")
+                });
+                retain(host);
+                return host;
+            }));
+    }
+}
+#endif

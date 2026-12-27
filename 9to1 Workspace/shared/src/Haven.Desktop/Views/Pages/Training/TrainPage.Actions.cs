@@ -11,7 +11,7 @@ public sealed partial class TrainPage
 {
     private static readonly Dictionary<string, (string Title, string Subtitle)> Pages = new(StringComparer.Ordinal)
     {
-        ["overview"] = ("Train", "Prepare data, train an exact target and review a candidate before promotion."),
+        ["overview"] = ("Train", "Fine-tune a model and compare results before you put it to use."),
         ["setup"] = ("Training configuration", "Changing a field does not start training."),
         ["run"] = ("Training run", "Progress and controls belong to the captured configuration."),
         ["episodes"] = ("Episodes", "Retained preparation events and worker diagnostics."),
@@ -29,7 +29,13 @@ public sealed partial class TrainPage
 
     private async Task ActObservedAsync(string action)
     {
-        if (_disposed) return;
+        if (_disposed || !_active) return;
+        if (action == "more")
+        {
+            _more = !_more;
+            PublishMore();
+            return;
+        }
         if (Pages.ContainsKey(action))
         {
             ShowPage(action);
@@ -42,6 +48,7 @@ public sealed partial class TrainPage
             switch (action)
             {
                 case "new":
+                    if (_dirty) { ShowPage("setup"); return; }
                     LoadSetup(new TrainSetup()); _dirty = true; ShowPage("setup");
                     Label("saved", "New configuration. Saving creates a new immutable revision.");
                     break;
@@ -90,14 +97,24 @@ public sealed partial class TrainPage
         });
     }
 
+    private bool _more;
+    private void PublishMore()
+    {
+        _bindings.Set("Train.More", _more);
+        _bindings.Set("Train.MoreLabel", _more ? "Less" : "More");
+    }
+
     private void ShowPage(string page)
     {
         if (_disposed) return;
         _page = page;
+        PublishMore();
         var (title, subtitle) = Pages[page];
         foreach (var name in Pages.Keys) _bindings.Set("Train.Nav." + name, name == page);
         Label("heading", title); Label("subtitle", subtitle);
         _bindings.Set("Train.Overview", page == "overview");
+        _bindings.Set("Train.ShowRuns", page != "setup");
+        _bindings.Set("Train.ShowStart", page == "setup" || _selectedId.Length > 0);
         _bindings.Set("Train.Setup", page == "setup");
         _bindings.Set("Train.Run", page == "run");
         _bindings.Set("Train.Detail", page is not ("overview" or "setup" or "run"));
@@ -446,7 +463,12 @@ public sealed partial class TrainPage
         var cancellationPending = _session.State.PendingCancellation is not null;
         var pending = ordinaryPending || cancellationPending;
         var free = _initialized && !_busy && !pending;
-        foreach (var key in "new save discard choose-data clear-data".Split(' ')) Enabled(key, free);
+        foreach (var key in "save choose-data clear-data".Split(' ')) Enabled(key, free);
+        Enabled("new", free && !_dirty);
+        Enabled("discard", _initialized && !_busy && _dirty);
+        _bindings.Set("Train.Unsaved", _dirty);
+        _bindings.Set("Train.ShowStart", _page == "setup" || _selectedId.Length > 0);
+        _bindings.Set("Train.HasSelection", _selectedId.Length > 0);
         foreach (var key in "mentor target reviewer backend promotion workflow device-one device-two starting-kind objective instructions constraints checkpoint-digest ram vram temperature wall power inactivity rows tokens".Split(' '))
             Enabled(key, free);
         // Selecting/observing an existing owner is not a training mutation. It must

@@ -105,7 +105,7 @@ public static class HomeAppHubCatalogue
         new("coordinate", "Coordinate", "Conversations, models and agents", "messages-square",
         [new("spaces", "Spaces", "Conversations and tasks", "spaces", 22),
          new("voice", "Voice & Vision", "Live voice and vision", "vision", 11, "vision"),
-         new("train", "Train", "Fine-tuning, evaluation and checkpoints", "train")]),
+         new("train", "Train", "Fine-tuning, evaluation and checkpoints", "train", 34)]),
         new("create", "Create", "Images, audio, video and 3D", "palette",
         [new("frame", "Frame", "Images and visual creation", "imagine", 8, "imagine"),
          new("wave", "Wave", "Audio and sound", "wave"),

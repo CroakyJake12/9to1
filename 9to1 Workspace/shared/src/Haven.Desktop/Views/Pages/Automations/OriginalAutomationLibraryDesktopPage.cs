@@ -13,7 +13,7 @@ using HavenOS.Home.Core;
 namespace Haven.Desktop.Views.Pages.Automations;
 
 internal sealed class OriginalAutomationLibraryDesktopPage : UserControl,
-    IDesktopOriginalRetirementParticipant, IDesktopOriginalRetirementJoinGuard
+    IOriginalWorkspacePage, IDesktopOriginalRetirementJoinGuard
 {
     private readonly Window _window;
     private readonly CancellationToken _appLifetime, _windowLifetime;
@@ -30,8 +30,8 @@ internal sealed class OriginalAutomationLibraryDesktopPage : UserControl,
     private CancellationTokenRegistration _retirement;
     private bool _subscribed;
     internal OriginalAutomationLibraryBindings Bindings => _bindings ?? throw new InvalidOperationException("The actual saved-library binding was not acquired.");
-    internal Task? OriginalInitialization => _initialization;
-    internal Task? OriginalClose => _work.OriginalClose;
+    public Task? OriginalInitialization => _initialization;
+    public Task? OriginalClose => _work.OriginalClose;
     internal Task? OriginalBindingsClose => _bindingsClose;
     internal Task? OriginalLoaderIdle => _loaderIdle;
     internal Task? OriginalLoaderDispose => _loaderDispose;
@@ -78,7 +78,7 @@ internal sealed class OriginalAutomationLibraryDesktopPage : UserControl,
         ReferenceEquals(_bindings?.OriginalSource, source) && ReferenceEquals(_bindings?.OriginalProfiles, profiles) &&
         ReferenceEquals(_bindings?.OriginalWriter, writer) &&
         ReferenceEquals(_window, window) && _appLifetime == appLifetime && _windowLifetime == windowLifetime;
-    internal Task InitializeAsync(CancellationToken caller)
+    public Task InitializeAsync(CancellationToken caller)
     {
         Dispatcher.UIThread.VerifyAccess();
         if (_initialization is not null) return _initialization;
@@ -114,14 +114,14 @@ internal sealed class OriginalAutomationLibraryDesktopPage : UserControl,
     }
     // Do not retire a live graph draft, an unsaved name, or an admitted Home review.
     // This is a fresh UI-thread observation, not a durable permission or frozen lease.
-    internal bool CanPrepareOriginalBrowseClose()
+    public bool CanPrepareOriginalBrowseClose()
     {
         Dispatcher.UIThread.VerifyAccess();
         return !_work.IsRetiring && _initialization is { IsCompletedSuccessfully: true }
             && _bindings is { CanPrepareOriginalBrowseClose: true }
             && _loader is { } loader && loader.WhenActionsIdleAsync().IsCompletedSuccessfully;
     }
-    internal void PublishOriginalTab(Action callback)
+    public void PublishOriginalTab(Action callback)
     {
         Dispatcher.UIThread.VerifyAccess();
         if (_initialization?.IsCompletedSuccessfully != true) throw new InvalidOperationException("Await the actual saved-library initialization.");

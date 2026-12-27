@@ -515,7 +515,8 @@ public sealed partial class App
             var apps = new NativeAppContentRegistry(modes,
                 NativeAppContentRegistry.NativeAppContentRegistrations.Build(files, spaces, stacks.Alongside(build), boards, canvas, present, write, mesh, games)
                     .Append(DataBrowseAppContentFactory.Registration(data))
-                    .Append(AutomationsBrowseAppContentFactory.Registration(automations)), () => IsCurrent);
+                    .Append(AutomationsBrowseAppContentFactory.Registration(automations))
+                    .Append(ModelWorkspaceAppContentFactory.Train(_services, _home, _appLifetime, _windowLifetime)), () => IsCurrent);
             var catalogue = _app.RetainOriginalModelCatalogueRegistry(_services.GetRequiredService<IServiceProvider>());
             var privacy = _services.GetRequiredService<IPrivacyPreferenceStore>();
             var toolbar = new HavenLayoutPreferences<BrowseToolbarLayout>(

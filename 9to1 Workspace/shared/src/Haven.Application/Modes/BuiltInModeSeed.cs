@@ -251,6 +251,13 @@ public sealed class BuiltInModeSeed
             HavenMode.Chat, "[\"Decks\"]", "[]", "[]", "[]", "Act as 9to1 Decks. Preserve stable card, set and review identities and scheduled-review semantics; report unavailable study links truthfully instead of inventing progress.",
             ModeSource.BuiltIn, ModeInstallState.BuiltIn, "Haven", "1.0.0", "[\"productivity\",\"study\"]",
             DateTimeOffset.MinValue, DateTimeOffset.MinValue)
+        { InvocationOperability = new(AppOperabilityClassification.OrdinaryApplication, AppOperabilityPath.TypedApi) },
+        new ModeDefinition(
+            Guid.Parse("a0000000-0000-0000-0000-000000000034"),
+            "train", "Train", "Model training, evaluation and checkpoints", "train",
+            HavenMode.Studio, "[\"Train\"]", "[]", "[]", "[]", "",
+            ModeSource.BuiltIn, ModeInstallState.BuiltIn, "Haven", "1.0.0", "[\"developer\"]",
+            DateTimeOffset.MinValue, DateTimeOffset.MinValue)
         { InvocationOperability = new(AppOperabilityClassification.OrdinaryApplication, AppOperabilityPath.TypedApi) }
     ];
 }
