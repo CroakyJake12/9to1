@@ -1,5 +1,6 @@
 <Cui id="spaces.chat.composer" version="1">
   <Actions>
+    <Action name="composer.translate-edit.Code" command="composer.translate-edit" parameter="{Binding language.Code}" />
     <Action name="shelf.activate" command="shelf.activate" />
     <Action name="shelf.next" command="shelf.next" />
     <Action name="shelf.previous" command="shelf.previous" />
@@ -59,6 +60,33 @@
         BorderColor="{Resource CuiControlBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}" accessible-name="Message composer"
         compound-focus="true" owns-backdrop="true">
     <Container id="composer-body" Type="Vertical Stack" CellGap="0">
+    <If Condition="{Binding Translate.Visible}">
+      <Container id="translation-targets" Type="Vertical Stack" CellGap="7" Margin="9 6 9 5" AccessibleName="Target languages">
+        <Container id="translation-pills" Type="Wrap" CellGap="6" HorizontalAlignment="Center" MaxHeight="100" VerticalScrolling="True" HorizontalScrolling="False">
+          <Text id="translation-prompt" Text="Translate to" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" Margin="3 0 4 0" VerticalAlignment="Center" />
+          <Repeat id="translation-items" Source="{Binding Translate.Targets}" As="language" Key="{Binding language.Code}">
+            <Button id="translation-choice" action="composer.translate-edit.Code" Content="{Binding language.Name}" AccessibleName="{Binding language.Label}"
+                    IsEnabled="{Binding Translate.Enabled}" MinHeight="34" Padding="13 6" CornerRadius="17" FontWeight="650" />
+          </Repeat>
+          <Button id="translation-add" action="composer.translate-add" IsEnabled="{Binding Translate.Enabled}" Background="Transparent" BorderWidth="0" MinHeight="34" Padding="10 6" CornerRadius="17" AccessibleName="Add language">
+            <Container id="translation-add-body" Type="Horizontal Stack" CellGap="6" IsHitTestVisible="False">
+              <Image id="translation-add-symbol" Source="icon:plus" Width="14" Height="14" VerticalAlignment="Center" />
+              <Text id="translation-add-title" Text="Add language" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
+            </Container>
+          </Button>
+        </Container>
+        <If Condition="{Binding Translate.Editor}">
+          <Container id="translation-editor" Type="Wrap" HorizontalAlignment="Center" CellGap="7">
+            <Input id="translation-language" Type="Select" ItemsSource="{Binding Translate.Choices}" SelectedIndex="{Binding Translate.Selected, mode=TwoWay, type=int}"
+                   MinHeight="38" Width="196" Padding="13 7" AccessibleName="Target language" />
+            <Button id="translation-confirm" action="composer.translate-save" Content="{Binding Translate.Apply}" AccentRole="Primary" Padding="15 7" MinHeight="38" CornerRadius="19" />
+            <Button id="translation-remove" action="composer.translate-remove" Content="Remove target" IsVisible="{Binding Translate.Remove}" Padding="12 7" MinHeight="38" CornerRadius="19" />
+            <Button id="translation-cancel" action="composer.translate-cancel" Content="Cancel" Background="Transparent" BorderWidth="0" Padding="12 7" MinHeight="38" CornerRadius="19" />
+          </Container>
+          <Text id="translation-notice" Text="{Binding Translate.Status}" IsVisible="{Binding Translate.ShowStatus}" HorizontalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" FontSize="13" TextWrapping="Wrap" />
+        </If>
+      </Container>
+    </If>
     <!-- One persistent draft owns both rows, including during attachment and options menus. -->
     <Container id="composer-editor-grid" Type="Grid" ColumnSizes="Auto 1fr Auto" RowSizes="Auto" CellGap="0">
     <Container id="input-column" Column="0" ColumnSpan="3" Margin="{Binding Composer.InitialInsets}" VerticalAlignment="Center" Type="Vertical Stack" CellGap="0">

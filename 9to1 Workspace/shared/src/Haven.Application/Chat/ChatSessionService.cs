@@ -635,6 +635,9 @@ public sealed partial class ChatSessionService(
         if (!Enum.IsDefined(taskExecutionIntent)) throw new ArgumentOutOfRangeException(nameof(taskExecutionIntent));
         var canonicalIntent = taskExecutionIntent == TaskRunExecutionIntent.CanonicalAgenticTask;
         var requestedOutcome = generationOptions?.RequestedOutcome;
+        var translating = !canonicalIntent && conversation.Mode == HavenMode.Chat &&
+            conversation.SpaceId == SpaceRegistry.TranslateSpaceId;
+        var languages = translating ? TranslationLanguage.Resolve(generationOptions?.TranslationTargets) : null;
         if (requestedOutcome is { } requested && !Enum.IsDefined(requested))
             throw new ArgumentOutOfRangeException(nameof(generationOptions));
         var autonomous = canonicalIntent && requestedOutcome == ModelOutcome.AutonomousWork;
@@ -982,7 +985,7 @@ public sealed partial class ChatSessionService(
         // Haven owns the Generative UI registry, so a capability-status answer
         // must come from deterministic host state rather than a model's stale
         // self-description. The trusted directive is live evidence, not a mock.
-        if (!canonicalIntent && GenUiChatDirectiveParser.TryCreateAvailabilityResponse(prompt, out var availabilityResponse))
+        if (!canonicalIntent && !translating && GenUiChatDirectiveParser.TryCreateAvailabilityResponse(prompt, out var availabilityResponse))
         {
             var availabilityId = Guid.NewGuid();
             execution.Update(ChatExecutionStage.Generating, "Opening Generative UI");
@@ -1026,10 +1029,11 @@ public sealed partial class ChatSessionService(
         var selectedCapabilities = explicitCapabilities is { Count: > 0 }
             ? explicitCapabilities.ToHashSet()
             : ToolCapabilitiesFromRegisteredCapabilities(capabilities);
-        var capabilitySelection = ChatCapabilitySelection.Create(
-            prompt,
-            selectedCapabilities);
-        var requiredCapabilities = capabilitySelection.Required.ToHashSet();
+        // Source text such as “run this command” is material to translate.
+        // It must never broaden the request or invoke a tool.
+        var requiredCapabilities = translating
+            ? new HashSet<ToolCapability> { ToolCapability.Text }
+            : ChatCapabilitySelection.Create(prompt, selectedCapabilities).Required.ToHashSet();
         if (computerUseRequest?.HasExplicitEligibleTarget != true)
             requiredCapabilities.Remove(ToolCapability.ComputerUse);
 
@@ -1038,7 +1042,7 @@ public sealed partial class ChatSessionService(
             requiredCapabilities.Add(ToolCapability.Vision);
         }
 
-        var needsTools = NeedsToolRuntime(requiredCapabilities);
+        var needsTools = !translating && NeedsToolRuntime(requiredCapabilities);
         if (needsTools)
         {
             requiredCapabilities.Add(ToolCapability.Tools);
@@ -1425,11 +1429,26 @@ public sealed partial class ChatSessionService(
             }
         }
 
+        var languageIndex = 0;
+        var baseSystem = system;
+        var sourceMessages = translating ? requestMessages.ToArray() : null;
+        // All variants share the same committed source. Each has a real response
+        // identity and passes the normal provider and disclosure checks. A failed
+        // or stopped later variant leaves the earlier replies intact.
+    NextLanguage:
+        cancellationToken.ThrowIfCancellationRequested();
+        var language = languages?[languageIndex];
+        if (language != null)
+        {
+            requestMessages = sourceMessages!.ToList();
+            system = baseSystem + "\n\n" + language.Directive();
+        }
+        var responseName = language?.Name ?? agentName;
         var assistantId = Guid.NewGuid();
         var buffer = new StringBuilder();
         var toolActivities = new List<ToolActivity>();
-        execution.Update(ChatExecutionStage.Thinking, "Thinking");
-        yield return ChatStreamEvent.AssistantStarted(assistantId, turnModel.Name, agentName) with { ProgressOperation = execution.OperationId };
+        execution.Update(ChatExecutionStage.Thinking, language == null ? "Thinking" : "Translating into " + language.Name);
+        yield return ChatStreamEvent.AssistantStarted(assistantId, turnModel.Name, responseName) with { ProgressOperation = execution.OperationId };
 
         // A route edit while tools run must not rebind this invocation's
         // effort. Provider dispatch still checks the exact model identity.
@@ -2128,7 +2147,8 @@ public sealed partial class ChatSessionService(
                 var originalResponse = canonicalIntent ? ReserveOriginalChatResponse(originalCustody!, parentActionId) : null;
                 var originalRequest = new OllamaChatRequest(turnModel.Name, review?.Messages ?? requestMessages,
                     effort, NativeClock.WithFreshSnapshot(review is null ? system :
-                        goalExecution ? ObjectiveReview.Instructions : ReviewInstruction(reviewPasses)),
+                        goalExecution ? ObjectiveReview.Instructions : language == null ? ReviewInstruction(reviewPasses) :
+                        "Review the proposed translation against the original text, correcting mistakes. " + language.Directive()),
                     Options: review is null ? generationOptions : generationOptions is null ? null : generationOptions with { SpecialistId = null })
                 {
                     ExecutionContext = await ProviderContextAsync(originalResponse?.ActionId ?? parentActionId).ConfigureAwait(false),
@@ -2410,8 +2430,14 @@ public sealed partial class ChatSessionService(
         await (ordinaryOriginal is null ? safety.EnsureMayActAsync(conversation.Id, "chat.complete", cancellationToken)
                     : ordinaryOriginal.Read(() => safety.EnsureMayActAsync(conversation.Id, "chat.complete", cancellationToken), cancellationToken)).ConfigureAwait(false);
         var stages = ChatStageDuration.Capture(execution.Snapshot, DateTimeOffset.UtcNow);
-        var assistantMetadata = JsonSerializer.Serialize(new { toolActivities, stages });
-        var assistant = new ChatMessage(assistantId, conversation.Id, MessageRole.Assistant, buffer.ToString(), agentName, turnModel.Name, assistantMetadata, DateTimeOffset.UtcNow);
+        if (language != null && string.IsNullOrWhiteSpace(buffer.ToString()))
+            throw new InvalidOperationException("The model did not return a translation for " + language.Name + ".");
+        var assistantMetadata = language == null ? JsonSerializer.Serialize(new { toolActivities, stages }) :
+            JsonSerializer.Serialize(new { toolActivities, stages, translation = new
+            {
+                sourceId = userMessage.Id, locale = language.Code
+            }});
+        var assistant = new ChatMessage(assistantId, conversation.Id, MessageRole.Assistant, buffer.ToString(), responseName, turnModel.Name, assistantMetadata, DateTimeOffset.UtcNow);
         if (!conversation.IsTemporary)
             await (ordinaryOriginal is null ? WriteOriginalMessageAsync(assistant)
                     : ordinaryOriginal.Write(() => WriteOriginalMessageAsync(assistant))).ConfigureAwait(false);
@@ -2424,6 +2450,11 @@ public sealed partial class ChatSessionService(
             // This is only the observed basis. The outer owner completes after the actual
             // body, iterator Dispose, tracker timer and computer resource cleanup.
             (originalCustody ?? throw new InvalidOperationException("No actual original completion custody exists.")).CompletionBasis = current;
+        }
+        if (languages != null && ++languageIndex < languages.Count)
+        {
+            yield return ChatStreamEvent.AssistantCompleted(assistant);
+            goto NextLanguage;
         }
         execution.Complete();
         execution.Changed -= PublishExecution;

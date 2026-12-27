@@ -555,6 +555,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     {
         _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel);
         if (_conversation.Mode == HavenMode.Study && _messages.Count == 0) _scene.SetStudyWelcome();
+        PresentTranslation();
     }
 
     public void FocusComposer()
@@ -1695,7 +1696,14 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         // identity. A temporary chat or a Just Chat restriction must never
         // become a persisted tool-using task through this shortcut.
         var startsNewTask = false;
-        var wantsTask = outcome?.StartsTask() == true || GoalExecutionSemantics.IsGoalPrompt(instruction);
+        var translation = originalConversation.SpaceId == SpaceRegistry.TranslateSpaceId;
+        var translationTargets = translation ? _scene.ComposerSource.Translation?.Snapshot() : null;
+        if (translation && _dual is { IsActive: true })
+        {
+            SetProjectionStatus("Leave model comparison to translate into the selected languages.");
+            return;
+        }
+        var wantsTask = !translation && (outcome?.StartsTask() == true || GoalExecutionSemantics.IsGoalPrompt(instruction));
         if (regeneration is null && originalConversation.Mode == HavenMode.Chat && wantsTask &&
             (originalConversation.IsTemporary || EffectiveChatActionMode == ChatActionMode.JustChat || _dual is { IsActive: true }))
         {
@@ -1704,7 +1712,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 : "Choose a response on the model slider, or leave comparison and Just Chat to start a task.");
             return;
         }
-        if (regeneration is null && originalConversation.Mode == HavenMode.Chat &&
+        if (!translation && regeneration is null && originalConversation.Mode == HavenMode.Chat &&
             !originalConversation.IsTemporary && (wantsTask || (outcome is null &&
             SpacesChatIntentRouting.ShouldRouteToCanonicalTask(instruction, EffectiveChatActionMode, false))))
         {
@@ -1985,7 +1993,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                                originalSendToken,
                                prompts: _activeInstructions.Select(item => new ActivePrompt(item.Name, item.IconKey, item.Persists, item.Instructions)).ToArray(),
                                registeredContext: regeneration is null ? BuildRegisteredContext() : BuildRegisteredContext(regeneration.AttachmentContext),
-                               generationOptions: WithAppReferences(CaptureCompactionGenerationOptions(originalConversation) with { RequestedOutcome = outcome }),
+                               generationOptions: WithAppReferences(CaptureCompactionGenerationOptions(originalConversation) with
+                               {
+                                   RequestedOutcome = outcome,
+                                   TranslationTargets = translationTargets
+                               }),
                                filePermission: _preferences.FilePermission,
                                commandPermission: _preferences.CommandPermission,
                                browserPermission: _preferences.BrowserPermission,
@@ -2450,13 +2462,14 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         DemandOriginalChatCurrent();
         // One exact message refresh owns the display text and generated surfaces from
         // the same parse; standalone full-transcript callers still parse their own input.
-        var directive = message.Role == MessageRole.Assistant
+        var directive = message.Role == MessageRole.Assistant && _conversation.SpaceId != SpaceRegistry.TranslateSpaceId
             ? GenUiChatDirectiveParser.Parse(message.Content)
             : new GenUiChatDirectiveParseResult(message.Content, [], null, false);
         DemandOriginalChatCurrent();
         _scene.UpdateMessage(BuildSceneMessage(message, directive));
         DemandOriginalChatCurrent();
-        if (message.Role == MessageRole.Assistant) RefreshGeneratedContent(message, directive);
+        if (message.Role == MessageRole.Assistant && _conversation.SpaceId != SpaceRegistry.TranslateSpaceId)
+            RefreshGeneratedContent(message, directive);
         PublishProjectionState();
     }
 
@@ -2502,7 +2515,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
 
     private ChatSceneMessage BuildSceneMessage(ChatMessage message)
     {
-        var directive = message.Role == MessageRole.Assistant
+        var directive = message.Role == MessageRole.Assistant && _conversation.SpaceId != SpaceRegistry.TranslateSpaceId
             ? GenUiChatDirectiveParser.Parse(message.Content)
             : new GenUiChatDirectiveParseResult(message.Content, [], null, false);
         return BuildSceneMessage(message, directive);
@@ -2549,6 +2562,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private void RefreshGeneratedContent(ChatMessage message)
     {
         DemandOriginalChatCurrent();
+        if (_conversation.SpaceId == SpaceRegistry.TranslateSpaceId) return;
         var directive = GenUiChatDirectiveParser.Parse(message.Content);
         RefreshGeneratedContent(message, directive);
     }

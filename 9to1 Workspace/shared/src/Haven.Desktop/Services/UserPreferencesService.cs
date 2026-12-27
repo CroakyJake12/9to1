@@ -707,6 +707,17 @@ public sealed partial class UserPreferencesService
         Save();
     }
 
+    public IReadOnlyList<string> TranslationTargets => _preferences.TranslationTargets ?? [];
+    public void SetTranslationTargets(IReadOnlyList<string> choices)
+    {
+        var targets = TranslationLanguage.Resolve(choices);
+        if (targets.Count != choices.Count) throw new ArgumentException("Choose distinct target languages.");
+        var previous = _preferences;
+        _preferences = _preferences with { TranslationTargets = targets.Select(l => l.Code).ToArray() };
+        try { Save(); }
+        catch { _preferences = previous; throw; }
+    }
+
     /// <summary>Returns this Space's saved active-task submit mode. An unsaved Research Space defaults
     /// to Steer; an unsaved non-Research Space returns null so its existing DEC-006 default remains in force.</summary>
     public SpaceSubmitMode? GetSpaceSubmitMode(Guid spaceId, bool isResearch)
@@ -982,6 +993,7 @@ public sealed partial class UserPreferencesService
         /// </summary>
         public string DefaultEffort { get; init; } = EffortLevel.Medium.ToString();
         /// <summary>Per-Space active-task submit overrides; missing entries retain the relevant default.</summary>
+        public string[]? TranslationTargets { get; init; }
         public Dictionary<Guid, SpaceSubmitMode> SpaceSubmitModes { get; init; } = [];
         public TaskShownScope ShownTasks { get; init; } = TaskShownScope.AllTasks;
         /// <summary>

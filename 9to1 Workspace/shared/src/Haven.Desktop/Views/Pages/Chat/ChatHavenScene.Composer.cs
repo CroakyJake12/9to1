@@ -13,6 +13,7 @@ internal sealed partial class ChatHavenScene
     internal sealed class HavenComposerSource : IChatComposerSource
     {
         private readonly ChatHavenScene _scene;
+        internal TranslationPicker? Translation { get; set; }
         internal IChatComposerTaskActions? TaskActions { get; set; }
         internal Func<object?>? ActionContextIdentity { get; set; }
         public object? ActionIdentity => ActionContextIdentity?.Invoke();

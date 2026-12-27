@@ -288,6 +288,7 @@ public sealed record GenerationOptions(double Temperature = 0.7, int ContextLimi
     /// a tool grant, a provider override or permission for background effects.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ModelOutcome? RequestedOutcome { get; init; }
+    public IReadOnlyList<string>? TranslationTargets { get; init; }
 
     /// <summary>Canonical selected AgentDefinition identity, captured for this send's
     /// Specialist adapter selection. Null selects the model default; this grants no authority.</summary>

@@ -262,6 +262,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
 
     public bool TryGetValue(string path, out object? value)
     {
+        if (path.StartsWith("Translate.", StringComparison.Ordinal)) return TranslationValue(path, out value);
         if (TryGetConversationOptionValue(path, out value)) return true;
         if (TryGetHavenContextValue(path, out value)) return true;
         value = null;
@@ -401,6 +402,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
 
     public bool TrySetValue(string path, object? value)
     {
+        if (path.StartsWith("Translate.", StringComparison.Ordinal)) return SetTranslationValue(path, value);
         if (TrySetHavenContextValue(path, value)) return true;
         if (path == "Composer.Draft")
         {
@@ -438,6 +440,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     public bool? IsActionAvailable(string command)
     {
         if (IsBlockedBySafetyLock(command)) return false;
+        if (command.StartsWith("composer.translate-", StringComparison.Ordinal)) return TranslationAvailable(command);
         if (command.StartsWith("composer.haven-context-", StringComparison.Ordinal))
             return IsHavenContextActionAvailable(command);
         return command switch
@@ -483,6 +486,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             return ValueTask.FromException(new InvalidOperationException("This conversation action is no longer available. The draft was retained."));
         if (command.StartsWith("composer.haven-context-", StringComparison.Ordinal))
             return DispatchHavenContextAsync(command, parameter);
+        if (command.StartsWith("composer.translate-", StringComparison.Ordinal)) return TranslateAction(command, parameter);
         switch (command)
         {
             case "composer.submit" when parameter is CuiInputSubmitRequest request && _ownsSubmitSender?.Invoke(request.Sender) == true &&
@@ -762,6 +766,14 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
 
     public bool TryGetItemValue(object item, string path, out object? value)
     {
+        if (item is TranslationLanguage language)
+        {
+            value = path switch
+            {
+                "Code" => language.Code, "Name" => language.Name, "Label" => "Change " + language.Name, _ => null
+            };
+            return value != null;
+        }
         if (TryGetHavenContextItemValue(item, path, out value)) return true;
         value = null;
         if (item is ChatComposerChip chip)
