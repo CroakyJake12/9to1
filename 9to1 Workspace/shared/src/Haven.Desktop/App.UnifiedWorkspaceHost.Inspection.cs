@@ -94,7 +94,8 @@ public sealed partial class App
                 chrome.State.Tabs.FirstOrDefault(t => t.Id == target.Tab) is not { } tab ||
                 tab.IsLoading || !CanInspect(tab) || tab.ProfileId != target.Profile || tab.Privacy != target.Privacy ||
                 tab.Address.Value != target.Address.Value || tab.Engine != target.Engine) return false;
-            if (target.IsWeb) return ReferenceEquals(chrome.ObserveOriginalEngine(tab.Id), target.Owner);
+            if (target.IsWeb) return target.DocumentGeneration is { } original &&
+                target.Browser?.CommittedInspectorGeneration == original && ReferenceEquals(chrome.ObserveOriginalEngine(tab.Id), target.Owner);
             // Built-in utility pages all use one shared frame. Never retain an
             // overlay on it across tabs, even if two URLs are identical.
             return tab.NativePage == BrowserNativePage.None && target.Owner is IBrowseNativeAppContentSession app &&
@@ -120,6 +121,9 @@ public sealed partial class App
                 owner = engine;
                 root = engine.OriginalNativeView;
                 browser = engine as IBrowseDocumentInspector;
+                if (tab.IsLoading || browser?.CommittedInspectorGeneration == null ||
+                    engine is not IBrowseOriginalPageCommitSource { CompletedMainFrame: { } committed } ||
+                    committed.GetLeftPart(UriPartial.Authority) != url.GetLeftPart(UriPartial.Authority)) return null;
                 scope = url.GetLeftPart(UriPartial.Authority);
                 label = scope;
             }

@@ -232,9 +232,17 @@ internal sealed partial class InspectorDock
                 return false;
             }
             var before = response.TextBefore ?? response.StyleBefore?.Value;
+            var after = response.TextAfter ?? response.StyleAfter?.Value ?? rule.Value;
+            if (rule.Property != "text")
+            {
+                if (string.IsNullOrEmpty(before))
+                    before = node.Styles.TryGetValue(rule.Property, out var computed)
+                        ? PaintValues.WebValue(rule.Property, computed) + " (computed)" : "(inherited)";
+                else before = PaintValues.WebValue(rule.Property, before);
+                after = PaintValues.WebValue(rule.Property, after);
+            }
             _web = page with { DocumentRevision = response.DocumentRevision };
-            _changes.Add(new(key, rule, site, string.IsNullOrEmpty(before) ? "(inherited)" : before,
-                response.TextAfter ?? response.StyleAfter?.Value ?? rule.Value, Web: actual, EditId: editId));
+            _changes.Add(new(key, rule, site, before ?? "", after, Web: actual, EditId: editId));
         }
         else
         {

@@ -25,9 +25,11 @@ internal sealed record InspectorTarget(Guid Tab, string Profile, BrowserTabPriva
     AppContentAddress Address, BrowseEngineKind Engine, Control Root, object Owner,
     IBrowseDocumentInspector? Browser, string Scope, string Caption)
 {
+    internal long? DocumentGeneration { get; } = Browser?.CommittedInspectorGeneration;
     internal bool IsWeb => Address.IsWeb;
     internal bool Same(InspectorTarget? other) => other != null && Tab == other.Tab &&
         Profile == other.Profile && Privacy == other.Privacy && Address.Value == other.Address.Value &&
+        DocumentGeneration == other.DocumentGeneration && Engine == other.Engine &&
         ReferenceEquals(Owner, other.Owner) && ReferenceEquals(Root, other.Root) && ReferenceEquals(Browser, other.Browser);
 
     internal static bool Allowed(Control element)

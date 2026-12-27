@@ -1072,6 +1072,14 @@ internal sealed partial class ChromiumEngineTab : IBrowseDocumentInspector
     private long _inspectorWorldGeneration = -1;
     private int? _inspectorExecutionContextId;
 
+    public long? CommittedInspectorGeneration
+    {
+        get
+        {
+            lock (_gate) return InspectorAvailable() ? Interlocked.Read(ref _documentGeneration) : null;
+        }
+    }
+
     private bool InspectorAvailable()
     {
         lock (_gate)
@@ -1171,6 +1179,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseDocumentInspector
             var raw = await EvaluateInspectorAsync(contextId, BrowseDocumentInspectorSupport.Build(arguments), cancellationToken).ConfigureAwait(false);
             if (!InspectorCurrent(generation))
                 return new(BrowseInspectorStatus.DocumentChanged, "The active page document changed.", request!.Target.DocumentRevision, null, null, null, null, null, null, null, null, false);
+            RequestSettledCapture();
             return BrowseDocumentInspectorSupport.ParseMutation(raw, request!.Target, "This Chromium page could not complete the style edit.");
         }
         catch (Exception failure) when (failure is not (OperationCanceledException or OutOfMemoryException))
@@ -1196,6 +1205,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseDocumentInspector
             var raw = await EvaluateInspectorAsync(contextId, BrowseDocumentInspectorSupport.Build(arguments), cancellationToken).ConfigureAwait(false);
             if (!InspectorCurrent(generation))
                 return new(BrowseInspectorStatus.DocumentChanged, "The active page document changed.", request!.Target.DocumentRevision, null, null, null, null, null, null, null, null, false);
+            RequestSettledCapture();
             return BrowseDocumentInspectorSupport.ParseMutation(raw, request!.Target, "This Chromium page could not complete the text edit.");
         }
         catch (Exception failure) when (failure is not (OperationCanceledException or OutOfMemoryException))
@@ -1223,6 +1233,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseDocumentInspector
             var raw = await EvaluateInspectorAsync(contextId, BrowseDocumentInspectorSupport.Build(arguments), cancellationToken).ConfigureAwait(false);
             if (!InspectorCurrent(generation))
                 return new(BrowseInspectorStatus.DocumentChanged, "The active page document changed.", request.Target.DocumentRevision, null, null, null, null, null, null, null, null, false);
+            RequestSettledCapture();
             return BrowseDocumentInspectorSupport.ParseMutation(raw, request.Target, "This Chromium page could not undo that edit.");
         }
         catch (Exception failure) when (failure is not (OperationCanceledException or OutOfMemoryException))
@@ -1238,6 +1249,14 @@ internal sealed partial class GeckoEngineTab : IBrowseDocumentInspector
     private readonly SemaphoreSlim _inspectorGate = new(1, 1);
     private readonly string _inspectorStateKey = "__9to1_browse_inspector_" + Guid.NewGuid().ToString("N");
     private readonly string _inspectorSandboxName = "9to1-browse-inspector-" + Guid.NewGuid().ToString("N");
+
+    public long? CommittedInspectorGeneration
+    {
+        get
+        {
+            lock (_gate) return InspectorAvailable() ? Interlocked.Read(ref _documentGeneration) : null;
+        }
+    }
 
     private bool InspectorAvailable()
     {
@@ -1315,6 +1334,7 @@ internal sealed partial class GeckoEngineTab : IBrowseDocumentInspector
             var raw = await EvaluateInspectorAsync(BrowseDocumentInspectorSupport.Build(arguments), cancellationToken).ConfigureAwait(false);
             if (!InspectorCurrent(generation))
                 return new(BrowseInspectorStatus.DocumentChanged, "The active page document changed.", request!.Target.DocumentRevision, null, null, null, null, null, null, null, null, false);
+            RequestCapture();
             return BrowseDocumentInspectorSupport.ParseMutation(raw, request!.Target, "This Firefox page could not complete the style edit.");
         }
         catch (Exception failure) when (failure is not (OperationCanceledException or OutOfMemoryException))
@@ -1339,6 +1359,7 @@ internal sealed partial class GeckoEngineTab : IBrowseDocumentInspector
             var raw = await EvaluateInspectorAsync(BrowseDocumentInspectorSupport.Build(arguments), cancellationToken).ConfigureAwait(false);
             if (!InspectorCurrent(generation))
                 return new(BrowseInspectorStatus.DocumentChanged, "The active page document changed.", request!.Target.DocumentRevision, null, null, null, null, null, null, null, null, false);
+            RequestCapture();
             return BrowseDocumentInspectorSupport.ParseMutation(raw, request!.Target, "This Firefox page could not complete the text edit.");
         }
         catch (Exception failure) when (failure is not (OperationCanceledException or OutOfMemoryException))
@@ -1365,6 +1386,7 @@ internal sealed partial class GeckoEngineTab : IBrowseDocumentInspector
             var raw = await EvaluateInspectorAsync(BrowseDocumentInspectorSupport.Build(arguments), cancellationToken).ConfigureAwait(false);
             if (!InspectorCurrent(generation))
                 return new(BrowseInspectorStatus.DocumentChanged, "The active page document changed.", request.Target.DocumentRevision, null, null, null, null, null, null, null, null, false);
+            RequestCapture();
             return BrowseDocumentInspectorSupport.ParseMutation(raw, request.Target, "This Firefox page could not undo that edit.");
         }
         catch (Exception failure) when (failure is not (OperationCanceledException or OutOfMemoryException))

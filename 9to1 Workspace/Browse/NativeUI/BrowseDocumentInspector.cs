@@ -9,6 +9,10 @@ namespace HavenOS.Apps.Browse;
 /// </summary>
 public interface IBrowseDocumentInspector
 {
+    /// <summary>The currently committed document, even after a reload of
+    /// the same URL. Null during navigation, retirement or failed loads.</summary>
+    long? CommittedInspectorGeneration { get; }
+
     /// <summary>Captures one bounded snapshot of the current http(s) document.
     /// Returns DocumentChanged/Unsupported without a snapshot if the tab is no
     /// longer an active http(s) document matching any expected identity.</summary>
