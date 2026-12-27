@@ -575,13 +575,18 @@ public sealed partial class CallCoordinator : ICallCoordinator, ICallImageInput,
         if (text.Length == 0) return;
         EnsureActive();
         if (State == CallState.Paused) throw new InvalidOperationException("Resume the call before sending a turn.");
+        var originalSessionId = CurrentSession!.Id;
 
         await _turnGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         Exception? fatalError = null;
         try
         {
             EnsureActive();
+            if (CurrentSession?.Id != originalSessionId || State == CallState.Paused)
+                throw new InvalidOperationException("The call changed before this turn could start.");
             await RetireOriginalNarrationAsync().ConfigureAwait(false);
+            if (CurrentSession?.Id != originalSessionId || State == CallState.Paused || !IsActive)
+                throw new InvalidOperationException("The call changed before this turn could start.");
             var options = _options!;
             if (imageSession.HasValue && (CurrentSession?.Id != imageSession ||
                 !options.Model.Supports(ToolCapability.Vision) || options.Model.ProviderIdentity is not { IsLocal: true } ||

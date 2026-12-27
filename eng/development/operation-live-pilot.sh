@@ -147,6 +147,15 @@ case "${1:-paths}" in
         if [[ "${AVALONIA_X11_TRACE_DND:-}" == 1 ]]; then
             chromium_env+=( AVALONIA_X11_TRACE_DND=1 )
         fi
+        # A pilot can be pointed at a dedicated, explicitly selected local
+        # PipeWire session, independent of the account and model runtime.
+        if [[ -n "${HAVEN_PILOT_AUDIO_DIR:-}" ]]; then
+            audio="${HAVEN_PILOT_AUDIO_DIR}"
+            [[ "$audio" = /* && -d "$audio" && -O "$audio" && ! -L "$audio" &&
+                "$(stat -c %a "$audio")" = 700 && -S "$audio/pipewire-0" && -O "$audio/pipewire-0" ]] ||
+                { printf >&2 'Private pilot audio session unavailable.\n'; exit 2; }
+            chromium_env+=( "PIPEWIRE_RUNTIME_DIR=$audio" "PIPEWIRE_REMOTE=pipewire-0" )
+        fi
         if pinned_chromium_manifest "$stage/$chromium_rel"; then
             chromium_env+=( "HAVEN_CHROMIUM_RUNTIME_MANIFEST=$stage/$chromium_rel" )
         fi

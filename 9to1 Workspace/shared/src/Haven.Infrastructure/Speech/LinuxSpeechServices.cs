@@ -32,9 +32,10 @@ public sealed class LinuxSpeechInput : ISpeechInputService, IAsyncDisposable
         }
     }
 
+    private static string? Runtime => Environment.GetEnvironmentVariable("PIPEWIRE_RUNTIME_DIR") ??
+        Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
     public bool IsAvailable => OperatingSystem.IsLinux() && File.Exists(Recorder) &&
-        Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") is { Length: > 0 } dir &&
-        File.Exists(Path.Combine(dir, "pipewire-0"));
+        Runtime is { Length: > 0 } dir && Path.IsPathFullyQualified(dir) && File.Exists(Path.Combine(dir, "pipewire-0"));
     public string? UnavailableReason => IsAvailable ? null : "Microphone input needs an active PipeWire session.";
     public IReadOnlyList<CallAudioDevice> Devices => IsAvailable ? [new("default", "System microphone", true)] : [];
 
@@ -67,6 +68,11 @@ public sealed class LinuxSpeechInput : ISpeechInputService, IAsyncDisposable
             {
                 UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true
             };
+            // Keep the child on the same audio server even if that server
+            // goes away. Never fall back from a private session to a system mic.
+            if (!IsAvailable) throw new IOException("Audio session disconnected.");
+            start.Environment["XDG_RUNTIME_DIR"] = Runtime;
+            start.Environment["PIPEWIRE_RUNTIME_DIR"] = Runtime;
             foreach (var part in new[] { "--rate", "16000", "--channels", "1", "--format", "s16", "--media-role", "Communication", "-" })
                 start.ArgumentList.Add(part);
             var child = Process.Start(start) ?? throw new IOException("Couldn’t start microphone capture.");

@@ -41,6 +41,9 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
     private string _status = "", _draft = "", _imageName = "";
     private bool _captions = true, _recording, _controlsBusy, _sending, _ready, _active, _disposed;
     private bool _renderTurns, _ending;
+    private long _startedAt;
+    private int _elapsed;
+    private CallState _lastState;
     private Guid? _owned;
     private ModelDescriptor? _selected;
     private CallInputMode? _liveInput;
@@ -220,9 +223,9 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
             Render();
             return;
         }
-        if (_controlsBusy && key is not ("stop" or "end")) return;
+        if (_controlsBusy && key is not ("stop" or "end" or "pause" or "mute")) return;
         if (key != "refresh" && key != "start" && key != "install" && !Live) return;
-        var ownBusy = key is not ("stop" or "end" or "send");
+        var ownBusy = key is not ("stop" or "end" or "send" or "pause" or "mute");
         if (ownBusy) _controlsBusy = true;
         _status = "";
         try
@@ -396,7 +399,7 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
             RemoveImage();
             _lines.Clear();
             _renderTurns = true;
-            _status = _bindings.Get("Voice.Keep") is true ? "Session ended. Transcript saved." : "Session ended.";
+            _status = _bindings.Get("Voice.Keep") is true ? "Session ended. Transcript saving was on." : "Session ended.";
         }
         finally { _ending = false; }
     }
@@ -431,7 +434,17 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
 
     private void OnRenderTick(object? sender, EventArgs args)
     {
-        if (!_renderTurns || !_active) return;
+        if (!_active) return;
+        if (Live && _call.State is CallState.Thinking or CallState.Transcribing)
+        {
+            var elapsed = (int)System.Diagnostics.Stopwatch.GetElapsedTime(_startedAt).TotalSeconds;
+            if (_elapsed != elapsed)
+            {
+                _elapsed = elapsed;
+                ShowCurrentState();
+            }
+        }
+        if (!_renderTurns) return;
         _renderTurns = false;
         Set("Lines", _lines.Where(_ => _captions).Select(line => new Dictionary<string, object?>
         {
@@ -477,15 +490,13 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
         Set("ImageName", _imageName);
         Set("Screen", _call.IsScreenSharing ? "Stop sharing" : "Share screen");
         Set("CanShare", live && visual && _call.Capabilities.CanShareScreen);
-        Set("State", Paused ? "Paused" : _recording ? "Recording" : _call.State switch
+        if (_lastState != _call.State)
         {
-            CallState.Thinking => "Thinking…", CallState.Speaking => "Speaking", CallState.Transcribing => "Transcribing…",
-            _ when mode && _call.IsMuted => "Muted", _ when mode && _liveInput == CallInputMode.HandsFree => "Listening",
-            _ => "Ready"
-        });
-        Set("StateNote", _recording ? "Finish speaking to send the recording for local transcription." :
-            _call.IsScreenSharing && live ? "Sharing your selected screen." :
-            Paused ? "Resume when you’re ready." : "Type below or use the available session controls.");
+            _lastState = _call.State;
+            _startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+            _elapsed = 0;
+        }
+        ShowCurrentState();
         Set("Mute", _call.IsMuted ? "Unmute" : "Mute");
         Set("CanRecord", live && !_call.IsMuted && !Paused && !_sending && !_controlsBusy);
         Set("Speak", _recording ? "Finish speaking" : "Push to talk");
@@ -494,6 +505,25 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
         Set("Status", _status);
         Set("HasStatus", _status.Length > 0);
         if (_ready) _composer.RefreshSurface();
+    }
+
+    private void ShowCurrentState()
+    {
+        var seconds = _elapsed > 0 ? $" · {_elapsed}s" : "…";
+        Set("State", Paused ? "Paused" : _recording && _elapsed >= 45 ? "Recording complete" : _recording ? "Recording" + seconds :
+            _call.State switch
+            {
+                CallState.Thinking => "Thinking" + seconds, CallState.Speaking => "Speaking",
+                CallState.Transcribing => "Transcribing" + seconds,
+                _ when Mic && _call.IsMuted => "Muted", _ when Mic && _liveInput == CallInputMode.HandsFree => "Listening",
+                _ => "Ready"
+            });
+        Set("StateNote", _recording ? "Finish speaking to send this recording for local transcription." :
+            _call.IsScreenSharing && Live ? "Sharing your selected screen." :
+            Paused ? "Resume when you’re ready." :
+            _call.State == CallState.Thinking ? (_elapsed >= 12 ? "Still waiting for " + _selected?.Label + ". Use Stop to interrupt." : "Waiting for " + _selected?.Label + ".") :
+            Mic && _liveInput == CallInputMode.PushToTalk ? "Choose Push to talk when you’re ready." :
+            "Type a message below.");
     }
 
     public bool CanLeave => !Live && !_controlsBusy && !_sending && !_ending &&
@@ -532,8 +562,8 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
         public object? ActionIdentity => view._owned;
         public string Draft { get => view._draft; set => view._draft = value; }
         public string Placeholder => view.Paused ? "Resume to continue" : "Ask anything";
-        public bool IsSending => view._sending;
-        public bool CanStop => view._sending || view._call.State == CallState.Speaking;
+        public bool IsSending => view._sending || (view.Live && view._call.State is CallState.Thinking or CallState.Speaking);
+        public bool CanStop => IsSending;
         public bool IsSafetyLocked => !view.Live || view.Paused || view._ending;
         public bool CanSend => view.CanType && !string.IsNullOrWhiteSpace(Draft);
         public bool HasAdd => view._selected?.Supports(ToolCapability.Vision) == true;
