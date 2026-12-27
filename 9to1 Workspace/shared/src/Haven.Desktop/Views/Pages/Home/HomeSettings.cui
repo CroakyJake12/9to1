@@ -92,7 +92,7 @@
                     FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
             <Container id="personal-cloud" IsEnabled="{Binding PersonalReady, fallback=true}" Type="Vertical Stack" CellGap="14" IsVisible="{Binding PersonalVisible, fallback=false}">
-              <Container id="personal-login" Type="Vertical Stack" MaxWidth="580" HorizontalAlignment="Left" CellGap="13" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="20" IsVisible="{Binding PersonalSignedOut, fallback=false}">
+              <Container id="personal-login" Type="Vertical Stack" MaxWidth="540" HorizontalAlignment="Stretch" CellGap="13" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="20" IsVisible="{Binding PersonalSignedOut, fallback=false}">
                 <Text id="personal-login-title" Text="{Binding PersonalHeading}" FontSize="19" FontWeight="800" TextWrapping="Wrap" />
                 <Text id="personal-login-subtitle" Text="{Binding PersonalHint}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
                 <Container id="personal-claim-info" Type="Vertical Stack" CellGap="9" IsVisible="{Binding PersonalClaim, fallback=false}">

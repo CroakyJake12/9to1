@@ -10,6 +10,7 @@
     <TargetFrameworks Condition="!$([MSBuild]::IsOSPlatform('Windows'))">net10.0</TargetFrameworks>
     <Platforms>x64</Platforms>
     <DefineConstants Condition="'$(PersonalAccountLocalPreview)' == 'true'">$(DefineConstants);PERSONAL_ACCOUNT_LOCAL_PREVIEW</DefineConstants>
+    <DefineConstants Condition="'$(PersonalAccountPublicPilot)' == 'true'">$(DefineConstants);PERSONAL_ACCOUNT_PUBLIC_PILOT</DefineConstants>
     <Platform>x64</Platform>
     <PlatformTarget Condition="'$(TargetFramework)' != 'net10.0'">x64</PlatformTarget>
     <PlatformTarget Condition="'$(TargetFramework)' == 'net10.0'">AnyCPU</PlatformTarget>

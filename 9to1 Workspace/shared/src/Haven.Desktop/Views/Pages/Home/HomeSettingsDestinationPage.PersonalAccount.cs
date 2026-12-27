@@ -30,7 +30,8 @@ internal sealed partial class HomeSettingsDestinationPage
     private CancellationTokenSource? _personalStop;
     private sealed record CloudRow(string Key, string Title, string Detail, string Action,
         PersonalFile? File = null, PersonalDevice? Device = null);
-    private bool PersonalPage => _category is "account-profile" or "account-storage";
+    private bool PersonalPage => (_category is "account-profile" or "account-storage") &&
+        (_cloudSession != null || PersonalCloudClient.Enabled);
 
     private static TextBox SecretField(int maxLength) => new()
     {
@@ -92,12 +93,13 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("PersonalClaim", claim);
         _bindings.Set("PersonalOfferClaim", !claim && !_useMail);
         _bindings.Set("PersonalUseEmail", _useMail);
-        _bindings.Set("PersonalOfferEmail", !claim && !_useMail && !PersonalCloudClient.IsPreview);
+        _bindings.Set("PersonalOfferEmail", !claim && !_useMail && PersonalCloudClient.EmailAvailable);
         _bindings.Set("PersonalSignInLabel", claim ? "Activate account" : "Sign in");
         _bindings.Set("PersonalHeading", session?.DisplayName ?? (claim ? "Set up your account" : "Sign in to 9to1"));
         _bindings.Set("PersonalHint", session != null ? "Signed in until " + session.ExpiresAt.ToLocalTime().ToString("t") :
             PersonalCloudClient.IsPreview ? "Local preview · sample account only" :
             claim ? "Use your private invitation. Sign-ups are closed." :
+            !PersonalCloudClient.EmailAvailable ? "Private connection · enter your authenticator code." :
             _useMail ? "Enter the code sent to your verified email." :
             "Use your email, password and authenticator code.");
         _bindings.Set("PersonalShowFiles", _cloudSection == "Files");
@@ -105,7 +107,7 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("PersonalShowSecurity", _cloudSection == "Security");
         _bindings.Set("PersonalMethods", session?.EmailVerified == true
             ? "Authenticator app and verified email" : "Authenticator app");
-        _bindings.Set("PersonalOfferVerification", session?.EmailVerified == false && !PersonalCloudClient.IsPreview);
+        _bindings.Set("PersonalOfferVerification", session?.EmailVerified == false && PersonalCloudClient.EmailAvailable);
         _bindings.Set("PersonalEnrolling", _confirmMail);
         _bindings.Set("PersonalStatus", _cloudStatus);
         _bindings.Set("PersonalHasStatus", _cloudStatus.Length > 0);
@@ -126,12 +128,12 @@ internal sealed partial class HomeSettingsDestinationPage
             "Personal.SignIn" => _cloudSession == null,
             "Personal.Invitation" => _cloudSession == null && _invitation == null,
             "Personal.CancelClaim" => _invitation != null,
-            "Personal.EmailCode" => _cloudSession == null && _invitation == null && !PersonalCloudClient.IsPreview,
+            "Personal.EmailCode" => _cloudSession == null && _invitation == null && PersonalCloudClient.EmailAvailable,
             "Personal.Totp" => _useMail,
             "Personal.Files" or "Personal.Devices" or "Personal.Security" or "Personal.SignOut" or
                 "Personal.Row" => _cloudSession != null,
             "Personal.Upload" => _cloudSession != null && _cloudSection == "Files",
-            "Personal.Enrol" => _cloudSession?.EmailVerified == false && !PersonalCloudClient.IsPreview,
+            "Personal.Enrol" => _cloudSession?.EmailVerified == false && PersonalCloudClient.EmailAvailable,
             "Personal.Confirm" => _confirmMail && _cloudSession?.EmailVerified == false,
             _ => false
         };
@@ -235,6 +237,11 @@ internal sealed partial class HomeSettingsDestinationPage
         {
             case "Personal.SignOut":
                 try { await _cloud.SignOutAsync(session, ct); }
+                catch (Exception failure) when (failure is HttpRequestException or OperationCanceledException or PersonalCloudError)
+                {
+                    _cloudStatus = "Signed out here. The remote session will expire automatically.";
+                    break;
+                }
                 finally { ForgetSession(); }
                 _cloudStatus = "Signed out.";
                 break;

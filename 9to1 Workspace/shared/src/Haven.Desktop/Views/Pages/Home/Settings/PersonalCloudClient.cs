@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -24,16 +25,67 @@ internal sealed class PersonalCloudClient : IDisposable
 {
 #if PERSONAL_ACCOUNT_LOCAL_PREVIEW
     internal const bool IsPreview = true;
+    internal const bool EmailAvailable = false;
+    internal static bool Enabled => true;
     private const string Origin = "http://127.0.0.1:19462/v1/";
+#elif PERSONAL_ACCOUNT_PUBLIC_PILOT
+    internal const bool IsPreview = false;
+    internal const bool EmailAvailable = true;
+    internal static bool Enabled => true;
+    private const string Origin = "https://pilot.9to1.uk/v1/";
 #else
     internal const bool IsPreview = false;
-    private const string Origin = "https://pilot.9to1.uk/v1/";
-#endif
-    internal const int MaxFileBytes = 64 * 1024 * 1024;
-    private readonly HttpClient _http = new(new HttpClientHandler
+    internal const bool EmailAvailable = false;
+    internal static bool Enabled => PrivateSocket() != null;
+    private const string Origin = "http://127.0.0.1/v1/";
+
+    // Only a deliberately configured, owner-only Unix socket is eligible.
+    // This handler has no TCP or public fallback. The user's SSH client owns
+    // the authenticated transport from this endpoint to the private server.
+    private static string? PrivateSocket()
     {
-        AllowAutoRedirect = false, UseCookies = false, UseProxy = false
-    })
+        if (!OperatingSystem.IsLinux() || OperatingSystem.IsAndroid()) return null;
+        var runtime = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
+        if (runtime == null || !Path.IsPathFullyQualified(runtime)) return null;
+        var directory = Path.Combine(runtime, "9to1-personal-channel");
+        var endpoint = Path.Combine(directory, "account.sock");
+        const UnixFileMode user = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        try
+        {
+            return Directory.Exists(directory) && File.Exists(endpoint) &&
+                new DirectoryInfo(directory).LinkTarget == null && new FileInfo(endpoint).LinkTarget == null &&
+                File.GetUnixFileMode(directory) == (user | UnixFileMode.UserExecute) &&
+                File.GetUnixFileMode(endpoint) == user ? endpoint : null;
+        }
+        catch (Exception fault) when (fault is IOException or UnauthorizedAccessException) { return null; }
+    }
+#endif
+
+    private static HttpMessageHandler Transport()
+    {
+#if PERSONAL_ACCOUNT_LOCAL_PREVIEW || PERSONAL_ACCOUNT_PUBLIC_PILOT
+        return new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false };
+#else
+        return new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false, UseCookies = false, UseProxy = false,
+            ConnectCallback = async (_, token) =>
+            {
+                var endpoint = PrivateSocket() ?? throw new IOException("Private account link unavailable.");
+                var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+                try
+                {
+                    await socket.ConnectAsync(new UnixDomainSocketEndPoint(endpoint), token);
+                    return new NetworkStream(socket, ownsSocket: true);
+                }
+                catch { socket.Dispose(); throw; }
+            }
+        };
+#endif
+    }
+
+    internal const int MaxFileBytes = 64 * 1024 * 1024;
+    private readonly HttpClient _http = new(Transport())
     {
         BaseAddress = new Uri(Origin),
         Timeout = TimeSpan.FromMinutes(2),
@@ -48,6 +100,9 @@ internal sealed class PersonalCloudClient : IDisposable
     {
         using var call = new HttpRequestMessage(method, route) { Content = content };
         call.Headers.Add("X-9to1-Client", "personal-v1");
+#if !PERSONAL_ACCOUNT_LOCAL_PREVIEW && !PERSONAL_ACCOUNT_PUBLIC_PILOT
+        call.Headers.Host = "pilot.9to1.uk";
+#endif
         if (session != null)
         {
             if (session.ExpiresAt <= DateTimeOffset.UtcNow)

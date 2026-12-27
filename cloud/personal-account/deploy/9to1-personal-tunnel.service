@@ -1,0 +1,17 @@
+[Unit]
+Description=9to1 personal account tunnel
+After=9to1-personal-account.service
+Requires=9to1-personal-account.service
+
+[Service]
+WorkingDirectory=%h/.local/state/9to1-personal
+ExecStart=%h/.local/state/9to1-personal/cloudflared tunnel --no-autoupdate --metrics 127.0.0.1:0 run --token-file %h/.local/state/9to1-personal/connector.token
+UMask=0077
+NoNewPrivileges=yes
+MemoryMax=160M
+LimitCORE=0
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=default.target

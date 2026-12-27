@@ -834,7 +834,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         MaybeScheduleV10ScheduledWorkLoad();
         RefreshV10AgentBindings();
         MaybeScheduleV10AgentLoad();
-        _bindings.Set("SettingsHasCatalogAvailability", item.Availability is not null &&
+        _bindings.Set("SettingsHasCatalogAvailability", item.Availability is not null && !PersonalPage &&
             !(_dulche is not null && IsDulcheLifecyclePage) &&
             !(_external is not null && _category == "ai-providers") &&
             !(_legacyFactory is not null && LegacySection(_category) is not null) &&
