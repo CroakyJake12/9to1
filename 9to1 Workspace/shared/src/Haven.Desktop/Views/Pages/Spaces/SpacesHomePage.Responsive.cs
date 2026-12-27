@@ -15,8 +15,9 @@ public sealed partial class SpacesHomePage
     {
         get
         {
-            var railWidth = 60;
-            var sidebarWidth = WorkspaceOwnsContextualNavigation || _controller.State.SidebarCollapsed
+            var state = _controller.State;
+            var railWidth = state.SelectorPresentation == HavenOS.Apps.Spaces.SpacesSelectorPresentation.Sidebar ? 60 : 0;
+            var sidebarWidth = state.IsManaging || WorkspaceOwnsContextualNavigation || state.SidebarCollapsed
                 ? 0 : _sidebarViewportWidth < 1000 ? 210 : 232;
             return $"{railWidth} {sidebarWidth} 1fr";
         }

@@ -28,6 +28,8 @@
     <Action name="SearchConversationTitles" command="spaces.search-conversations" parameter="{Binding Event}" />
     <Action name="ClearConversationSearch" command="spaces.clear-conversation-search" parameter="{Binding spaces.conversationSearchIntent}" />
     <Action name="SelectRow" command="spaces.select" parameter="{Binding space.id}" />
+    <Action name="SettingsRow" command="spaces.settings" parameter="{Binding space.id}" />
+    <Action name="SettingsSelected" command="spaces.settings" parameter="{Binding selection.id}" />
     <Action name="RenameRow" command="spaces.rename" parameter="{Binding space.id}" />
     <Action name="MoveRow" command="spaces.move" parameter="{Binding space.id}" />
     <Action name="ForkRow" command="spaces.fork" parameter="{Binding space.id}" />
@@ -77,6 +79,13 @@
                 <Text Column="1" id="space-heading-name" Text="{Binding selection.name}" FontSize="22" FontRole="SectionTitle" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                 <Image Column="2" id="space-heading-chevron" Source="icon:chevron-down" Width="13" Height="13" VerticalAlignment="Center" />
               </Container>
+                    <Container id="space-switcher-menu" Type="Context Menu" AccessibleName="Space actions">
+                      <Button id="space-switcher-settingsselected" Type="Menu Item" IconSize="16" FontSize="13" FontWeight="600" MinWidth="208" Action="SettingsSelected" Content="Space settings" IconSource="icon:settings" />
+                      <Button id="space-switcher-toggleoverflow" Type="Menu Item" IconSize="16" FontSize="13" FontWeight="600" MinWidth="208" Action="ToggleOverflow" Content="Find chats" IconSource="icon:search" IsVisible="{Binding spaces.mayFindChats}" />
+                      <Button id="space-switcher-manageselected" Type="Menu Item" IconSize="16" FontSize="13" FontWeight="600" MinWidth="208" Action="ManageSelected" Content="Manage Spaces" IconSource="icon:space-browse" />
+                      <Button id="space-switcher-toggleselectorpresentation" Type="Menu Item" IconSize="16" FontSize="13" FontWeight="600" MinWidth="208" Action="ToggleSelectorPresentation" Content="{Binding spaces.selectorModeLabel}" IconSource="icon:layout" />
+                      <Button id="space-switcher-togglesidebar" Type="Menu Item" IconSize="16" FontSize="13" FontWeight="600" MinWidth="208" Action="ToggleSidebar" Content="{Binding spaces.sidebarCommand}" IconSource="icon:sidebar-right" IsVisible="{Binding spaces.sidebarSelector}" />
+                    </Container>
             </Button>
           </Container>
           <Container id="spaces-sidebar" RowSpan="2" role="navigation" accessible-name="Spaces navigation" Type="Grid" RowSizes="1fr Auto" Padding="{Binding spaces.railPadding}" CellGap="{Binding spaces.railGap}" Background="{Resource CuiChromeMaterial}" IsVisible="{Binding spaces.sidebarSelector, fallback=true}">
@@ -85,6 +94,14 @@
                 <Container id="first-party-space" Type="Vertical Stack">
                   <Button id="first-party-space-open" action="SelectRow" accessible-name="{Binding space.openLabel}" Tooltip="{Binding space.tooltip}" Selected="{Binding space.isSelected}" Width="{Binding spaces.railButtonSize}" Height="{Binding spaces.railButtonSize}" MinHeight="{Binding spaces.railButtonSize}" Padding="0" HorizontalAlignment="Center" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="{Binding spaces.railCornerRadius}">
                     <Image id="first-party-space-icon" Source="{Binding space.iconSource}" Width="20" Height="20" />
+                    <Container id="space-core-menu" Type="Context Menu" AccessibleName="Space actions">
+                      <Button id="space-core-selectrow" Type="Menu Item" IconSize="16" FontSize="13" FontWeight="600" MinWidth="208" Action="SelectRow" Content="Open" IconSource="icon:arrow-up-right" />
+                      <Button id="space-core-settingsrow" Type="Menu Item" IconSize="16" FontSize="13" FontWeight="600" MinWidth="208" Action="SettingsRow" Content="Space settings" IconSource="icon:settings" />
+                      <Button id="space-core-toggleoverflow" Type="Menu Item" IconSize="16" FontSize="13" FontWeight="600" MinWidth="208" Action="ToggleOverflow" Content="Find chats" IconSource="icon:search" IsVisible="{Binding space.mayFindChats}" />
+                      <Button id="space-core-manageselected" Type="Menu Item" IconSize="16" FontSize="13" FontWeight="600" MinWidth="208" Action="ManageSelected" Content="Manage Spaces" IconSource="icon:space-browse" />
+                      <Button id="space-core-toggleselectorpresentation" Type="Menu Item" IconSize="16" FontSize="13" FontWeight="600" MinWidth="208" Action="ToggleSelectorPresentation" Content="{Binding spaces.selectorModeLabel}" IconSource="icon:layout" />
+                      <Button id="space-core-togglesidebar" Type="Menu Item" IconSize="16" FontSize="13" FontWeight="600" MinWidth="208" Action="ToggleSidebar" Content="{Binding spaces.sidebarCommand}" IconSource="icon:sidebar-right" IsVisible="{Binding spaces.sidebarSelector}" />
+                    </Container>
                   </Button>
                 </Container>
               </Repeat>
@@ -95,22 +112,22 @@
                 <Container id="custom-space-row" role="listitem" accessible-name="{Binding space.customLabel}" Type="Vertical Stack">
                   <Button id="open-custom-space" action="SelectRow" accessible-name="{Binding space.openLabel}" Tooltip="{Binding space.tooltip}" Selected="{Binding space.isSelected}" Width="{Binding spaces.railButtonSize}" Height="{Binding spaces.railButtonSize}" MinHeight="{Binding spaces.railButtonSize}" Padding="0" HorizontalAlignment="Center" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="{Binding spaces.railCornerRadius}">
                     <Image id="custom-space-icon" Source="{Binding space.iconSource}" Width="20" Height="20" />
+                    <Container id="space-custom-menu" Type="Context Menu" AccessibleName="Space actions">
+                      <Button id="space-custom-selectrow" Type="Menu Item" IconSize="16" FontSize="13" FontWeight="600" MinWidth="208" Action="SelectRow" Content="Open" IconSource="icon:arrow-up-right" />
+                      <Button id="space-custom-settingsrow" Type="Menu Item" IconSize="16" FontSize="13" FontWeight="600" MinWidth="208" Action="SettingsRow" Content="Space settings" IconSource="icon:settings" />
+                      <Button id="space-custom-toggleoverflow" Type="Menu Item" IconSize="16" FontSize="13" FontWeight="600" MinWidth="208" Action="ToggleOverflow" Content="Find chats" IconSource="icon:search" IsVisible="{Binding space.mayFindChats}" />
+                      <Button id="space-custom-manageselected" Type="Menu Item" IconSize="16" FontSize="13" FontWeight="600" MinWidth="208" Action="ManageSelected" Content="Manage Spaces" IconSource="icon:space-browse" />
+                      <Button id="space-custom-toggleselectorpresentation" Type="Menu Item" IconSize="16" FontSize="13" FontWeight="600" MinWidth="208" Action="ToggleSelectorPresentation" Content="{Binding spaces.selectorModeLabel}" IconSource="icon:layout" />
+                      <Button id="space-custom-togglesidebar" Type="Menu Item" IconSize="16" FontSize="13" FontWeight="600" MinWidth="208" Action="ToggleSidebar" Content="{Binding spaces.sidebarCommand}" IconSource="icon:sidebar-right" IsVisible="{Binding spaces.sidebarSelector}" />
+                    </Container>
                   </Button>
                 </Container>
               </Repeat>
             </Container>
             <Container id="spaces-utility-rail" Row="1" Type="Vertical Stack" CellGap="{Binding spaces.railGap}">
-              <Repeat id="utility-spaces" Source="{Binding spaces.utilityRail}" As="space" Key="{Binding space.id}">
-                <Button id="utility-space-open" action="SelectRow" accessible-name="{Binding space.openLabel}" Tooltip="{Binding space.tooltip}" Selected="{Binding space.isSelected}" Width="{Binding spaces.railButtonSize}" Height="{Binding spaces.railButtonSize}" MinHeight="{Binding spaces.railButtonSize}" Padding="0" HorizontalAlignment="Center" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="{Binding spaces.railCornerRadius}">
-                  <Image id="utility-space-icon" Source="{Binding space.iconSource}" Width="20" Height="20" />
-                </Button>
-              </Repeat>
               <!-- Browse keeps the existing management command and explicit creation boundary. -->
               <Button id="manage-spaces" action="spaces.manage" accessible-name="Browse Spaces" Tooltip="Browse Spaces" Width="{Binding spaces.railButtonSize}" Height="{Binding spaces.railButtonSize}" MinHeight="{Binding spaces.railButtonSize}" Padding="0" HorizontalAlignment="Center" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="{Binding spaces.railCornerRadius}">
                 <Image id="manage-spaces-icon" Source="icon:space-browse" Width="20" Height="20" />
-              </Button>
-              <Button id="space-overflow" action="ToggleOverflow" IsVisible="{Binding spaces.sidebarExpanded}" accessible-name="Quick actions for this Space" Tooltip="Space settings and sidebar actions" Width="{Binding spaces.railButtonSize}" Height="{Binding spaces.railButtonSize}" MinHeight="{Binding spaces.railButtonSize}" Padding="0" HorizontalAlignment="Center" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="{Binding spaces.railCornerRadius}">
-                <Image id="space-overflow-icon" Source="icon:space-settings" Width="20" Height="20" />
               </Button>
               <If Condition="{Binding spaces.sidebarCollapsed}">
                 <Button id="space-sidebar-expand" action="ToggleSidebar" accessible-name="Expand this Space's sidebar" Tooltip="Expand this Space's sidebar" Width="{Binding spaces.railButtonSize}" Height="{Binding spaces.railButtonSize}" MinHeight="{Binding spaces.railButtonSize}" Padding="0" HorizontalAlignment="Center" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="{Binding spaces.railCornerRadius}">
@@ -126,8 +143,6 @@
           -->
           <Container id="space-context-frame" Row="1" Column="1" Type="Grid" RowSizes="1fr Auto" CellGap="0" Background="{Resource CuiChromeMaterial}" IsVisible="{Binding spaces.sidebarExpanded}">
           <Container id="space-context-sidebar" role="navigation" accessible-name="Selected Space sidebar" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="4" Padding="14 0 14 0" CellGap="0" Background="{Resource CuiChromeMaterial}" IsVisible="{Binding spaces.sidebarExpanded}">
-            <!-- The heading owns switching. Quick actions live in the utility rail, so
-                 ordinary navigation starts directly below it without an empty toolbar row. -->
             <Button id="space-new-chat" HorizontalContentAlignment="Stretch" action="NewChat" accessible-name="{Binding spaces.newConversationAccessibleLabel}" MinHeight="{Binding spaces.navRowHeight}" Height="{Binding spaces.navRowHeight}" Padding="10 6" Foreground="{Resource CuiTextBrush}" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="9">
               <Container Type="Grid" ColumnSizes="16 1fr" CellGap="10">
                 <Image id="space-new-chat-icon" Source="icon:edit" Width="16" Height="16" VerticalAlignment="Center" />
@@ -240,6 +255,11 @@
                   <Text id="space-recent-chats-heading" text="{Binding spaces.conversationHistoryHeading}" font-size="12" FontRole="SectionLabel" foreground="{Resource CuiTextSoftBrush}" />
 
 
+                <Container Type="Vertical Stack" IsVisible="{Binding spaces.spaceOverflowOpen}" Padding="4 2" CellGap="4">
+                  <Input id="space-history-query" Type="Text" Value="{Binding spaces.conversationQuery, mode=TwoWay}" SubmitAction="SearchConversationTitles"
+                         PlaceholderText="Find chats" AccessibleName="Find saved chats in this Space" MinHeight="34" />
+                  <Button action="CloseOverflow" Content="Done" HorizontalAlignment="Right" CornerRadius="15" MinHeight="30" Padding="10 4" />
+                </Container>
                 </Container>
                 <Button id="space-history-active-clear" action="ClearConversationSearch" content="Clear title search" accessible-name="Clear chat search and show recent chats" IsVisible="{Binding spaces.conversationQueryActive}" MinHeight="44" Padding="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="14" />
                 <Repeat id="space-conversations" Source="{Binding spaces.conversations}" As="conversation" Key="{Binding conversation.id}">
@@ -274,53 +294,70 @@
           -->
           <Container id="space-app-content" Row="0" RowSpan="2" accessible-name="Space workspace" Type="Overlay" Column="2" IsVisible="{Binding spaces.showWorkspace}" Background="{Resource CuiWorkspaceBrush}" CornerRadius="12" />
           <Container id="space-details" Row="0" RowSpan="2" accessible-name="Selected Space" Column="2" Type="Vertical Stack" Padding="32 28 32 30" Background="{Resource CuiWorkspaceBrush}" CornerRadius="30" VerticalScrolling="True" HorizontalScrolling="False" CellGap="14" IsVisible="{Binding spaces.showSummary}">
-            <Text id="spaces-heading" text="Manage Spaces" font-size="24" font-weight="750" IsVisible="{Binding spaces.isManaging}" foreground="{Resource CuiTextBrush}" />
-            <!-- While the manager is open over a mounted Space workspace, an explicit Return restores
-                 the SAME mounted workspace/chat instance; it never detaches or changes the chat. -->
-            <If Condition="{Binding spaces.isManaging}">
-              <Container id="manager-top-actions" Type="Wrap" CellGap="8">
-                <Button id="create-space-in-manager" action="spaces.create" content="Create a Space" accessible-name="Create a custom Space" MinHeight="44" />
-                <Button id="manage-return" action="spaces.manage" content="Return to Space" accessible-name="Return to the open Space" MinHeight="44" Padding="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="6" />
+            <Container Type="Vertical Stack" MaxWidth="980" HorizontalAlignment="Stretch" CellGap="14">
+              <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="12" IsVisible="{Binding spaces.isManaging}">
+                <Button id="manage-return" action="spaces.manage" AccessibleName="Return to Space" Tooltip="Return to Space" Width="36" Height="36" Padding="8" Background="Transparent" BorderWidth="0" CornerRadius="18">
+                  <Image Source="icon:arrow-left" Width="17" Height="17" IsHitTestVisible="False" />
+                </Button>
+                <Text id="spaces-heading" Column="1" Text="Manage Spaces" FontSize="23" FontRole="PageTitle" VerticalAlignment="Center" />
+                <Button id="create-space-in-manager" Column="2" Action="spaces.create" Content="Create Space" AccessibleName="Create a Space"
+                        IsVisible="{Binding spaces.managerCatalogue}" AccentRole="Primary" MinHeight="36" Padding="16 7" CornerRadius="18"/>
+                <Button Column="2" Action="ManageSelected" Content="All Spaces" AccessibleName="Back to all Spaces"
+                        IsVisible="{Binding spaces.managerSettings}" MinHeight="34" Padding="12 6" CornerRadius="17"/>
               </Container>
-            </If>
-            <Container id="spaces-search-controls" IsVisible="{Binding spaces.isManaging}" Type="Grid" RowSizes="Auto" ColumnSizes="24 1fr Auto" CellGap="8">
-              <Image id="spaces-search-icon" Source="icon:search" Width="20" Height="20" VerticalAlignment="Center" />
-              <Input Column="1" id="spaces-search" Type="Text" accessible-name="Search Spaces" placeholdertext="Find a Space" Value="{Binding spaces.query, mode=TwoWay}" />
-              <Button Column="2" id="spaces-search-clear" action="spaces.clear-search" content="Clear" accessible-name="Clear Space search" />
-            </Container>
-            <If Condition="{Binding spaces.isManaging}">
-              <Container id="space-manager-catalogue" Type="Vertical Stack" CellGap="10" accessible-name="Your Spaces">
-                <Text text="Your Spaces" font-size="18" font-weight="SemiBold" />
-                <If Condition="{Binding spaces.catalogueEmpty}">
-                  <Text id="spaces-catalogue-empty" text="No Spaces match this search." foreground="{Resource CuiTextSoftBrush}" />
-                </If>
-                <Repeat id="manager-builtin" Source="{Binding spaces.catalogueBuiltIns}" As="space" Key="{Binding space.id}" Panel="Wrap">
-                  <Container id="manager-builtin-card" Type="Grid" RowSizes="Auto 1fr Auto" Width="{Binding spaces.catalogueCardWidth}" MinHeight="212" CellGap="12" Padding="23" Margin="0 0 18 18" Background="{Resource CuiPanelBrush}" CornerRadius="17">
-                    <Image id="manager-builtin-icon" Row="0" Source="{Binding space.iconSource}" Width="28" Height="28" HorizontalAlignment="Left" />
-                    <Container id="manager-builtin-copy" Row="1" Type="Vertical Stack" CellGap="8">
-                      <Text id="manager-builtin-name" Text="{Binding space.name}" FontSize="14" FontWeight="750" TextWrapping="Wrap" />
-                      <Text id="manager-builtin-summary" Text="{Binding space.summary}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                    </Container>
-                    <Button id="manager-open-builtin" Row="2" action="SelectRow" content="Open" accessible-name="{Binding space.openLabel}" MinHeight="44" HorizontalAlignment="Left" CornerRadius="10" />
-                  </Container>
-                </Repeat>
-                <Repeat id="manager-custom" Source="{Binding spaces.catalogueCustomSpaces}" As="space" Key="{Binding space.id}" Panel="Wrap">
-                  <Container id="manager-custom-card" Type="Grid" RowSizes="Auto 1fr Auto" Width="{Binding spaces.catalogueCardWidth}" MinHeight="212" CellGap="12" Padding="23" Margin="0 0 18 18" Background="{Resource CuiPanelBrush}" CornerRadius="17">
-                    <Image id="manager-custom-icon" Row="0" Source="{Binding space.iconSource}" Width="28" Height="28" HorizontalAlignment="Left" />
-                    <Container id="manager-custom-copy" Row="1" Type="Vertical Stack" CellGap="8">
-                      <Text id="manager-custom-name" Text="{Binding space.name}" FontSize="14" FontWeight="750" TextWrapping="Wrap" />
-                      <Text id="manager-custom-summary" Text="{Binding space.summary}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                    </Container>
-                    <Button id="manager-open-custom" Row="2" action="SelectRow" content="Open" accessible-name="{Binding space.openLabel}" MinHeight="44" HorizontalAlignment="Left" CornerRadius="10" />
-                  </Container>
-                </Repeat>
+              <Container id="spaces-search-controls" IsVisible="{Binding spaces.managerCatalogue}" Type="Grid" ColumnSizes="18 1fr Auto"
+                         CellGap="10" Padding="14 5" Background="{Resource CuiPanelBrush}" CornerRadius="21">
+                <Image id="spaces-search-icon" Source="icon:search" Width="16" Height="16" VerticalAlignment="Center"/>
+                <Input id="spaces-search" Column="1" Type="Text" AccessibleName="Search Spaces" Value="{Binding spaces.query, mode=TwoWay}"
+                       PlaceholderText="Find a Space" MinHeight="32" Padding="0" Background="Transparent" BorderWidth="0" VerticalContentAlignment="Center"/>
+                <Button id="spaces-search-clear" Column="2" Action="spaces.clear-search" AccessibleName="Clear search" IsVisible="{Binding spaces.hasQuery}"
+                        Width="28" Height="28" MinHeight="28" Padding="6" Background="Transparent" BorderWidth="0" CornerRadius="14">
+                  <Image Source="icon:close" Width="15" Height="15" />
+                </Button>
               </Container>
-            </If>
-            <If Condition="!{Binding spaces.hasCustomCatalogue}">
-              <Text id="custom-spaces-empty-text" IsVisible="{Binding spaces.isManaging}" text="Create a Space to keep related conversations and work together" foreground="{Resource CuiTextSoftBrush}" />
-            </If>
+              <If Condition="{Binding spaces.managerCatalogue}">
+                <Container id="space-manager-catalogue" Type="Vertical Stack" CellGap="6">
+                  <Text id="spaces-catalogue-empty" Text="No matching Spaces" IsVisible="{Binding spaces.catalogueEmpty}" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Repeat id="manager-builtin" Source="{Binding spaces.catalogueBuiltIns}" As="space" Key="{Binding space.id}" Panel="Vertical Stack">
+                    <Container id="manager-builtin-card" Type="Grid" ColumnSizes="1fr Auto" Background="{Resource CuiPanelBrush}" CornerRadius="17" Margin="0 0 0 7" Padding="4">
+                      <Button id="manager-open-builtin" Action="SelectRow" AccessibleName="{Binding space.openLabel}" Padding="13 10"
+                              HorizontalContentAlignment="Stretch" Background="Transparent" CornerRadius="14" BorderWidth="0">
+                        <Container id="manager-builtin-content" Type="Grid" ColumnSizes="25 1fr" CellGap="14" IsHitTestVisible="False">
+                          <Image id="manager-builtin-icon" Source="{Binding space.iconSource}" Width="22" Height="22" VerticalAlignment="Center"/>
+                          <Container id="manager-builtin-copy" Column="1" Type="Vertical Stack" CellGap="3">
+                            <Text id="manager-builtin-name" Text="{Binding space.name}" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
+                            <Text id="manager-builtin-summary" Text="{Binding space.summary}" FontSize="12" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                          </Container>
+                        </Container>
+                      </Button>
+                      <Button id="manager-builtin-settings" Column="1" Action="SettingsRow" AccessibleName="{Binding space.settingsLabel}" Tooltip="{Binding space.settingsLabel}"
+                              Width="36" Height="36" MinHeight="36" Padding="8" Margin="0 0 7 0" VerticalAlignment="Center" Background="Transparent" CornerRadius="18" BorderWidth="0">
+                        <Image id="manager-builtin-gear" Source="icon:settings" Width="17" Height="17" IsHitTestVisible="False"/>
+                      </Button>
+                    </Container>
+                  </Repeat>
+                  <Repeat id="manager-custom" Source="{Binding spaces.catalogueCustomSpaces}" As="space" Key="{Binding space.id}" Panel="Vertical Stack">
+                    <Container id="manager-custom-card" Type="Grid" ColumnSizes="1fr Auto" Background="{Resource CuiPanelBrush}" CornerRadius="17" Margin="0 0 0 7" Padding="4">
+                      <Button id="manager-open-custom" Action="SelectRow" AccessibleName="{Binding space.openLabel}" Padding="13 10"
+                              HorizontalContentAlignment="Stretch" Background="Transparent" CornerRadius="14" BorderWidth="0">
+                        <Container id="manager-custom-content" Type="Grid" ColumnSizes="25 1fr" CellGap="14" IsHitTestVisible="False">
+                          <Image id="manager-custom-icon" Source="{Binding space.iconSource}" Width="22" Height="22" VerticalAlignment="Center"/>
+                          <Container id="manager-custom-copy" Column="1" Type="Vertical Stack" CellGap="3">
+                            <Text id="manager-custom-name" Text="{Binding space.name}" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
+                            <Text id="manager-custom-summary" Text="{Binding space.summary}" FontSize="12" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                          </Container>
+                        </Container>
+                      </Button>
+                      <Button id="manager-custom-settings" Column="1" Action="SettingsRow" AccessibleName="{Binding space.settingsLabel}" Tooltip="{Binding space.settingsLabel}"
+                              Width="36" Height="36" MinHeight="36" Padding="8" Margin="0 0 7 0" VerticalAlignment="Center" Background="Transparent" CornerRadius="18" BorderWidth="0">
+                        <Image id="manager-custom-gear" Source="icon:settings" Width="17" Height="17" IsHitTestVisible="False"/>
+                      </Button>
+                    </Container>
+                  </Repeat>
+                </Container>
+              </If>
             <If Condition="{Binding spaces.hasArchivedSpaces}">
-              <Container id="archived-spaces" IsVisible="{Binding spaces.isManaging}" Type="Vertical Stack" CellGap="8" accessible-name="Archived Spaces">
+              <Container id="archived-spaces" IsVisible="{Binding spaces.managerCatalogue}" Type="Vertical Stack" CellGap="8" accessible-name="Archived Spaces">
                 <Text text="Archived Spaces" font-size="18" font-weight="SemiBold" />
                 <Text text="Restore a Space to return it to navigation. Its conversations and settings are kept." text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
                 <Repeat Source="{Binding spaces.archivedSpaces}" As="archived" Key="{Binding archived.id}">
@@ -331,7 +368,8 @@
                 </Repeat>
               </Container>
             </If>
-            <Text id="spaces-status" text="{Binding status.message}" role="status" accessible-name="Spaces status" />
+              <Text id="spaces-status" Text="{Binding status.message}" IsVisible="{Binding spaces.managerMessage}" Role="status" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}"/>
+              <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding spaces.showDefinition}">
             <If Condition="{Binding selection.isRenaming}">
               <Container id="rename-controls" Type="Vertical Stack" CellGap="8">
                 <Input id="rename-input" Type="Text" Value="{Binding spaces.renameDraft, mode=TwoWay}" accessible-name="Rename Space" />
@@ -349,31 +387,31 @@
                      Manage/Settings destination (Atlas A064), never the default conversation
                      presentation. The deliberate action row above stays as the entry surface. -->
                 <Container id="space-header-actions" IsVisible="{Binding spaces.isManaging}" Type="Wrap" CellGap="8">
-                  <Button id="start-rename" action="RenameSelected" content="Rename" Interactive="{Binding selection.canEdit}" accessible-name="Rename selected Space" />
+                  <Button id="start-rename" IsVisible="{Binding selection.canEdit}" action="RenameSelected" content="Rename" Interactive="{Binding selection.canEdit}" accessible-name="Rename selected Space" />
                   <Button id="fork-space" action="ForkSelected" content="Copy" accessible-name="Make a copy of selected Space" />
                   <Button id="open-selected-space" action="OpenSelected" content="Open" accessible-name="Open selected Space" />
                   <If Condition="{Binding selection.canEditDetails}">
                     <Button id="edit-space-details" action="EditDetails" content="Edit details" Interactive="{Binding selection.canEditDetails}" accessible-name="Edit Space details" />
                   </If>
-                  <Button id="archive-space" action="ArchiveSelected" content="Archive" Interactive="{Binding selection.canEdit}" accessible-name="Archive selected Space" />
+                  <Button id="archive-space" IsVisible="{Binding selection.canEdit}" AccentRole="Negative" action="ArchiveSelected" content="Archive" Interactive="{Binding selection.canEdit}" accessible-name="Archive selected Space" />
                   <If Condition="{Binding selection.isBuiltIn}">
-                    <Button id="edit-extensions" action="EditExtensions" content="Edit extensions" Interactive="{Binding selection.canEditExtensions}" accessible-name="Edit Space extensions" />
+                    <Button id="edit-extensions" IsVisible="{Binding selection.canEditExtensions}" action="EditExtensions" content="Edit extensions" Interactive="{Binding selection.canEditExtensions}" accessible-name="Edit Space extensions" />
                   </If>
                   <If Condition="!{Binding selection.isBuiltIn}">
-                    <Button id="edit-graph" action="EditGraph" content="Edit Space graph" Interactive="{Binding selection.canEditGraph}" accessible-name="Edit Space graph" />
+                    <Button id="edit-graph" IsVisible="{Binding selection.canEditGraph}" action="EditGraph" content="Edit Space graph" Interactive="{Binding selection.canEditGraph}" accessible-name="Edit Space graph" />
                   </If>
                 </Container>
                 <If Condition="!{Binding spaces.isManaging}">
                   <Container id="space-primary-actions" Type="Wrap" CellGap="10">
                     <Button id="space-start-conversation" action="OpenSelected" content="Open this Space" AccentRole="Primary" accessible-name="Open the selected Space workspace" HorizontalAlignment="Left" Padding="16 10" CornerRadius="12" />
-                    <Button id="space-settings-open" action="ManageSelected" content="Space settings" accessible-name="Open Space settings for this Space" HorizontalAlignment="Left" Padding="12 10" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="10" />
+                    <Button id="space-settings-open" action="SettingsSelected" content="Space settings" accessible-name="Open Space settings for this Space" HorizontalAlignment="Left" Padding="12 10" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="10" />
                   </Container>
                 </If>
               </Container>
             </If>
             <Text id="selected-space-description" text="{Binding selection.description}" />
             <If Condition="{Binding spaces.isManaging}">
-            <Container id="space-move" accessible-name="Move selected Space" Type="Vertical Stack" CellGap="8" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="16" Interactive="{Binding selection.canEdit}">
+            <Container id="space-move" IsVisible="{Binding selection.canEdit}" accessible-name="Move selected Space" Type="Vertical Stack" CellGap="8" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="16" Interactive="{Binding selection.canEdit}">
               <Text id="space-move-heading" text="Parent Space" font-size="18" font-weight="SemiBold" foreground="{Resource CuiTextSoftBrush}" />
               <Input id="space-parent-select" Type="Select" ItemsSource="{Binding spaces.moveParentOptions}" SelectedIndex="{Binding spaces.selectedMoveParentIndex, mode=TwoWay, type=int}" accessible-name="Choose parent Space" />
               <Button id="move-space" action="MoveSelected" content="Set parent" accessible-name="Set parent Space" />
@@ -421,6 +459,8 @@
               </If>
             </Container>
             </If>
+              </Container>
+            </Container>
           </Container>
         </Container>
         <!-- Actual anchored overlays are siblings of the retained layout; opening a menu never reflows history. -->
@@ -446,23 +486,6 @@
                 <Container Type="Vertical Stack" Height="1" Margin="6 4" Background="{Resource CuiLineBrush}" />
                 <Button id="space-switcher-manage" action="ManageSelected" content="Browse Spaces" accessible-name="Browse Spaces" HorizontalContentAlignment="Left" MinHeight="44" Padding="10" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="14" />
                 <Button id="space-switcher-selector-mode" action="ToggleSelectorPresentation" content="{Binding spaces.selectorModeLabel}" accessible-name="{Binding spaces.selectorModeLabel}" Tooltip="{Binding spaces.selectorModeDescription}" HorizontalContentAlignment="Left" MinHeight="44" Padding="10" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="14" />
-              </Container>
-        </Container>
-        <Container id="spaces-overflow-float" Type="Floating" Target="space-overflow" Placement="RightOf" Action="CloseOverflow">
-              <Container id="space-overflow-actions" IsVisible="{Binding spaces.spaceOverflowOpen}" role="menu" accessible-name="Space quick actions" Type="Vertical Stack" Width="260" MaxHeight="340" VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="4" CellGap="4" Padding="8" Background="{Resource CuiPopupSurfaceBrush}" CornerRadius="14" BorderWidth="1" BorderColor="{Resource CuiLineBrush}">
-                <Button id="space-sidebar-collapse" action="ToggleSidebar" content="Collapse sidebar" accessible-name="Collapse this sidebar" HorizontalContentAlignment="Left" MinHeight="44" Padding="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="14" />
-                <Button id="space-selector-mode" action="ToggleSelectorPresentation" content="{Binding spaces.selectorModeLabel}" accessible-name="{Binding spaces.selectorModeLabel}" Tooltip="{Binding spaces.selectorModeDescription}" HorizontalContentAlignment="Left" MinHeight="44" Padding="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="14" />
-                <Button id="space-overflow-manage" action="ManageSelected" content="Manage Space" accessible-name="Manage selected Space" HorizontalContentAlignment="Left" MinHeight="44" Padding="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="14" />
-                <Button id="space-overflow-rename" action="RenameSelected" content="Rename Space" accessible-name="Rename selected Space" Interactive="{Binding selection.canEdit}" HorizontalContentAlignment="Left" MinHeight="38" Padding="10 8" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="10" />
-                <Button id="space-overflow-archive" action="ArchiveSelected" content="Archive Space" accessible-name="Archive selected Space" Interactive="{Binding selection.canEdit}" HorizontalContentAlignment="Left" MinHeight="38" Padding="10 8" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="10" />
-                <!-- Title search retains its original bounded store query; it is exposed
-                     on demand instead of displacing every recent conversation. -->
-                  <If Condition="{Binding spaces.canSearchConversations}">
-                    <Container id="space-history-search" Type="Vertical Stack" CellGap="6" accessible-name="Find saved chats in this Space">
-                      <Input id="space-history-query" Type="Text" Value="{Binding spaces.conversationQuery, mode=TwoWay}" SubmitAction="SearchConversationTitles" placeholdertext="Find chat titles in this Space" accessible-name="Find saved chat titles in this Space" />
-                      <Button id="space-history-clear-button" action="ClearConversationSearch" content="Clear" accessible-name="Clear chat search and show recent chats" IsVisible="{Binding spaces.conversationQueryActive}" />
-                    </Container>
-                  </If>
               </Container>
         </Container>
       </Container>

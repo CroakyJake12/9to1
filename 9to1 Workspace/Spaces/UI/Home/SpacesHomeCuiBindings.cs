@@ -26,7 +26,7 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
         "spaces.toggle-sidebar", "spaces.toggle-space-switcher", "spaces.toggle-space-overflow",
         "spaces.toggle-selector-presentation",
         "spaces.close-space-switcher", "spaces.close-space-overflow",
-        "spaces.manage", "spaces.open-manager", "spaces.set-conversation-query", "spaces.search-conversations", "spaces.clear-conversation-search"
+        "spaces.manage", "spaces.open-manager", "spaces.settings", "spaces.set-conversation-query", "spaces.search-conversations", "spaces.clear-conversation-search"
     };
 
     private readonly Func<SpacesHomeViewState> _state;
@@ -35,8 +35,7 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
     private SpacesHomeViewState _snapshot = SpacesHomeViewState.Empty;
 
     // Presentation order is independent of the persisted registry and its stable IDs.
-    // The complete catalogue remains in the heading switcher; the core rail follows
-    // the owner's Atlas layout, with Translate in the utility area.
+    // Translate participates in the same rail as the other conversation Spaces.
     private static readonly Guid[] CatalogueOrder =
     [
         Haven.Application.SpaceRegistry.ChatSpaceId,
@@ -50,7 +49,6 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
     ];
     private IReadOnlyList<SpacesHomeItem> _orderedBuiltIns = [];
     private IReadOnlyList<SpacesHomeItem> _primaryRail = [];
-    private IReadOnlyList<SpacesHomeItem> _utilityRail = [];
     private IReadOnlyList<SpacesHomeItem> _catalogueItems = [];
     private Guid? _railSelection;
 
@@ -88,8 +86,6 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
                 var index = Array.IndexOf(CatalogueOrder, item.Id);
                 return index < 0 ? int.MaxValue : index;
             }).ToArray();
-            _utilityRail = _orderedBuiltIns.Where(item =>
-                item.Id == Haven.Application.SpaceRegistry.TranslateSpaceId).ToArray();
         }
         if (catalogueChanged || _railSelection != _snapshot.Selection?.Id)
         {
@@ -97,16 +93,28 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
             _primaryRail = _orderedBuiltIns.Where(item =>
             {
                 var index = Array.IndexOf(CatalogueOrder, item.Id);
-                // Keep the Atlas's additional active built-in entry without
-                // duplicating Translate from its utility area.
-                return index is >= 0 and < 6 ||
-                    item.Id == _railSelection && item.Id != Haven.Application.SpaceRegistry.TranslateSpaceId;
+                return index is >= 0 and < 7 || item.Id == _railSelection;
             }).ToArray();
         }
         // Hosts also publish their own conversation/task values through this
         // refresh, so always invalidate once even when controller state is the
         // same. The former unbound Revision event duplicated that notification.
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    }
+
+    private static string Summary(SpacesHomeItem item)
+    {
+        if (!item.IsBuiltIn) return item.Summary;
+        var id = item.Id;
+        if (id == Haven.Application.SpaceRegistry.ChatSpaceId) return "Ask questions and work through ideas.";
+        if (id == Haven.Application.SpaceRegistry.StudySpaceId) return "Organise subjects, lessons and revision.";
+        if (id == Haven.Application.SpaceRegistry.TasksSpaceId) return "Delegate tasks and follow their progress.";
+        if (id == Haven.Application.SpaceRegistry.AgentSpaceId) return "Create and chat with personal assistants.";
+        if (id == Haven.Application.SpaceRegistry.TranslateSpaceId) return "Translate text between languages.";
+        if (id == Haven.Application.SpaceRegistry.ResearchSpaceId) return "Investigate topics and compare sources.";
+        if (id == Haven.Application.SpaceRegistry.ShoppingSpaceId) return "Find and compare products.";
+        if (id == Haven.Application.SpaceRegistry.ExperiencesSpaceId) return "Explore interactive stories.";
+        return item.Summary;
     }
 
     private bool HasSameCatalogueItems(IReadOnlyList<SpacesHomeItem> items)
@@ -165,15 +173,23 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
             "spaces.groupsSelected" or "spaces.specialistsSelected" => false,
             // The contextual sidebar's collapse/switcher/overflow state is canonical view state on the
             // controller, so the authored surface reads it here rather than keeping hidden state.
-            "spaces.sidebarCollapsed" => snapshot.SidebarCollapsed,
-            "spaces.sidebarExpanded" => !snapshot.SidebarCollapsed,
+            "spaces.sidebarCollapsed" => !snapshot.IsManaging && snapshot.SidebarCollapsed,
+            "spaces.sidebarExpanded" => !snapshot.IsManaging && !snapshot.SidebarCollapsed,
+            "spaces.sidebarCommand" => snapshot.SidebarCollapsed ? "Show sidebar" : "Hide sidebar",
+            "spaces.managerCatalogue" => snapshot.IsManaging && !snapshot.ShowingSpaceSettings,
+            "spaces.managerSettings" => snapshot.ShowingSpaceSettings,
+            "spaces.showDefinition" => !snapshot.IsManaging || snapshot.ShowingSpaceSettings,
+            "spaces.hasQuery" => snapshot.Query.Length > 0,
+            "spaces.mayFindChats" => !snapshot.IsManaging && !snapshot.SidebarCollapsed && snapshot.Selection?.Id == Haven.Application.SpaceRegistry.ChatSpaceId,
+            "spaces.managerMessage" => snapshot.StatusMessage is not ("" or "Spaces ready" or "Manage Spaces." or
+                "Quick actions closed." or "Opened Space." or "Returned to Space."),
             "spaces.spaceSwitcherOpen" => snapshot.SpaceSwitcherOpen,
             // V7 exclusive Space selector presentation. Sidebar mode renders the icon rail as the
             // only selector; Dropdown mode renders the title selector as the only selector.
             "spaces.sidebarSelector" => snapshot.SelectorPresentation == SpacesSelectorPresentation.Sidebar,
             "spaces.dropdownSelector" => snapshot.SelectorPresentation == SpacesSelectorPresentation.Dropdown,
             "spaces.selectorModeLabel" => snapshot.SelectorPresentation == SpacesSelectorPresentation.Sidebar
-                ? "Use dropdown Space selector" : "Use sidebar Space selector",
+                ? "Hide Space icons" : "Show Space icons",
             "spaces.selectorModeDescription" => snapshot.SelectorPresentation == SpacesSelectorPresentation.Sidebar
                 ? "Switch Spaces from the title dropdown instead of the rail."
                 : "Switch Spaces from the rail instead of the title dropdown.",
@@ -187,6 +203,8 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
             "spaces.showSummary" => true,
             // Dropdown mode omits the Space rail, so its column collapses and the title selector
             // takes the rail's place above the ordinary contextual sidebar.
+            "spaces.layoutColumns" when snapshot.IsManaging =>
+                snapshot.SelectorPresentation == SpacesSelectorPresentation.Dropdown ? "0 0 1fr" : "60 0 1fr",
             "spaces.layoutColumns" => snapshot.SelectorPresentation == SpacesSelectorPresentation.Dropdown
                 ? snapshot.SidebarCollapsed ? "0 0 1fr" : "0 232 1fr"
                 : snapshot.SidebarCollapsed ? "60 0 1fr" : "60 232 1fr",
@@ -203,7 +221,6 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
             "spaces.query" => snapshot.Query,
             "spaces.builtIns" => _orderedBuiltIns,
             "spaces.primaryRail" => _primaryRail,
-            "spaces.utilityRail" => _utilityRail,
             "spaces.customSpaces" => snapshot.NavigationCustomSpaces ?? snapshot.CustomSpaces,
             "spaces.catalogueBuiltIns" => snapshot.BuiltIns,
             "spaces.catalogueCustomSpaces" => snapshot.CustomSpaces,
@@ -317,7 +334,9 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
                 : path.Equals("moveLabel", StringComparison.OrdinalIgnoreCase) ? $"Move {homeItem.Name}"
                 : path.Equals("forkLabel", StringComparison.OrdinalIgnoreCase) ? $"Make a copy of {homeItem.Name}"
                 : path.Equals("archiveLabel", StringComparison.OrdinalIgnoreCase) ? $"Archive {homeItem.Name}"
-                : path.Equals("summary", StringComparison.OrdinalIgnoreCase) ? homeItem.Summary
+                : path.Equals("summary", StringComparison.OrdinalIgnoreCase) ? Summary(homeItem)
+                : path.Equals("mayFindChats", StringComparison.OrdinalIgnoreCase) ? !snapshot.IsManaging && !snapshot.SidebarCollapsed && snapshot.Selection?.Id == homeItem.Id && homeItem.Id == Haven.Application.SpaceRegistry.ChatSpaceId
+                : path.Equals("settingsLabel", StringComparison.OrdinalIgnoreCase) ? $"{homeItem.Name} settings"
                 : path.Equals("scopeKey", StringComparison.OrdinalIgnoreCase) ? homeItem.ScopeKey
                 : path.Equals("isBuiltIn", StringComparison.OrdinalIgnoreCase) ? homeItem.IsBuiltIn
                 : path.Equals("parentSpaceId", StringComparison.OrdinalIgnoreCase) ? homeItem.ParentSpaceId

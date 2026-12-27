@@ -173,6 +173,10 @@ public sealed record SpacesHomeViewState(
     // the same selected Space and permitted catalogue.
     SpacesSelectorPresentation SelectorPresentation = SpacesSelectorPresentation.Sidebar)
 {
+    public Guid? SettingsSpaceId { get; init; }
+    public bool ShowingSpaceSettings => IsManaging && (Selection?.IsRenaming == true ||
+        SettingsSpaceId.HasValue && SettingsSpaceId == Selection?.Id);
+
     public IReadOnlyList<SpacesHomeItem> ArchivedSpaces { get; init; } = [];
     // Catalogue search is a presentation filter, not a change to available navigation.
     // Null preserves the compatibility of externally constructed state snapshots.
@@ -323,6 +327,7 @@ public sealed class SpacesHomeController
                 IsManaging: State.IsManaging,
                 SelectorPresentation: State.SelectorPresentation)
             {
+                SettingsSpaceId = selection?.Id == State.SettingsSpaceId ? State.SettingsSpaceId : null,
                 ArchivedSpaces = Filter(archived, State.Query),
                 NavigationBuiltIns = builtIns,
                 NavigationCustomSpaces = custom
@@ -553,13 +558,11 @@ public sealed class SpacesHomeController
             StatusMessage = "Quick actions closed." }, current.Revision);
     }
 
-    /// <summary>Activates the overflow control beside the header, holding the quick actions for the
-    /// currently selected Space. Quick actions live in the utility rail, so this is available only in
-    /// the exclusive Sidebar presentation.</summary>
+    /// <summary>Show the current Space’s history filter beneath its heading.</summary>
     public void ToggleSpaceOverflow()
     {
         var baseRevision = State.Revision;
-        if (State.SidebarCollapsed || State.SelectorPresentation != SpacesSelectorPresentation.Sidebar) return;
+        if (State.SidebarCollapsed || State.IsManaging) return;
         var open = !State.SpaceOverflowOpen;
         TryPublish(State with
         {
@@ -587,15 +590,30 @@ public sealed class SpacesHomeController
     /// quick-action surface does not change the selected Space or its mounted workspace.</summary>
     public void OpenManage()
     {
-        if (State.IsManaging && !State.SpaceOverflowOpen && !State.SpaceSwitcherOpen) return;
+        if (State.IsManaging && State.SettingsSpaceId is null && !State.SpaceOverflowOpen && !State.SpaceSwitcherOpen) return;
         var baseRevision = State.Revision;
         TryPublish(State with
         {
             IsManaging = true,
+            SettingsSpaceId = null,
             SpaceOverflowOpen = false,
             SpaceSwitcherOpen = false,
             StatusMessage = "Manage Spaces."
         }, baseRevision);
+    }
+
+    public void OpenSpaceSettings(Guid spaceId)
+    {
+        var state = State;
+        if (state.IsLoading || state.Selection?.Id != spaceId || spaceId == Guid.Empty) return;
+        TryPublish(state with
+        {
+            IsManaging = true,
+            SettingsSpaceId = spaceId,
+            SpaceOverflowOpen = false,
+            SpaceSwitcherOpen = false,
+            StatusMessage = ""
+        }, state.Revision);
     }
 
     /// <summary>Idempotently closes the presentation-only manager when it is open. Unlike
@@ -610,6 +628,7 @@ public sealed class SpacesHomeController
         TryPublish(State with
         {
             IsManaging = false,
+            SettingsSpaceId = null,
             StatusMessage = "Returned to Space."
         }, baseRevision);
     }
@@ -624,6 +643,7 @@ public sealed class SpacesHomeController
         TryPublish(state with
         {
             IsManaging = false,
+            SettingsSpaceId = null,
             SpaceSwitcherOpen = false,
             SpaceOverflowOpen = false,
             StatusMessage = "Opened Space."

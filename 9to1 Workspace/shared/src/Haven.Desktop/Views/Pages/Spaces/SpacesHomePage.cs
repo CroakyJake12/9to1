@@ -39,6 +39,7 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
 
     private readonly SpaceRegistry _registry;
     private readonly SpacesHomeController _controller;
+    private Guid? _settingsAfterOpen;
     private readonly SpacesHomeCuiBindings _bindings;
     private readonly ICuiSceneReadiness _readiness;
     private readonly CuiThemePreferenceContext? _interfaceTheme;
@@ -399,7 +400,7 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
         if (path is "spaces.sidebarExpanded" or "spaces.sidebarCollapsed")
         {
             lock (_gate)
-                if (WorkspaceOwnsContextualNavigation) { value = false; return true; }
+                if (_controller.State.IsManaging || WorkspaceOwnsContextualNavigation) { value = false; return true; }
         }
         if (path == "spaces.layoutColumns")
         { lock (_gate) value = ResponsiveSidebarColumns; return true; }
@@ -629,9 +630,15 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
             case "spaces.clear-search":
                 InvokeOriginalSource(() => _controller.SetQuery(string.Empty));
                 break;
+            case "spaces.settings" when parameter is Guid target && target == _controller.State.Selection?.Id:
+                InvokeOriginalSource(() => _controller.OpenSpaceSettings(target));
+                break;
+            case "spaces.settings" when parameter is Guid:
             case "spaces.select":
+                lock (_gate) _settingsAfterOpen = null;
                 if (!await original.AwaitAsync(InvokeOriginalSource(() => _controller.SelectSpaceAsync(id, token))).ConfigureAwait(false)) break;
                 original.DemandPublication();
+                if (command == "spaces.settings") lock (_gate) _settingsAfterOpen = id;
                 // The owner's Spaces entry journey is direct: selecting a Space in the icon-only
                 // rail opens that Space's conversation in the same gesture. The Space summary is
                 // a management view, never a mandatory interstitial in front of a chat.
@@ -838,7 +845,14 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
     /// revealed instead of remaining behind the management surface. A refused, canceled or merely
     /// queue-admitted navigation never reaches this point, so the manager and the previous view stay
     /// intact. It never touches the mounted content, the draft, the selection or the registry.</summary>
-    internal void NotifyNavigationPublished() => _controller.CompleteNavigationPresentation();
+    internal void NotifyNavigationPublished()
+    {
+        Guid? target;
+        lock (_gate) { target = _settingsAfterOpen; _settingsAfterOpen = null; }
+        _controller.CompleteNavigationPresentation();
+        if (target is { } id && id == _controller.State.Selection?.Id)
+            _controller.OpenSpaceSettings(id);
+    }
 
     /// <summary>Detaches the workspace Root has retired from the authored region and restores the
     /// selected Space summary. A non-matching <paramref name="expected"/> leaves the live
