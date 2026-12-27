@@ -14,46 +14,49 @@
     <Action name="PreviewStudyImport" command="study.import.preview" parameter="{Binding study.importSession}" />
     <Action name="CommitStudyImport" command="study.import.commit" parameter="{Binding study.importPreview}" />
     <Action name="CancelStudyImport" command="study.import.cancel" parameter="{Binding study.importSession}" />
+    <Action name="ToggleStudyDiagnostics"><Toggle Target="StudyDiagnosticsOpen" /></Action>
   </Actions>
+  <Variable Type="bool" ID="StudyDiagnosticsOpen">False</Variable>
   <Theme Name="user_preference">
     <Page id="study-workspace" role="main" accessible-name="Study workspace">
       <Container Type="Overlay" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-        <Container id="study-workspace-content" Type="Vertical Stack" Padding="32,28,32,30" CellGap="18" VerticalScrolling="True" HorizontalScrolling="False" Background="{Resource CuiBackgroundBrush}" IsEnabled="{Binding study.canInteract}">
+        <Container id="study-workspace-content" Type="Vertical Stack" Padding="28 24 28 32" CellGap="18" VerticalScrolling="True" HorizontalScrolling="False" Background="{Resource CuiBackgroundBrush}" IsEnabled="{Binding study.canInteract}">
           <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="20">
             <Container Type="Vertical Stack" CellGap="6">
-              <Text Text="{Binding study.title}" FontSize="27" FontWeight="900" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
-              <Text Text="{Binding study.summary}" FontSize="14" FontWeight="650" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="{Binding study.title}" FontSize="24" FontRole="PageTitle" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
+              <Text Text="{Binding study.summary}" FontSize="13" FontWeight="500" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
-            <Button id="study-new-session" Column="1" action="NewStudySession" IsVisible="{Binding study.importClosed}" HorizontalAlignment="Right" VerticalAlignment="Top" MinHeight="40" CornerRadius="14" Padding="16,9" AccentRole="Primary"><Text Text="New Study session" FontSize="14" FontWeight="750" /></Button>
-          </Container>
-          <Container id="study-v10-contract" Type="Vertical Stack" CellGap="6" Padding="16" Background="{Resource CuiPanelBrush}" CornerRadius="14" IsVisible="{Binding study.v10.available}">
-            <Text Text="Study contract integrity (V10)" FontSize="14" FontWeight="Bold" Foreground="{Resource CuiTextBrush}" />
-            <Text id="study-v10-status" Text="{Binding study.v10.status}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-            <Text id="study-v10-catalogue" Text="{Binding study.v10.catalogue}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-            <Text id="study-v10-catalogue-panel" Text="{Binding study.v10.cataloguePanel}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-            <Text id="study-v10-import" Text="{Binding study.v10.import}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-            <Text id="study-v10-topics" Text="{Binding study.v10.topics}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-            <Text id="study-v10-outcome" Text="{Binding study.v10.outcome}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
-            <Text id="study-v10-assessment" Text="{Binding study.v10.assessment}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-            <Text id="study-v10-assessment-outcome" Text="{Binding study.v10.assessmentOutcome}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
-            <Button id="study-v10-refresh" action="study.v10.refresh" Interactive="{Binding study.v10.canRefresh}" MinHeight="34" CornerRadius="14" Padding="12,6" HorizontalAlignment="Left">Refresh Study contract</Button>
+            <Button id="study-new-session" Column="1" action="NewStudySession" IsVisible="{Binding study.importClosed}" HorizontalAlignment="Right" VerticalAlignment="Top" MinHeight="40" CornerRadius="19" Padding="16,9" AccentRole="Primary"><Text Text="Start session" FontSize="14" FontWeight="750" /></Button>
           </Container>
           <If Condition="{Binding study.canCreateSubject}">
-            <Container Type="Wrap" CellGap="13" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17">
-              <Input Type="Text" Value="{Binding study.subjectName, mode=TwoWay}" MinHeight="40" placeholdertext="Subject name" accessible-name="New subject name" Width="{Binding study.topicNameWidth}" />
-              <Button action="CreateStudySubject" MinHeight="40" CornerRadius="14" Padding="16,9"><Text Text="Create subject" FontSize="14" FontWeight="700" /></Button>
+            <Container id="study-create" Type="Vertical Stack" CellGap="10" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="19">
+              <Text Text="{Binding study.addSubjectHeading}" FontRole="SectionTitle" FontSize="16" />
+              <Text Text="Add topics to a subject, then choose one to study." IsVisible="{Binding study.firstSubject}"
+                    TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+              <Container Type="Wrap" CellGap="9">
+                <Input id="study-subject-name" Type="Text" Value="{Binding study.subjectName, mode=TwoWay}" MinHeight="42" Padding="16 11"
+                       PlaceholderText="Subject name" AccessibleName="New subject name" Width="{Binding study.topicNameWidth}" SubmitAction="CreateStudySubject" />
+                <Button action="CreateStudySubject" MinHeight="40" CornerRadius="20" Padding="16 8" AccentRole="Primary"
+                        Content="Create subject" Interactive="{Binding study.validSubject}" VerticalAlignment="Center" />
+                <Button action="study.clear-subject" MinHeight="36" CornerRadius="18" Padding="12 6" Background="Transparent" BorderWidth="0"
+                        Content="Clear" IsVisible="{Binding study.hasSubjectName}" VerticalAlignment="Center" AccessibleName="Clear subject name" />
+              </Container>
+              <Text Text="Use a subject name up to 120 characters." Foreground="{Resource CuiErrorBrush}" FontSize="13" IsVisible="{Binding study.nameTooLong}" />
             </Container>
           </If>
           <If Condition="{Binding study.cards}">
-            <Container Type="Wrap" CellGap="16">
+            <Container Type="Vertical Stack" CellGap="8">
               <Repeat Source="{Binding study.rows}" As="row" Key="{Binding row.id}">
-                <Container Type="Vertical Stack" Width="{Binding study.cardWidth}" MinHeight="180" Padding="20" CellGap="14" Background="{Resource CuiPanelBrush}" CornerRadius="17">
-                  <Text Text="{Binding row.title}" FontSize="18" FontWeight="850" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
-                  <Text Text="{Binding row.detail}" FontSize="14" FontWeight="600" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                  <Container Type="Horizontal Stack" Margin="0 6 0 0">
-                    <If Condition="{Binding row.canOpen}"><Button action="OpenStudyRow" HorizontalAlignment="Left" MinHeight="40" CornerRadius="14" Padding="16,9"><Text Text="{Binding row.openLabel}" FontSize="14" FontWeight="700" /></Button></If>
+                <Button action="OpenStudyRow" AccessibleName="{Binding row.title}" HorizontalContentAlignment="Stretch" IsEnabled="{Binding row.canOpen}"
+                        Background="{Resource CuiPanelBrush}" BorderWidth="0" Padding="18 14" CornerRadius="17">
+                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" IsHitTestVisible="False">
+                    <Container Type="Vertical Stack" CellGap="5">
+                      <Text Text="{Binding row.title}" FontSize="15" FontWeight="700" TextWrapping="Wrap" />
+                      <Text Text="{Binding row.detail}" FontSize="13" FontWeight="500" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    </Container>
+                    <Text Column="1" Text="{Binding row.openLabel}" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
                   </Container>
-                </Container>
+                </Button>
               </Repeat>
             </Container>
           </If>
@@ -61,7 +64,7 @@
             <Container Type="Vertical Stack" CellGap="20" accessible-name="Subject topics">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="20">
                 <Text Text="Topics" FontSize="16" FontRole="SectionTitle" VerticalAlignment="Center" />
-                <Button id="study-import-open" Column="1" MinHeight="40" CornerRadius="14" Padding="16,9" action="OpenStudyImport" Content="Import structure" IsVisible="{Binding study.importAvailable}" accessible-name="Import topic structure" />
+                <Button id="study-import-open" Column="1" MinHeight="40" CornerRadius="19" Padding="16,9" action="OpenStudyImport" Content="Import structure" IsVisible="{Binding study.importAvailable}" accessible-name="Import topic structure" />
               </Container>
               <If Condition="{Binding study.importOpen}">
                 <Container Type="Vertical Stack" CellGap="16" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17" accessible-name="Review before adding topics">
@@ -110,12 +113,12 @@
                   <Container Type="Vertical Stack" Padding="20" CellGap="16" Background="{Resource CuiPanelBrush}" CornerRadius="17">
                     <Text Text="Add a topic" FontSize="16" FontRole="SectionTitle" />
                     <Container Type="Wrap" CellGap="12">
-                      <Container Type="Vertical Stack" Width="{Binding study.topicNameWidth}" CellGap="6"><Text Text="Topic name" FontWeight="650" /><Input id="study-topic-name" Type="Text" Value="{Binding study.topicName}" placeholdertext="e.g. Quadratic equations" SubmitAction="SubmitStudyTopic" MinHeight="44" accessible-name="Topic name" /></Container>
-                      <Container Type="Vertical Stack" Width="{Binding study.topicSectionWidth}" CellGap="6"><Text Text="Section · optional" FontWeight="650" /><Input id="study-topic-section" Type="Text" Value="{Binding study.topicSection}" placeholdertext="e.g. Algebra" SubmitAction="SubmitStudyTopic" MinHeight="44" accessible-name="Topic section" /></Container>
-                      <Button id="study-topic-add" action="AddStudyTopic" Content="Add topic" MinHeight="40" CornerRadius="14" Padding="16,9" VerticalAlignment="Bottom" IsEnabled="{Binding study.canEditTopics}" AccentRole="Primary" accessible-name="Add topic" />
-                      <Button id="study-topic-clear" action="ClearStudyTopic" Content="Clear draft" MinHeight="40" CornerRadius="14" Padding="16,9" VerticalAlignment="Bottom" IsEnabled="{Binding study.canEditTopics}" />
+                      <Container Type="Vertical Stack" Width="{Binding study.topicNameWidth}" CellGap="6"><Text Text="Topic name" FontWeight="650" /><Input id="study-topic-name" Type="Text" Value="{Binding study.topicName}" placeholdertext="e.g. Quadratic equations" SubmitAction="SubmitStudyTopic" MinHeight="44" Padding="15 10" accessible-name="Topic name" /></Container>
+                      <Container Type="Vertical Stack" Width="{Binding study.topicSectionWidth}" CellGap="6"><Text Text="Section · optional" FontWeight="650" /><Input id="study-topic-section" Type="Text" Value="{Binding study.topicSection}" placeholdertext="e.g. Algebra" SubmitAction="SubmitStudyTopic" MinHeight="44" Padding="15 10" accessible-name="Topic section" /></Container>
+                      <Button id="study-topic-add" action="AddStudyTopic" Content="Add topic" MinHeight="40" CornerRadius="19" Padding="16,9" VerticalAlignment="Bottom" IsEnabled="{Binding study.canEditTopics}" AccentRole="Primary" accessible-name="Add topic" />
+                      <Button id="study-topic-clear" IsVisible="{Binding study.hasTopicDraft}" action="ClearStudyTopic" Content="Clear draft" MinHeight="40" CornerRadius="19" Padding="16,9" VerticalAlignment="Bottom" IsEnabled="{Binding study.canEditTopics}" />
                     </Container>
-                    <Text Text="A new topic is Not assessed until attributed evidence exists. A label does not establish syllabus coverage." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text Text="New topics appear in your progress after you study them." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                   </Container>
               </Container>
             </Container>
@@ -136,8 +139,25 @@
           <Text id="study-topic-status" Text="{Binding study.topicStatus}" IsVisible="{Binding study.hasTopicStatus}" TextWrapping="Wrap" accessible-name="Topic editing status" />
           <If Condition="{Binding study.empty}">
             <Container Type="Vertical Stack" CellGap="8" Padding="24" Background="{Resource CuiPanelBrush}" CornerRadius="17" MaxWidth="560" HorizontalAlignment="Left">
-              <Text Text="Nothing here yet" FontSize="16" FontWeight="750" Foreground="{Resource CuiTextBrush}" />
+              <Text Text="{Binding study.emptyHeading}" FontSize="16" FontWeight="750" Foreground="{Resource CuiTextBrush}" />
               <Text Text="{Binding study.emptyMessage}" FontSize="14" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+          </If>
+          <If Condition="{Binding study.developerDiagnostics}">
+            <Button Action="ToggleStudyDiagnostics" Content="Study diagnostics" Selected="{Binding StudyDiagnosticsOpen}" HorizontalAlignment="Left" MinHeight="32" Background="Transparent" BorderWidth="0" CornerRadius="16" />
+            <Container Type="Vertical Stack" IsVisible="{Binding StudyDiagnosticsOpen}">
+          <Container id="study-v10-contract" Type="Vertical Stack" CellGap="6" Padding="16" Background="{Resource CuiPanelBrush}" CornerRadius="14" IsVisible="{Binding study.v10.available}">
+            <Text Text="Study contract integrity (V10)" FontSize="14" FontWeight="Bold" Foreground="{Resource CuiTextBrush}" />
+            <Text id="study-v10-status" Text="{Binding study.v10.status}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="study-v10-catalogue" Text="{Binding study.v10.catalogue}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="study-v10-catalogue-panel" Text="{Binding study.v10.cataloguePanel}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="study-v10-import" Text="{Binding study.v10.import}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="study-v10-topics" Text="{Binding study.v10.topics}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="study-v10-outcome" Text="{Binding study.v10.outcome}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
+            <Text id="study-v10-assessment" Text="{Binding study.v10.assessment}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="study-v10-assessment-outcome" Text="{Binding study.v10.assessmentOutcome}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
+            <Button id="study-v10-refresh" action="study.v10.refresh" Interactive="{Binding study.v10.canRefresh}" MinHeight="34" CornerRadius="14" Padding="12,6" HorizontalAlignment="Left">Refresh Study contract</Button>
+          </Container>
             </Container>
           </If>
         </Container>

@@ -395,7 +395,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         }
         _preferences.SetModelDefaults(model.Name, _preferences.DefaultEffort);
         RestoreModelAvailabilityStatus();
-        _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel);
+        PresentConversationHeader();
         ModelChanged?.Invoke(this, EventArgs.Empty);
         // Choosing a working model changes only the model-backed send gate: the transcript is
         // unchanged and RestoreModelAvailabilityStatus already published the projection, so a
@@ -510,7 +510,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 : _modelAvailability == ChatModelAvailability.Unavailable
                     ? "The selected model is unavailable. Refresh the model list or choose another model."
                     : null);
-            _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel);
+            PresentConversationHeader();
             ModelChanged?.Invoke(this, EventArgs.Empty);
             // A catalogue read changes only the model-backed send gate. The transcript is
             // unchanged, so re-syncing it here would queue unrelated background scroll
@@ -550,6 +550,12 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _modelAvailability == ChatModelAvailability.Unavailable ? ModelUnavailableStatus : connectingStatus);
 
     public void Submit(string instruction) => _ = SubmitOriginalInstructionAsync(instruction);
+
+    private void PresentConversationHeader()
+    {
+        _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel);
+        if (_conversation.Mode == HavenMode.Study && _messages.Count == 0) _scene.SetStudyWelcome();
+    }
 
     public void FocusComposer()
     {
@@ -712,14 +718,26 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
 
     public Task StartFreshConversationAsync(HavenMode mode, Guid? containerId, Guid? lessonId = null, Guid? spaceId = null) => RunChatOriginalAsync(() => StartFreshConversationOriginalBodyAsync(mode, containerId, lessonId, spaceId));
 
-    private async Task StartFreshConversationOriginalBodyAsync(HavenMode mode, Guid? containerId, Guid? lessonId = null, Guid? spaceId = null)
+    internal Task StartStudyConversationAsync(Guid? subjectId, Guid? lessonId, string? subject, string? topic) =>
+        RunChatOriginalAsync(async () =>
+        {
+            var title = string.IsNullOrWhiteSpace(topic) ? subject : $"{subject} · {topic}";
+            await StartFreshConversationOriginalBodyAsync(HavenMode.Study, subjectId, lessonId, SpaceRegistry.StudySpaceId, title);
+            // The learner can edit or discard this prompt. Never send implicitly
+            // or treat user-authored topic names as privileged instructions.
+            if (!string.IsNullOrWhiteSpace(subject))
+                SetDraft(topic is null ? $"Help me study {subject}."
+                    : $"Help me study {topic} in {subject}. Start with a short explanation, then quiz me.");
+        });
+
+    private async Task StartFreshConversationOriginalBodyAsync(HavenMode mode, Guid? containerId, Guid? lessonId = null, Guid? spaceId = null, string? title = null)
     {
         var outgoing = CaptureOriginalDraftTransition();
         await FlushOriginalConversationDraftAsync(outgoing);
         if (Volatile.Read(ref _originalComposerRevision) == outgoing.Revision &&
             string.Equals(_composerInput.Text, outgoing.ComposerText, StringComparison.Ordinal))
             ClearOriginalComposerDraft();
-        ResetToFreshConversation(mode, containerId, lessonId, spaceId);
+        ResetToFreshConversation(mode, containerId, lessonId, spaceId, title);
         CommitOriginalDraftTransitionOwnership(_conversation, outgoing);
         if (!_unpublishedFreshChat.ContainsKey(_conversation.Id))
             await AwaitChatOriginalAsync(_conversations.UpsertConversationAsync(_conversation, RequireChatOriginal().Token));
@@ -2412,7 +2430,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             !_messages.Any(message => message.Id == failedMessageId && message.Role == MessageRole.User))
             ClearResponseFailureOriginalUi();
         PruneGeneratedSurfaces();
-        _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel);
+        PresentConversationHeader();
         var sceneMessages = _messages.Select(BuildSceneMessage).ToArray();
         DemandOriginalChatCurrent();
         _scene.SyncMessages(sceneMessages);
@@ -3121,7 +3139,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         }
     }
 
-    private void ResetToFreshConversation(HavenMode mode, Guid? containerId, Guid? lessonId, Guid? spaceId = null)
+    private void ResetToFreshConversation(HavenMode mode, Guid? containerId, Guid? lessonId, Guid? spaceId = null, string? title = null)
     {
         DemandOriginalChatCurrent();
         _sendCancellation?.Cancel();
@@ -3129,6 +3147,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         if (_conversation.IsTemporary) _temporaryCompactions.Remove(_conversation.Id);
         ++_originalPresentationGeneration;
         _conversation = CreateConversation(mode, containerId, lessonId, spaceId);
+        if (mode == HavenMode.Study && !string.IsNullOrWhiteSpace(title))
+            _conversation = _conversation with { Title = title.Trim() };
         TrackUnpublishedFreshChat(_conversation);
         // The brand-new conversation owns the composer from here; a caller that flushed an
         // outgoing snapshot commits the real outgoing/incoming ownership explicitly afterwards.
@@ -3238,7 +3258,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             return;
         }
         if (_conversation.Id != conversationId || _disposed) return;
-        _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel);
+        PresentConversationHeader();
         _scene.SetConversationSummaries(entries);
         var mapped = entries.Select(entry => new ChatSceneContextEntry(
             entry.Id,
@@ -3419,7 +3439,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private void PublishProjectionState()
     {
         DemandOriginalChatCurrent();
-        _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel);
+        PresentConversationHeader();
         _scene.SetTemporaryControl(_conversation.Mode == HavenMode.Chat && _conversation.Kind == ConversationKind.Chat,
             _conversation.IsTemporary);
         // Rebuilding the projection snapshots every message on each stream delta.

@@ -152,13 +152,15 @@ internal sealed partial class SpacesBrowseAppContentSession
         var subjectTotal = selected is null ? subjects.Length : 1;
         var summary = route switch { StudyWorkspaceRoute.Progress => "Recorded topic ratings and study sessions.",
             StudyWorkspaceRoute.RevisionBank => "Resources attached to your Study subjects.", StudyWorkspaceRoute.Planner => "Assignments linked to the same Planner tasks.",
-            _ => $"{subjectTotal} {(subjectTotal == 1 ? "subject" : "subjects")} · {topicCount} {(topicCount == 1 ? "topic" : "topics")} · {recordedMinutes} recorded study minutes" };
+            _ when subjectTotal == 0 => "Start a session or organise your learning by subject.",
+            _ when selected is not null => $"{topicCount} {(topicCount == 1 ? "topic" : "topics")} · Choose a topic to begin.",
+            _ => $"{subjectTotal} {(subjectTotal == 1 ? "subject" : "subjects")} · {topicCount} {(topicCount == 1 ? "topic" : "topics")} · {recordedMinutes} min studied" };
         var emptyMessage = route switch
         {
             StudyWorkspaceRoute.Progress => "Complete a Study session or rate a topic to see your progress here.",
             StudyWorkspaceRoute.RevisionBank => "Attach PDFs, notes or links to a subject to collect revision materials here.",
             StudyWorkspaceRoute.Planner => "Create a Study task in Planner or start a Study session to track upcoming deadlines here.",
-            _ => "Create your first subject above to organise topics, notes and revision."
+            _ => "Add a topic or import your course outline to get started."
         };
         var snapshot = new StudyWorkspaceSnapshot(generation, title, summary, emptyMessage,
             route is StudyWorkspaceRoute.Overview or StudyWorkspaceRoute.Subjects,
@@ -332,12 +334,19 @@ internal sealed partial class SpacesBrowseAppContentSession
     {
         var authority = await ReadStudyAuthorityAsync(token);
         var repository = _services.GetRequiredService<IContainerRepository>();
+        string? subjectName = null, topicName = null;
         if (subjectId is { } id)
         {
             var subjects = await repository.GetByModeAsync(HavenMode.Study, token);
-            if (!subjects.Any(item => item.Id == id && !item.IsArchived)) throw new SpacesWorkspaceActionRefusal("The Study subject is unavailable.");
-            if (lessonId is { } lesson && !(await repository.GetLessonsAsync(id, token)).Any(item => item.Id == lesson))
-                throw new SpacesWorkspaceActionRefusal("The Study topic is unavailable.");
+            var subject = subjects.SingleOrDefault(item => item.Id == id && !item.IsArchived)
+                ?? throw new SpacesWorkspaceActionRefusal("The Study subject is unavailable.");
+            subjectName = subject.Name;
+            if (lessonId is { } lesson)
+            {
+                var topic = (await repository.GetLessonsAsync(id, token)).SingleOrDefault(item => item.Id == lesson && item.SubjectId == id)
+                    ?? throw new SpacesWorkspaceActionRefusal("The Study topic is unavailable.");
+                topicName = topic.Name;
+            }
         }
         else if (lessonId is not null) throw new SpacesWorkspaceActionRefusal("A Study topic requires its subject.");
         await DemandStudyAuthorityAsync(authority, token);
@@ -346,7 +355,7 @@ internal sealed partial class SpacesBrowseAppContentSession
         var published = false;
         try
         {
-            await page.StartFreshConversationAsync(HavenMode.Study, subjectId, lessonId, SpaceRegistry.StudySpaceId);
+            await page.StartStudyConversationAsync(subjectId, lessonId, subjectName, topicName);
             await DemandStudyAuthorityAsync(authority, token);
             lock (_gate)
             {

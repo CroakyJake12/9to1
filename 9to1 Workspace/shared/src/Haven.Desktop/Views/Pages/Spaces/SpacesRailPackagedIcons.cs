@@ -41,7 +41,6 @@ public static class SpacesRailPackagedIcons
         {
             ["plus"] = "spaces-rail-plus",
             ["manage-spaces"] = "spaces-rail-manage-spaces",
-            ["settings"] = "spaces-rail-settings",
             ["chevron-right"] = "spaces-rail-chevron-right",
             ["home"] = "spaces-rail-home",
             ["chat"] = "spaces-rail-chat",

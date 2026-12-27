@@ -184,7 +184,22 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
         value = path switch
         {
             "study.title" => _snapshot.Title, "study.summary" => _snapshot.Summary,
-            "study.rows" => _snapshot.Rows, "study.cards" => _snapshot.UseCards, "study.empty" => _snapshot.Rows.Count == 0,
+            "study.rows" => _snapshot.Rows, "study.cards" => _snapshot.UseCards && _snapshot.Rows.Count > 0,
+            "study.empty" => !_snapshot.CanCreateSubject && _snapshot.Rows.Count == 0,
+            "study.emptyHeading" => _snapshot.Title switch
+            {
+                "My Progress" => "No sessions recorded yet",
+                "Revision Bank" => "No materials yet",
+                "Study Planner" => "No upcoming study tasks",
+                _ => "No topics yet"
+            },
+            "study.addSubjectHeading" => _snapshot.Rows.Count == 0 ? "Start with your first subject" : "Add a subject",
+            "study.firstSubject" => _snapshot.CanCreateSubject && _snapshot.Rows.Count == 0,
+            "study.hasSubjectName" => _subjectName.Length != 0,
+            "study.validSubject" => _subjectName.Trim().Length is > 0 and <= 120 && CanInteract,
+            "study.nameTooLong" => _subjectName.Trim().Length > 120,
+            "study.hasTopicDraft" => HasTopicDraft,
+            "study.developerDiagnostics" => System.Diagnostics.Debugger.IsAttached && _v10Study is not null,
             "study.emptyMessage" => _snapshot.EmptyMessage, "study.canCreateSubject" => _snapshot.CanCreateSubject,
             "study.subjectName" => _subjectName, "study.newSession" => _snapshot.NewSession,
             "study.createSubject" => _snapshot.CreateSubject,
@@ -224,11 +239,13 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
             default: return false;
         }
         if ((path is "study.topicName" or "study.topicSection") && !HasTopicDraft) ClearTopicDraft();
-        PropertyChanged?.Invoke(this, new(path)); return true;
+        if (path is "study.subjectName" or "study.topicName" or "study.topicSection") Notify();
+        else PropertyChanged?.Invoke(this, new(path));
+        return true;
     }
     public bool? IsActionAvailable(string command) => command switch
     {
-        "spaces.study.open" => CanInteract && !_importOpen,
+        "spaces.study.open" or "study.clear-subject" => CanInteract && !_importOpen,
         "study.import.open" => CanInteract && !_importOpen && _importTopics is not null && _snapshot.AddTopic is not null,
         "study.import.preview" => CanInteract && ImportCurrent && !_importAttempted,
         "study.import.commit" => CanInteract && ImportCurrent && _importPreview is not null,
@@ -279,6 +296,11 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
                 return ValueTask.CompletedTask;
             }
             if (command == "study.topic.add" && target.Route == StudyWorkspaceRoute.AddTopic) return SaveTopicAsync(target, false, token);
+            return ValueTask.CompletedTask;
+        }
+        if (command == "study.clear-subject")
+        {
+            if (CanInteract && !_importOpen) { _subjectName = ""; Notify(); }
             return ValueTask.CompletedTask;
         }
         if (command != "spaces.study.open" || parameter is not StudyWorkspaceIntent intent)
@@ -444,7 +466,8 @@ internal static class StudyWorkspaceProjection
         var state = StudyLessonMetadata.Read(lesson);
         var reviewed = state.LastReviewedAt?.ToLocalTime().ToString("g") ?? "Never reviewed";
         return new(lesson.Id.ToString("N"), subject.Name + " · " + lesson.Name,
-            $"{StudyLessonMetadata.RagLabel(state.Rag)} · {reviewed} · {state.Sessions.Count} recorded sessions · {state.TotalMinutes} minutes",
+            state.Sessions.Count == 0 && state.LastReviewedAt is null ? "Ready for a first session" :
+                $"{StudyLessonMetadata.RagLabel(state.Rag)} · {reviewed} · {state.TotalMinutes} min",
             "Start Study session", new(generation, StudyWorkspaceRoute.StartSession, subject.Id, lesson.Id))
         { TopicName = lesson.Name, Section = lesson.TopicGroup, Evidence = lesson.StructureJson.Trim() == "{}" ? "Not assessed" : "Saved study records" };
     }
