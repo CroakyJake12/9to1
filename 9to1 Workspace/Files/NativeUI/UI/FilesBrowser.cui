@@ -329,13 +329,13 @@
                 <Button id="files-details-favourite" Content="{Binding FavouriteLabel}" Action="9to1.Files.ToggleFavourite" IsVisible="{Binding CanFavourite}" Interactive="{Binding CanFavourite}" IconSource="icon:star" AccessibleName="{Binding FavouriteLabel}" />
               </Container>
               <Container id="files-folder-colors" Type="Vertical Stack" CellGap="6" IsVisible="{Binding CanColorFolder}" AccessibleName="Folder colour">
-                <Text Text="Folder colour" FontWeight="SemiBold" />
-                <Container Type="Wrap" CellGap="5">
-                  <Button Action="9to1.Files.FolderColor.Blue" Interactive="{Binding CanColorFolder}" AccessibleName="Blue"><Container Type="Horizontal Stack" CellGap="5"><Image Source="files:swatch:#3978D4" Width="16" Height="16" /><Text Text="Blue" /></Container></Button>
-                  <Button Action="9to1.Files.FolderColor.Green" Interactive="{Binding CanColorFolder}" AccessibleName="Green"><Container Type="Horizontal Stack" CellGap="5"><Image Source="files:swatch:#258B57" Width="16" Height="16" /><Text Text="Green" /></Container></Button>
-                  <Button Action="9to1.Files.FolderColor.Purple" Interactive="{Binding CanColorFolder}" AccessibleName="Purple"><Container Type="Horizontal Stack" CellGap="5"><Image Source="files:swatch:#8652C8" Width="16" Height="16" /><Text Text="Purple" /></Container></Button>
-                  <Button Action="9to1.Files.FolderColor.Red" Interactive="{Binding CanColorFolder}" AccessibleName="Red"><Container Type="Horizontal Stack" CellGap="5"><Image Source="files:swatch:#C74747" Width="16" Height="16" /><Text Text="Red" /></Container></Button>
-                  <Button Content="Default" Action="9to1.Files.FolderColor.Default" Interactive="{Binding CanColorFolder}" />
+                <Text id="files-folder-colors-label" Text="Folder colour" FontWeight="SemiBold" />
+                <Container id="files-folder-color-options" Type="Wrap" CellGap="5">
+                  <Button id="files-folder-color-blue" Action="9to1.Files.FolderColor.Blue" Interactive="{Binding CanColorFolder}" AccessibleName="Blue"><Container id="files-folder-color-blue-content" Type="Horizontal Stack" CellGap="5"><Image id="files-folder-color-blue-sample" Source="files:swatch:#3978D4" Width="16" Height="16" /><Text id="files-folder-color-blue-text" Text="Blue" /></Container></Button>
+                  <Button id="files-folder-color-green" Action="9to1.Files.FolderColor.Green" Interactive="{Binding CanColorFolder}" AccessibleName="Green"><Container id="files-folder-color-green-content" Type="Horizontal Stack" CellGap="5"><Image id="files-folder-color-green-sample" Source="files:swatch:#258B57" Width="16" Height="16" /><Text id="files-folder-color-green-text" Text="Green" /></Container></Button>
+                  <Button id="files-folder-color-purple" Action="9to1.Files.FolderColor.Purple" Interactive="{Binding CanColorFolder}" AccessibleName="Purple"><Container id="files-folder-color-purple-content" Type="Horizontal Stack" CellGap="5"><Image id="files-folder-color-purple-sample" Source="files:swatch:#8652C8" Width="16" Height="16" /><Text id="files-folder-color-purple-text" Text="Purple" /></Container></Button>
+                  <Button id="files-folder-color-red" Action="9to1.Files.FolderColor.Red" Interactive="{Binding CanColorFolder}" AccessibleName="Red"><Container id="files-folder-color-red-content" Type="Horizontal Stack" CellGap="5"><Image id="files-folder-color-red-sample" Source="files:swatch:#C74747" Width="16" Height="16" /><Text id="files-folder-color-red-text" Text="Red" /></Container></Button>
+                  <Button id="files-folder-color-default" Content="Default" Action="9to1.Files.FolderColor.Default" Interactive="{Binding CanColorFolder}" />
                 </Container>
               </Container>
               <Button id="files-technical-details" Content="{Binding TechnicalDetailsLabel}" Action="9to1.Files.TechnicalDetails" Interactive="{Binding CanShowDetails}" HorizontalAlignment="Left" Chromeless="True" Background="{Resource CuiTransparentBrush}" />
