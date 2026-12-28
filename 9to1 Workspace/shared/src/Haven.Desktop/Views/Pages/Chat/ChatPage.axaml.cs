@@ -1762,43 +1762,70 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged
 
     public async Task BranchCurrentAsync()
     {
+        var source = _conversation;
         if (Messages.Count == 0)
         {
             NewChat();
             Status = "Started a new branch.";
             return;
         }
+
+        // Freeze the actual original source. Navigation during storage I/O may
+        // not transfer the branch's parent, messages or context to another chat.
+        IReadOnlyList<ChatMessage> sourceMessages = [];
+        IReadOnlyList<ConversationContextEntry> sourceContext = [];
+        if (!source.IsTemporary)
+        {
+            await _conversations.UpsertConversationAsync(source, CancellationToken.None);
+            sourceMessages = await _conversations.GetMessagesAsync(source.Id, CancellationToken.None);
+            sourceContext = await _conversations.GetContextEntriesAsync(source.Id, CancellationToken.None);
+        }
+        if (!ReferenceEquals(_conversation, source)) return;
+
         var now = DateTimeOffset.UtcNow;
-        if (!_conversation.IsTemporary) await _conversations.UpsertConversationAsync(_conversation, CancellationToken.None);
-        var branch = _conversation with
+        var branch = source with
         {
             Id = Guid.NewGuid(),
-            Title = $"Branch of {_conversation.Title}",
+            Title = $"Branch of {source.Title}",
             IsPinned = false,
             IsArchived = false,
             IsTemporary = false,
-            ParentConversationId = _conversation.Id,
+            ParentConversationId = source.Id,
             CreatedAt = now,
             UpdatedAt = now
         };
         await _conversations.UpsertConversationAsync(branch, CancellationToken.None);
-        if (!_conversation.IsTemporary)
-        {
-            foreach (var message in await _conversations.GetMessagesAsync(_conversation.Id, CancellationToken.None))
-                await _conversations.AddMessageAsync(message with { Id = Guid.NewGuid(), ConversationId = branch.Id }, CancellationToken.None);
-            foreach (var entry in await _conversations.GetContextEntriesAsync(_conversation.Id, CancellationToken.None))
-                await _conversations.AddContextEntryAsync(entry with { Id = Guid.NewGuid(), ConversationId = branch.Id }, CancellationToken.None);
-        }
+        foreach (var message in sourceMessages)
+            await _conversations.AddMessageAsync(message with { Id = Guid.NewGuid(), ConversationId = branch.Id }, CancellationToken.None);
+        foreach (var entry in sourceContext)
+            await _conversations.AddContextEntryAsync(entry with { Id = Guid.NewGuid(), ConversationId = branch.Id }, CancellationToken.None);
+
+        var branchMessages = await _conversations.GetMessagesAsync(branch.Id, CancellationToken.None);
+        if (!ReferenceEquals(_conversation, source)) return; // A real branch may remain saved, but cannot replace a newer view.
         _conversation = branch;
         Messages.Clear();
-        foreach (var message in await _conversations.GetMessagesAsync(branch.Id, CancellationToken.None))
+        foreach (var message in branchMessages)
             Messages.Add(new MessageBubbleViewModel(message, ShowConfidence));
         RaiseMessageStateChanged();
         RaisePropertyChanged(nameof(ConversationId));
         RaisePropertyChanged(nameof(ConversationTitle));
         await UpdateContextUsageAsync(CancellationToken.None);
+        if (!ReferenceEquals(_conversation, branch)) return;
         Status = "Branched this conversation. New edits are isolated from the original.";
         ConversationChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    // The mounted Classic record remains the owner of its actual organisation
+    // metadata. Adopt only the acknowledged title/pin of the same persisted
+    // identity; never reload messages or reset an unsent composer to rename it.
+    internal void AdoptSavedOrganisation(Conversation saved)
+    {
+        var live = _conversation;
+        if (live.Id != saved.Id || live.Mode != saved.Mode || live.Kind != saved.Kind ||
+            live.ContainerId != saved.ContainerId || live.LessonId != saved.LessonId ||
+            live.SpaceId != saved.SpaceId || live.IsTemporary != saved.IsTemporary) return;
+        _conversation = live with { Title = saved.Title, IsPinned = saved.IsPinned, UpdatedAt = saved.UpdatedAt };
+        if (live.Title != saved.Title) RaisePropertyChanged(nameof(ConversationTitle));
     }
 
     public async Task ArchiveCurrentAsync()
@@ -1865,16 +1892,23 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged
 
     private async Task CompactContextAsync(bool automatic)
     {
-        if (SelectedModel is null) return;
+        var model = SelectedModel;
+        if (model is null) return;
+        var source = _conversation;
+        var options = _preferences.GenerationOptions with { Temperature = 0.2 };
+        bool SourceCurrent() => ReferenceEquals(_conversation, source) && SelectedModel == model;
         IReadOnlyList<ChatMessage> contextMessages;
-        if (_conversation.IsTemporary)
+        if (source.IsTemporary)
             contextMessages = Messages.Where(item => !item.IsCompacted && item.Role is MessageRole.User or MessageRole.Assistant)
-                .Select(item => item.ToMessage(_conversation.Id)).ToArray();
+                .Select(item => item.ToMessage(source.Id)).ToArray();
         else
         {
-            await _conversations.UpsertConversationAsync(_conversation, CancellationToken.None);
-            contextMessages = await _conversations.GetContextMessagesAsync(_conversation.Id, CancellationToken.None);
+            await _conversations.UpsertConversationAsync(source, CancellationToken.None);
+            contextMessages = await _conversations.GetContextMessagesAsync(source.Id, CancellationToken.None);
         }
+        // Preserve existing inference policy/model owner. Never substitute a
+        // newly selected model or send a prior conversation after route change.
+        if (!SourceCurrent()) return;
         var compactable = contextMessages.Where(message => message.Role is MessageRole.User or MessageRole.Assistant).SkipLast(6).ToArray();
         if (compactable.Length < 4)
         {
@@ -1887,27 +1921,33 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged
         string summary;
         try
         {
-            summary = await _ollama.CompleteAsync(new OllamaChatRequest(SelectedModel.Name,
+            if (!SourceCurrent()) return;
+            summary = await _ollama.CompleteAsync(new OllamaChatRequest(model.Name,
                 [new OllamaMessage("user", "Summarise this conversation context for a future assistant. Preserve requirements, decisions, named files, unresolved questions, errors, and verified evidence. Do not invent facts.\n\n" + transcript)],
-                EffortLevel.Medium, Options: _preferences.GenerationOptions with { Temperature = 0.2 }), CancellationToken.None);
+                EffortLevel.Medium, Options: options), CancellationToken.None);
         }
         catch (Exception)
         {
             summary = string.Join("\n", compactable.Select(message => $"- {message.Role}: {Truncate(message.Content, 320)}"));
         }
+        if (!SourceCurrent()) return;
         var now = DateTimeOffset.UtcNow;
-        _contextSummary = string.IsNullOrWhiteSpace(_contextSummary) ? summary : _contextSummary + "\n\n" + summary;
-        if (!_conversation.IsTemporary)
+        if (!source.IsTemporary)
         {
-            await _conversations.AddContextEntryAsync(new ConversationContextEntry(Guid.NewGuid(), _conversation.Id, ContextEntryKind.CompactSummary,
+            var updated = source with { CompactedAt = now, UpdatedAt = now };
+            await _conversations.AddContextEntryAsync(new ConversationContextEntry(Guid.NewGuid(), source.Id, ContextEntryKind.CompactSummary,
                 automatic ? "Automatic compact summary" : "Manual compact summary", summary, $"Compacted {compactable.Length} messages at {now:O}", now), CancellationToken.None);
-            await _conversations.MarkMessagesCompactedAsync(_conversation.Id, compactable.Select(message => message.Id).ToArray(), CancellationToken.None);
-            _conversation = _conversation with { CompactedAt = now, UpdatedAt = now };
-            await _conversations.UpsertConversationAsync(_conversation, CancellationToken.None);
+            await _conversations.MarkMessagesCompactedAsync(source.Id, compactable.Select(message => message.Id).ToArray(), CancellationToken.None);
+            await _conversations.UpsertConversationAsync(updated, CancellationToken.None);
+            if (!ReferenceEquals(_conversation, source)) return;
+            _conversation = updated;
         }
+        _contextSummary = string.IsNullOrWhiteSpace(_contextSummary) ? summary : _contextSummary + "\n\n" + summary;
+        var committed = _conversation;
         var ids = compactable.Select(message => message.Id).ToHashSet();
         foreach (var bubble in Messages.Where(item => ids.Contains(item.Id))) bubble.MarkCompacted();
         await UpdateContextUsageAsync(CancellationToken.None);
+        if (!ReferenceEquals(_conversation, committed)) return;
         Status = $"Compacted {compactable.Length} older messages into a durable summary.";
     }
 
@@ -1915,15 +1955,17 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged
 
     private async Task UpdateContextUsageAsync(CancellationToken cancellationToken)
     {
+        var source = _conversation;
         IReadOnlyList<ChatMessage> messages;
         IReadOnlyList<ConversationContextEntry> entries = [];
-        if (_conversation.IsTemporary)
-            messages = Messages.Where(item => !item.IsCompacted).Select(item => item.ToMessage(_conversation.Id)).ToArray();
+        if (source.IsTemporary)
+            messages = Messages.Where(item => !item.IsCompacted).Select(item => item.ToMessage(source.Id)).ToArray();
         else
         {
-            messages = await _conversations.GetContextMessagesAsync(_conversation.Id, cancellationToken);
-            entries = await _conversations.GetContextEntriesAsync(_conversation.Id, cancellationToken);
+            messages = await _conversations.GetContextMessagesAsync(source.Id, cancellationToken);
+            entries = await _conversations.GetContextEntriesAsync(source.Id, cancellationToken);
         }
+        if (!ReferenceEquals(_conversation, source)) return;
         var characters = messages.Sum(message => message.Content.Length) + entries.Sum(entry => entry.Content.Length) +
                          Plugins.Where(item => item.IsActive).Sum(item => item.Instructions.Length) +
                          Prompts.Where(item => item.IsActive).Sum(item => item.Instructions.Length) + _contextSummary.Length +
