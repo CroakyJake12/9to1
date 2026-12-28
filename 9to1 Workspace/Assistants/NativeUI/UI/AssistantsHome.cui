@@ -12,27 +12,27 @@
             <Text FontSize="24" FontWeight="800" TextWrapping="Wrap" VerticalAlignment="Center">Assistants</Text>
             <Button id="assistant-create" Column="1" action="assistants.create.start" AccessibleName="Create an Assistant" Interactive="{Binding CanCreate}" AccentRole="Primary" MinHeight="36" CornerRadius="18" Padding="15,7" FontSize="13" FontWeight="700">Create assistant</Button>
           </Container>
-          <Text Text="Give each assistant its own instructions and conversations." FontSize="14" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="Open an assistant to continue a chat or check its work." FontSize="14" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           <Text id="assistants-status" Text="{Binding Status}" Active="{Binding HasWorkspaceStatus}" FontSize="13" TextWrapping="Wrap" AccessibleName="Assistants status" Foreground="{Resource CuiTextSoftBrush}" />
           <Text id="assistants-error" Text="{Binding Error}" FontSize="13" TextWrapping="Wrap" AccessibleName="Assistants error" Active="{Binding HasError}" />
         </Container>
         <If Condition="{Binding HasAssistants}">
-          <Container Type="Vertical Stack" CellGap="14">
-            <Container Type="Vertical Stack" CellGap="20">
-              <Repeat Source="{Binding Assistants}" As="assistant" Key="{Binding assistant.Id}">
-                <Button id="assistant-home-card" action="OpenAssistant" AccessibleName="{Binding assistant.Name}" Interactive="{Binding assistant.CanOpen}"
-                        Background="{Resource CuiPanelBrush}" BorderWidth="0" CornerRadius="14" Padding="16,13" HorizontalContentAlignment="Stretch">
-                  <Container Type="Grid" ColumnSizes="38 1fr Auto" CellGap="14" IsHitTestVisible="False">
-                    <Object Type="AssistantAvatar" Text="{Binding assistant.AvatarKey}" Width="38" Height="38" VerticalAlignment="Center" AccessibleName="{Binding assistant.AvatarLabel}" />
-                    <Container Column="1" Type="Vertical Stack" CellGap="4" VerticalAlignment="Center">
-                      <Text Text="{Binding assistant.Name}" FontSize="16" FontWeight="750" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                      <Text Active="{Binding assistant.HasDescription}" Text="{Binding assistant.Description}" FontSize="13" MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                    </Container>
-                    <Text Column="2" Text="{Binding assistant.ActivityLabel}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" MaxWidth="116" Foreground="{Resource CuiTextSoftBrush}" />
+          <Container id="assistant-overview-grid" Type="Wrap" CellGap="14" AccessibleName="Your assistants and activity">
+            <Repeat Source="{Binding Assistants}" As="assistant" Key="{Binding assistant.Id}">
+              <Button id="assistant-home-card" action="OpenAssistant" AccessibleName="{Binding assistant.Name}"
+                      AccessibleDescription="{Binding assistant.ActivityLabel}" Interactive="{Binding assistant.CanOpen}"
+                      Background="{Resource CuiPanelBrush}" BorderWidth="0" CornerRadius="18" Padding="18"
+                      Width="{Binding OverviewCardWidth}" MinHeight="154" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top">
+                <Container Type="Vertical Stack" CellGap="10" IsHitTestVisible="False">
+                  <Container Type="Grid" ColumnSizes="40 1fr" CellGap="12">
+                    <Object Type="AssistantAvatar" Text="{Binding assistant.AvatarKey}" Width="40" Height="40" AccessibleName="{Binding assistant.AvatarLabel}" />
+                    <Text Column="1" Text="{Binding assistant.Name}" VerticalAlignment="Center" FontSize="16" FontWeight="750" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                   </Container>
-                </Button>
-              </Repeat>
-            </Container>
+                  <Text Text="{Binding assistant.ActivityLabel}" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+                  <Text Active="{Binding assistant.HasDescription}" Text="{Binding assistant.Description}" FontSize="13" MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+              </Button>
+            </Repeat>
           </Container>
         </If>
         <Else>

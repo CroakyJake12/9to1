@@ -190,8 +190,10 @@ public sealed partial class SpacesHomePage
             {
                 "spaces.isTasksSpace" => IsTasksSelection,
                 "spaces.newConversationLabel" => IsTasksSelection ? "New task" :
+                    _controller.State.Selection?.Id == SpaceRegistry.StudySpaceId ? "Study chat" :
                     _controller.State.Selection?.Id == SpaceRegistry.TranslateSpaceId ? "New translation" : "New chat",
-                "spaces.newConversationAccessibleLabel" => IsTasksSelection ? "Start a new explicit task in this Space" : "Start a new chat in this Space",
+                "spaces.newConversationAccessibleLabel" => IsTasksSelection ? "Start a new explicit task in this Space" :
+                    _controller.State.Selection?.Id == SpaceRegistry.StudySpaceId ? "Open Study chat" : "Start a new chat in this Space",
                 "spaces.taskRows" => _taskRows,
                 "spaces.hasTaskRows" => _taskRows.Count > 0,
                 "spaces.taskScope" => _taskScope == TaskShownScope.AllTasks ? "All tasks" : "This Space",

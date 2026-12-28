@@ -203,7 +203,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
             return RunAsync(async () =>
             {
                 Dispatcher.UIThread.VerifyAccess();
-                await SourceAsync(() => _controller.InitializeAsync(token));
+                await SourceAsync(() => _controller.RefreshOverviewAsync(token));
                 if (_portraits is not null)
                     await SourceAsync(() => _portraits.PrepareAsync(_controller.Snapshot.Assistants
                         .Select(row => row.Configuration.IconResourceId).OfType<string>().Distinct().ToArray(), token));
@@ -569,7 +569,10 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
                 break;
             case "assistants.home":
                 if (await PrepareNavigationAsync(token))
+                {
+                    await SourceAsync(() => _controller.RefreshOverviewAsync(token));
                     PublishSynchronous(() => { Bindings.ShowHome(); Bindings.DismissAssistantNavigationAfterOpen(); });
+                }
                 break;
             case "assistants.create.start": if (await PrepareNavigationAsync(token)) PublishSynchronous(() => Bindings.EditConfiguration(null)); break;
             case "assistants.configuration.open":
@@ -599,7 +602,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
             case "assistants.avatar.image": PublishSynchronous(() => Bindings.SwitchIconPage(command)); break;
             case "assistants.avatar.select": PublishSynchronous(() => Bindings.ChooseOriginalAvatar(parameter)); break;
             case "assistants.configuration.save": await SaveConfigurationAsync(token); break;
-            case "assistants.refresh": await SourceAsync(() => _controller.InitializeAsync(token)); break;
+            case "assistants.refresh": await SourceAsync(() => _controller.RefreshOverviewAsync(token)); break;
             case "assistants.profile.send":
             case "assistants.profile.task":
             case "assistants.profile.attach":

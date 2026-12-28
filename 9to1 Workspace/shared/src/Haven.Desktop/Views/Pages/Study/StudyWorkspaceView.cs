@@ -14,15 +14,17 @@ using Haven.Core;
 
 namespace Haven.Desktop.Views.Pages.Study;
 
-internal enum StudyWorkspaceRoute { Overview, Subjects, Progress, RevisionBank, Planner, Subject, StartSession, CreateSubject, AddTopic, RenameTopic }
+internal enum StudyWorkspaceRoute { Overview, Subjects, Progress, RevisionBank, Planner, Subject, StartSession, CreateSubject, AddTopic, RenameTopic, RateConfidence }
 internal sealed record StudyWorkspaceIntent(long Generation, StudyWorkspaceRoute Route, Guid? SubjectId = null, Guid? LessonId = null)
 {
     internal ContainerDefinition? OriginalSubject { get; init; }
     internal Lesson? OriginalTopic { get; init; }
+    internal string? Rating { get; init; }
 }
 internal sealed record StudyWorkspaceRow(string Id, string Title, string Detail, string OpenLabel, StudyWorkspaceIntent? Intent)
 {
     internal StudyWorkspaceIntent? Rename { get; init; }
+    internal StudyWorkspaceIntent[] Ratings { get; init; } = [];
     internal string TopicName { get; init; } = "";
     internal string Section { get; init; } = "";
     internal string Evidence { get; init; } = "";
@@ -31,9 +33,12 @@ internal sealed record StudyWorkspaceSnapshot(long Generation, string Title, str
     bool CanCreateSubject, bool UseCards, IReadOnlyList<StudyWorkspaceRow> Rows, StudyWorkspaceIntent NewSession, StudyWorkspaceIntent CreateSubject)
 {
     internal StudyWorkspaceIntent? AddTopic { get; init; }
+    internal bool ShowsProgress { get; init; }
+    internal string? RecentActivity { get; init; }
     internal bool Owns(StudyWorkspaceIntent intent) => intent.Generation == Generation &&
         (ReferenceEquals(intent, NewSession) || ReferenceEquals(intent, CreateSubject) || ReferenceEquals(intent, AddTopic) ||
-         Rows.Any(row => ReferenceEquals(row.Intent, intent) || ReferenceEquals(row.Rename, intent)));
+         Rows.Any(row => ReferenceEquals(row.Intent, intent) || ReferenceEquals(row.Rename, intent) ||
+             row.Ratings.Any(choice => ReferenceEquals(choice, intent))));
 }
 
 internal sealed record StudyTopicEditRequest(StudyWorkspaceIntent Intent, Guid TopicId,
@@ -190,7 +195,9 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
         value = path switch
         {
             "study.title" => _snapshot.Title, "study.summary" => _snapshot.Summary,
-            "study.rows" => _snapshot.Rows, "study.cards" => _snapshot.UseCards && _snapshot.Rows.Count > 0,
+            "study.rows" => _snapshot.Rows, "study.cards" => _snapshot.UseCards && !_snapshot.ShowsProgress && _snapshot.Rows.Count > 0,
+            "study.progress" => _snapshot.ShowsProgress,
+            "study.recent" => _snapshot.RecentActivity ?? "",
             "study.resourceRows" => !_snapshot.UseCards && _snapshot.AddTopic is null && _snapshot.Rows.Count > 0,
             "study.empty" => !_snapshot.CanCreateSubject && _snapshot.Rows.Count == 0,
             "study.emptyHeading" => _snapshot.Title switch
@@ -336,6 +343,10 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
         value = null;
         if (item is not StudyWorkspaceRow row || !_snapshot.Rows.Any(actual => ReferenceEquals(actual, row))) return false;
         value = path switch { "id" => row.Id, "title" => row.Title, "detail" => row.Detail,
+            "canRate" => row.Ratings.Length == 4, "rated" => row.Evidence != "Not rated",
+            "low" => row.Evidence == "Not sure", "mid" => row.Evidence == "Fairly sure", "high" => row.Evidence == "Very sure",
+            "notSure" => row.Ratings.ElementAtOrDefault(0), "fairlySure" => row.Ratings.ElementAtOrDefault(1),
+            "verySure" => row.Ratings.ElementAtOrDefault(2), "clearRating" => row.Ratings.ElementAtOrDefault(3),
             "openLabel" => row.OpenLabel, "intent" => row.Intent, "canOpen" => row.Intent is not null,
             "rename" => row.Rename, "canRename" => row.Rename is not null && _editTopic is not null,
             "renameLabel" => "Rename " + row.TopicName, "topicName" => row.TopicName,
@@ -485,7 +496,33 @@ internal static class StudyWorkspaceProjection
         return new(lesson.Id.ToString("N"), subject.Name + " · " + lesson.Name,
             state.Sessions.Count == 0 && state.LastReviewedAt is null ? "Ready for a first session" :
                 $"{StudyLessonMetadata.RagLabel(state.Rag)} · {reviewed} · {state.TotalMinutes} min",
-            "Start Study session", new(generation, StudyWorkspaceRoute.StartSession, subject.Id, lesson.Id))
-        { TopicName = lesson.Name, Section = lesson.TopicGroup, Evidence = lesson.StructureJson.Trim() == "{}" ? "Not assessed" : "Saved study records" };
+            "Study", new(generation, StudyWorkspaceRoute.StartSession, subject.Id, lesson.Id))
+        { TopicName = lesson.Name, Section = lesson.TopicGroup, Evidence = Confidence(state.Rag) };
+    }
+
+    private static string Confidence(string rag) => rag switch
+    {
+        "green" => "Very sure", "amber" => "Fairly sure", "red" => "Not sure", _ => "Not rated"
+    };
+
+    internal static StudyWorkspaceRow Progress(StudyWorkspaceRow row, long generation, Lesson lesson,
+        StudyLessonState state, bool canRate, DateTimeOffset? lastChat)
+    {
+        var evidence = new List<string>();
+        if (state.Rag is "green" or "amber" or "red")
+            evidence.Add(state.LastReviewedAt is { } reviewed ? $"{Confidence(state.Rag)} · {reviewed.ToLocalTime():d}" : Confidence(state.Rag));
+        if (state.Sessions.Count > 0)
+        {
+            evidence.Add($"{state.TotalMinutes} min studied");
+            evidence.Add($"Last session {state.Sessions[^1].StartedAt.ToLocalTime():d}");
+        }
+        if (lastChat is { } chat) evidence.Add($"Last chat {chat.ToLocalTime():d}");
+        StudyWorkspaceIntent Choice(string value) => new(generation, StudyWorkspaceRoute.RateConfidence, lesson.SubjectId, lesson.Id)
+            { OriginalTopic = lesson, Rating = value };
+        return row with
+        {
+            Detail = evidence.Count > 0 ? string.Join(" · ", evidence) : "No activity recorded",
+            Ratings = canRate ? [Choice("red"), Choice("amber"), Choice("green"), Choice("none")] : []
+        };
     }
 }

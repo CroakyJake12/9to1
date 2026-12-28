@@ -5,6 +5,31 @@ namespace HavenOS.Apps.Assistants.NativeUI;
 
 public sealed partial class AssistantsCuiBindings
 {
+    private static readonly string[] SetupModes = ["Basic", "Advanced"];
+    private static readonly string[] ConnectorModes = ["Allowlist", "Blocklist"];
+    private static readonly string[] ApprovalModes = ["Ask for approval", "Approve for me", "Run automatically"];
+
+    private bool SelectEditorOption(string field, int index)
+    {
+        var command = (field, index) switch
+        {
+            ("SetupModeIndex", 0) => "assistant.setup.basic",
+            ("SetupModeIndex", 1) => "assistant.setup.advanced",
+            ("ConnectorModeIndex", 0) => "assistant.setup.allow",
+            ("ConnectorModeIndex", 1) => "assistant.setup.block",
+            ("ApprovalModeIndex", 0) => "assistant.setup.ask",
+            ("ApprovalModeIndex", 1) => "assistant.setup.safe",
+            ("ApprovalModeIndex", 2) => "assistant.setup.auto",
+            _ => null
+        };
+        if (command is null || !EditorCommand(command) || _draft is null ||
+            field == "ConnectorModeIndex" && _draft.Settings.Integrations == AssistantIntegrationMode.Inherit)
+            return false;
+        if (_values.Get(field) is int saved && saved == index) return true;
+        RunEditorCommand(command);
+        return true;
+    }
+
     private static readonly string[] EditorSections =
         ["Icon", "Instructions", "Integrations", "Permissions", "Behaviour", "Identity", "Models", "Memory", "Projects"];
     private readonly HashSet<string> _sections = new(StringComparer.Ordinal) { "Instructions" };
@@ -94,6 +119,17 @@ public sealed partial class AssistantsCuiBindings
         var blacklist = setup?.Integrations == AssistantIntegrationMode.Blocklist;
         var allowCount = (edit?.Configuration.ToolIds.Count ?? 0) + (edit?.Configuration.ConnectedAppIds.Count ?? 0);
         var count = blacklist ? setup!.Exclusions.Length : allowCount;
+        Set("SetupModes", SetupModes);
+        Set("SetupModeIndex", advanced ? 1 : 0);
+        Set("ConnectorModes", ConnectorModes);
+        Set("ConnectorModeIndex", blacklist ? 1 : 0);
+        Set("ApprovalModes", ApprovalModes);
+        Set("ApprovalModeIndex", setup?.Approval switch
+        {
+            ConversationApprovalLevel.ApproveForMe => 1,
+            ConversationApprovalLevel.RunAutomatically => 2,
+            _ => 0
+        });
         Set("BasicSetup", !advanced);
         Set("AdvancedSetup", advanced);
         Set("ResetAdvanced", edit?.ResettingAdvanced == true);

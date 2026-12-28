@@ -2,7 +2,10 @@
   <Actions>
     <Action name="SubmitStudySubject" command="study.submit-subject" parameter="{Binding Event}" />
     <Action name="OpenStudyRow" command="spaces.study.open" parameter="{Binding row.intent}" />
-    <Action name="NewStudySession" command="spaces.study.open" parameter="{Binding study.newSession}" />
+    <Action name="StudyNotSure" command="spaces.study.open" parameter="{Binding row.notSure}" />
+    <Action name="StudyFairlySure" command="spaces.study.open" parameter="{Binding row.fairlySure}" />
+    <Action name="StudyVerySure" command="spaces.study.open" parameter="{Binding row.verySure}" />
+    <Action name="StudyClearConfidence" command="spaces.study.open" parameter="{Binding row.clearRating}" />
     <Action name="CreateStudySubject" command="spaces.study.open" parameter="{Binding study.createSubject}" />
     <Action name="AddStudyTopic" command="study.topic.add" parameter="{Binding study.addTopic}" />
     <Action name="SubmitStudyTopic" command="study.topic.add" parameter="{Binding Event}" />
@@ -22,13 +25,31 @@
     <Page id="study-workspace" role="main" accessible-name="Study workspace">
       <Container Type="Overlay" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
         <Container id="study-workspace-content" Type="Vertical Stack" Padding="28 24 28 32" CellGap="18" VerticalScrolling="True" HorizontalScrolling="False" Background="{Resource CuiBackgroundBrush}" IsEnabled="{Binding study.canInteract}">
-          <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="20">
-            <Container Type="Vertical Stack" CellGap="6">
-              <Text Text="{Binding study.title}" FontSize="24" FontRole="PageTitle" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
-              <Text Text="{Binding study.summary}" FontSize="13" FontWeight="500" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-            </Container>
-            <Button id="study-new-session" Column="1" action="NewStudySession" IsVisible="{Binding study.importClosed}" HorizontalAlignment="Right" VerticalAlignment="Top" MinHeight="40" CornerRadius="19" Padding="16,9" AccentRole="Primary"><Text Text="Start session" FontSize="14" FontWeight="750" /></Button>
+          <Container Type="Vertical Stack" CellGap="6">
+            <Text Text="{Binding study.title}" FontSize="24" FontRole="PageTitle" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
+            <Text Text="{Binding study.summary}" FontSize="13" FontWeight="500" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
+          <If Condition="{Binding study.progress}">
+            <Container Type="Vertical Stack" CellGap="12">
+              <Text Text="{Binding study.recent}" FontSize="14" FontWeight="650" TextWrapping="Wrap" />
+              <Text Text="Rate your own confidence. These ratings and study times do not affect grades." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Repeat Source="{Binding study.rows}" As="row" Key="{Binding row.id}">
+                <Container Type="Vertical Stack" CellGap="8" Padding="16" Background="{Resource CuiPanelBrush}" CornerRadius="16">
+                  <Text Text="{Binding row.title}" FontSize="16" FontWeight="700" TextWrapping="Wrap" />
+                  <Text Text="{Binding row.detail}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Container Type="Wrap" CellGap="8">
+                    <Button action="OpenStudyRow" Content="Study" AccentRole="Primary" CornerRadius="18" MinHeight="36" Padding="14 6" />
+                    <Container Active="{Binding row.canRate}" Type="Wrap" CellGap="4" AccessibleName="Your confidence">
+                      <Button Action="StudyNotSure" Content="Not sure" Selected="{Binding row.low}" SelectionRole="Navigation" MinHeight="36" Padding="12 6" CornerRadius="18" />
+                      <Button Action="StudyFairlySure" Content="Fairly sure" Selected="{Binding row.mid}" SelectionRole="Navigation" MinHeight="36" Padding="12 6" CornerRadius="18" />
+                      <Button Action="StudyVerySure" Content="Very sure" Selected="{Binding row.high}" SelectionRole="Navigation" MinHeight="36" Padding="12 6" CornerRadius="18" />
+                      <Button Action="StudyClearConfidence" Content="Clear" AccessibleName="Clear confidence rating" Active="{Binding row.rated}" Chromeless="True" MinHeight="36" Padding="10 6" />
+                    </Container>
+                  </Container>
+                </Container>
+              </Repeat>
+            </Container>
+          </If>
           <If Condition="{Binding study.canCreateSubject}">
             <Container id="study-create" Type="Vertical Stack" CellGap="10" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="19">
               <Text Text="{Binding study.addSubjectHeading}" FontRole="SectionTitle" FontSize="16" />
@@ -119,7 +140,7 @@
                       <Button id="study-topic-add" action="AddStudyTopic" Content="Add topic" MinHeight="40" CornerRadius="19" Padding="16,9" VerticalAlignment="Bottom" IsEnabled="{Binding study.canEditTopics}" AccentRole="Primary" accessible-name="Add topic" />
                       <Button id="study-topic-clear" IsVisible="{Binding study.hasTopicDraft}" action="ClearStudyTopic" Content="Clear draft" MinHeight="40" CornerRadius="19" Padding="16,9" VerticalAlignment="Bottom" IsEnabled="{Binding study.canEditTopics}" />
                     </Container>
-                    <Text Text="New topics appear in your progress after you study them." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text Text="Rate any topic in My Progress." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                   </Container>
               </Container>
             </Container>

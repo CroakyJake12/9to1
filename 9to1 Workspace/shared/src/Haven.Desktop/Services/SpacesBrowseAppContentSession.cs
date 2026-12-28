@@ -1567,6 +1567,15 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                     identity = null;
                 }
             }
+            // Returning through the rail must not reopen the last conversation.
+            // Use the same draft, busy and activity checks as All assistants.
+            if (identity is null && !pageCreatedThisOperation && page?.OriginalSurface?.Bindings is { } overview)
+            {
+                if (overview.IsActionAvailable("assistants.home") == true)
+                    await overview.DispatchAsync("assistants.home", null, token);
+                if (!overview.TryGetValue("ShowHome", out var visible) || visible is not true)
+                    throw new SpacesWorkspaceActionRefusal("Finish your current assistant changes before opening All assistants.");
+            }
             // Home and Attach deep links bypass the rail's own selection
             // command. Resolve the installed Assistant space before mounting.
             if (_spacesPage is { } spaces && spaces.Controller.State.Selection?.Id != SpaceRegistry.AgentSpaceId)

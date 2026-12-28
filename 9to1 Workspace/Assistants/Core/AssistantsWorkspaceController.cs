@@ -87,13 +87,21 @@ public sealed partial class AssistantsWorkspaceController : IAsyncDisposable
     }
 
     public Task<AssistantsWorkspaceSnapshot> InitializeAsync(CancellationToken token = default) =>
+        LoadCatalogueAsync(false, token);
+
+    public Task<AssistantsWorkspaceSnapshot> RefreshOverviewAsync(CancellationToken token) =>
+        LoadCatalogueAsync(true, token);
+
+    private Task<AssistantsWorkspaceSnapshot> LoadCatalogueAsync(bool overview, CancellationToken token) =>
         CommandAsync(async () =>
         {
-            var catalogue = await ObserveSourceAsync(() => _bridge.ListAsync(token)).ConfigureAwait(false);
+            var catalogue = await ObserveSourceAsync(() => overview && _bridge is IAssistantOverviewSource source
+                ? source.ReadOverviewAsync(token) : _bridge.ListAsync(token)).ConfigureAwait(false);
             return Publish(state => state with
             {
                 Assistants = Freeze(catalogue.Definitions.Where(value => value.Kind == ConfiguredIdentityKind.Assistant)),
-                HostCapabilities = Freeze(catalogue.HostCapabilities), Error = null
+                HostCapabilities = Freeze(catalogue.HostCapabilities),
+                Activity = overview ? catalogue.Activity : state.Activity, Error = null
             });
         }, false, token);
 

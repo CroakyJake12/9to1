@@ -13,7 +13,7 @@ namespace HavenOS.Apps.Assistants.Canonical;
 
 /// <summary>One presentation over the SAME Home Den, canonical conversations and Task owner.
 /// Den and conversation writes are not atomic; pending membership is retained for inspection.</summary>
-public sealed partial class DenAssistantCanonicalBridge : IAssistantCanonicalBridge
+public sealed partial class DenAssistantCanonicalBridge : IAssistantCanonicalBridge, IAssistantOverviewSource
 {
     private const string DefinitionKey = "assistants.definition.v1";
     private const string SessionKey = "assistants.membership.v1";
@@ -68,11 +68,50 @@ public sealed partial class DenAssistantCanonicalBridge : IAssistantCanonicalBri
     public IAssistantOriginalPersistentMemoryInputOwner? OriginalMemoryOwner => _memory;
     public HomePersonalDenFactory OriginalHomeDenFactory => _home;
 
-    public Task<AssistantCatalogueObservation> ListAsync(CancellationToken token = default) => _originals.Admit(async () =>
+    public Task<AssistantCatalogueObservation> ListAsync(CancellationToken token = default) =>
+        ReadCatalogueAsync(false, token);
+
+    public Task<AssistantCatalogueObservation> ReadOverviewAsync(CancellationToken token) =>
+        ReadCatalogueAsync(true, token);
+
+    private Task<AssistantCatalogueObservation> ReadCatalogueAsync(bool includeActivity, CancellationToken token) =>
+        _originals.Admit(async () =>
     {
         var home = await OpenHomeAsync(token).ConfigureAwait(false);
         var rows = await _originals.Source(() => home.Den.ListAsync<AgentDefinitionRecord>(PersonalNamespace, token)).ConfigureAwait(false);
-        return new AssistantCatalogueObservation(rows.Where(IsConfigured).Select(row => Snapshot(home, row)).ToArray(), Capabilities());
+        var catalogue = new AssistantCatalogueObservation(rows.Where(IsConfigured).Select(row => Snapshot(home, row)).ToArray(), Capabilities());
+        if (!includeActivity) return catalogue;
+
+        // One pass over published Den membership, with the same checks as conversation
+        // navigation. Do not open Main, create drafts or read message bodies for a tile.
+        var assistants = catalogue.Definitions.Where(item => item.Kind == ConfiguredIdentityKind.Assistant)
+            .ToDictionary(item => item.Identity.DefinitionId, item => item.Identity, StringComparer.Ordinal);
+        if (assistants.Count == 0) return catalogue;
+        var activity = new Dictionary<AssistantIdentity, AssistantOverviewActivity>();
+        var sessions = await _originals.Source(() => home.Den.ListAsync<SessionRecord>(PersonalNamespace, token)).ConfigureAwait(false);
+        foreach (var session in sessions)
+        {
+            var member = ReadMetadata<MembershipMetadata>(session, SessionKey);
+            if (member is not { Schema: 1, Publication: "ready", DefinitionId: { Length: > 0 } } ||
+                !assistants.TryGetValue(member.DefinitionId, out var identity) ||
+                identity.NamespaceId != session.NamespaceId || !Guid.TryParse(session.ConversationId, out var id) ||
+                session.Id != AssistantCanonicalMembershipSource.SessionId(id)) continue;
+            var conversation = await _originals.Source(() => _conversations.GetAsync(id, token)).ConfigureAwait(false);
+            if (conversation is null || conversation.IsArchived || !MatchesMembership(conversation, member)) continue;
+            var task = await _originals.Source(() => _tasks.GetByContextAsync(id, token)).ConfigureAwait(false);
+            var active = task?.State is TaskExecutionLifecycle.Running or TaskExecutionLifecycle.WaitingSafeBoundary
+                or TaskExecutionLifecycle.Blocked or TaskExecutionLifecycle.Suspended;
+            var time = task?.UpdatedAt ?? conversation.UpdatedAt;
+            activity.TryGetValue(identity, out var prior);
+            var count = (prior?.ActiveCount ?? 0) + (active ? 1 : 0);
+            // Outstanding work takes precedence over a newer, idle conversation.
+            if (prior is null || active && prior.ActiveCount == 0 ||
+                active == (prior.ActiveCount > 0) && time > prior.Updated)
+                activity[identity] = new(time, task?.State, count);
+            else if (active) activity[identity] = prior with { ActiveCount = count };
+        }
+        await OpenHomeAsync(token).ConfigureAwait(false);
+        return catalogue with { Activity = activity.AsReadOnly() };
     });
 
     public Task<AssistantDefinitionSnapshot> GetAsync(AssistantIdentity identity, CancellationToken token = default) =>

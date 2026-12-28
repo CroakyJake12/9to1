@@ -4,8 +4,38 @@ using Microsoft.Data.Sqlite;
 
 namespace Haven.Infrastructure;
 
-public sealed partial class ContainerRepository : IStudyTopicRepository
+public sealed partial class ContainerRepository : IStudyTopicRepository, IStudyConfidenceRepository
 {
+    public async Task<bool> SetConfidenceAsync(Lesson reviewed, string rating, DateTimeOffset now, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(reviewed);
+        if (rating is not ("green" or "amber" or "red" or "none"))
+            throw new ArgumentException("Choose a supported confidence level.", nameof(rating));
+        await using var connection = await factory.OpenAsync(token).ConfigureAwait(false);
+        await using var update = connection.CreateCommand();
+        // A changed topic or a concurrent revision must never be overwritten.
+        // Only the learner's own rating and its timestamp belong to this action.
+        update.CommandText = """
+            UPDATE lessons SET structure_json=json_set(structure_json,
+                '$.havenStudy.rag',$rating,'$.havenStudy.lastReviewedAt',$now), updated_at=$now
+            WHERE id=$topic AND subject_id=$subject AND name=$name AND topic_group=$section
+              AND structure_json=$structure AND json_valid(structure_json)
+              AND json_type(structure_json)='object'
+              AND coalesce(json_type(structure_json,'$.havenStudy'),'object')='object'
+              AND EXISTS (SELECT 1 FROM containers
+                  WHERE containers.id=lessons.subject_id AND mode=$mode AND is_archived=0);
+            """;
+        update.Parameters.AddWithValue("$topic", reviewed.Id.ToString());
+        update.Parameters.AddWithValue("$subject", reviewed.SubjectId.ToString());
+        update.Parameters.AddWithValue("$name", reviewed.Name);
+        update.Parameters.AddWithValue("$section", reviewed.TopicGroup);
+        update.Parameters.AddWithValue("$structure", reviewed.StructureJson);
+        update.Parameters.AddWithValue("$mode", (int)HavenMode.Study);
+        update.Parameters.AddWithValue("$rating", rating);
+        update.Parameters.AddWithValue("$now", now.ToString("O"));
+        return await update.ExecuteNonQueryAsync(token).ConfigureAwait(false) == 1;
+    }
+
     public Task<Lesson?> CreateTopicAsync(Guid subjectId, Guid topicId, string name,
         string section, DateTimeOffset createdAt, CancellationToken cancellationToken) =>
         CreateTopicCoreAsync(subjectId, topicId, name, section, createdAt, null, cancellationToken);

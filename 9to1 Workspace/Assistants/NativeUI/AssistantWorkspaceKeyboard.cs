@@ -169,6 +169,7 @@ internal sealed class AssistantWorkspaceKeyboard : IDisposable
             var navigationOpen = _bindings.IsAssistantNavigationOpen;
             var navigationDocked = !compactNavigation && _bindings.HasAssistantNavigationRoute;
             var centreWidth = Math.Max(0, _shellLayout.Bounds.Width - (navigationDocked ? navigationWidth : 0));
+            _bindings.SetOverviewWidth(centreWidth / scale);
             var workspaceOpen = _bindings.VisibleWorkspaceIdentity is not null && !navigationOpen;
             var workspaceSplit = workspaceOpen && centreWidth >= WorkspaceSplitMinWidth * scale;
             var workspaceOverlay = workspaceOpen && !workspaceSplit;

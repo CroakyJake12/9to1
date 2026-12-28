@@ -23,6 +23,8 @@ public sealed record AssistantsWorkspaceSnapshot(
     /// Display values do not grant store/project/effect access or substitute for a fresh issuer.</summary>
     public IReadOnlyList<AssistantCompatibleConversationCheckpoint> DeclinedPendingConversations { get; init; } = [];
     public AssistantCompatibleConversationCreationOutcome? LastCompatibleConversationOutcome { get; init; }
+    public IReadOnlyDictionary<AssistantIdentity, AssistantOverviewActivity> Activity { get; init; } =
+        new Dictionary<AssistantIdentity, AssistantOverviewActivity>();
     public static AssistantsWorkspaceSnapshot Empty { get; } = new(
         0, [], [], null, [], null, null, null, [], false, false, null, false);
 }

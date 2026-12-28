@@ -66,7 +66,7 @@
     <Page OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}" id="spaces-page" role="main" accessible-name="Spaces">
       <Container id="spaces-body" Type="Overlay Float" Interactive="{Binding spaces.canMutate}" Background="{Resource CuiWorkspaceBrush}">
         <Container id="spaces-layout" Type="Grid" RowSizes="56 1fr" ColumnSizes="{Binding spaces.layoutColumns}" CellGap="0" Background="{Resource CuiChromeMaterial}">
-          <Container id="space-app-header" Type="Grid" Column="1" IsVisible="{Binding spaces.sidebarExpanded}" Padding="14 0" Background="{Resource CuiChromeMaterial}" AccessibleName="Current Space">
+          <Container id="space-app-header" ClipToBounds="True" Opacity="{Binding spaces.sidebarOpacity, fallback=1}" IsEnabled="{Binding spaces.sidebarInteractive, fallback=true}" Type="Grid" Column="1" IsVisible="{Binding spaces.sidebarExpanded}" Padding="14 0" Background="{Resource CuiChromeMaterial}" AccessibleName="Current Space">
             <!-- V7 exclusive Space selector: Sidebar mode shows only the Space identity header;
                  Dropdown mode shows the title selector with its chevron. -->
             <Container id="space-heading" Type="Grid" ColumnSizes="22 1fr" CellGap="10" VerticalAlignment="Center" Padding="7 0" IsVisible="{Binding spaces.sidebarSelector, fallback=true}">
@@ -141,7 +141,7 @@
             recent conversations. It stays visible while a Space conversation is mounted, and it
             never becomes a cross-Space history list because the rows are scoped to the selection.
           -->
-          <Container id="space-context-frame" Row="1" Column="1" Type="Grid" RowSizes="1fr Auto" CellGap="0" Background="{Resource CuiChromeMaterial}" IsVisible="{Binding spaces.sidebarExpanded}">
+          <Container id="space-context-frame" ClipToBounds="True" Opacity="{Binding spaces.sidebarOpacity, fallback=1}" IsEnabled="{Binding spaces.sidebarInteractive, fallback=true}" Row="1" Column="1" Type="Grid" RowSizes="1fr Auto" CellGap="0" Background="{Resource CuiChromeMaterial}" IsVisible="{Binding spaces.sidebarExpanded}">
           <Container id="space-context-sidebar" role="navigation" accessible-name="Selected Space sidebar" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="4" Padding="14 0 14 0" CellGap="0" Background="{Resource CuiChromeMaterial}" IsVisible="{Binding spaces.sidebarExpanded}">
             <Button id="space-new-chat" HorizontalContentAlignment="Stretch" action="NewChat" accessible-name="{Binding spaces.newConversationAccessibleLabel}" MinHeight="{Binding spaces.navRowHeight}" Height="{Binding spaces.navRowHeight}" Padding="10 6" Foreground="{Resource CuiTextBrush}" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="9">
               <Container Type="Grid" ColumnSizes="16 1fr" CellGap="10">

@@ -37,3 +37,9 @@ public interface IStudyTopicRepository
     Task<Lesson?> RenameTopicAsync(Guid subjectId, Guid topicId, string expectedName,
         string newName, DateTimeOffset updatedAt, CancellationToken cancellationToken);
 }
+
+/// <summary>Records a learner's own confidence, never an assessment result.</summary>
+public interface IStudyConfidenceRepository
+{
+    Task<bool> SetConfidenceAsync(Lesson reviewed, string rating, DateTimeOffset now, CancellationToken token);
+}

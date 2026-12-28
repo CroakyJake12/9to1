@@ -140,8 +140,10 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
             // conversation store. The domain projection has no conversation authority, so it
             // truthfully reports none rather than inventing rows.
             "spaces.isTasksSpace" => snapshot.Selection?.Id == Haven.Application.SpaceRegistry.TasksSpaceId,
-            "spaces.newConversationLabel" => snapshot.Selection?.Id == Haven.Application.SpaceRegistry.TasksSpaceId ? "New task" : "New chat",
-            "spaces.newConversationAccessibleLabel" => snapshot.Selection?.Id == Haven.Application.SpaceRegistry.TasksSpaceId ? "Start a new explicit task in this Space" : "Start a new chat in this Space",
+            "spaces.newConversationLabel" => snapshot.Selection?.Id == Haven.Application.SpaceRegistry.TasksSpaceId ? "New task" :
+                snapshot.Selection?.Id == Haven.Application.SpaceRegistry.StudySpaceId ? "Study chat" : "New chat",
+            "spaces.newConversationAccessibleLabel" => snapshot.Selection?.Id == Haven.Application.SpaceRegistry.TasksSpaceId ? "Start a new explicit task in this Space" :
+                snapshot.Selection?.Id == Haven.Application.SpaceRegistry.StudySpaceId ? "Open Study chat" : "Start a new chat in this Space",
             "spaces.taskRows" => Array.Empty<object>(),
             "spaces.hasTaskRows" => false,
             "spaces.taskScope" => "All tasks",
@@ -174,6 +176,8 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
             // The contextual sidebar's collapse/switcher/overflow state is canonical view state on the
             // controller, so the authored surface reads it here rather than keeping hidden state.
             "spaces.sidebarCollapsed" => !snapshot.IsManaging && snapshot.SidebarCollapsed,
+            "spaces.sidebarOpacity" => 1d,
+            "spaces.sidebarInteractive" => !snapshot.IsManaging && !snapshot.SidebarCollapsed,
             "spaces.sidebarExpanded" => !snapshot.IsManaging && !snapshot.SidebarCollapsed,
             "spaces.sidebarCommand" => snapshot.SidebarCollapsed ? "Show sidebar" : "Hide sidebar",
             "spaces.managerCatalogue" => snapshot.IsManaging && !snapshot.ShowingSpaceSettings,

@@ -126,6 +126,43 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     }
 
     public void ShowHome() { _route = "home"; Refresh(); }
+
+    internal void SetOverviewWidth(double logicalWidth)
+    {
+        if (!Current || logicalWidth <= 0) return;
+        // Reserve the content padding and scrollbar, then fill one to three columns.
+        var available = Math.Clamp(logicalWidth - 84, 108, 928);
+        var columns = available >= 802 ? 3 : available >= 530 ? 2 : 1;
+        var width = Math.Floor((available - (columns - 1) * 14) / columns);
+        if (width == _overviewCardWidth) return;
+        _overviewCardWidth = width;
+        Set("OverviewCardWidth", width);
+    }
+
+    private double _overviewCardWidth = 270;
+
+    private string OverviewStatus(AssistantDefinitionSnapshot definition)
+    {
+        if (_snapshot.Activity.TryGetValue(definition.Identity, out var activity))
+        {
+            var state = activity.State switch
+            {
+                TaskExecutionLifecycle.Running => "Working",
+                TaskExecutionLifecycle.WaitingSafeBoundary => "Pausing",
+                TaskExecutionLifecycle.Blocked => "Needs attention",
+                TaskExecutionLifecycle.Suspended => "Paused",
+                TaskExecutionLifecycle.Failed => "Task failed",
+                TaskExecutionLifecycle.Completed => "Completed",
+                TaskExecutionLifecycle.Cancelled => "Stopped",
+                _ => "Last chat"
+            };
+            if (activity.ActiveCount > 0)
+                return activity.ActiveCount == 1 ? state : $"{state} · {activity.ActiveCount} open tasks";
+            if (definition.Configuration.Enabled && !definition.Configuration.Archived)
+                return $"{state} · {activity.Updated.ToLocalTime():g}";
+        }
+        return definition.Configuration.Archived ? "Archived" : definition.Configuration.Enabled ? "No activity yet" : "Disabled";
+    }
     public void ShowMemory() { _route = "memory"; Refresh(); }
     public void ShowLegacyMigration() { _route = "migration"; Refresh(); }
     public void ShowWork() { _showProfile = false; _route = "work"; Refresh(); }
@@ -334,6 +371,8 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
             }
             else if (path == "Prompt" && value is string prompt)
             { _prompt = prompt; accepted = true; RefreshPromptProjection(); PromptChanged?.Invoke(); }
+            else if (_draft is not null && !_snapshot.IsSaving && value is int option)
+                accepted = SelectEditorOption(path, option);
             else if (_draft is not null && !_snapshot.IsSaving && value is string text)
             { accepted = _draft.TrySetText(path, text); if (accepted) Refresh(); }
             else if (_draft is not null && !_snapshot.IsSaving && value is bool choice)
@@ -757,9 +796,10 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         Set("ShowLegacyMigration", _route == "migration");
         Set("ShowHome", _route == "home"); Set("ShowConfiguration", _route == "configuration"); Set("ShowWork", _route == "work");
         PublishAssistantWorkspace();
+        Set("OverviewCardWidth", _overviewCardWidth);
         Set("Assistants", _snapshot.Assistants.Select(definition => new AssistantRow(definition.Identity,
             $"{Uri.EscapeDataString(definition.Identity.DenId)}/{Uri.EscapeDataString(definition.Identity.NamespaceId)}/{Uri.EscapeDataString(definition.Identity.DefinitionId)}", definition.Configuration.Name, definition.Configuration.Description,
-            definition.Configuration.Archived ? "Archived" : definition.Configuration.Enabled ? "Enabled" : "Disabled", usable && !Busy, definition.Configuration.IconResourceId)
+            OverviewStatus(definition), usable && !Busy, definition.Configuration.IconResourceId)
             { CanViewProfile = usable && !Busy && !_streaming }).ToArray());
         Set("HasAssistants", _snapshot.Assistants.Count != 0);
         var primary = EffectivePrimary();

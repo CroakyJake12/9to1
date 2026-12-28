@@ -76,7 +76,19 @@ public sealed record AssistantDefinitionSnapshot(AssistantIdentity Identity, lon
     ConfiguredIdentityKind Kind, AssistantConfiguration Configuration,
     IReadOnlyList<AssistantCapabilityObservation> Capabilities);
 public sealed record AssistantCatalogueObservation(IReadOnlyList<AssistantDefinitionSnapshot> Definitions,
-    IReadOnlyList<AssistantCapabilityObservation> HostCapabilities);
+    IReadOnlyList<AssistantCapabilityObservation> HostCapabilities)
+{
+    public IReadOnlyDictionary<AssistantIdentity, AssistantOverviewActivity> Activity { get; init; } =
+        new Dictionary<AssistantIdentity, AssistantOverviewActivity>();
+}
+
+// Metadata only. Selecting an assistant still reopens its canonical owner.
+public sealed record AssistantOverviewActivity(DateTimeOffset Updated, TaskExecutionLifecycle? State, int ActiveCount);
+public interface IAssistantOverviewSource
+{
+    Task<AssistantCatalogueObservation> ReadOverviewAsync(CancellationToken token);
+}
+
 public sealed record AssistantLegacyMigrationCandidate(AssistantIdentity LegacyIdentity, long Revision,
     string Name, string Reason, IReadOnlyList<ConfiguredIdentityKind> CompatibleKinds);
 

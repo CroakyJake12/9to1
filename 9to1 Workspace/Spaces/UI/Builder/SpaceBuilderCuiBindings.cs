@@ -37,6 +37,7 @@ public sealed class SpaceBuilderCuiBindings : ICuiWritableBindingContext, ICuiAc
     private readonly Func<bool> _canChooseGraphContext;
     private readonly Func<bool> _canInspectSavedFiles;
     private static readonly string[] CategoryOptions = ["Inherited", "Enabled", "Disabled"];
+    private static readonly string[] EditorViewOptions = ["Basic", "Advanced", "Expert"];
     private static readonly string[] WebAccessOptions = ["Allowed", "Ask", "Disabled"];
     private static readonly string[] CapabilityOverrideOptions = ["Inherit", "Enabled", "Disabled"];
 
@@ -236,6 +237,8 @@ public sealed class SpaceBuilderCuiBindings : ICuiWritableBindingContext, ICuiAc
             "builder.canReload" => _isCurrent() && state.CanReload,
             "builder.canGoBack" => _isCurrent() && _canGoBack(),
             "builder.status" => state.StatusMessage,
+            "builder.view.options" => EditorViewOptions,
+            "builder.view.index" => (int)state.EditorView,
             "builder.view.isBasic" => state.EditorView == SpaceBuilderEditorView.Basic,
             "builder.view.isAdvanced" => state.EditorView == SpaceBuilderEditorView.Advanced,
             "builder.view.isExpert" => state.EditorView == SpaceBuilderEditorView.Expert,
@@ -260,6 +263,14 @@ public sealed class SpaceBuilderCuiBindings : ICuiWritableBindingContext, ICuiAc
 
     public bool TrySetValue(string path, object? value)
     {
+        if (path == "builder.view.index" && value is int index)
+        {
+            if (!_isCurrent() || _selectView is null || index < 0 || index >= EditorViewOptions.Length) return false;
+            if ((int)_state().EditorView == index) return true;
+            _selectView((SpaceBuilderEditorView)index);
+            Refresh();
+            return true;
+        }
         if (!_isCurrent() || !_state().CanEdit) return false;
         SpaceBuilderField? field = path switch
         {

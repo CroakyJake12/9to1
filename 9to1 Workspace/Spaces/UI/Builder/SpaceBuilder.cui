@@ -15,15 +15,12 @@
   </Actions>
   <Theme Name="user_preference">
     <Page id="space-builder-editor" role="main" accessible-name="Space Builder">
-      <Container Type="Vertical Stack" Padding="24" CellGap="12" VerticalScrolling="True" HorizontalScrolling="False">
-        <Text text="Space Builder" font-size="24" font-weight="Bold" foreground="{Resource CuiTextBrush}" />
-        <Text text="Edit one Space configuration. Switch views without creating another Space or losing its graph." foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-        <Text text="Basic · core identity, instructions and capability availability" IsVisible="{Binding builder.view.isBasic}" foreground="{Resource CuiTextSoftBrush}" />
-        <Text text="Advanced · detailed sources, inheritance and capability policies" IsVisible="{Binding builder.view.isAdvanced}" foreground="{Resource CuiTextSoftBrush}" />
-        <Container Type="Horizontal Stack" CellGap="8" role="tablist" accessible-name="Space Builder views">
-          <Button id="space-builder-view-basic" content="Basic" action="space-builder.view.basic" Selected="{Binding builder.view.isBasic}" accessible-name="Basic view" />
-          <Button id="space-builder-view-advanced" content="Advanced" action="space-builder.view.advanced" Selected="{Binding builder.view.isAdvanced}" accessible-name="Advanced view" />
-          <Button id="space-builder-view-expert" content="Expert" action="space-builder.view.expert" Selected="{Binding builder.view.isExpert}" accessible-name="Expert view" />
+      <Container Type="Vertical Stack" MaxWidth="868" FollowContentWidth="True" HorizontalAlignment="Stretch"
+                 Padding="24" CellGap="14" VerticalScrolling="True" HorizontalScrolling="False">
+        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+          <Text Text="Space setup" FontSize="21" FontRole="PageTitle" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <Input id="space-builder-view" Column="1" Type="Select" ItemsSource="{Binding builder.view.options}"
+                 SelectedIndex="{Binding builder.view.index, mode=TwoWay}" AccessibleName="Space setup level" MinWidth="150" />
         </Container>
         <Text id="space-builder-expert-active-hint" text="Expert configurations active · open Expert to inspect them" IsVisible="{Binding builder.hasExpertConfiguration}" foreground="{Resource CuiTextSoftBrush}" />
         <Container id="space-builder-expert-view" Type="Vertical Stack" CellGap="8" Active="{Binding builder.view.isExpert}">

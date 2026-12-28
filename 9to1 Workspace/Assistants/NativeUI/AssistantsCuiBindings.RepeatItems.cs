@@ -40,8 +40,8 @@ public sealed partial class AssistantsCuiBindings
                     "ActivityLabel" => row.ActivityLabel,
                     "CanOpen" => row.CanOpen,
                     "CanViewProfile" => row.CanViewProfile,
-                    "IsSelected" => row.Identity == _snapshot.SelectedAssistant?.Identity,
-                    "NavigationWeight" => row.Identity == _snapshot.SelectedAssistant?.Identity ? "800" : "700",
+                    "IsSelected" => _route != "home" && row.Identity == _snapshot.SelectedAssistant?.Identity,
+                    "NavigationWeight" => _route != "home" && row.Identity == _snapshot.SelectedAssistant?.Identity ? "800" : "700",
                     _ => null
                 };
                 return path is "Id" or "Name" or "Description" or "HasDescription" or "AvatarKey" or "AvatarLabel" or "ActivityLabel" or "CanOpen" or "CanViewProfile" or "IsSelected" or "NavigationWeight";

@@ -24,10 +24,7 @@
         <Container id="setup-style" Type="Grid" ColumnSizes="1fr Auto" Margin="8 0 8 8" CellGap="12">
           <Text Text="Setup" FontSize="13" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
           <Container Column="1" Type="Horizontal Stack" CellGap="3">
-            <Container id="setup-mode-choices" Type="Wrap" HorizontalAlignment="Left" CellGap="3" Padding="4" Background="{Resource CuiPanelBrush}" CornerRadius="22">
-              <Button id="setup-option-basic" action="assistant.setup.basic" Content="Basic" Padding="14 7" FontSize="13" FontWeight="650" Background="Transparent" BorderWidth="0" MinHeight="34" CornerRadius="17" SelectionRole="Navigation" Selected="{Binding BasicSetup}" />
-              <Button id="setup-option-advanced" action="assistant.setup.advanced" Content="Advanced" Padding="14 7" FontSize="13" FontWeight="650" Background="Transparent" BorderWidth="0" MinHeight="34" CornerRadius="17" SelectionRole="Navigation" Selected="{Binding AdvancedSetup}" />
-            </Container>
+            <Input id="setup-mode-choices" Type="Select" ItemsSource="{Binding SetupModes}" SelectedIndex="{Binding SetupModeIndex, mode=TwoWay}" AccessibleName="Setup level" HorizontalAlignment="Left" MinWidth="150" Interactive="{Binding CanEditConfiguration}" />
           </Container>
         </Container>
         <Text Text="Saving Basic will use defaults for hidden preferences. Switch back to keep your advanced choices." Active="{Binding ResetAdvanced}" Margin="8 0" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
@@ -106,13 +103,13 @@
             </Container>
           </Button>
           <Container id="setup-body-Integrations" Type="Vertical Stack" Active="{Binding OpenIntegrations}" CellGap="11" Padding="10 0 10 12">
-            <Input id="setup-override" Type="Checkbox" Content="Override connectors" Checked="{Binding DraftOverrideConnectors, Mode=TwoWay}" Interactive="{Binding CanEditConfiguration}" />
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+              <Text Text="Override connectors" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="14" />
+              <Input id="setup-override" Column="1" Type="Switch" Checked="{Binding DraftOverrideConnectors, Mode=TwoWay}" Interactive="{Binding CanEditConfiguration}" AccessibleName="Override connectors" />
+            </Container>
             <Text Text="{Binding OverrideHint}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             <Container id="integration-choices" Type="Vertical Stack" Active="{Binding OverrideEnabled}" CellGap="10">
-              <Container id="setup-lists-choices" Type="Wrap" HorizontalAlignment="Left" CellGap="3" Padding="4" Background="{Resource CuiPanelBrush}" CornerRadius="22">
-                <Button id="setup-option-allow" action="assistant.setup.allow" Content="Allowlist" Padding="14 7" FontSize="13" FontWeight="650" Background="Transparent" BorderWidth="0" MinHeight="34" CornerRadius="17" SelectionRole="Navigation" Selected="{Binding OverrideAllow}" />
-                <Button id="setup-option-block" action="assistant.setup.block" Content="Blocklist" Padding="14 7" FontSize="13" FontWeight="650" Background="Transparent" BorderWidth="0" MinHeight="34" CornerRadius="17" SelectionRole="Navigation" Selected="{Binding OverrideBlock}" />
-              </Container>
+              <Input id="setup-lists-choices" Type="Select" ItemsSource="{Binding ConnectorModes}" SelectedIndex="{Binding ConnectorModeIndex, mode=TwoWay}" AccessibleName="Connector policy" HorizontalAlignment="Left" MinWidth="150" Interactive="{Binding CanEditConfiguration}" />
               <Text Text="Create the assistant first to choose from your current integrations." FontSize="13" Active="{Binding OverrideUnavailable}" TextWrapping="Wrap" />
               <Container Type="Vertical Stack" Active="{Binding OverrideSaved}" CellGap="8">
                 <Container id="integration-commands" Type="Wrap" CellGap="7">
@@ -152,13 +149,12 @@
           </Button>
           <Container id="setup-body-Permissions" Type="Vertical Stack" Active="{Binding OpenPermissions}" CellGap="11" Padding="10 0 10 12">
             <Text Text="Default for new conversations" FontSize="13" FontWeight="650" />
-            <Container id="setup-permissions-choices" Type="Wrap" HorizontalAlignment="Left" CellGap="3" Padding="4" Background="{Resource CuiPanelBrush}" CornerRadius="22">
-              <Button id="setup-option-ask" action="assistant.setup.ask" Content="Ask for approval" Padding="14 7" FontSize="13" FontWeight="650" Background="Transparent" BorderWidth="0" MinHeight="34" CornerRadius="17" SelectionRole="Navigation" Selected="{Binding ApprovalAsk}" />
-              <Button id="setup-option-safe" action="assistant.setup.safe" Content="Approve for me" Padding="14 7" FontSize="13" FontWeight="650" Background="Transparent" BorderWidth="0" MinHeight="34" CornerRadius="17" SelectionRole="Navigation" Selected="{Binding ApprovalSafe}" />
-              <Button id="setup-option-auto" action="assistant.setup.auto" Content="Run automatically" Padding="14 7" FontSize="13" FontWeight="650" Background="Transparent" BorderWidth="0" MinHeight="34" CornerRadius="17" SelectionRole="Navigation" Selected="{Binding ApprovalAuto}" />
-            </Container>
+            <Input id="setup-permissions-choices" Type="Select" ItemsSource="{Binding ApprovalModes}" SelectedIndex="{Binding ApprovalModeIndex, mode=TwoWay}" AccessibleName="Default approval for new conversations" HorizontalAlignment="Left" MinWidth="196" Interactive="{Binding CanEditConfiguration}" />
             <Text Text="{Binding ApprovalHint}" Foreground="{Resource CuiTextSoftBrush}" FontSize="13" TextWrapping="Wrap" />
-            <Input id="assistant-allow-mesh" Type="Checkbox" Content="Allow access to paired Mesh devices" Checked="{Binding DraftMeshAccess, Mode=TwoWay}" Interactive="{Binding CanEditConfiguration}" />
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+              <Text Text="Allow access to paired Mesh devices" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="14" />
+              <Input id="assistant-allow-mesh" Column="1" Type="Switch" Checked="{Binding DraftMeshAccess, Mode=TwoWay}" Interactive="{Binding CanEditConfiguration}" AccessibleName="Allow access to paired Mesh devices" />
+            </Container>
             <Text Text="Devices and connected services still check their own permissions." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
         </Container>
@@ -170,15 +166,33 @@
             </Container>
           </Button>
           <Container id="setup-body-Behaviour" Type="Vertical Stack" Active="{Binding OpenBehaviour}" CellGap="11" Padding="10 0 10 12">
-            <Input id="assistant-proactivity-enabled" Type="Checkbox" Content="Be proactive" AccessibleName="Be proactive" Checked="{Binding DraftProactivityEnabled, Mode=TwoWay}" Interactive="{Binding CanEditProactivityPreferences}" />
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+              <Text Text="Be proactive" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="14" />
+              <Input id="assistant-proactivity-enabled" Column="1" Type="Switch" AccessibleName="Be proactive" Checked="{Binding DraftProactivityEnabled, Mode=TwoWay}" Interactive="{Binding CanEditProactivityPreferences}" />
+            </Container>
             <Text Text="{Binding ProactivityStatus}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
             <Container id="setup-proactivity" Type="Vertical Stack" CellGap="9" Active="{Binding AdvancedSetup}">
-              <Input id="assistant-proactivity-check-ins" Type="Checkbox" Content="Allow supported check-ins" AccessibleName="Allow supported check-ins" Checked="{Binding DraftAllowCheckIns, Mode=TwoWay}" Interactive="{Binding CanEditProactivityPreferences}" />
-              <Input id="assistant-proactivity-contact" Type="Checkbox" Content="Allow supported triggers to start a conversation" AccessibleName="Allow proactive conversations" Checked="{Binding DraftAllowUnsolicitedContact, Mode=TwoWay}" Interactive="{Binding CanEditProactivityPreferences}" />
-              <Input id="assistant-proactivity-notifications" Type="Checkbox" Content="Prefer notifications inside 9to1" AccessibleName="Prefer in-app notifications" Checked="{Binding DraftNotifyInApp, Mode=TwoWay}" Interactive="{Binding CanEditProactivityPreferences}" />
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                <Text Text="Allow supported check-ins" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="14" />
+                <Input id="assistant-proactivity-check-ins" Column="1" Type="Switch" AccessibleName="Allow supported check-ins" Checked="{Binding DraftAllowCheckIns, Mode=TwoWay}" Interactive="{Binding CanEditProactivityPreferences}" />
+              </Container>
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                <Text Text="Allow supported triggers to start a conversation" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="14" />
+                <Input id="assistant-proactivity-contact" Column="1" Type="Switch" AccessibleName="Allow proactive conversations" Checked="{Binding DraftAllowUnsolicitedContact, Mode=TwoWay}" Interactive="{Binding CanEditProactivityPreferences}" />
+              </Container>
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                <Text Text="Prefer notifications inside 9to1" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="14" />
+                <Input id="assistant-proactivity-notifications" Column="1" Type="Switch" AccessibleName="Prefer in-app notifications" Checked="{Binding DraftNotifyInApp, Mode=TwoWay}" Interactive="{Binding CanEditProactivityPreferences}" />
+              </Container>
               <Text FontWeight="SemiBold">Requested events</Text>
-              <Input id="assistant-proactivity-completed" Type="Checkbox" Content="When a Task finishes" AccessibleName="Request Task completion check-ins" Checked="{Binding DraftEventTaskCompleted, Mode=TwoWay}" Interactive="{Binding CanEditProactivityPreferences}" />
-              <Input id="assistant-proactivity-attention" Type="Checkbox" Content="When a Task needs your attention" AccessibleName="Request Task attention check-ins" Checked="{Binding DraftEventTaskNeedsAttention, Mode=TwoWay}" Interactive="{Binding CanEditProactivityPreferences}" />
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                <Text Text="When a Task finishes" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="14" />
+                <Input id="assistant-proactivity-completed" Column="1" Type="Switch" AccessibleName="Request Task completion check-ins" Checked="{Binding DraftEventTaskCompleted, Mode=TwoWay}" Interactive="{Binding CanEditProactivityPreferences}" />
+              </Container>
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                <Text Text="When a Task needs your attention" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="14" />
+                <Input id="assistant-proactivity-attention" Column="1" Type="Switch" AccessibleName="Request Task attention check-ins" Checked="{Binding DraftEventTaskNeedsAttention, Mode=TwoWay}" Interactive="{Binding CanEditProactivityPreferences}" />
+              </Container>
             </Container>
           </Container>
         </Container>
@@ -216,8 +230,14 @@
                 <Button id="assistant-reasoning-choice" Action="ChooseEffort" Text="{Binding effort.Label}" MinHeight="34" CornerRadius="17" Padding="13 6" Interactive="{Binding effort.CanChoose}" />
               </Repeat>
             </Container>
-            <Input id="assistant-allow-cloud" Type="Checkbox" Content="Allow authorized cloud models" AccessibleName="Allow authorized cloud models" Checked="{Binding DraftAllowCloud, Mode=TwoWay}" Interactive="{Binding CanEditConfiguration}" />
-            <Input id="assistant-allow-fallback" Type="Checkbox" Content="Allow configured fallback routing" AccessibleName="Allow configured fallback routing" Checked="{Binding DraftAllowFallback, Mode=TwoWay}" Interactive="{Binding CanEditConfiguration}" />
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+              <Text Text="Allow authorized cloud models" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="14" />
+              <Input id="assistant-allow-cloud" Column="1" Type="Switch" AccessibleName="Allow authorized cloud models" Checked="{Binding DraftAllowCloud, Mode=TwoWay}" Interactive="{Binding CanEditConfiguration}" />
+            </Container>
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+              <Text Text="Allow configured fallback routing" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="14" />
+              <Input id="assistant-allow-fallback" Column="1" Type="Switch" AccessibleName="Allow configured fallback routing" Checked="{Binding DraftAllowFallback, Mode=TwoWay}" Interactive="{Binding CanEditConfiguration}" />
+            </Container>
           </Container>
         </Container>
         <Container id="setup-section-Memory" Type="Vertical Stack" CellGap="6" Active="{Binding AdvancedSetup}">
@@ -228,8 +248,14 @@
             </Container>
           </Button>
           <Container id="setup-body-Memory" Type="Vertical Stack" Active="{Binding OpenMemory}" CellGap="11" Padding="10 0 10 12">
-            <Input id="assistant-memory-enabled" Type="Checkbox" Content="Use this Assistant's own saved memories" AccessibleName="Enable Assistant memory" Checked="{Binding DraftMemoryEnabled, Mode=TwoWay}" Interactive="{Binding CanEditMemoryPreferences}" />
-            <Input id="assistant-memory-project-context" Type="Checkbox" Content="Request project context for memory" AccessibleName="Request project memory context" Checked="{Binding DraftMemoryIncludeProjectContext, Mode=TwoWay}" Interactive="{Binding CanEditMemoryPreferences}" />
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+              <Text Text="Use this Assistant's own saved memories" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="14" />
+              <Input id="assistant-memory-enabled" Column="1" Type="Switch" AccessibleName="Enable Assistant memory" Checked="{Binding DraftMemoryEnabled, Mode=TwoWay}" Interactive="{Binding CanEditMemoryPreferences}" />
+            </Container>
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+              <Text Text="Request project context for memory" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="14" />
+              <Input id="assistant-memory-project-context" Column="1" Type="Switch" AccessibleName="Request project memory context" Checked="{Binding DraftMemoryIncludeProjectContext, Mode=TwoWay}" Interactive="{Binding CanEditMemoryPreferences}" />
+            </Container>
             <Text Text="Local memory categories" FontWeight="650" />
             <Text Text="Use commas or new lines. Leave both lists empty to share no categories." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             <Input id="assistant-ucml-categories" Type="Text" Multiline="True" MinHeight="70" AccessibleName="Allowed local UCML categories" PlaceholderText="Always allow, e.g. communication, study" Value="{Binding DraftUcmlCategories, Mode=TwoWay}" Interactive="{Binding CanEditMemoryPreferences}" />
