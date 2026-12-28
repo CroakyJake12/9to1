@@ -16,6 +16,10 @@ public static class CuiPropertyPresentation
     internal enum TemplatePart { ScrollBar, ScrollThumb, RailButton, SliderThumb, SpectrumThumb, SpinnerButton, DisclosureButton, EmbeddedInput, FloatingMenuItem }
     private static readonly ConditionalWeakTable<Control, Projection> Projections = new();
     public static CuiEffectivePropertyStore For(Control control) => Get(control).Store;
+    internal static void UpdateViewport(CuiContainerControl control)
+    {
+        if (Projections.TryGetValue(control, out var projection)) projection.UpdateContentColumn();
+    }
     /// <summary>Non-creating lookup for read-only diagnostics. Returns null when no projection has been attached.</summary>
     public static bool TryGetExisting(Control control, out CuiEffectivePropertyStore? store)
     {
@@ -162,6 +166,7 @@ public static class CuiPropertyPresentation
                         WatchCustom(CuiContentWidth.ResourceKey, UpdateColumnWidth);
                     }
                     else UpdateColumnWidth(_resources.GetValueOrDefault(CuiContentWidth.ResourceKey));
+                    UpdateContentColumn();
                 });
             if(!ownsTemplate)return; // Specialised renderer owns its content; CUI supplies its declared outer chrome separately.
             if (control is TextBox or NumericUpDown or ToggleButton or Slider or CuiResizeInput or ComboBox or ListBox)
@@ -682,6 +687,26 @@ public static class CuiPropertyPresentation
             if (_control is TemplatedControl templated) _focusRing.CornerRadius = templated.CornerRadius;
         }
 
+        private bool _innerColumn;
+        private double _columnWidth = double.PositiveInfinity;
+
+        // Page padding and width belong to the content inside the viewport.
+        // Keep the scrollbar at the edge even as the column width changes.
+        public void UpdateContentColumn()
+        {
+            if (_control is not CuiContainerControl column) return;
+            var inner = _followWidth && column.IsVerticalViewport;
+            if (_innerColumn == inner) return;
+            _innerColumn = inner;
+            if (!inner)
+            {
+                column.Layout.MaxWidth = double.PositiveInfinity;
+                column.Layout.Margin = default;
+            }
+            if (Store.Contains("MaxWidth")) Apply(Store.Resolve("MaxWidth"));
+            if (Store.Contains("Padding")) Apply(Store.Resolve("Padding"));
+        }
+
         private void UpdateColumnWidth(object? value)
         {
             var factor = _followWidth && value is CuiContentWidth { ColumnFactor: >= .5 and <= 2 } width
@@ -711,6 +736,21 @@ public static class CuiPropertyPresentation
             if (_columnFactor != 1 && value is double maximum &&
                 resolved.Name.Equals("MaxWidth", StringComparison.OrdinalIgnoreCase))
                 value = maximum * _columnFactor;
+            if (_innerColumn && _control is CuiContainerControl column)
+            {
+                if (resolved.Name == "MaxWidth" && value is double limit)
+                {
+                    _columnWidth = limit;
+                    value = double.PositiveInfinity;
+                }
+                if (resolved.Name == "Padding" && value is Thickness padding)
+                {
+                    column.Layout.Margin = padding;
+                    value = default(Thickness);
+                }
+                if (resolved.Name is "MaxWidth" or "Padding")
+                    column.Layout.MaxWidth = Math.Max(0, _columnWidth - column.Layout.Margin.Left - column.Layout.Margin.Right);
+            }
             if (_control is Button and not (CheckBox or RadioButton or ToggleSwitch) &&
                 resolved.Name == "MinHeight" && resolved.Level == CuiPropertyLevel.Theme && value is double floor)
             {

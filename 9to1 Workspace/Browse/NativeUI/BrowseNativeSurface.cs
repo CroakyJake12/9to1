@@ -657,6 +657,10 @@ internal sealed partial class BrowseEngineViewport : ContentControl
             var row = TabRowContainer(title)!;
             var tabStop = focusedRow is not null ? ReferenceEquals(row, focusedRow) :
                 TabStableKey(title) == selectedKey;
+            // The compound row paints the whole tab. Keep the close button's
+            // distinct focus indicator when it is the active keyboard target.
+            if (row.CompoundFocusEnabled && title.FocusAdorner != null)
+                CuiPropertyPresentation.Set(title, "FocusAdorner", null, CuiPropertyLevel.Overlay, "Tab row focus");
             title.IsTabStop = tabStop;
             foreach (var close in row.AuthoredChildren.OfType<Button>().Where(button => button.Name == "BrowseCloseTabRowButton"))
                 close.IsTabStop = tabStop;

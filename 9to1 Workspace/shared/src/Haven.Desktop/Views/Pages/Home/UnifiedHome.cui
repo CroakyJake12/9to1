@@ -293,9 +293,9 @@
               </Container>
             </Container>
           </Container>
-          <Container id="home-briefing" Row="2" Type="Vertical Stack" MaxWidth="980" FollowContentWidth="True" Padding="{Binding newTab.contentPadding}" CellGap="30"
+          <Container id="home-briefing" Row="2" Type="Vertical Stack" MaxWidth="1040" FollowContentWidth="True" Padding="{Binding newTab.contentPadding}" CellGap="18"
                      IsVisible="{Binding rail.briefing}" VerticalScrolling="True" HorizontalScrolling="False">
-            <Container id="briefing-header" Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+            <Container id="briefing-header" Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Margin="0 14 0 8">
               <Container id="briefing-heading" Type="Vertical Stack" CellGap="6">
                 <Text id="briefing-title" Text="Briefing" FontSize="24" FontRole="PageTitle" />
                 <Text id="briefing-updated" Text="{Binding briefing.updated}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
@@ -305,8 +305,11 @@
                 <Image id="briefing-refresh-icon" Source="icon:refresh" Width="18" Height="18" />
               </Button>
             </Container>
-            <Container id="briefing-messages" Type="Vertical Stack" CellGap="12">
-              <Text id="briefing-messages-title" Text="AI messages" FontSize="17" FontWeight="750" FontRole="SectionTitle" />
+            <Container id="briefing-messages" Type="Vertical Stack" CellGap="12" Padding="20" CornerRadius="20" Background="{Resource CuiPanelBrush}">
+              <Container Type="Horizontal Stack" CellGap="10">
+                <Image id="briefing-chat-mark" Source="icon:chat" Width="19" Height="19" VerticalAlignment="Center" />
+                <Text id="briefing-messages-title" Text="AI messages" FontSize="17" FontWeight="750" FontRole="SectionTitle" VerticalAlignment="Center" />
+              </Container>
               <Text id="briefing-messages-status" IsVisible="{Binding briefing.hasMessageNote}" Text="{Binding briefing.messageNote}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Repeat id="briefing-messages-items" Source="{Binding briefing.messages}" As="update" Key="{Binding update.Key}">
                 <Button id="briefing-message" Action="OpenBriefingMessage" HorizontalContentAlignment="Stretch" Padding="10 12" MinHeight="60" Background="Transparent" BorderWidth="0" AccessibleName="{Binding update.Title}">
@@ -321,10 +324,13 @@
                 </Button>
               </Repeat>
             </Container>
-            <Container id="briefing-agenda" Type="Vertical Stack" CellGap="12">
+            <Container id="briefing-agenda" Type="Vertical Stack" CellGap="12" Padding="20" CornerRadius="20" Background="{Resource CuiPanelBrush}">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
-                <Text id="briefing-agenda-title" Text="Calendar" FontSize="17" FontWeight="750" FontRole="SectionTitle" VerticalAlignment="Center"/>
-                <Button Column="1" Action="OpenBriefingCalendar" Content="Open Planner" FontSize="13" Padding="14 7"
+                <Container Type="Horizontal Stack" CellGap="10" VerticalAlignment="Center">
+                  <Image id="briefing-calendar-mark" Source="icon:calendar" Width="19" Height="19" VerticalAlignment="Center" />
+                  <Text id="briefing-agenda-title" Text="Calendar" FontSize="17" FontWeight="750" FontRole="SectionTitle" VerticalAlignment="Center"/>
+                </Container>
+                <Button Column="1" Action="OpenBriefingCalendar" Content="Open Planner" Background="{Resource CuiPanel2Brush}" FontSize="13" Padding="14 7"
                         IsVisible="{Binding briefing.canOpenPlanner, fallback=false}" CornerRadius="17" MinHeight="34"/>
               </Container>
               <Text id="briefing-agenda-status" Text="{Binding briefing.agendaNote}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
@@ -338,10 +344,7 @@
                 </Container>
               </Repeat>
             </Container>
-            <Container id="briefing-streams" Type="Vertical Stack" CellGap="12">
-              <Text id="briefing-streams-title" Text="Mail and Connect" FontSize="17" FontWeight="750" FontRole="SectionTitle" />
-              <Text id="briefing-streams-status" Text="Unread mail and Connect updates aren’t available in Briefing yet." Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-            </Container>
+            <Text id="briefing-streams-status" Text="Mail and Connect updates aren’t included yet." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           </Container>
           <Container id="home-content" Row="2" Type="Overlay" />
           <Text id="home-status" Row="3" IsVisible="False" Margin="20 6 20 12" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />

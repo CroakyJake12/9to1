@@ -60,7 +60,7 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
         var document = parser.Parse(reader.ReadToEnd(), "Dulche.cui");
         foreach (var id in new[] { "model", "results", "files", "profiles", "jobs", "agents", "schedules", "candidate", "adapters", "adapter-scope", "adapter-specialist", "load-policy" })
             Mount(id, new ComboBox());
-        foreach (var id in new[] { "prompt", "search", "library-search", "import-path", "import-base", "profile-name", "profile-settings", "profile-device", "profile-context", "profile-agent-mode", "profile-agent-maximum", "profile-agent-minimum-workers", "profile-agent-minimum-context", "profile-agent-context", "profile-requests-per-endpoint", "filter-architecture", "filter-size", "filter-capability", "filter-quant", "adapter-path", "adapter-scale" })
+        foreach (var id in new[] { "prompt", "search", "import-path", "import-base", "profile-name", "profile-settings", "profile-device", "profile-context", "profile-agent-mode", "profile-agent-maximum", "profile-agent-minimum-workers", "profile-agent-minimum-context", "profile-agent-context", "profile-requests-per-endpoint", "filter-architecture", "filter-size", "filter-capability", "filter-quant", "adapter-path", "adapter-scale" })
             Mount(id, new TextBox());
         foreach (var id in new[] { "status", "detail", "output", "message", "catalog-detail", "resources", "benchmark-results", "inference-support", "inference-operation", "adapter-status", "recovery", "profile-status", "agent-concurrency-status", "agent-preview-status", "agent-apply-status", "metrics", "route", "adapter-identity", "optimisation-comparison", "training-status", "schedule-status" })
             Mount(id, new TextBlock());
@@ -95,7 +95,6 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
         Select("schedules").SelectionChanged += (_, _) => RenderSchedules();
         Select("model").SelectionChanged += (_, _) => HandleModelSelection();
         Input("prompt").TextChanged += (_, _) => _promptRevision++;
-        Input("library-search").TextChanged += (_, _) => RefreshModelRows();
         Select("adapter-scope").ItemsSource = new[] { "Model", "Specialist" };
         Select("adapter-scope").SelectedIndex = 0;
         Select("adapter-scope").SelectionChanged += (_, _) => RenderInferenceManagement();

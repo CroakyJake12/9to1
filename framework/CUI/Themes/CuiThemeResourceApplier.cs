@@ -144,6 +144,8 @@ public static class CuiThemeResourceApplier
         SetBrush("CuiInputSurfaceBrush", input);
         SetBrush("CuiSuccessBrush", success);
         SetBrush("CuiWarningBrush", Color.Parse(isDark ? "#FFFFC65A" : "#FF945300"));
+        SetBrush("CuiConstructionBrush", Color.Parse("#FFFFD54A"));
+        SetBrush("CuiOnConstructionBrush", Color.Parse("#FF302300"));
         SetBrush("CuiErrorBrush", Color.Parse(isDark ? "#FFFF7E87" : "#FFB12736"));
         SetBrush("CuiInformationBrush", information);
         SetBrush("CuiAttentionBrush", palette.Attention);
@@ -254,6 +256,8 @@ public static class CuiThemeResourceApplier
         resources["CuiInputSurfaceBrush"] = new SolidColorBrush(InputSurface(palette));
         resources["CuiSuccessBrush"] = new SolidColorBrush(Color.Parse(isDark ? "#FF76D7A0" : "#FF147A48"));
         resources["CuiWarningBrush"] = new SolidColorBrush(Color.Parse(isDark ? "#FFFFC65A" : "#FF945300"));
+        resources["CuiConstructionBrush"] = new SolidColorBrush(Color.Parse("#FFFFD54A"));
+        resources["CuiOnConstructionBrush"] = new SolidColorBrush(Color.Parse("#FF302300"));
         resources["CuiErrorBrush"] = new SolidColorBrush(Color.Parse(isDark ? "#FFFF7E87" : "#FFB12736"));
         resources["CuiInformationBrush"] = new SolidColorBrush(palette.AccentSecondary);
         resources["CuiAttentionBrush"] = new SolidColorBrush(palette.Attention);

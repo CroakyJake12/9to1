@@ -6,7 +6,7 @@
   <Theme Name="user_preference">
     <Page id="home-dashboard" AccessibleName="Home dashboard">
       <Container id="dashboard-root" Type="Grid" RowSizes="Auto 1fr" Background="{Resource CuiBackgroundBrush}">
-        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Margin="24 8 24 15" MaxWidth="1080" FollowContentWidth="True" HorizontalAlignment="Stretch">
+        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Margin="24 22 24 14" MaxWidth="1080" FollowContentWidth="True" HorizontalAlignment="Stretch">
           <Container id="dashboard-legacy-heading" Type="Vertical Stack" CellGap="4" IsVisible="{Binding ShowDashboardGreeting, fallback=true}">
             <Text id="dashboard-welcome" Text="Welcome" FontSize="24" FontRole="PageTitle" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
             <Text id="dashboard-date" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
@@ -28,22 +28,19 @@
             <Container Type="Overlay" HorizontalScrolling="True" VerticalScrolling="False" IsVisible="{Binding ShowPageTabs}">
               <Container id="dashboard-page-tabs" Type="Horizontal Stack" CellGap="6" />
             </Container>
-            <Container id="dashboard-customise" Type="Vertical Stack" IsVisible="{Binding IsCustomizing}" CellGap="12" Padding="16" CornerRadius="12" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}">
-              <Text Text="Customise dashboard" FontSize="17" FontRole="SectionTitle" Foreground="{Resource CuiTextBrush}" />
-              <Text Text="Drag a card by its heading, resize from its corner, or hide it. Changes save to the current page." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-              <Container Type="Wrap" CellGap="8">
-                <Button id="dashboard-edit-page" Content="Edit page" AccessibleName="Edit dashboard page" />
-                <Button id="dashboard-add-page" Content="Add page" AccessibleName="Create dashboard page" />
-                <Button id="dashboard-edit-pinned" Content="Edit pinned" AccessibleName="Edit pinned apps" />
-                <Button id="dashboard-edit-with-ai" Content="Edit with 9to1" AccessibleName="Edit dashboard with 9to1" />
-              </Container>
+            <Container id="dashboard-customise" Type="Vertical Stack" IsVisible="{Binding IsCustomizing}" CellGap="12" Padding="16" CornerRadius="20" Background="{Resource CuiPanelBrush}">
               <Container id="dashboard-widget-controls" Type="Wrap" IsVisible="False" CellGap="8">
+                <Button id="dashboard-add-widget" Content="Add widget" AccessibleName="Add a dashboard widget" AccentRole="Primary" Padding="15 8" MinHeight="36" CornerRadius="18" />
                 <Button id="dashboard-overview" Content="{Binding OverviewAction, fallback=Show overview}"
-                        IsVisible="{Binding CanEditOverview, fallback=false}" Tooltip="Recent work, today’s tasks and study progress" />
-                <Button id="dashboard-add-widget" Content="Add widget" AccessibleName="Add a dashboard widget" />
-                <Button id="dashboard-undo-layout" Content="Undo" IsEnabled="False" AccessibleName="Undo dashboard layout change" />
-                <Button id="dashboard-redo-layout" Content="Redo" IsEnabled="False" AccessibleName="Redo dashboard layout change" />
+                        IsVisible="{Binding CanEditOverview, fallback=false}" Tooltip="Recent work, today’s tasks and study progress" Padding="12 8" MinHeight="36" CornerRadius="18" />
+                <Button id="dashboard-edit-pinned" Content="Pinned apps" AccessibleName="Edit pinned apps" Padding="12 8" MinHeight="36" CornerRadius="18" />
+                <Button id="dashboard-edit-page" Content="Edit page" AccessibleName="Edit dashboard page" Padding="12 8" MinHeight="36" CornerRadius="18" />
+                <Button id="dashboard-add-page" Content="Add page" AccessibleName="Create dashboard page" Padding="12 8" MinHeight="36" CornerRadius="18" />
+                <Button id="dashboard-edit-with-ai" Content="Ask AI" AccessibleName="Edit dashboard with 9to1" Chromeless="True" MinHeight="36" />
+                <Button id="dashboard-undo-layout" Content="Undo" IsEnabled="False" AccessibleName="Undo dashboard layout change" Chromeless="True" MinHeight="36" />
+                <Button id="dashboard-redo-layout" Content="Redo" IsEnabled="False" AccessibleName="Redo dashboard layout change" Chromeless="True" MinHeight="36" />
               </Container>
+              <Text Text="Drag a title to move a widget or its corner to resize." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
             <Container id="dashboard-pinned-section" Type="Vertical Stack" IsVisible="False" CellGap="12">
               <Text Text="Pinned" FontSize="18" FontWeight="SemiBold" Foreground="{Resource CuiTextBrush}" />
@@ -188,10 +185,12 @@
       </Container>
     </Page>
     <!-- Named authored fragment, mounted by the dashboard's canonical layout adapter. -->
-    <Container id="dashboard-widget-card" Type="Grid" RowSizes="Auto 1fr Auto" Padding="15" CellGap="8" CornerRadius="15"
+    <Container id="dashboard-widget-card" Type="Grid" RowSizes="Auto 1fr Auto" Padding="16 14" CellGap="6" CornerRadius="20"
                Background="{Resource CuiPanelBrush}" BorderWidth="0" ClipToBounds="True">
-      <Container id="widget-drag-handle" Type="Grid" ColumnSizes="18 1fr Auto" CellGap="9" Tooltip="{Binding Description}" MinHeight="23">
-        <Image Source="{Binding Icon}" Width="18" Height="18" VerticalAlignment="Center" />
+      <Container id="widget-drag-handle" Type="Grid" ColumnSizes="30 1fr Auto" CellGap="10" Tooltip="{Binding Description}" MinHeight="30">
+        <Container Type="Overlay" Width="30" Height="30" CornerRadius="10" Background="{Resource CuiPanel2Brush}" IsHitTestVisible="False">
+          <Image id="dashboard-widget-mark" Source="{Binding Icon}" Width="17" Height="17" VerticalAlignment="Center" HorizontalAlignment="Center" />
+        </Container>
         <Text Column="1" Text="{Binding Title}" FontSize="14" FontWeight="700" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
         <Text Column="2" Text="{Binding Badge}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
       </Container>
@@ -202,8 +201,8 @@
       </Container>
       <Container Row="2" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="6">
         <Button action="OpenWidget" Content="{Binding OpenLabel}" AccessibleName="{Binding OpenName}" Interactive="{Binding CanOpen}"
-                ToolTip="{Binding OpenHint}" HorizontalAlignment="Left" Padding="10 5" MinHeight="30" CornerRadius="15" />
-        <Button Column="1" action="HideWidget" Content="Hide" IsVisible="{Binding IsCustomizing}" AccessibleName="{Binding HideName}" Padding="9 5" MinHeight="30" />
+                ToolTip="{Binding OpenHint}" HorizontalAlignment="Left" Padding="12 5" MinHeight="30" CornerRadius="15" Background="{Resource CuiPanel2Brush}" />
+        <Button Column="1" action="HideWidget" Content="Hide" IsVisible="{Binding IsCustomizing}" AccessibleName="{Binding HideName}" Chromeless="True" Padding="9 5" MinHeight="30" />
         <Button id="widget-resize-handle" Column="2" IsVisible="{Binding IsCustomizing}" AccessibleName="Resize dashboard widget"
                 Tooltip="Drag to resize" Padding="4" Width="30" Height="30" MinHeight="30" Background="Transparent" BorderWidth="0">
           <Image Source="icon:expand" Width="15" Height="15" />

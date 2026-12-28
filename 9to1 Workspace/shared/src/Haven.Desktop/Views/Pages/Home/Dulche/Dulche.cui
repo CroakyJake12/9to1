@@ -20,21 +20,26 @@
         <Text id="dulche-message" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Dulche run status" IsVisible="{Binding HasRunStatus, fallback=false}" />
         <Container id="dulche-library" Type="Vertical Stack" CellGap="15" IsVisible="{Binding LibraryVisible, fallback=true}" AccessibleName="Configured local models">
           <Container Type="Wrap" CellGap="12">
-            <Text Text="Dulche on this device" FontSize="20" FontRole="SectionTitle" VerticalAlignment="Center" />
+            <Text Text="On this device" FontSize="20" FontRole="SectionTitle" VerticalAlignment="Center" />
             <Text Text="{Binding LocalModelCount}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
           </Container>
-          <Input id="dulche-library-search" Type="Text" AccessibleName="Search your local models" PlaceholderText="Search your models" HorizontalAlignment="Stretch" MinHeight="40" />
-          <Text Text="Inspect a model before choosing Load or Send. Selecting it here does not start inference." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           <Repeat Source="{Binding LocalModels}" As="local" Key="{Binding local.id}" Panel="Vertical Stack">
-            <Container id="dulche-local-card" Type="Vertical Stack" Padding="18" Margin="0 0 0 10" CellGap="9" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
-              <Text Text="{Binding local.name}" FontSize="17" FontWeight="750" TextWrapping="Wrap" />
-              <Text Text="{Binding local.state}" FontSize="12" FontWeight="600" TextWrapping="Wrap" />
-              <Text Text="{Binding local.route}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-              <Text Text="{Binding local.context}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
-              <Button id="dulche-local-details" Action="InspectLocalModel" Content="Details" AccessibleName="{Binding local.detailslabel}" HorizontalAlignment="Left" MinHeight="32" Padding="12 6" CornerRadius="{Resource CuiControlRadius}" />
+            <Container id="dulche-local-card" Type="Grid" ColumnSizes="44 1fr Auto" Padding="18" Margin="0 0 0 10" CellGap="14" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
+              <Container Type="Overlay" Width="44" Height="44" VerticalAlignment="Center" CornerRadius="12" Background="{Resource CuiPanel2Brush}">
+                <Text Text="{Binding local.initial}" FontSize="22" FontWeight="800" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Container>
+              <Container Type="Vertical Stack" Column="1" CellGap="6">
+                <Container Type="Wrap" CellGap="9">
+                  <Text Text="{Binding local.name}" FontSize="17" FontWeight="750" TextWrapping="Wrap" />
+                  <Text Text="{Binding local.state}" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" FontSize="12" FontWeight="600" TextWrapping="Wrap" />
+                </Container>
+                <Text Text="{Binding local.route}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text Text="{Binding local.context}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
+              <Button id="dulche-local-details" Action="InspectLocalModel" Content="Details" AccessibleName="{Binding local.detailslabel}" Column="2" VerticalAlignment="Center" MinHeight="32" Padding="12 6" CornerRadius="{Resource CuiControlRadius}" />
             </Container>
           </Repeat>
-          <Text Text="No configured models match this view. Find or install models from the catalogue." IsVisible="{Binding LocalModelsEmpty, fallback=false}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="No matching models on this device." IsVisible="{Binding LocalModelsEmpty, fallback=false}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
         <Container id="dulche-selected-details" Type="Vertical Stack" CellGap="8" IsVisible="{Binding DetailsVisible, fallback=false}">
           <Container Type="Vertical Stack" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" Padding="10" CellGap="4">

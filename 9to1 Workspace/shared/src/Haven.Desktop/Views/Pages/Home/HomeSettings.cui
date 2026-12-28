@@ -1075,10 +1075,6 @@
                      VerticalScrolling="True" HorizontalScrolling="False" MaxWidth="1040" FollowContentWidth="True" Padding="{Binding SettingsLayoutPadding}" CellGap="30">
             <Container id="home-settings-layout-heading" Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
               <Text id="home-settings-layout-title" Text="Layout" FontSize="24" FontRole="PageTitle" VerticalAlignment="Center" />
-              <Container ID="settings-layout-switcher" Column="1" Type="Horizontal Stack" Class="cui-segmented" CellGap="2" Padding="4" Background="{Resource CuiInputSurfaceBrush}" CornerRadius="21" IsVisible="{Binding SideSwitcher, fallback=false}">
-                <Button ID="settings-edit-toolbar" Action="Sidebar.Toolbar" Content="Toolbar" Selected="{Binding SideOther}" SelectionRole="Navigation" Interactive="{Binding SideSwitchable}" MinHeight="33" Padding="14 6" FontSize="13" FontWeight="650" Background="Transparent" CornerRadius="17" BorderWidth="0" />
-                <Button ID="settings-edit-sidebar" Action="Sidebar.Sidebar" Content="Home sidebar" Selected="{Binding SideVisible}" SelectionRole="Navigation" Interactive="{Binding SideSwitchable}" MinHeight="33" Padding="14 6" FontSize="13" FontWeight="650" Background="Transparent" CornerRadius="17" BorderWidth="0" />
-              </Container>
             </Container>
             <Container id="content-width" Type="Vertical Stack" CellGap="8" IsVisible="{Binding ContentWidthAvailable, fallback=false}">
               <Text Text="Content width" FontSize="17" FontRole="SectionTitle" />
@@ -1094,6 +1090,10 @@
                 </Container>
               </Container>
             </Container>
+            <Container ID="settings-layout-switcher" HorizontalAlignment="Left" Type="Horizontal Stack" Class="cui-segmented" CellGap="2" Padding="4" Background="{Resource CuiInputSurfaceBrush}" CornerRadius="21" IsVisible="{Binding SideSwitcher, fallback=false}">
+                <Button ID="settings-edit-toolbar" Action="Sidebar.Toolbar" Content="Toolbar" Selected="{Binding SideOther}" SelectionRole="Navigation" Interactive="{Binding SideSwitchable}" MinHeight="33" Padding="14 6" FontSize="13" FontWeight="650" Background="Transparent" CornerRadius="17" BorderWidth="0" />
+                <Button ID="settings-edit-sidebar" Action="Sidebar.Sidebar" Content="Home sidebar" Selected="{Binding SideVisible}" SelectionRole="Navigation" Interactive="{Binding SideSwitchable}" MinHeight="33" Padding="14 6" FontSize="13" FontWeight="650" Background="Transparent" CornerRadius="17" BorderWidth="0" />
+              </Container>
             <Container ID="side-editor" Type="Vertical Stack" CellGap="12" AccessibleName="Customise Home sidebar" IsVisible="{Binding SideVisible, fallback=false}">
               <Container ID="side-editor-top" Type="Grid" ColumnSizes="1fr Auto Auto Auto Auto" CellGap="6">
                 <Text ID="side-home-heading" Text="Home sidebar" FontSize="17" FontRole="SectionTitle" VerticalAlignment="Center" TextWrapping="Wrap" />

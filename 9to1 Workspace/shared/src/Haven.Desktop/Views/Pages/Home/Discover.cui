@@ -114,7 +114,7 @@
   <Theme Name="user_preference">
     <Page id="home-models-page" AccessibleName="Home models" Role="main" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
       <Container Type="Overlay" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-      <Container id="discover-root" Type="Vertical Stack" Padding="{Binding models.padding}" CellGap="{Binding models.spacing, fallback=16}" VerticalScrolling="True" HorizontalScrolling="False" MinWidth="0" Background="{Resource CuiTransparentBrush}">
+      <Container id="discover-root" Type="Vertical Stack" MaxWidth="1360" FollowContentWidth="True" Padding="{Binding models.padding}" CellGap="{Binding models.spacing, fallback=16}" VerticalScrolling="True" HorizontalScrolling="False" MinWidth="0" Background="{Resource CuiTransparentBrush}">
         <Container Type="Grid" ColumnSizes="{Binding models.headerColumns}" RowSizes="{Binding models.headerRows}" CellGap="16" IsVisible="{Binding models.headingVisible, fallback=true}">
           <Container Type="Grid" ColumnSizes="Auto 1fr" VerticalAlignment="Center">
             <Button id="catalogue-back" IsVisible="{Binding models.inMarketplace, fallback=false}" Action="models.back"
@@ -136,7 +136,7 @@
           <Container Type="Wrap" CellGap="4" AccessibleName="Model Hub sections">
             <Button id="discover-tab" Content="Discover" Action="models.discover" Selected="{Binding models.discover}" MinHeight="{Binding models.navigationMinHeight, fallback=38}" Padding="{Binding models.navigationPadding}" FontSize="{Binding models.navigationFontSize, fallback=13}"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" CornerRadius="{Binding models.navigationRadius}" BorderWidth="0" />
-            <Button id="discover-downloaded-models" Content="Downloaded Models" Action="models.downloaded" Selected="{Binding models.downloaded}" MinHeight="{Binding models.navigationMinHeight, fallback=38}" Padding="{Binding models.navigationPadding}" FontSize="{Binding models.navigationFontSize, fallback=13}"
+            <Button id="discover-downloaded-models" Content="My Models" Action="models.downloaded" Selected="{Binding models.downloaded}" MinHeight="{Binding models.navigationMinHeight, fallback=38}" Padding="{Binding models.navigationPadding}" FontSize="{Binding models.navigationFontSize, fallback=13}"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" CornerRadius="{Binding models.navigationRadius}" BorderWidth="0" />
             <Button id="discover-created-models" Content="Created Models" Action="models.created" Selected="{Binding models.created}" MinHeight="{Binding models.navigationMinHeight, fallback=38}" Padding="{Binding models.navigationPadding}" FontSize="{Binding models.navigationFontSize, fallback=13}"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" CornerRadius="{Binding models.navigationRadius}" BorderWidth="0" />
@@ -175,17 +175,16 @@
               <Input id="discover-search" Column="1" Type="Text" PlaceholderText="Search models or capabilities" AccessibleName="Search model catalogue"
                      MinWidth="0" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="0" VerticalContentAlignment="Center" />
             </Container>
-            <Container Type="Horizontal Stack" CellGap="10" Column="{Binding models.searchActionColumn}" Row="{Binding models.searchActionRow}" VerticalAlignment="Center">
+            <Container IsVisible="{Binding models.showQuickFilters}" Type="Horizontal Stack" CellGap="10" Column="{Binding models.searchActionColumn}" Row="{Binding models.searchActionRow}" VerticalAlignment="Center">
               <Text Text="Runs on" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
               <Input id="discover-locality" Type="Select" AccessibleName="Model location" Width="155" MinHeight="42" />
               <Button id="discover-refresh" AccessibleName="Refresh registered model providers" Tooltip="Refresh registered model providers" Width="36" Height="36"
                       Padding="9" Background="{Resource CuiTransparentBrush}" BorderWidth="0"><Image Source="icon:refresh" Width="18" Height="18" /></Button>
             </Container>
           </Container>
-          <Container Type="Wrap" CellGap="5" AccessibleName="Model capabilities">
+          <Container Type="Wrap" CellGap="5" IsVisible="{Binding models.showQuickFilters}" AccessibleName="Model capabilities">
             <Button id="discover-filter-all" Content="All models" Action="FilterAllModels" Selected="{Binding models.filterAll}" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0" FontSize="13" FontWeight="600" MinHeight="36" Padding="13 8" CornerRadius="{Binding models.navigationRadius}" />
             <Button id="discover-filter-chat" Content="Chat" Action="FilterChatModels" Selected="{Binding models.filterChat}" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0" FontSize="13" FontWeight="600" MinHeight="36" Padding="13 8" CornerRadius="{Binding models.navigationRadius}" />
-            <Button id="discover-filter-code" Content="Code" Action="FilterCodeModels" Selected="{Binding models.filterCode}" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0" FontSize="13" FontWeight="600" MinHeight="36" Padding="13 8" CornerRadius="{Binding models.navigationRadius}" />
             <Button id="discover-filter-vision" Content="Vision" Action="FilterVisionModels" Selected="{Binding models.filterVision}" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0" FontSize="13" FontWeight="600" MinHeight="36" Padding="13 8" CornerRadius="{Binding models.navigationRadius}" />
             <Button id="discover-filter-speech" Content="Speech" Action="FilterSpeechModels" Selected="{Binding models.filterSpeech}" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0" FontSize="13" FontWeight="600" MinHeight="36" Padding="13 8" CornerRadius="{Binding models.navigationRadius}" />
             <Button id="discover-filter-image" Content="Image" Action="FilterImageModels" Selected="{Binding models.filterImage}" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0" FontSize="13" FontWeight="600" MinHeight="36" Padding="13 8" CornerRadius="{Binding models.navigationRadius}" />
@@ -193,6 +192,9 @@
             <Button id="discover-more-filters" Content="{Binding models.moreFiltersLabel, fallback=More filters}" Action="models.filters" Selected="{Binding models.filtersExpanded}" AccessibleName="More model filters" FontSize="13" FontWeight="600" MinHeight="36" Padding="13 8" Background="{Resource CuiTransparentBrush}" BorderWidth="0" />
           </Container>
           <Container id="discover-advanced-filters" Type="Vertical Stack" CellGap="10" IsVisible="{Binding models.filtersExpanded, fallback=false}">
+            <Container Type="Wrap" CellGap="6">
+            <Button id="discover-filter-code" Content="Code" Action="FilterCodeModels" Selected="{Binding models.filterCode}" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0" FontSize="13" FontWeight="600" MinHeight="36" Padding="13 8" CornerRadius="{Binding models.navigationRadius}" />
+            </Container>
             <Container Type="Vertical Stack" CellGap="4">
               <Text Text="Capability" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
               <Input id="discover-category" Type="Select" AccessibleName="Model capability category" HorizontalAlignment="Stretch" />
@@ -250,7 +252,6 @@
             </Repeat>
           </Container>
         </Container>
-        <Container id="discover-dulche-mount" Type="Vertical Stack" IsVisible="{Binding models.dulcheVisible, fallback=false}" AccessibleName="Dulche local models and inference" />
         <Container id="discover-huggingface-mount" Type="Vertical Stack" IsVisible="{Binding models.huggingFaceVisible, fallback=false}" AccessibleName="Hugging Face model search and verified installation" />
         <Container id="discover-shortlist" Type="Vertical Stack" CellGap="9" IsVisible="{Binding models.recommending, fallback=false}">
           <Text Text="{Binding models.suggestionHeading}" FontSize="16" FontRole="SectionTitle" Margin="3 0" TextWrapping="Wrap" />
@@ -296,6 +297,21 @@
             </Container>
           </Repeat>
         </Container>
+        <Container id="my-models-offline" Type="Vertical Stack" CellGap="8" IsVisible="{Binding models.hasOfflineProfiles}">
+          <Text Text="Saved profiles" FontSize="17" FontRole="SectionTitle" />
+          <Repeat Source="{Binding models.offlineProfiles}" As="profile" Key="{Binding profile.key}">
+            <Container id="offline-profile-card" Type="Grid" ColumnSizes="44 1fr" CellGap="16" Padding="18" Margin="0 0 0 6" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
+              <Container Type="Overlay" Width="44" Height="44" CornerRadius="12" Background="{Resource CuiPanel2Brush}">
+                <Image Source="icon:cpu" Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Container>
+              <Container Column="1" Type="Vertical Stack" CellGap="5">
+                <Text Text="{Binding profile.name}" FontSize="17" FontRole="SectionTitle" TextWrapping="Wrap" />
+                <Text Text="Currently unavailable. Refresh the provider to reconnect." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
+            </Container>
+          </Repeat>
+        </Container>
+        <Container id="discover-dulche-mount" Type="Vertical Stack" IsVisible="{Binding models.dulcheVisible, fallback=false}" AccessibleName="Dulche local models and inference" />
         <Container id="discover-empty" Type="Vertical Stack" CellGap="8" Padding="24" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}" IsVisible="{Binding models.empty, fallback=false}">
           <Text Text="No models in this view" FontSize="19" FontRole="SectionTitle" />
           <Text Text="Change your filters, refresh providers or choose Add model." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />

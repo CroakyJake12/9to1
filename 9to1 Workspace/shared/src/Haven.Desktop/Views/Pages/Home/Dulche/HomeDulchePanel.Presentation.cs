@@ -41,6 +41,8 @@ internal sealed partial class HomeDulchePanel : ICuiWritableBindingContext, ICui
         value = path.ToLowerInvariant() switch
         {
             "id" => model.Id, "target" => model, "name" => model.Label,
+            "initial" => string.IsNullOrWhiteSpace(model.Label) ? "•" :
+                System.Globalization.StringInfo.GetNextTextElement(model.Label.Trim()).ToUpperInvariant(),
             "state" => StateLabel(model),
             "route" => string.Join(" · ", new[] { Value(model.Data, "engine"), Value(model.Data, "gpu"), Value(model.Data, "quantization") }.Where(text => text.Length > 0)),
             "context" => ReportedContext(model.Data) is { } context ? $"{context:N0} tokens configured" : "Context not reported",
@@ -76,6 +78,14 @@ internal sealed partial class HomeDulchePanel : ICuiWritableBindingContext, ICui
             ModelDetailsRequested?.Invoke(this, EventArgs.Empty);
             return Task.CompletedTask;
         }, cancellationToken));
+    }
+
+    private string _libraryQuery = "";
+    internal void FilterLibrary(string query)
+    {
+        if (_libraryQuery == query) return;
+        _libraryQuery = query;
+        RefreshModelRows();
     }
 
     internal void ShowLibrary()
@@ -115,7 +125,7 @@ internal sealed partial class HomeDulchePanel : ICuiWritableBindingContext, ICui
 
     private void RefreshModelRows()
     {
-        var query = Input("library-search").Text?.Trim() ?? string.Empty;
+        var query = _libraryQuery;
         _modelRows = (Select("model").ItemsSource as Item[] ?? []).Where(model =>
             query.Length == 0 || string.Join(' ', model.Label, model.Id, Value(model.Data, "engine"),
                 Value(model.Data, "gpu"), Value(model.Data, "state")).Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();

@@ -74,14 +74,14 @@ public static class CuiThemeCatalog
             .45, .65, .6, .9, .65, 1.15)
     ];
 
-    // Specification V8 s2.C.a.ii.1: the picker shows all nine built-ins in this
-    // order. (The stale V6 rule that hid Metallic and Western is superseded.)
+    // Review 12 H20 retires these two presets from selection only. All and
+    // FindBuiltIn still resolve existing profiles and custom base themes.
     public static IReadOnlyList<CuiThemeExpression> Visible { get; } =
-        All.OrderBy(theme => theme.Theme switch
+        All.Where(theme => theme.Theme is not (CuiTheme.Metallic or CuiTheme.Western))
+           .OrderBy(theme => theme.Theme switch
             {
                 CuiTheme.Professional => 0, CuiTheme.Glow => 1, CuiTheme.Playful => 2,
-                CuiTheme.FrostedGlass => 3, CuiTheme.Bubble => 4, CuiTheme.Metallic => 5,
-                CuiTheme.Retro => 6, CuiTheme.Western => 7, _ => 8
+                CuiTheme.FrostedGlass => 3, CuiTheme.Bubble => 4, CuiTheme.Retro => 5, _ => 6
             }).ToArray();
 
     /// <summary>

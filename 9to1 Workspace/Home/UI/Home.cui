@@ -391,7 +391,7 @@
                       <Container id="home-theme-gallery" IsVisible="{Binding HomeThemeGalleryVisible, fallback=true}" Type="Vertical Stack" Padding="{Binding HomeAppearanceSectionPadding, fallback=0}" CellGap="16">
                         <Container id="home-theme-grid" Type="Wrap" CellGap="{Binding HomeThemeTileGap, fallback=12}">
                           <Repeat id="home-theme-options" Source="{Binding HomeThemeChoices}" As="option" Key="{Binding option.Key}">
-                            <Button id="home-theme-option" action="ApplyHomeAppearanceOption" AccessibleName="{Binding option.Name}" Selected="{Binding option.IsSelected}" IsEnabled="{Binding HomeAppearanceAvailable, fallback=false}" Width="{Binding HomeThemeTileWidth, fallback=220}" MinHeight="{Binding HomeThemeTileHeight, fallback=148}" Padding="{Binding HomeThemeTilePadding, fallback=12}" CornerRadius="14" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" Background="{Resource CuiPanelBrush}" BorderWidth="{Binding option.TileBorderWidth, fallback=0}">
+                            <Button id="home-theme-option" action="ApplyHomeAppearanceOption" Tooltip="{Binding option.Hint}" AccessibleName="{Binding option.Name}" Selected="{Binding option.IsSelected}" IsEnabled="{Binding HomeAppearanceAvailable, fallback=false}" Width="{Binding HomeThemeTileWidth, fallback=220}" MinHeight="{Binding HomeThemeTileHeight, fallback=148}" Padding="{Binding HomeThemeTilePadding, fallback=12}" CornerRadius="14" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" Background="{Resource CuiPanelBrush}" BorderWidth="{Binding option.TileBorderWidth, fallback=0}">
                               <Container Type="Vertical Stack" CellGap="8">
                                 <If Condition="{Binding option.HasPreview}">
                                   <Container id="home-theme-preview" Type="Grid" ColumnSizes="1fr 2.7fr 1.3fr" CellGap="8" Height="{Binding HomeThemePreviewHeight, fallback=60}" Padding="12" CornerRadius="{Binding option.PreviewPanelRadius, fallback=14}" Background="{Binding option.PreviewPanel}">
@@ -400,9 +400,12 @@
                                     <Container id="home-theme-primary-sample" Type="Overlay" Column="2" Height="16" CornerRadius="{Binding option.PreviewAccentRadius, fallback=8}" VerticalAlignment="Center" Background="{Binding option.PreviewAccent}" />
                                   </Container>
                                 </If>
-                                <Container id="home-theme-caption-row" Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
+                                <Container id="home-theme-caption-row" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="6">
                                   <Text id="home-theme-choice-name" Text="{Binding option.Name}" FontSize="{Binding HomeThemeTitleSize, fallback=15}" FontWeight="{Binding option.TitleWeight, fallback=700}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                  <Image id="home-theme-selected-mark" Column="1" IsVisible="{Binding option.ShowSelectionCheck, fallback=false}" Source="icon:check-circle" Width="18" Height="18" VerticalAlignment="Center" />
+                                  <Container id="home-theme-construction" Type="Overlay" Column="1" Width="19" Height="19" CornerRadius="10" IsVisible="{Binding option.Unfinished, fallback=false}" Background="{Resource CuiConstructionBrush}" IsHitTestVisible="False">
+                                    <Text Text="!" FontSize="13" FontWeight="800" Foreground="{Resource CuiOnConstructionBrush}" VerticalAlignment="Center" HorizontalAlignment="Center" AccessibleName="This theme is still under construction" />
+                                  </Container>
+                                  <Image id="home-theme-selected-mark" Column="2" IsVisible="{Binding option.ShowSelectionCheck, fallback=false}" Source="icon:check-circle" Width="18" Height="18" VerticalAlignment="Center" />
                                 </Container>
                                 <Text id="home-theme-choice-caption" Text="{Binding option.Caption}" FontSize="{Binding HomeThemeCaptionSize, fallback=12}" FontWeight="550" TextWrapping="Wrap" />
                               </Container>

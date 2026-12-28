@@ -279,8 +279,11 @@ public partial class CuiContainerControl : CuiMaterialBorder, IDisposable
             _scroll.Offset = new Vector(_scroll.Offset.X, end);
     }
 
+    internal bool IsVerticalViewport => _verticalScrolling && !_horizontalScrolling;
+
     public void SetScrolling(bool? horizontal = null, bool? vertical = null)
     {
+        var previousViewport = IsVerticalViewport;
         if (horizontal is { } h) _horizontalScrolling = h;
         if (vertical is { } v) _verticalScrolling = v;
         var enabled = _horizontalScrolling || _verticalScrolling;
@@ -307,6 +310,7 @@ public partial class CuiContainerControl : CuiMaterialBorder, IDisposable
             : _horizontalOverflowArrows ? Avalonia.Controls.Primitives.ScrollBarVisibility.Hidden
             : Avalonia.Controls.Primitives.ScrollBarVisibility.Auto;
         _scroll.VerticalScrollBarVisibility = _verticalScrolling ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
+        if (IsVerticalViewport != previousViewport) CuiPropertyPresentation.UpdateViewport(this);
     }
 
     /// <summary>Replace the horizontal rail with CUI directional overflow controls.

@@ -232,7 +232,7 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
             var problem = offline.Length > 0 ? "Unavailable providers · " + string.Join(", ", offline) : "";
             SetDiscoverValue(_status, "Text", _observedModelCount <= MaximumObservedModels ? problem :
                 $"Showing up to {MaximumObservedModels} of {_observedModelCount} models. Narrow your search and refresh.\n" + problem);
-            if (_view == "catalogue" && _shortlist is null)
+            if (_view is ("catalogue" or "discover") && _shortlist is null)
                 await ReadRecommendationsAsync(token);
             if (Current(generation, token) && _view == "catalogue" && _catalogueSource == "huggingface" && !_huggingFaceActivated && !_reviewingDownload)
             {

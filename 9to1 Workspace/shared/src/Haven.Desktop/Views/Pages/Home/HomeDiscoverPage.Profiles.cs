@@ -7,7 +7,7 @@ using HavenOS.Home.Discover;
 namespace Haven.Desktop.Views.Pages.Home;
 
 /// <summary>
-/// V7 s13.C Downloaded Models → Model Profiles and Roles. It lists only the saved model
+/// V7 s13.C My Models → Model Profiles and Roles. It lists only the saved model
 /// profiles owned by the authenticated local profile, resolves each against the current
 /// catalogue, and opens the real profile editor. A saved profile whose model is no longer in
 /// the catalogue stays listed but is not presented as available.
@@ -109,6 +109,12 @@ public sealed partial class HomeDiscoverPage
         _savedProfileRows = _savedProfiles.Select(listing => new SavedProfileRow(listing,
             catalogue.GetValueOrDefault(listing.ModelStableKey))).ToArray();
         _bindings.Set("models.profileRows", _savedProfileRows);
+        // A saved profile can outlive a provider outage. Only display saved
+        // metadata here, never fabricate a usable route from a stale entry.
+        var offline = _savedProfileRows.Where(row => row.Current == null &&
+            row.Listing.DisplayName.Contains(_search.Text?.Trim() ?? "", StringComparison.OrdinalIgnoreCase)).ToArray();
+        _bindings.Set("models.offlineProfiles", offline);
+        _bindings.Set("models.hasOfflineProfiles", _view == "mine" && offline.Length != 0);
         _bindings.Set("models.profilesVisible", _view == "profiles");
         _bindings.Set("models.profilesEmpty", _view == "profiles" && !_savedProfilesBusy &&
             _savedProfileRows.Length == 0);
