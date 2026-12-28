@@ -2005,6 +2005,12 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 fencePersistedInput: UsesSharedPersistedChatSnapshot(originalConversation) &&
                     _conversations is IConversationAdmittedChatInputRepository && _sessions.SupportsPersistedChatInputAdmission)
             : null; // Regeneration reuses persisted input and never consumes the composer draft.
+        // Freeze selections with this draft. An attachment is relevance only. The
+        // action ceiling, current catalogue and runtime permissions still apply.
+        var availableForSend = ActiveCapabilitiesForCurrentChat();
+        var selectedForSend = regeneration is null
+            ? _taskAttachments.Capabilities.Select(ActiveCapability.FromDefinition).Intersect(availableForSend).ToArray()
+            : Array.Empty<ActiveCapability>();
         PersistedChatInputIntent? admittedPersistedInput = null;
         string? persistedInputRefusal = null;
         IReadOnlyList<string>? exactImages = null;
@@ -2324,7 +2330,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                                instruction,
                                admittedModel,
                                _effortOverride ?? _preferences.DefaultEffort,
-                               [],
+                               selectedForSend,
                                _activeAgent?.Name ?? "Haven",
                                _activeAgent?.Instructions ?? string.Empty,
                                DuoMode.Solo,
@@ -2353,7 +2359,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                                filePermission: _preferences.FilePermission,
                                commandPermission: _preferences.CommandPermission,
                                browserPermission: _preferences.BrowserPermission,
-                               availableCapabilities: ActiveCapabilitiesForCurrentChat(),
+                               availableCapabilities: availableForSend,
                                taskExecutionIntent: TaskRunExecutionIntent.OrdinaryConversation,
                                userInputCommitted: (committedInput, _) => OnInputCommittedAsync(committedInput), expectedBranchId: regeneration?.BranchId,
                                existingUserInput: regeneration?.UserInput), PublishOriginalStreamEventAsync).ConfigureAwait(false);

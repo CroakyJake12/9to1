@@ -11,6 +11,7 @@ public sealed class ChatOrdinaryOriginalInvocation
     private sealed record Source(Task Actual, Role Role, CancellationToken Token);
     internal readonly ChatSessionService Issuer;
     internal bool CanReportProviderFailure { get; init; }
+    internal CapabilityRegistryService? ChatCapabilityRegistry { get; init; }
     private readonly Action<Action> _scope;
     private readonly CancellationToken _business;
     private readonly object _gate = new();
@@ -56,6 +57,7 @@ public sealed class ChatOrdinaryOriginalInvocation
             lock (_gate) _originalStreams.Add(actual);
             return actual;
         }), body: false);
+    internal Task<T> ProviderCall<T>(Func<Task<T>> source) => Capture(source, Role.ProviderMove, _business);
     internal Task Write(Func<Task> source) => Capture(source, Role.DurableWrite, _business);
     internal Task<T> WriteResult<T>(Func<Task<T>> source) => Capture(source, Role.DurableWrite, _business);
     // Child memory originals include independent owner cleanup. Their role is unknown

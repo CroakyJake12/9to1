@@ -1,0 +1,108 @@
+using Haven.Core;
+
+namespace Haven.Application;
+
+/// <summary>One immutable selection issued from the current capability owner.
+/// Neither a prompt nor discovery of a connector selects its external account.</summary>
+internal sealed class ChatToolSelection(CapabilityRegistryService registry, CapabilityPlatform platform,
+    IReadOnlyList<CapabilityDefinition> sources)
+{
+    internal IReadOnlyList<ActiveCapability> Capabilities { get; } =
+        Array.AsReadOnly(sources.Select(ActiveCapability.FromDefinition).ToArray());
+
+    internal static async Task<ChatToolSelection> CaptureAsync(CapabilityRegistryService registry,
+        IReadOnlyCollection<ActiveCapability> available, IReadOnlyCollection<ActiveCapability> selected,
+        IReadOnlySet<ToolCapability> requested, bool clock, OriginalSpacePolicySnapshot? space,
+        CancellationToken token)
+    {
+        var platform = OperatingSystem.IsAndroid() ? CapabilityPlatform.Android :
+            OperatingSystem.IsWindows() ? CapabilityPlatform.Windows : CapabilityPlatform.Linux;
+        var policy = space?.Policy;
+        var mayUseConnections = policy is null || policy.Context.WebAccess == SpaceWebAccessPolicy.Allowed &&
+            !policy.DisabledCapabilityKinds.Contains(SpaceCapabilityKind.ConnectedApp) &&
+            !policy.Capabilities.Any(row => row.Kind == SpaceCapabilityKind.ConnectedApp &&
+                row.Override == SpaceCapabilityOverride.Disabled);
+        var requestedSources = available.Where(item => item.Key switch
+        {
+            "web-search" => requested.Contains(ToolCapability.WebSearch),
+            "current-time" => clock,
+            "browser-use" => selected.Contains(item) && requested.Contains(ToolCapability.Browser),
+            _ when selected.Contains(item) && mayUseConnections => item.ImplementationKey switch
+            {
+                "connection.calendar" => true,
+                "connection.mcp" => policy is null || !policy.DisabledCapabilityKinds.Contains(SpaceCapabilityKind.Mcp)
+                    && !policy.Capabilities.Any(row => row.Kind == SpaceCapabilityKind.Mcp &&
+                        row.Override == SpaceCapabilityOverride.Disabled),
+                _ => item.ImplementationKey.StartsWith(PluginToolRuntime.ImplementationKeyPrefix, StringComparison.Ordinal)
+            },
+            _ => false
+        }).ToHashSet();
+        if (requestedSources.Count == 0 || RuntimeSafetyState.IsSafeMode || space?.CapturedContext is not null)
+            return new(registry, platform, []);
+        var catalogue = await registry.DiscoverAsync(platform, token).ConfigureAwait(false);
+        var admitted = catalogue.Where(item => item.IsEnabled && item.IsAgentUsable &&
+            item.Availability is CapabilityAvailability.Available or CapabilityAvailability.PermissionRequired &&
+            requestedSources.Contains(ActiveCapability.FromDefinition(item)) &&
+            (item.IsBuiltIn
+                ? CapabilityRegistryCatalog.BuiltIns.Any(builtIn => builtIn.Id == item.Id &&
+                    builtIn.Key == item.Key && builtIn.ImplementationKey == item.ImplementationKey)
+                : item.ImplementationKey.StartsWith(PluginToolRuntime.ImplementationKeyPrefix, StringComparison.Ordinal) ||
+                    ExternalConnectionNaming.IsConnectionCapability(item.Key) && item.ProviderId == "haven.connections"))
+            .ToArray();
+        if (admitted.GroupBy(item => item.Key, StringComparer.OrdinalIgnoreCase).Any(group => group.Count() != 1))
+            throw new InvalidOperationException("Multiple providers identify the same Chat tool. Refresh the capability list.");
+        return new(registry, platform, admitted);
+    }
+
+    internal bool Offers(ToolRuntimeKind runtime, string name) => runtime switch
+    {
+        ToolRuntimeKind.NativeClock => name == NativeClock.ToolName && Has("current-time"),
+        ToolRuntimeKind.Browser => name is "web_search" or "web_fetch" ? Has("web-search") : Has("browser-use"),
+        ToolRuntimeKind.Mcp => sources.Any(row => row.ImplementationKey == "connection.mcp"),
+        ToolRuntimeKind.Calendar => sources.Any(row => row.ImplementationKey == "connection.calendar"),
+        ToolRuntimeKind.Plugin => sources.Any(row => row.ImplementationKey.StartsWith(
+            PluginToolRuntime.ImplementationKeyPrefix, StringComparison.Ordinal)),
+        _ => false
+    };
+
+    private bool Has(string key) => sources.Any(row => row.IsBuiltIn && row.Key == key);
+
+    /// <summary>Validate the whole typed batch before dispatching its first member.
+    /// Provider text, repeated ids, unoffered names and partial batches cannot act.</summary>
+    internal static OllamaToolResponse RequireOfferedResponse(OllamaToolResponse? response,
+        IReadOnlyList<OllamaToolDefinition> offered, HashSet<string> issued, int remaining)
+    {
+        if (response?.EffectiveModel is not { } model || response.ToolCalls is null ||
+            !model.Supports(ToolCapability.Tools) || response.ToolCalls.Count > remaining)
+            throw new InvalidOperationException("The model did not return an eligible tool response within the action limit.");
+        var verified = new List<OllamaToolCall>(response.ToolCalls.Count);
+        foreach (var call in response.ToolCalls)
+        {
+            if (call is null || call.Arguments is null || string.IsNullOrWhiteSpace(call.Name) ||
+                !offered.Any(definition => definition.Name == call.Name) ||
+                call.Id is { } id && (string.IsNullOrWhiteSpace(id) || !issued.Add(id)))
+                throw new InvalidDataException("The model returned a repeated or unrequested tool call.");
+            var arguments = call.Arguments.ToDictionary(pair => pair.Key, pair => pair.Value.Clone(), StringComparer.Ordinal);
+            verified.Add(call with { Arguments = new System.Collections.ObjectModel.ReadOnlyDictionary<string,
+                System.Text.Json.JsonElement>(arguments) });
+        }
+        return response with { ToolCalls = verified.AsReadOnly() };
+    }
+
+    internal async Task ValidateAsync(Conversation conversation, ChatMessage input,
+        IConversationBranchInvocation? branch, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (RuntimeSafetyState.IsSafeMode || sources.Count == 0)
+            throw new InvalidOperationException("Tools are no longer available for this message.");
+        var current = await registry.DiscoverAsync(platform, token).ConfigureAwait(false);
+        if (sources.Any(source => !current.Contains(source)))
+            throw new InvalidOperationException("The selected tools changed. Review the current tools and ask again.");
+        if (!conversation.IsTemporary)
+        {
+            if (branch is not IConversationPendingInput pending)
+                throw new InvalidOperationException("Chat cannot verify the original pending message.");
+            await pending.ValidatePendingInputAsync(conversation, input, token).ConfigureAwait(false);
+        }
+    }
+}

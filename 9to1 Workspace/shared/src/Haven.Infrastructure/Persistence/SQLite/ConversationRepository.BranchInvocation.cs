@@ -147,7 +147,7 @@ public sealed partial class ConversationRepository
     }
 
     private sealed class BranchInvocation(ConversationRepository owner, Guid conversationId, Guid? requestedBranchId,
-        PersistedChatInputIntent? admittedIntent = null) : IConversationAdmittedChatInputInvocation, IConversationBranchPromptContextSource, ITranslationVariantSink
+        PersistedChatInputIntent? admittedIntent = null) : IConversationAdmittedChatInputInvocation, IConversationPendingInput, IConversationBranchPromptContextSource, ITranslationVariantSink
     {
         private readonly SemaphoreSlim _operations = new(1, 1);
         private int _closed;
@@ -208,6 +208,47 @@ public sealed partial class ConversationRepository
         }
 
         private bool _admittedInputAttempted;
+
+        public async Task ValidatePendingInputAsync(Conversation conversation, ChatMessage input, CancellationToken cancellationToken)
+        {
+            await _operations.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                ObjectDisposedException.ThrowIf(Volatile.Read(ref _closed) != 0, this);
+                if (_input is not { } accepted || !ReferenceEquals(accepted.Message, input) ||
+                    conversation.Id != ConversationId || _firstReply is not null)
+                    throw new InvalidOperationException("This action has no pending input on its original branch.");
+
+                // An approval can sit on screen while another tab edits, answers, archives
+                // or switches this turn. Read all facts from one short snapshot after the wait.
+                await using var connection = await owner.BranchInvocationFactory.OpenAsync(cancellationToken).ConfigureAwait(false);
+                await using var transaction = connection.BeginTransaction(deferred: true);
+                await using var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = """
+                    SELECT c.* FROM conversations AS c
+                    JOIN conversation_branches AS b ON b.conversation_id=c.id AND b.is_current=1
+                    JOIN conversation_turns AS t ON t.branch_id=b.id AND t.conversation_id=c.id
+                    WHERE c.id=$chat AND b.id=$branch AND t.id=$turn AND t.user_message_id=$input
+                      AND t.assistant_message_id IS NULL
+                      AND NOT EXISTS (SELECT 1 FROM conversation_turns AS newer
+                                      WHERE newer.branch_id=b.id AND newer.sequence>t.sequence);
+                    """;
+                command.Parameters.AddWithValue("$chat", ConversationId.ToString());
+                command.Parameters.AddWithValue("$branch", accepted.BranchId.ToString());
+                command.Parameters.AddWithValue("$turn", accepted.TurnId.ToString());
+                command.Parameters.AddWithValue("$input", input.Id.ToString());
+                var current = (await ReadConversationsAsync(command, cancellationToken).ConfigureAwait(false)).SingleOrDefault()
+                    ?? throw new InvalidOperationException("The original turn is no longer current. Ask again on the active branch.");
+                ConversationPresentationReader.DemandSameScope(conversation, current);
+                var messages = await ReadBranchMessagesAsync(connection, transaction, ConversationId, accepted.BranchId,
+                    true, cancellationToken, input.Id).ConfigureAwait(false);
+                if (messages.Count != 1 || messages[0] != input)
+                    throw new InvalidOperationException("The message changed before the action could run. Ask again.");
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            finally { _operations.Release(); }
+        }
 
         public Task AddMessageAsync(ChatMessage message, CancellationToken cancellationToken) =>
             AddMessageCoreAsync(message, [], cancellationToken);

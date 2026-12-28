@@ -38,6 +38,13 @@ public interface IConversationBranchInvocation : IAsyncDisposable
 }
 
 
+/// <summary>Recheck the actual input issued by a live branch invocation. This is a
+/// freshness check, never permission for a model to perform an action.</summary>
+public interface IConversationPendingInput
+{
+    Task ValidatePendingInputAsync(Conversation conversation, ChatMessage input, CancellationToken cancellationToken);
+}
+
 /// <summary>Frozen original normal input target. This is storage admission evidence, not
 /// a model/tool/actor permission. The existing caller must still admit its actual action.</summary>
 public sealed class PersistedChatInputIntent

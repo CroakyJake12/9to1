@@ -161,9 +161,17 @@ public sealed class ConversationApprovalPolicyService(
             JsonSerializer.Serialize(new { call.Name, call.Id, Arguments = arguments })))).ToLowerInvariant();
     }
 
-    public async Task<ConversationToolApproval> AcquireAsync(Conversation conversation, OllamaToolCall call,
+    public Task<ConversationToolApproval> AcquireAsync(Conversation conversation, OllamaToolCall call,
         ToolRuntimeKind runtime, Guid executionId, Guid actionId, string description, CancellationToken cancellationToken,
-        Action<RemediationRequest>? requestObserved = null)
+        Action<RemediationRequest>? requestObserved = null) =>
+        AcquireForDispatchAsync(conversation, call, runtime, executionId, actionId, description,
+            cancellationToken, requestObserved, requireOnce: false);
+
+    // A source-specific Ask is stricter than the conversation cadence. It permits
+    // this exact call only and cannot be converted into a standing grant.
+    internal async Task<ConversationToolApproval> AcquireForDispatchAsync(Conversation conversation, OllamaToolCall call,
+        ToolRuntimeKind runtime, Guid executionId, Guid actionId, string description, CancellationToken cancellationToken,
+        Action<RemediationRequest>? requestObserved, bool requireOnce)
     {
         Validate(conversation);
         var entry = _entries.GetOrAdd(conversation.Id, static _ => new());
@@ -183,7 +191,7 @@ public sealed class ConversationApprovalPolicyService(
         }
         try
         {
-            var ask = permit.Snapshot.Level == ConversationApprovalLevel.AskForApproval ||
+            var ask = requireOnce || permit.Snapshot.Level == ConversationApprovalLevel.AskForApproval ||
                 (permit.Snapshot.Level == ConversationApprovalLevel.ApproveForMe && Risk(runtime, call.Name) >= CapabilityRiskClass.Consequential);
             if (!ask) return permit;
             var now = DateTimeOffset.UtcNow;
@@ -191,15 +199,17 @@ public sealed class ConversationApprovalPolicyService(
             permit.RequestId = id;
             var request = new RemediationRequest(id, executionId, actionId, RemediationType.PermissionRequest,
                 "Approve " + call.Name.Replace('_', ' ') + "?",
-                SensitiveTextRedactor.Redact(description, 1200) +
-                    "\nApprove once allows only this call. Allow for this conversation changes this chat's approval policy. Always allow sets this chat to Run automatically. Source, device, model and sandbox restrictions still apply.",
+                SensitiveTextRedactor.Redact(description, 1200) + (requireOnce
+                    ? "\nOnly this request will be approved."
+                    : "\nApprove once allows only this call. Allow for this conversation changes this chat's approval policy. Always allow sets this chat to Run automatically. Source, device, model and sandbox restrictions still apply."),
                 "conversation-approval:" + conversation.Id.ToString("N"), "Conversation approval", null,
-                [], ["Approve once", "Allow for this conversation", "Always allow", "Cancel"], RemediationSensitivity.Normal,
+                [], requireOnce ? ["Approve once", "Cancel"] : ["Approve once", "Allow for this conversation", "Always allow", "Cancel"],
+                RemediationSensitivity.Normal,
                 CanRetry: false, CanResume: true, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60),
                 RemediationState.Waiting, now, now);
             var waiting = await remediations.RequestAsync(request, async (resolution, token) =>
             {
-                if (!resolution.Approved)
+                if (!resolution.Approved || requireOnce && resolution.Action != "Approve once")
                 {
                     permit.Refuse("The pending tool approval was cancelled. The tool was not dispatched.");
                     return new(false, permit.Refusal!);

@@ -86,15 +86,14 @@ public sealed partial class CapabilityRepository(ISqliteConnectionFactory factor
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = UpsertSql.Replace(
-            "is_built_in=excluded.is_built_in,is_enabled=excluded.is_enabled",
-            "is_built_in=1,is_enabled=1",
-            StringComparison.Ordinal);
+        // Refresh maintained metadata (including platform support) without resetting
+        // the user's enabled state or taking over an unrelated custom row.
+        command.CommandText = RefreshBuiltInSql;
         Bind(command, capability with { IsBuiltIn = true, IsEnabled = true });
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private const string UpsertSql = """
+    private const string InsertOrRefreshMetadataSql = """
         INSERT INTO capabilities(
           id,key,name,description,owner_app_key,icon_key,instructions,implementation_key,
           semantic_actions_json,platforms,risk_class,availability,dependencies_json,provider_id,
@@ -109,8 +108,11 @@ public sealed partial class CapabilityRepository(ISqliteConnectionFactory factor
           semantic_actions_json=excluded.semantic_actions_json,platforms=excluded.platforms,risk_class=excluded.risk_class,
           availability=excluded.availability,dependencies_json=excluded.dependencies_json,provider_id=excluded.provider_id,
           is_attachable=excluded.is_attachable,is_agent_usable=excluded.is_agent_usable,
-          is_built_in=excluded.is_built_in,is_enabled=excluded.is_enabled,updated_at=excluded.updated_at;
         """;
+    private const string UpsertSql = InsertOrRefreshMetadataSql +
+        "is_built_in=excluded.is_built_in,is_enabled=excluded.is_enabled,updated_at=excluded.updated_at;";
+    private const string RefreshBuiltInSql = InsertOrRefreshMetadataSql +
+        "is_built_in=1 WHERE capabilities.is_built_in=1 AND capabilities.key=excluded.key;";
 
     internal static CapabilityDefinition MapOriginalDatabaseRow(Microsoft.Data.Sqlite.SqliteDataReader reader) => Read(reader);
     private static CapabilityDefinition Read(Microsoft.Data.Sqlite.SqliteDataReader reader) => new(
