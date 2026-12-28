@@ -41,7 +41,7 @@ public readonly record struct ChatResponseProgress(string? History, string? Symb
         {
             var data = message.Metadata;
             if (data.TryGetValue("stages", out var value) && value.ValueKind == JsonValueKind.Array &&
-                value.GetArrayLength() <= Enum.GetValues<ChatExecutionStage>().Length)
+                value.GetArrayLength() <= 128)
                 result = Format(value.Deserialize<ChatStageDuration[]>() ?? [], null, message.Content);
             if (data.TryGetValue("tokensPerSecond", out var rate) && rate.ValueKind == JsonValueKind.Number &&
                 rate.TryGetDouble(out var speed) && speed is > 0 and < 1_000_000)
@@ -65,12 +65,16 @@ public readonly record struct ChatResponseProgress(string? History, string? Symb
     {
         var done = new List<string>();
         string? symbol = null, title = null;
-        foreach (var stage in stages)
+        for (var index = 0; index < stages.Count; index++)
         {
+            var stage = stages[index];
             if (stage.Milliseconds < 0) continue;
-            var active = stage.Stage == current;
+            // Only the final matching occurrence is live; earlier repetitions
+            // represent completed work, even if their stage name is the same.
+            var active = index == stages.Count - 1 && stage.Stage == current;
             var seconds = stage.Milliseconds / 1000 + (active ? elapsed / 1000 : 0);
-            if (!active && seconds < 1) continue;
+            // Keep short observed stages too. Omitting sub-second steps makes the
+            // timeline incomplete and can make the sequence appear to skip work.
             var (icon, action, past) = stage.Stage switch
             {
                 ChatExecutionStage.Thinking => ("🧠", "Thinking", "Thought"),
@@ -94,7 +98,7 @@ public readonly record struct ChatResponseProgress(string? History, string? Symb
             if (active) { symbol = icon; title = Label(action, seconds); }
             else done.Add($"{icon} {past} {Duration(seconds)}");
         }
-        return new(string.Join("  ·  ", done.TakeLast(4)), symbol, title);
+        return new(string.Join("\n", done), symbol, title);
     }
 
     private static bool InsideCode(string content)

@@ -6,12 +6,13 @@
       <Text Name="Model" Content="{{MODEL}}" FontSize="12" Foreground="TextSecondary" VerticalAlignment="Center" Visibility="{{MODELVISIBILITY}}" />
     </Container>
     <Container Name="MessageBody" Layout="Vertical" Width="100%" Gap="10px">
-      <Text Name="Thinking" Content="{{THINKING}}" FontSize="13" FontWeight="600" Opacity="0.68" Foreground="TextPrimary" Visibility="{{THINKINGVISIBILITY}}" />
+      <Button Name="ProgressToggle" Variant="Ghost" IconKey="chevron-down" Content="Show progress" MinHeight="32px" Padding="4px 8px" Radius="8px" FontSize="12" FontWeight="600" HorizontalAlignment="Start" Visibility="{{PROGRESSVISIBILITY}}" />
+      <Text Name="Thinking" Content="{{THINKING}}" FontSize="13" FontWeight="500" Opacity="0.8" Foreground="TextPrimary" Visibility="Collapsed" />
       <Container Name="LiveProgress" Layout="Horizontal" Gap="8px" Visibility="{{STAGEVISIBILITY}}">
         <Text Name="StageIcon" Content="{{STAGEICON}}" Width="22px" FontSize="16" VerticalAlignment="Center" />
         <Text Name="CurrentStage" Content="{{STAGE}}" FontSize="14" FontWeight="600" Opacity="0.73" Foreground="TextPrimary" VerticalAlignment="Center" />
       </Container>
-      <Markdown Name="Body" Content="{{CONTENT}}" FontSize="16" FontWeight="600" />
+      <Markdown Name="Body" Content="{{CONTENT}}" FontSize="15" FontWeight="500" />
       <Container Name="GeneratedContent" Layout="Vertical" Gap="10px" />
       <Container Name="ActivitySummary" Layout="Wrap" Gap="8px" Visibility="Collapsed">
         <Button Name="ActivityToggle" Variant="Ghost" IconKey="chevron-down" Content="Activity"
