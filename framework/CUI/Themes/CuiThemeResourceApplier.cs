@@ -484,12 +484,29 @@ public static class CuiThemeResourceApplier
         resources["CuiSelectionForegroundBrush"] = new SolidColorBrush(
             CuiContrast.EnsureForegroundContrast(palette.Text,
                 Blend(palette.Panel, palette.AccentSoft, palette.AccentSoft.A / 255d), 4.5));
+        ApplyTextSelectionResources(resources, palette.Accent, palette.Panel, palette.Text, settings.HighContrast);
         resources["CuiSelectionIndicatorBrush"] = new SolidColorBrush(palette.Accent);
         resources["CuiSelectionIndicatorRadius"] = new CornerRadius(2);
         CuiPresetSurfaceResources.Apply(resources, palette, settings);
         ApplyGlowSurfaceResources(resources, palette, settings);
         ApplyPopupRowSurface(resources, settings);
         ApplyApplicationSurfaceRoles(resources);
+    }
+
+    internal static void ApplyTextSelectionResources(
+        IResourceDictionary resources,
+        Color accent,
+        Color panel,
+        Color text,
+        bool highContrast)
+    {
+        var dark = Luminance(text) > Luminance(panel);
+        var selection = highContrast
+            ? WithAlpha(accent, 255)
+            : Blend(panel, accent, dark ? 0.44 : 0.30);
+        resources["CuiTextSelectionBrush"] = new SolidColorBrush(selection);
+        resources["CuiTextSelectionForegroundBrush"] = new SolidColorBrush(
+            CuiContrast.EnsureForegroundContrast(text, selection, 4.5));
     }
 
     // Nested rows read as a small lift from the popup itself. Keep them distinct
@@ -811,6 +828,9 @@ public static class CuiThemeResourceApplier
         // as the current tab. Unselected panels retain the reading palette.
         resources["CuiSelectionBrush"] = resources["CuiAccentPrimaryBrush"];
         resources["CuiSelectionForegroundBrush"] = resources["CuiAccentPrimaryForegroundBrush"];
+        var accentPanel = resources["CuiPanelBrush"] is ISolidColorBrush panelBrush ? panelBrush.Color : palette.Panel;
+        var accentText = resources["CuiTextBrush"] is ISolidColorBrush textBrush ? textBrush.Color : palette.Text;
+        ApplyTextSelectionResources(resources, primary, accentPanel, accentText, highContrast: false);
         resources["CuiSliderThumbEdgeBrush"] = resources["CuiAccentPrimaryBrush"];
         ApplyApplicationSurfaceRoles(resources);
     }

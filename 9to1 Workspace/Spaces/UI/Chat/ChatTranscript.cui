@@ -86,7 +86,7 @@
               <If Condition="{Binding message.HasCitations}">
                 <Container id="chat-message-citations" Type="Wrap" CellGap="6" AccessibleName="Sources">
                   <Repeat Source="{Binding message.Citations}" As="citation" Key="{Binding citation.Number}">
-                    <Container id="chat-citation-chip" Type="Grid" ColumnSizes="Auto 1fr" CellGap="6" Padding="8 5" CornerRadius="10" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" HorizontalAlignment="Left" MaxWidth="675">
+                    <Container id="chat-citation-chip" Type="Grid" ColumnSizes="Auto 1fr" CellGap="6" Padding="8 5" CornerRadius="10" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" HorizontalAlignment="Left" MaxWidth="675" Tooltip="{Binding citation.Source}">
                       <Text Text="{Binding citation.NumberLabel}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
                       <Text Column="1" Text="{Binding citation.Title}" FontSize="13" FontWeight="600" Foreground="{Resource CuiTextBrush}" TextWrapping="Wrap" AccessibleName="Citation source" />
                     </Container>
