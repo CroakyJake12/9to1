@@ -567,7 +567,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private void PresentConversationHeader()
     {
         _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel);
-        if (_conversation.Mode == HavenMode.Study && _messages.Count == 0) _scene.SetStudyWelcome();
+        if (_conversation.Mode == HavenMode.Study && _messages.Count == 0) _scene.SetStudyWelcome(_conversation.LessonId is not null);
         PresentTranslation();
     }
 
@@ -732,16 +732,17 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
 
     public Task StartFreshConversationAsync(HavenMode mode, Guid? containerId, Guid? lessonId = null, Guid? spaceId = null) => RunChatOriginalAsync(() => StartFreshConversationOriginalBodyAsync(mode, containerId, lessonId, spaceId));
 
-    internal Task StartStudyConversationAsync(Guid? subjectId, Guid? lessonId, string? subject, string? topic) =>
+    internal Task StartStudyConversationAsync(Guid? subjectId, Guid? lessonId, string? subject, string? topic,
+        string? lessonDraft = null) =>
         RunChatOriginalAsync(async () =>
         {
             var title = string.IsNullOrWhiteSpace(topic) ? subject : $"{subject} · {topic}";
             await StartFreshConversationOriginalBodyAsync(HavenMode.Study, subjectId, lessonId, SpaceRegistry.StudySpaceId, title);
             // The learner can edit or discard this prompt. Never send implicitly
             // or treat user-authored topic names as privileged instructions.
-            if (!string.IsNullOrWhiteSpace(subject))
-                SetDraft(topic is null ? $"Help me study {subject}."
-                    : $"Help me study {topic} in {subject}. Start with a short explanation, then quiz me.");
+            if (!string.IsNullOrWhiteSpace(lessonDraft)) SetDraft(lessonDraft);
+            else if (!string.IsNullOrWhiteSpace(subject))
+                SetDraft($"Help me study {subject}. Walk me through an example, then ask me one question.");
         });
 
     private async Task StartFreshConversationOriginalBodyAsync(HavenMode mode, Guid? containerId, Guid? lessonId = null, Guid? spaceId = null, string? title = null)

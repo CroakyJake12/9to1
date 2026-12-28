@@ -24,6 +24,8 @@ internal sealed record StudyLessonState(
     string? Paper,
     string? Section)
 {
+    // A self-rating never writes RAG, session time or assessment results.
+    public int Stars { get; init; }
     public int ProgressPercent => Rag switch
     {
         "green" => 100,
@@ -70,7 +72,11 @@ internal static class StudyLessonMetadata
             reviewed,
             sessions.OrderBy(item => item.StartedAt).ToArray(),
             state?["paper"]?.GetValue<string>(),
-            state?["section"]?.GetValue<string>());
+            state?["section"]?.GetValue<string>())
+        {
+            Stars = state?["confidenceStars"] is JsonValue raw && raw.TryGetValue<int>(out var stars) && stars is >= 0 and <= 5
+                ? stars : rag switch { "green" => 5, "amber" => 3, "red" => 1, _ => 0 }
+        };
     }
 
     public static Lesson WithRag(Lesson lesson, string rag, DateTimeOffset now)

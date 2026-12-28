@@ -13,7 +13,7 @@ public partial class CanvasNativeViewport
     /// native frame. Only the Files owner's acknowledged revision is durable.</summary>
     internal sealed class CanvasInkDraft : Control
     {
-        private sealed record DraftPath(StreamGeometry Geometry, Pen Pen, Point Start, bool Dot, int SampleCount);
+        internal sealed record DraftPath(StreamGeometry Geometry, Pen Pen, Point Start, bool Dot, int SampleCount);
         private sealed record Entry(CanvasStrokeWriteIntent Intent, DraftPath Path);
         private readonly CanvasNativeViewport _view;
         private readonly List<Entry> _entries = [];
@@ -50,8 +50,12 @@ public partial class CanvasNativeViewport
             if (_pendingSamples is not { } samples || _pendingStyle is not { } style) return;
             _pendingSamples = null;
             _pendingStyle = null;
-            _drawing = null;
-            if (samples.Count == 0) return;
+            _drawing = CreatePreview(samples, style);
+        }
+
+        internal static DraftPath? CreatePreview(IReadOnlyList<RnotePointerSample> samples, CanvasRnoteInkStyle style)
+        {
+            if (samples.Count == 0) return null;
             var geometry = new StreamGeometry();
             var start = new Point(samples[0].X, samples[0].Y);
             var shape = CanvasShapeOutline.Supports(style.Kind);
@@ -60,7 +64,7 @@ public partial class CanvasNativeViewport
             {
                 if (shape)
                 {
-                    if (samples.Count != 2 || !CanvasShapeOutline.HasExtent(style.Kind, samples[0], samples[1])) return;
+                    if (samples.Count != 2 || !CanvasShapeOutline.HasExtent(style.Kind, samples[0], samples[1])) return null;
                     var outline = CanvasShapeOutline.Draft(style, samples[0], samples[1]);
                     path.BeginFigure(new Point(outline.Start.X, outline.Start.Y), false);
                     foreach (var edge in outline.Segments)
@@ -86,7 +90,7 @@ public partial class CanvasNativeViewport
             }
             var brush = new SolidColorBrush(Color.Parse(style.Color), style.Opacity);
             var pen = new Pen(brush, style.BaseWidth * (shape ? 1 : .5), lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
-            _drawing = new(geometry, pen, start, dot, samples.Count);
+            return new(geometry, pen, start, dot, samples.Count);
         }
 
         internal void Stage(CanvasStrokeWriteIntent stroke)
@@ -156,14 +160,14 @@ public partial class CanvasNativeViewport
             using var clip = context.PushClip(frame);
             using var transform = context.PushTransform(projection);
             BuildPreview();
-            foreach (var entry in _entries) Paint(entry.Path);
-            if (_drawing is { } current) Paint(current);
+            foreach (var entry in _entries) Paint(context, entry.Path);
+            if (_drawing is { } current) Paint(context, current);
+        }
 
-            void Paint(DraftPath path)
-            {
-                if (path.Dot) context.DrawEllipse(path.Pen.Brush, null, path.Start, path.Pen.Thickness / 2, path.Pen.Thickness / 2);
-                else context.DrawGeometry(null, path.Pen, path.Geometry);
-            }
+        internal static void Paint(DrawingContext context, DraftPath path)
+        {
+            if (path.Dot) context.DrawEllipse(path.Pen.Brush, null, path.Start, path.Pen.Thickness / 2, path.Pen.Thickness / 2);
+            else context.DrawGeometry(null, path.Pen, path.Geometry);
         }
     }
 }

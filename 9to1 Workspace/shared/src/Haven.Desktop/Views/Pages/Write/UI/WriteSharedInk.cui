@@ -1,19 +1,19 @@
 <Cui id="9to1.Write.SharedInk" version="1">
   <Page>
-    <Container Type="Vertical Stack" CellGap="6" Padding="6,10" CornerRadius="17" Background="{Resource CuiPanelBrush}" accessible-name="Shared drawing tools">
-      <Container Type="Wrap" CellGap="6" accessible-name="Drawing tool and history">
-        <Button MinHeight="29" CornerRadius="12" Padding="7,4" Selected="{Binding PenSelected}" id="write-ink-pen" content="Pen" action="write.ink.pen" Interactive="{Binding CanDraw}" />
-        <Button MinHeight="29" CornerRadius="12" Padding="7,4" Selected="{Binding MarkerSelected}" id="write-ink-marker" content="Highlighter" action="write.ink.marker" Interactive="{Binding CanDraw}" />
-        <Button MinHeight="29" CornerRadius="12" Padding="7,4" Selected="{Binding EraserSelected}" id="write-ink-erase" content="Eraser" action="write.ink.erase" Interactive="{Binding CanDraw}" accessible-name="Erase whole strokes" />
-        <Button MinHeight="29" CornerRadius="12" Padding="7,4" content="Undo" action="write.ink.undo" Interactive="{Binding CanUndo}" />
-        <Button MinHeight="29" CornerRadius="12" Padding="7,4" content="Redo" action="write.ink.redo" Interactive="{Binding CanRedo}" />
-        <Text text="{Binding DrawingTool}" accessible-name="Active drawing tool, colour and width" />
+    <Container Type="Horizontal Stack" HorizontalScrolling="True" HorizontalOverflowArrows="True" VerticalScrolling="False" CellGap="6" Padding="7 6" CornerRadius="17" Background="{Resource CuiPanelBrush}" accessible-name="Shared drawing tools">
+      <Container Type="Horizontal Stack" CellGap="4" VerticalAlignment="Center" accessible-name="Drawing tool and history">
+        <Button id="write-ink-done" Content="Done" Action="write.ink.done" AccentRole="Primary" MinHeight="32" Padding="12 5" CornerRadius="16" AccessibleName="Finish drawing and return to text" />
+        <Button MinHeight="32" FontSize="12" CornerRadius="15" Padding="8 4" BorderWidth="0" Background="Transparent" SelectionRole="Navigation" Selected="{Binding PenSelected}" id="write-ink-pen" content="Pen" action="write.ink.pen" Interactive="{Binding CanDraw}" />
+        <Button MinHeight="32" FontSize="12" CornerRadius="15" Padding="8 4" BorderWidth="0" Background="Transparent" SelectionRole="Navigation" Selected="{Binding MarkerSelected}" id="write-ink-marker" content="Highlighter" action="write.ink.marker" Interactive="{Binding CanDraw}" />
+        <Button MinHeight="32" FontSize="12" CornerRadius="15" Padding="8 4" BorderWidth="0" Background="Transparent" SelectionRole="Navigation" Selected="{Binding EraserSelected}" id="write-ink-erase" content="Eraser" action="write.ink.erase" Interactive="{Binding CanDraw}" accessible-name="Erase whole strokes" />
+        <Button MinHeight="32" FontSize="12" CornerRadius="15" Padding="8 4" content="Undo" action="write.ink.undo" Interactive="{Binding CanUndo}" />
+        <Button MinHeight="32" FontSize="12" CornerRadius="15" Padding="8 4" content="Redo" action="write.ink.redo" Interactive="{Binding CanRedo}" />
       </Container>
-      <Container Type="Wrap" CellGap="6" accessible-name="Drawing colour and width">
+      <Container Type="Horizontal Stack" CellGap="4" VerticalAlignment="Center" accessible-name="Drawing colour and width">
         <Button id="write-ink-colour" action="write.ink.colour" Interactive="{Binding CanDraw}" MinHeight="30" Padding="9,4" CornerRadius="15" accessible-name="Choose drawing colour">
           <Container Type="Horizontal Stack" CellGap="6">
             <Container Type="Overlay" Background="{Binding DrawingColour}" Width="18" Height="18" CornerRadius="9" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" />
-            <Text text="Colour" VerticalAlignment="Center" />
+            <Text text="Colour" FontSize="12" VerticalAlignment="Center" />
             <Image Source="icon:chevron-down" Width="13" Height="13" />
           </Container>
         </Button>
@@ -21,10 +21,10 @@
         <Button Width="29" Height="29" MinHeight="29" CornerRadius="15" Padding="0" accessible-name="Blue ink" Tooltip="Blue" Background="#FF246BCE" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" action="write.ink.colour.blue" Interactive="{Binding CanDraw}" />
         <Button Width="29" Height="29" MinHeight="29" CornerRadius="15" Padding="0" accessible-name="Red ink" Tooltip="Red" Background="#FFD64545" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" action="write.ink.colour.red" Interactive="{Binding CanDraw}" />
         <Button Width="29" Height="29" MinHeight="29" CornerRadius="15" Padding="0" accessible-name="Green ink" Tooltip="Green" Background="#FF238B57" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" action="write.ink.colour.green" Interactive="{Binding CanDraw}" />
-        <Text text="Width" />
-        <Button MinHeight="29" CornerRadius="12" Padding="7,4" content="Thin" action="write.ink.width.thin" Interactive="{Binding CanDraw}" />
-        <Button MinHeight="29" CornerRadius="12" Padding="7,4" content="Medium" action="write.ink.width.medium" Interactive="{Binding CanDraw}" />
-        <Button MinHeight="29" CornerRadius="12" Padding="7,4" content="Thick" action="write.ink.width.thick" Interactive="{Binding CanDraw}" />
+        <Text text="{Binding DrawingTool}" FontSize="12" VerticalAlignment="Center" Margin="4 0" />
+        <Button MinHeight="32" FontSize="12" CornerRadius="15" Padding="8 4" content="Thin" action="write.ink.width.thin" Interactive="{Binding CanDraw}" />
+        <Button MinHeight="32" FontSize="12" CornerRadius="15" Padding="8 4" content="Medium" action="write.ink.width.medium" Interactive="{Binding CanDraw}" />
+        <Button MinHeight="32" FontSize="12" CornerRadius="15" Padding="8 4" content="Thick" action="write.ink.width.thick" Interactive="{Binding CanDraw}" />
       </Container>
     </Container>
   </Page>

@@ -1,3 +1,4 @@
+using CakeOS.Cui.Runtime;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -96,17 +97,10 @@ public sealed class Markdown : Container
                     Add(BuildCodeBlock(language, code.ToString().TrimEnd()));
                     continue;
                 }
-                if (line.Trim() == "$$")
+                if (CuiMathText.TryDisplay(lines, ref index, out var equation))
                 {
                     FlushParagraph(paragraph);
-                    var equation = new StringBuilder();
-                    index++;
-                    while (index < lines.Length && lines[index].Trim() != "$$")
-                    {
-                        equation.AppendLine(lines[index]);
-                        index++;
-                    }
-                    Add(BuildEquation(equation.ToString().Trim()));
+                    Add(BuildEquation(equation));
                     continue;
                 }
                 if (TryBuildTable(lines, ref index, out var table))
@@ -261,7 +255,7 @@ public sealed class Markdown : Container
     private static Container BuildEquation(string latex)
     {
         var surface = Surface("SurfaceRaised", "Transparent", "0px", "12px 9px", "10px");
-        var equation = TextBlock(FormatLatex(latex), 18, 500);
+        var equation = TextBlock(CuiMathText.Format(latex), 18, 500);
         equation.SetValue(HavenProperties.FontFamily, "Cambria Math");
         equation.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Center);
         surface.Add(equation);
@@ -340,40 +334,25 @@ public sealed class Markdown : Container
 
     private static string FlattenInline(string text)
     {
-        var value = Regex.Replace(text, "\\*\\*([^*]+)\\*\\*", "$1", RegexOptions.CultureInvariant);
-        value = Regex.Replace(value, "(?<!\\*)\\*([^*]+)\\*(?!\\*)", "$1", RegexOptions.CultureInvariant);
-        value = Regex.Replace(value, "`([^`]+)`", "$1", RegexOptions.CultureInvariant);
-        value = Regex.Replace(value, "\\[([^\\]]+)\\]\\(([^)]+)\\)", "$1 ($2)", RegexOptions.CultureInvariant);
-        value = Regex.Replace(value, "\\$([^$\\n]+)\\$", match => FormatLatex(match.Groups[1].Value), RegexOptions.CultureInvariant);
-        return value;
+        // Multiplication signs inside equations and code must never become emphasis.
+        var pieces = Regex.Matches(text, "`[^`]+`|" + CuiMathText.Inline, RegexOptions.CultureInvariant);
+        if (pieces.Count == 0) return FlattenProse(text);
+        var result = new StringBuilder();
+        var offset = 0;
+        foreach (Match piece in pieces)
+        {
+            result.Append(FlattenProse(text[offset..piece.Index]));
+            result.Append(piece.Value[0] == '`' ? piece.Value[1..^1] : CuiMathText.InlineText(piece.Value));
+            offset = piece.Index + piece.Length;
+        }
+        return result.Append(FlattenProse(text[offset..])).ToString();
     }
 
-    private static string FormatLatex(string latex)
+    private static string FlattenProse(string text)
     {
-        var value = latex.Trim();
-        value = Regex.Replace(value, "\\\\frac\\{([^{}]+)\\}\\{([^{}]+)\\}", "$1⁄$2", RegexOptions.CultureInvariant);
-        value = Regex.Replace(value, "\\\\sqrt\\{([^{}]+)\\}", "√($1)", RegexOptions.CultureInvariant);
-        value = Regex.Replace(value, "\\^\\{([^{}]+)\\}", "^($1)", RegexOptions.CultureInvariant);
-        value = Regex.Replace(value, "_\\{([^{}]+)\\}", "_($1)", RegexOptions.CultureInvariant);
-        return value
-            .Replace("\\times", "×", StringComparison.Ordinal)
-            .Replace("\\cdot", "·", StringComparison.Ordinal)
-            .Replace("\\leq", "≤", StringComparison.Ordinal)
-            .Replace("\\geq", "≥", StringComparison.Ordinal)
-            .Replace("\\neq", "≠", StringComparison.Ordinal)
-            .Replace("\\rightarrow", "→", StringComparison.Ordinal)
-            .Replace("\\leftarrow", "←", StringComparison.Ordinal)
-            .Replace("\\infty", "∞", StringComparison.Ordinal)
-            .Replace("\\sum", "∑", StringComparison.Ordinal)
-            .Replace("\\int", "∫", StringComparison.Ordinal)
-            .Replace("\\alpha", "α", StringComparison.Ordinal)
-            .Replace("\\beta", "β", StringComparison.Ordinal)
-            .Replace("\\gamma", "γ", StringComparison.Ordinal)
-            .Replace("\\delta", "δ", StringComparison.Ordinal)
-            .Replace("\\theta", "θ", StringComparison.Ordinal)
-            .Replace("\\lambda", "λ", StringComparison.Ordinal)
-            .Replace("\\pi", "π", StringComparison.Ordinal)
-            .Replace("\\sigma", "σ", StringComparison.Ordinal)
-            .Replace("\\omega", "ω", StringComparison.Ordinal);
+        var value = Regex.Replace(text, "\\*\\*([^*]+)\\*\\*", "$1", RegexOptions.CultureInvariant);
+        value = Regex.Replace(value, "(?<!\\*)\\*([^*]+)\\*(?!\\*)", "$1", RegexOptions.CultureInvariant);
+        value = Regex.Replace(value, "\\[([^\\]]+)\\]\\(([^)]+)\\)", "$1 ($2)", RegexOptions.CultureInvariant);
+        return value;
     }
 }

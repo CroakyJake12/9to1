@@ -351,12 +351,13 @@ internal sealed partial class ChatHavenScene : IDisposable
         ManageAttachments.SetValue(HavenProperties.Visibility, hasAttachments ? HavenVisibility.Visible : HavenVisibility.Collapsed);
     }
 
-    internal void SetStudyWelcome()
+    internal void SetStudyWelcome(bool lesson = false)
     {
         var texts = EmptyState.DescendantsAndSelf().OfType<HavenText>().Take(2).ToArray();
         if (texts.Length < 2) return;
-        texts[0].Content = "What would you like to study?";
-        texts[1].Content = "Ask for an explanation, a quiz or help with a problem.";
+        texts[0].Content = lesson ? "Ready to practise?" : "What would you like to study?";
+        texts[1].Content = lesson ? "Edit the draft or paste a question, then send it when you’re ready."
+            : "Ask for a worked example, a hint or a practice question.";
         texts[1].SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
         SetComposerPlaceholder("Ask a study question");
     }

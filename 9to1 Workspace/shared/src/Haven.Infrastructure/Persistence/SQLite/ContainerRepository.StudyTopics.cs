@@ -6,10 +6,52 @@ namespace Haven.Infrastructure;
 
 public sealed partial class ContainerRepository : IStudyTopicRepository, IStudyConfidenceRepository
 {
-    public async Task<bool> SetConfidenceAsync(Lesson reviewed, string rating, DateTimeOffset now, CancellationToken token)
+    private const string SubjectConfidenceKey = "study.subject.confidence.";
+
+    public async Task<IReadOnlyDictionary<Guid, int>> SubjectRatingsAsync(CancellationToken token)
+    {
+        var ratings = new Dictionary<Guid, int>();
+        await using var connection = await factory.OpenAsync(token).ConfigureAwait(false);
+        await using var query = connection.CreateCommand();
+        query.CommandText = """
+            SELECT c.id,s.value FROM containers c JOIN settings s ON s.key=$prefix || c.id
+            WHERE c.mode=$mode AND c.is_archived=0;
+            """;
+        query.Parameters.AddWithValue("$mode", (int)HavenMode.Study);
+        query.Parameters.AddWithValue("$prefix", SubjectConfidenceKey);
+        await using var reader = await query.ExecuteReaderAsync(token).ConfigureAwait(false);
+        while (await reader.ReadAsync(token).ConfigureAwait(false))
+            if (Guid.TryParse(reader.GetString(0), out var id) && int.TryParse(reader.GetString(1), out var value)
+                && value is >= 0 and <= 5) ratings[id] = value;
+        return ratings;
+    }
+
+    public async Task<bool> SetSubjectConfidenceAsync(ContainerDefinition subject, int before, int rating,
+        DateTimeOffset now, CancellationToken token)
+    {
+        if (before is < 0 or > 5 || rating is < 0 or > 5 || subject.Mode != HavenMode.Study || subject.IsArchived) return false;
+        await using var connection = await factory.OpenAsync(token).ConfigureAwait(false);
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO settings(key,value,updated_at)
+            SELECT $key,$value,$now FROM containers WHERE id=$id AND name=$name AND mode=$mode AND is_archived=0
+              AND coalesce((SELECT value FROM settings WHERE key=$key),'0')=$before
+            ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at WHERE settings.value=$before;
+            """;
+        cmd.Parameters.AddWithValue("$key", SubjectConfidenceKey + subject.Id);
+        cmd.Parameters.AddWithValue("$id", subject.Id.ToString());
+        cmd.Parameters.AddWithValue("$name", subject.Name);
+        cmd.Parameters.AddWithValue("$mode", (int)HavenMode.Study);
+        cmd.Parameters.AddWithValue("$value", rating.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        cmd.Parameters.AddWithValue("$before", before.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        cmd.Parameters.AddWithValue("$now", now.ToString("O"));
+        return await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false) == 1;
+    }
+
+    public async Task<bool> SetConfidenceAsync(Lesson reviewed, int rating, DateTimeOffset now, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(reviewed);
-        if (rating is not ("green" or "amber" or "red" or "none"))
+        if (rating is < 0 or > 5)
             throw new ArgumentException("Choose a supported confidence level.", nameof(rating));
         await using var connection = await factory.OpenAsync(token).ConfigureAwait(false);
         await using var update = connection.CreateCommand();
@@ -17,7 +59,7 @@ public sealed partial class ContainerRepository : IStudyTopicRepository, IStudyC
         // Only the learner's own rating and its timestamp belong to this action.
         update.CommandText = """
             UPDATE lessons SET structure_json=json_set(structure_json,
-                '$.havenStudy.rag',$rating,'$.havenStudy.lastReviewedAt',$now), updated_at=$now
+                '$.havenStudy.confidenceStars',$rating,'$.havenStudy.confidenceChangedAt',$now), updated_at=$now
             WHERE id=$topic AND subject_id=$subject AND name=$name AND topic_group=$section
               AND structure_json=$structure AND json_valid(structure_json)
               AND json_type(structure_json)='object'

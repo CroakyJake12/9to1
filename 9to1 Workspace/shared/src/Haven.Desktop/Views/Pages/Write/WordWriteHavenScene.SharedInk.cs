@@ -15,6 +15,19 @@ internal sealed partial class WordWriteHavenScene
         Root.DescendantsAndSelf().OfType<Select>().FirstOrDefault(select => select.IsExpanded)
             ?.GetPopupLayout(Root.Bounds)?.Bounds;
     internal event EventHandler? DrawingRequested;
+    internal event EventHandler? PageDrawingRequested;
+    private WriteDocumentEditor? _drawingEditor;
+    private Guid? _drawingPage, _dismissedBlock;
+    internal Guid? PageDrawingId => CanDraw && ReferenceEquals(_drawingEditor, _editor) ? _drawingPage : null;
+
+    internal void SetPageDrawing(Guid? page)
+    {
+        _drawingEditor = _editor;
+        _drawingPage = page;
+        _dismissedBlock = page == null ? _editor?.SelectedBlockId : null;
+        RebuildRibbon();
+        PresentationChanged?.Invoke(this, EventArgs.Empty);
+    }
     internal event EventHandler? PresentationChanged;
     private bool _sharedInkConfigured;
     internal bool CanDraw => _sharedInkConfigured && !_hostReadOnly && _editMode == WriteEditMode.Edit &&
@@ -32,8 +45,8 @@ internal sealed partial class WordWriteHavenScene
         // elements, so a plain Container host would never show the tools.
         var host = new Haven.UI.Components.NativeHost { Name = "Write.Drawing.Tools" };
         host.Accessibility.AccessibleName = "Shared drawing tools";
-        host.SetValue(HavenProperties.Width, HavenLength.Px(800));
-        host.SetValue(HavenProperties.Height, HavenLength.Px(104));
+        host.SetValue(HavenProperties.Width, HavenLength.Px(750));
+        host.SetValue(HavenProperties.Height, HavenLength.Px(54));
         host.SetValue(HavenProperties.Clip, true);
         return host;
     }
@@ -47,13 +60,16 @@ internal sealed partial class WordWriteHavenScene
     internal void SelectSharedInk(Guid blockId)
     {
         if (_editor is null) return;
+        _dismissedBlock = null;
         _editor.SelectBlock(blockId);
+        AddSharedInkControls();
         OnDocumentSelectionChangedCore(this, EventArgs.Empty);
     }
 
     internal bool InsertSharedInkDrawing()
     {
         if (_editor is null) return false;
+        _drawingPage = _dismissedBlock = null;
         _editor.InsertSharedInk();
         RebuildAll();
         return true;
@@ -72,7 +88,13 @@ internal sealed partial class WordWriteHavenScene
 
     private void AddSharedInkControls()
     {
-        var drawing = CanDraw && _editor?.SelectedBlock?.SharedProductivityBundles is not null;
+        if (_drawingEditor != null && (!CanDraw || !ReferenceEquals(_editor, _drawingEditor)))
+        {
+            _drawingEditor = null;
+            _drawingPage = _dismissedBlock = null;
+        }
+        var drawing = CanDraw && (PageDrawingId != null || _editor?.SelectedBlock?.SharedProductivityBundles is not null &&
+            _editor.SelectedBlockId != _dismissedBlock);
         _inkCommands.SetValue(HavenProperties.Visibility, drawing ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         if (!drawing) return;
         // Composition, tools, labels and selected state are owned by WriteSharedInk.cui.

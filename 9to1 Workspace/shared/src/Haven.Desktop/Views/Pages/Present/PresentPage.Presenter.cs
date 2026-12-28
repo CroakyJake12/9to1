@@ -57,8 +57,7 @@ public sealed partial class PresentPage
         if (_playback is null || Document is null) return;
         if (!AdvancePlayback())
         {
-            PublishOriginalPresentSource(() => _route.SetStatus("End of presentation · Exit presenter to return to editing."));
-            PublishOriginalPresentSource(() => _route.SetPresenterFrame(Document, _playback.Frame));
+            OnPresenterExitRequested(sender, e);
             return;
         }
         PublishOriginalPresentSource(() => _route.SetPresenterFrame(Document, _playback.Frame));
@@ -77,7 +76,7 @@ public sealed partial class PresentPage
         PublishOriginalPresentSource(() =>
         {
             _route.PresenterCanvas.ClearSessionInk(_playback.CurrentSlide.Id);
-            _route.SetStatus("Cleared live ink on the current slide.");
+            _route.PresenterStatus.Content = "Cleared live ink on the current slide.";
         });
     });
 
@@ -87,10 +86,15 @@ public sealed partial class PresentPage
     {
         if (_editor is null || _playback is null) return;
         var slideId = _playback.CurrentSlide.Id;
+        if (_editor.Document.Id != _playback.Document.Id || !_editor.Document.Slides.Any(slide => slide.Id == slideId))
+        {
+            PublishOriginalPresentSource(() => _route.PresenterStatus.Content = "This slide is missing from the open deck. Your live ink is still here.");
+            return;
+        }
         var strokes = _route.PresenterCanvas.SessionInkFor(slideId);
         if (strokes.Count == 0)
         {
-            PublishOriginalPresentSource(() => _route.SetStatus("No live ink on this slide to save. Choose Live ink and draw first."));
+            PublishOriginalPresentSource(() => _route.PresenterStatus.Content = "Choose Live ink and draw on this slide first.");
             return;
         }
         foreach (var stroke in strokes)
@@ -130,12 +134,20 @@ public sealed partial class PresentPage
         PublishOriginalPresentSource(() =>
         {
             _route.PresenterCanvas.ClearSessionInk(slideId);
-            _route.SetStatus($"Saved {strokes.Count} live ink stroke(s) to this slide as editable objects.");
+            _route.PresenterStatus.Content = "Ink added to the editable slide. End the presentation and save the deck to keep it.";
         });
     });
 
     private void OnPresenterExitRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
+        if (_playback is null || _route.PresenterCanvas.CancelPresenterStroke()) return;
+        var pending = _playback.Overview.FirstOrDefault(slide => _route.PresenterCanvas.HasLiveInk(slide.Id));
+        if (pending is not null)
+        {
+            var target = _route.PresenterCanvas.HasLiveInk(_playback.CurrentSlide.Id) ? _playback.CurrentSlide : pending;
+            PublishOriginalPresentSource(() => _route.ShowPendingPresenterInk(target.Id, target == _playback.CurrentSlide));
+            return;
+        }
         _playback = null;
         PublishOriginalPresentSource(() => _route.SetPresenterVisible(false));
         PublishOriginalPresentSource(() => _route.SetStatus(string.Empty));

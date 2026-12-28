@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
@@ -16,6 +15,7 @@ namespace CakeOS.Apps.Boards.App;
 public sealed class BoardInkInteractionController : IDisposable
 {
     private readonly Panel _overlay;
+    private readonly Control? _viewport;
     private readonly BoardsViewModel _viewModel;
     private bool _drawing;
     private bool _disposed;
@@ -40,6 +40,14 @@ public sealed class BoardInkInteractionController : IDisposable
     {
         _overlay = overlay ?? throw new ArgumentNullException(nameof(overlay));
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
+        // An empty page should accept writing anywhere in the visible editor.
+        _viewport = overlay.GetVisualAncestors().OfType<Control>()
+            .FirstOrDefault(control => AutomationProperties.GetAutomationId(control) == "EditorScroll" || control.Name == "EditorScroll");
+        if (_viewport is not null)
+        {
+            _viewport.SizeChanged += OnViewportResized;
+            _overlay.MinHeight = _viewport.Bounds.Height;
+        }
         _pressed = OnPointerPressed;
         _moved = OnPointerMoved;
         _released = OnPointerReleased;
@@ -47,7 +55,21 @@ public sealed class BoardInkInteractionController : IDisposable
         _overlay.PointerPressed += _pressed;
         _overlay.PointerMoved += _moved;
         _overlay.PointerReleased += _released;
+        _overlay.PointerCaptureLost += OnCaptureLost;
         _overlay.SizeChanged += _resized;
+    }
+
+    private void OnViewportResized(object? sender, SizeChangedEventArgs e) =>
+        _overlay.MinHeight = e.NewSize.Height;
+
+    private void OnCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        if (!ReferenceEquals(e.Pointer, _capturedPointer)) return;
+        _capturedPointer = null;
+        _drawing = _erasing = false;
+        _drawingPageId = _erasingPageId = null;
+        _points.Clear();
+        Track(RenderAsync());
     }
 
     public async Task RenderAsync()
@@ -93,6 +115,9 @@ public sealed class BoardInkInteractionController : IDisposable
                     if (stroke.Points.Count == 0) continue;
                     BoardInkOverlayRenderer.AddRenderedStroke(_overlay, stroke, panX, panY, zoom);
                 }
+                // Saving the previous symbol can finish during the next stroke.
+                if (canDraw && _drawing && pageId == _drawingPageId)
+                    RenderLiveStroke();
                 return;
             }
         }
@@ -101,7 +126,9 @@ public sealed class BoardInkInteractionController : IDisposable
 
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (!_viewModel.CanEdit || !_viewModel.IsEditMode || !_viewModel.IsDrawMode) return;
+        if (_disposed || _capturedPointer is not null || !_viewModel.CanEdit ||
+            !_viewModel.IsEditMode || !_viewModel.IsDrawMode) return;
+        if (e.Pointer.Type == PointerType.Mouse && !e.GetCurrentPoint(_overlay).Properties.IsLeftButtonPressed) return;
         var pageId = _viewModel.SelectedPageId;
         var location = ToInkCoordinates(e.GetPosition(_overlay), _viewModel.InkPanX, _viewModel.InkPanY, _viewModel.InkZoom);
         if (string.Equals(_viewModel.InkTool, "Eraser", StringComparison.OrdinalIgnoreCase))
@@ -143,7 +170,7 @@ public sealed class BoardInkInteractionController : IDisposable
 
     private void OnPointerMoved(object? sender, PointerEventArgs e)
     {
-        if (_disposed) return;
+        if (_disposed || !ReferenceEquals(e.Pointer, _capturedPointer)) return;
         if (_erasing)
         {
             // The owner drags the eraser across ink; a press-only hit test erased nothing unless
@@ -171,30 +198,40 @@ public sealed class BoardInkInteractionController : IDisposable
 
     private void OnPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
+        if (_disposed || !ReferenceEquals(e.Pointer, _capturedPointer)) return;
+        // Releasing capture also raises PointerCaptureLost synchronously.
+        _capturedPointer = null;
         if (_erasing)
         {
             _erasing = false;
             _erasingPageId = null;
             e.Pointer.Capture(null);
-            _capturedPointer = null;
             e.Handled = true;
             return;
         }
         if (!_drawing) return;
         _drawing = false;
-        e.Pointer.Capture(null);
-        _capturedPointer = null;
         var pageId = _drawingPageId;
         _drawingPageId = null;
-        if (pageId is not null)
+        var end = ToInkCoordinates(e.GetPosition(_overlay), _drawingPanX, _drawingPanY, _drawingZoom);
+        e.Pointer.Capture(null);
+        if (pageId is not null && pageId == _viewModel.SelectedPageId &&
+            _viewModel.IsDrawMode && _viewModel.CanEdit && _viewModel.IsEditMode)
+        {
+            // A fast minus sign may only deliver a press and a release.
+            var last = _points[^1];
+            if (last.X != end.X || last.Y != end.Y)
+                _points.Add((end.X, end.Y, last.Pressure));
             Track(CommitStrokeAsync(pageId, _points.ToArray(), _drawingWidth, _drawingColor, _drawingTool));
+        }
+        else Track(RenderAsync());
         e.Handled = true;
     }
 
     private void RenderLiveStroke()
     {
-        foreach (var line in _overlay.Children.OfType<Polyline>().Where(line => Equals(line.Tag, "live-ink")).ToArray())
-            _overlay.Children.Remove(line);
+        foreach (var preview in _overlay.Children.Where(child => Equals(child.Tag, "live-ink")).ToArray())
+            _overlay.Children.Remove(preview);
         if (_points.Count == 0) return;
         // Grow the layer before placing the live stroke in it. The layer positions children from
         // its centre, so growing afterwards would slide the stroke away from the pen mid-draw.
@@ -221,7 +258,6 @@ public sealed class BoardInkInteractionController : IDisposable
         catch (Exception error)
         {
             _viewModel.ReportInkCommitFailure(error.Message);
-            return;
         }
         await RenderAsync().ConfigureAwait(true);
     }
@@ -264,7 +300,10 @@ public sealed class BoardInkInteractionController : IDisposable
                 await adapter.EraseInkAtPageAsync(pageId, x, y, radius).ConfigureAwait(true);
             }
             else
-                await _viewModel.ClearInkAsync(pageId).ConfigureAwait(true);
+            {
+                _viewModel.ReportInkCommitFailure("This page does not support erasing individual strokes.");
+                return;
+            }
             _viewModel.RefreshAfterEdit();
             await RenderAsync().ConfigureAwait(true);
         }
@@ -294,6 +333,7 @@ public sealed class BoardInkInteractionController : IDisposable
     {
         try
         {
+            if (e.Pointer.Type == PointerType.Mouse) return 1;
             var pressure = e.GetCurrentPoint(relativeTo).Properties.Pressure;
             return pressure > 0 ? Math.Clamp(pressure, 0.05, 1) : 0.5;
         }
@@ -324,6 +364,8 @@ public sealed class BoardInkInteractionController : IDisposable
         _overlay.PointerPressed -= _pressed;
         _overlay.PointerMoved -= _moved;
         _overlay.PointerReleased -= _released;
+        _overlay.PointerCaptureLost -= OnCaptureLost;
+        if (_viewport is not null) _viewport.SizeChanged -= OnViewportResized;
         _overlay.SizeChanged -= _resized;
         _capturedPointer?.Capture(null);
         _capturedPointer = null;

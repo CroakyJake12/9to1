@@ -204,6 +204,22 @@ internal sealed partial class PresentHavenScene
         PresenterInkButton.Accessibility.AccessibleName = _presenterInkActive ? "Live ink on" : "Live ink";
     }
 
+    internal void ShowPendingPresenterInk(Guid slideId, bool current)
+    {
+        ShowWorkspacePopup(PresenterExitButton, "Unsaved live ink",
+        [
+            current
+                ? new PopupMenuItem("Save ink to this slide", () => PresenterSaveInkRequested?.Invoke(this, EventArgs.Empty))
+                : new PopupMenuItem("Review slide with ink", () => PlaybackGoToRequested?.Invoke(slideId)),
+            new PopupMenuItem("Return to presentation", () => _workspacePopup?.Dismiss()),
+            new PopupMenuItem("Discard all live ink and end", () =>
+            {
+                PresenterCanvas.ClearSessionInk(null);
+                PlaybackExitRequested?.Invoke(this, EventArgs.Empty);
+            }, Destructive: true)
+        ]);
+    }
+
     private void ShowPresenterSlideChooser(HavenButton anchor)
     {
         if (_presenterSlides.Count == 0) return;
@@ -232,6 +248,7 @@ internal sealed partial class PresentHavenScene
         }
         else
         {
+            SetPresenterMode(pointer: false, ink: false);
             if (EditorChrome is not null) EditorChrome.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
             if (SlideRail is not null) SlideRail.SetValue(HavenProperties.Visibility, _slideRailVisible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
             if (NotesPane is not null) NotesPane.SetValue(HavenProperties.Visibility, _notesVisible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
@@ -249,7 +266,9 @@ internal sealed partial class PresentHavenScene
         // Next-slide preview (private): the following non-hidden slide, if any.
         _presenterSlides = document.Slides.Where(slide => !slide.Hidden).ToArray();
         var currentIndex = Array.FindIndex(_presenterSlides.ToArray(), slide => slide.Id == frame.Slide.Id);
-        if (currentIndex >= 0 && currentIndex + 1 < _presenterSlides.Count)
+        var hasNext = currentIndex >= 0 && currentIndex + 1 < _presenterSlides.Count;
+        PresenterNextCanvas.SetValue(HavenProperties.Visibility, hasNext ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        if (hasNext)
         {
             var next = JsonSerializer.Deserialize<PresentSlide>(
                 JsonSerializer.Serialize(_presenterSlides[currentIndex + 1], PresenterJson), PresenterJson)!;

@@ -373,14 +373,14 @@ RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationC
         insert.Invoked += (_, _) => OwnOriginalCallback(() => OpenInsertCatalogue(insert));
         _createTools.Add(insert);
         var pen = Btn("Write.Toolbar.Pen", "Pen");
-        DocumentOmnibar.ConfigureCommand(pen, "pen", "Draw");
+        DocumentOmnibar.ConfigureCommand(pen, "pen", PageDrawingId == null ? "Draw on page" : "Finish drawing");
         pen.Accessibility.Description = _sharedInkConfigured
-            ? "Insert a shared drawing"
+            ? "Write directly over this page. Choose Done to return to text."
             : "Shared drawing is unavailable because a compatible Home drawing engine is not connected";
         pen.SetValue(HavenProperties.Enabled, _sharedInkConfigured);
         pen.Invoked += (_, _) => OwnOriginalCallback(() =>
         {
-            if (_sharedInkConfigured) DrawingRequested?.Invoke(this, EventArgs.Empty);
+            if (_sharedInkConfigured) PageDrawingRequested?.Invoke(this, EventArgs.Empty);
             else SetStatus("Shared drawing is unavailable because a compatible Home drawing engine is not connected.");
         });
         _createTools.Add(pen);
@@ -635,7 +635,13 @@ RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationC
             DocumentOmnibar.ConfigureCommand(card, "document", $"Open {document.Title}, version {document.Version}", document.Title);
             card.SetValue(HavenProperties.Padding, HavenThickness.Zero);
             card.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Stretch);
-            card.Invoked += (_, _) => OwnOriginalCallback(() => { DocumentOpenRequested?.Invoke(document.Id); });
+            row.Accessibility.Role = HavenAccessibleRole.Button;
+            row.Accessibility.Focusable = true;
+            row.Accessibility.AccessibleName = $"Open {document.Title}, version {document.Version}";
+            row.SetValue(HavenProperties.Cursor, HavenCursor.Pointer);
+            row.Invoked += (_, _) => OwnOriginalCallback(() => DocumentOpenRequested?.Invoke(document.Id));
+            card.Accessibility.Focusable = false;
+            card.SetValue(HavenProperties.PointerEvents, HavenPointerEvents.None);
             row.Add(card);
             var version = Caption($"v{document.Version}");
             version.SetValue(HavenProperties.Column, 1);
@@ -646,6 +652,8 @@ RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationC
             details.SetValue(HavenProperties.Margin, HavenThickness.Parse("0px 0px 0px 24px"));
             details.SetValue(HavenProperties.Row, 1);
             details.SetValue(HavenProperties.ColumnSpan, 2);
+            version.SetValue(HavenProperties.PointerEvents, HavenPointerEvents.None);
+            details.SetValue(HavenProperties.PointerEvents, HavenPointerEvents.None);
             row.Add(details); table.Add(row);
         }
     }

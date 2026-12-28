@@ -19,7 +19,9 @@ internal sealed record StudyWorkspaceIntent(long Generation, StudyWorkspaceRoute
 {
     internal ContainerDefinition? OriginalSubject { get; init; }
     internal Lesson? OriginalTopic { get; init; }
-    internal string? Rating { get; init; }
+    internal int? Rating { get; init; }
+    internal int PreviousRating { get; init; }
+    internal StudyWorkspaceRoute ReturnRoute { get; init; }
 }
 internal sealed record StudyWorkspaceRow(string Id, string Title, string Detail, string OpenLabel, StudyWorkspaceIntent? Intent)
 {
@@ -27,7 +29,18 @@ internal sealed record StudyWorkspaceRow(string Id, string Title, string Detail,
     internal StudyWorkspaceIntent[] Ratings { get; init; } = [];
     internal string TopicName { get; init; } = "";
     internal string Section { get; init; } = "";
-    internal string Evidence { get; init; } = "";
+    internal int Stars { get; init; }
+    internal StudyWorkspaceRow WithRating(long generation, StudyWorkspaceRoute route, int stars,
+        ContainerDefinition subject, Lesson? lesson = null) => this with
+    {
+        Stars = stars,
+        Ratings = Enumerable.Range(1, 5).Select(value =>
+            new StudyWorkspaceIntent(generation, StudyWorkspaceRoute.RateConfidence, subject.Id, lesson?.Id)
+            {
+                OriginalTopic = lesson, OriginalSubject = subject, ReturnRoute = route,
+                Rating = stars == value ? 0 : value, PreviousRating = stars
+            }).ToArray()
+    };
 }
 internal sealed record StudyWorkspaceSnapshot(long Generation, string Title, string Summary, string EmptyMessage,
     bool CanCreateSubject, bool UseCards, IReadOnlyList<StudyWorkspaceRow> Rows, StudyWorkspaceIntent NewSession, StudyWorkspaceIntent CreateSubject)
@@ -228,10 +241,11 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
             "study.dialogWidth" => _dialogWidth, "study.dialogHeight" => _dialogHeight,
             "study.cardWidth" => _cardWidth, "study.topicNameWidth" => _topicFieldWidth, "study.topicSectionWidth" => Math.Min(200, _topicFieldWidth),
             "study.topicWide" => _wideTopics, "study.topicNarrow" => !_wideTopics,
-            "study.topicColumns" => _wideTopics ? "120 2fr 3fr Auto" : "1fr",
+            "study.tileColumns" => _wideTopics ? "1fr Auto" : "1fr",
+            "study.tileActionsColumn" => _wideTopics ? 1 : 0,
+            "study.tileActionsRow" => _wideTopics ? 0 : 1,
             "study.topicNameColumn" => _wideTopics ? 1 : 0, "study.topicNameRow" => _wideTopics ? 0 : 1,
             "study.topicEvidenceColumn" => _wideTopics ? 2 : 0, "study.topicEvidenceRow" => _wideTopics ? 0 : 2,
-            "study.topicActionsColumn" => _wideTopics ? 3 : 0, "study.topicActionsRow" => _wideTopics ? 0 : 3,
             _ => null
         };
         return value is not null;
@@ -343,14 +357,21 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
         value = null;
         if (item is not StudyWorkspaceRow row || !_snapshot.Rows.Any(actual => ReferenceEquals(actual, row))) return false;
         value = path switch { "id" => row.Id, "title" => row.Title, "detail" => row.Detail,
-            "canRate" => row.Ratings.Length == 4, "rated" => row.Evidence != "Not rated",
-            "low" => row.Evidence == "Not sure", "mid" => row.Evidence == "Fairly sure", "high" => row.Evidence == "Very sure",
-            "notSure" => row.Ratings.ElementAtOrDefault(0), "fairlySure" => row.Ratings.ElementAtOrDefault(1),
-            "verySure" => row.Ratings.ElementAtOrDefault(2), "clearRating" => row.Ratings.ElementAtOrDefault(3),
+            "canRate" => row.Ratings.Length == 5,
+            "confidence" => row.Stars == 0 ? "Rate your confidence" : $"Confidence {row.Stars} of 5. Select the same star to clear.",
+            "pillTitle" => row.TopicName.Length > 0 && !_snapshot.ShowsProgress ? row.TopicName : row.Title,
+            "pillDetail" => row.TopicName.Length > 0 && !_snapshot.ShowsProgress && !string.IsNullOrWhiteSpace(row.Section)
+                ? row.Section + " · " + row.Detail : row.Detail,
+            "star1" => row.Ratings.ElementAtOrDefault(0), "star2" => row.Ratings.ElementAtOrDefault(1),
+            "star3" => row.Ratings.ElementAtOrDefault(2), "star4" => row.Ratings.ElementAtOrDefault(3),
+            "star5" => row.Ratings.ElementAtOrDefault(4),
+            "icon1" => row.Stars >= 1 ? "★" : "☆", "icon2" => row.Stars >= 2 ? "★" : "☆",
+            "icon3" => row.Stars >= 3 ? "★" : "☆", "icon4" => row.Stars >= 4 ? "★" : "☆",
+            "icon5" => row.Stars >= 5 ? "★" : "☆",
             "openLabel" => row.OpenLabel, "intent" => row.Intent, "canOpen" => row.Intent is not null,
             "rename" => row.Rename, "canRename" => row.Rename is not null && _editTopic is not null,
             "renameLabel" => "Rename " + row.TopicName, "topicName" => row.TopicName,
-            "section" => string.IsNullOrWhiteSpace(row.Section) ? "Unsectioned" : row.Section, "evidence" => row.Evidence, _ => null };
+            "section" => string.IsNullOrWhiteSpace(row.Section) ? "Unsectioned" : row.Section, _ => null };
         return value is not null;
     }
 
@@ -479,7 +500,7 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
         var height = Math.Max(1, Bounds.Height / scale - 32);
         var fieldWidth = Math.Max(1, Math.Min(240, Bounds.Width / scale - 84));
         var cardWidth = Math.Clamp(Bounds.Width / scale - 64, 1, 330);
-        var wide = Bounds.Width / scale >= 760;
+        var wide = Bounds.Width / scale >= 620;
         if (Math.Abs(width - _dialogWidth) < .5 && Math.Abs(height - _dialogHeight) < .5 &&
             Math.Abs(fieldWidth - _topicFieldWidth) < .5 && Math.Abs(cardWidth - _cardWidth) < .5 && wide == _wideTopics) return;
         _dialogWidth = width; _dialogHeight = height; _topicFieldWidth = fieldWidth; _cardWidth = cardWidth; _wideTopics = wide; Notify();
@@ -492,37 +513,45 @@ internal static class StudyWorkspaceProjection
     {
         if (lesson.SubjectId != subject.Id) throw new InvalidOperationException("The Study topic does not belong to this subject.");
         var state = StudyLessonMetadata.Read(lesson);
-        var reviewed = state.LastReviewedAt?.ToLocalTime().ToString("g") ?? "Never reviewed";
+        var reviewed = state.LastReviewedAt is { } date ? $"Reviewed {date.ToLocalTime():d}" : "No recorded sessions";
         return new(lesson.Id.ToString("N"), subject.Name + " · " + lesson.Name,
-            state.Sessions.Count == 0 && state.LastReviewedAt is null ? "Ready for a first session" :
-                $"{StudyLessonMetadata.RagLabel(state.Rag)} · {reviewed} · {state.TotalMinutes} min",
+            state.Sessions.Count == 0 && state.LastReviewedAt is null ? "Ready to study" :
+                state.TotalMinutes > 0 ? $"{reviewed} · {state.TotalMinutes} min studied" : reviewed,
             "Study", new(generation, StudyWorkspaceRoute.StartSession, subject.Id, lesson.Id))
-        { TopicName = lesson.Name, Section = lesson.TopicGroup, Evidence = Confidence(state.Rag) };
+        { TopicName = lesson.Name, Section = lesson.TopicGroup };
     }
 
-    private static string Confidence(string rag) => rag switch
+    internal static string LessonDraft(ContainerDefinition subject, Lesson topic)
     {
-        "green" => "Very sure", "amber" => "Fairly sure", "red" => "Not sure", _ => "Not rated"
-    };
+        if (topic.SubjectId != subject.Id) throw new InvalidOperationException("Reopen this Study topic.");
+        static string Label(string name) => "“" + string.Join(" ", name.Split((char[]?)null,
+            StringSplitOptions.RemoveEmptyEntries)).Replace('“', '‘').Replace('”', '’') + "”";
+        var state = StudyLessonMetadata.Read(topic);
+        var how = state.Stars switch
+        {
+            4 or 5 => "I feel very sure. Give me a harder practice question first. If I get stuck, work through a similar example.",
+            3 => "I feel fairly sure. Work through a short example, then give me one to try on my own.",
+            1 or 2 => "I’m not sure yet. Explain the idea from the basics, show one worked example, then ask me to try the first step.",
+            _ => "Explain the method with a worked example, then give me one similar question."
+        };
+        var practice = state.Sessions.Count switch
+        {
+            0 => "",
+            1 => " I’ve recorded one session on this topic.",
+            var n => $" I’ve recorded {n} sessions on this topic."
+        };
+        return $"Help me study {Label(topic.Name)} in {Label(subject.Name)}.{practice} {how} Give one hint at a time and wait for my attempt.";
+    }
 
-    internal static StudyWorkspaceRow Progress(StudyWorkspaceRow row, long generation, Lesson lesson,
-        StudyLessonState state, bool canRate, DateTimeOffset? lastChat)
+    internal static StudyWorkspaceRow Progress(StudyWorkspaceRow row, StudyLessonState state, DateTimeOffset? lastChat)
     {
         var evidence = new List<string>();
-        if (state.Rag is "green" or "amber" or "red")
-            evidence.Add(state.LastReviewedAt is { } reviewed ? $"{Confidence(state.Rag)} · {reviewed.ToLocalTime():d}" : Confidence(state.Rag));
         if (state.Sessions.Count > 0)
         {
             evidence.Add($"{state.TotalMinutes} min studied");
             evidence.Add($"Last session {state.Sessions[^1].StartedAt.ToLocalTime():d}");
         }
         if (lastChat is { } chat) evidence.Add($"Last chat {chat.ToLocalTime():d}");
-        StudyWorkspaceIntent Choice(string value) => new(generation, StudyWorkspaceRoute.RateConfidence, lesson.SubjectId, lesson.Id)
-            { OriginalTopic = lesson, Rating = value };
-        return row with
-        {
-            Detail = evidence.Count > 0 ? string.Join(" · ", evidence) : "No activity recorded",
-            Ratings = canRate ? [Choice("red"), Choice("amber"), Choice("green"), Choice("none")] : []
-        };
+        return row with { Detail = evidence.Count > 0 ? string.Join(" · ", evidence) : "No recorded sessions" };
     }
 }

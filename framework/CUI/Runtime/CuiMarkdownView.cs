@@ -36,7 +36,7 @@ public class CuiMarkdownView : UserControl
     public int BodyWeight { get; init; } = (int)FontWeight.Normal;
     public static readonly StyledProperty<string> TextProperty = AvaloniaProperty.Register<CuiMarkdownView, string>(nameof(Text), string.Empty);
     private static readonly Regex InlinePattern = new(
-        "(`[^`]+`|\\*\\*[^*]+\\*\\*|(?<!\\*)\\*[^*]+\\*(?!\\*)|\\[[^\\]]+\\]\\([^)]+\\)|\\$[^$\\n]+\\$)",
+        "(`[^`]+`|\\*\\*[^*]+\\*\\*|(?<!\\*)\\*[^*]+\\*(?!\\*)|\\[[^\\]]+\\]\\([^)]+\\)|" + CuiMathText.Inline + ")",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex OrderedList = new("^\\s*(\\d+)[.)]\\s+(.+)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex TaskList = new("^\\s*[-*+]\\s+\\[([ xX])\\]\\s+(.+)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -99,17 +99,10 @@ public class CuiMarkdownView : UserControl
                 _root.Children.Add(BuildCodeBlock(language, code.ToString().TrimEnd()));
                 continue;
             }
-            if (line.Trim() == "$$")
+            if (CuiMathText.TryDisplay(lines, ref index, out var equation))
             {
                 FlushParagraph(paragraph);
-                var equation = new StringBuilder();
-                index++;
-                while (index < lines.Length && lines[index].Trim() != "$$")
-                {
-                    equation.AppendLine(lines[index]);
-                    index++;
-                }
-                _root.Children.Add(BuildEquation(equation.ToString().Trim()));
+                _root.Children.Add(BuildEquation(equation));
                 continue;
             }
             if (TryBuildTable(lines, ref index, out var table))
@@ -268,7 +261,7 @@ public class CuiMarkdownView : UserControl
 
     private Control BuildEquation(string latex)
     {
-        var display = FormatLatex(latex);
+        var display = CuiMathText.Format(latex);
         var surface = CreateSurface();
         surface.CornerRadius = new CornerRadius(10); surface.Padding = new Thickness(12, 9);
         surface.Child = new SelectableTextBlock
@@ -349,8 +342,8 @@ public class CuiMarkdownView : UserControl
             else if (token.StartsWith('`') && token.EndsWith('`'))
                 block.Inlines!.Add(ApplySemanticResources(new Run(token[1..^1]) { FontFamily = new FontFamily("Cascadia Mono, Consolas, monospace") },
                     (TextElement.BackgroundProperty, "HavenPanel3Brush")));
-            else if (token.StartsWith('$') && token.EndsWith('$'))
-                block.Inlines!.Add(new Run(FormatLatex(token[1..^1])) { FontFamily = new FontFamily("Cambria Math, STIX Two Math, serif") });
+            else if (token.StartsWith('$') || token.StartsWith(@"\(", StringComparison.Ordinal))
+                block.Inlines!.Add(new Run(CuiMathText.InlineText(token)) { FontFamily = new FontFamily("Cambria Math, STIX Two Math, serif") });
             else
             {
                 var close = token.IndexOf("](", StringComparison.Ordinal);
@@ -364,35 +357,6 @@ public class CuiMarkdownView : UserControl
         }
         if (position < text.Length) block.Inlines!.Add(new Run(text[position..]));
         return block;
-    }
-
-    private static string FormatLatex(string latex)
-    {
-        var value = latex.Trim();
-        value = Regex.Replace(value, "\\\\frac\\{([^{}]+)\\}\\{([^{}]+)\\}", "$1⁄$2", RegexOptions.CultureInvariant);
-        value = Regex.Replace(value, "\\\\sqrt\\{([^{}]+)\\}", "√($1)", RegexOptions.CultureInvariant);
-        value = Regex.Replace(value, "\\^\\{([^{}]+)\\}", "^($1)", RegexOptions.CultureInvariant);
-        value = Regex.Replace(value, "_\\{([^{}]+)\\}", "_($1)", RegexOptions.CultureInvariant);
-        return value
-            .Replace("\\times", "×", StringComparison.Ordinal)
-            .Replace("\\cdot", "·", StringComparison.Ordinal)
-            .Replace("\\leq", "≤", StringComparison.Ordinal)
-            .Replace("\\geq", "≥", StringComparison.Ordinal)
-            .Replace("\\neq", "≠", StringComparison.Ordinal)
-            .Replace("\\rightarrow", "→", StringComparison.Ordinal)
-            .Replace("\\leftarrow", "←", StringComparison.Ordinal)
-            .Replace("\\infty", "∞", StringComparison.Ordinal)
-            .Replace("\\sum", "∑", StringComparison.Ordinal)
-            .Replace("\\int", "∫", StringComparison.Ordinal)
-            .Replace("\\alpha", "α", StringComparison.Ordinal)
-            .Replace("\\beta", "β", StringComparison.Ordinal)
-            .Replace("\\gamma", "γ", StringComparison.Ordinal)
-            .Replace("\\delta", "δ", StringComparison.Ordinal)
-            .Replace("\\theta", "θ", StringComparison.Ordinal)
-            .Replace("\\lambda", "λ", StringComparison.Ordinal)
-            .Replace("\\pi", "π", StringComparison.Ordinal)
-            .Replace("\\sigma", "σ", StringComparison.Ordinal)
-            .Replace("\\omega", "ω", StringComparison.Ordinal);
     }
 
     private static T WithColumn<T>(T control, int column) where T : Control

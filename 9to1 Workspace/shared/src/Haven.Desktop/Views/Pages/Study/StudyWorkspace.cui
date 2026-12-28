@@ -2,10 +2,11 @@
   <Actions>
     <Action name="SubmitStudySubject" command="study.submit-subject" parameter="{Binding Event}" />
     <Action name="OpenStudyRow" command="spaces.study.open" parameter="{Binding row.intent}" />
-    <Action name="StudyNotSure" command="spaces.study.open" parameter="{Binding row.notSure}" />
-    <Action name="StudyFairlySure" command="spaces.study.open" parameter="{Binding row.fairlySure}" />
-    <Action name="StudyVerySure" command="spaces.study.open" parameter="{Binding row.verySure}" />
-    <Action name="StudyClearConfidence" command="spaces.study.open" parameter="{Binding row.clearRating}" />
+    <Action name="StudyRate1" command="spaces.study.open" parameter="{Binding row.star1}" />
+    <Action name="StudyRate2" command="spaces.study.open" parameter="{Binding row.star2}" />
+    <Action name="StudyRate3" command="spaces.study.open" parameter="{Binding row.star3}" />
+    <Action name="StudyRate4" command="spaces.study.open" parameter="{Binding row.star4}" />
+    <Action name="StudyRate5" command="spaces.study.open" parameter="{Binding row.star5}" />
     <Action name="CreateStudySubject" command="spaces.study.open" parameter="{Binding study.createSubject}" />
     <Action name="AddStudyTopic" command="study.topic.add" parameter="{Binding study.addTopic}" />
     <Action name="SubmitStudyTopic" command="study.topic.add" parameter="{Binding Event}" />
@@ -32,18 +33,38 @@
           <If Condition="{Binding study.progress}">
             <Container Type="Vertical Stack" CellGap="12">
               <Text Text="{Binding study.recent}" FontSize="14" FontWeight="650" TextWrapping="Wrap" />
-              <Text Text="Rate your own confidence. These ratings and study times do not affect grades." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Stars show your confidence. They do not count as assessed progress." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Repeat Source="{Binding study.rows}" As="row" Key="{Binding row.id}">
-                <Container Type="Vertical Stack" CellGap="8" Padding="16" Background="{Resource CuiPanelBrush}" CornerRadius="16">
-                  <Text Text="{Binding row.title}" FontSize="16" FontWeight="700" TextWrapping="Wrap" />
-                  <Text id="study-confidence-detail" Text="{Binding row.detail}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                  <Container Type="Wrap" CellGap="8">
-                    <Button action="OpenStudyRow" Content="Study" AccentRole="Primary" CornerRadius="18" MinHeight="36" Padding="14 6" />
-                    <Container Active="{Binding row.canRate}" Type="Wrap" CellGap="4" AccessibleName="Your confidence">
-                      <Button Action="StudyNotSure" Content="Not sure" Selected="{Binding row.low}" SelectionRole="Navigation" MinHeight="36" Padding="12 6" CornerRadius="18" />
-                      <Button Action="StudyFairlySure" Content="Fairly sure" Selected="{Binding row.mid}" SelectionRole="Navigation" MinHeight="36" Padding="12 6" CornerRadius="18" />
-                      <Button Action="StudyVerySure" Content="Very sure" Selected="{Binding row.high}" SelectionRole="Navigation" MinHeight="36" Padding="12 6" CornerRadius="18" />
-                      <Button Action="StudyClearConfidence" Content="Clear" AccessibleName="Clear confidence rating" Active="{Binding row.rated}" Chromeless="True" MinHeight="36" Padding="10 6" />
+                <Container id="study-progress-pill" Type="Grid" ColumnSizes="{Binding study.tileColumns}" RowSizes="Auto Auto"
+                           Padding="20 12 18 12" CornerRadius="32" Background="{Resource CuiPanelBrush}" CellGap="6">
+                  <Button id="study-progress-open" Action="OpenStudyRow" HorizontalContentAlignment="Stretch" BorderWidth="0" Background="Transparent"
+                          Interactive="{Binding row.canOpen}" Padding="2 1" Chromeless="True" AccessibleName="{Binding row.title}" ToolTip="{Binding row.openLabel}">
+                    <Container Type="Vertical Stack" CellGap="4" IsHitTestVisible="False">
+                      <Text id="study-progress-title" Text="{Binding row.pillTitle}" FontSize="16" FontWeight="750" TextWrapping="Wrap" />
+                      <Text id="study-progress-description" Text="{Binding row.pillDetail}" FontSize="13" FontWeight="500" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    </Container>
+                  </Button>
+                  <Container Type="Wrap" CellGap="10" Column="{Binding study.tileActionsColumn}" Row="{Binding study.tileActionsRow}" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button id="study-progress-rename" action="RenameStudyTopic" Content="Rename" IsVisible="{Binding row.canRename}" AccessibleName="{Binding row.renameLabel}"
+                            MinHeight="34" Padding="9 5" BorderWidth="0" Chromeless="True" Background="Transparent" FontSize="12" />
+                    <Button id="study-progress-begin" Action="OpenStudyRow" Content="{Binding row.openLabel}" Interactive="{Binding row.canOpen}"
+                            CornerRadius="17" MinHeight="34" Padding="14 5" BorderWidth="0" Background="{Resource CuiWorkspaceBrush}" FontWeight="650" FontSize="13" />
+                    <Container id="study-progress-stars" Type="Horizontal Stack" IsVisible="{Binding row.canRate}" AccessibleName="{Binding row.confidence}" CellGap="0">
+                        <Button id="study-progress-star-1" Action="StudyRate1" Content="{Binding row.icon1}" FontFamily="DejaVu Sans, Segoe UI Symbol, sans-serif" FontSize="21" FontWeight="600"
+                                Width="31" Height="35" MinWidth="31" MinHeight="35" Padding="0" CornerRadius="16"
+                                AccessibleName="Confidence 1 out of 5" ToolTip="Confidence 1 out of 5" Chromeless="True" BorderWidth="0" Background="Transparent" />
+                        <Button id="study-progress-star-2" Action="StudyRate2" Content="{Binding row.icon2}" FontFamily="DejaVu Sans, Segoe UI Symbol, sans-serif" FontSize="21" FontWeight="600"
+                                Width="31" Height="35" MinWidth="31" MinHeight="35" Padding="0" CornerRadius="16"
+                                AccessibleName="Confidence 2 out of 5" ToolTip="Confidence 2 out of 5" Chromeless="True" BorderWidth="0" Background="Transparent" />
+                        <Button id="study-progress-star-3" Action="StudyRate3" Content="{Binding row.icon3}" FontFamily="DejaVu Sans, Segoe UI Symbol, sans-serif" FontSize="21" FontWeight="600"
+                                Width="31" Height="35" MinWidth="31" MinHeight="35" Padding="0" CornerRadius="16"
+                                AccessibleName="Confidence 3 out of 5" ToolTip="Confidence 3 out of 5" Chromeless="True" BorderWidth="0" Background="Transparent" />
+                        <Button id="study-progress-star-4" Action="StudyRate4" Content="{Binding row.icon4}" FontFamily="DejaVu Sans, Segoe UI Symbol, sans-serif" FontSize="21" FontWeight="600"
+                                Width="31" Height="35" MinWidth="31" MinHeight="35" Padding="0" CornerRadius="16"
+                                AccessibleName="Confidence 4 out of 5" ToolTip="Confidence 4 out of 5" Chromeless="True" BorderWidth="0" Background="Transparent" />
+                        <Button id="study-progress-star-5" Action="StudyRate5" Content="{Binding row.icon5}" FontFamily="DejaVu Sans, Segoe UI Symbol, sans-serif" FontSize="21" FontWeight="600"
+                                Width="31" Height="35" MinWidth="31" MinHeight="35" Padding="0" CornerRadius="16"
+                                AccessibleName="Confidence 5 out of 5" ToolTip="Confidence 5 out of 5" Chromeless="True" BorderWidth="0" Background="Transparent" />
                     </Container>
                   </Container>
                 </Container>
@@ -67,23 +88,46 @@
             </Container>
           </If>
           <If Condition="{Binding study.cards}">
-            <Container Type="Vertical Stack" CellGap="8">
+            <Container Type="Vertical Stack" CellGap="12">
               <Repeat Source="{Binding study.rows}" As="row" Key="{Binding row.id}">
-                <Button action="OpenStudyRow" AccessibleName="{Binding row.title}" HorizontalContentAlignment="Stretch" IsEnabled="{Binding row.canOpen}"
-                        Background="{Resource CuiPanelBrush}" BorderWidth="0" Padding="18 14" CornerRadius="17">
-                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" IsHitTestVisible="False">
-                    <Container Type="Vertical Stack" CellGap="5">
-                      <Text Text="{Binding row.title}" FontSize="15" FontWeight="700" TextWrapping="Wrap" />
-                      <Text Text="{Binding row.detail}" FontSize="13" FontWeight="500" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container id="study-subject-pill" Type="Grid" ColumnSizes="{Binding study.tileColumns}" RowSizes="Auto Auto"
+                           Padding="20 12 18 12" CornerRadius="32" Background="{Resource CuiPanelBrush}" CellGap="6">
+                  <Button id="study-subject-open" Action="OpenStudyRow" HorizontalContentAlignment="Stretch" BorderWidth="0" Background="Transparent"
+                          Interactive="{Binding row.canOpen}" Padding="2 1" Chromeless="True" AccessibleName="{Binding row.title}" ToolTip="{Binding row.openLabel}">
+                    <Container Type="Vertical Stack" CellGap="4" IsHitTestVisible="False">
+                      <Text id="study-subject-title" Text="{Binding row.pillTitle}" FontSize="16" FontWeight="750" TextWrapping="Wrap" />
+                      <Text id="study-subject-description" Text="{Binding row.pillDetail}" FontSize="13" FontWeight="500" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                     </Container>
-                    <Text Column="1" Text="{Binding row.openLabel}" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
+                  </Button>
+                  <Container Type="Wrap" CellGap="10" Column="{Binding study.tileActionsColumn}" Row="{Binding study.tileActionsRow}" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button id="study-subject-rename" action="RenameStudyTopic" Content="Rename" IsVisible="{Binding row.canRename}" AccessibleName="{Binding row.renameLabel}"
+                            MinHeight="34" Padding="9 5" BorderWidth="0" Chromeless="True" Background="Transparent" FontSize="12" />
+                    <Button id="study-subject-begin" Action="OpenStudyRow" Content="{Binding row.openLabel}" Interactive="{Binding row.canOpen}"
+                            CornerRadius="17" MinHeight="34" Padding="14 5" BorderWidth="0" Background="{Resource CuiWorkspaceBrush}" FontWeight="650" FontSize="13" />
+                    <Container id="study-subject-stars" Type="Horizontal Stack" IsVisible="{Binding row.canRate}" AccessibleName="{Binding row.confidence}" CellGap="0">
+                        <Button id="study-subject-star-1" Action="StudyRate1" Content="{Binding row.icon1}" FontFamily="DejaVu Sans, Segoe UI Symbol, sans-serif" FontSize="21" FontWeight="600"
+                                Width="31" Height="35" MinWidth="31" MinHeight="35" Padding="0" CornerRadius="16"
+                                AccessibleName="Confidence 1 out of 5" ToolTip="Confidence 1 out of 5" Chromeless="True" BorderWidth="0" Background="Transparent" />
+                        <Button id="study-subject-star-2" Action="StudyRate2" Content="{Binding row.icon2}" FontFamily="DejaVu Sans, Segoe UI Symbol, sans-serif" FontSize="21" FontWeight="600"
+                                Width="31" Height="35" MinWidth="31" MinHeight="35" Padding="0" CornerRadius="16"
+                                AccessibleName="Confidence 2 out of 5" ToolTip="Confidence 2 out of 5" Chromeless="True" BorderWidth="0" Background="Transparent" />
+                        <Button id="study-subject-star-3" Action="StudyRate3" Content="{Binding row.icon3}" FontFamily="DejaVu Sans, Segoe UI Symbol, sans-serif" FontSize="21" FontWeight="600"
+                                Width="31" Height="35" MinWidth="31" MinHeight="35" Padding="0" CornerRadius="16"
+                                AccessibleName="Confidence 3 out of 5" ToolTip="Confidence 3 out of 5" Chromeless="True" BorderWidth="0" Background="Transparent" />
+                        <Button id="study-subject-star-4" Action="StudyRate4" Content="{Binding row.icon4}" FontFamily="DejaVu Sans, Segoe UI Symbol, sans-serif" FontSize="21" FontWeight="600"
+                                Width="31" Height="35" MinWidth="31" MinHeight="35" Padding="0" CornerRadius="16"
+                                AccessibleName="Confidence 4 out of 5" ToolTip="Confidence 4 out of 5" Chromeless="True" BorderWidth="0" Background="Transparent" />
+                        <Button id="study-subject-star-5" Action="StudyRate5" Content="{Binding row.icon5}" FontFamily="DejaVu Sans, Segoe UI Symbol, sans-serif" FontSize="21" FontWeight="600"
+                                Width="31" Height="35" MinWidth="31" MinHeight="35" Padding="0" CornerRadius="16"
+                                AccessibleName="Confidence 5 out of 5" ToolTip="Confidence 5 out of 5" Chromeless="True" BorderWidth="0" Background="Transparent" />
+                    </Container>
                   </Container>
-                </Button>
+                </Container>
               </Repeat>
             </Container>
           </If>
           <If Condition="{Binding study.topicManagement}">
-            <Container Type="Vertical Stack" CellGap="20" accessible-name="Subject topics">
+            <Container Type="Vertical Stack" CellGap="14" accessible-name="Subject topics">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="20">
                 <Text Text="Topics" FontSize="16" FontRole="SectionTitle" VerticalAlignment="Center" />
                 <Button id="study-import-open" Column="1" MinHeight="40" CornerRadius="19" Padding="16,9" action="OpenStudyImport" Content="Import structure" IsVisible="{Binding study.importAvailable}" accessible-name="Import topic structure" />
@@ -107,7 +151,7 @@
                           <Container Type="Vertical Stack" Row="{Binding study.topicEvidenceRow}" Column="{Binding study.topicEvidenceColumn}" CellGap="2"><Text Text="Mapping" IsVisible="{Binding study.topicNarrow}" FontSize="12" /><Text Text="{Binding mapping.mapping}" TextWrapping="Wrap" FontWeight="650" /></Container>
                         </Container>
                       </Repeat>
-                      <Text Text="This import creates user-defined mappings, not verified syllabus coverage. Existing topic identities, attempts and linked resources are retained. New topics are Not assessed. Each new row is saved separately." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                      <Text Text="Your outline will be added one topic at a time. Existing topics keep their progress and materials. New topics start unassessed." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                       <Button id="study-import-commit" action="CommitStudyImport" Content="Add reviewed topics" IsEnabled="{Binding study.importCanCommit}" AccentRole="Primary" HorizontalAlignment="Left" />
                     </Container>
                   </If>
@@ -115,22 +159,42 @@
                 </Container>
               </If>
               <Container Type="Vertical Stack" CellGap="20" IsVisible="{Binding study.importClosed}">
-                <Container Type="Vertical Stack" CellGap="0" Background="{Resource CuiPanelBrush}" CornerRadius="17">
-                  <Container Type="Grid" ColumnSizes="120 2fr 3fr Auto" CellGap="12" Padding="13,12" IsVisible="{Binding study.topicWide}">
-                    <Text Text="Section" FontWeight="650" /><Text Column="1" Text="Topic" FontWeight="650" />
-                    <Text Column="2" Text="Evidence" FontWeight="650" /><Text Column="3" Text="Actions" FontWeight="650" />
-                  </Container>
-                  <Repeat Source="{Binding study.rows}" As="row" Key="{Binding row.id}">
-                    <Container Type="Grid" ColumnSizes="{Binding study.topicColumns}" RowSizes="Auto Auto Auto Auto" CellGap="12" Padding="13,15" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0,0,0,1" CornerRadius="0">
-                      <Container Type="Vertical Stack" CellGap="4"><Text Text="Section" IsVisible="{Binding study.topicNarrow}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" /><Text Text="{Binding row.section}" TextWrapping="Wrap" /></Container>
-                      <Container Type="Vertical Stack" Column="{Binding study.topicNameColumn}" Row="{Binding study.topicNameRow}" CellGap="4"><Text Text="Topic" IsVisible="{Binding study.topicNarrow}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" /><Text Text="{Binding row.topicName}" FontWeight="650" TextWrapping="Wrap" /></Container>
-                      <Container Type="Vertical Stack" Column="{Binding study.topicEvidenceColumn}" Row="{Binding study.topicEvidenceRow}" CellGap="4"><Text Text="{Binding row.evidence}" FontWeight="650" TextWrapping="Wrap" /><Text Text="{Binding row.detail}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" /></Container>
-                      <Container Type="Wrap" Column="{Binding study.topicActionsColumn}" Row="{Binding study.topicActionsRow}" CellGap="6">
-                        <Button id="study-topic-rename" action="RenameStudyTopic" Content="Rename" IsVisible="{Binding row.canRename}" accessible-name="{Binding row.renameLabel}" />
-                        <Button action="OpenStudyRow" Content="Study" accessible-name="{Binding row.openLabel}" />
-                      </Container>
+                <Container id="study-topic-pills" Type="Vertical Stack" CellGap="12">
+              <Repeat Source="{Binding study.rows}" As="row" Key="{Binding row.id}">
+                <Container id="study-topic-pill" Type="Grid" ColumnSizes="{Binding study.tileColumns}" RowSizes="Auto Auto"
+                           Padding="20 12 18 12" CornerRadius="32" Background="{Resource CuiPanelBrush}" CellGap="6">
+                  <Button id="study-topic-open" Action="OpenStudyRow" HorizontalContentAlignment="Stretch" BorderWidth="0" Background="Transparent"
+                          Interactive="{Binding row.canOpen}" Padding="2 1" Chromeless="True" AccessibleName="{Binding row.title}" ToolTip="{Binding row.openLabel}">
+                    <Container Type="Vertical Stack" CellGap="4" IsHitTestVisible="False">
+                      <Text id="study-topic-title" Text="{Binding row.pillTitle}" FontSize="16" FontWeight="750" TextWrapping="Wrap" />
+                      <Text id="study-topic-description" Text="{Binding row.pillDetail}" FontSize="13" FontWeight="500" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                     </Container>
-                  </Repeat>
+                  </Button>
+                  <Container Type="Wrap" CellGap="10" Column="{Binding study.tileActionsColumn}" Row="{Binding study.tileActionsRow}" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button id="study-topic-rename" action="RenameStudyTopic" Content="Rename" IsVisible="{Binding row.canRename}" AccessibleName="{Binding row.renameLabel}"
+                            MinHeight="34" Padding="9 5" BorderWidth="0" Chromeless="True" Background="Transparent" FontSize="12" />
+                    <Button id="study-topic-begin" Action="OpenStudyRow" Content="{Binding row.openLabel}" Interactive="{Binding row.canOpen}"
+                            CornerRadius="17" MinHeight="34" Padding="14 5" BorderWidth="0" Background="{Resource CuiWorkspaceBrush}" FontWeight="650" FontSize="13" />
+                    <Container id="study-topic-stars" Type="Horizontal Stack" IsVisible="{Binding row.canRate}" AccessibleName="{Binding row.confidence}" CellGap="0">
+                        <Button id="study-topic-star-1" Action="StudyRate1" Content="{Binding row.icon1}" FontFamily="DejaVu Sans, Segoe UI Symbol, sans-serif" FontSize="21" FontWeight="600"
+                                Width="31" Height="35" MinWidth="31" MinHeight="35" Padding="0" CornerRadius="16"
+                                AccessibleName="Confidence 1 out of 5" ToolTip="Confidence 1 out of 5" Chromeless="True" BorderWidth="0" Background="Transparent" />
+                        <Button id="study-topic-star-2" Action="StudyRate2" Content="{Binding row.icon2}" FontFamily="DejaVu Sans, Segoe UI Symbol, sans-serif" FontSize="21" FontWeight="600"
+                                Width="31" Height="35" MinWidth="31" MinHeight="35" Padding="0" CornerRadius="16"
+                                AccessibleName="Confidence 2 out of 5" ToolTip="Confidence 2 out of 5" Chromeless="True" BorderWidth="0" Background="Transparent" />
+                        <Button id="study-topic-star-3" Action="StudyRate3" Content="{Binding row.icon3}" FontFamily="DejaVu Sans, Segoe UI Symbol, sans-serif" FontSize="21" FontWeight="600"
+                                Width="31" Height="35" MinWidth="31" MinHeight="35" Padding="0" CornerRadius="16"
+                                AccessibleName="Confidence 3 out of 5" ToolTip="Confidence 3 out of 5" Chromeless="True" BorderWidth="0" Background="Transparent" />
+                        <Button id="study-topic-star-4" Action="StudyRate4" Content="{Binding row.icon4}" FontFamily="DejaVu Sans, Segoe UI Symbol, sans-serif" FontSize="21" FontWeight="600"
+                                Width="31" Height="35" MinWidth="31" MinHeight="35" Padding="0" CornerRadius="16"
+                                AccessibleName="Confidence 4 out of 5" ToolTip="Confidence 4 out of 5" Chromeless="True" BorderWidth="0" Background="Transparent" />
+                        <Button id="study-topic-star-5" Action="StudyRate5" Content="{Binding row.icon5}" FontFamily="DejaVu Sans, Segoe UI Symbol, sans-serif" FontSize="21" FontWeight="600"
+                                Width="31" Height="35" MinWidth="31" MinHeight="35" Padding="0" CornerRadius="16"
+                                AccessibleName="Confidence 5 out of 5" ToolTip="Confidence 5 out of 5" Chromeless="True" BorderWidth="0" Background="Transparent" />
+                    </Container>
+                  </Container>
+                </Container>
+              </Repeat>
                 </Container>
                   <Container Type="Vertical Stack" Padding="20" CellGap="16" Background="{Resource CuiPanelBrush}" CornerRadius="17">
                     <Text Text="Add a topic" FontSize="16" FontRole="SectionTitle" />
@@ -140,7 +204,7 @@
                       <Button id="study-topic-add" action="AddStudyTopic" Content="Add topic" MinHeight="40" CornerRadius="19" Padding="16,9" VerticalAlignment="Bottom" IsEnabled="{Binding study.canEditTopics}" AccentRole="Primary" accessible-name="Add topic" />
                       <Button id="study-topic-clear" IsVisible="{Binding study.hasTopicDraft}" action="ClearStudyTopic" Content="Clear draft" MinHeight="40" CornerRadius="19" Padding="16,9" VerticalAlignment="Bottom" IsEnabled="{Binding study.canEditTopics}" />
                     </Container>
-                    <Text Text="Rate any topic in My Progress." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text Text="Stars show your confidence. Select the same star again to clear it." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                   </Container>
               </Container>
             </Container>

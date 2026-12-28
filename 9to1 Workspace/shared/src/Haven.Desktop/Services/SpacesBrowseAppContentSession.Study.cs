@@ -134,25 +134,35 @@ internal sealed partial class SpacesBrowseAppContentSession
             recentActivity = recent.Length == 0 ? "No saved Study chats" :
                 $"{recent.Length}{(history.Count == 250 ? "+" : "")} recent Study {(recent.Length == 1 ? "chat" : "chats")} · Last updated {recent[0].UpdatedAt.ToLocalTime():g}";
         }
+        var ratings = repository is IStudyConfidenceRepository self &&
+            route is StudyWorkspaceRoute.Subjects or StudyWorkspaceRoute.Overview
+            ? await self.SubjectRatingsAsync(token) : null;
         foreach (var subject in selected is not null ? new[] { selected } : subjects)
         {
             var lessons = await repository.GetLessonsAsync(subject.Id, token);
             topicCount += lessons.Count;
             recordedMinutes += lessons.Sum(lesson => StudyLessonMetadata.Read(lesson).TotalMinutes);
             if (route is StudyWorkspaceRoute.Overview or StudyWorkspaceRoute.Subjects)
-                rows.Add(new(subject.Id.ToString("N"), subject.Name, lessons.Count == 1 ? "1 topic" : $"{lessons.Count} topics", "Open subject", new(generation, StudyWorkspaceRoute.Subject, subject.Id)));
+            {
+                var subjectRow = new StudyWorkspaceRow(subject.Id.ToString("N"), subject.Name,
+                    lessons.Count == 1 ? "1 topic" : $"{lessons.Count} topics", "Open subject",
+                    new(generation, StudyWorkspaceRoute.Subject, subject.Id));
+                rows.Add(ratings is null ? subjectRow : subjectRow.WithRating(generation, route,
+                    ratings.GetValueOrDefault(subject.Id), subject));
+            }
             else if (route is StudyWorkspaceRoute.Subject or StudyWorkspaceRoute.Progress)
             {
                 foreach (var lesson in lessons.OrderBy(item => item.SortOrder))
                 {
                     var row = StudyWorkspaceProjection.Topic(generation, subject, lesson);
+                    var state = StudyLessonMetadata.Read(lesson);
+                    if (repository is IStudyConfidenceRepository)
+                        row = row.WithRating(generation, route, state.Stars, subject, lesson);
                     if (route == StudyWorkspaceRoute.Progress)
                     {
-                        var state = StudyLessonMetadata.Read(lesson);
                         sessions += state.Sessions.Count;
-                        if (state.Rag is "red" or "amber" or "green") rated++;
-                        row = StudyWorkspaceProjection.Progress(row, generation, lesson, state,
-                            repository is IStudyConfidenceRepository,
+                        if (state.Stars > 0) rated++;
+                        row = StudyWorkspaceProjection.Progress(row, state,
                             latestByTopic.TryGetValue((subject.Id, lesson.Id), out var chat) ? chat : null);
                     }
                     if (route == StudyWorkspaceRoute.Subject && canEditTopics)
@@ -337,15 +347,21 @@ internal sealed partial class SpacesBrowseAppContentSession
                         }
                         else if (command.Intent.Route == StudyWorkspaceRoute.RateConfidence)
                         {
-                            if (command.Intent is not { OriginalTopic: { } topic, Rating: { } rating } ||
-                                command.Intent.SubjectId != topic.SubjectId || command.Intent.LessonId != topic.Id ||
+                            var intent = command.Intent;
+                            if (intent is not { OriginalSubject: { } ratedSubject, Rating: { } stars } ||
+                                intent.SubjectId != ratedSubject.Id || intent.OriginalTopic?.Id != intent.LessonId ||
                                 _services.GetRequiredService<IContainerRepository>() is not IStudyConfidenceRepository confidence)
-                                throw new SpacesWorkspaceActionRefusal("Reopen My Progress to rate this topic.");
+                                throw new SpacesWorkspaceActionRefusal("Reopen this page to rate your confidence.");
                             await DemandStudyAuthorityAsync(authority, linked.Token);
-                            if (!await confidence.SetConfidenceAsync(topic, rating, DateTimeOffset.UtcNow, linked.Token))
-                                throw new SpacesWorkspaceActionRefusal("This topic changed. Reopen My Progress before rating it.");
+                            var saved = intent.OriginalTopic is { } ratedTopic
+                                ? ratedTopic.SubjectId == ratedSubject.Id && await confidence.SetConfidenceAsync(
+                                    ratedTopic, stars, DateTimeOffset.UtcNow, linked.Token)
+                                : await confidence.SetSubjectConfidenceAsync(ratedSubject, intent.PreviousRating, stars,
+                                    DateTimeOffset.UtcNow, linked.Token);
+                            if (!saved) throw new SpacesWorkspaceActionRefusal("The subject or topic changed. Reopen it and try again.");
                             await DemandStudyAuthorityAsync(authority, linked.Token);
-                            await OpenStudyWorkspaceAsync(StudyWorkspaceRoute.Progress, null, linked.Token);
+                            await OpenStudyWorkspaceAsync(intent.ReturnRoute,
+                                intent.ReturnRoute == StudyWorkspaceRoute.Subject ? ratedSubject.Id : null, linked.Token);
                         }
                         else if (command.Intent.Route == StudyWorkspaceRoute.CreateSubject)
                         {
@@ -384,7 +400,7 @@ internal sealed partial class SpacesBrowseAppContentSession
     {
         var authority = await ReadStudyAuthorityAsync(token);
         var repository = _services.GetRequiredService<IContainerRepository>();
-        string? subjectName = null, topicName = null;
+        string? subjectName = null, topicName = null, lessonDraft = null;
         if (subjectId is { } id)
         {
             var subjects = await repository.GetByModeAsync(HavenMode.Study, token);
@@ -396,6 +412,9 @@ internal sealed partial class SpacesBrowseAppContentSession
                 var topic = (await repository.GetLessonsAsync(id, token)).SingleOrDefault(item => item.Id == lesson && item.SubjectId == id)
                     ?? throw new SpacesWorkspaceActionRefusal("The Study topic is unavailable.");
                 topicName = topic.Name;
+                // Use the current row from this exact subject, not a cached
+                // My Progress tile. The whole suggestion is editable before Send.
+                lessonDraft = StudyWorkspaceProjection.LessonDraft(subject, topic);
             }
         }
         else if (lessonId is not null) throw new SpacesWorkspaceActionRefusal("A Study topic requires its subject.");
@@ -405,7 +424,7 @@ internal sealed partial class SpacesBrowseAppContentSession
         var published = false;
         try
         {
-            await page.StartStudyConversationAsync(subjectId, lessonId, subjectName, topicName);
+            await page.StartStudyConversationAsync(subjectId, lessonId, subjectName, topicName, lessonDraft);
             await DemandStudyAuthorityAsync(authority, token);
             lock (_gate)
             {

@@ -93,6 +93,7 @@ public sealed partial class WritePage
         grid.Children.Add(host);
         Content = grid;
         Scene.SizeChanged += OnEditorWidthChanged;
+        Scene.LayoutUpdated += OnDocumentAreaMoved;
         _route.PresentationChanged += DocumentPresentationChanged;
         SizeChanged += OnAssistantSizeChanged;
     }
@@ -104,6 +105,8 @@ public sealed partial class WritePage
     }
     private void OnAssistantSizeChanged(object? sender, SizeChangedEventArgs args) => PlaceDocumentAssistant();
 
+    private void OnDocumentAreaMoved(object? sender, EventArgs args) => PlaceDocumentAssistant();
+
     private void PlaceDocumentAssistant()
     {
         if (_documentBar is not { } host || !CanPublishOriginal) return;
@@ -112,16 +115,17 @@ public sealed partial class WritePage
         var expanded = _documentAi?.Mode != FloatingAiBarMode.Collapsed;
         var width = Bounds.Width > 0 ? Bounds.Width : 1200;
         var height = Bounds.Height > 0 ? Bounds.Height : 720;
-        var dock = expanded && width >= 870;
-        double side = Math.Clamp(width * .29, 342, 420);
-        Grid.SetRow(host, expanded && !dock ? 1 : 0);
-        Grid.SetColumn(host, dock ? 1 : 0);
+        var area = _route.DocumentScroller.Bounds;
+        var left = area.Width >= 242 ? Math.Clamp(area.X, 0, Math.Max(0, width - 242)) : 0;
+        var right = area.Width >= 242 ? Math.Clamp(width - area.Right, 0, Math.Max(0, width - left - 242)) : 0;
+        var available = Math.Max(200, width - left - right - 20);
+        Grid.SetRow(host, expanded ? 1 : 0);
+        Grid.SetColumn(host, 0);
         host.VerticalAlignment = VerticalAlignment.Bottom;
-        host.HorizontalAlignment = expanded && !dock ? HorizontalAlignment.Center : HorizontalAlignment.Right;
-        host.MaxHeight = expanded ? Math.Max(126, dock ? height - 24 : height * .46) : 48;
-        host.Width = expanded ? dock ? side : Math.Max(230, width - 22) : 110;
-        host.Margin = expanded ? new Thickness(6, 8, 16, 16)
-            : new Thickness(0, 0, _route.RightPaneMode == WriteRightPaneMode.None || width < 700 ? 18 : 350, 52);
+        host.HorizontalAlignment = HorizontalAlignment.Center;
+        host.MaxHeight = expanded ? Math.Max(126, height * .44) : 48;
+        host.Width = expanded ? Math.Min(660, available) : 110;
+        host.Margin = new Thickness(left, expanded ? 4 : 0, right, expanded ? 10 : 48);
     }
 
     private void RefreshDocumentAssistant(object? sender, PropertyChangedEventArgs args)
@@ -221,6 +225,7 @@ public sealed partial class WritePage
     {
         Dispatcher.UIThread.VerifyAccess();
         if (_assistantLife is null) return;
+        Scene.LayoutUpdated -= OnDocumentAreaMoved;
         Scene.SizeChanged -= OnEditorWidthChanged;
         SizeChanged -= OnAssistantSizeChanged;
         _route.PresentationChanged -= DocumentPresentationChanged;

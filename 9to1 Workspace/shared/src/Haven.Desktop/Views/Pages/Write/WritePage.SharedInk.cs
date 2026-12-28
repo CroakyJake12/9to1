@@ -11,6 +11,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Haven.Application;
+using Haven.Core;
 using Haven.Desktop.HavenUI.Backend;
 
 using Haven.UI;
@@ -31,7 +32,7 @@ public sealed partial class WritePage
     private WriteDocumentEditor? _sharedInkOwner;
     private long _sharedInkSelectionEpoch;
     private bool _refreshingSharedInk, _sharedInkMountInitialized;
-    private CanvasRnoteInkStyle _sharedInkStyle = CanvasRnoteInkStyle.Default;
+    private CanvasRnoteInkStyle _sharedInkStyle = CanvasRnoteInkStyle.Default with { Color = "#FF246BCE" };
     private bool _sharedInkEraseMode;
     private CuiControlLoader? _sharedInkToolsLoader;
     private Control? _sharedInkToolsRoot;
@@ -43,18 +44,114 @@ public sealed partial class WritePage
         _sharedInkEngine?.GetCompatibility("write", "development", ["drawing.ink"]);
 
 
-    private sealed record WriteInkEntry(WriteDocumentEditor Owner, HavenElement Host, CanvasSharedInkInput Input);
+    private sealed record WriteInkEntry(WriteDocumentEditor Owner, HavenElement Host, CanvasSharedInkInput Input, bool Page);
 
     private void InitializeSharedInkMount()
     {
         _sharedInkMountInitialized = true;
         _route.ConfigureSharedInk(SharedDrawingCompatibility?.Compatible == true);
         _route.DrawingRequested += OnDrawingRequested;
+        _route.PageDrawingRequested += OnPageDrawingRequested;
         _route.PresentationChanged += OnInkPresentationChanged;
         _route.DocumentSurface.SharedInkIsMounted = id => _sharedInkEntries.TryGetValue(id, out var entry)
             && (entry.Input.CanDraw || entry.Input.PendingSubmission is { IsCompleted: false });
         Scene.LayoutUpdated += UpdateSharedInkGeometry;
         InitializeSharedInkTools();
+    }
+
+    private void OnPageDrawingRequested(object? sender, EventArgs args) => OwnOriginalSceneCallback(() =>
+    {
+        if (_route.PageDrawingId != null) { StopInk(); return; }
+        if (_sharedInkEngine == null || !CanEditSharedInk || _route.SharedInkEditor is not { } editor) return;
+        var pages = editor.Document.Sections.SelectMany(section => section.Pages)
+            .Where(p => editor.PageScopeId == null || p.Id == editor.PageScopeId).ToArray();
+        var page = pages.FirstOrDefault(p => p.Blocks.Any(b => b.Id == editor.SelectedBlockId)) ?? pages.FirstOrDefault();
+        if (page == null) return;
+        _sharedInkEraseMode = false;
+        _sharedInkStyle = _sharedInkStyle with { Kind = CanvasRnoteInkKind.Solid, Opacity = 1 };
+        _route.SetPageDrawing(page.Id);
+        PublishSharedInkStyle();
+        if (!_sharedInkEntries.TryGetValue(page.Id, out var entry) || !entry.Page || !entry.Input.CanDraw)
+        {
+            var reason = entry?.Input.Status ?? "This page is unavailable for drawing.";
+            StopInk();
+            _route.SetStatus(reason);
+            return;
+        }
+        _route.SetStatus("Draw directly on the page. Choose Done to type.");
+    });
+
+    private void StopInk()
+    {
+        if (_route.PageDrawingId is { } id && _sharedInkEntries.TryGetValue(id, out var entry))
+            entry.Input.IsHitTestVisible = false;
+        _route.SetPageDrawing(null);
+        Scene.FocusElement(_route.DocumentSurface);
+    }
+
+    private CanvasSharedInkOwnerSnapshot? CapturePageOwner(WriteDocumentEditor editor, Guid id)
+    {
+        if (!CanPublishOriginal || _closePreparing || !ReferenceEquals(editor, _route.SharedInkEditor)
+            || !ReferenceEquals(editor.Document, Document) || editor.CapturePageSharedInk(id) is not { } page) return null;
+        return new(InkContext(editor), page.LayerId,
+            $"page:{id:N}:{_editGeneration}:{page.Epoch}:{page.MetadataEpoch}:{_sharedInkSelectionEpoch}:{page.Selection}", page.Bundles)
+        {
+            LogicalWidth = page.Width, LogicalHeight = page.Height
+        };
+    }
+
+    private async Task<CanvasSharedInkCommitResult> CommitPageInkAsync(WriteDocumentEditor editor, Guid id,
+        CanvasSharedInkStrokeRequest request, CancellationToken token)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        token.ThrowIfCancellationRequested();
+        bool Current() => CanEditSharedInk && _route.PageDrawingId == id &&
+            CapturePageOwner(editor, id) is { } live && CanvasSharedInkStrokeFactory.SameOwner(live, request.Expected);
+        if (_sharedInkEngine is not { } engine || !Current() || editor.CapturePageSharedInk(id) is not { } expected)
+            return new(false, "StalePage", "The page changed. No ink was added.");
+
+        var original = request.Expected;
+        var proposed = request.ReplacementBundles ?? [.. original.Bundles, request.Bundle];
+        IReadOnlyList<JsonElement> Validate(IReadOnlyList<JsonElement> source)
+        {
+            var captured = source.Select(bundle => CanvasSharedInkStrokeFactory.CaptureBundle(engine, original.Context, bundle)).ToArray();
+            if (request.Erasure is { } erase)
+            {
+                var verified = CanvasSharedInkStrokeFactory.CaptureWholeErase(engine, original, erase.Samples, erase.Width).ReplacementBundles!;
+                if (request.Bundle.ValueKind != JsonValueKind.Undefined || verified.Count != captured.Length ||
+                    !verified.Zip(captured).All(pair => JsonElement.DeepEquals(pair.First, pair.Second)))
+                    throw new InvalidDataException("The erasure changed before the page was updated.");
+            }
+            else if (request.ReplacementBundles != null || captured.Length != original.Bundles.Count + 1 ||
+                !original.Bundles.Zip(captured).All(pair => JsonElement.DeepEquals(pair.First, pair.Second)))
+                throw new InvalidDataException("A stroke may only be appended to the original page layer.");
+
+            var pages = editor.Document.Sections.SelectMany(section => section.Pages).ToArray();
+            var others = pages.SelectMany(page => page.Blocks).SelectMany(block => block.SharedProductivityBundles ?? [])
+                .Concat(NotesSharedInkLayer.ReadAll(editor.Document).Where(layer => layer.PageId != id).SelectMany(layer => layer.Bundles));
+            var reserved = pages.Select(page => page.Id).Concat(pages.SelectMany(page => page.Blocks).Select(block => block.Id))
+                .Concat(pages.SelectMany(page => page.CanvasObjects).Select(item => item.Id))
+                .Concat(editor.Document.Sections.Select(section => section.Id)).Append(original.LayerId).Append(editor.Document.Id).ToHashSet();
+            var strokes = captured.SelectMany(bundle => engine.ParseBundle(bundle.GetRawText()).Objects).ToArray();
+            if (strokes.Any(value => ReadCapturedStroke(value).LayerId != original.LayerId) ||
+                others.SelectMany(bundle => engine.ParseBundle(bundle.GetRawText()).Objects).Concat(strokes).Any(value => !reserved.Add(value.ObjectId)))
+                throw new InvalidDataException("The drawing contains an ambiguous stroke or belongs to a different layer.");
+            // The shared input already prepared the donor raster. Validate the
+            // final bundle limits and exact document owner before committing.
+            _ = CanvasSharedInkStrokeFactory.Snapshot(engine, original with { Bundles = captured });
+            token.ThrowIfCancellationRequested();
+            if (!Current()) throw new InvalidOperationException("The drawing changed during preparation.");
+            return captured;
+        }
+        if (!editor.ReplacePageSharedInk(expected, proposed, Validate))
+            return new(false, "StaleDrawing", "The original page changed. No strokes were changed.");
+        // Unsaved documents already use Write's recovery journal. Do not open
+        // a naming dialog on the first stroke or call a draft a saved file.
+        if (!_hasCanonicalSave)
+            return new(true, "Draft", "Drawing added to this draft. Save to choose a destination.");
+        var saved = await SaveAsync("Page drawing", CancellationToken.None);
+        return saved ? new(true, "Saved", "Drawing saved.")
+            : new(false, "UnsavedDrawing", "The drawing remains in this draft. Save it before closing.");
     }
 
     private void OnDrawingRequested(object? sender, EventArgs args) => RunOriginalEvent(async () =>
@@ -117,21 +214,44 @@ public sealed partial class WritePage
             }
             var wanted = editor?.Blocks().Where(block => block.SharedProductivityBundles is not null)
                 .OrderBy(block => block.Id == editor.SelectedBlockId ? 0 : 1).Take(32).Select(block => block.Id).ToHashSet() ?? [];
-            foreach (var id in _sharedInkEntries.Keys.Where(id => !wanted.Contains(id)).ToArray())
+            var pages = new HashSet<Guid>();
+            if (editor != null)
+            {
+                foreach (var page in editor.Document.Sections.SelectMany(section => section.Pages))
+                {
+                    if (editor.PageScopeId is { } scope && page.Id != scope ||
+                        page.Id != _route.PageDrawingId && !page.CanvasObjects.Any(item =>
+                            WriteDocumentEditor.IsPageInkLayer(editor.Document, page, item))) continue;
+                    if (page.Id == Guid.Empty || !pages.Add(page.Id) || !wanted.Add(page.Id))
+                    {
+                        _route.SetStatus("Two drawing targets share an identity. The original ink was preserved.");
+                        pages.Remove(page.Id); wanted.Remove(page.Id);
+                    }
+                }
+            }
+            foreach (var id in _sharedInkEntries.Keys.Where(id => !wanted.Contains(id) || _sharedInkEntries[id].Page != pages.Contains(id)).ToArray())
             { RetireInkEntry(_sharedInkEntries[id]); _sharedInkEntries.Remove(id); }
             if (_sharedInkEngine is null || editor is null) return;
-            foreach (var id in wanted)
+            // The editor has one immutable page observation cache. Prepare
+            // the active page last so only it can admit pointer gestures.
+            foreach (var id in wanted.OrderBy(id => id == _route.PageDrawingId))
             {
                 if (!_sharedInkEntries.TryGetValue(id, out var entry))
                 {
                     var host = new global::Haven.UI.Components.NativeHost { Name = "Write.Drawing." + id.ToString("N") };
                     host.Accessibility.AccessibleName = "Shared drawing";
                     host.SetValue(HavenProperties.Clip, true);
-                    var input = new CanvasSharedInkInput(_sharedInkEngine, () => CaptureInkOwner(editor, id),
-                        (request, token) => new ValueTask<CanvasSharedInkCommitResult>(RunOriginalAsync<CanvasSharedInkCommitResult>(() => CommitInkAsync(editor, id, request, token))))
-                        { EraserEnabled = true, EraseMode = _sharedInkEraseMode };
+                    var pageLayer = pages.Contains(id);
+                    // The native control handles pen input. Its retained host
+                    // must never intercept text selection after Done.
+                    if (pageLayer) host.SetValue(HavenProperties.PointerEvents, HavenPointerEvents.None);
+                    var input = new CanvasSharedInkInput(_sharedInkEngine,
+                        () => pageLayer ? CapturePageOwner(editor, id) : CaptureInkOwner(editor, id),
+                        (request, token) => new ValueTask<CanvasSharedInkCommitResult>(RunOriginalAsync<CanvasSharedInkCommitResult>(
+                            () => pageLayer ? CommitPageInkAsync(editor, id, request, token) : CommitInkAsync(editor, id, request, token))))
+                        { EraserEnabled = true, EraseMode = _sharedInkEraseMode, LivePreview = true, IsHitTestVisible = false };
                     AutomationProperties.SetName(input, "Shared drawing. Pen, highlighter or eraser with mouse, pen or touch. Undo restores the previous drawing.");
-                    input.AddHandler(PointerPressedEvent, (_, _) => OwnOriginalSceneCallback(() =>
+                    if (!pageLayer) input.AddHandler(PointerPressedEvent, (_, _) => OwnOriginalSceneCallback(() =>
                     {
                         if (!CanEditSharedInk || !ReferenceEquals(editor, _route.SharedInkEditor)) return;
                         _route.SelectSharedInk(id);
@@ -143,11 +263,11 @@ public sealed partial class WritePage
                         // a later successful stroke must not erase that original failure.
                         if (input.PendingSubmission is { } actual && _sharedInkSubmissions.Add(actual))
                             RunOriginalEvent(() => actual);
-                        if (ReferenceEquals(editor, _route.SharedInkEditor) && editor.SelectedBlockId == id)
+                        if (ReferenceEquals(editor, _route.SharedInkEditor) && (pageLayer ? _route.PageDrawingId == id : editor.SelectedBlockId == id))
                             _route.SetStatus(input.Status);
                         _sharedInkToolBindings?.Notify();
                     });
-                    entry = new(editor, host, input);
+                    entry = new(editor, host, input, pageLayer);
                     _sharedInkEntries.Add(id, entry);
                     _sharedInkControls.Register(host, input);
                     _route.DrawingHost.Add(host);
@@ -304,7 +424,8 @@ public sealed partial class WritePage
         public bool? IsActionAvailable(string command)
         {
             var editor = owner._route.SharedInkEditor;
-            if (!owner.CanEditSharedInk || editor?.SelectedBlockId is not { } id ||
+            if (command == "write.ink.done") return owner.CanPublishOriginal && editor != null;
+            if (!owner.CanEditSharedInk || editor == null || (owner._route.PageDrawingId ?? editor.SelectedBlockId) is not { } id ||
                 !owner._sharedInkEntries.TryGetValue(id, out var entry) || !ReferenceEquals(entry.Owner, editor) || !entry.Input.CanDraw) return false;
             return command switch
             {
@@ -328,6 +449,7 @@ public sealed partial class WritePage
                 if (IsActionAvailable(command) != true || !ReferenceEquals(editor, owner._route.SharedInkEditor) || editor.SelectedBlockId != selected) return;
                 switch (command)
                 {
+                    case "write.ink.done": owner.StopInk(); return;
                     case "write.ink.pen": owner._sharedInkEraseMode = false; owner._sharedInkStyle = owner._sharedInkStyle with { Kind = CanvasRnoteInkKind.Solid, Opacity = 1 }; break;
                     case "write.ink.marker": owner._sharedInkEraseMode = false; owner._sharedInkStyle = owner._sharedInkStyle with { Kind = CanvasRnoteInkKind.Marker, Opacity = .45 }; break;
                     case "write.ink.erase": owner._sharedInkEraseMode = true; break;
@@ -348,8 +470,8 @@ public sealed partial class WritePage
                     case "write.ink.width.thin": owner._sharedInkStyle = owner._sharedInkStyle with { BaseWidth = 1 }; break;
                     case "write.ink.width.medium": owner._sharedInkStyle = owner._sharedInkStyle with { BaseWidth = 2.5 }; break;
                     case "write.ink.width.thick": owner._sharedInkStyle = owner._sharedInkStyle with { BaseWidth = 6 }; break;
-                    case "write.ink.undo": if (editor.Undo()) await owner.SaveAsync("Undid drawing edit", CancellationToken.None); owner.RefreshSharedInkMount(); Notify(); return;
-                    case "write.ink.redo": if (editor.Redo()) await owner.SaveAsync("Redid drawing edit", CancellationToken.None); owner.RefreshSharedInkMount(); Notify(); return;
+                    case "write.ink.undo": if (editor.Undo() && owner._hasCanonicalSave) await owner.SaveAsync("Undid drawing edit", CancellationToken.None); owner.RefreshSharedInkMount(); Notify(); return;
+                    case "write.ink.redo": if (editor.Redo() && owner._hasCanonicalSave) await owner.SaveAsync("Redid drawing edit", CancellationToken.None); owner.RefreshSharedInkMount(); Notify(); return;
                 }
                 owner.PublishSharedInkStyle();
             }));
@@ -366,12 +488,20 @@ public sealed partial class WritePage
         UpdateSharedInkToolsGeometry(covering);
         foreach (var (id, entry) in _sharedInkEntries)
         {
-            if (!_route.DocumentSurface.TryGetBlockBounds(id, out var local)) continue;
+            var surface = _route.DocumentSurface;
+            HavenRect local;
+            if (!(entry.Page ? surface.PageLayerBounds(id, out local) : surface.TryGetBlockBounds(id, out local)))
+            {
+                entry.Input.IsHitTestVisible = false;
+                entry.Host.SetValue(HavenProperties.Width, HavenLength.Px(0));
+                continue;
+            }
             entry.Host.SetValue(HavenProperties.Left, HavenLength.Px(local.X));
             entry.Host.SetValue(HavenProperties.Top, HavenLength.Px(local.Y));
             entry.Host.SetValue(HavenProperties.Width, HavenLength.Px(local.Width));
             entry.Host.SetValue(HavenProperties.Height, HavenLength.Px(local.Height));
-            entry.Input.IsEnabled = CanEditSharedInk;
+            var active = entry.Page ? id == _route.PageDrawingId : _route.PageDrawingId == null;
+            entry.Input.IsEnabled = CanEditSharedInk && active;
             var bounds = entry.Host.Bounds;
             var clip = new Rect(bounds.X, bounds.Y, Math.Max(0, bounds.Width), Math.Max(0, bounds.Height));
             for (var parent = entry.Host.Parent; parent is not null; parent = parent.Parent)
@@ -382,13 +512,13 @@ public sealed partial class WritePage
                     clip = clip.Intersect(new Rect(parent.Bounds.X, parent.Bounds.Y, Math.Max(0, parent.Bounds.Width), Math.Max(0, parent.Bounds.Height)));
             }
             clip = clip.Intersect(new Rect(0, 0, Math.Max(0, Scene.Bounds.Width), Math.Max(0, Scene.Bounds.Height)));
-            ClipInkControl(entry.Input, bounds, clip, covering);
+            ClipInkControl(entry.Input, bounds, clip, covering, active && CanEditSharedInk && clip.Width > 0 && clip.Height > 0);
         }
     }
 
-    private static void ClipInkControl(Control control, HavenRect bounds, Rect clip, HavenRect? covering)
+    private static void ClipInkControl(Control control, HavenRect bounds, Rect clip, HavenRect? covering, bool active = true)
     {
-        control.IsHitTestVisible = covering is null;
+        control.IsHitTestVisible = active && covering is null;
         var local = clip.Width <= 0 || clip.Height <= 0 ? default :
             new Rect(clip.X - bounds.X, clip.Y - bounds.Y, clip.Width, clip.Height);
         if (covering is { Width: > 0, Height: > 0 } overlay)
@@ -438,6 +568,7 @@ public sealed partial class WritePage
         if (!_sharedInkMountInitialized) return;
         _sharedInkMountInitialized = false;
         _route.DrawingRequested -= OnDrawingRequested;
+        _route.PageDrawingRequested -= OnPageDrawingRequested;
         _route.PresentationChanged -= OnInkPresentationChanged;
         Scene.LayoutUpdated -= UpdateSharedInkGeometry;
         if (_sharedInkToolsRoot is not null) _sharedInkToolsRoot.IsEnabled = false;
@@ -470,5 +601,37 @@ public sealed partial class WritePage
         public void Unregister(HavenElement element, Control control)
         { if (_controls.TryGetValue(element, out var original) && ReferenceEquals(original, control)) _controls.Remove(element); }
         public bool TryCreate(HavenElement element, out Control? control) => _controls.TryGetValue(element, out control);
+    }
+}
+
+internal sealed partial class WriteDocumentSurface
+{
+    // Read the same laid-out page as the text, including Book spreads. Never
+    // resize a stored layer on scroll, zoom, switching views or ending Pen.
+    internal bool PageLayerBounds(Guid id, out HavenRect bounds)
+    {
+        bounds = default;
+        if (_editor == null || Bounds.Width <= 0 || Bounds.Height <= 0) return false;
+        var pages = _editor.Document.Sections.SelectMany(section => section.Pages)
+            .Where(page => _editor.PageScopeId == null || _editor.PageScopeId == page.Id).ToArray();
+        var index = Array.FindIndex(pages, page => page.Id == id);
+        if (index < 0) return false;
+        HavenRect? First(int n) => n >= pages.Length ? null :
+            _layouts.FirstOrDefault(layout => pages[n].Blocks.Contains(layout.Block))?.Rect;
+        var anchor = First(index);
+        if (_editor.View != WriteDocumentView.Continuous)
+        {
+            if (anchor is not { } first) return false;
+            bounds = _pages.FirstOrDefault(page => page.Contains(new(first.X, first.Y)));
+        }
+        else
+        {
+            var top = index == 0 ? 0 : anchor?.Y;
+            var bottom = First(index + 1)?.Y ?? Bounds.Height;
+            if (top == null || bottom <= top.Value) return false;
+            var width = Math.Max(1, Math.Min(Bounds.Width - 20, 828 * _zoom));
+            bounds = new((Bounds.Width - width) / 2, top.Value, width, bottom - top.Value);
+        }
+        return bounds.Width > 0 && bounds.Height > 0;
     }
 }

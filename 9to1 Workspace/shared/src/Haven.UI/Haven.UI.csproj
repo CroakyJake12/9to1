@@ -6,6 +6,7 @@
 -->
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <Compile Include="../../../../framework/CUI/Runtime/CuiMathText.cs" Link="Components/Markdown/CuiMathText.cs" />
     <EmbeddedResource Include="Resources\**\*.hui" />
     <!-- The canonical Unicode 17 emoji catalogue: one dataset shared by the chat composer's emoji picker
          and the Boards icon picker, so search results, categories and accessible names agree across

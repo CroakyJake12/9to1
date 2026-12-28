@@ -41,5 +41,7 @@ public interface IStudyTopicRepository
 /// <summary>Records a learner's own confidence, never an assessment result.</summary>
 public interface IStudyConfidenceRepository
 {
-    Task<bool> SetConfidenceAsync(Lesson reviewed, string rating, DateTimeOffset now, CancellationToken token);
+    Task<IReadOnlyDictionary<Guid, int>> SubjectRatingsAsync(CancellationToken token);
+    Task<bool> SetSubjectConfidenceAsync(ContainerDefinition subject, int before, int rating, DateTimeOffset now, CancellationToken token);
+    Task<bool> SetConfidenceAsync(Lesson reviewed, int rating, DateTimeOffset now, CancellationToken token);
 }

@@ -180,18 +180,37 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
         image = _rendered.BorrowRasterImage(); logicalBounds = new(scene.X, scene.Y, scene.Width, scene.Height); return true;
     }
 
+    /// <summary>Use the native Canvas feedback path between pointer events. The draft
+    /// has no document identity and is never used as the committed scene.</summary>
+    public bool LivePreview { get; init; }
+
     public override void Render(DrawingContext context)
     {
         base.Render(context);
         // Avalonia draw-list hit testing needs a full-bounds drawing even before the first stroke.
         context.DrawRectangle(Brushes.Transparent, null, new Rect(Bounds.Size));
         // Only already prepared native output is painted. No parsing, loading or engine work occurs here.
-        if (!PaintPreparedScene || _rendered is null || _shown is null || _scene is not { IsEmpty: false } scene) return;
-        var image = _rendered.BorrowRasterImage();
-        var destination = DocumentCoordinates ? new Rect(scene.X, scene.Y, scene.Width, scene.Height) :
-            new Rect(scene.X / _shown.LogicalWidth * Bounds.Width, scene.Y / _shown.LogicalHeight * Bounds.Height,
-                scene.Width / _shown.LogicalWidth * Bounds.Width, scene.Height / _shown.LogicalHeight * Bounds.Height);
-        context.DrawImage(image, new Rect(image.Size), destination);
+        if (PaintPreparedScene && _rendered != null && _shown != null && _scene is { IsEmpty: false } scene)
+        {
+            var image = _rendered.BorrowRasterImage();
+            var destination = DocumentCoordinates ? new Rect(scene.X, scene.Y, scene.Width, scene.Height) :
+                new Rect(scene.X / _shown.LogicalWidth * Bounds.Width, scene.Y / _shown.LogicalHeight * Bounds.Height,
+                    scene.Width / _shown.LogicalWidth * Bounds.Width, scene.Height / _shown.LogicalHeight * Bounds.Height);
+            context.DrawImage(image, new Rect(image.Size), destination);
+        }
+        if (!LivePreview || _samples.Count == 0 || _captured is not { } frame ||
+            _capturedStyle is not { } style || _disposed || _retiring) return;
+        using var transform = context.PushTransform(DocumentCoordinates ? Matrix.Identity :
+            Matrix.CreateScale(Bounds.Width / frame.LogicalWidth, Bounds.Height / frame.LogicalHeight));
+        if (_capturedErase)
+        {
+            var tip = _samples[^1];
+            var centre = new Point(tip.X, tip.Y);
+            context.DrawEllipse(null, new Pen(Brushes.White, 3), centre, EraserWidth / 2, EraserWidth / 2);
+            context.DrawEllipse(null, new Pen(Brushes.Black, 1), centre, EraserWidth / 2, EraserWidth / 2);
+        }
+        else if (CanvasNativeViewport.CanvasInkDraft.CreatePreview(_samples, style) is { } path)
+            CanvasNativeViewport.CanvasInkDraft.Paint(context, path);
     }
 
     protected override Size MeasureOverride(Size availableSize) => DocumentCoordinates ? default : new(
@@ -230,7 +249,9 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
         var sample = new RnotePointerSample(x, y,
             pen ? properties.Pressure : .5, pen ? properties.XTilt : 0, pen ? properties.YTilt : 0);
         if (!sample.IsValid) { CancelCapture(); Status = "The input device returned invalid pen data."; return false; }
-        _samples.Add(sample); return true;
+        _samples.Add(sample);
+        if (LivePreview) InvalidateVisual();
+        return true;
     }
 
     private void Pressed(object? sender, PointerPressedEventArgs args)
@@ -394,7 +415,11 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
     private void CancelCapture()
     {
         try { ReleasePointer(); }
-        finally { _samples.Clear(); _captured = null; _capturedStyle = null; _capturedView = null; _capturedErase = false; }
+        finally
+        {
+            if (LivePreview && _samples.Count != 0) InvalidateVisual();
+            _samples.Clear(); _captured = null; _capturedStyle = null; _capturedView = null; _capturedErase = false;
+        }
     }
     private void CaptureLost(object? sender, PointerCaptureLostEventArgs args) { if (!_releasing) CancelCapture(); }
     private void Detached(object? sender, VisualTreeAttachmentEventArgs args) { CancelCapture(); }
