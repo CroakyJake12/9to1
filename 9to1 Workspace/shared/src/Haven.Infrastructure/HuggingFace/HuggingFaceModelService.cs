@@ -27,7 +27,8 @@ public sealed partial class HuggingFaceModelService : IHuggingFaceModelService, 
     /// <summary>Production entry point. Reuses only the maintained protected platform stores.</summary>
     public static HuggingFaceModelService Create(IProviderSecretStore secrets, IAppPaths paths)
     {
-        if (secrets is not (LinuxProviderSecretStore or WindowsProviderSecretStore or UnavailableProviderSecretStore))
+        if (secrets is not (LinuxProviderSecretStore or WindowsProviderSecretStore or UnavailableProviderSecretStore) &&
+            !(OperatingSystem.IsAndroid() && secrets is IAndroidKeystoreProviderSecretStore))
             throw Error(HuggingFaceModelError.SecureStorageUnavailable);
         var handler = new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = DecompressionMethods.None };
         var http = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(30), MaxResponseContentBufferSize = MaximumMetadataBytes };

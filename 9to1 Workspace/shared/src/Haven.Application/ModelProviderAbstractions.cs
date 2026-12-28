@@ -127,3 +127,7 @@ public interface IProviderSecretStore
     Task<string?> GetAsync(string providerId, string secretName, CancellationToken cancellationToken);
     Task DeleteAsync(string providerId, string secretName, CancellationToken cancellationToken);
 }
+
+/// <summary>Platform registration for Android's non-exportable Keystore-backed
+/// provider store. Only the Android composition root supplies this capability.</summary>
+public interface IAndroidKeystoreProviderSecretStore : IProviderSecretStore { }
