@@ -341,7 +341,8 @@ public sealed partial class WritePage
     private void UpdateSharedInkGeometryCore()
     {
         if (!CanPublishOriginal) return;
-        UpdateSharedInkToolsGeometry();
+        var covering = _sharedInkEntries.Count > 0 ? _route.InkOccluder : null;
+        UpdateSharedInkToolsGeometry(covering);
         foreach (var (id, entry) in _sharedInkEntries)
         {
             if (!_route.DocumentSurface.TryGetBlockBounds(id, out var local)) continue;
@@ -360,12 +361,32 @@ public sealed partial class WritePage
                     clip = clip.Intersect(new Rect(parent.Bounds.X, parent.Bounds.Y, Math.Max(0, parent.Bounds.Width), Math.Max(0, parent.Bounds.Height)));
             }
             clip = clip.Intersect(new Rect(0, 0, Math.Max(0, Scene.Bounds.Width), Math.Max(0, Scene.Bounds.Height)));
-            entry.Input.Clip = new RectangleGeometry(clip.Width <= 0 || clip.Height <= 0 ? default :
-                new Rect(clip.X - bounds.X, clip.Y - bounds.Y, clip.Width, clip.Height));
+            ClipInkControl(entry.Input, bounds, clip, covering);
         }
     }
 
-    private void UpdateSharedInkToolsGeometry()
+    private static void ClipInkControl(Control control, HavenRect bounds, Rect clip, HavenRect? covering)
+    {
+        control.IsHitTestVisible = covering is null;
+        var local = clip.Width <= 0 || clip.Height <= 0 ? default :
+            new Rect(clip.X - bounds.X, clip.Y - bounds.Y, clip.Width, clip.Height);
+        if (covering is { Width: > 0, Height: > 0 } overlay)
+        {
+            var mask = new Rect(overlay.X - bounds.X, overlay.Y - bounds.Y, overlay.Width, overlay.Height);
+            if (local.Intersects(mask))
+            {
+                if (control.Clip is CombinedGeometry { Geometry1: RectangleGeometry first, Geometry2: RectangleGeometry second }
+                    && first.Rect == local && second.Rect == mask) return;
+                control.Clip = new CombinedGeometry(GeometryCombineMode.Exclude,
+                    new RectangleGeometry(local), new RectangleGeometry(mask));
+                return;
+            }
+        }
+        if (control.Clip is not RectangleGeometry prior || prior.Rect != local)
+            control.Clip = new RectangleGeometry(local);
+    }
+
+    private void UpdateSharedInkToolsGeometry(HavenRect? covering)
     {
         if (_sharedInkToolsRoot is not { } tools) return;
         var host = _route.DrawingToolsHost; var bounds = host.Bounds;
@@ -377,8 +398,7 @@ public sealed partial class WritePage
                 clip = clip.Intersect(new Rect(parent.Bounds.X, parent.Bounds.Y, Math.Max(0, parent.Bounds.Width), Math.Max(0, parent.Bounds.Height)));
         }
         clip = clip.Intersect(new Rect(0, 0, Math.Max(0, Scene.Bounds.Width), Math.Max(0, Scene.Bounds.Height)));
-        var local = clip.Width <= 0 || clip.Height <= 0 ? default : new Rect(clip.X - bounds.X, clip.Y - bounds.Y, clip.Width, clip.Height);
-        if (tools.Clip?.Bounds != local) tools.Clip = new RectangleGeometry(local);
+        ClipInkControl(tools, bounds, clip, covering);
     }
 
     private void RetireInkEntry(WriteInkEntry entry)

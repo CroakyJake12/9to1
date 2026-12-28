@@ -8,6 +8,12 @@ internal sealed partial class WordWriteHavenScene
 {
     internal Container DrawingHost { get; } = new() { Name = "Write.Document.DrawingHost", Layout = HavenLayout.Canvas };
     internal WriteDocumentEditor? SharedInkEditor => _editor;
+
+    // Native Canvas controls composite above the retained document. Their
+    // clipping and input must follow the same topmost surface as the ribbon.
+    internal HavenRect? InkOccluder => _openPopup?.Card.Bounds ?? _formPanel?.Bounds ??
+        Root.DescendantsAndSelf().OfType<Select>().FirstOrDefault(select => select.IsExpanded)
+            ?.GetPopupLayout(Root.Bounds)?.Bounds;
     internal event EventHandler? DrawingRequested;
     internal event EventHandler? PresentationChanged;
     private bool _sharedInkConfigured;
