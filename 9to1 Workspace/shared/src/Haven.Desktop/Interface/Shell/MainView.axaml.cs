@@ -3395,6 +3395,14 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
 
     private async Task ShowModelSelectorAsync()
     {
+        var targetPage = CurrentPage;
+        var targetTab = SelectedTab;
+        var targetEdition = _edition;
+        var targetConversationId = (targetPage as NewChatPage)?.ConversationId;
+        bool TargetCurrent() => !IsDisposed && ReferenceEquals(CurrentPage, targetPage) &&
+            ReferenceEquals(SelectedTab, targetTab) && _edition == targetEdition &&
+            (targetPage is not NewChatPage chat || chat.ConversationId == targetConversationId);
+
         TopRail.SetModelSelectorEnabled(false);
         try
         {
@@ -3402,6 +3410,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
             var models = await _ollama.GetModelsAsync(CancellationToken.None).ConfigureAwait(false);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
+                if (!TargetCurrent()) return;
                 var rows = new StackPanel { Spacing = 12 };
                 rows.Children.Add(new TextBlock
                 {
@@ -3427,12 +3436,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
                     Spacing = 4
                 };
                 var role = "Main";
-                string CurrentModelName() => ((CurrentPage switch
-                {
-                    NewChatPage newChatPage => newChatPage.SelectedModelName,
-                    TrainingPageViewModel training => training.SelectedModel,
-                    _ => CurrentChat?.SelectedModel?.Name
-                }) ?? _preferences.DefaultModel) ?? "Model";
+                string CurrentModelName() => ReadShellModelName() ?? "Model";
                 static string ModelSourceLabel(ModelDescriptor model)
                 {
                     var head = model.Name.Split(':', 2)[0].ToLowerInvariant();
@@ -3451,11 +3455,9 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
                 };
                 void ApplyModel(ModelDescriptor model)
                 {
-                    if (CurrentPage is NewChatPage newChat) newChat.SelectModel(model);
-                    else if (CurrentPage is TrainingPageViewModel training) training.SelectedModel = model.Name;
-                    else if (CurrentChat is { } currentChat) currentChat.SelectedModel = model;
-                    _preferences.SetModelDefaults(model.Name, _preferences.DefaultEffort);
-                    TopRail.SetModelSummary(model.Name, EffortPercentage(_preferences.DefaultEffort));
+                    if (!TargetCurrent()) return;
+                    ApplyShellModelSelection(model);
+                    TopRail.SetModelSummary(ReadShellModelName(), EffortPercentage(_preferences.DefaultEffort));
                     RenderRole();
                 }
                 StackPanel Section(string heading, Func<string> valueWhileClosed, Func<Control> body)
@@ -3580,8 +3582,8 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
                 string ContextValue()
                 {
                     var limit = _preferences.GenerationOptions.ContextLimit.ToString("N0");
-                    return CurrentChat is { } chat
-                        ? $"{limit} tokens \u00B7 {chat.ContextTokens:N0} used"
+                    return ReadShellContextTokens() is { } used
+                        ? $"{limit} tokens \u00B7 {used:N0} used"
                         : $"{limit} tokens";
                 }
                 Control ContextBody() => new TextBlock
@@ -3772,17 +3774,12 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
                 };
                 reasoning.ValueChanged += (_, args) =>
                 {
+                    if (!TargetCurrent()) return;
                     var percent = ReasoningScale.SnapPercentage(args.NewValue);
                     var effort = EffortForPercentage(percent);
+                    ApplyShellReasoningDefault(effort);
                     reasoningValue.Text = $"{percent}%";
-                    TopRail.SetModelSummary(
-                        CurrentPage is NewChatPage activeNewChat
-                            ? activeNewChat.SelectedModelName ?? _preferences.DefaultModel
-                            : CurrentChat?.SelectedModel?.Name ?? _preferences.DefaultModel,
-                        percent);
-                    _preferences.SetModelDefaults(_preferences.DefaultModel, effort);
-                    if (CurrentPage is not NewChatPage && CurrentChat is not null)
-                        CurrentChat.SelectedEffort = effort;
+                    TopRail.SetModelSummary(ReadShellModelName(), EffortPercentage(_preferences.DefaultEffort));
                 };
                 rows.Children.Add(reasoning);
                 rows.Children.Add(new TextBlock
@@ -3838,8 +3835,15 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
     {
         if (CurrentPage is NewChatPage newChat)
             await newChat.RefreshModelsAsync();
-        else if (CurrentChat.RefreshModelsCommand.CanExecute(null))
-            CurrentChat.RefreshModelsCommand.Execute(null);
+        else if (GetShellLegacyModelOwner() is { } classic)
+        {
+            if (classic.RefreshModelsCommand.CanExecute(null))
+                classic.RefreshModelsCommand.Execute(null);
+        }
+        else
+            // No conversation owns a model list on this New surface. Refresh the
+            // actual shell picker instead of initializing/mutating Classic chat.
+            await ShowModelSelectorAsync();
         ApplyShellVisualState();
     }
 
@@ -3927,14 +3931,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         CheckPendingOriginalFilesPublication();
         GoModeLabel.Text = CurrentPage is NewDashboardPage ? "Dashboard" : CurrentPage is NewChatPage ? "Chat" : "Go";
         CheckPendingOriginalFilesPublication();
-        TopRail.SetModelSummary(
-            CurrentPage switch
-            {
-                NewChatPage newChat => newChat.SelectedModelName ?? _preferences.DefaultModel,
-                TrainingPageViewModel training => training.SelectedModel,
-                _ => CurrentChat?.SelectedModel?.Name ?? _preferences.DefaultModel
-            },
-            EffortPercentage(_preferences.DefaultEffort));
+        TopRail.SetModelSummary(ReadShellModelName(), EffortPercentage(_preferences.DefaultEffort));
         CheckPendingOriginalFilesPublication();
         RefreshTopRailTabs();
     }
