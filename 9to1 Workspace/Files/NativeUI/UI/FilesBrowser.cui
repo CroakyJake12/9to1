@@ -324,7 +324,10 @@
               <Text id="files-selected-availability" Text="{Binding SelectedAvailability}" TextWrapping="Wrap" />
               <Text id="files-selected-location" Text="{Binding SelectedLocation}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               <Text id="files-selected-details" TextWrapping="Wrap" text="{Binding SelectedDetails}" accessible-name="Selected item displayed details" />
-              <Button id="files-details-rename" Content="Rename…" Action="9to1.Files.Name.Rename" IsVisible="{Binding CanBeginRename}" Interactive="{Binding CanBeginRename}" IconSource="icon:rename" HorizontalAlignment="Left" AccessibleName="Rename the selected item" />
+              <Container id="files-details-actions" Type="Wrap" CellGap="8">
+                <Button id="files-details-rename" Content="Rename…" Action="9to1.Files.Name.Rename" IsVisible="{Binding CanBeginRename}" Interactive="{Binding CanBeginRename}" IconSource="icon:rename" AccessibleName="Rename the selected item" />
+                <Button id="files-details-favourite" Content="{Binding FavouriteLabel}" Action="9to1.Files.ToggleFavourite" IsVisible="{Binding CanFavourite}" Interactive="{Binding CanFavourite}" IconSource="icon:star" AccessibleName="{Binding FavouriteLabel}" />
+              </Container>
               <Container id="files-folder-colors" Type="Vertical Stack" CellGap="6" IsVisible="{Binding CanColorFolder}" AccessibleName="Folder colour">
                 <Text Text="Folder colour" FontWeight="SemiBold" />
                 <Container Type="Wrap" CellGap="5">
