@@ -1114,23 +1114,22 @@
               <Container ID="side-content" Type="Grid" ColumnSizes="{Binding SideColumns, fallback=246 1fr}" RowSizes="{Binding SideRows, fallback=Auto}" CellGap="28">
                 <Container ID="side-preview" Type="Grid" RowSizes="Auto 1fr Auto" VerticalAlignment="Top" Height="{Binding SidePreviewHeight, fallback=515}"
                            CornerRadius="18" CellGap="10" Padding="12 10 12 14" Background="{Resource CuiChromeMaterial}" AccessibleName="Sidebar preview">
-                  <Container ID="side-preview-head" Type="Horizontal Stack" CellGap="12" Margin="10 6" IsHitTestVisible="False">
+                  <Container ID="side-preview-head" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="9" Margin="8 0">
                     <Image ID="side-home-mark" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/9to1-logo.png" Width="25" Height="25" VerticalAlignment="Center" />
-                    <Text ID="side-home-name" Text="Home" FontRole="SectionTitle" FontSize="18" VerticalAlignment="Center" />
+                    <Text ID="side-home-name" Column="1" Text="Home" FontRole="SectionTitle" FontSize="17" VerticalAlignment="Center" />
+                    <Button ID="side-add-divider" Column="2" Action="Sidebar.AddDivider" Content="+ Divider" AccessibleName="Add divider" Tooltip="Add a divider or drag it into place" Interactive="{Binding SideCanAddDivider}" Padding="10 5" MinHeight="32" FontSize="12" CornerRadius="16" />
                   </Container>
                   <Container ID="side-rows" Row="1" Type="Vertical Stack" CellGap="3" VerticalScrolling="True" HorizontalScrolling="False" Padding="0 0 4 6">
                     <Repeat ID="side-preview-items" As="item" Source="{Binding SidePreview}" Key="{Binding item.Key}">
-                      <Container ID="side-preview-entry" Type="Vertical Stack" CellGap="6">
-                        <Container ID="side-rule" Type="Overlay" Height="1" Margin="10 9 10 5" Background="{Resource CuiLineBrush}" IsVisible="{Binding item.Divider}" />
-                        <Button ID="side-preview-button" Action="SideEditItem" AccessibleName="{Binding item.Hint}" Tooltip="{Binding item.Hint}" Interactive="{Binding SideCanEdit}"
-                                Selected="{Binding item.Selected}" SelectionRole="Navigation" Background="Transparent" CornerRadius="10" BorderWidth="0" MinHeight="42" Padding="11 8" HorizontalContentAlignment="Stretch">
-                          <Container ID="side-preview-face" Type="Grid" ColumnSizes="19 1fr 15" CellGap="12" VerticalAlignment="Center" IsHitTestVisible="False">
-                            <Image ID="side-preview-icon" Source="{Binding item.Icon}" Height="19" Width="19" VerticalAlignment="Center" />
-                            <Text ID="side-preview-label" Column="1" Text="{Binding item.Label}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="14" FontWeight="600" />
-                            <Image ID="side-preview-grip" Column="2" Source="icon:grip" Height="15" Width="15" VerticalAlignment="Center" Opacity="0.65" />
-                          </Container>
-                        </Button>
-                      </Container>
+                      <Button ID="side-preview-button" Action="SideEditItem" AccessibleName="{Binding item.Hint}" Tooltip="{Binding item.Hint}" Interactive="{Binding SideCanEdit}"
+                              Selected="{Binding item.Selected}" SelectionRole="Navigation" Background="Transparent" CornerRadius="10" BorderWidth="0" MinHeight="{Binding item.Height}" Padding="{Binding item.Inset}" HorizontalContentAlignment="Stretch">
+                        <Container ID="side-preview-face" Type="Grid" ColumnSizes="19 1fr 15" CellGap="12" VerticalAlignment="Center" IsHitTestVisible="False">
+                          <Container ID="side-rule" Type="Overlay" ColumnSpan="2" Height="1" Background="{Resource CuiTextSoftBrush}" Opacity="0.6" VerticalAlignment="Center" IsVisible="{Binding item.Divider}" />
+                          <Image ID="side-preview-icon" Source="{Binding item.Icon}" IsVisible="{Binding item.Link}" Height="19" Width="19" VerticalAlignment="Center" />
+                          <Text ID="side-preview-label" Column="1" Text="{Binding item.Label}" IsVisible="{Binding item.Link}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="14" FontWeight="600" />
+                          <Image ID="side-preview-grip" Column="2" Source="icon:grip" Height="15" Width="15" VerticalAlignment="Center" Opacity="0.65" />
+                        </Container>
+                      </Button>
                     </Repeat>
                   </Container>
                   <Container ID="side-preview-footer" Row="2" Type="Vertical Stack" Padding="10 9 10 4" CellGap="14" BorderColor="{Resource CuiLineBrush}" BorderWidth="0 1 0 0" IsHitTestVisible="False">
@@ -1186,8 +1185,9 @@
                     <Button ID="side-link-add" Action="Sidebar.AddLink" Content="Add to preview" HorizontalAlignment="Left" MinHeight="36" Padding="15 7" Margin="0 6 0 0" AccentRole="Primary" Interactive="{Binding SideCanAddLink}" IsVisible="{Binding SideLink}" />
                   </Container>
                   <Container ID="side-properties" Type="Vertical Stack" CellGap="14" IsVisible="{Binding SideDetails}">
-                    <Text ID="side-icon-caption" Text="Icon" FontWeight="650" FontSize="13" />
-                    <Container ID="side-symbols" Type="Wrap" CellGap="4" AccessibleName="Choose an icon">
+                    <Text ID="side-rule-help" IsVisible="{Binding SideRule}" Text="Drag the divider between shortcuts or use the arrows to move it." TextWrapping="Wrap" FontSize="14" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text ID="side-icon-caption" IsVisible="{Binding SideIconOptions}" Text="Icon" FontWeight="650" FontSize="13" />
+                    <Container ID="side-symbols" IsVisible="{Binding SideIconOptions}" Type="Wrap" CellGap="4" AccessibleName="Choose an icon">
                       <Repeat ID="side-icon-choices" Source="{Binding SideIcons}" As="symbol" Key="{Binding symbol.Key}">
                         <Button ID="side-symbol" Action="SideChangeIcon" Tooltip="{Binding symbol.Label}" AccessibleName="{Binding symbol.Label}" Selected="{Binding symbol.Selected}" Interactive="{Binding SideCanEdit}"
                                 Width="36" MinWidth="36" Height="36" MinHeight="36" Padding="7" BorderWidth="0" Background="Transparent" CornerRadius="18">
@@ -1196,14 +1196,14 @@
                       </Repeat>
                     </Container>
                     <Container ID="side-arrange" Type="Wrap" CellGap="6">
-                      <Button ID="side-up" Action="Sidebar.Up" Tooltip="Move up · Ctrl+Up" AccessibleName="Move shortcut up" Interactive="{Binding SideCanUp}" Width="36" Height="36" Padding="6" CornerRadius="18">
+                      <Button ID="side-up" Action="Sidebar.Up" Tooltip="Move up · Ctrl+Up" AccessibleName="Move up" Interactive="{Binding SideCanUp}" Width="36" Height="36" Padding="6" CornerRadius="18">
                         <Image ID="side-up-mark" Source="icon:arrow-up" Width="17" Height="17" />
                       </Button>
-                      <Button ID="side-down" Action="Sidebar.Down" Tooltip="Move down · Ctrl+Down" AccessibleName="Move shortcut down" Interactive="{Binding SideCanDown}" Width="36" Height="36" Padding="6" CornerRadius="18">
+                      <Button ID="side-down" Action="Sidebar.Down" Tooltip="Move down · Ctrl+Down" AccessibleName="Move down" Interactive="{Binding SideCanDown}" Width="36" Height="36" Padding="6" CornerRadius="18">
                         <Image ID="side-down-mark" Source="icon:arrow-down" Width="17" Height="17" />
                       </Button>
                       <Button ID="side-divider" Action="Sidebar.Divider" Content="Divider above" Selected="{Binding SideSelectedDivider}" Interactive="{Binding SideCanDivider}" IsVisible="{Binding SideCanDivider}" MinHeight="36" Padding="13 6" />
-                      <Button ID="side-remove" Action="Sidebar.Remove" Content="Remove" Tooltip="Remove only this shortcut" IsVisible="{Binding SideCanRemove}" Interactive="{Binding SideCanRemove}" MinHeight="36" Padding="13 6" />
+                      <Button ID="side-remove" Action="Sidebar.Remove" Content="Remove" Tooltip="Remove from the sidebar" IsVisible="{Binding SideCanRemove}" Interactive="{Binding SideCanRemove}" MinHeight="36" Padding="13 6" />
                     </Container>
                   </Container>
                 </Container>
@@ -1348,9 +1348,21 @@
             </Container>
           </Container>
           <Container ID="settings-drag-plane" Type="Overlay" Layer="12" IsHitTestVisible="False">
+            <Container ID="sidebar-drop-line" Type="Overlay" HorizontalAlignment="Left" VerticalAlignment="Top" IsVisible="False" Height="3" CornerRadius="0" Background="{Resource CuiAccentBrush}" />
             <Container ID="settings-drag-copy" IsVisible="{Binding LayoutDragging}" Type="Horizontal Stack" HorizontalAlignment="Left" VerticalAlignment="Top" CellGap="9" Padding="13 9" CornerRadius="20" Background="{Resource CuiPanel2Brush}">
               <Image ID="settings-drag-marker" Source="{Binding LayoutDragIcon}" Width="19" Height="19" VerticalAlignment="Center" />
               <Text ID="settings-drag-name" Text="{Binding LayoutDragName}" FontSize="13" FontWeight="SemiBold" MaxWidth="180" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+            </Container>
+          </Container>
+          <Container ID="sidebar-leave" Type="Overlay" Layer="14" IsVisible="{Binding SideExit, fallback=false}" Background="#66000000" AccessibleName="Unsaved sidebar changes">
+            <Container ID="sidebar-leave-sheet" Type="Vertical Stack" CornerRadius="18" CellGap="14" Padding="22" Margin="12" MaxWidth="450" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="{Resource CuiPanelBrush}">
+              <Text ID="sidebar-leave-title" Text="Save sidebar changes?" FontRole="SectionTitle" FontSize="18" TextWrapping="Wrap" />
+              <Text ID="sidebar-leave-help" Text="{Binding SideExitHint}" FontSize="14" TextWrapping="Wrap" />
+              <Container ID="sidebar-leave-actions" Type="Wrap" CellGap="9" HorizontalAlignment="Right">
+                <Button ID="sidebar-leave-keep" Action="Sidebar.Stay" Content="Keep editing" MinHeight="36" CornerRadius="18" Padding="13 7" />
+                <Button ID="sidebar-leave-discard" Action="Sidebar.Discard" Content="Discard" MinHeight="36" CornerRadius="18" Padding="13 7" />
+                <Button ID="sidebar-leave-save" Action="Sidebar.SaveAndLeave" Content="{Binding SideSaveExitLabel}" AccentRole="Primary" Interactive="{Binding SideCanSaveAndLeave}" MinHeight="36" CornerRadius="18" Padding="13 7" />
+              </Container>
             </Container>
           </Container>
           <Container id="home-settings-narrow-drawer" Type="Overlay" IsVisible="{Binding SettingsNarrowDrawerOpen, fallback=false}" Background="#66000000" AccessibleName="Settings navigation">

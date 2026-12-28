@@ -438,7 +438,9 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
                 return ValueTask.CompletedTask;
             case "SettingsBack":
             case "SettingsOpenDashboard":
-                return new(NavigateHomeAsync!(command == "SettingsOpenDashboard", cancellationToken));
+                var dashboard = command == "SettingsOpenDashboard";
+                return ReviewSidebarBeforeLeaving(dashboard) ? ValueTask.CompletedTask :
+                    new(NavigateHomeAsync!(dashboard, cancellationToken));
             case "SettingsClearSearch":
                 ClearSearch();
                 return ValueTask.CompletedTask;
@@ -1257,7 +1259,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     {
         Dispatcher.UIThread.VerifyAccess(); _work.DemandExternalClose(); token.ThrowIfCancellationRequested();
         if (_preparation is not null && !_preparation.IsCompletedSuccessfully) return _preparation;
-        return _preparation = _work.RunAsync(_ => Task.FromResult(true));
+        return _preparation = _work.RunAsync(_ => Task.FromResult(!ReviewSidebarBeforeLeaving(null)));
     }
     internal Task CloseAndDrainAsync() => _work.CloseAndDrainAsync();
     private async Task StopAsync()

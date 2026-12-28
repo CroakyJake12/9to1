@@ -28,6 +28,7 @@ internal sealed partial class HomeSettingsDestinationPage
 
     private void RegisterSidebarEditor()
     {
+        _loader.BindAuthoredControl("sidebar-drop-line", _ => _sideLine = new("Overlay") { RenderTransform = _sideLineOffset });
         _loader.BindAuthoredControl("side-name", _ => _sideName);
         _loader.BindAuthoredControl("side-url", _ => _sideUrl);
         _loader.BindAuthoredControl("side-filter", _ => _sideFilter);
@@ -65,23 +66,28 @@ internal sealed partial class HomeSettingsDestinationPage
     private bool SidebarAvailable(string command)
     {
         if (_category != "layout" || _sideSaving || _toolbarSaving || SidebarPreferences is null) return false;
+        if (_sideExit)
+            return command is "Sidebar.Stay" or "Sidebar.Discard" ||
+                command == "Sidebar.SaveAndLeave" && CanEditSide && SideDirty && SideInputIssue() == "" && _sideView != SideView.Link;
         if (command is "Sidebar.Toolbar" or "Sidebar.Sidebar") return true;
         if (!_editingSidebar) return false;
         if (command == "Sidebar.Reload") return _sideConflict || _sideSaved is null;
         if (command == "Sidebar.Cancel") return SideDirty || _sideConflict || _sideView == SideView.Link || SideInputIssue() != "";
         if (!CanEditSide) return false;
         var item = SelectedSideItem;
-        var index = item is null ? -1 : _sideDraft.Items.IndexOf(item);
+        var row = SelectedSideRow;
+        var index = row is null ? -1 : PreviewRows().IndexOf(row);
         return command switch
         {
             "Sidebar.Save" => SideDirty && SideInputIssue() == "" && _sideView != SideView.Link,
             "Sidebar.Reset" => !_sideDraft.SameAs(HomeSidebarLayout.Default),
             "Sidebar.Undo" => _sideHistory.CanUndo,
             "Sidebar.Redo" => _sideHistory.CanRedo,
-            "Sidebar.Up" => index > 0,
-            "Sidebar.Down" => index >= 0 && index + 1 < _sideDraft.Items.Length,
-            "Sidebar.Remove" => item is not null && item.Key != "explore",
-            "Sidebar.Divider" => index > 0,
+            "Sidebar.Up" => AdjacentPosition(PreviewRows(), index, -1) >= 0,
+            "Sidebar.Down" => AdjacentPosition(PreviewRows(), index, 1) >= 0,
+            "Sidebar.Remove" => row is not null && row.Key != "explore",
+            "Sidebar.Divider" => item is not null && index > 0,
+            "Sidebar.AddDivider" => _sideView != SideView.Link && DividerPosition() >= 0,
             "Sidebar.Icon" => item is not null,
             "Sidebar.AddLink" => _sideView == SideView.Link && _sideDraft.Items.Length < HomeSidebarLayout.Limit,
             "Sidebar.Choose" => _sideDraft.Items.Length < HomeSidebarLayout.Limit,
@@ -93,6 +99,8 @@ internal sealed partial class HomeSettingsDestinationPage
     private ValueTask DispatchSidebar(string command, object? parameter, CancellationToken token)
     {
         if (!SidebarAvailable(command)) return ValueTask.CompletedTask;
+        if (command is "Sidebar.Stay" or "Sidebar.Discard" or "Sidebar.SaveAndLeave")
+            return new(ResolveSidebarExitAsync(command, token));
         if (command is "Sidebar.Save" or "Sidebar.Reload")
             return new(RunAuthorizedAsync(inner => SaveSidebarAsync(command == "Sidebar.Save", inner), token));
         _sideMessage = "";
@@ -110,7 +118,7 @@ internal sealed partial class HomeSettingsDestinationPage
                 SelectSide(id);
                 break;
             case "Sidebar.Choose" when parameter is string key && _sideChoices.TryGetValue(key, out var choice):
-                InsertSide(choice, _sideDraft.Items.Length);
+                InsertSide(choice, PreviewRows().Count);
                 break;
             case "Sidebar.Icon" when parameter is string name && selected is not null:
                 ChangeSideItem(selected with { Icon = name });
@@ -118,15 +126,18 @@ internal sealed partial class HomeSettingsDestinationPage
             case "Sidebar.Divider" when selected is not null:
                 ChangeSideItem(selected with { Divider = !selected.Divider });
                 break;
-            case "Sidebar.Up": case "Sidebar.Down":
-                if (selected is not null)
-                    MoveSidebarItem(selected, _sideDraft.Items.IndexOf(selected) + (command == "Sidebar.Up" ? -1 : 1));
+            case "Sidebar.AddDivider":
+                PlaceRow(SideRow.Rule("new"), DividerPosition(), insert: true);
                 break;
-            case "Sidebar.Remove" when selected is not null:
-                var next = _sideDraft.Items.Remove(selected);
-                var previousIndex = _sideDraft.Items.IndexOf(selected);
-                if (SetSideDraft(new(next)))
-                    SelectSide(next[Math.Min(previousIndex, next.Length - 1)].Key, follow: true);
+            case "Sidebar.Up": case "Sidebar.Down":
+                if (SelectedSideRow is { } row)
+                {
+                    var rows = PreviewRows();
+                    PlaceRow(row, AdjacentPosition(rows, rows.IndexOf(row), command == "Sidebar.Up" ? -1 : 1));
+                }
+                break;
+            case "Sidebar.Remove" when SelectedSideRow is { } remove:
+                RemoveRow(remove);
                 break;
             case "Sidebar.Reset":
                 if (SetSideDraft(HomeSidebarLayout.Default)) SelectSide(null);
@@ -175,13 +186,14 @@ internal sealed partial class HomeSettingsDestinationPage
     private void SelectSide(string? key, bool follow = false)
     {
         _sideSelected = key;
-        var item = SelectedSideItem;
-        _sideSelected = item?.Key;
-        _sideView = item is null ? SideView.Destinations : SideView.Details;
+        var row = SelectedSideRow;
+        var item = row?.Shortcut;
+        _sideSelected = row?.Key;
+        _sideView = row is null ? SideView.Destinations : SideView.Details;
         _sideTyping = false;
         _sideName.Text = item?.Label ?? "";
         _sideUrl.Text = WebLink(item) ? item!.Target : "";
-        if (follow) FollowSidebarItem(item?.Key ?? "explore");
+        if (follow) FollowSidebarItem(row?.Key ?? "explore");
     }
 
     private void InsertSide(HomeSidebarItem item, int index)
@@ -193,15 +205,7 @@ internal sealed partial class HomeSettingsDestinationPage
         if (_sideView is SideView.Locations or SideView.Bookmarks &&
             SidebarLocations?.Invoke(_sideView == SideView.Bookmarks).Any(open => open.Address.Value == item.Target) != true)
         { _sideMessage = "That location changed. Select it again."; return; }
-        if (SetSideDraft(new(_sideDraft.Items.Insert(Math.Clamp(index, 0, _sideDraft.Items.Length), item))))
-            SelectSide(item.Key, follow: true);
-    }
-
-    private void MoveSidebarItem(HomeSidebarItem item, int index)
-    {
-        var remaining = _sideDraft.Items.Remove(item);
-        if (SetSideDraft(new(remaining.Insert(Math.Clamp(index, 0, remaining.Length), item))))
-            SelectSide(item.Key, follow: true);
+        PlaceRow(SideRow.Link(item), index, insert: true);
     }
 
     private string SideInputIssue()
@@ -236,7 +240,7 @@ internal sealed partial class HomeSettingsDestinationPage
         if (string.IsNullOrEmpty(label)) label = address!.Authority;
         if (!HomeSidebarItem.IsLabel(label))
         { _sideMessage = "Enter a short name of up to 80 characters."; FocusSideControl(_sideName); return; }
-        InsertSide(new(Guid.NewGuid().ToString("N"), label, "globe", Target: address!.Value), _sideDraft.Items.Length);
+        InsertSide(new(Guid.NewGuid().ToString("N"), label, "globe", Target: address!.Value), PreviewRows().Count);
     }
 
     private async Task SaveSidebarAsync(bool save, CancellationToken token)
@@ -279,30 +283,39 @@ internal sealed partial class HomeSettingsDestinationPage
     {
         var shown = _editingSidebar && SidebarPreferences is not null;
         _bindings.Set("SideVisible", shown);
+        _bindings.Set("SideExit", _sideExit);
         _bindings.Set("SideSwitcher", SidebarPreferences is not null && ToolbarPreferences is not null);
         _bindings.Set("SideOther", !shown);
         _bindings.Set("SideSwitchable", !_sideSaving && !_toolbarSaving);
         if (!shown) return;
-        _bindings.Set("SidePreview", _sideDraft.Items.Select((item, index) => new Dictionary<string, object?>
+        _bindings.Set("SidePreview", PreviewRows().Select(row => new Dictionary<string, object?>
         {
-            ["Key"] = item.Key, ["Label"] = item.Label, ["Icon"] = "icon:" + item.Icon,
-            ["Selected"] = item.Key == _sideSelected, ["Divider"] = index > 0 && item.Divider,
-            ["Hint"] = "Edit " + item.Label
+            ["Key"] = row.Key, ["Label"] = row.Label, ["Icon"] = "icon:" + row.Icon,
+            ["Selected"] = row.Key == _sideSelected, ["Divider"] = row.Divider, ["Link"] = !row.Divider,
+            ["Height"] = row.Divider ? 26 : 42, ["Inset"] = row.Divider ? "11 3" : "11 8",
+            ["Hint"] = row.Divider ? "Move or remove divider" : "Edit " + row.Label
         }).ToArray());
-        var chosen = SelectedSideItem;
-        _bindings.Set("SideGroup", chosen is null);
+        var current = SelectedSideRow;
+        var chosen = current?.Shortcut;
+        _bindings.Set("SideGroup", current is null);
+        _bindings.Set("SideRule", current?.Divider == true);
+        _bindings.Set("SideIconOptions", chosen is not null);
         _bindings.Set("SideBookmarks", _sideView == SideView.Bookmarks);
         _bindings.Set("SideLocations", _sideView == SideView.Locations);
         _bindings.Set("SideDestinations", _sideView == SideView.Destinations);
         _bindings.Set("SideApps", _sideView == SideView.Apps);
         _bindings.Set("SideLink", _sideView == SideView.Link);
-        _bindings.Set("SideDetails", chosen is not null);
+        _bindings.Set("SideDetails", current is not null);
         _bindings.Set("SidePicker", _sideView is SideView.Destinations or SideView.Apps or SideView.Locations or SideView.Bookmarks);
         _bindings.Set("SideFind", _sideView is SideView.Apps or SideView.Locations or SideView.Bookmarks);
         _bindings.Set("SideHasUrl", WebLink(chosen) || _sideView == SideView.Link);
         _bindings.Set("SideFields", chosen is not null || _sideView == SideView.Link);
         _bindings.Set("SideSelectedDivider", chosen?.Divider == true);
-        _bindings.Set("SideTitle", chosen is not null ? "Edit shortcut" : "Add to sidebar");
+        _bindings.Set("SideTitle", chosen is not null ? "Edit shortcut" : current is not null ? "Divider" : "Add to sidebar");
+        _bindings.Set("SideExitHint", _backDestination is null
+            ? "Save or discard your sidebar changes, then close the tab again."
+            : "Save your new sidebar or discard these changes before going back.");
+        _bindings.Set("SideSaveExitLabel", _backDestination is null ? "Save" : "Save and leave");
         _bindings.Set("SideIcons", HomeSidebarLayout.Icons.Select(icon => new Dictionary<string, object?>
         {
             ["Key"] = icon.Key, ["Source"] = "icon:" + icon.Key, ["Label"] = icon.Name,
@@ -311,9 +324,9 @@ internal sealed partial class HomeSettingsDestinationPage
         var error = SideInputIssue();
         _bindings.Set("SideStatus", error != "" ? error : _sideMessage != "" ? _sideMessage :
             _sideSaved is null ? "Reload your saved sidebar before editing." :
-            SideDirty ? "Unsaved changes" : "Drag to arrange the preview. Select a shortcut to edit it.");
+            SideDirty ? "Unsaved changes · Save with Ctrl+S" : "Drag shortcuts or dividers to rearrange them.");
         _bindings.Set("SideCanEdit", CanEditSide);
-        foreach (var name in new[] { "Save", "Reset", "Undo", "Redo", "Cancel", "Reload", "Choose", "Remove", "Up", "Down", "Divider", "AddLink" })
+        foreach (var name in new[] { "Save", "Reset", "Undo", "Redo", "Cancel", "Reload", "Choose", "Remove", "Up", "Down", "Divider", "AddDivider", "AddLink", "SaveAndLeave" })
             _bindings.Set("SideCan" + name, SidebarAvailable("Sidebar." + name));
         PublishSideChoices();
     }

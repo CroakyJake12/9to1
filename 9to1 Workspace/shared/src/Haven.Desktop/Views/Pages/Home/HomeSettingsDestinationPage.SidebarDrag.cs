@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CakeOS.Cui;
@@ -11,7 +12,9 @@ namespace Haven.Desktop.Views.Pages.Home;
 
 internal sealed partial class HomeSettingsDestinationPage
 {
-    private sealed record SideDrag(IPointer Pointer, Button Handle, HomeSidebarItem Item, bool Insert, Point Start);
+    private sealed record SideDrag(IPointer Pointer, Button Handle, SideRow Item, bool Insert, Point Start);
+    private CuiContainerControl? _sideLine;
+    private readonly TranslateTransform _sideLineOffset = new();
     private SideDrag? _sideGesture;
     private bool _sideDragging;
 
@@ -27,12 +30,19 @@ internal sealed partial class HomeSettingsDestinationPage
 
     private void PressSidebar(object? sender, PointerPressedEventArgs args)
     {
-        if (!CanEditSide || _sideGesture is not null || args.Source is not Visual hit ||
+        if (_sideExit || !CanEditSide || _sideGesture is not null || args.Source is not Visual hit ||
             args.GetCurrentPoint(this).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
         var handle = hit.GetSelfAndVisualAncestors().OfType<Button>().FirstOrDefault();
-        if (handle is null || !handle.IsEffectivelyEnabled || SidebarHandle(handle) is not { } key) return;
-        var insert = handle.Name == "side-choice";
-        var item = insert ? _sideChoices.GetValueOrDefault(key) : _sideDraft.Items.FirstOrDefault(entry => entry.Key == key);
+        if (handle is null || !handle.IsEffectivelyEnabled) return;
+        var insert = handle.Name is "side-choice" or "side-add-divider";
+        var key = SidebarHandle(handle);
+        var item = handle.Name switch
+        {
+            "side-add-divider" when SidebarAvailable("Sidebar.AddDivider") => SideRow.Rule("new"),
+            "side-choice" when key is not null && _sideChoices.TryGetValue(key, out var choice) => SideRow.Link(choice),
+            "side-preview-button" when key is not null => PreviewRows().FirstOrDefault(entry => entry.Key == key),
+            _ => null
+        };
         if (item is null) return;
         _sideGesture = new(args.Pointer, handle, item, insert, args.GetPosition(this));
         handle.Focus(NavigationMethod.Pointer);
@@ -49,25 +59,43 @@ internal sealed partial class HomeSettingsDestinationPage
             new Rect(p, element.Bounds.Size).Contains(point);
         var zone = this.GetVisualDescendants().OfType<Control>()
             .FirstOrDefault(control => control.Name == "side-rows" && Contains(control));
-        if (zone is null) { if (paint) ClearLayoutMarker(); return null; }
-        var remaining = gesture.Insert ? _sideDraft.Items : _sideDraft.Items.Remove(gesture.Item);
-        var index = remaining.Length;
-        var edge = new Thickness(0, 0, 0, 3);
-        var target = zone;
-        foreach (var row in zone.GetVisualDescendants().OfType<Button>())
+        if (paint && _sideLine is { } line) line.IsVisible = false;
+        if (zone is null || _layoutDragPlane is not { } overlay) return null;
+
+        var rows = PreviewRows();
+        var from = gesture.Insert ? -1 : rows.IndexOf(gesture.Item);
+        if (!gesture.Insert && from < 0) return null;
+        var slot = rows.Count;
+        Button? target = null;
+        var bottom = true;
+        foreach (var button in zone.GetVisualDescendants().OfType<Button>())
         {
-            if (row.Name != "side-preview-button" || row.TranslatePoint(default, this) is not { } origin ||
-                SidebarHandle(row) is not { } key) continue;
-            var after = point.Y > origin.Y + row.Bounds.Height / 2;
-            var sibling = remaining.FirstOrDefault(item => item.Key == key);
-            if (sibling is not null) index = remaining.IndexOf(sibling) + (after ? 1 : 0);
-            else if (!gesture.Insert && key == gesture.Item.Key) index = _sideDraft.Items.IndexOf(gesture.Item);
-            edge = new Thickness(0, after ? 0 : 3, 0, after ? 3 : 0);
-            target = row;
-            if (point.Y <= origin.Y + row.Bounds.Height) break;
+            if (button.Name != "side-preview-button" || !button.IsEffectivelyVisible ||
+                button.TranslatePoint(default, this) is not { } origin || SidebarHandle(button) is not { } key) continue;
+            var i = rows.FindIndex(entry => entry.Key == key);
+            if (i < 0) continue;
+            target = button;
+            bottom = point.Y >= origin.Y + button.Bounds.Height / 2;
+            slot = i + (bottom ? 1 : 0);
+            if (point.Y <= origin.Y + button.Bounds.Height) break;
         }
-        if (paint) MarkLayoutTarget(target, edge);
-        return index;
+        if (from >= 0)
+        {
+            rows.RemoveAt(from);
+            if (slot > from) slot--;
+        }
+        if (target is null || gesture.Item.Divider && !DividerFits(rows, slot)) return null;
+
+        // Position one straight line in the drag layer. Changing the border
+        // of the button under the pointer used to move the hit boundary.
+        if (paint && _sideLine is { } marker && target.TranslatePoint(default, overlay) is { } anchor)
+        {
+            _sideLineOffset.X = anchor.X;
+            _sideLineOffset.Y = anchor.Y + (bottom ? target.Bounds.Height : 0) - marker.Height / 2;
+            marker.Width = target.Bounds.Width;
+            marker.IsVisible = true;
+        }
+        return slot;
     }
 
     private void DragSidebar(object? sender, PointerEventArgs args)
@@ -85,7 +113,8 @@ internal sealed partial class HomeSettingsDestinationPage
         }
         MoveLayoutDrag(args);
         var slot = SidebarDrop(gesture, point, paint: true);
-        _bindings.Set("SideStatus", slot is null ? "Drop on the sidebar preview to place this shortcut." :
+        _bindings.Set("SideStatus", slot is null ?
+            gesture.Item.Divider ? "Drop between two shortcuts." : "Drop on the sidebar preview." :
             $"Place {gesture.Item.Label} at position {slot.Value + 1}");
     }
 
@@ -98,18 +127,39 @@ internal sealed partial class HomeSettingsDestinationPage
         EndSidebarDrag();
         if (!CanEditSide) return;
         _sideMessage = "";
-        if (gesture.Insert)
+        if (gesture.Insert && gesture.Item.Divider)
         {
-            if (!moving || slot is not null) InsertSide(gesture.Item, slot ?? _sideDraft.Items.Length);
+            if (!moving || slot is not null) PlaceRow(gesture.Item, slot ?? DividerPosition(), insert: true);
+            else _sideMessage = "Drop between two shortcuts.";
         }
-        else if (slot is { } index) MoveSidebarItem(gesture.Item, index);
+        else if (gesture.Insert && gesture.Item.Shortcut is { } shortcut)
+        {
+            if (!moving || slot is not null) InsertSide(shortcut, slot ?? PreviewRows().Count);
+        }
+        else if (slot is { } index) PlaceRow(gesture.Item, index);
         else if (!moving) SelectSide(gesture.Item.Key);
         PublishSidebar();
     }
 
     private void SidebarKey(object? sender, KeyEventArgs args)
     {
-        if (args.Handled || !CanEditSide) return;
+        if (args.Handled || !_editingSidebar || _category != "layout") return;
+        if (_sideExit)
+        {
+            if (args.Key == Key.Escape)
+            {
+                args.Handled = true;
+                _ = DispatchSidebar("Sidebar.Stay", null, CancellationToken.None);
+            }
+            return;
+        }
+        if (!CanEditSide) return;
+        if (args.KeyModifiers == KeyModifiers.Control && args.Key == Key.S && _sideGesture is null)
+        {
+            args.Handled = true;
+            if (SidebarAvailable("Sidebar.Save")) _ = DispatchSidebar("Sidebar.Save", null, CancellationToken.None);
+            return;
+        }
         if (_sideGesture is not null && args.Key == Key.Escape)
         { EndSidebarDrag(); PublishSidebar(); args.Handled = true; return; }
         if (args.Source is not Button source ||
@@ -143,7 +193,7 @@ internal sealed partial class HomeSettingsDestinationPage
     private void EndSidebarDrag()
     {
         if (_sideGesture is not { } gesture) return;
-        ClearLayoutMarker();
+        if (_sideLine is { } marker) marker.IsVisible = false;
         _sideGesture = null;
         if (_sideDragging) HideLayoutDrag(gesture.Handle);
         _sideDragging = false;
