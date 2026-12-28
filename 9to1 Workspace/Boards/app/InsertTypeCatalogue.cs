@@ -160,9 +160,9 @@ internal sealed class InsertTypeCatalogue : ICuiBindingContext, ICuiActionDispat
             row.LostFocus += (_, _) => Reconcile();
             row.PointerEntered += (_, _) => Reconcile();
             row.PointerExited += (_, _) => Reconcile();
-            // Unavailable types remain disabled, but the real unavailable reason is still discoverable.
-            if (!row.IsEnabled) ToolTip.SetShowOnDisabled(row, true);
-            else InsertMenuContext.AttachRowCues(row);
+            // Disabled types remain disabled and do not receive selected/pointer cues. Their
+            // existing domain explanation is authored as separate readable supporting text.
+            if (row.IsEnabled) InsertMenuContext.AttachRowCues(row);
         }
         foreach (var change in buttons.Where(button => AutomationProperties.GetName(button) == "Change the insert destination"))
         {
@@ -204,13 +204,14 @@ internal sealed class InsertTypeCatalogue : ICuiBindingContext, ICuiActionDispat
     {
         public bool IsHeading => Tag is null;
         public bool IsAvailable => Tag is not null && Description is null;
+        public bool HasDescription => Tag is not null && Description is not null;
         public bool TryGetValue(string path, out object? value)
         {
             value = path switch
             {
                 "Key" => Key, "Label" => Label, "IsHeading" => IsHeading, "IsAvailable" => IsAvailable,
                 "IconSource" => IconSource, "AccessibleName" => "Insert " + Label,
-                "Description" => Description,
+                "Description" => Description, "HasDescription" => HasDescription,
                 _ => null,
             };
             return path == "Description" || value is not null;
