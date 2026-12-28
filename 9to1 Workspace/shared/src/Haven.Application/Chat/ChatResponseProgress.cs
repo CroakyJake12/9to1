@@ -98,6 +98,8 @@ public readonly record struct ChatResponseProgress(string? History, string? Symb
             if (active) { symbol = icon; title = Label(action, seconds); }
             else done.Add($"{icon} {past} {Duration(seconds)}");
         }
+        if (stages.Count >= 128)
+            done.Insert(0, "Showing up to the most recent 128 stages.");
         return new(string.Join("\n", done), symbol, title);
     }
 
