@@ -20,6 +20,58 @@ public sealed partial class FilesMaterializationRegistry
 		_store = new VersionedJsonStateStore<FilesMaterializationRegistryState>(statePath, 1, static () => new FilesMaterializationRegistryState());
 	}
 
+    internal async Task<HashSet<HostedItemId>> RegisteredItemsAsync(CancellationToken token)
+    {
+        if (!_store.HasPersistedState) return [];
+        var state = await _store.ReadExistingAsync(token).ConfigureAwait(false);
+        return state.ItemsByPath.Values.Select(item => item.ItemId).ToHashSet();
+    }
+
+    // Only a matching locally adopted file can acquire its first mapping. Keep
+    // the retained direct handle through the final Home authority check.
+    internal async Task RecordDeviceFileAsync(string path, FilesMaterializationProof proof,
+        FilesCommitAuthorityGuard authority, CancellationToken token)
+    {
+        var local = TryObserveDevicePath(path);
+        if (local is null || !File.Exists(local)) return;
+        var key = PathKey(local);
+        FilesOriginalArtifactFile file;
+        try { file = FilesOriginalArtifactFile.OpenRead(_syncRoot, Path.GetRelativePath(_syncRoot, local)); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+            System.ComponentModel.Win32Exception or PlatformNotSupportedException or InvalidDataException)
+        {
+            // An unverified or moved local file is not an attachment source.
+            return;
+        }
+        await using (file)
+        {
+            string digest;
+            try { digest = await file.HashDeviceFileAsync(proof.SizeBytes, token).ConfigureAwait(false); }
+            catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException)
+            { return; }
+            if (!string.Equals(digest, proof.ContentHash, StringComparison.OrdinalIgnoreCase)) return;
+            await _store.UpdateAsync(state =>
+            {
+                if (state.ItemsByPath.ContainsKey(key) || state.ItemsByPath.Values.Any(item => item.ItemId == proof.ItemId))
+                    return state;
+                var mapped = new FilesMaterializedFile(local, proof.ItemId, proof.RemoteRevisionId, proof.RemoteRevisionId,
+                    null, proof.ContentHash, proof.SizeBytes, SyncAvailability.AvailableOffline, proof.VerifiedAt, false);
+                return new FilesMaterializationRegistryState
+                { ItemsByPath = new(state.ItemsByPath, StringComparer.Ordinal) { [key] = mapped } };
+            }, async current =>
+            {
+                await authority.ValidateAsync(current).ConfigureAwait(false);
+                file.DemandUnchanged(proof.SizeBytes);
+            }, token).ConfigureAwait(false);
+        }
+    }
+
+    private string? TryObserveDevicePath(string path)
+    {
+        try { return ValidateLocalPath(path); }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
 	public Task<FilesMaterializationProof> RegisterValidatedAsync(
 		string localPath,
 		FilesMaterializationProof proof,

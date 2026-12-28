@@ -221,6 +221,9 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
         }
         foreach (var item in page.Items)
             await RequireMetadataAsync(item, originalActor, workspace.Configuration.StoreId, token, isTrash).ConfigureAwait(false);
+        if (includeNavigation && !isTrash && !isRecent && !isFavourites && search.Length == 0 &&
+            parentID is { } parentFolder)
+            await RegisterDeviceFilesAsync(workspace, parentFolder, page.Items, token).ConfigureAwait(false);
         // Resolve the file's real owner while the page revision is pinned. File
         // names and extensions are not used to decide which app may receive it.
         var artifacts = new List<FilesArtifactReference>();

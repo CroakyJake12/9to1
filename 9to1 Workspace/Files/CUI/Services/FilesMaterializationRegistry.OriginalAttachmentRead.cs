@@ -6,7 +6,14 @@ public sealed partial class FilesMaterializationRegistry
         Action<Action> scope, Action<Task> retain, CancellationToken token)
     {
         string? path = null;
-        FilesOriginalDeveloperTaskSource.Invoke(() => path = ValidateLocalPath(observedPath), scope);
+        // Neither a path outside this workspace nor a workspace with no
+        // materialisations grants a selection or creates registry files.
+        token.ThrowIfCancellationRequested();
+        FilesOriginalDeveloperTaskSource.Invoke(() =>
+        {
+            if (_store.HasPersistedState) path = TryObserveDevicePath(observedPath);
+        }, scope);
+        if (path is null) return null;
         var state = await FilesOriginalDeveloperTaskSource.ObserveAsync(
             () => _store.ReadExistingWithinOriginalSourceAsync(scope, retain, token), scope, retain).ConfigureAwait(false);
         FilesMaterializedFile? result = null;

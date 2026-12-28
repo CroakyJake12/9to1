@@ -2,6 +2,7 @@ namespace HavenOS.Files;
 
 public sealed partial class VersionedJsonStateStore<TState> where TState : class
 {
+    internal bool HasPersistedState => File.Exists(_path);
     private readonly object _originalReadsGate = new();
     private readonly List<OriginalUpdate> _originalReads = [];
     private bool _originalReadsRetiring;
