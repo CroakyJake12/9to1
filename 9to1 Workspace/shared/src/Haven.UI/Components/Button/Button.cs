@@ -150,7 +150,7 @@ public sealed class Button : HavenElement, IHavenKeyboardInputTarget
             return;
         }
 
-        if (!GetValue(HavenProperties.Hover)) return;
+        if (GetValue(HavenProperties.Hover) == false) return;
 
         if (State.HasFlag(HavenElementState.Pressed))
         {

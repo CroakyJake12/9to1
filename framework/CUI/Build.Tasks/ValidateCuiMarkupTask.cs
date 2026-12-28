@@ -70,6 +70,18 @@ public sealed class ValidateCuiMarkupTask : Microsoft.Build.Utilities.Task
                 var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
                 var parser = new CuiRichParser();
                 var document = parser.Parse(text, relative);
+                // This resource-only pipeline does not otherwise invoke CuiCompiler.
+                // Forward the parser's source locations for invalid binding syntax,
+                // variable sources and local state binding constraints.
+                foreach (var diagnostic in parser.Diagnostics.Diagnostics)
+                {
+                    if (diagnostic.Severity != CuiDiagnosticSeverity.Error ||
+                        diagnostic.Code is not ("CUI031" or "CUI033" or "CUI034" or "CUI035" or
+                            "CUI036" or "CUI037" or "CUI056" or "CUI059" or "CUI062")) continue;
+                    Log.LogError("CUI", diagnostic.Code, null, path,
+                        diagnostic.Span.Start.Line, diagnostic.Span.Start.Column,
+                        diagnostic.Span.End.Line, diagnostic.Span.End.Column, diagnostic.Message);
+                }
                 foreach (var issue in CuiMarkupValidation.Validate(document, iconKeys))
                 {
                     Log.LogError("CUI", issue.Code, null, path,

@@ -1010,15 +1010,28 @@ public sealed class CuiRichParser
                 return new CuiInvalidValue(raw, "CUI031", error, span);
         }
 
+        // A malformed binding must not silently become visible literal text.
+        // Do not interpret ordinary strings which merely contain a binding example.
+        var trimmed = raw.AsSpan().Trim();
+        if (trimmed[0] == '{')
+        {
+            var expression = trimmed[1..].TrimStart();
+            const string keyword = "Binding";
+            if (expression.StartsWith(keyword, StringComparison.OrdinalIgnoreCase) &&
+                (expression.Length == keyword.Length || char.IsWhiteSpace(expression[keyword.Length]) ||
+                 expression[keyword.Length] is '}' or ','))
+            {
+                if (expression[^1] != '}')
+                    return new CuiInvalidValue(raw, "CUI033", "A Binding expression must end with '}'.", span);
+                var body = expression[..^1].TrimEnd();
+                if (body.Length <= keyword.Length || body[keyword.Length] == ',')
+                    return new CuiInvalidValue(raw, "CUI033", "A Binding value requires a non-empty path.", span);
+                return ParseBindingValue(body[keyword.Length..].Trim().ToString(), span);
+            }
+        }
         if (raw.Length > 2 && raw[0] == '{' && raw[^1] == '}')
         {
             var inner = raw[1..^1].Trim();
-
-            if (inner.StartsWith("Binding ", StringComparison.OrdinalIgnoreCase) ||
-                inner.StartsWith("binding ", StringComparison.OrdinalIgnoreCase))
-            {
-                return ParseBindingValue(inner, span);
-            }
 
             if (inner.StartsWith("Resource ", StringComparison.OrdinalIgnoreCase) ||
                 inner.StartsWith("resource ", StringComparison.OrdinalIgnoreCase))
@@ -1035,14 +1048,12 @@ public sealed class CuiRichParser
 
     private static CuiValue ParseBindingValue(string inner, CuiSourceSpan span)
     {
-        // Format: Binding path[, mode=OneWay|TwoWay|OneTime][, fallback=default][, type=Type]
-        var parts = inner.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        var path = parts[0].Trim();
-        // Strip leading "Binding " or "binding "
-        if (path.StartsWith("Binding ", StringComparison.OrdinalIgnoreCase))
-            path = path["Binding ".Length..].Trim();
-        if (string.IsNullOrWhiteSpace(path))
-            return new CuiInvalidValue(inner, "CUI033", "A Binding value requires a non-empty path.", span);
+        var parts = inner.Split(',', StringSplitOptions.TrimEntries);
+        var path = parts[0];
+        if (path.Length == 0 || path[0] == '.' || path[^1] == '.' ||
+            path.Contains("..", StringComparison.Ordinal) || path.IndexOfAny(['{', '}', '=']) >= 0 ||
+            path.Any(char.IsWhiteSpace))
+            return new CuiInvalidValue(inner, "CUI033", "A Binding requires a path with no empty segments or whitespace.", span);
 
         var mode = CuiBindingMode.OneWay;
         string? fallback = null;
