@@ -14,6 +14,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.Views.Pages.Notes;
 
@@ -294,7 +295,7 @@ public static class NotesBlockEditorFactory
         {
             if (type.SelectedItem is not NotesListKind kind || kind == block.List.Kind) return;
             await beginEdit(block);
-            block.List.Kind = kind;
+            NotesStructuredEditing.SetListKind(block.List, kind);
             await endEdit(block, "Changed list type");
             refresh();
         };
@@ -303,14 +304,14 @@ public static class NotesBlockEditorFactory
         {
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), ColumnSpacing = 6 };
             var check = new HavenCheckBox { IsChecked = item.Checked, IsVisible = block.List.Kind == NotesListKind.Checklist };
-            check.IsCheckedChanged += async (_, _) => { await beginEdit(block); item.Checked = check.IsChecked == true; await endEdit(block, "Changed checklist item"); };
+            check.IsCheckedChanged += async (_, _) => { await beginEdit(block); NotesStructuredEditing.UpdateListItem(block, item.Id, isChecked: check.IsChecked == true); await endEdit(block, "Changed checklist item"); };
             var text = new HavenTextInput { Text = item.Text };
             text.GotFocus += async (_, _) => await beginEdit(block);
-            text.TextChanged += (_, _) => item.Text = text.Text ?? string.Empty;
+            text.TextChanged += (_, _) => NotesStructuredEditing.UpdateListItem(block, item.Id, text: text.Text ?? string.Empty);
             text.LostFocus += async (_, _) => await endEdit(block, "Edited list item");
             var level = new HavenNumericInput { Minimum = 0, Maximum = 8, Value = item.Level, Width = 60 };
             level.GotFocus += async (_, _) => await beginEdit(block);
-            level.ValueChanged += (_, _) => item.Level = (int)(level.Value ?? 0m);
+            level.ValueChanged += (_, _) => NotesStructuredEditing.UpdateListItem(block, item.Id, level: (int)(level.Value ?? 0m));
             level.LostFocus += async (_, _) => await endEdit(block, "Changed list nesting");
             var remove = SmallButton("×", async () =>
             {
@@ -329,7 +330,7 @@ public static class NotesBlockEditorFactory
         root.Children.Add(SmallButton("+ Item", async () =>
         {
             await beginEdit(block);
-            block.List.Items.Add(new NotesListItem { Text = "New item" });
+            NotesStructuredEditing.AddListItem(block.List);
             await endEdit(block, "Added list item");
             refresh();
         }, "Add list item"));
@@ -377,7 +378,7 @@ public static class NotesBlockEditorFactory
                 FontWeight = rowIndex == 0 && block.Table.HeaderRow ? FontWeight.SemiBold : FontWeight.Normal
             };
             editor.GotFocus += async (_, _) => await beginEdit(block);
-            editor.TextChanged += (_, _) => cell.Text = editor.Text ?? string.Empty;
+            editor.TextChanged += (_, _) => NotesStructuredEditing.UpdateTableCell(block, cell.Id, editor.Text);
             editor.LostFocus += async (_, _) => await endEdit(block, "Edited table cell");
             Grid.SetRow(editor, rowIndex);
             Grid.SetColumn(editor, columnIndex);

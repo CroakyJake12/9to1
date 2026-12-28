@@ -120,7 +120,7 @@ public sealed partial class WriteDocumentEditor
     public void SelectTableCell(Guid blockId, Guid cellId)
     {
         var block = Blocks().FirstOrDefault(candidate => candidate.Id == blockId);
-        if (block?.Table?.Rows.SelectMany(row => row.Cells).Any(cell => cell.Id == cellId) != true) return;
+        if (block is null || NotesStructuredEditing.FindTableCell(block, cellId) is null) return;
         _typingFormat = null;
         SelectedBlockId = block.Id; SelectedTableCellId = cellId; SelectionStart = SelectionEnd = CaretIndex = 0; ActiveRunIndex = 0;
         _documentCaret = new WriteDocumentPosition(block.Id, 0);
@@ -301,26 +301,52 @@ public sealed partial class WriteDocumentEditor
     public bool DeleteSelected() { if (SelectedBlock is not { } block) return false; var page = PageFor(block); if (page.Blocks.Count <= 1) return false; var index = page.Blocks.IndexOf(block); Mutate(() => { page.Blocks.Remove(block); Renumber(page); SelectedBlockId = page.Blocks[Math.Clamp(index - 1, 0, page.Blocks.Count - 1)].Id; }, "Deleted block"); return true; }
     public bool MoveSelected(int direction) { if (SelectedBlock is not { } block || direction == 0) return false; var page = PageFor(block); var index = page.Blocks.IndexOf(block); var target = Math.Clamp(index + Math.Sign(direction), 0, page.Blocks.Count - 1); if (target == index) return false; Mutate(() => { page.Blocks.RemoveAt(index); page.Blocks.Insert(target, block); Renumber(page); }, direction < 0 ? "Moved block up" : "Moved block down"); return true; }
 
-    public void SetListKind(NotesListKind kind) { if (SelectedBlock?.List is not { } list) return; Mutate(() => list.Kind = kind, "Changed list type"); }
+    public void SetListKind(NotesListKind kind) { if (SelectedBlock?.List is not { } list) return; Mutate(() => NotesStructuredEditing.SetListKind(list, kind), "Changed list type"); }
     public void SetListStart(int startNumber) { if (SelectedBlock?.List is not { } list) return; Mutate(() => list.StartNumber = Math.Clamp(startNumber, 1, 100000), "Changed list start value"); }
-    public void AddListItem() { if (SelectedBlock?.List is not { } list) return; Mutate(() => list.Items.Add(new NotesListItem { Text = "New item" }), "Added list item"); }
-    public void UpdateListItem(Guid itemId, string text) { if (SelectedBlock?.List?.Items.FirstOrDefault(value => value.Id == itemId) is not { } item || item.Text == text) return; Mutate(() => item.Text = text ?? string.Empty, "Edited list item"); }
-    public void ToggleListItem(Guid itemId, bool value) { if (SelectedBlock?.List?.Items.FirstOrDefault(item => item.Id == itemId) is not { } item || item.Checked == value) return; Mutate(() => item.Checked = value, "Changed checklist item"); }
-    public void SetListItemLevel(Guid itemId, int level) { if (SelectedBlock?.List?.Items.FirstOrDefault(item => item.Id == itemId) is not { } item) return; var next = Math.Clamp(level, 0, 8); if (item.Level == next) return; Mutate(() => item.Level = next, "Changed list nesting"); }
+    public void AddListItem() { if (SelectedBlock?.List is not { } list) return; Mutate(() => NotesStructuredEditing.AddListItem(list), "Added list item"); }
 
-    private (int Row, int Column) TableCellPosition(NotesTableData table) { if (SelectedTableCellId is { } selected) for (var row = 0; row < table.Rows.Count; row++) for (var column = 0; column < table.Rows[row].Cells.Count; column++) if (table.Rows[row].Cells[column].Id == selected) return (row, column); return (Math.Max(0, table.Rows.Count - 1), Math.Max(0, table.Rows.FirstOrDefault()?.Cells.Count - 1 ?? 0)); }
+    public void UpdateListItem(Guid itemId, string text)
+    {
+        var block = SelectedBlock;
+        if (NotesStructuredEditing.FindListItem(block, itemId) is not { } item || item.Text == text) return;
+        Mutate(() => NotesStructuredEditing.UpdateListItem(block, itemId, text: text ?? string.Empty), "Edited list item");
+    }
 
-    public void UpdateTableCell(Guid cellId, string text) { if (SelectedBlock?.Table?.Rows.SelectMany(row => row.Cells).FirstOrDefault(cell => cell.Id == cellId) is not { } cell) return; SelectedTableCellId = cellId; if (cell.Text == text) return; Mutate(() => cell.Text = text ?? string.Empty, "Edited table cell"); }
+    public void ToggleListItem(Guid itemId, bool value)
+    {
+        var block = SelectedBlock;
+        if (NotesStructuredEditing.FindListItem(block, itemId) is not { } item || item.Checked == value) return;
+        Mutate(() => NotesStructuredEditing.UpdateListItem(block, itemId, isChecked: value), "Changed checklist item");
+    }
+
+    public void SetListItemLevel(Guid itemId, int level)
+    {
+        var block = SelectedBlock;
+        if (NotesStructuredEditing.FindListItem(block, itemId) is not { } item) return;
+        var next = Math.Clamp(level, 0, 8);
+        if (item.Level == next) return;
+        Mutate(() => NotesStructuredEditing.UpdateListItem(block, itemId, level: next), "Changed list nesting");
+    }
+
+    private (int Row, int Column) TableCellPosition(NotesTableData table) =>
+        NotesStructuredEditing.TableCellPosition(table, SelectedTableCellId);
+
+    public void UpdateTableCell(Guid cellId, string text)
+    {
+        var block = SelectedBlock;
+        if (NotesStructuredEditing.FindTableCell(block, cellId) is not { } cell) return;
+        SelectedTableCellId = cellId;
+        if (cell.Text == text) return;
+        Mutate(() => NotesStructuredEditing.UpdateTableCell(block, cellId, text), "Edited table cell");
+    }
+
     public void AddTableRow()
     {
         if (SelectedBlock?.Table is not { } table || table.Rows.Count == 0) return;
         var (rowIndex, _) = TableCellPosition(table);
         Mutate(() =>
         {
-            var row = new NotesTableRow();
-            var columns = table.Rows.Max(value => value.Cells.Count);
-            for (var i = 0; i < columns; i++) row.Cells.Add(new NotesTableCell());
-            table.Rows.Insert(Math.Clamp(rowIndex + 1, 0, table.Rows.Count), row);
+            var row = NotesStructuredEditing.InsertTableRow(table, rowIndex + 1, useFirstRowWidth: false);
             SelectedTableCellId = row.Cells.FirstOrDefault()?.Id;
         }, "Added table row");
     }
@@ -331,36 +357,31 @@ public sealed partial class WriteDocumentEditor
         var (_, columnIndex) = TableCellPosition(table);
         Mutate(() =>
         {
-            foreach (var row in table.Rows)
-            {
-                var insertion = Math.Clamp(columnIndex + 1, 0, row.Cells.Count);
-                row.Cells.Insert(insertion, new NotesTableCell());
-            }
-            SelectedTableCellId = table.Rows[0].Cells[Math.Clamp(columnIndex + 1, 0, table.Rows[0].Cells.Count - 1)].Id;
+            NotesStructuredEditing.InsertTableColumn(table, columnIndex + 1);
+            SelectedTableCellId = NotesStructuredEditing.TableCellAt(table, 0, columnIndex + 1);
         }, "Added table column");
     }
 
     public void RemoveTableRow()
     {
-        if (SelectedBlock?.Table is not { Rows.Count: > 1 } table) return;
+        if (SelectedBlock?.Table is not { } table || !NotesStructuredEditing.CanRemoveTableRow(table)) return;
         var (rowIndex, columnIndex) = TableCellPosition(table);
         Mutate(() =>
         {
-            table.Rows.RemoveAt(Math.Clamp(rowIndex, 0, table.Rows.Count - 1));
-            var nextRow = Math.Clamp(rowIndex, 0, table.Rows.Count - 1);
-            SelectedTableCellId = table.Rows[nextRow].Cells[Math.Clamp(columnIndex, 0, table.Rows[nextRow].Cells.Count - 1)].Id;
+            NotesStructuredEditing.RemoveTableRow(table, rowIndex);
+            SelectedTableCellId = NotesStructuredEditing.TableCellAt(table, rowIndex, columnIndex);
         }, "Removed table row");
     }
 
     public void RemoveTableColumn()
     {
-        if (SelectedBlock?.Table is not { } table || table.Rows.Count == 0 || table.Rows.Any(row => row.Cells.Count <= 1)) return;
+        if (SelectedBlock?.Table is not { } table || table.Rows.Count == 0
+            || !NotesStructuredEditing.CanRemoveTableColumn(table)) return;
         var (rowIndex, columnIndex) = TableCellPosition(table);
         Mutate(() =>
         {
-            foreach (var row in table.Rows) row.Cells.RemoveAt(Math.Clamp(columnIndex, 0, row.Cells.Count - 1));
-            var nextRow = Math.Clamp(rowIndex, 0, table.Rows.Count - 1);
-            SelectedTableCellId = table.Rows[nextRow].Cells[Math.Clamp(columnIndex, 0, table.Rows[nextRow].Cells.Count - 1)].Id;
+            NotesStructuredEditing.RemoveTableColumn(table, columnIndex);
+            SelectedTableCellId = NotesStructuredEditing.TableCellAt(table, rowIndex, columnIndex);
         }, "Removed table column");
     }
 
@@ -481,7 +502,7 @@ public sealed partial class WriteDocumentEditor
 
     public bool SetTableCellBackground(Guid cellId, string colour)
     {
-        if (SelectedBlock?.Table?.Rows.SelectMany(row => row.Cells).FirstOrDefault(cell => cell.Id == cellId) is not { } cell) return false;
+        if (NotesStructuredEditing.FindTableCell(SelectedBlock, cellId) is not { } cell) return false;
         var next = NormaliseColour(colour, cell.Background);
         if (cell.Background.Equals(next, StringComparison.OrdinalIgnoreCase)) return false;
         Mutate(() => cell.Background = next, "Changed table cell background");

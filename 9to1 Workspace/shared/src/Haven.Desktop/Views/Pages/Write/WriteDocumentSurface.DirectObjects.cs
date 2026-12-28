@@ -349,8 +349,8 @@ internal sealed partial class WriteDocumentSurface
 
     private NotesTableCell? ActiveTableCell()
     {
-        if (_activeTableCellId is not { } id || _editor?.SelectedBlock?.Table is not { } table) return null;
-        return table.Rows.SelectMany(row => row.Cells).FirstOrDefault(cell => cell.Id == id);
+        if (_activeTableCellId is not { } id) return null;
+        return NotesStructuredEditing.FindTableCell(_editor?.SelectedBlock, id);
     }
 
     private TableCellLayout? HitTableCell(HavenPoint point)
