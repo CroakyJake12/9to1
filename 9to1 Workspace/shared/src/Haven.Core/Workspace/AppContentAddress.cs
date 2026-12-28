@@ -68,6 +68,10 @@ public sealed record AppContentAddress
             if (segment.Length is 0 or > 512 || segment is "." or ".." || !IsResourceId(segment)) return false;
             segments.Add(segment);
         }
+        // Build is the launcher name. Only the bare native address aliases
+        // the Dev start page. Never rewrite a resource ID or a web/CUI host.
+        if (kind == AppContentNamespace.NativeApp && authority == "build" && segments.Count == 0)
+            authority = "dev";
         var canonical = scheme + "://" + authority + (segments.Count == 0 ? string.Empty : "/" + string.Join('/', segments));
         address = new(kind.Value, canonical, authority, segments.AsReadOnly(), null);
         return true;
