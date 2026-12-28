@@ -90,6 +90,7 @@ internal sealed class ChatSidebarHavenScene : IDisposable
         FileRows = Get<DynamicUIRuntime>("FileRows");
         ChatRows = Get<DynamicUIRuntime>("ChatRows");
         NewChat = Get<HavenButton>("NewChat");
+        TeamChat = Get<HavenButton>("TeamChat");
         NewGroup = Get<HavenButton>("NewGroup");
         Status = Get<HavenText>("Status");
 
@@ -97,6 +98,7 @@ internal sealed class ChatSidebarHavenScene : IDisposable
         SpacePicker.Invoked += (_, _) => SpacePickerRequested?.Invoke(this, EventArgs.Empty);
         Search.TextChanged += OnSearchTextChanged;
         NewChat.Invoked += OnNewChatInvoked;
+        TeamChat.Invoked += OnTeamChatInvoked;
         NewGroup.Invoked += OnNewGroupInvoked;
         SetMode(HavenMode.Chat);
     }
@@ -117,11 +119,13 @@ internal sealed class ChatSidebarHavenScene : IDisposable
     public DynamicUIRuntime FileRows { get; }
     public DynamicUIRuntime ChatRows { get; }
     public HavenButton NewChat { get; }
+    public HavenButton TeamChat { get; }
     public HavenButton NewGroup { get; }
     public HavenText Status { get; }
 
     public event EventHandler<string>? SearchChanged;
     public event EventHandler? NewChatRequested;
+    public event EventHandler? TeamChatRequested;
     public event EventHandler? NewGroupRequested;
     public event EventHandler? SpacePickerRequested;
     public event EventHandler<ChatSidebarConversationRequest>? ConversationActionRequested;
@@ -149,6 +153,8 @@ internal sealed class ChatSidebarHavenScene : IDisposable
             ? "Search chats, Chat Groups and File Library"
             : $"Search {modeName} chats and groups";
         NewChat.Content = NewChatLabel(mode);
+        TeamChat.SetValue(HavenProperties.Visibility, mode == HavenMode.Chat ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        TeamChat.Accessibility.AccessibleName = "Open multi-agent Team Chat";
         NewGroup.Content = string.Empty;
         NewGroup.Accessibility.AccessibleName = $"Create {GroupName(mode, plural: false)}";
         ApplyGroupVisibility();
@@ -488,6 +494,7 @@ internal sealed class ChatSidebarHavenScene : IDisposable
 
     private void OnSearchTextChanged(object? sender, EventArgs e) => SearchChanged?.Invoke(this, Search.Text.Trim());
     private void OnNewChatInvoked(object? sender, EventArgs e) => NewChatRequested?.Invoke(this, EventArgs.Empty);
+    private void OnTeamChatInvoked(object? sender, EventArgs e) => TeamChatRequested?.Invoke(this, EventArgs.Empty);
     private void OnNewGroupInvoked(object? sender, EventArgs e) => NewGroupRequested?.Invoke(this, EventArgs.Empty);
 
     private T Get<T>(string name) where T : HavenElement =>
@@ -531,6 +538,7 @@ internal sealed class ChatSidebarHavenScene : IDisposable
               <Input Name="Search" Row="1" Width="100%" Height="34px" MinHeight="34px" Placeholder="Search chats, groups and files" Visibility="Collapsed" />
               <Container Name="ScrollHost" Row="2" Layout="Vertical" Width="100%" Overflow="Scroll" Clip="true" Gap="4px">
                 <Button Name="NewChat" Variant="Navigation" IconKey="plus" Content="New Chat" Width="100%" MinHeight="36px" />
+                <Button Name="TeamChat" Variant="Navigation" IconKey="chat" Content="Team Chat" Width="100%" MinHeight="36px" />
                 <!-- Section labels inside a navigation list, NOT third-level headings.
                      Level H3 resolves to 24px/700 (TextDefaults.For), which rendered these
                      larger than the conversation body. CUI-PRO-202 requires disciplined
@@ -565,6 +573,7 @@ internal sealed class ChatSidebarHavenScene : IDisposable
         SearchToggle.Invoked -= OnSearchToggleInvoked;
         Search.TextChanged -= OnSearchTextChanged;
         NewChat.Invoked -= OnNewChatInvoked;
+        TeamChat.Invoked -= OnTeamChatInvoked;
         NewGroup.Invoked -= OnNewGroupInvoked;
         _activePopup?.Dismiss();
         _activePopup = null;

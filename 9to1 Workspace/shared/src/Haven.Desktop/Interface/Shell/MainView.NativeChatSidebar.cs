@@ -24,6 +24,7 @@ public sealed partial class MainView
             // MainView.InitializeAsync triggers the initial sidebar load once the database is ready.
             loadOnConstruct: false);
         _nativeChatSidebar.ManageSpacesRequested += (_, _) => _ = OpenSpacesAsync();
+        _nativeChatSidebar.TeamChatRequested += (_, _) => _ = OpenChatSpacePageAsync();
 
         _studyAssignmentsSidebar = new StudyAssignmentsSidebarCoordinator(
             _nativeChatSidebar,
