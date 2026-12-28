@@ -581,10 +581,20 @@ public sealed partial class ChatSpaceController
             merged.AddRange(overlay.Values.Where(message => !conversation.Messages.Any(existing => existing.Id == message.Id)));
             var status = value.Kind == ChatStreamEventKind.PermissionRequired ? "Permission required for the next action."
                 : value.Kind == ChatStreamEventKind.PreflightFailed ? "The request could not pass capability checks." : "Receiving response";
-            var permissionCard = value.Kind == ChatStreamEventKind.PermissionRequired && value.PermissionRequest is { } request
-                ? new ChatSpacePermissionCard(request.Id, request.Title, request.Explanation, request.AllowedActions,
-                    request.State is RemediationState.Waiting or RemediationState.InProgress or RemediationState.Suspended)
-                : value.Kind == ChatStreamEventKind.AssistantCompleted ? null : state.PermissionCard;
+            // This is the non-canonical inline Chat observation only. Canonical Task
+            // permission reviews retain their own source-bound owner and may not enter here.
+            var permissionCard = state.PermissionCard;
+            if (value.Kind == ChatStreamEventKind.PermissionRequired && value.CanonicalTaskContext is null &&
+                value.MessageId is { } assistantId && assistantId != Guid.Empty &&
+                value.PermissionRequest is { } request && request.Id != Guid.Empty &&
+                (request.Type is RemediationType.PermissionRequest or RemediationType.Confirmation) &&
+                !_submittedPermissionRequests.Contains(request.Id))
+                permissionCard = new ChatSpacePermissionCard(request.Id, assistantId, request.Title, request.Explanation,
+                    Array.AsReadOnly(request.AllowedActions.ToArray()),
+                    _remediations is not null &&
+                    (request.State is RemediationState.Waiting or RemediationState.InProgress or RemediationState.Suspended));
+            else if (value.Kind == ChatStreamEventKind.AssistantCompleted && value.Message?.Id == permissionCard?.AssistantMessageId)
+                permissionCard = null;
             return state with
             {
                 Conversation = conversation with { Messages = merged },

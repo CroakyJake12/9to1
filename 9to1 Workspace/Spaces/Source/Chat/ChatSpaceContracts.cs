@@ -124,6 +124,7 @@ public sealed record ChatSpaceStatus(string Message, ChatSpaceStatusTone Tone, b
 /// <summary>Non-terminal inline permission request presented in Chat while the original tool call waits.</summary>
 public sealed record ChatSpacePermissionCard(
     Guid RequestId,
+    Guid AssistantMessageId,
     string Title,
     string Explanation,
     IReadOnlyList<string> Actions,
