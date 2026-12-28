@@ -225,7 +225,9 @@ public sealed partial class HomeDeveloperProjectSetupPermissionSource : IDevelop
                     : "Commit only the reviewed original project setup steps at this owned Files destination. Partial or unknown work retains the same IDs.";
                 _review = _sources.Invoke(() => owner._broker.PrepareReviewForActor(intent.OriginalActor, "dev", SetupAction, _scopes, args, preview,
                     null, "dev:setup:" + intent.OriginalActor.AuthenticationRevision));
-                var observed = await _sources.AwaitAsync(_sources.Invoke(() => owner._broker.AuthorizePreparedReviewAsync(_review, _stop.Token))).ConfigureAwait(false);
+                var observed = await _sources.AwaitAsync(_sources.Invoke(() => owner._broker.AuthorizeStarterStepAsync(_review,
+                    intent.Files.Length == 0 && intent.Folders.Length == 0 &&
+                    capture is IDeveloperProjectOriginalExistingSourceCapture { OriginalFiles.Length: 0, OriginalFolderPaths.Length: 0 } ? intent.OriginalExistingProjectRoot : null, _stop.Token))).ConfigureAwait(false);
                 var deadline = DateTimeOffset.UtcNow.AddMinutes(5);
                 if (observed.Request?.State == HomePermissionRequestState.PendingApproval && presentReview is not null)
                     await _sources.AwaitAsync(_sources.Invoke(() => presentReview(_review.RequestId, _stop.Token))).ConfigureAwait(false);

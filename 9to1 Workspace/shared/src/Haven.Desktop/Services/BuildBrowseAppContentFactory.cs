@@ -156,6 +156,7 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
             var session = new BuildBrowseAppContentSession(request, location,
                 workspaces, development, coordinator, workbenchFactory,
                 spaces, catalog, lifetime, _queueNavigation, _interfaceTheme, startSettings);
+            session.StarterOwner = _home;
             session.AttachStacksNavigator((reference, projectName, token) =>
                 OpenRegisteredStacksAsync(request, reference, projectName, token));
 

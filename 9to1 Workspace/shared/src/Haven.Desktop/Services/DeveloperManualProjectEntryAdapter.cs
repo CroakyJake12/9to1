@@ -102,7 +102,7 @@ public sealed class DeveloperManualProjectEntryAdapter(
     }
 
     private static async Task<DeveloperProjectReference> RequireTemplateRegistrationAsync(Task<DeveloperProjectReference?> original) =>
-        await original.ConfigureAwait(false) ?? throw new InvalidOperationException("Template registration requires an admitted READ.");
+        await original.ConfigureAwait(false) ?? throw new DeveloperTemplateRegistrationDeclinedException();
 
     private async Task<DeveloperProjectReference?> RegisterExistingFolderCoreAsync(
         Guid filesStoreId, Guid destinationFolderId, string existingProjectRoot,
@@ -193,12 +193,12 @@ public sealed class DeveloperManualProjectEntryAdapter(
             if (presentReview is not null && reads is HomeDeveloperProjectReadAdmissionSource homeReads)
             {
                 var ordinaryRootOpen = preflight is null && !isRetry && !allowDeclinedRead;
-                read = allowDeclinedRead || ordinaryRootOpen
+                read = allowDeclinedRead || ordinaryRootOpen || preflight is not null
                     ? await homeReads.TryAcquireOriginalSelectedProjectReadAsync(selection, token, presentReview).ConfigureAwait(false)
                     : await homeReads.AcquireOriginalAsync(selection, token, presentReview).ConfigureAwait(false);
                 if (read is null)
                 {
-                    if (allowDeclinedRead) return null;
+                    if (allowDeclinedRead || preflight is not null) return null;
                     if (ordinaryRootOpen) throw new DeveloperManualInitialReadDeclinedException();
                     throw new InvalidOperationException("The required original READ did not return an admission.");
                 }
@@ -295,14 +295,14 @@ public sealed class DeveloperManualProjectEntryAdapter(
                 Path.GetFileName(root), token).ConfigureAwait(false);
             await scopes.BindOriginalAsync(destination, prepared, capture, token).ConfigureAwait(false);
             if (presentReview is not null && permissions is HomeDeveloperProjectSetupPermissionSource homeSetup)
-                permission = allowDeclinedRead
+                permission = allowDeclinedRead || preflight is not null
                     ? await homeSetup.TryAcquireOriginalExistingProjectSetupAsync(prepared.Intent, capture, token, presentReview).ConfigureAwait(false)
                     : await homeSetup.AcquireOriginalAsync(prepared.Intent, capture, token, presentReview).ConfigureAwait(false);
             else permission = await permissions.AcquireOriginalAsync(prepared.Intent, capture, token).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("The required setup owner did not return a permission.");
             if (permission is null)
             {
-                if (!allowDeclinedRead) throw new InvalidOperationException("The required original setup did not return a permission.");
+                if (!allowDeclinedRead && preflight is null) throw new InvalidOperationException("The required original setup did not return a permission.");
                 // Denial happened before capability acquisition and before any effect. Join
                 // the admitted READ, but keep the same prepared journal and identities.
                 await CloseSuccessCustodyAsync(null, read).ConfigureAwait(false);
@@ -561,5 +561,7 @@ public sealed class DeveloperManualAttemptBlockedException : Exception
 }
 
 internal sealed class DeveloperManualRootRegistrationDeclinedException() : Exception("The new Build project was not registered.");
+
+internal sealed class DeveloperTemplateRegistrationDeclinedException() : Exception("Project setup was declined.");
 
 internal sealed class DeveloperManualInitialReadDeclinedException() : Exception("Read access wasn’t granted.");

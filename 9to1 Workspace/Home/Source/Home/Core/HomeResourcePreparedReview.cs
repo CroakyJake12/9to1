@@ -203,7 +203,7 @@ public sealed partial class HomeResourceOperationBroker
         }
         return new(HomePreparedReviewState.RequestObserved, request, prepared.BoundOnce, "HOME_PREPARED_REQUEST_OBSERVED");
     }
-    private static bool MatchesPrepared(HomePermissionRequestSubmission expected, PermissionRequest actual) =>
+    internal static bool MatchesPrepared(HomePermissionRequestSubmission expected, PermissionRequest actual) =>
         actual.RequestId == expected.RequestId && actual.Caller == expected.Caller && actual.SessionId == expected.SessionId &&
         JsonSerializer.Serialize(actual.Scope) == JsonSerializer.Serialize(expected.Scope) &&
         JsonSerializer.Serialize(actual.Impact) == JsonSerializer.Serialize(expected.Impact);

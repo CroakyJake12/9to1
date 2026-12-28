@@ -67,6 +67,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         }
     }
     private Func<DeveloperProjectReference, string, CancellationToken, Task<string>>? _stacksNavigator;
+    internal HomeNativeWindowsComposition? StarterOwner { get; set; }
     private DeveloperProjectCatalog? _templateCatalog;
     private DeveloperProjectTemplateMaterializer? _templateMaterializer;
     private readonly object _gate = new();
@@ -394,6 +395,8 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
                 _defaultDestinationParent);
             if (!ReferenceEquals(retained, landing))
                 throw new InvalidOperationException("The SAME Build landing page was not retained before publication.");
+            landing.StarterOwner = StarterOwner;
+            landing.StarterProfile = _request.ProfileId;
             landing.RouteTimingId = _routeTimingId;
             phase = BuildRouteTiming.Log.Mark(_routeTimingId, "landing-construction", phase);
             await Borrowed.RevalidateOriginalAppContentAsync(_request.ProfileId, token);

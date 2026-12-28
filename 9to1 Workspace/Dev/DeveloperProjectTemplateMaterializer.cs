@@ -153,6 +153,12 @@ public sealed class DeveloperProjectTemplateMaterializer(
         lock (_issuedGate) return _issued.TryGetValue(sameMaterialization, out _);
     }
 
+    // Match the issuing built-in class as well as its ID. A provider
+    // cannot opt into local creation consent by copying a display name.
+    public bool IsBuiltInStarter(DeveloperProjectTemplateMaterialization value) =>
+        IsIssued(value) && _providers.SingleOrDefault(p => p.ProviderId == value.ProviderId) is
+            DeveloperStarterProjectProvider or DeveloperCuiProjectTemplateProvider;
+
     private static bool HasReadyRequirements(DeveloperProjectTemplate template,
         IReadOnlyList<DeveloperToolchainReadiness> readiness)
     {

@@ -341,7 +341,7 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
                     original._capability is { } capability && original._actor == _actor
                         ? owner._broker.CaptureClaimedAttestation(capability) : null;
                 var observed = await _stages.AwaitAsync(_stages.Invoke(() => folder == null
-                    ? owner._broker.AuthorizePreparedReviewAsync(_review, _stop.Token)
+                    ? owner._broker.AuthorizeStarterStepAsync(_review, exactFile is null ? projectPath : null, _stop.Token)
                     : owner._broker.AuthorizeSelectedProjectFileAsync(_review, folder, _stop.Token))).ConfigureAwait(false);
                 var deadline = DateTimeOffset.UtcNow.AddMinutes(5);
                 if (observed.State == HomePreparedReviewState.RequestObserved

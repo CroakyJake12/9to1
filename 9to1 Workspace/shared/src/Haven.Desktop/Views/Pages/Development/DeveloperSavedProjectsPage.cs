@@ -141,6 +141,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         _work = new(StopOriginalPresentationAsync, DetachOriginalPresentationAsync);
         retainActualPartial(this); // Original shell captures this SAME page before any host/document/publication.
         _work.DemandAdmission();
+        TrackStarterClick();
         var registry = DeveloperBuildCuiControls.Create();
         registry.BindAuthoredControl("dev-start-main", _ =>
         {
@@ -1229,8 +1230,22 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
     /// the review is no longer current and creation refuses with the explanation on status.</summary>
     private async Task RunCheckAndCreateAsync(CancellationToken token)
     {
+        var gesture = _starterGesture;
+        _starterGesture = null;
+        var home = StarterOwner;
+        var actor = gesture.HasValue && home is not null
+            ? await home.Profiles.GetCurrentAsync(token) : null;
         await DispatchTemplateActionAsync("dev.templates.review", null, token).ConfigureAwait(false);
         if (!IsCurrentTemplateReview()) return;
+        var choice = _templateReview;
+        using var starterLifetime = CancellationTokenSource.CreateLinkedTokenSource(token, _connectionLifetime, _windowLifetime);
+        using var local = choice is not null && gesture == choice.InputRevision &&
+            actor is not null && actor.ProfileId == StarterProfile && home is not null &&
+            _templateMaterializer?.IsBuiltInStarter(choice.Materialization) == true
+            ? HavenOS.Home.Core.HomeLocalStarterConsent.Begin(home.Permissions, actor, choice.FolderPath,
+                choice.Materialization.Files.ToDictionary(file => file.RelativePath, file => file.ContentSha256,
+                    StringComparer.Ordinal), starterLifetime.Token)
+            : null;
         await DispatchTemplateActionAsync("dev.templates.create", null, token).ConfigureAwait(false);
     }
 
@@ -1378,8 +1393,21 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                 // created empty folder stays inspectable and a retry reuses it (validation
                 // accepts an empty child), because error-path code must never delete folders.
                 if (!Directory.Exists(folderPath)) Directory.CreateDirectory(folderPath);
-                var reference = await original.AwaitAsync(InvokeOriginalSource(() =>
-                    _registerTemplateProject!(folderPath, reviewed.Materialization, token))).ConfigureAwait(false);
+                async Task<DeveloperProjectReference?> RegisterAsync()
+                {
+                    try { return await _registerTemplateProject!(folderPath, reviewed.Materialization, token).ConfigureAwait(false); }
+                    catch (DeveloperTemplateRegistrationDeclinedException) { return null; }
+                }
+                var reference = await original.AwaitAsync(InvokeOriginalSource(RegisterAsync)).ConfigureAwait(false);
+                if (reference is null)
+                {
+                    await PublishAsync(original, () =>
+                    {
+                        _templateBusy = false;
+                        _templateProjectStatus = "Project setup cancelled. No starter files were written.";
+                    }).ConfigureAwait(false);
+                    return;
+                }
                 await original.AwaitAsync(InvokeOriginalSource(() =>
                     _openTemplateProject!(reference, reviewed.Materialization))).ConfigureAwait(false);
                 // Successful production open intentionally deactivates this landing. Do not

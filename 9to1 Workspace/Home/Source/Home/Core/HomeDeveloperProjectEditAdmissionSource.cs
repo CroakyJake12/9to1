@@ -326,7 +326,8 @@ public sealed class HomeDeveloperProjectEditAdmissionSource : IDeveloperProjectO
                           })
                         : $"Replace {relativePath} in {capture.OriginalExistingProjectRoot} with the reviewed text. Expected revision: {expectedSha256}.", null,
                     (requiresAbsentTarget ? "dev:create:" : "dev:edit:") + _actor.AuthenticationRevision));
-                var observed = await _stages.AwaitAsync(_stages.Invoke(() => owner._broker.AuthorizePreparedReviewAsync(_review, _stop.Token))).ConfigureAwait(false);
+                var observed = await _stages.AwaitAsync(_stages.Invoke(() => owner._broker.AuthorizeStarterStepAsync(_review,
+                    requiresAbsentTarget ? capture.OriginalExistingProjectRoot : null, _stop.Token, relativePath, ReviewedAfterSha256))).ConfigureAwait(false);
                 var deadline = DateTimeOffset.UtcNow.AddMinutes(5);
                 if (observed.State == HomePreparedReviewState.RequestObserved
                     && observed.Request?.State == HomePermissionRequestState.PendingApproval && owner._presentReview is { } present)
