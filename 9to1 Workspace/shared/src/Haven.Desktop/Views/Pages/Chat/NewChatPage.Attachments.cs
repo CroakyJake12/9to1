@@ -113,9 +113,13 @@ public sealed partial class NewChatPage
              _conversation.Id != _originalDraftRestoreConversationId))
             return;
 
-        _pendingAttachmentIds.Clear();
-        _persistedAttachments.Clear();
-        _attachmentSourcePaths.Clear();
+        void ClearPending()
+        {
+            _pendingAttachmentIds.Clear();
+            _persistedAttachments.Clear();
+            _attachmentSourcePaths.Clear();
+        }
+        if (presentation is null) ClearPending();
         if (_conversationProduction is null || conversation.IsTemporary) return;
 
         try
@@ -135,6 +139,9 @@ public sealed partial class NewChatPage
                 if (Volatile.Read(ref _originalComposerRevision) != _originalDraftRestoreRevision ||
                     _conversation.Id != _originalDraftRestoreConversationId)
                     return;
+                // Only this exact settled restore can clear the pending attachment
+                // presentation. New input admitted while the snapshot waited wins.
+                ClearPending();
             }
             else
             {

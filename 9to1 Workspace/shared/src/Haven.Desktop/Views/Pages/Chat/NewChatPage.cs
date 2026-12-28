@@ -909,6 +909,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             // typing after that point is not grounds to overwrite the composer.
             await AwaitChatOriginalAsync(DemandOriginalPersistedSnapshotCurrentAsync(presentation, conversation, requireDraftRevision: false));
             DemandOriginalChatPublication();
+            _conversation = presentation.Conversation;
             _messages.AddRange(presentation.Messages);
             RestorePersistedResponseFailureOriginalUi();
         }
