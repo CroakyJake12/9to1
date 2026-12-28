@@ -66,6 +66,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     {
         _drawerMotion.Set(open, animate: _active && IsAlive && _narrowLayout == true);
         PaintDrawer();
+        UpdateSettingsAssistant();
     }
 
     private void PaintDrawer()
@@ -113,7 +114,6 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             _externalHost.Child = _external;
         }
         MountPersonalFields();
-        _loader.BindAuthoredControl("home-settings-assistant", _ => _assistantSlot);
         _loader.BindAuthoredControl("memory-correction", _ => _memoryEditor);
         _loader.BindAuthoredControl("home-settings-dulche-provider-host", _ => _externalHost);
         _loader.BindAuthoredControl("home-settings-legacy-owner-host", _ => _legacyHost);
@@ -149,7 +149,11 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         if (loaded.Root is null || loaded.Diagnostics.Any(item => item.Severity == CuiDiagnosticSeverity.Error))
             throw new InvalidDataException("Home Settings could not be rendered: " + string.Join("; ",
                 loaded.Diagnostics.Select(item => item.Code + " " + item.Message)));
-        _loader.WireBindings(loaded.Root); Content = loaded.Root;
+        _loader.WireBindings(loaded.Root);
+        // Keep the live coordinator and its focus in the page's own host as
+        // Settings replaces the active navigation/content subtree.
+        _assistantSlot.Margin = new Avalonia.Thickness(12, 8, 18, 16);
+        Content = new Grid { Children = { loaded.Root, _assistantSlot } };
         PublishCategory();
         SizeChanged += (_, args) => ApplyResponsiveLayout(args.NewSize.Width);
         AddHandler(KeyDownEvent, OnCategoryKeyDown, RoutingStrategies.Tunnel);

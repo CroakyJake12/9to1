@@ -10,6 +10,7 @@ public interface ICanonicalAutomationLibraryOriginalObservation
 {
     AuthenticatedResourceActor Actor { get; }
     ResourceStoreIdentity? OriginalStoreIdentity { get; }
+    bool NeedsLocalConnection => false;
     CanonicalAutomationLibraryReadState State { get; }
     string Detail { get; }
     IReadOnlyList<AutomationOwnerRead<AutomationDefinition>> Definitions { get; }

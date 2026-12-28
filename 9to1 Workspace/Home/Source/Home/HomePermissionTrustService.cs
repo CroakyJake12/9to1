@@ -389,10 +389,10 @@ public sealed partial class HomePermissionTrustService
             (expectedActor, exactDisplayedProjectObjectId, exactDisplayedRequestDigest), token);
     }
 
-    internal Task<HomePermissionOperationResult> ConfirmOriginalSpacesLinkAsync(string requestId,
-        Haven.Application.AuthenticatedResourceActor actor, string storeId, string digest, CancellationToken token) =>
+    internal Task<HomePermissionOperationResult> ConfirmOriginalPersonalStoreLinkAsync(string requestId,
+        Haven.Application.AuthenticatedResourceActor actor, string kind, string storeId, string digest, CancellationToken token) =>
         DecideCoreAsync(requestId, HomeApprovalChoice.AcceptOnce, false, null, null, token,
-            (actor, "spaces:" + storeId, digest));
+            (actor, kind + ":" + storeId, digest));
 
     internal Task<HomePermissionOperationResult> ConfirmBuildStepAsync(HomeResourcePreparedReview review,
         CancellationToken token) => DecideCoreAsync(review.RequestId, HomeApprovalChoice.AcceptOnce, false,
@@ -403,7 +403,7 @@ public sealed partial class HomePermissionTrustService
         HomeTrustGrantOptions? temporaryOptions,
         (Haven.Application.AuthenticatedResourceActor Actor, string ObjectId, string Digest)? exactRegisteredDecision,
         CancellationToken cancellationToken,
-        (Haven.Application.AuthenticatedResourceActor Actor, string ObjectId, string Digest)? exactSpacesLink = null,
+        (Haven.Application.AuthenticatedResourceActor Actor, string ObjectId, string Digest)? exactPersonalLink = null,
         HomeResourcePreparedReview? localBuildStep = null)
     {
         if (string.IsNullOrWhiteSpace(requestId)) return Failure("HOME_REQUEST_ID_INVALID", "A request ID is required.");
@@ -433,7 +433,7 @@ public sealed partial class HomePermissionTrustService
                 return Failure("HOME_BUILD_TARGET_CHANGED", "Check the selected project again.");
             // Check the exact operation under the decision lock. A screen label, local
             // caller name or another pending import can never authorise this action.
-            if (exactSpacesLink is { } link &&
+            if (exactPersonalLink is { } link &&
                 (choice != HomeApprovalChoice.AcceptOnce || link.Actor.AccountId is not null ||
                  link.Actor.OrganisationId is not null ||
                  state.BlockedCallerIds.Contains(link.Actor.ActorId, StringComparer.Ordinal) ||
@@ -448,7 +448,7 @@ public sealed partial class HomePermissionTrustService
                  request.Impact is not { IsUnknown: false, AffectedObjectCount: 1, KnownObjects: [var affected] } ||
                  affected != request.Scope.Objects[0] || request.Impact.ArgumentsDigest != link.Digest ||
                  request.AppliedGrantId is not null || request.AppliedTrustLevel is not null))
-                return Failure("HOME_SPACES_LINK_CHANGED", "Check local chats again before linking them.");
+                return Failure("HOME_STORE_LINK_CHANGED", "Check the local library again before linking it.");
 
             var registeredReadAction = IsRegisteredReadAction(request);
             if (exactRegisteredDecision is { } exact &&

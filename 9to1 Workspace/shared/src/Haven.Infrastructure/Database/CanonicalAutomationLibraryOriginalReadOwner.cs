@@ -106,7 +106,7 @@ public sealed partial class CanonicalAutomationLibraryOriginalReadOwner
             if (identity is null) return await Setup("The actual canonical SQLite identity requires its owning setup lifecycle.").ConfigureAwait(false);
             var receipt = await source.Read(() => _ownership.GetVerifiedWithinOriginalSourceAsync("canonical.sqlite",
                 identity.StoreId.ToString("D"), source.Run, source.Retain, token).AsTask()).ConfigureAwait(false);
-            if (receipt is null) return await Setup("Import this actual canonical SQLite store through Home before reading automation metadata.").ConfigureAwait(false);
+            if (receipt is null) return await Setup("Connect this local library to the current profile.", identity).ConfigureAwait(false);
             await DemandReceipt(receipt, identity, actualActor, source, token).ConfigureAwait(false);
             // A swallowed callback protocol/body failure remains sticky in this SAME
             // source. Independently join its originals before acquiring metadata custody.
@@ -165,11 +165,11 @@ public sealed partial class CanonicalAutomationLibraryOriginalReadOwner
             });
             return result;
 
-            async Task<IOriginalLibraryObservation> Setup(string detail)
+            async Task<IOriginalLibraryObservation> Setup(string detail, ResourceStoreIdentity? unlinked = null)
             {
                 await DemandActor(actualActor, source, token).ConfigureAwait(false);
                 await source.JoinAllAsync().ConfigureAwait(false);
-                var unavailable = new Observation(this, actualActor, actualQuery, window, LibraryState.SetupRequired, detail, []);
+                var unavailable = new Observation(this, actualActor, actualQuery, window, LibraryState.SetupRequired, detail, [], unlinked);
                 source.Run(() => _observations.Add(unavailable, unavailable)); return unavailable;
             }
         });

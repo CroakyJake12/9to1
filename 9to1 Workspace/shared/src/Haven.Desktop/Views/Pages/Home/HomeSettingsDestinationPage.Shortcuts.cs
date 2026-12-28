@@ -126,7 +126,7 @@ internal sealed partial class HomeSettingsDestinationPage
                     if (!Current()) return;
                     _automations = choices;
                     ShowShortcutChoices(choices.FirstOrDefault()?.Command ?? SelectedShortcut?.Command);
-                    ShortcutFeedback(choices.Count == 0 ? "No saved automations in this profile." :
+                    ShortcutFeedback(choices.Count == 0 ? "Open Automations to connect your library or save your first draft." :
                         "Your saved automations are now in the action list.");
                     return;
                 }

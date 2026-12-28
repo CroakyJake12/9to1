@@ -31,6 +31,8 @@ public sealed partial class CanonicalAutomationLibraryOriginalReadOwner : ICanon
             LibraryState.SetupRequired => CanonicalAutomationLibraryReadState.SetupRequired,
             _ => throw new InvalidDataException("The actual library observation has an unsupported state.")
         };
+        public bool NeedsLocalConnection => Original is Observation
+            { State: LibraryState.SetupRequired, OriginalStoreIdentity: not null, Receipt: null };
         public string Detail => Original.Detail;
         public IReadOnlyList<AutomationOwnerRead<AutomationDefinition>> Definitions => Original.Definitions;
         public ICanonicalAutomationLibraryOriginalContinuation? NextContinuation { get; }

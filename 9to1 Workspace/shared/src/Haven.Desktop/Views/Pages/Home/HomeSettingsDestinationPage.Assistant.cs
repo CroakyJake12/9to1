@@ -14,7 +14,7 @@ namespace Haven.Desktop.Views.Pages.Home;
 
 internal sealed partial class HomeSettingsDestinationPage
 {
-    internal HomeAppAiServices? LocalAssistant { get; init; }
+    internal IAppAiCoordinatorFactory? LocalAssistant { get; init; }
     private readonly Border _assistantSlot = new() { IsVisible = false };
     private readonly CancellationTokenSource _assistantLifetime = new();
     private Task? _assistantStart;
@@ -26,7 +26,7 @@ internal sealed partial class HomeSettingsDestinationPage
     private bool CanAskSettings => _active && IsAlive && !_unavailable && !_assistantLifetime.IsCancellationRequested
         && _pageCommands is not { IsHosted: true, IsSelected: false };
 
-    private async Task MountSettingsAssistantAsync(HomeAppAiServices local)
+    private async Task MountSettingsAssistantAsync(IAppAiCoordinatorFactory local)
     {
         Dispatcher.UIThread.VerifyAccess();
         var token = _assistantLifetime.Token;
@@ -55,7 +55,12 @@ internal sealed partial class HomeSettingsDestinationPage
         var shown = await host.ShowAsync(new("home.settings.ai", "Settings assistant", "Home",
             document, bridge, bridge, context)
             { ThemePreference = _source.Context, IsPublicationCurrent = () => IsAlive && !token.IsCancellationRequested }, token);
-        if (shown.State != CuiSceneAvailabilityState.Ready) return;
+        if (shown.State != CuiSceneAvailabilityState.Ready)
+        {
+            _assistantSlot.IsVisible = true;
+            _assistantSlot.Child = host;
+            return;
+        }
         await composer.InitializeAsync(token);
         if (token.IsCancellationRequested || !IsAlive) return;
         _assistantSlot.Child = host;
@@ -69,10 +74,14 @@ internal sealed partial class HomeSettingsDestinationPage
     private void UpdateSettingsAssistant()
     {
         if (_assistantHost is not { } host || !ReferenceEquals(_assistantSlot.Child, host)) return;
-        _assistantSlot.IsVisible = CanAskSettings;
+        _assistantSlot.IsVisible = CanAskSettings && !_narrowNavOpen;
+        _assistantSlot.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
+        _assistantSlot.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom;
         if (!_assistantSlot.IsVisible) return;
         var expanded = _assistantState?.Mode != FloatingAiBarMode.Collapsed;
         host.Width = expanded ? Math.Clamp(Bounds.Width - 48, 208, 464) : 112;
+        host.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
+        host.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom;
         host.MaxHeight = expanded ? Math.Max(140, Bounds.Height - 88) : 48;
         _assistantComposer?.RefreshSurface();
     }

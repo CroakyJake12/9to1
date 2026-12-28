@@ -29,9 +29,16 @@ public sealed partial class HomeLocalStoreOwnership
     /// decision. No other store, inferred session trust or background setup can use it.</summary>
     public Task<bool> ConfirmOriginalSpacesLinkAsync(AuthenticatedResourceActor actor, string requestId,
         Guid storeId, string revision, Action<Action> scope, Action<Task> retain, CancellationToken token) =>
+        ConfirmPersonalStoreAsync(actor, requestId, "spaces", storeId, revision, scope, retain, token);
+
+    public Task<bool> ConfirmOriginalLibraryLinkAsync(AuthenticatedResourceActor actor, string requestId,
+        Guid storeId, string revision, Action<Action> scope, Action<Task> retain, CancellationToken token) =>
+        ConfirmPersonalStoreAsync(actor, requestId, "canonical.sqlite", storeId, revision, scope, retain, token);
+
+    private Task<bool> ConfirmPersonalStoreAsync(AuthenticatedResourceActor actor, string requestId,
+        string kind, Guid storeId, string revision, Action<Action> scope, Action<Task> retain, CancellationToken token) =>
         PublishScopedImport(scope, retain, null, async source =>
         {
-            const string kind = "spaces";
             var id = storeId.ToString("D");
             if (actor.AccountId is not null || actor.OrganisationId is not null || storeId == Guid.Empty ||
                 !_imports.TryGetValue(requestId, out var pending) || pending.Actor != actor ||
@@ -41,8 +48,8 @@ public sealed partial class HomeLocalStoreOwnership
             if (!read.IsSuccess || read.State!.Records.Any(item => item.RecordId == Id(kind, id))) return false;
             if (await ReadOriginalBindingEvidenceAsync(source, kind, id, token).ConfigureAwait(false) != pending.Evidence ||
                 await ReadOriginalBindingActorAsync(source, token).ConfigureAwait(false) != actor) return false;
-            var decision = await source.ReadAsync(() => permissions.ConfirmOriginalSpacesLinkAsync(
-                requestId, actor, id, Digest(pending.Evidence), token)).ConfigureAwait(false);
+            var decision = await source.ReadAsync(() => permissions.ConfirmOriginalPersonalStoreLinkAsync(
+                requestId, actor, kind, id, Digest(pending.Evidence), token)).ConfigureAwait(false);
             return decision is { Succeeded: true, Code: "HOME_PERMISSION_ACCEPTED" };
         });
 

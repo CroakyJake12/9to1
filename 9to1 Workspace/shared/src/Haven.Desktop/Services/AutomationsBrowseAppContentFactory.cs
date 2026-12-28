@@ -59,8 +59,9 @@ internal sealed class AutomationsBrowseAppContentFactory : IBrowseAppContentFact
             {
                 var source = ledger.Invoke(_provider.GetRequiredService<ICanonicalAutomationLibraryOriginalReadSource>);
                 var writer = ledger.Invoke(_provider.GetRequiredService<ICanonicalAutomationDefinitionOriginalProcessSource>);
+                var library = ledger.Invoke(_provider.GetRequiredService<App.ToolLibrarySource>);
                 return ledger.Invoke(() => OriginalAutomationLibraryDesktopPage.BindOriginal(source, _home.Profiles,
-                    _window, _appLifetime, _hostLifetime, retain, writer, expectedActor: actor));
+                    _window, _appLifetime, _hostLifetime, retain, writer, expectedActor: actor, library: library));
             });
     }
 }

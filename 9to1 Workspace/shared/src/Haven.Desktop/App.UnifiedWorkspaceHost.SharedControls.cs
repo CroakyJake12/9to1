@@ -1163,7 +1163,8 @@ public sealed partial class App
                             _heldAutomationPage = actual;
                         }
                         page = OriginalAutomationLibraryDesktopPage.BindOriginal(source, profiles, window,
-                            _appLifetime, _windowLifetime, Capture, writer);
+                            _appLifetime, _windowLifetime, Capture, writer, expectedActor: _actor,
+                            library: _services.GetRequiredService<ToolLibrarySource>());
                         if (!ReferenceEquals(page, retained))
                             throw new InvalidOperationException("Retain the actual page before library publication.");
                         acquired = page;

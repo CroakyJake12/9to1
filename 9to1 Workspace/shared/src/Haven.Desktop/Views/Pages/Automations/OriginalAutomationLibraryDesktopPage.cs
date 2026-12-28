@@ -40,7 +40,7 @@ internal sealed class OriginalAutomationLibraryDesktopPage : UserControl,
     private OriginalAutomationLibraryDesktopPage(ICanonicalAutomationLibraryOriginalReadSource? source,
         HomeLocalProfileIdentity? profiles, Window window, CancellationToken appLifetime,
         CancellationToken windowLifetime, Action<OriginalAutomationLibraryDesktopPage> capture, ICanonicalAutomationDefinitionOriginalProcessSource? writer = null,
-        AuthenticatedResourceActor? expectedActor = null)
+        AuthenticatedResourceActor? expectedActor = null, App.ToolLibrarySource? library = null)
     {
         _window = window; _appLifetime = appLifetime; _windowLifetime = windowLifetime;
         _viewLifetime = CancellationTokenSource.CreateLinkedTokenSource(appLifetime, windowLifetime);
@@ -51,7 +51,7 @@ internal sealed class OriginalAutomationLibraryDesktopPage : UserControl,
             {
                 capture(this); // Retain the actual partial page before any constructor callbacks.
                 DemandPublication();
-                _bindings = new(source, profiles, writer, expectedActor);
+                _bindings = new(source, profiles, writer, expectedActor) { Library = library };
                 _window.Closed += OnWindowClosed; _subscribed = true;
                 _retirement = _viewLifetime.Token.Register(static value =>
                     ((OriginalAutomationLibraryDesktopPage)value!).RequestRetirement(), this);
@@ -64,14 +64,14 @@ internal sealed class OriginalAutomationLibraryDesktopPage : UserControl,
     internal static OriginalAutomationLibraryDesktopPage BindOriginal(ICanonicalAutomationLibraryOriginalReadSource? source,
         HomeLocalProfileIdentity? profiles, Window window, CancellationToken appLifetime,
         CancellationToken windowLifetime, Action<OriginalAutomationLibraryDesktopPage> capture, ICanonicalAutomationDefinitionOriginalProcessSource? writer = null,
-        AuthenticatedResourceActor? expectedActor = null)
+        AuthenticatedResourceActor? expectedActor = null, App.ToolLibrarySource? library = null)
     {
         Dispatcher.UIThread.VerifyAccess(); ArgumentNullException.ThrowIfNull(window); ArgumentNullException.ThrowIfNull(capture);
         if (!appLifetime.CanBeCanceled || !windowLifetime.CanBeCanceled)
             throw new ArgumentException("Retain the actual App and window lifetimes.");
         appLifetime.ThrowIfCancellationRequested(); windowLifetime.ThrowIfCancellationRequested();
         if (!window.IsVisible) throw new ObjectDisposedException("The original window is closed.");
-        return new(source, profiles, window, appLifetime, windowLifetime, capture, writer, expectedActor);
+        return new(source, profiles, window, appLifetime, windowLifetime, capture, writer, expectedActor, library);
     }
     internal bool HasOriginalBinding(ICanonicalAutomationLibraryOriginalReadSource? source,
         HomeLocalProfileIdentity? profiles, Window window, CancellationToken appLifetime, CancellationToken windowLifetime, ICanonicalAutomationDefinitionOriginalProcessSource? writer = null) =>

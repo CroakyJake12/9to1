@@ -20,8 +20,8 @@ internal sealed partial class OriginalAutomationLibraryBindings
             if (_currentPage is not { } page || page.Actor != actor || _retiring ||
                 _source?.IsIssuedOriginalObservation(page) != true)
                 throw new UnauthorizedAccessException("Reopen the automation library for this profile.");
-            if (page.State != CanonicalAutomationLibraryReadState.Available)
-                throw new InvalidOperationException("Open Automations to connect your library first.");
+            if (page.State == CanonicalAutomationLibraryReadState.SetupRequired)
+                return []; // Normal first use, no authorised rows to offer yet.
             foreach (var item in _rows)
             {
                 var row = DemandRow(item.Target);

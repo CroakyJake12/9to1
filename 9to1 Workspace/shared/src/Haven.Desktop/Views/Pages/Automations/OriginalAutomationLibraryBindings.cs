@@ -39,6 +39,11 @@ internal sealed partial class OriginalAutomationLibraryBindings : ICuiWritableBi
     internal Task? OriginalClose => _work.OriginalClose;
     internal ICanonicalAutomationLibraryOriginalReadSource? OriginalSource => _source;
     internal HomeLocalProfileIdentity? OriginalProfiles => _profiles;
+    internal App.ToolLibrarySource? Library { get; init; }
+    private bool CanLinkLibrary => Library != null && _currentPage is
+        { State: CanonicalAutomationLibraryReadState.SetupRequired, OriginalStoreIdentity: not null,
+          NeedsLocalConnection: true,
+          Actor: { AccountId: null, OrganisationId: null } } && _currentPage.Actor == _expectedActor;
     public event PropertyChangedEventHandler? PropertyChanged;
 
     internal OriginalAutomationLibraryBindings(ICanonicalAutomationLibraryOriginalReadSource? actualSource,
@@ -85,6 +90,7 @@ internal sealed partial class OriginalAutomationLibraryBindings : ICuiWritableBi
             "CanDisable" => IsActionAvailable("disable") == true,
             "CanArchive" => IsActionAvailable("archive") == true,
             "CanRestore" => IsActionAvailable("restore") == true, "ChangeStatus" => _changeStatus,
+            "CanLinkLibrary" => CanLinkLibrary,
             "IsSetupRequired" => _currentPage is { State: CanonicalAutomationLibraryReadState.SetupRequired },
             "IsLibraryAvailable" => _currentPage is { State: CanonicalAutomationLibraryReadState.Available },
             "SetupDetail" => string.IsNullOrWhiteSpace(_setupDetail)
@@ -119,6 +125,7 @@ internal sealed partial class OriginalAutomationLibraryBindings : ICuiWritableBi
     }
     public bool? IsActionAvailable(string command) => !_retiring && !_busy && _source is not null && (command switch
     {
+        "connect-library" => CanLinkLibrary && !HasUnsubmittedEdits,
         "refresh" or "archives" => !HasUnsubmittedEdits,
         "older" => !HasUnsubmittedEdits && _next is not null,
         "select" => !HasUnsubmittedEdits && _rows.Count != 0,
@@ -242,6 +249,15 @@ internal sealed partial class OriginalAutomationLibraryBindings : ICuiWritableBi
                     }
                     else
                     {
+                        if (action == "connect-library")
+                        {
+                            var refusal = await LinkLibraryAsync(command, actor);
+                            if (refusal != null)
+                            {
+                                _setupDetail = refusal;
+                                return;
+                            }
+                        }
                         var page = await command.Read(() => _source!.ReadOriginalLibraryWithinSourceAsync(actor,
                             new(IncludeArchived: archived, Search: search, Limit: 32), command.Run, command.Retain,
                             CancellationToken.None, cursor));
@@ -267,7 +283,7 @@ internal sealed partial class OriginalAutomationLibraryBindings : ICuiWritableBi
                             }).ToArray());
                             ClearSelection();
                             _setupDetail = page.State == CanonicalAutomationLibraryReadState.SetupRequired
-                                ? FormatSetupDetail(page.Detail)
+                                ? page.NeedsLocalConnection ? "Connect the 9to1 library on this device to this profile to view and edit your automations." : FormatSetupDetail(page.Detail)
                                 : "";
                             _status = page.State == CanonicalAutomationLibraryReadState.SetupRequired
                                 ? "Setup required before viewing saved automations."
@@ -306,16 +322,50 @@ internal sealed partial class OriginalAutomationLibraryBindings : ICuiWritableBi
     }
     private static string DescribeState(AutomationDefinition definition) => definition.ArchivedAt is not null
         ? "Archived" : definition.IsEnabled ? "Enabled in saved settings" : "Disabled in saved settings";
-    private static string FormatSetupDetail(string? detail)
+    private static string FormatSetupDetail(string? detail) =>
+        detail?.Contains("automation table", StringComparison.OrdinalIgnoreCase) == true
+            ? "The automation tables are missing. Reopen 9to1 to finish database setup."
+            : "The local database is unavailable. Reopen 9to1 and check again. Your saved work is unchanged.";
+
+    private async Task<string?> LinkLibraryAsync(Command command, AuthenticatedResourceActor actor)
     {
-        if (string.IsNullOrWhiteSpace(detail))
-            return "Connect your local automation store in Home before viewing or creating automations.";
-        if (detail.Contains("canonical SQLite", StringComparison.OrdinalIgnoreCase))
-            return "Your local automation store isn't connected in Home yet. Connect it through Home to view or create automations.";
-        if (detail.Contains("automation table is unavailable", StringComparison.OrdinalIgnoreCase))
-            return "Your local automation store hasn't been initialized yet. Complete setup in Home before creating automations.";
-        return detail;
+        const string stale = "This library or profile changed. Refresh before connecting.";
+        var page = _currentPage;
+        if (!CanLinkLibrary || Library is not { } library || page?.OriginalStoreIdentity is not { } identity ||
+            page.Actor != actor || !_source!.IsIssuedOriginalObservation(page) ||
+            !ReferenceEquals(_profiles, library.Home.Profiles) ||
+            !library.Session.IsOriginalSource(library.Store, library.Evidence, library.Home.Profiles, library.Home.Ownership))
+            return stale;
+        var imports = library.Session;
+        var id = identity.StoreId;
+        // The UI gesture names one existing library. The original Home owner
+        // still issues and audits the exact non-transferable ownership request.
+        var evidence = await command.Read(() => library.Evidence.ReadWithinOriginalSourceAsync(id.ToString("D"),
+            command.Run, command.Retain, CancellationToken.None).AsTask());
+        if (evidence is not { ResourceKind: "canonical.sqlite", NewlyCreated: false, AccessibleToCurrentOsPrincipal: true } ||
+            evidence.StoreId != id.ToString("D") || _retiring) return stale;
+        bool Current(HomeOriginalLocalStoreImportSession.Snapshot value) =>
+            !_retiring && ReferenceEquals(page, _currentPage) && imports.IsIssuedOriginalSnapshot(value) && value.StoreId == id;
+        var link = await command.Read(() => imports.InspectWithinOriginalSourceAsync(command.Run, command.Retain, CancellationToken.None));
+        if (!Current(link)) return stale;
+        if (link.CanRequest)
+            link = await command.Read(() => imports.RequestImportWithinOriginalSourceAsync(command.Run, command.Retain, CancellationToken.None));
+        if (!Current(link)) return stale;
+        if (link is { State: HomeOriginalLocalStoreImportState.PendingApproval, RequestId: { } request })
+        {
+            if (!await command.Read(() => library.Home.LocalStoreOwnership.ConfirmOriginalLibraryLinkAsync(actor,
+                request, id, evidence.Revision, command.Run, command.Retain, CancellationToken.None))) return stale;
+            link = await command.Read(() => imports.RefreshWithinOriginalSourceAsync(command.Run, command.Retain, CancellationToken.None));
+            if (!Current(link) || link.RequestId != request) return stale;
+        }
+        if (await ReadActorAsync(command, CancellationToken.None) != actor || !Current(link)) return stale;
+        if (link.CanComplete)
+            link = await command.Read(() => imports.CompleteImportWithinOriginalSourceAsync(command.Run, command.Retain, CancellationToken.None));
+        if (Current(link) && link.CanRetryAudit)
+            link = await command.Read(() => imports.RetryAuditWithinOriginalSourceAsync(command.Run, command.Retain, CancellationToken.None));
+        return Current(link) && link.CanBrowse ? null : "Unable to verify this library for this profile. Check access in Home.";
     }
+
     private void ClearSelection()
     { _selectedTarget = null; _selectedName = "Select a saved automation"; _instruction = _selectedSchedule = _selectedState = _review = ""; ClearEditDraft(); ClearGraphRecovery(); ClearGraphInspection(); ClearGraphEditor(); ClearRunHistory(); }
     private void Changed() => CloudflareOriginalExecutionGuard.InvokeOriginal(this, () =>

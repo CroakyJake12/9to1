@@ -661,7 +661,7 @@ public sealed partial class App
                     V10ScheduledWork = _services.GetRequiredService<V10ScheduledWorkService>(),
                     V10ContextualAgents = _services.GetRequiredService<V10ContextualAgentService>(),
                     LocalAssistant = _actor is { } settingsActor
-                        ? DesktopEditorAi.Create(_services, _home, settingsActor) as HomeAppAiServices : null,
+                        ? DesktopEditorAi.Create(_services, _home, settingsActor) : null,
                     OpenPermissionReviewAsync = async token =>
                     {
                         await AdmitHomeSettingsAsync(request, token);
