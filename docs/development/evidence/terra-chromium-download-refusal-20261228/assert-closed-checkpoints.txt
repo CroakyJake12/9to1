@@ -1,0 +1,1 @@
+PASS: actual native denial then ordinary and cold normal exits; distinct clean startup runs, three exact restored tabs and selected ID, identical Chromium preferences, no download store/output, one note request with no replay, four zero-effect run counts, no retained close fault signature.

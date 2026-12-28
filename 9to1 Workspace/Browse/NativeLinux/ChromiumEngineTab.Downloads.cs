@@ -193,10 +193,22 @@ internal sealed class ChromiumResponseDownloadBridge : IAsyncDisposable
             try
             {
                 if (_expectedLength is > BrowserDownloadTransport.MaximumDownloadBytes)
-                    throw new InvalidOperationException("The attachment exceeds the canonical Browser size limit.");
-                var plan = OriginalNativeInvocation.Acquire(this, () => _owner._transport.PrepareNativeDownloadAsync(
+                {
+                    await SettleExpectedRefusalAsync("Attachment blocked: it exceeds the canonical Browser size limit.").ConfigureAwait(false);
+                    return;
+                }
+                var preparation = OriginalNativeInvocation.Acquire(this, () => _owner._transport.PrepareNativeDownloadOutcomeAsync(
                     Guid.NewGuid(), _address, _initiator, null, _disposition, CancellationToken.None));
-                Retain(plan); _plan = await plan.ConfigureAwait(false);
+                Retain(preparation);
+                var outcome = await preparation.ConfigureAwait(false);
+                if (outcome.PolicyRefusal is { } refusal)
+                {
+                    if (outcome.Plan is not null)
+                        throw new InvalidOperationException("A refused attachment cannot carry a prepared plan.");
+                    await SettleExpectedRefusalAsync(refusal).ConfigureAwait(false);
+                    return;
+                }
+                _plan = outcome.Plan ?? throw new InvalidOperationException("The original attachment preparation produced no plan.");
                 if (_owner._transport.OriginalPhysicalOwner is not null) _originalPlan = _owner._transport.GetOriginalTransportPlan(_plan);
                 var request = OriginalNativeInvocation.Acquire(this, () => _owner._downloads.RequestNativeDownloadAsync(
                     new(_plan.ActionId, _address, _plan.FileName, _owner._private), this, CancellationToken.None));
@@ -215,6 +227,24 @@ internal sealed class ChromiumResponseDownloadBridge : IAsyncDisposable
                 throw;
             }
         }
+        private async Task SettleExpectedRefusalAsync(string reason)
+        {
+            // Only an explicit pre-plan policy/size refusal reaches here. Do not
+            // suppress UnauthorizedAccessException from a real physical owner,
+            // approval source, failed Fetch command or cleanup. CancelAsync owns
+            // and retains the actual Fetch.failRequest and terminal withdrawal.
+            if (_plan is not null || _originalPlan is not null || _pending is not null ||
+                _approvalSource is not null || _approval is not null || _started ||
+                _stream is not null || _content is not null)
+                throw new InvalidOperationException("An admitted attachment cannot become a pre-admission policy refusal.");
+            await CancelAsync(CancellationToken.None).ConfigureAwait(false);
+            if (!_terminal || !_responseSettled)
+                throw new InvalidOperationException("The refused attachment did not reach actual terminal withdrawal.");
+            // The real policy result is kept visible; the operation settled,
+            // but no approval, transfer result, byte receipt or file was granted.
+            _owner.NotifyStatus(reason);
+        }
+
         private async Task ExpireAsync(DateTimeOffset deadline)
         {
             try

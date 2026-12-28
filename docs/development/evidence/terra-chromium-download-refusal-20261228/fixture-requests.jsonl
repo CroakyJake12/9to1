@@ -1,0 +1,4 @@
+{"listening": 29350, "local": "127.0.0.1"}
+{"at": "2026-12-28T23:55:53.531143+00:00", "method": "GET", "path": "/a", "status": 200, "bytes": 1138}
+{"at": "2026-12-28T23:56:08.895888+00:00", "method": "GET", "path": "/note.txt", "status": 200, "bytes": 67}
+{"at": "2026-12-28T23:57:15.234841+00:00", "method": "GET", "path": "/a", "status": 200, "bytes": 1138}
