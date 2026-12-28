@@ -139,7 +139,7 @@ public sealed partial class WriteDocumentEditor
     {
         if (Mode != WriteEditingMode.Suggest) return false;
         if (!TrySuggestionRange(out var block, out var start, out var end)) return false;
-        var runs = OverlappingRuns(block, start, end);
+        var runs = RunsInRange(block, start, end);
         if (runs.Count == 0) return false;
         var enable = runs.Any(run => !CharacterEnabled(run, format));
         return ProposeFormattingCore(block, start, end, format, enable, author);
@@ -175,7 +175,7 @@ public sealed partial class WriteDocumentEditor
         if (suggestion.Kind == WriteSuggestionKind.Formatting && suggestion.OriginalFormatEnabled is { } expected)
         {
             var uniform = UniformFormatState(
-                OverlappingRuns(startBlock, suggestion.StartOffset, suggestion.EndOffset), ToCharacterFormat(suggestion.Format));
+                RunsInRange(startBlock, suggestion.StartOffset, suggestion.EndOffset), ToCharacterFormat(suggestion.Format));
             if (uniform != expected) return WriteSuggestionAnchorState.Stale;
         }
         return WriteSuggestionAnchorState.Exact;
@@ -220,7 +220,7 @@ public sealed partial class WriteDocumentEditor
             suggestion.EndBlockId = null;
             if (suggestion.Kind == WriteSuggestionKind.Formatting)
                 suggestion.OriginalFormatEnabled = UniformFormatState(
-                    OverlappingRuns(targetBlock, targetOffset, suggestion.EndOffset), ToCharacterFormat(suggestion.Format));
+                    RunsInRange(targetBlock, targetOffset, suggestion.EndOffset), ToCharacterFormat(suggestion.Format));
         }, "Refreshed suggestion anchor");
         return true;
     }
@@ -251,7 +251,7 @@ public sealed partial class WriteDocumentEditor
             suggestion.EndBlockId = null;
             if (suggestion.Kind == WriteSuggestionKind.Formatting)
                 suggestion.OriginalFormatEnabled = UniformFormatState(
-                    OverlappingRuns(block, startOffset, endOffset), ToCharacterFormat(suggestion.Format));
+                    RunsInRange(block, startOffset, endOffset), ToCharacterFormat(suggestion.Format));
         }, "Reattached suggestion");
         return true;
     }
@@ -320,7 +320,7 @@ public sealed partial class WriteDocumentEditor
         {
             SplitRunBoundary(block, suggestion.StartOffset);
             SplitRunBoundary(block, suggestion.EndOffset);
-            foreach (var run in OverlappingRuns(block, suggestion.StartOffset, suggestion.EndOffset))
+            foreach (var run in RunsInRange(block, suggestion.StartOffset, suggestion.EndOffset))
                 SetCharacter(run, format, suggestion.ProposedFormatEnabled);
             MarkAccepted(suggestion, block.Id, "Accepted formatting suggestion");
         }, "Accepted formatting suggestion");
@@ -424,7 +424,7 @@ public sealed partial class WriteDocumentEditor
         start = Math.Clamp(start, 0, current.Length);
         end = Math.Clamp(end, start, current.Length);
         if (end == start) return false;
-        var runs = OverlappingRuns(block, start, end);
+        var runs = RunsInRange(block, start, end);
         if (runs.Count == 0) return false;
         var uniform = UniformFormatState(runs, format);
         if (uniform == enabled) return false;
@@ -469,20 +469,6 @@ public sealed partial class WriteDocumentEditor
             offset += length;
         }
         return end > start;
-    }
-
-    private List<NotesTextRun> OverlappingRuns(NotesBlock block, int start, int end)
-    {
-        EnsureRuns(block);
-        var result = new List<NotesTextRun>();
-        var offset = 0;
-        foreach (var run in block.Runs)
-        {
-            var runEnd = offset + run.Text.Length;
-            if (offset < end && runEnd > start) result.Add(run);
-            offset = runEnd;
-        }
-        return result;
     }
 
     private static bool? UniformFormatState(IReadOnlyList<NotesTextRun> runs, WriteCharacterFormat format)

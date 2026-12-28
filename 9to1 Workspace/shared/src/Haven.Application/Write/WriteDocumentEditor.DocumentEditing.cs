@@ -311,23 +311,31 @@ public sealed partial class WriteDocumentEditor
             var length = EditableText(block).Length;
             var from = blockIndex == startIndex ? start.Offset : 0;
             var to = blockIndex == endIndex ? end.Offset : length;
-            if (splitBoundaries) SplitRunsAt(block, from, to);
-            var offset = 0;
-            foreach (var run in block.Runs)
-            {
-                var runStart = offset;
-                var runEnd = offset + run.Text.Length;
-                offset = runEnd;
-                if (runEnd > from && runStart < to) yield return run;
-            }
+            foreach (var run in RunsInRange(block, from, to, splitBoundaries)) yield return run;
         }
     }
 
-    private void SplitRunsAt(NotesBlock block, int start, int end)
+    // Shared exact run-range operation for local ranges, document ranges and suggestion
+    // anchors. Inspection does not split run boundaries; mutation callers opt in inside
+    // their existing undoable transaction. The pre-existing end-then-start split order
+    // is retained for direct formatting and the suggestion owner keeps its own order.
+    private static List<NotesTextRun> RunsInRange(NotesBlock block, int start, int end, bool splitBoundaries = false)
     {
         EnsureRuns(block);
-        SplitRunBoundary(block, end);
-        SplitRunBoundary(block, start);
+        if (splitBoundaries)
+        {
+            SplitRunBoundary(block, end);
+            SplitRunBoundary(block, start);
+        }
+        var result = new List<NotesTextRun>();
+        var offset = 0;
+        foreach (var run in block.Runs)
+        {
+            var runEnd = offset + run.Text.Length;
+            if (offset < end && runEnd > start) result.Add(run);
+            offset = runEnd;
+        }
+        return result;
     }
 
     private static void SplitRunBoundary(NotesBlock block, int offset)
