@@ -2600,7 +2600,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             directive.Requests.Count == 0 && _streamingMessages.Contains(message.Id))
             display = "Preparing interactive content…";
         var isStreaming = _streamingMessages.Contains(message.Id);
-        var thinking = string.Empty;
+        var progress = default(ChatResponseProgress);
         if (message.Role == MessageRole.Assistant)
         {
             var live = isStreaming && _progressOperations.TryGetValue(message.Id, out var operation) &&
@@ -2613,7 +2613,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 var offset = Math.Max(0, live.Log.TakeWhile(stage => stage.Timestamp <= message.CreatedAt).Count() - 1);
                 live = live with { Log = live.Log.Skip(offset).ToArray() };
             }
-            thinking = _stoppedResponses.Contains(message.Id) ? "Response stopped" :
+            progress = _stoppedResponses.Contains(message.Id) ? new("Response stopped", null, null) :
                 ChatProgressText.ForMessage(message, live, isStreaming, elapsed);
         }
         return new ChatSceneMessage(
@@ -2622,7 +2622,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             display ?? string.Empty,
             message.AgentName ?? "Haven",
             _streamingMessages.Contains(message.Id),
-            thinking,
+            progress,
             ReadToolActivities(message),
             MessageModelLabel(message.ModelName));
     }

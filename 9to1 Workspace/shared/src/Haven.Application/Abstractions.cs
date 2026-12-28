@@ -393,6 +393,8 @@ public sealed record OllamaChatRequest(
     bool EnableTools = false,
     GenerationOptions? Options = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ChatGenerationRate? GenerationRate { get; init; }
     /// <summary>Original canonical Task/Run observation; this does not issue authority.</summary>
     public ProviderExecutionContext? ExecutionContext { get; init; }
     /// <summary>Exact advertised named-reasoning id selected by a shared Home-owned selection source,
@@ -459,6 +461,8 @@ public sealed record OllamaToolRequest(
     string? SystemPrompt = null,
     GenerationOptions? Options = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ChatGenerationRate? GenerationRate { get; init; }
     /// <summary>Original canonical Task/Run observation; this does not issue authority.</summary>
     public ProviderExecutionContext? ExecutionContext { get; init; }
     /// <summary>Exact advertised named-reasoning id selected by a shared Home-owned selection source,

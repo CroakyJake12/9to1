@@ -8,20 +8,21 @@ internal enum ConversationWidth { Compact, Natural, Wide }
 internal sealed record ConversationLayout(ConversationWidth Width)
 {
     public static ConversationLayout Default { get; } = new(ConversationWidth.Natural);
-    // Reuse the existing profile record and chat measures. Multi-pane
-    // editors use a larger bound so their navigation and tools still fit.
-    internal CuiContentWidth ContentWidth => new(ColumnWidth / Default.ColumnWidth, Width switch
+    // CUI columns were authored at the original Natural width. Keep that
+    // exact measure as Compact even when the default selection is wider.
+    private const double AuthoredWidth = 736;
+    internal CuiContentWidth ContentWidth => new(ColumnWidth / AuthoredWidth, Width switch
     {
-        ConversationWidth.Compact => 1080,
+        ConversationWidth.Compact => 1680,
         ConversationWidth.Wide => double.PositiveInfinity,
-        _ => 1680
+        _ => 2048
     });
 
     public double ColumnWidth => Width switch
     {
-        ConversationWidth.Compact => 580,
+        ConversationWidth.Compact => AuthoredWidth,
         ConversationWidth.Wide => 1040,
-        _ => 736
+        _ => 896
     };
 }
 

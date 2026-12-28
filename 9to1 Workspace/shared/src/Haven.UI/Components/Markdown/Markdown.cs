@@ -164,7 +164,7 @@ public sealed class Markdown : Container
         paragraph.Clear();
     }
 
-    private static bool TryBuildHeading(string line, out HavenElement heading)
+    private bool TryBuildHeading(string line, out HavenElement heading)
     {
         var count = line.TakeWhile(character => character == '#').Count();
         if (count is < 1 or > 6 || line.Length <= count || line[count] != ' ')
@@ -172,8 +172,10 @@ public sealed class Markdown : Container
             heading = null!;
             return false;
         }
-        var size = count switch { 1 => 25d, 2 => 21d, 3 => 18d, 4 => 16d, _ => 14d };
-        heading = TextBlock(FlattenInline(line[(count + 1)..].Trim()), size, 700);
+        var metrics = ConversationTypography.Heading(count);
+        var scale = GetValue(HavenProperties.FontSize) / ConversationTypography.BodySize;
+        heading = TextBlock(FlattenInline(line[(count + 1)..].Trim()), metrics.Size * scale, metrics.Weight);
+        heading.SetValue(HavenProperties.Margin, HavenThickness.Parse(Children.Count > 0 ? "12px 0px 4px 0px" : "0px 0px 4px 0px"));
         return true;
     }
 
@@ -188,15 +190,15 @@ public sealed class Markdown : Container
         return quote;
     }
 
-    private static Container BuildListItem(string marker, string content)
+    private Container BuildListItem(string marker, string content)
     {
         var row = new Container { Layout = HavenLayout.Horizontal };
         row.SetValue(HavenProperties.Gap, HavenLength.Px(8));
-        var markerText = TextBlock(marker, 13, 700);
+        var markerText = TextBlock(marker, GetValue(HavenProperties.FontSize), 700);
         markerText.SetValue(HavenProperties.Foreground, "AccentSecondary");
         markerText.SetValue(HavenProperties.Width, HavenLength.Px(28));
         row.Add(markerText);
-        var value = TextBlock(FlattenInline(content), 13, 500);
+        var value = TextBlock(FlattenInline(content), GetValue(HavenProperties.FontSize), GetValue(HavenProperties.FontWeight));
         value.SetValue(HavenProperties.Width, HavenLength.Fr(1));
         row.Add(value);
         return row;

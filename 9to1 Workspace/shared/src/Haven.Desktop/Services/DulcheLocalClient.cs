@@ -205,12 +205,12 @@ public sealed partial class DulcheLocalClient
         StreamDirectChatAsync(new { model, messages, stream = true }, runStarted, token);
 
     internal IAsyncEnumerable<string> StreamLocalModelAsync(object payload, CancellationToken token,
-        Func<CancellationToken, Task>? guard = null) =>
-        StreamChatAsync(payload, null, ownsIncompleteRun: true, token, validatePrivate: guard);
+        Func<CancellationToken, Task>? guard = null, Haven.Application.ChatGenerationRate? rate = null) =>
+        StreamChatAsync(payload, null, ownsIncompleteRun: true, token, validatePrivate: guard, generation: rate);
 
     internal IAsyncEnumerable<string> StreamLocalToolModelAsync(object payload, Action<JsonNode> observe, CancellationToken token,
-        Func<CancellationToken, Task>? guard = null) =>
-        StreamChatAsync(payload, null, ownsIncompleteRun: true, token, observe, allowToolCalls: true, validatePrivate: guard);
+        Func<CancellationToken, Task>? guard = null, Haven.Application.ChatGenerationRate? rate = null) =>
+        StreamChatAsync(payload, null, ownsIncompleteRun: true, token, observe, allowToolCalls: true, validatePrivate: guard, generation: rate);
 
     private async Task<HttpClient> OpenPrivateTransportAsync(Func<CancellationToken, Task> validate, CancellationToken token)
     {
@@ -266,8 +266,10 @@ public sealed partial class DulcheLocalClient
 
     private async IAsyncEnumerable<string> StreamChatAsync(object payload, Action<string>? runStarted,
         bool ownsIncompleteRun, [EnumeratorCancellation] CancellationToken token,
-        Action<JsonNode>? observe = null, bool allowToolCalls = false, Func<CancellationToken, Task>? validatePrivate = null)
+        Action<JsonNode>? observe = null, bool allowToolCalls = false, Func<CancellationToken, Task>? validatePrivate = null,
+        Haven.Application.ChatGenerationRate? generation = null)
     {
+        generation?.Start();
         using var request = new HttpRequestMessage(HttpMethod.Post, "v1/chat/completions")
         {
             Content = JsonContent.Create(payload),
@@ -329,7 +331,13 @@ public sealed partial class DulcheLocalClient
                     if (chunk?["error"] is { } error) throw new IOException(Explain(error));
                     if (chunk?["timings"] is JsonObject timings &&
                         timings["predicted_per_second"] is JsonValue speed && speed.TryGetValue<double>(out var rate))
+                    {
                         activity.Report(rate);
+                        generation?.Observe(rate, null);
+                    }
+                    if (generation != null && chunk?["usage"] is JsonObject usage &&
+                        usage["completion_tokens"] is JsonValue count && count.TryGetValue<long>(out var tokens))
+                        generation.Observe(null, tokens);
                     if (chunk is not null) observe?.Invoke(chunk);
                     var choice = chunk?["choices"]?.AsArray().FirstOrDefault();
                     finishReason = choice?["finish_reason"]?.GetValue<string>() ?? finishReason;

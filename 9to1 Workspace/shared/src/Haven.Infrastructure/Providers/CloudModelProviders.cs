@@ -216,6 +216,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
     /// </summary>
     public async IAsyncEnumerable<string> StreamChatAsync(OllamaChatRequest request, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
+        request.GenerationRate?.Start();
         using var client = await CreateClientAsync(cancellationToken).ConfigureAwait(false);
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "chat/completions")
         {
@@ -232,7 +233,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
             if (payload == "[DONE]") yield break;
             if (payload.Length == 0) continue;
             using var document = JsonDocument.Parse(payload);
-            CaptureUsage(document.RootElement, request.Model);
+            CaptureUsage(document.RootElement, request.Model, request.GenerationRate);
             if (!document.RootElement.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0) continue;
             var delta = choices[0].GetProperty("delta");
             if (delta.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String && content.GetString() is { Length: > 0 } text)
@@ -245,11 +246,12 @@ public abstract class OpenAiCompatibleModelProviderBase(
     /// </summary>
     public async Task<string> CompleteAsync(OllamaChatRequest request, CancellationToken cancellationToken)
     {
+        request.GenerationRate?.Start();
         using var client = await CreateClientAsync(cancellationToken).ConfigureAwait(false);
         using var response = await client.PostAsJsonAsync("chat/completions", BuildChatPayload(request, false), ProviderHttp.Json, cancellationToken).ConfigureAwait(false);
         await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
-        CaptureUsage(document.RootElement, request.Model);
+        CaptureUsage(document.RootElement, request.Model, request.GenerationRate);
         return ReadContent(document.RootElement.GetProperty("choices")[0].GetProperty("message"));
     }
 
@@ -258,11 +260,12 @@ public abstract class OpenAiCompatibleModelProviderBase(
     /// </summary>
     public async Task<OllamaToolResponse> ChatWithToolsAsync(OllamaToolRequest request, CancellationToken cancellationToken)
     {
+        request.GenerationRate?.Start();
         using var client = await CreateClientAsync(cancellationToken).ConfigureAwait(false);
         using var response = await client.PostAsJsonAsync("chat/completions", BuildToolPayload(request), ProviderHttp.Json, cancellationToken).ConfigureAwait(false);
         await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
-        CaptureUsage(document.RootElement, request.Model);
+        CaptureUsage(document.RootElement, request.Model, request.GenerationRate);
         var message = document.RootElement.GetProperty("choices")[0].GetProperty("message");
         var calls = new List<OllamaToolCall>();
         if (message.TryGetProperty("tool_calls", out var toolCalls) && toolCalls.ValueKind == JsonValueKind.Array)
@@ -411,7 +414,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
     /// <summary>
     /// Performs the capture usage step owned by this component.
     /// </summary>
-    private void CaptureUsage(JsonElement root, string model)
+    private void CaptureUsage(JsonElement root, string model, ChatGenerationRate? generation)
     {
         if (!root.TryGetProperty("usage", out var usage) || usage.ValueKind != JsonValueKind.Object) return;
         var input = ReadInt64(usage, "prompt_tokens") ?? ReadInt64(usage, "input_tokens");
@@ -423,6 +426,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
         if (usage.TryGetProperty("completion_tokens_details", out var completionDetails) && completionDetails.ValueKind == JsonValueKind.Object)
             reasoning = ReadInt64(completionDetails, "reasoning_tokens");
         if (input is null && output is null && cached is null && reasoning is null) return;
+        generation?.Observe(null, output);
         usageCapture.Set(new ProviderUsageSnapshot(Id, model, input, output, cached, reasoning, UsageMeasurementKind.ProviderConfirmed, DateTimeOffset.UtcNow));
     }
 

@@ -116,7 +116,12 @@ public sealed partial class AssistantsNativeCuiSurface
         internal GeneratedMessageView(AssistantsNativeCuiSurface owner, Action<GeneratedMessageView> capture)
         {
             _owner = owner; capture(this); // Partial native view before child/property callbacks.
-            Markdown = new CuiMarkdownView();
+            Markdown = new CuiMarkdownView
+            {
+                BodySize = global::Haven.UI.ConversationTypography.BodySize,
+                BodyWeight = global::Haven.UI.ConversationTypography.BodyWeight,
+                HeadingStyle = global::Haven.UI.ConversationTypography.Heading
+            };
             Markdown.CodeActionRequested += request => owner.OnOriginalMarkdownAction(Markdown, request);
             _root = new StackPanel { Spacing = 8, Children = { Markdown } };
             Content = _root;

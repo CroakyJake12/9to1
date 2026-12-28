@@ -119,7 +119,7 @@ internal sealed partial class DulcheSocketModelProvider(DulcheLocalClient client
             temperature = Math.Clamp(request.Options?.Temperature ?? 0.7, 0, 2),
         }, cancellationToken).ConfigureAwait(false);
         await foreach (var piece in client.StreamLocalModelAsync(payload, cancellationToken,
-            PrivateDispatch(request.Options)).ConfigureAwait(false)) yield return piece;
+            PrivateDispatch(request.Options), request.GenerationRate).ConfigureAwait(false)) yield return piece;
     }
 
     public async Task<string> CompleteAsync(OllamaChatRequest request, CancellationToken cancellationToken)
@@ -185,7 +185,7 @@ internal sealed partial class DulcheSocketModelProvider(DulcheLocalClient client
             tool_choice = "auto", stream = true,
             temperature = Math.Clamp(request.Options?.Temperature ?? 0.7, 0, 2),
         }, cancellationToken).ConfigureAwait(false);
-        await foreach (var delta in client.StreamLocalToolModelAsync(payload, Observe, cancellationToken, PrivateDispatch(request.Options)).ConfigureAwait(false))
+        await foreach (var delta in client.StreamLocalToolModelAsync(payload, Observe, cancellationToken, PrivateDispatch(request.Options), request.GenerationRate).ConfigureAwait(false))
             content.Append(delta);
         if ((calls.Count > 0) != (finish == "tool_calls"))
             throw new InvalidDataException("Dulche's tool response and terminal reason disagree.");

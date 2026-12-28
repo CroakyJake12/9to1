@@ -852,6 +852,7 @@ public sealed partial class ChatSessionService(
         ChatExecutionLogEntry? activeEntry = null;
         DateTimeOffset? activeStartedAt = null;
 
+        var progressClock = new ChatProgressClock();
         void PublishExecution(ChatExecutionSnapshot snapshot)
         {
             if (canonicalIntent && snapshot.Stage == ChatExecutionStage.Completed && originalCustody is not null
@@ -862,6 +863,7 @@ public sealed partial class ChatSessionService(
             }
             try
             {
+            progressClock.Observe(snapshot);
             CurrentExecution = snapshot;
             if (originalCustody?.OriginalProcessProducer is { } producer)
                 producer.InvokeOriginalCallback(() => ExecutionChanged?.Invoke(snapshot));
@@ -1479,10 +1481,11 @@ public sealed partial class ChatSessionService(
         var responseName = language?.Name ?? agentName;
         var variantLogStart = language == null ? 0 : execution.Snapshot.Log.Count;
         var assistantId = Guid.NewGuid();
+        var generationRate = new ChatGenerationRate();
         var buffer = new StringBuilder();
         var toolActivities = new List<ToolActivity>();
         execution.Update(ChatExecutionStage.Thinking, language == null ? "Thinking" : "Translating into " + language.Name);
-        yield return ChatStreamEvent.AssistantStarted(assistantId, turnModel.Name, responseName) with { ProgressOperation = execution.OperationId };
+        yield return ChatStreamEvent.AssistantStarted(assistantId, turnModel.Name, responseName) with { ProgressOperation = execution.OperationId, DisplayProgress = progressClock };
 
         // A route edit while tools run must not rebind this invocation's
         // effort. Provider dispatch still checks the exact model identity.
@@ -1963,6 +1966,7 @@ public sealed partial class ChatSessionService(
                     var originalRequest = new OllamaToolRequest(
                         turnModel.Name, turns, toolDefinitions, effort, NativeClock.WithFreshSnapshot(system), generationOptions)
                     {
+                        GenerationRate = generationRate,
                         ExecutionContext = await ProviderContextAsync(originalResponse?.ActionId ?? parentActionId).ConfigureAwait(false),
                         ReasoningId = reasoning?.ReasonId,
                         ReasoningTargetProviderId = reasoning?.ProviderId,
@@ -2185,6 +2189,7 @@ public sealed partial class ChatSessionService(
                         "The user message is an internal JSON review packet. Review its \"result\" translation against the original \"objective\" text, correcting mistakes. Return only the final translated text, never the JSON review packet. " + language.Directive()),
                     Options: review is null ? generationOptions : generationOptions is null ? null : generationOptions with { SpecialistId = null })
                 {
+                    GenerationRate = generationRate,
                     ExecutionContext = await ProviderContextAsync(originalResponse?.ActionId ?? parentActionId).ConfigureAwait(false),
                     ReasoningId = reasoning?.ReasonId,
                     ReasoningTargetProviderId = reasoning?.ProviderId,
@@ -2494,10 +2499,11 @@ public sealed partial class ChatSessionService(
             await originalSpacePolicy!.ValidateAsync(cancellationToken).ConfigureAwait(false);
             await ordinaryOriginal.Write(() => chatMemory.RememberAsync(cancellationToken)).ConfigureAwait(false);
         }
+        var tokensPerSecond = generationRate.TokensPerSecond;
         var assistantMetadata = chatMemory is not null
-            ? JsonSerializer.Serialize(new { toolActivities, stages, chatMemory = chatMemory.Receipt })
-            : language == null ? JsonSerializer.Serialize(new { toolActivities, stages }) :
-            JsonSerializer.Serialize(new { toolActivities, stages, translation = new
+            ? JsonSerializer.Serialize(new { toolActivities, stages, tokensPerSecond, chatMemory = chatMemory.Receipt })
+            : language == null ? JsonSerializer.Serialize(new { toolActivities, stages, tokensPerSecond }) :
+            JsonSerializer.Serialize(new { toolActivities, stages, tokensPerSecond, translation = new
             {
                 sourceId = userMessage.Id, locale = language.Code, primaryId = primaryTranslation?.Id ?? assistantId,
                 targets = languages!.Select(item => item.Code).ToArray()
@@ -3167,6 +3173,8 @@ public sealed record ChatStreamEvent(
     public RemediationRequest? PermissionRequest { get; init; }
     public System.Net.HttpStatusCode? ProviderStatus { get; init; }
     public Guid? ProgressOperation { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ChatProgressClock? DisplayProgress { get; init; }
     /// <summary>Detached IDs/revision from the SAME acknowledged suspension; observation only, never a grant.</summary>
     public ProviderExecutionContext? CanonicalTaskContext { get; init; }
     public static ChatStreamEvent PermissionRequired(Guid messageId, RemediationRequest actualRequest) =>

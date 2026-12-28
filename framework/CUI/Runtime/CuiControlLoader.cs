@@ -4169,6 +4169,8 @@ public sealed partial class CuiControlLoader : IDisposable
             control.Classes.Add(cls);
             if (cls == "cui-segmented" && control is CuiContainerControl group)
                 group.EnableSegmentedSelection();
+            if (cls == "cui-active-icon" && control is TextBlock)
+                CuiActivityMotion.AttachIcon(control);
         }
     }
 

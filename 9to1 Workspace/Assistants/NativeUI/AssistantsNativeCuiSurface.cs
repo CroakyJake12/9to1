@@ -1004,6 +1004,17 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
         AssistantConversationBinding binding, long generation)
     {
         IAsyncEnumerator<ChatStreamEvent>? enumerator = null;
+        DispatcherTimer? clock = null;
+        AssistantConversationPresentation.Target? activeTarget = null;
+        void RefreshClock(bool end)
+        {
+            if (activeTarget != null && IsPresentationCurrent(binding, generation) &&
+                ReferenceEquals(activeTarget, _conversationTarget))
+                PublishSynchronous(() =>
+                {
+                    if (_conversation.RefreshProgress(activeTarget, end)) Bindings.SetMessages(_conversation.Messages);
+                });
+        }
         try
         {
             using (EnterPhysical()) enumerator = events(_viewCancellation.Token).GetAsyncEnumerator(_viewCancellation.Token);
@@ -1014,11 +1025,29 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
                 await SourceAsync(() => Dispatcher.UIThread.InvokeAsync(() =>
                 {
                     if (!IsPresentationCurrent(binding, generation) || _conversationTarget is not { } target) return;
+                    if (observed.Kind == ChatStreamEventKind.AssistantStarted && observed.DisplayProgress != null)
+                    {
+                        activeTarget = target;
+                        if (clock == null)
+                        {
+                            clock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+                            clock.Tick += (_, _) => RefreshClock(false);
+                            clock.Start();
+                        }
+                    }
                     PublishSynchronous(() => { if (_conversation.Apply(target, observed)) Bindings.SetMessages(_conversation.Messages); });
                 }).GetTask());
             }
         }
-        finally { if (enumerator is not null) await SourceAsync(() => enumerator.DisposeAsync().AsTask()); }
+        finally
+        {
+            try
+            {
+                if (clock != null)
+                    await Dispatcher.UIThread.InvokeAsync(() => { clock.Stop(); RefreshClock(true); });
+            }
+            finally { if (enumerator is not null) await SourceAsync(() => enumerator.DisposeAsync().AsTask()); }
+        }
     }
 
     private Task RunAsync(Func<Task> body, Action<Task>? publishOriginal = null, bool handlesCommandRefusal = false)

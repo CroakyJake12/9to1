@@ -1,4 +1,5 @@
 ﻿using Avalonia.Threading;
+using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.HavenUI.Backend;
 using Haven.Desktop.HavenUI.Tokens;
@@ -34,7 +35,7 @@ internal sealed record ChatSceneMessage(
     string Content,
     string AgentName,
     bool IsStreaming,
-    string Thinking,
+    ChatResponseProgress Progress,
     IReadOnlyList<ToolActivity>? ToolActivities = null,
     string? ModelName = null);
 
@@ -537,12 +538,40 @@ internal sealed partial class ChatHavenScene : IDisposable
         ComposerView.RefreshSurface();
     }
 
+    private CakeOS.Cui.Runtime.CuiActivityMotion? _stageMotion;
+    private Guid? _activeIndicator;
+    private HavenText? _activeGlyph;
+
+    private void ShowIndicator(ChatSceneMessage message, DynamicUIItem item)
+    {
+        if (!message.Progress.Active)
+        {
+            if (_activeIndicator == message.Id) ClearIndicator();
+            return;
+        }
+        _activeIndicator = message.Id;
+        _activeGlyph = item.GetComponent<HavenText>("StageIcon");
+        _stageMotion ??= new(ComposerView, value =>
+        {
+            _activeGlyph?.SetValue(HavenProperties.TranslationY, HavenLength.Px(-2 * value));
+        });
+        _stageMotion.SetActive(true);
+    }
+
+    private void ClearIndicator()
+    {
+        _stageMotion?.SetActive(false);
+        _activeIndicator = null;
+        _activeGlyph = null;
+    }
+
     public void SyncMessages(IReadOnlyList<ChatSceneMessage> messages)
     {
         var expectedMessages = messages.Select(message => message.Id).ToHashSet();
         foreach (var stale in _messageItems.Keys.Where(id => !expectedMessages.Contains(id)).ToArray())
         {
             _dynamicUi.DeleteItem("Messages", stale.ToString("N"));
+            if (_activeIndicator == stale) ClearIndicator();
             _messageItems.Remove(stale);
             _presentedMessages.Remove(stale);
             _generatedContent.Remove(stale);
@@ -806,6 +835,7 @@ internal sealed partial class ChatHavenScene : IDisposable
         var item = _dynamicUi.CreateItem(template, "Messages", message.Id.ToString("N"), values, index);
         WireMessageActions(item, message.Id, message.Role);
         RefreshMessageActionState(item, message);
+        ShowIndicator(message, item);
         if (message.Role == MessageRole.Assistant) WireActivityDisclosure(item, message.Id);
         return item;
     }
@@ -815,6 +845,7 @@ internal sealed partial class ChatHavenScene : IDisposable
         _presentedMessages[message.Id] = message;
         item.SetVariables(ValuesFor(message));
         RefreshMessageActionState(item, message);
+        ShowIndicator(message, item);
     }
 
     private static Dictionary<string, object?> ValuesFor(ChatSceneMessage message)
@@ -837,8 +868,13 @@ internal sealed partial class ChatHavenScene : IDisposable
             ["AGENT"] = namedAssistant ? agent : string.IsNullOrWhiteSpace(model) ? "Assistant" : model,
             ["MODEL"] = byline ?? string.Empty,
             ["MODELVISIBILITY"] = string.IsNullOrWhiteSpace(byline) ? "Collapsed" : "Visible",
-            ["THINKING"] = message.Thinking,
-            ["THINKINGVISIBILITY"] = string.IsNullOrWhiteSpace(message.Thinking) ? "Collapsed" : "Visible"
+            ["THINKING"] = message.Progress.History ?? "",
+            ["THINKINGVISIBILITY"] = string.IsNullOrWhiteSpace(message.Progress.History) ? "Collapsed" : "Visible",
+            ["STAGEICON"] = message.Progress.Symbol ?? "",
+            ["STAGE"] = message.Progress.Current ?? "",
+            ["STAGEVISIBILITY"] = message.Progress.Active ? "Visible" : "Collapsed",
+            ["RATE"] = message.Progress.Rate ?? "",
+            ["RATEVISIBILITY"] = message.Progress.Rate == null ? "Collapsed" : "Visible"
         };
         ApplyAvatarValues(values, MessageRole.Assistant);
         return values;
@@ -1133,6 +1169,8 @@ internal sealed partial class ChatHavenScene : IDisposable
             _nativeResolver.Unregister(ContentSlot("OwnerTranscript"), _content.Transcript);
             _nativeResolver.Unregister(ContentSlot("OwnerAvatar"), _content.Avatar);
         }
+        _stageMotion?.Dispose();
+        _activeGlyph = null;
         _messageItems.Clear();
         _presentedMessages.Clear();
         _activityDisclosures.Clear();

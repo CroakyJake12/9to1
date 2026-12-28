@@ -31,6 +31,9 @@ public sealed class CuiMarkdownCodeActionRequest
 /// explicit action effects; this renderer opens no URI, clipboard or executable.</summary>
 public class CuiMarkdownView : UserControl
 {
+    public Func<int, (double Size, int Weight)>? HeadingStyle { get; init; }
+    public double BodySize { get; init; } = 14;
+    public int BodyWeight { get; init; } = (int)FontWeight.Normal;
     public static readonly StyledProperty<string> TextProperty = AvaloniaProperty.Register<CuiMarkdownView, string>(nameof(Text), string.Empty);
     private static readonly Regex InlinePattern = new(
         "(`[^`]+`|\\*\\*[^*]+\\*\\*|(?<!\\*)\\*[^*]+\\*(?!\\*)|\\[[^\\]]+\\]\\([^)]+\\)|\\$[^$\\n]+\\$)",
@@ -158,11 +161,11 @@ public class CuiMarkdownView : UserControl
     private void FlushParagraph(List<string> paragraph)
     {
         if (paragraph.Count == 0) return;
-        _root.Children.Add(BuildInlineText(string.Join("\n", paragraph), 14, FontWeight.Normal));
+        _root.Children.Add(BuildInlineText(string.Join("\n", paragraph), BodySize, (FontWeight)BodyWeight));
         paragraph.Clear();
     }
 
-    private static bool TryBuildHeading(string line, out Control heading)
+    private bool TryBuildHeading(string line, out Control heading)
     {
         var count = line.TakeWhile(character => character == '#').Count();
         if (count is < 1 or > 6 || line.Length <= count || line[count] != ' ')
@@ -170,8 +173,10 @@ public class CuiMarkdownView : UserControl
             heading = null!;
             return false;
         }
-        var size = count switch { 1 => 25, 2 => 21, 3 => 18, 4 => 16, _ => 14 };
-        heading = BuildInlineText(line[(count + 1)..].Trim(), size, FontWeight.SemiBold);
+        var (size, weight) = HeadingStyle?.Invoke(count) ??
+            (count switch { 1 => 25d, 2 => 21d, 3 => 18d, 4 => 16d, _ => 14d }, (int)FontWeight.SemiBold);
+        heading = BuildInlineText(line[(count + 1)..].Trim(), size, (FontWeight)weight);
+        if (HeadingStyle != null) heading.Margin = new Thickness(0, _root.Children.Count == 0 ? 0 : 12, 0, 4);
         return true;
     }
 
@@ -194,11 +199,11 @@ public class CuiMarkdownView : UserControl
         return new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8,
-            Children = { checkbox, WithColumn(BuildInlineText(text, 13, FontWeight.Normal), 1) }
+            Children = { checkbox, WithColumn(BuildInlineText(text, HeadingStyle == null ? 13 : BodySize, (FontWeight)BodyWeight), 1) }
         };
     }
 
-    private static Control BuildListItem(string marker, string text) => new Grid
+    private Control BuildListItem(string marker, string text) => new Grid
     {
         ColumnDefinitions = new ColumnDefinitions("28,*"),
         ColumnSpacing = 4,
@@ -206,7 +211,7 @@ public class CuiMarkdownView : UserControl
         {
             ApplySemanticResources(new TextBlock { Text = marker, HorizontalAlignment = HorizontalAlignment.Right },
                 (TextBlock.ForegroundProperty, "HavenAccentSecondaryBrush")),
-            WithColumn(BuildInlineText(text, 13, FontWeight.Normal), 1)
+            WithColumn(BuildInlineText(text, HeadingStyle == null ? 13 : BodySize, (FontWeight)BodyWeight), 1)
         }
     };
 
