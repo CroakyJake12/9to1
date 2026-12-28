@@ -292,7 +292,15 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                 // selection. Keep unavailable targets at their original address; actual
                 // registry or selection persistence failures are not successful diagnostics.
                 var requestedSegments = _request.Address.ResourceSegments;
-                var explicitSpace = requestedSegments.Count == 2 && requestedSegments[0] == "selected";
+                var teamChatTarget = requestedSegments.Count >= 3 && requestedSegments[0] == "selected" &&
+                    requestedSegments[2] == "team-chat";
+                // Refuse old wrong-scope links before changing the selected Space. Restore only
+                // the admitted built-in Chat destination, never ordinary Chat under another Space.
+                if (teamChatTarget && (requestedSegments.Count != 3 ||
+                    !TryParseSelectedSpace(_request.Address, out var teamSpace) ||
+                    !SpacesHomePage.SupportsTeamChatDestination(teamSpace)))
+                    throw new SavedConversationUnavailable("Team chat is only available in the built-in Chat Space.", spaceTarget: true);
+                var explicitSpace = teamChatTarget || requestedSegments.Count == 2 && requestedSegments[0] == "selected";
                 if (TryParseSelectedSpace(_request.Address, out var selectedSpaceId))
                 {
                     if (explicitSpace && await registry.ReadExistingAsync(selectedSpaceId, token) is not { IsArchived: false })

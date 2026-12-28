@@ -34,6 +34,10 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
     IDesktopOriginalRetirementParticipant, IDesktopOriginalRetirementJoinGuard,
     INotifyPropertyChanged, IDisposable, IAsyncDisposable
 {
+    // Team chat's current collaboration surface is admitted only for the canonical Chat Space.
+    // Do not reuse the broader organisation-destination predicate: that admits custom Spaces.
+    internal static bool SupportsTeamChatDestination(Guid spaceId) => spaceId == SpaceRegistry.ChatSpaceId;
+
     internal static bool SupportsOrganisationDestinations(Guid spaceId) => spaceId != Guid.Empty &&
         spaceId != SpaceRegistry.TasksSpaceId && spaceId != SpaceRegistry.StudySpaceId &&
         spaceId != SpaceRegistry.TranslateSpaceId && spaceId != SpaceRegistry.AgentSpaceId;
@@ -454,6 +458,8 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
         if (TryGetTaskSidebarValue(path, out value)) return true;
         if (path == "spaces.hasOrganisationDestinations")
         { value = _workspaceCommandHost is not null && _controller.State.Selection is { } selection && SupportsOrganisationDestinations(selection.Id); return true; }
+        if (path == "spaces.hasTeamChatDestination")
+        { value = _workspaceCommandHost is not null && _controller.State.Selection is { } selection && SupportsTeamChatDestination(selection.Id); return true; }
         if (path == "spaces.teamChatSelected")
         { value = _spaceWorkspace?.Content is Haven.Desktop.Views.Pages.Chat.ChatSpacePage; return true; }
         if (path is "spaces.groupsSelected" or "spaces.specialistsSelected")
@@ -559,7 +565,9 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
         lock (_gate)
             return command.StartsWith("spaces.tasks.", StringComparison.Ordinal) ? IsTaskSidebarActionAvailable(command) :
                 CanAdmitHomeMutation() && _bindings.IsActionAvailable(command) == true &&
-                (command is not ("spaces.open-team-chat" or "spaces.open-groups" or "spaces.open-specialists") ||
+                (command != "spaces.open-team-chat" ||
+                 _workspaceCommandHost is not null && _controller.State.Selection is { } teamSpace && SupportsTeamChatDestination(teamSpace.Id)) &&
+                (command is not ("spaces.open-groups" or "spaces.open-specialists") ||
                  _workspaceCommandHost is not null && _controller.State.Selection is { } selected && SupportsOrganisationDestinations(selected.Id)) &&
                 (command is not ("spaces.search-conversations" or "spaces.clear-conversation-search") ||
                  (_conversationSearchProvider is not null && _controller.State.Selection is not null));

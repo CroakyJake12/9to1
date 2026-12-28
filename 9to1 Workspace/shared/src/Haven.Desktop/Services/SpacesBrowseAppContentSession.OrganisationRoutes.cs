@@ -190,10 +190,17 @@ internal sealed partial class SpacesBrowseAppContentSession
     private async Task<bool> TryRestoreRequestedOrganisationAsync(CancellationToken token)
     {
         var parts = _request.Address.ResourceSegments;
-        if (parts.Count < 3 || parts[0] != "selected" || parts[2] is not ("groups" or "specialists")) return false;
+        if (parts.Count < 3 || parts[0] != "selected" || parts[2] is not ("groups" or "specialists" or "team-chat")) return false;
         if (parts.Count != 3 || !Guid.TryParseExact(parts[1], "D", out var spaceId) || spaceId == Guid.Empty)
             throw new FormatException("The saved Spaces organisation address is invalid.");
-        await OpenOrganisationOnUiAsync(spaceId, parts[2] == "groups" ? SpacesOrganisationKind.Groups : SpacesOrganisationKind.Specialists, token);
+        if (parts[2] == "team-chat")
+        {
+            if (!SpacesHomePage.SupportsTeamChatDestination(spaceId))
+                throw new SavedConversationUnavailable("Team chat is only available in the built-in Chat Space.", spaceTarget: true);
+            await OpenTeamChatOnUiAsync(spaceId, token);
+        }
+        else
+            await OpenOrganisationOnUiAsync(spaceId, parts[2] == "groups" ? SpacesOrganisationKind.Groups : SpacesOrganisationKind.Specialists, token);
         return true;
     }
 
@@ -202,12 +209,31 @@ internal sealed partial class SpacesBrowseAppContentSession
         Dispatcher.UIThread.VerifyAccess();
         var home = _spacesPage ?? throw new SpacesWorkspaceActionRefusal("The original Spaces sidebar is unavailable.");
         var selected = home.Controller.State.Selection;
-        if (selected is null || selected.Id != spaceId || !SpacesHomePage.SupportsOrganisationDestinations(spaceId))
-            throw new SpacesWorkspaceActionRefusal("Choose a supported conversation Space before opening Team chat.");
+        if (selected is null || selected.Id != spaceId || !SpacesHomePage.SupportsTeamChatDestination(spaceId))
+            throw new SpacesWorkspaceActionRefusal("Choose the built-in Chat Space before opening Team chat.");
 #if !ANDROID
         if (_publishedAssistantRoute is not null)
             throw new SpacesWorkspaceActionRefusal("Return from the Assistant workspace before opening Team chat.");
 #endif
+        // Admit the actual actor and registry record, not the sidebar's display projection.
+        // The scoped backend will also re-read active membership and model policy on its operations.
+        var epoch = _routeEpoch;
+        var registry = _services.GetRequiredService<SpaceRegistry>();
+        var authority = await ReadHistoryHomeAuthorityAsync(token);
+        var registered = await registry.ReadExistingAsync(spaceId, token);
+        if (registered is not { IsBuiltIn: true, IsArchived: false })
+            throw new SpacesWorkspaceActionRefusal("The built-in Chat Space is unavailable.");
+        var outgoing = _chatPage;
+        if (outgoing is not null) await outgoing.PrepareWorkspaceNavigationAsync();
+        var finalAuthority = await ReadHistoryHomeAuthorityAsync(token);
+        token.ThrowIfCancellationRequested(); DemandAlive();
+        if (!ReferenceEquals(home, _spacesPage) || !ReferenceEquals(home.Controller.State.Selection, selected) ||
+            !ReferenceEquals(outgoing, _chatPage) || _routeEpoch != epoch || authority != finalAuthority)
+            throw new SpacesWorkspaceActionRefusal("The Chat Space or profile changed before Team chat could open.");
+        // Repeated clicks keep the already-open Team chat's draft and active work.
+        if (home.SpaceWorkspaceContent is ChatSpacePage current && _ownedTeamChats.Contains(current)) return;
+        var context = new SpacesContext(SpacesModel.BuiltIns.Single(item => item.Scope == SpaceScope.Chat), registered);
+
         var conversations = _services.GetRequiredService<IConversationRepository>();
         var production = _services.GetRequiredService<IConversationProductionRepository>();
         var versioning = _services.GetRequiredService<IConversationVersioningService>();
@@ -228,7 +254,9 @@ internal sealed partial class SpacesBrowseAppContentSession
                 preferences,
                 capabilities: _services.GetService<ICapabilityRepository>(),
                 attachments: attachments),
-            safety);
+            safety,
+            context,
+            registry);
 
         HavenOS.Apps.Assistants.Contracts.IAssistantCanonicalBridge? collaborativeBridge = null;
 #if !ANDROID
