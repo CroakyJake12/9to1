@@ -10,6 +10,7 @@ public sealed class ChatOrdinaryOriginalInvocation
     private enum Role { Read, DurableWrite, ProviderMove, BodyMove, EtaRead, Cleanup }
     private sealed record Source(Task Actual, Role Role, CancellationToken Token);
     internal readonly ChatSessionService Issuer;
+    internal bool CanReportProviderFailure { get; init; }
     private readonly Action<Action> _scope;
     private readonly CancellationToken _business;
     private readonly object _gate = new();

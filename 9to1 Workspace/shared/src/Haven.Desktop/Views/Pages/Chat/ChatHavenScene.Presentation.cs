@@ -81,6 +81,9 @@ internal sealed partial class ChatHavenScene
         _headerBindings.RefreshScopedTaskSummary();
     }
 
+    private bool _followRestoredTranscript;
+    internal void FollowRestoredTranscript() => _followRestoredTranscript = true;
+
     private void OnToolsLayoutObserved(object? sender, EventArgs args)
     {
         if (_headerClose is not null) return;
@@ -98,6 +101,13 @@ internal sealed partial class ChatHavenScene
             if (EmptyState is { } empty)
                 empty.SetValue(HavenProperties.Margin, HavenThickness.Zero with
                     { Bottom = HavenLength.Px(Math.Max(212, clearance + 96)) });
+        }
+        // A restored tab can publish its history before its first finite
+        // measure. Use the measured tail once, then respect manual scrolling.
+        if (_followRestoredTranscript && _content is null && bounds.Height > 0 && Messages.Items.Count > 0)
+        {
+            _followRestoredTranscript = false;
+            ScrollToEnd();
         }
         ToolsView.SetWorkspaceSize(bounds.Width, bounds.Height);
         var scale = ToolsView.InterfaceScale;

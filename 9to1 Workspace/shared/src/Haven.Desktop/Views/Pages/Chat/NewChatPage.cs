@@ -192,7 +192,12 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _scene = new ChatHavenScene(_genUiNativeResolver, interfaceTheme);
         AutomationProperties.SetAutomationId(this, "HavenNativeChatPage");
         AutomationProperties.SetName(this, "9to1-native Chat page");
-        Scene = new HavenSceneControl(new HavenAvaloniaImageResolver(), _genUiNativeResolver) { Root = _scene.Root };
+        Scene = new HavenSceneControl(new HavenAvaloniaImageResolver(), _genUiNativeResolver)
+        {
+            Root = _scene.Root,
+            // Transparent gaps between bubbles still belong to the transcript's wheel/touch region.
+            Background = Avalonia.Media.Brushes.Transparent
+        };
         AutomationProperties.SetAutomationId(Scene, "HavenNativeChatScene");
         AutomationProperties.SetName(Scene, "9to1-native Chat");
         _composerInput = _scene.Input;
@@ -857,6 +862,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         await AwaitChatOriginalAsync(LoadPendingPersistedAttachmentsAsync(conversation));
         RefreshAttachmentStatus();
         await AwaitChatOriginalAsync(RefreshSafetyStateAsync());
+        _scene.FollowRestoredTranscript();
         RefreshMessages();
         await AwaitChatOriginalAsync(RefreshContextEntriesAsync());
         ConversationStateChanged?.Invoke(this, EventArgs.Empty);
@@ -1906,6 +1912,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
 
             var sendReportedFailure = false;
             ChatStreamEvent? preflightFailure = null;
+            ChatStreamEvent? providerFailure = null;
             var deltaBuffer = new StringBuilder();
             Guid? bufferedMessageId = null;
             var nextDeltaFlushAt = Environment.TickCount64 + 50;
@@ -1951,6 +1958,12 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                     if (Environment.TickCount64 < nextDeltaFlushAt) return;
                     await AwaitOriginalStreamPublicationAsync(FlushDeltasAsync());
                     nextDeltaFlushAt = Environment.TickCount64 + 50;
+                    return;
+                }
+                if (streamEvent.Kind == ChatStreamEventKind.ProviderFailed)
+                {
+                    sendReportedFailure = true;
+                    providerFailure = streamEvent;
                     return;
                 }
                 // The UserMessage event is PRESENTATION ONLY: the session yields it before the
@@ -2070,7 +2083,10 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 await RestoreUnsentOriginalInstructionIfUnchangedUiAsync();
             if (!_originalWork.IsRetiring && CanonicalPermissionWaiting is null)
             {
-                if (preflightFailure is not null)
+                if (providerFailure is not null)
+                    await ShowResponseFailureAsync(committedUserMessageId, admittedModel, null,
+                        DescribeProviderStatus(providerFailure.ProviderStatus));
+                else if (preflightFailure is not null)
                 {
                     if (originalConversation.Mode == HavenMode.Tasks && committedUserMessageId is null)
                         committedUserMessageId = await ResolvePersistedFailedUserMessageIdAsync(originalConversation.Id);

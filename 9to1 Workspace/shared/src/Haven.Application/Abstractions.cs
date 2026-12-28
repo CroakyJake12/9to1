@@ -246,6 +246,14 @@ public interface IOllamaClient
     Task DeleteModelAsync(string model, CancellationToken cancellationToken) => Task.FromException(new NotSupportedException("This model provider does not support model removal."));
 }
 
+/// <summary>Ordinary Chat can present a settled transport failure with Retry.
+/// A failed write, cancellation, incomplete frame or failed cleanup is still a fault.</summary>
+public interface IOrdinaryProviderStream
+{
+    IAsyncEnumerable<string> StreamOrdinaryAsync(OllamaChatRequest request,
+        Action<HttpRequestException> unavailable, CancellationToken cancellationToken);
+}
+
 /// <summary>Narrow, typed classification for the ACTUAL model-provider discovery transport
 /// boundary. Only a demonstrably expected provider condition - a concrete non-success HTTP
 /// status or a real transport-level connectivity failure - is an availability observation.

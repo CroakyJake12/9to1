@@ -272,6 +272,17 @@ public sealed partial class NewChatPage
             streamingIds.Contains(message.Id) && string.IsNullOrWhiteSpace(message.Content));
     }
 
+    private static string DescribeProviderStatus(System.Net.HttpStatusCode? status) => status switch
+    {
+        null => "Couldn’t reach the provider. Check your connection and retry.",
+        System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden =>
+            "The provider refused access. Check the key and model permissions in Models.",
+        System.Net.HttpStatusCode.NotFound => "Check the API base URL and model ID in Models.",
+        System.Net.HttpStatusCode.TooManyRequests => "The provider is rate limiting requests. Wait a moment and retry.",
+        System.Net.HttpStatusCode.PaymentRequired => "Check your credit with the provider before retrying.",
+        _ => $"The provider returned HTTP {(int)status}. Check the model configuration or retry later."
+    };
+
     private static string DescribePreflightFailure(ChatStreamEvent failure) =>
         failure.PreflightResult is { Missing.Count: > 0 } preflight
             ? string.Join(" ", preflight.Missing.Select(item => item.Reason))

@@ -34,7 +34,7 @@ public sealed partial class ResilientProviderRoutingModelClient(
     ITaskRunProviderContextAuthority? taskContextAuthority = null,
     IProviderCatalogueEligibility? catalogueEligibility = null,
     IManagedDulcheOriginalModelRequestConsumer? originalModelRequests = null,
-    ITaskRunColdRecoveryJournal? coldRecoveryJournal = null) : IProviderModelClient, IOriginalPrivateContextModelClient, ITaskRunOriginalRequestFailureSource, ITaskRunOriginalToolCheckpointSelectionSource, ITaskRunOriginalToolResponseDispatchWitnessSource, ITaskRunColdToolCheckpointSelectionSource
+    ITaskRunColdRecoveryJournal? coldRecoveryJournal = null) : IProviderModelClient, IOrdinaryProviderStream, IOriginalPrivateContextModelClient, ITaskRunOriginalRequestFailureSource, ITaskRunOriginalToolCheckpointSelectionSource, ITaskRunOriginalToolResponseDispatchWitnessSource, ITaskRunColdToolCheckpointSelectionSource
 {
     // Preserve the original six-argument CLR entry for already compiled ordinary clients.
     // Its absence of canonical owners conveys no Task/Run, cloud context or tool authority.
@@ -94,8 +94,15 @@ public sealed partial class ResilientProviderRoutingModelClient(
     public Task DeleteModelAsync(string model, CancellationToken cancellationToken) => primary.DeleteModelAsync(model, cancellationToken);
 
     /// <summary>Streams one actual provider frame; a shown chunk prevents cross-provider replay.</summary>
-    public async IAsyncEnumerable<string> StreamChatAsync(
-        OllamaChatRequest request,
+    public IAsyncEnumerable<string> StreamChatAsync(OllamaChatRequest request, CancellationToken cancellationToken) =>
+        StreamAsync(request, null, cancellationToken);
+
+    public IAsyncEnumerable<string> StreamOrdinaryAsync(OllamaChatRequest request,
+        Action<HttpRequestException> unavailable, CancellationToken cancellationToken) =>
+        StreamAsync(request, request.ExecutionContext is null ? unavailable : null, cancellationToken);
+
+    private async IAsyncEnumerable<string> StreamAsync(
+        OllamaChatRequest request, Action<HttpRequestException>? unavailable,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var required = RequiredCapabilities(request);
@@ -318,7 +325,20 @@ public sealed partial class ResilientProviderRoutingModelClient(
             if (observedRaw)
                 await RecordProviderFailureAsync(state, producer, actualCause, cancellationToken, allowRecovery: !emitted,
                     originalObservation: originalObservation).ConfigureAwait(false);
-            if (emitted || !observedRaw || !IsRecoverable(actualCause, cancellationToken, state.Admission?.Lease.Candidate.ProviderId))
+            var recoverable = IsRecoverable(actualCause, cancellationToken, state.Admission?.Lease.Candidate.ProviderId);
+            // Only the final ordinary provider's observed HTTP failure, before
+            // any output, can become a retryable turn. The original producer,
+            // channel and disposal have all joined. Mixed faults propagate.
+            if (unavailable is not null && state.Admission is null && !emitted && observedRaw &&
+                (!recoverable || index == candidates.Count - 1) && !cancellationToken.IsCancellationRequested &&
+                actualCause is HttpRequestException http && ModelProviderDiscoveryAvailability.IsExpectedUnavailable(http) &&
+                ReferenceEquals(actualCause, frameFailure) && originalIteratorDisposal?.IsCompletedSuccessfully == true &&
+                completion.IsCompletedSuccessfully && originalReaderWait is { IsCompletedSuccessfully: true, Result: false })
+            {
+                unavailable(http);
+                yield break;
+            }
+            if (emitted || !observedRaw || !recoverable)
                 ExceptionDispatchInfo.Capture(actualCause).Throw();
             firstFailure ??= actualCause;
         }

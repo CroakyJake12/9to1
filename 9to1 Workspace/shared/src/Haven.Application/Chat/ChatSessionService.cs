@@ -370,7 +370,8 @@ public sealed partial class ChatSessionService(
         // The same producer captures its original Space source and derives explicit
         // routing before any model discovery or dispatch in SendOriginalAsync.
 
-        var original = new ChatOrdinaryOriginalInvocation(this, cancellationToken, originalSynchronousScope);
+        var original = new ChatOrdinaryOriginalInvocation(this, cancellationToken, originalSynchronousScope)
+            { CanReportProviderFailure = true };
         original.Bind(CreateOriginalSend(conversation, prompt, model with { Capabilities = model.Capabilities.ToFrozenSet() },
             effort, capabilities, agentName, agentInstructions, duoMode, workspaceRoot, projectContext,
             projectInstructions, images, cancellationToken, prompts, registeredContext, generationOptions,
@@ -2198,8 +2199,12 @@ public sealed partial class ChatSessionService(
                 if (!canonicalIntent)
                 {
                     await CaptureOriginalChatAsync(originalRequest, actualInventory, cancellationToken).ConfigureAwait(false);
-                    var providerStream = ordinaryOriginal is null ? ollama.StreamChatAsync(originalRequest, cancellationToken)
-                        : ordinaryOriginal.ProviderStream(() => ollama.StreamChatAsync(originalRequest, cancellationToken));
+                    HttpRequestException? unavailable = null;
+                    IAsyncEnumerable<string> OpenStream() =>
+                        ordinaryOriginal?.CanReportProviderFailure == true && ollama is IOrdinaryProviderStream ordinary
+                            ? ordinary.StreamOrdinaryAsync(originalRequest, error => unavailable = error, cancellationToken)
+                            : ollama.StreamChatAsync(originalRequest, cancellationToken);
+                    var providerStream = ordinaryOriginal is null ? OpenStream() : ordinaryOriginal.ProviderStream(OpenStream);
                     await foreach (var chunk in providerStream.ConfigureAwait(false))
                     {
                         if (firstChunk && review is null && !chunk.StartsWith("\x00T:", StringComparison.Ordinal))
@@ -2230,6 +2235,14 @@ public sealed partial class ChatSessionService(
                             buffer.Append(visible);
                             if (reviewPasses == 0) yield return ChatStreamEvent.AssistantDelta(assistantId, visible);
                         }
+                    }
+                    if (unavailable is not null)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        execution.Fail("Provider unavailable");
+                        yield return new ChatStreamEvent(ChatStreamEventKind.ProviderFailed, MessageId: assistantId)
+                            { ProviderStatus = unavailable.StatusCode };
+                        yield break;
                     }
                     if (review is null && memoryDecision?.Flush() is { Length: > 0 } tail)
                     {
@@ -3152,6 +3165,7 @@ public sealed record ChatStreamEvent(
 {
     /// <summary>Source-issued waiting request metadata only; never permission or resume authority.</summary>
     public RemediationRequest? PermissionRequest { get; init; }
+    public System.Net.HttpStatusCode? ProviderStatus { get; init; }
     public Guid? ProgressOperation { get; init; }
     /// <summary>Detached IDs/revision from the SAME acknowledged suspension; observation only, never a grant.</summary>
     public ProviderExecutionContext? CanonicalTaskContext { get; init; }
@@ -3191,4 +3205,4 @@ public sealed record ChatStreamEvent(
 /// <summary>
 /// Lists the supported chat stream event kind values used to make state explicit and type-safe.
 /// </summary>
-public enum ChatStreamEventKind { UserMessage, AssistantStarted, AssistantDelta, AssistantCompleted, ThinkingDelta, ToolActivity, PreflightFailed, PermissionRequired }
+public enum ChatStreamEventKind { UserMessage, AssistantStarted, AssistantDelta, AssistantCompleted, ThinkingDelta, ToolActivity, PreflightFailed, PermissionRequired, ProviderFailed }
