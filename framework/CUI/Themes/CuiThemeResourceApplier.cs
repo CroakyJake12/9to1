@@ -327,8 +327,9 @@ public static class CuiThemeResourceApplier
         // opaque solid brush, never the material surface (whose ISolidColorBrush.Color is Transparent);
         // TopLevel paints it only when per-pixel alpha cannot be negotiated.
         resources["CuiPopupOpaqueFallbackBrush"] = new SolidColorBrush(WithAlpha(palette.Panel2, 255));
-        resources["CuiPopupPadding"] = new Thickness((professional ? 9 : 8) * spacing);
-        resources["CuiMenuRadius"] = professional ? new CornerRadius(20 * settings.DisplayScale) : resources["CuiPopupRadius"];
+        var touchMenu = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+        resources["CuiPopupPadding"] = new Thickness((touchMenu ? professional ? 9 : 8 : 6) * spacing);
+        resources["CuiMenuRadius"] = professional ? new CornerRadius((touchMenu ? 20 : 14) * settings.DisplayScale) : resources["CuiPopupRadius"];
         resources["CuiMenuLabelWeight"] = FontWeight.Medium;
         resources["CuiMenuIconSize"] = 18d * settings.DisplayScale;
         resources["CuiPopupBorderBrush"] = professional && !settings.HighContrast ? Brushes.Transparent : resources["CuiLineBrush"];
@@ -343,8 +344,12 @@ public static class CuiThemeResourceApplier
         // every app that has not asked for a denser editor row.
         resources["CuiListRowPadding"] = resources["CuiMenuItemPadding"];
         resources["CuiListRowMinHeight"] = resources["CuiControlMinHeight"];
-        resources["CuiFloatingMenuItemMinHeight"] = (professional ? 41d : 40d * expression.ControlHeightScale) * settings.DisplayScale;
-        resources["CuiFloatingMenuItemPadding"] = new Thickness((professional ? 14 : 12) * spacing, 8 * spacing);
+        resources["CuiFloatingMenuItemMinHeight"] = touchMenu
+            ? (professional ? 41d : 40d * expression.ControlHeightScale) * settings.DisplayScale
+            : (professional ? 33d : 34d * expression.ControlHeightScale) * settings.DisplayScale;
+        resources["CuiFloatingMenuItemPadding"] = touchMenu
+            ? new Thickness((professional ? 14 : 12) * spacing, 8 * spacing)
+            : new Thickness(10 * spacing, 5 * spacing);
         resources["CuiMenuSelectionBrush"] = new SolidColorBrush(professional && !settings.HighContrast ? palette.PanelHover : palette.AccentSoft);
         resources["CuiChoiceRadius"] = new CornerRadius(5 * settings.DisplayScale);
         var shadowAlpha = (byte)Math.Clamp(Math.Round((Luminance(palette.Text) > Luminance(palette.Panel) ? 110 : 42) * expression.ShadowOpacityScale), 0, 255);

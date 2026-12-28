@@ -601,7 +601,7 @@ public static class CuiPropertyPresentation
             if (_selected || _control is ToggleButton { IsChecked: true } or ListBoxItem { IsSelected: true } or MenuItem { IsSelected: true })
             {
                 // MenuItem selection is an interaction cue, not ownership of its authored fill.
-                // Its border indicator and derived hover wash remain visible without replacing an
+                // Its border indicator and hover outline remain visible without replacing an
                 // authored/app background or foreground. Other selected controls keep their
                 // existing selection surface contract.
                 if (_control is Button && _accentRole == CuiAccentRole.Primary)
@@ -640,11 +640,6 @@ public static class CuiPropertyPresentation
                 && _accentRole != CuiAccentRole.None)
             {
                 desired["BorderWidth"] = default(Thickness);
-                if (_control.IsPointerOver)
-                {
-                    State("Background", AccentStateBackground("Hover"));
-                    State("Foreground", AccentStateForeground("Hover"));
-                }
             }
             if (!rail && !_compoundFocus && !_chromeless && _control is Button { IsPressed: true })
             { State("Background", _accentRole == CuiAccentRole.None ? "CuiButtonPressedBrush" : AccentStateBackground("Pressed")); State("Foreground", _accentRole == CuiAccentRole.None ? "CuiButtonPressedForegroundBrush" : AccentStateForeground("Pressed")); }

@@ -325,16 +325,17 @@ internal sealed class CuiHoverFeedback : IDisposable
             : DeriveTint(background, highContrast);
         if (active && tint is null)
             tint = DeriveTint(Resource("CuiPanelBrush") as IBrush, highContrast);
-        // Authored opt-out: CuiHoverTintPolicy is what lets a surface say "no hover fill on this control"
-        // (HoverTint="None") without dropping its rest chrome the way Chromeless would. An Outline mode control
-        // gets an accent border instead of a wash. Both default to today's behaviour when nothing is authored.
-        var ownAccent = !highContrast && Resource("CuiTheme") is CuiTheme.Professional && _owner is Button &&
-            _store.Contains("AccentRole") && _store.Resolve("AccentRole").Value is CuiAccentRole role && role != CuiAccentRole.None;
-        var paintsFill = active && !ownAccent && CuiHoverTintPolicy.PaintsFill(_owner);
-        _frame.SetHoverTint(paintsFill ? tint : null);
-        _frame.SetHoverOutline(active && (highContrast || Resource("CuiTheme") is not CuiTheme.Professional) &&
-            CuiHoverTintPolicy.WantsOutline(_owner)
-            ? Resource("CuiAccentBrush") as IBrush : null);
+        // Keep authored button and card colours stable. Only the inner edge
+        // responds to hover. Menu rows and input feedback remain independent.
+        var outline = active && CuiHoverTintPolicy.WantsOutline(_owner);
+        var normal = active && CuiHoverTintPolicy.PaintsFill(_owner);
+        var button = _owner is Button || _requiredClass is not null;
+        _frame.SetHoverTint(normal && !button ? tint : null);
+        _frame.SetHoverOutline(outline || normal && button && highContrast
+            ? Resource("CuiFocusBrush") as IBrush
+            : normal && button && tint is { } ink
+                ? new SolidColorBrush(Color.FromArgb(86, ink.R, ink.G, ink.B))
+                : null);
     }
 
     private object? Resource(string key) => _owner.TryFindResource(key, out var value) ? value : null;

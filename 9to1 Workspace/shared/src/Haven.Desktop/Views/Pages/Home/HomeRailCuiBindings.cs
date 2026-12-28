@@ -123,6 +123,8 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
         var section = _section();
         value = path switch
         {
+            // Settings has its own navigation and authored content columns.
+            "rail.pageWidth" => section == "settings" ? double.PositiveInfinity : 1360d,
             "rail.pageGap" => section == "dashboard" ? 8d : 0d,
             "rail.pagePadding" => section == "dashboard" ? "16" : "0",
             "rail.briefing" => section == "briefing",

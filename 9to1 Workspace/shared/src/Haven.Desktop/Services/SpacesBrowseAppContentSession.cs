@@ -204,6 +204,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
     /// views are never republished in its place. Null until a retirement actually fails.</summary>
     internal CuiSceneHost? RetiredDiagnosticHost => _retiredDiagnosticHost;
 
+    public bool OwnsContentColumn => true;
     public Control OriginalNativeView
     {
         get

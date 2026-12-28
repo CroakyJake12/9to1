@@ -21,13 +21,14 @@ internal static class CuiSelectPresentation
             var freeHeight = viewport.Height > 0 ? Math.Max(0, viewport.Height - frame.Margin.Top - frame.Margin.Bottom - 24) : double.PositiveInfinity;
             // Multi-column symbol galleries choose their own intrinsic width.
             var gallery = trigger is CuiMenuItem { MenuColumns: > 1 };
-            var minimum = gallery ? 0 : 244 * scale;
+            var touchMenu = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+            var minimum = gallery ? 0 : (touchMenu ? 244 : 144) * scale;
             if (trigger is ComboBox field)
             {
                 minimum = Math.Max(minimum, field.Bounds.Width);
                 frame.MaxWidth = Math.Min(freeWidth, Math.Max(minimum, 460 * scale));
                 frame.MaxHeight = Math.Min(freeHeight, field.IsSet(ComboBox.MaxDropDownHeightProperty)
-                    ? field.MaxDropDownHeight : 418 * scale);
+                    ? field.MaxDropDownHeight : (touchMenu ? 418 : 308) * scale);
             }
             else
             {

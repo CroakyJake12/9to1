@@ -340,7 +340,7 @@ public sealed class CuiControlRegistry
     {
         var menu = new ContextMenu();
         // Route authored context-menu popups through the shared per-open transparency request seam.
-        menu.ConfigurePopup = CuiPopupPresentation.RequestTransparency;
+        menu.ConfigurePopup = CuiPopupOwnerLifetime.ConfigureMenu;
         return menu;
     }
 

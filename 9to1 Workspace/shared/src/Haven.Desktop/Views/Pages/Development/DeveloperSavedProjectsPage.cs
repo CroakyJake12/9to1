@@ -141,7 +141,15 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         _work = new(StopOriginalPresentationAsync, DetachOriginalPresentationAsync);
         retainActualPartial(this); // Original shell captures this SAME page before any host/document/publication.
         _work.DemandAdmission();
-        _host = new CuiSceneHost(DeveloperBuildCuiControls.Create());
+        var registry = DeveloperBuildCuiControls.Create();
+        registry.BindAuthoredControl("dev-start-main", _ =>
+        {
+            var body = new CuiContainerControl("Vertical Stack");
+            CuiContentWidth.BindWorkspace(body);
+            body.SizeChanged += OnStartBodySizeChanged;
+            return body;
+        });
+        _host = new CuiSceneHost(registry);
         _work.DemandAdmission();
         Document = DeveloperLandingCuiDocument.Load();
         AutomationProperties.SetAutomationId(this, "DeveloperSavedProjects");

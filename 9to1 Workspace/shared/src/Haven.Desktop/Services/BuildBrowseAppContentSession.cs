@@ -305,6 +305,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
     public Task? OriginalInitialization { get { lock (_gate) return _initialization; } }
     public Task? OriginalClose { get { lock (_gate) return _close; } }
 
+    public bool OwnsContentColumn => true;
     public Control OriginalNativeView
     {
         get
@@ -555,6 +556,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         var previousView = _view.Child;
         try
         {
+            CuiContentWidth.BindWorkspace(page);
             _view.Child = page;
             DemandCurrentProjectOpen(generation, token);
             lock (_gate)

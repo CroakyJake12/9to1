@@ -18,6 +18,12 @@ internal sealed class CuiPopupOwnerLifetime
     private long _generation;
     private bool _closeQueued;
 
+    public static void ConfigureMenu(Popup popup)
+    {
+        CuiPopupPresentation.RequestTransparency(popup);
+        _ = new CuiPopupOwnerLifetime(popup);
+    }
+
     public CuiPopupOwnerLifetime(Popup popup)
     {
         _popup = popup;

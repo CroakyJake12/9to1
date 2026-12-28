@@ -6,4 +6,7 @@ namespace HavenOS.Apps.Browse;
 public interface IBrowseNativeAppContentSession : IBrowseAppContentSession
 {
     Control OriginalNativeView { get; }
+
+    // Hosts with a persistent navigation rail apply the shared width inside it.
+    bool OwnsContentColumn => false;
 }

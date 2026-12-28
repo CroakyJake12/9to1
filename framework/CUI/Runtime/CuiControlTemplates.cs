@@ -412,7 +412,7 @@ public static class CuiControlTemplates
         {
             var menu=new ContextMenu();
             // Route the text-input context menu popup through the shared per-open transparency request seam.
-            menu.ConfigurePopup = CuiPopupPresentation.RequestTransparency;
+            menu.ConfigurePopup = CuiPopupOwnerLifetime.ConfigureMenu;
             foreach(var (label,path,action) in new (string,string?,Action)[] { ("Cut","CanCut",owner.Cut),("Copy","CanCopy",owner.Copy),("Paste","CanPaste",owner.Paste),("Select all",null,owner.SelectAll) })
             {
                 var item=new CuiMenuItem { Header=label }; if(path is not null) Bind(item,Control.IsEnabledProperty,owner,path);
@@ -924,7 +924,7 @@ public static class CuiControlTemplates
         };
         UpdateRow();
         var popup = Name(new Popup { PlacementTarget = owner, Placement = owner.IsTopLevel ? PlacementMode.BottomEdgeAlignedLeft : PlacementMode.RightEdgeAlignedTop, IsLightDismissEnabled = false }, "PART_Popup", scope);
-        CuiPopupPresentation.RequestTransparency(popup);
+        CuiPopupOwnerLifetime.ConfigureMenu(popup);
         popup.Bind(Popup.HorizontalOffsetProperty, owner.GetResourceObservable(owner.IsTopLevel ? "CuiPopupHorizontalOffset" : "CuiSubmenuHorizontalOffset"));
         popup.Bind(Popup.VerticalOffsetProperty, owner.GetResourceObservable(owner.IsTopLevel ? "CuiPopupVerticalOffset" : "CuiSubmenuVerticalOffset"));
         Bind(popup, Popup.IsOpenProperty, owner, "IsSubMenuOpen", true);

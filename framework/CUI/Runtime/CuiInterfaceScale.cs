@@ -9,9 +9,9 @@ public sealed record CuiContentWidth(double ColumnFactor, double WorkspaceLimit)
 {
     public const string ResourceKey = "CuiContentWidth";
 
-    public static void BindWorkspace(Control host)
+    public static IDisposable BindWorkspace(Control host)
     {
-        host.Bind(Control.MaxWidthProperty, host.GetResourceObservable(ResourceKey, value =>
+        return host.Bind(Control.MaxWidthProperty, host.GetResourceObservable(ResourceKey, value =>
             value is CuiContentWidth { WorkspaceLimit: > 0 } width
                 ? width.WorkspaceLimit * CuiInterfaceScale.For(host) : double.PositiveInfinity));
     }

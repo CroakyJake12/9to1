@@ -17,6 +17,7 @@ public sealed partial class DeveloperSavedProjectsPage
     private string? _expandedProject;
     private bool _showStartDiagnostics, _showTemplateFilters, _startFolderPicking;
     private double _startWidth = 1440;
+    private double _startBodyWidth = double.PositiveInfinity;
     private string _projectBrief = "";
     private string _stacksActionStatus = "";
     private Func<DeveloperProjectReference, CancellationToken, Task<string>>? _stacksNavigator;
@@ -74,7 +75,7 @@ public sealed partial class DeveloperSavedProjectsPage
     private bool TryGetStartValue(string path, out object? value)
     {
         var rail = _startWidth <= 520 ? 0 : _startWidth <= 850 ? 72 : 210;
-        var content = Math.Max(0, _startWidth - rail);
+        var content = Math.Min(_startBodyWidth, Math.Max(0, _startWidth - rail));
         var compactCards = content <= 700;
         // The icon, arrow and text all occupy real width. Switch to a single
         // column before the three first actions or the project row compete.
@@ -216,7 +217,7 @@ public sealed partial class DeveloperSavedProjectsPage
 
     private int StartTemplateColumnCount()
     {
-        var content = _startWidth - (_startWidth <= 520 ? 0 : _startWidth <= 850 ? 72 : 210);
+        var content = Math.Min(_startBodyWidth, _startWidth - (_startWidth <= 520 ? 0 : _startWidth <= 850 ? 72 : 210));
         var available = content - (_startWidth <= 520 ? 32 : content <= 900 ? 56 : 76);
         if (_startSurface == "new" && content > 700) available -= 24 + (content <= 900 ? 240 : 290);
         return available >= 500 ? 2 : 1;
@@ -388,8 +389,24 @@ public sealed partial class DeveloperSavedProjectsPage
     {
         base.OnSizeChanged(e);
         if (!e.WidthChanged || e.NewSize.Width <= 0) return;
+        UpdateStartLayout(e.NewSize.Width, body: false);
+    }
+
+    private void OnStartBodySizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged && e.NewSize.Width > 0) UpdateStartLayout(e.NewSize.Width, body: true);
+    }
+
+    private void UpdateStartLayout(double width, bool body)
+    {
         long generation;
-        lock (_gate) { _startWidth = e.NewSize.Width; if (!_active || _work.IsRetiring) return; generation = _generation; }
+        lock (_gate)
+        {
+            if (body) _startBodyWidth = width;
+            else _startWidth = width;
+            if (!_active || _work.IsRetiring) return;
+            generation = _generation;
+        }
         _work.RunSynchronous(original =>
         {
             original.BindPublicationGuard(() => IsCurrent(generation));

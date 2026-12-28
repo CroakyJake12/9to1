@@ -175,6 +175,7 @@ internal sealed class UnifiedHomeContentFactory : IBrowseInternalContentFactory
             OriginalInitialization is { IsCompletedSuccessfully: true } &&
             !_owner._hostLifetime.IsCancellationRequested && _owner._hostIsCurrent() && _page is { IsAlive: true };
         public bool CanRetireOriginalView => OriginalClose is { IsCompletedSuccessfully: true };
+        public bool OwnsContentColumn => true;
         public Control OriginalNativeView
         {
             get
