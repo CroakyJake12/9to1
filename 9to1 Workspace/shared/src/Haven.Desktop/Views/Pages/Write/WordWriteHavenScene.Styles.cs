@@ -134,7 +134,7 @@ internal sealed partial class WordWriteHavenScene
             underline.IsChecked = current.Underline;
             strike.IsChecked = current.StrikeThrough;
             Preview();
-            note.Content = "Selection formatting loaded. Underline and strikethrough are not shown in the preview.";
+            note.Content = "Selection formatting loaded. Alignment, underline and strikethrough are not shown in the preview.";
         });
         RightPaneBody.Add(adopt);
         RightPaneBody.Add(note);
