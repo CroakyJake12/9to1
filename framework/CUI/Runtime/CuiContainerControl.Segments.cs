@@ -93,7 +93,9 @@ public partial class CuiContainerControl
 
         private void SelectionChanged(object? sender, CuiEffectiveProperty property)
         {
-            if (property.Name == "Selected" && property.Value is true) Align(animate: true);
+            // The new selection can arrive before the previous one clears.
+            // Re-evaluate both transitions so the old button cannot win a tie.
+            if (property.Name == "Selected") Align(animate: true);
         }
 
         internal void Align(bool animate)

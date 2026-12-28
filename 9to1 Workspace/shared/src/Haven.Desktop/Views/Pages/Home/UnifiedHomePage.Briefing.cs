@@ -19,6 +19,9 @@ internal sealed partial class UnifiedHomePage
         _briefingLinks = [];
         _railBindings.Set("briefing.messages", Array.Empty<object>());
         _railBindings.Set("briefing.agenda", Array.Empty<object>());
+        // The binding store coalesces equal values, but dispatch authorises
+        // the actual object issued for this refresh. Retire both together.
+        _railBindings.Set("briefing.planner", null);
         _railBindings.Set("briefing.canOpenPlanner", false);
         _railBindings.Set("briefing.messageNote", string.Empty);
         _railBindings.Set("briefing.agendaNote", string.Empty);

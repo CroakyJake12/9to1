@@ -261,6 +261,12 @@ public sealed partial class HomeDiscoverPage
             switch (command)
             {
                 case "models.profile":
+                    // The local Details page also has a model selector. Bind
+                    // the profile to its current identity, never the last card.
+                    if (_view == "local-details")
+                        _inspectedModel = _catalogueModels.FirstOrDefault(item =>
+                            item.Identity.ProviderId == DulcheSocketModelProvider.ProviderId &&
+                            item.Identity.ModelId == _dulche?.CurrentModelId);
                     var model = parameter as HomeDiscoverModel ?? _inspectedModel;
                     if (model is null || !_catalogueModels.Any(current => ReferenceEquals(current, model)) ||
                         !ReferenceEquals(model, _inspectedModel))

@@ -166,6 +166,7 @@
           </Button>
           <Button id="discover-save-model" Content="{Binding model.saveLabel, fallback=Save model}" Action="models.save" IsVisible="{Binding models.modelActionsVisible, fallback=false}" IsEnabled="{Binding model.canSave, fallback=false}" Tooltip="{Binding model.saveReason}" AccessibleDescription="{Binding model.saveReason}" MinHeight="30" Padding="10 6" />
           <Button id="discover-use-local-model" Content="Use model" Action="models.use" IsVisible="{Binding models.localDetails, fallback=false}" IsEnabled="{Binding model.canUse, fallback=false}" Tooltip="{Binding model.useReason}" AccessibleDescription="{Binding model.useReason}" AccentRole="Primary" MinHeight="30" Padding="10 6" />
+          <Button id="discover-local-profile" Content="Model profile" Action="EditModelProfile" IsVisible="{Binding models.localDetails}" MinHeight="32" Padding="12 6" CornerRadius="16" />
         </Container>
         <Container id="discover-catalogue" Type="Vertical Stack" CellGap="12" IsVisible="{Binding models.showCatalogueFilters, fallback=true}" AccessibleName="Discover model catalogue">
           <Container Type="Grid" ColumnSizes="{Binding models.searchColumns}" RowSizes="{Binding models.searchRows}" CellGap="12">
