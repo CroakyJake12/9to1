@@ -39,7 +39,7 @@ public sealed record ChromiumTextArgs(string Text);
 public interface IChromiumEngineView
 {
     Control View { get; }
-    /// <summary>Presents an encoded frame: a bounded JPEG during motion or a native-resolution PNG when settled.</summary>
+    /// <summary>Presents an encoded frame: an engine frame or a one-off still.</summary>
     void PresentFrame(byte[] encoded);
 }
 
@@ -62,7 +62,7 @@ internal sealed class ChromiumViewportFrameState
 
 /// <summary>
 /// The low-level interactive Chromium engine surface: an approved-Avalonia control
-/// that displays Page.startScreencast JPEG frames and routes genuine pointer/key/
+/// that displays Page.startScreencast frames and routes genuine pointer/key/
 /// text input back to the renderer through CDP. Frames are coalesced to the latest
 /// one with a single bounded UI post, superseded bitmaps are disposed, pointer
 /// coordinates are scaled from the control to the render viewport, and the control
@@ -190,7 +190,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
 
     public Control View => this;
 
-    /// <summary>Raised for every accepted frame (bounded JPEG during motion, native PNG when settled).</summary>
+    /// <summary>Raised for every accepted frame (full frames, never individual update regions).</summary>
     public event Action<byte[]>? FramePresented;
 
     /// <summary>Raised for host-side drag/drop gestures (external files or text).</summary>

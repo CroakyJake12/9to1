@@ -11,18 +11,10 @@ internal sealed record ChromiumViewport(int Width, int Height, double Scale)
     internal int CaptureWidth => Math.Max(1, (int)Math.Ceiling(Width * Scale));
     internal int CaptureHeight => Math.Max(1, (int)Math.Ceiling(Height * Scale));
 
-    // This budget applies only to the live JPEG stream. Settled PNGs
-    // use the full device viewport. Keep at least one pixel per CSS pixel
-    // on high-density displays and the previous ceiling for huge surfaces.
-    internal double CaptureRatio
-    {
-        get
-        {
-            var devicePixels = (double)CaptureWidth * CaptureHeight;
-            var motionBudget = Math.Clamp((double)Width * Height, 2_800_000, 12_000_000);
-            return Math.Min(1, Math.Sqrt(motionBudget / devicePixels));
-        }
-    }
+    // Preserve native detail through 4K. Bound extreme virtual displays
+    // separately from the page's CSS coordinates and monitor dimensions.
+    internal double CaptureRatio => Math.Min(1,
+        Math.Sqrt(12_000_000 / ((double)CaptureWidth * CaptureHeight)));
     internal int ScaledCaptureWidth => Math.Max(1, (int)Math.Ceiling(CaptureWidth * CaptureRatio));
     internal int ScaledCaptureHeight => Math.Max(1, (int)Math.Ceiling(CaptureHeight * CaptureRatio));
     internal static ChromiumViewport From(Size bounds, double scaling)

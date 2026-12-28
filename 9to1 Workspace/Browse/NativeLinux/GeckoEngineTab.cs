@@ -553,7 +553,8 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             // An idle capture requested at pointer-down can complete before
             // Firefox has dispatched the action. Wake on its acknowledgement
             // and stay responsive through the next paints, including key-up.
-            var pause = firstRegion != 0 ? 64 : Interactive ? 22 : idle > 6 ? 680 : idle > 2 ? 176 : 34;
+            var large = (long)viewport.CaptureWidth * viewport.CaptureHeight > 2_000_000;
+            var pause = firstRegion != 0 ? 98 : Interactive && !large ? 22 : idle > 6 ? 680 : idle > 2 ? 176 : 34;
             var requested = await _captureWake.WaitAsync(pause, token).ConfigureAwait(false);
             if (!Current(generation)) { previous = null; continue; }
             var focus = Volatile.Read(ref _focusRegion);
@@ -563,7 +564,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             // and always reconcile the whole frame after the short burst.
             if (requested && !_clipUnavailable && Interactive && presented == presentation &&
                 focus != null && focus.Generation == generation && focus.Presentation == presentation &&
-                (long)viewport.CaptureWidth * viewport.CaptureHeight > 2_000_000 &&
+                large &&
                 (firstRegion == 0 || Stopwatch.GetElapsedTime(firstRegion).TotalMilliseconds < 360))
             {
                 var width = Math.Min(viewport.Width, 968);
@@ -594,13 +595,14 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
                     _surface.PresentFrame(frame, viewport, clip);
                     continue;
                 }
+                var reconciled = firstRegion != 0;
                 firstRegion = 0;
                 if (previous != null && presented == _presentationGeneration && previous.AsSpan().SequenceEqual(frame))
                 {
                     idle = Interactive ? 0 : Math.Min(idle + 1, 8);
                     continue;
                 }
-                idle = 0;
+                idle = reconciled ? 4 : 0;
                 presented = _presentationGeneration;
                 previous = frame;
                 _surface.PresentFrame(frame, viewport);
@@ -783,7 +785,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         lock (_gate)
             Volatile.Write(ref _focusRegion, args.Type == "mouseWheel" || args.X < 0 || args.Y < 0 || syntheticDrop != null
                 ? null : new FocusRegion(args.X, args.Y, _documentGeneration, _presentationGeneration));
-        InputSettled();
+        if (args.Type != "mousePressed") InputSettled();
     }
 
     // Firefox's BiDi pointer synthesis starts dragstart but does not reliably continue the

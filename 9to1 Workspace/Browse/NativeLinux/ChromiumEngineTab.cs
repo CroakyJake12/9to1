@@ -58,9 +58,9 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
     private Task? _viewportUpdate;
     private bool _viewportReady;
 
-    // Settled frames are captured once the page stops changing. Motion stays on the
-    // bounded screencast stream; a quiet page gets a native-resolution lossless PNG.
-    private static readonly TimeSpan SettledFrameDebounce = TimeSpan.FromMilliseconds(180);
+    // The native lossless stream normally satisfies the initial frame request.
+    // Use a one-off still for an idle renderer after resize or restoration.
+    private static readonly TimeSpan SettledFrameDebounce = TimeSpan.FromMilliseconds(325);
     private readonly CancellationTokenSource _settledCaptureLifetime = new();
     private long _contentRevision;
     private long _settledRevision;
@@ -258,11 +258,11 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
 
     private async Task StartCaptureAsync(ChromiumViewport viewport, CancellationToken token)
     {
-        // Motion and animated pages retain native text detail on high-DPI
-        // screens. The debounced lossless capture handles settled content.
+        // Native PNG avoids both JPEG colour bleed on fine text and a
+        // self-triggering second screenshot stream on high-DPI monitors.
         await SendVoidAsync("Page.startScreencast", new Dictionary<string, object?>
         {
-            ["format"] = "jpeg", ["quality"] = 92, ["maxWidth"] = viewport.ScaledCaptureWidth,
+            ["format"] = "png", ["maxWidth"] = viewport.ScaledCaptureWidth,
             ["maxHeight"] = viewport.ScaledCaptureHeight, ["everyNthFrame"] = 1
         }, token).ConfigureAwait(false);
         lock (_gate) _captureActive = true;
@@ -722,7 +722,9 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
                 surface.PresentFrame(data.GetBytesFromBase64(), expected);
             }
             else _view.PresentFrame(data.GetBytesFromBase64());
-            RequestSettledCapture();
+            // Do not recursively request another still on every compositor event.
+            // An in-flight still may no longer replace this newer frame.
+            Interlocked.Exchange(ref _settledRevision, Interlocked.Increment(ref _contentRevision));
         }
         catch (FormatException) { EmitDiagnostic("invalid screencast frame"); }
         finally
@@ -836,6 +838,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
                 }
                 var generation = Interlocked.Read(ref _documentGeneration);
                 var png = await CaptureSettledFrameAsync().ConfigureAwait(false);
+                if (Volatile.Read(ref _contentRevision) != revision) continue;
                 Interlocked.Exchange(ref _settledRevision, revision);
                 if (png is null) continue;
                 if (!SettledCaptureCanRun()) return;
