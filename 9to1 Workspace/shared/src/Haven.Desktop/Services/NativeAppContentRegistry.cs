@@ -13,7 +13,12 @@ namespace Haven.Desktop.Services;
 /// This is an implementation binding, not a second app catalogue or a grant.
 /// </summary>
 internal sealed record NativeAppContentRegistration(Guid AppId, string AppKey,
-    HavenAppRouteKind RouteKind, IBrowseAppContentFactory Factory);
+    HavenAppRouteKind RouteKind, IBrowseAppContentFactory Factory)
+{
+    // Optional pure constraint on the exact request's supported route shape.
+    // It must never acquire an owner, perform I/O, or grant permission.
+    internal Func<BrowseAppContentRequest, bool>? RecognizesRequest { get; init; }
+}
 
 /// <summary>
 /// Native tabs and standalone presentations use this same registry. The existing
@@ -121,14 +126,16 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
         if (request.TabId == Guid.Empty || request.Address.Namespace != AppContentNamespace.NativeApp
             || string.IsNullOrWhiteSpace(request.ProfileId))
             throw new UnauthorizedAccessException("A native app requires an original tab and Home profile context.");
-        if (!_bindings.TryGetValue(request.Address.Authority, out var binding))
+        if (!_bindings.TryGetValue(request.Address.Authority, out var binding) ||
+            binding.RecognizesRequest is { } recognizes && !recognizes(request))
             throw new NativeAppContentAdmissionRefusal(request, this);
         return new RegisteredSession(this, request, binding);
     }
 
-    /// <summary>The registry's own proof that the binding lookup above found nothing.
-    /// It is constructed only at that lookup, before any session, owner or view exists,
-    /// and names the exact request it answers. Nothing else may create this proof.</summary>
+    /// <summary>The registry's own proof that no registered binding accepts the exact
+    /// request's route shape. It is constructed only at that initial lookup/pure route
+    /// check, before any session, owner or view exists, and names the exact request it
+    /// answers. Nothing else may create this proof.</summary>
     internal sealed class NativeAppContentAdmissionRefusal(BrowseAppContentRequest request,
         IBrowseAppContentFactory issuingFactory) : BrowseNativeAdmissionRefusal(request, issuingFactory),
         CakeOS.Cui.Runtime.ICuiSettledActionFailure

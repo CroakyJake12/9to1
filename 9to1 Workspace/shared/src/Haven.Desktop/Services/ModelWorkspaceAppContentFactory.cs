@@ -29,7 +29,14 @@ internal sealed class ModelWorkspaceAppContentFactory : IBrowseAppContentFactory
     {
         var mode = BuiltInModeSeed.Modes.Single(item => item.Key == "plan");
         return new(mode.Id, mode.Key, HavenAppRouteKind.Plan,
-            new ModelWorkspaceAppContentFactory(services, home, app, host, mode with { Name = "Planner" }) { PlannerPage = open });
+            new ModelWorkspaceAppContentFactory(services, home, app, host, mode with { Name = "Planner" }) { PlannerPage = open })
+        {
+            // The registry can prove no owner was acquired for an invalid Planner
+            // route or private request. The actual factory independently enforces
+            // the very same grammar and the original local-profile admission.
+            RecognizesRequest = request => request.Privacy == BrowserTabPrivacy.Standard &&
+                PlannerTaskAddress.TryReadRoute(request.Address, out _)
+        };
     }
 
     internal static NativeAppContentRegistration Local(IServiceProvider services, HomeNativeWindowsComposition home,
