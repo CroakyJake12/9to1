@@ -49,13 +49,50 @@ public sealed partial class NewChatPage
         {
             try
             {
-                await AwaitChatOriginalAsync(_messageAttachments.DeleteAsync(attachmentId, RequireChatOriginal().Token));
+                var owner = OriginalDraftInputOwner;
+                if (UsesExactOriginalDraftWrite(owner))
+                {
+                    if (!_pendingAttachmentIds.Remove(attachmentId))
+                        throw new InvalidOperationException("Only an attached pending source of this composer can be removed.");
+                    var detached = CaptureOriginalDraftMutation(owner,
+                        CaptureUnsentDraftText(_composerInput.Text, _scene.QueuedComposerMessages), _pendingAttachmentIds)
+                        with { RemovePendingAttachmentIds = [attachmentId] };
+                    Interlocked.Increment(ref _originalDraftDetachInFlight);
+                    try
+                    {
+                        await AwaitChatOriginalAsync(EnqueueOriginalDraftMutationAsync(detached));
+                        detached.DemandNoConflict();
+                        if (!detached.WriteAcknowledged)
+                            throw new InvalidOperationException("The original pending attachment detach was not acknowledged.");
+                    }
+                    catch
+                    {
+                        // The original chip/source remains local on refusal. Do not
+                        // restore it into a different conversation or branch.
+                        lock (_originalDraftGate)
+                            if (!detached.WriteAcknowledged && OriginalDraftInputOwner.Id == owner.Id &&
+                                _originalDraftBranches.GetValueOrDefault(owner.Id) == (detached.ResolvedBranchId ?? detached.BranchId))
+                                _pendingAttachmentIds.Add(attachmentId);
+                        throw;
+                    }
+                    finally { Interlocked.Decrement(ref _originalDraftDetachInFlight); }
+                }
+                else await AwaitChatOriginalAsync(_messageAttachments.DeleteAsync(attachmentId, RequireChatOriginal().Token));
                 changed = _persistedAttachments.RemoveAll(item => item.Id == attachmentId) > 0;
                 _pendingAttachmentIds.Remove(attachmentId);
                 if (_attachmentSourcePaths.Remove(attachmentId, out var sourcePath))
                     _taskAttachments.RemoveFile(sourcePath);
                 await AwaitChatOriginalAsync(RefreshPersistedAttachmentPromptContextAsync());
-                await AwaitChatOriginalAsync(SavePendingAttachmentDraftAsync());
+                if (!UsesExactOriginalDraftWrite(owner) &&
+                    !await AwaitChatOriginalAsync(SavePendingAttachmentDraftAsync())) return;
+            }
+            catch (ConversationDraftConflictException conflict)
+            {
+                // Exact CAS rejection is an expected, reversible local disposition.
+                // The chip has been restored above; do not turn it into a fatal
+                // original-lifetime close failure after the user resolves the draft.
+                _scene.SetStatus("The attachment could not be removed: " + conflict.Message);
+                return;
             }
             catch (Exception exception) when (exception is IOException or InvalidOperationException or UnauthorizedAccessException)
             {
@@ -105,6 +142,8 @@ public sealed partial class NewChatPage
 
     private async Task LoadPendingPersistedAttachmentsOriginalBodyAsync(Conversation conversation, ConversationPresentationSnapshot? presentation)
     {
+        if (presentation is null && UsesExactOriginalDraftWrite(conversation))
+            presentation = await AwaitChatOriginalAsync(ReadOriginalPersistedChatSnapshotAsync(conversation, waitForDraftWrites: true));
         // The genuine newer composer revision wins over a held stored read. For
         // the shared persisted Chat path no stale attachment/catalogue restoration
         // should clear any newer owner's pending state either.
@@ -154,7 +193,12 @@ public sealed partial class NewChatPage
                 RememberOriginalDraftBranch(conversation.Id, branch.Id);
                 draft = await AwaitChatOriginalAsync(_conversationProduction.GetDraftAsync(conversation.Id, branch.Id, RequireChatOriginal().Token));
             }
-            if (presentation is not null) RememberOriginalDraftBranch(conversation.Id, branch.Id);
+            if (presentation is not null)
+            {
+                RememberOriginalDraftBranch(conversation.Id, branch.Id);
+                if (UsesExactOriginalDraftWrite(conversation))
+                    RememberOriginalDraftWriteOwner(presentation.Conversation, branch.Id, draft);
+            }
             if (draft is null) return;
 
             // The SAME canonical draft owns text and pending attachments. Restore the text
@@ -203,21 +247,42 @@ public sealed partial class NewChatPage
         using var originalCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, RequireChatOriginal().Token);
         cancellationToken = originalCancellation.Token;
         if (_conversationProduction is null || _conversation.IsTemporary) return null;
-        var branch = await AwaitChatOriginalAsync(_conversationProduction.GetCurrentBranchAsync(_conversation.Id, cancellationToken))
-                     ?? await AwaitChatOriginalAsync(_conversationProduction.EnsureRootBranchAsync(_conversation.Id, cancellationToken));
-        RememberOriginalDraftBranch(_conversation.Id, branch.Id);
+        var target = _conversation;
+        var branch = await AwaitChatOriginalAsync(_conversationProduction.GetCurrentBranchAsync(target.Id, cancellationToken))
+                     ?? await AwaitChatOriginalAsync(_conversationProduction.EnsureRootBranchAsync(target.Id, cancellationToken));
+        if (UsesExactOriginalDraftWrite(target))
+        {
+            lock (_originalDraftGate)
+            {
+                if (_originalDraftBranches.TryGetValue(target.Id, out var shownBranch))
+                {
+                    if (shownBranch != branch.Id)
+                        throw new InvalidOperationException("The original composer branch changed. Reopen before attaching a file.");
+                }
+                else if (!_locallyMintedDraftIdentities.Contains(target.Id))
+                    throw new InvalidOperationException("The original composer has no admitted branch. Reopen before attaching a file.");
+            }
+        }
+        RememberOriginalDraftBranch(target.Id, branch.Id);
         return branch.Id;
     }
 
-    private Task SavePendingAttachmentDraftAsync(CancellationToken cancellationToken = default) => RunChatNestedOriginalAsync(() => SavePendingAttachmentDraftOriginalBodyAsync(cancellationToken));
+    private Task<bool> SavePendingAttachmentDraftAsync(CancellationToken cancellationToken = default) =>
+        RunChatNestedOriginalAsync(() => SavePendingAttachmentDraftOriginalBodyAsync(cancellationToken));
 
     /// <summary>Enrols a current composer+attachment snapshot on the SAME keyed ordering chain
     /// every canonical draft mutation uses. Returns the chain tail, which is the durability
     /// acknowledgement for this exact snapshot.</summary>
-    private Task SavePendingAttachmentDraftOriginalBodyAsync(CancellationToken cancellationToken = default)
+    private async Task<bool> SavePendingAttachmentDraftOriginalBodyAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return EnqueueOriginalDraftMutationAsync(CaptureOriginalDraftMutation(OriginalDraftInputOwner, _composerInput.Text, _pendingAttachmentIds));
+        var mutation = CaptureOriginalDraftMutation(OriginalDraftInputOwner, _composerInput.Text, _pendingAttachmentIds);
+        await EnqueueOriginalDraftMutationAsync(mutation).ConfigureAwait(false);
+        // Keep a typed conflict as the actual mutation's local refusal, not a
+        // failed nested original. Every caller must stop its intended follow-on
+        // branch/import publication on false. Real storage/authority failures
+        // still throw and retain their original failure custody.
+        return mutation.Conflict is null;
     }
 
     // ---- canonical conversation draft ---------------------------------------------------
@@ -238,7 +303,14 @@ public sealed partial class NewChatPage
     /// snapshot carries it, so a DELAYED write cannot silently retarget a draft at whatever
     /// branch happens to be current when that write finally executes.</summary>
     private readonly Dictionary<Guid, Guid> _originalDraftBranches = [];
+    private readonly Dictionary<(Guid Conversation, Guid Branch), ConversationDraftWriteOwner> _originalDraftOwners = [];
+    private readonly Dictionary<(Guid Conversation, Guid Branch), ConversationDraftWriteOwner> _mintedDraftOwners = [];
+    // Only locally minted identities may initialize an exact absent-draft baseline
+    // without a prior stored snapshot. A reopened existing conversation never can.
+    private readonly HashSet<Guid> _locallyMintedDraftIdentities = [];
+    private int _originalDraftDetachInFlight;
     private long _originalComposerRevision;
+    private long _originalDraftWriteVersion;
     /// <summary>The text the draft machinery last observed in the composer. Instruction
     /// invalidation is NOT a text edit: the same element also raises it for caret, focus, state
     /// and motion updates, so a text-change comparison is the only honest edit signal.</summary>
@@ -262,19 +334,27 @@ public sealed partial class NewChatPage
     private Conversation OriginalDraftInputOwner => _originalDraftInputOwner ?? _conversation;
 
     private sealed record OriginalDraftMutation(Conversation Target, string Content, Guid[] AttachmentIds, Guid? BranchId,
-        string? CatalogueReferences = null)
+        string? CatalogueReferences = null, ConversationDraftWriteOwner? CapturedOwner = null, bool LocallyMinted = false)
     {
         // This is the destination of THIS mutation's actual canonical write, never a live
         // alias for whichever branch becomes current later. Access is under _originalDraftGate.
         public bool PublishRegularOnDeparture { get; set; }
         public bool DraftCommitted { get; set; }
+        public bool WriteAcknowledged { get; set; }
+        public ConversationDraftWriteOwner? WriteOwner { get; set; } = CapturedOwner;
+        public Guid[] RemovePendingAttachmentIds { get; init; } = [];
+        public ConversationDraftConflictException? Conflict { get; set; }
+        public void DemandNoConflict() { if (Conflict is not null) throw Conflict; }
         public Guid? ResolvedBranchId { get; private set; } = BranchId;
         public void BindResolvedBranch(Guid branchId) => ResolvedBranchId = branchId;
 
         public bool HasSameInputAs(OriginalDraftMutation other) =>
             Target.Id == other.Target.Id && string.Equals(Content, other.Content, StringComparison.Ordinal) &&
             AttachmentIds.SequenceEqual(other.AttachmentIds) &&
-            string.Equals(CatalogueReferences, other.CatalogueReferences, StringComparison.Ordinal);
+            string.Equals(CatalogueReferences, other.CatalogueReferences, StringComparison.Ordinal) &&
+            RemovePendingAttachmentIds.SequenceEqual(other.RemovePendingAttachmentIds) &&
+            (ReferenceEquals(WriteOwner, other.WriteOwner) || LocallyMinted && other.LocallyMinted &&
+                (WriteOwner is null || other.WriteOwner is null));
 
         /// <summary>The exact accepted identity of one snapshot: owning conversation, text,
         /// captured attachment ids and captured branch. A later edit, a different attachment set,
@@ -320,8 +400,30 @@ public sealed partial class NewChatPage
         lock (_originalDraftGate)
         {
             var known = _originalDraftBranches.TryGetValue(target.Id, out var branchId);
+            var owner = known ? _originalDraftOwners.GetValueOrDefault((target.Id, branchId)) : null;
             return new(target, content ?? string.Empty, attachmentIds.OrderBy(id => id).ToArray(),
-                known ? branchId : null, _draftCatalogueOwner == target.Id ? _draftCatalogue : null);
+                known ? branchId : null, _draftCatalogueOwner == target.Id ? _draftCatalogue : null,
+                owner, _locallyMintedDraftIdentities.Contains(target.Id));
+        }
+    }
+
+    private bool UsesExactOriginalDraftWrite(Conversation conversation) =>
+        UsesSharedPersistedChatSnapshot(conversation) && _conversationProduction is IConversationDraftCompareExchangeRepository;
+
+    private void RememberLocallyMintedDraftIdentity(Conversation conversation)
+    {
+        if (conversation.Mode != HavenMode.Chat || conversation.Kind != ConversationKind.Chat) return;
+        lock (_originalDraftGate) _locallyMintedDraftIdentities.Add(conversation.Id);
+    }
+
+    private void RememberOriginalDraftWriteOwner(Conversation conversation, Guid branchId, ConversationDraft? expected)
+    {
+        if (!UsesExactOriginalDraftWrite(conversation)) return;
+        lock (_originalDraftGate)
+        {
+            _locallyMintedDraftIdentities.Remove(conversation.Id);
+            _originalDraftOwners[(conversation.Id, branchId)] = new(conversation, branchId, expected);
+            Interlocked.Increment(ref _originalDraftWriteVersion);
         }
     }
 
@@ -369,12 +471,18 @@ public sealed partial class NewChatPage
     /// the composer is deliberately clear and the outcome is unknown, so the SAME committed-input
     /// acknowledgement owns that retirement instead of this flush deleting a draft the send may
     /// still have to restore.</summary>
-    private Task FlushOriginalConversationDraftAsync(OriginalDraftTransition transition)
+    private async Task<ConversationDraftConflictException?> TryFlushOriginalConversationDraftAsync(OriginalDraftTransition transition)
     {
-        if (_originalSendInFlight) return Task.CompletedTask;
+        if (_originalSendInFlight) return null;
         transition.Outgoing.PublishRegularOnDeparture = true;
-        var acknowledgement = EnqueueOriginalDraftMutationAsync(transition.Outgoing);
-        return acknowledgement ?? Task.CompletedTask;
+        await EnqueueOriginalDraftMutationAsync(transition.Outgoing).ConfigureAwait(false);
+        return transition.Outgoing.Conflict;
+    }
+
+    private async Task FlushOriginalConversationDraftAsync(OriginalDraftTransition transition)
+    {
+        if (await TryFlushOriginalConversationDraftAsync(transition).ConfigureAwait(false) is { } conflict)
+            throw conflict;
     }
 
     /// <summary>Retires the canonical draft of a GENUINELY COMMITTED input. Only the exact
@@ -386,6 +494,7 @@ public sealed partial class NewChatPage
         if (_conversationProduction is null || accepted.Target.IsTemporary) return;
         if (accepted.DraftAcknowledgement is { } acknowledgement)
             await RequireChatOriginal().AwaitAsync(acknowledgement).ConfigureAwait(false);
+        if (accepted.Consumed.Conflict is not null) return; // Never retry a rejected owner's draft as a cleanup.
         // The pre-seal final-draft owner already waits for this send. It captures the settled
         // outcome; admitting or awaiting a new mutation here would join that owner back to self.
         lock (_originalDraftGate)
@@ -400,7 +509,10 @@ public sealed partial class NewChatPage
                 ResetDraftCatalogue();
             if (_originalWork.IsRetiring) return;
         }
-        _ = EnqueueOriginalDraftMutationAsync(new OriginalDraftMutation(accepted.Target, string.Empty, [], accepted.Consumed.ResolvedBranchId));
+        // Keep the original accepted-input owner's exact baseline. A later other
+        // view's draft cannot be retired merely because its conversation id matches.
+        _ = EnqueueOriginalDraftMutationAsync(new OriginalDraftMutation(accepted.Target, string.Empty, [],
+            accepted.Consumed.ResolvedBranchId, CapturedOwner: accepted.Consumed.WriteOwner, LocallyMinted: accepted.Consumed.LocallyMinted));
     }
 
     private Task EnqueueOriginalDraftMutationAsync(OriginalDraftMutation mutation)
@@ -410,9 +522,12 @@ public sealed partial class NewChatPage
             return Task.CompletedTask;
         lock (_originalDraftGate)
         {
-            if (_originalDraftQueued is { } queued && queued.SameAs(mutation))
+            // Exact writes return their own acknowledged disposition. Do not
+            // deduplicate a separate transition onto an unknown conflict outcome.
+            if (!UsesExactOriginalDraftWrite(mutation.Target) && _originalDraftQueued is { } queued && queued.SameAs(mutation))
                 return _originalDraftChain ?? Task.CompletedTask;
             _originalDraftQueued = mutation;
+            Interlocked.Increment(ref _originalDraftWriteVersion);
             _originalDraftChain = AdmitOriginalDraftMutationAsync(_originalDraftChain, mutation);
             return _originalDraftChain;
         }
@@ -513,6 +628,7 @@ public sealed partial class NewChatPage
             _pendingAttachmentIds);
         final.PublishRegularOnDeparture = true;
         await WriteOriginalDraftAsync(final).ConfigureAwait(false);
+        final.DemandNoConflict();
         if (final.DraftCommitted && !final.Target.IsTemporary && final.Target.Id == ConversationId &&
             final.Target.SpaceId == _conversation.SpaceId && HasSavedConversationRoute)
             SavedDepartureDraftId = final.Target.Id;
@@ -550,6 +666,8 @@ public sealed partial class NewChatPage
             }
         }
         var branchId = mutation.BranchId;
+        if (UsesExactOriginalDraftWrite(target) && mutation.WriteOwner is null && !mutation.LocallyMinted)
+            throw new InvalidOperationException("The original persisted composer has no admitted draft baseline. Reopen it before editing.");
         if (branchId is null)
         {
             var branch = await _conversationProduction.GetCurrentBranchAsync(target.Id, CancellationToken.None).ConfigureAwait(false);
@@ -560,10 +678,69 @@ public sealed partial class NewChatPage
         if (branchId is null) return;
         lock (_originalDraftGate)
         {
-            RememberOriginalDraftBranch(target.Id, branchId.Value);
+            // An old, explicitly captured outgoing branch can settle without
+            // changing whichever branch the live presentation now owns.
+            if (!UsesExactOriginalDraftWrite(target) || !_originalDraftBranches.ContainsKey(target.Id))
+                RememberOriginalDraftBranch(target.Id, branchId.Value);
             // Bind THIS actual write, including an accepted send that captured its same input
             // before resolution. A newer queued mutation is a distinct object and stays intact.
             mutation.BindResolvedBranch(branchId.Value);
+        }
+        if (UsesExactOriginalDraftWrite(target) && _conversationProduction is IConversationDraftCompareExchangeRepository exact)
+        {
+            ConversationDraftWriteOwner owner;
+            lock (_originalDraftGate)
+            {
+                // A later load may replace this key's owner; an admitted snapshot
+                // MUST retain the owner it captured. Only a locally minted id may
+                // join its own first unresolved canonical branch acknowledgement.
+                if (mutation.WriteOwner is { } captured) owner = captured;
+                else if (mutation.LocallyMinted)
+                {
+                    var key = (target.Id, branchId.Value);
+                    if (!_mintedDraftOwners.TryGetValue(key, out owner!))
+                        _mintedDraftOwners[key] = owner = new(target, branchId.Value, expected: null);
+                    // A genuine later load replaces the live owner, not the
+                    // already-admitted minted owner's baseline.
+                    if (_locallyMintedDraftIdentities.Contains(target.Id))
+                        _originalDraftOwners.TryAdd(key, owner);
+                    mutation.WriteOwner = owner;
+                }
+                else throw new InvalidOperationException("The original persisted composer has no admitted draft baseline. Reopen it before editing.");
+            }
+            if (owner.Conversation.Id != target.Id || owner.BranchId != branchId.Value)
+                throw new InvalidOperationException("The queued draft belongs to another original branch.");
+            ConversationPresentationReader.DemandSameScope(owner.Conversation, target);
+            try
+            {
+                // The existing ordered original lifetime already admitted this
+                // local durability write (including exact outgoing/pre-seal writes).
+                // Recheck durable scope inside the transaction; do not bind to the
+                // currently selected page or grant any new resource access.
+                var receipt = await owner.CommitAsync(exact, mutation.Content, mutation.AttachmentIds,
+                    mutation.CatalogueReferences, preserveCatalogueReferences: false, mutation.RemovePendingAttachmentIds,
+                    _ => Task.CompletedTask, _ => Task.CompletedTask, CancellationToken.None).ConfigureAwait(false);
+                mutation.WriteAcknowledged = true;
+                mutation.DraftCommitted = receipt.Disposition != ConversationDraftWriteDisposition.UnchangedSuperseded &&
+                    receipt.Draft is not null;
+            }
+            catch (ConversationDraftConflictException conflict)
+            {
+                mutation.Conflict = conflict;
+                // Storage refusal is not a fake acknowledged draft. Background
+                // autosaves keep the actual composer/chips and report the conflict;
+                // departure awaits this exact mutation and refuses before sealing.
+                if (!_originalWork.IsRetiring)
+                    await InvokeOriginalChatUiAsync(() =>
+                    {
+                        bool same;
+                        lock (_originalDraftGate)
+                            same = OriginalDraftInputOwner.Id == target.Id &&
+                                _originalDraftBranches.GetValueOrDefault(target.Id) == branchId.Value;
+                        if (same) SetProjectionStatus(conflict.Message);
+                    }).ConfigureAwait(false);
+            }
+            return;
         }
         if (mutation.AttachmentIds.Length == 0 && mutation.CatalogueReferences is null && string.IsNullOrWhiteSpace(mutation.Content))
         {

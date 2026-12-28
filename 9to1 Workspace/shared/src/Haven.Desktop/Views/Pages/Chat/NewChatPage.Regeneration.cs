@@ -79,9 +79,10 @@ public sealed partial class NewChatPage
             await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() => outgoing = CaptureOriginalDraftTransition()));
             var captured = outgoing ?? throw new InvalidOperationException("The outgoing branch draft could not be captured.");
             if (mode == ResponseRegenerationMode.NewBranch)
-                await AwaitChatOriginalAsync(FlushOriginalConversationDraftAsync(captured));
-            else
-                await AwaitChatOriginalAsync(SavePendingAttachmentDraftAsync());
+            {
+                if (await AwaitChatOriginalAsync(TryFlushOriginalConversationDraftAsync(captured)) is not null) return;
+            }
+            else if (!await AwaitChatOriginalAsync(SavePendingAttachmentDraftAsync())) return;
             var branch = await AwaitChatOriginalAsync(_versioning.PrepareRegenerationAsync(
                 originalConversation.Id, message.Id, isLatest, mode, RequireChatOriginal().Token));
             if (branch.Id == Guid.Empty || branch.ConversationId != originalConversation.Id)

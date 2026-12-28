@@ -863,6 +863,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                         await ExecuteActionOnUiAsync(action, linked.Token);
                     }
                     catch (SpacesWorkspaceActionRefusal refusal) { ReportWorkspaceActionRefusal(refusal.Message); }
+                    catch (ConversationDraftConflictException refusal) { ReportWorkspaceActionRefusal(refusal.Message); }
                     catch (SpacesHistoryAuthorityRefusal refusal) { ReportWorkspaceActionRefusal(refusal.Message); }
                 }
                 finally { ExecutingCommand.Value = previous; }
@@ -2104,6 +2105,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                         await OpenSidebarItemOnUiAsync(sidebarItemId, linked.Token, originatingSettlement);
                     }
                     catch (SpacesWorkspaceActionRefusal refusal) { ReportWorkspaceActionRefusal(refusal.Message); }
+                    catch (ConversationDraftConflictException refusal) { ReportWorkspaceActionRefusal(refusal.Message); }
                     catch (SpacesHistoryAuthorityRefusal refusal) { ReportWorkspaceActionRefusal(refusal.Message); }
                 }
                 finally
@@ -2319,6 +2321,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                         // permanently unclosable.
                         ReportWorkspaceActionRefusal(refusal.Message);
                     }
+                    catch (ConversationDraftConflictException refusal) { ReportWorkspaceActionRefusal(refusal.Message); }
                     catch (SpacesHistoryAuthorityRefusal refusal) { ReportWorkspaceActionRefusal(refusal.Message); }
                 }
                 finally
