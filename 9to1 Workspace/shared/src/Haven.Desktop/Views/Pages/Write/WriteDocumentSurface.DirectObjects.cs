@@ -218,7 +218,7 @@ internal sealed partial class WriteDocumentSurface
 
         if (block.Media is not null)
         {
-            if (_objectDragMode == WriteObjectDragMode.Resize)
+            if (_objectDragMode == WriteObjectDragMode.Resize && (Math.Abs(dx) >= 1 || Math.Abs(dy) >= 1))
                 changed = input.Modifiers.HasFlag(HavenKeyModifiers.Shift)
                     ? _editor.RotateSelectedMedia(dx * .35)
                     : _editor.ResizeSelectedMedia(_startMediaWidth + dx, _startMediaHeight + dy);
