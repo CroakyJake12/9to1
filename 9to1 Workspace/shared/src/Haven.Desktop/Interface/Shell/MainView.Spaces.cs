@@ -235,7 +235,7 @@ public sealed partial class MainView
         RetainOriginalCanonicalPage(page);
         AddOrSelectTab(
             conversationId is { } id ? $"space-chat-cui-{id:N}" : $"space-chat-cui-{Guid.NewGuid():N}",
-            "Chat Space (CUI)",
+            "Team Chat",
             page,
             true,
             HavenSurface.Spaces,

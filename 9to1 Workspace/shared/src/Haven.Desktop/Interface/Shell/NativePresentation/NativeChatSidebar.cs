@@ -77,6 +77,7 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
 
         _scene.SearchChanged += OnSearchChanged;
         _scene.NewChatRequested += OnNewChatRequested;
+        _scene.TeamChatRequested += OnTeamChatRequested;
         _scene.NewGroupRequested += OnNewGroupRequested;
         _scene.SpacePickerRequested += OnSpacePickerRequested;
         _scene.ConversationActionRequested += OnConversationActionRequested;
@@ -93,6 +94,9 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
 
     /// <summary>Raised when the user asks to manage Spaces from the sidebar picker.</summary>
     internal event EventHandler? ManageSpacesRequested;
+
+    /// <summary>Raised when the user asks to open multi-agent Team Chat from the sidebar.</summary>
+    internal event EventHandler? TeamChatRequested;
 
     private async Task LoadSpaceScopeAsync()
     {
@@ -467,6 +471,8 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
         if (_publishedGeneration == _refreshGeneration) Render();
     }
 
+    private void OnTeamChatRequested(object? sender, EventArgs e) => TeamChatRequested?.Invoke(this, EventArgs.Empty);
+
     private async void OnNewChatRequested(object? sender, EventArgs e)
     {
         try { await StartChatAsync(null); }
@@ -766,6 +772,7 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
         _disposed = true;
         _scene.SearchChanged -= OnSearchChanged;
         _scene.NewChatRequested -= OnNewChatRequested;
+        _scene.TeamChatRequested -= OnTeamChatRequested;
         _scene.NewGroupRequested -= OnNewGroupRequested;
         _scene.SpacePickerRequested -= OnSpacePickerRequested;
         _scene.ConversationActionRequested -= OnConversationActionRequested;
