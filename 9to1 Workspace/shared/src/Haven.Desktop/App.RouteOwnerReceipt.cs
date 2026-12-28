@@ -109,7 +109,8 @@ public sealed partial class App
                 !ReferenceEquals(current.View, registered.View) || !Mounted(current.View, window))
                 return new { shell = "UnifiedWorkspaceHost", status = "unknown", reason = "mount-changed" };
             return new { shell = "UnifiedWorkspaceHost", edition = "Unified", routeCategory = registered.RouteKind,
-                registered.AppKey, registered.Factory, registered.Session, status = "mounted", pageOwner = CodeIdentity(registered.View.GetType()),
+                appKey = registered.AppKey, factoryOwner = CodeIdentity(registered.Factory), sessionOwner = CodeIdentity(registered.Session),
+                status = "mounted", pageOwner = CodeIdentity(registered.View.GetType()),
                 directChildOwner = registered.View is ContentControl { Content: Control child } && Mounted(child, window) ? CodeIdentity(child.GetType()) : null,
                 layout, sharedOverlay };
         }

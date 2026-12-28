@@ -33,7 +33,8 @@ public sealed partial class CuiControlLoader : IDisposable
     {
         Dispatcher.UIThread.VerifyAccess();
         return LoadedSources.TryGetValue(root, out var stamp) && stamp.Loader.TryGetTarget(out var loader) &&
-            !loader._disposed && ReferenceEquals(root, loader._effectRoot) ? stamp.Origin : null;
+            !loader._disposed && ReferenceEquals(root, loader._effectRoot)
+            ? stamp.Origin with { DispatcherType = loader._actionDispatcher?.GetType().FullName } : null;
     }
 
     private readonly CancellationTokenSource _lifetime = new();

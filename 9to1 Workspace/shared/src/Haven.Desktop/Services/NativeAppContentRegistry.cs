@@ -66,8 +66,8 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
     // read token) and the resulting durable location without exposing the inner session.
     // Metadata-only observation of the registered owner; this is never a new app registry,
     // a navigation action, or a reusable admission token. The caller must still prove mounting.
-    internal sealed record MountedOwnerObservation(string AppKey, string RouteKind, string Factory,
-        string Session, Control View);
+    internal sealed record MountedOwnerObservation(string AppKey, string RouteKind, Type Factory,
+        Type Session, Control View);
     internal static MountedOwnerObservation? ObserveMountedOwner(IBrowseAppContentSession? session,
         Guid tabId, string profileId) => session is RegisteredSession owner
             ? owner.ObserveMountedOwner(tabId, profileId) : null;
@@ -232,8 +232,8 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
                 if (!IsExactOwnerCurrent(inner, address)) return null;
                 var view = WithinOriginal(() => inner.OriginalNativeView);
                 return IsExactOwnerCurrent(inner, address)
-                    ? new(_binding.AppKey, _binding.RouteKind.ToString(), _binding.Factory.GetType().FullName!,
-                        inner.GetType().FullName!, view) : null;
+                    ? new(_binding.AppKey, _binding.RouteKind.ToString(), _binding.Factory.GetType(),
+                        inner.GetType(), view) : null;
             }
         }
 
