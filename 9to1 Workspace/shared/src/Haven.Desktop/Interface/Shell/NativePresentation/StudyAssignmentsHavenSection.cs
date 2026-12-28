@@ -1,3 +1,4 @@
+using Haven.Core;
 using Haven.UI;
 using Haven.UI.Components;
 using HavenButton = Haven.UI.Components.Button;
@@ -11,7 +12,10 @@ internal sealed record StudyAssignmentSidebarEntry(
     string Title,
     string Subtitle,
     bool Completed,
-    bool Overdue);
+    bool Overdue)
+{
+    public PlannerStudyAssignment? RenderedAssignment { get; init; }
+}
 
 internal enum StudyAssignmentSidebarAction
 {
@@ -20,7 +24,10 @@ internal enum StudyAssignmentSidebarAction
     Complete
 }
 
-internal sealed record StudyAssignmentSidebarRequest(Guid PlanTaskId, StudyAssignmentSidebarAction Action);
+internal sealed record StudyAssignmentSidebarRequest(Guid PlanTaskId, StudyAssignmentSidebarAction Action)
+{
+    public PlannerStudyAssignment? RenderedAssignment { get; init; }
+}
 
 /// <summary>
 /// Product-owned Haven.UI section that projects canonical Study/Plan assignments into the shared native sidebar.
@@ -29,6 +36,7 @@ internal sealed class StudyAssignmentsHavenSection : IDisposable
 {
     private readonly DynamicUI _dynamicUi;
     private readonly Dictionary<string, DynamicUIItem> _items = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, StudyAssignmentSidebarEntry> _rendered = new(StringComparer.Ordinal);
     private bool _disposed;
 
     public StudyAssignmentsHavenSection(Page root)
@@ -95,6 +103,7 @@ internal sealed class StudyAssignmentsHavenSection : IDisposable
         {
             _dynamicUi.DeleteItem("StudyAssignmentRows", stale);
             _items.Remove(stale);
+            _rendered.Remove(stale);
         }
 
         for (var index = 0; index < entries.Count; index++)
@@ -113,9 +122,9 @@ internal sealed class StudyAssignmentsHavenSection : IDisposable
             {
                 item = _dynamicUi.CreateItem("StudyAssignmentSidebarRow", "StudyAssignmentRows", id, values, index);
                 _items[id] = item;
-                Wire(item, "Open", () => ActionRequested?.Invoke(this, new(entry.PlanTaskId, StudyAssignmentSidebarAction.OpenPlan)));
-                Wire(item, "Edit", () => ActionRequested?.Invoke(this, new(entry.PlanTaskId, StudyAssignmentSidebarAction.EditDeadline)));
-                Wire(item, "Complete", () => ActionRequested?.Invoke(this, new(entry.PlanTaskId, StudyAssignmentSidebarAction.Complete)));
+                Wire(item, "Open", () => Publish(id, item, StudyAssignmentSidebarAction.OpenPlan));
+                Wire(item, "Edit", () => Publish(id, item, StudyAssignmentSidebarAction.EditDeadline));
+                Wire(item, "Complete", () => Publish(id, item, StudyAssignmentSidebarAction.Complete));
             }
             else
             {
@@ -124,12 +133,23 @@ internal sealed class StudyAssignmentsHavenSection : IDisposable
                 if (currentIndex != index) _dynamicUi.MoveItem("StudyAssignmentRows", id, index);
             }
 
+            // Callback observes the exact last displayed snapshot, not a newer
+            // background-loaded assignment which the row has not rendered yet.
+            _rendered[id] = entry;
             item.GetComponent<HavenButton>("Open").Accessibility.AccessibleName = $"Open {entry.Title} in Plan";
             item.GetComponent<HavenButton>("Edit").Accessibility.AccessibleName = $"Edit deadline for {entry.Title}";
             var complete = item.GetComponent<HavenButton>("Complete");
             complete.Accessibility.AccessibleName = entry.Completed ? $"{entry.Title} completed" : $"Complete {entry.Title}";
             complete.SetValue(HavenProperties.Enabled, !entry.Completed);
         }
+    }
+
+    private void Publish(string id, DynamicUIItem owner, StudyAssignmentSidebarAction action)
+    {
+        if (_disposed || !_items.TryGetValue(id, out var current) || !ReferenceEquals(current, owner) ||
+            !_rendered.TryGetValue(id, out var rendered)) return;
+        ActionRequested?.Invoke(this, new(rendered.PlanTaskId, action)
+        { RenderedAssignment = rendered.RenderedAssignment });
     }
 
     private static void Wire(DynamicUIItem item, string componentName, Action action)
@@ -144,5 +164,6 @@ internal sealed class StudyAssignmentsHavenSection : IDisposable
         _disposed = true;
         ActionRequested = null;
         _items.Clear();
+        _rendered.Clear();
     }
 }

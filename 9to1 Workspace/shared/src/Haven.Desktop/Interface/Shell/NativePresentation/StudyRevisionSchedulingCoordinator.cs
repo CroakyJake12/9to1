@@ -76,9 +76,13 @@ internal sealed class StudyRevisionSchedulingCoordinator
 
         try
         {
+            var captured = StudyPlanningCapture.Demand(_studyPlanner);
             var lessonsTask = _containers.GetLessonsAsync(subjectId, CancellationToken.None);
             var assignmentsTask = _studyPlanner.GetAssignmentsAsync(subjectId, includeCompleted: true, CancellationToken.None);
-            await Task.WhenAll(lessonsTask, assignmentsTask);
+            var listsTask = captured.ReadActiveListsAsync(CancellationToken.None);
+            await Task.WhenAll(lessonsTask, assignmentsTask, listsTask);
+            StudyPlanningCapture.DemandSubject(_sidebar, subjectId);
+            var displayed = StudyPlanningCapture.ActiveOptions(listsTask.Result);
 
             var lessonOptions = new List<StudyRevisionLessonOption>
             {
@@ -91,13 +95,9 @@ internal sealed class StudyRevisionSchedulingCoordinator
                     item.Id,
                     string.IsNullOrWhiteSpace(item.TopicGroup) ? item.Name : $"{item.TopicGroup} · {item.Name}")));
 
-            var collectionId = assignmentsTask.Result.FirstOrDefault()?.Task.CollectionId ?? PlannerDefaults.CollegeCollectionId;
             ShowRevisionModal(
-                _sidebar.Scene.Root,
-                lessonOptions,
-                collectionId,
-                subjectId,
-                TimeZoneInfo.Local.Id);
+                _sidebar.Scene.Root, lessonOptions, captured, displayed, assignmentsTask.Result,
+                subjectId, TimeZoneInfo.Local.Id);
         }
         catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException)
         {
@@ -108,7 +108,9 @@ internal sealed class StudyRevisionSchedulingCoordinator
     private void ShowRevisionModal(
         Page root,
         IReadOnlyList<StudyRevisionLessonOption> lessons,
-        Guid collectionId,
+        IStudyPlannerCapturedOperations captured,
+        PlannerCollection[] displayed,
+        IReadOnlyList<PlannerStudyAssignment> assignments,
         Guid subjectId,
         string timeZoneId)
     {
@@ -156,6 +158,9 @@ internal sealed class StudyRevisionSchedulingCoordinator
         lesson.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         lesson.Accessibility.AccessibleName = "Revision lesson";
         card.Add(lesson);
+        card.Add(new HavenText { Content = "Active Plan list", Level = TextLevel.Paragraph });
+        var destination = StudyPlanningCapture.DestinationSelector("RevisionPlanList", displayed, assignments);
+        card.Add(destination);
 
         var title = Field("RevisionTitle", "Revision title", "Revision");
         var duration = Field("RevisionDuration", "Duration in minutes", "45");
@@ -176,8 +181,16 @@ internal sealed class StudyRevisionSchedulingCoordinator
 
         var submit = new HavenButton { Name = "ConfirmRevisionSchedule", Content = "Find free time", Variant = ButtonVariant.Primary };
         submit.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        var cancel = new HavenButton { Name = "CancelRevisionSchedule", Content = "Cancel", Variant = ButtonVariant.Ghost };
+        cancel.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        var submitting = false;
         submit.Invoked += async (_, _) =>
         {
+            if (submitting || !ReferenceEquals(overlay.Parent, root)) return;
+            submitting = true;
+            submit.SetValue(HavenProperties.Enabled, false);
+            cancel.SetValue(HavenProperties.Enabled, false);
+            submit.Content = "Finding free time…";
             try
             {
                 if (string.IsNullOrWhiteSpace(title.Text))
@@ -188,10 +201,12 @@ internal sealed class StudyRevisionSchedulingCoordinator
                 var selectedLesson = lesson.SelectedIndex >= 0 && lesson.SelectedIndex < lessons.Count
                     ? lessons[lesson.SelectedIndex].LessonId
                     : null;
+                StudyPlanningCapture.DemandSubject(_sidebar, subjectId);
+                var selectedList = StudyPlanningCapture.Selected(destination, displayed);
                 var request = new StudyRevisionScheduleRequest(
                     subjectId,
                     selectedLesson,
-                    collectionId,
+                    selectedList.Id,
                     title.Text.Trim(),
                     string.Empty,
                     ParseRequiredPlannerTime(windowStart.Text, timeZoneId, "Earliest start"),
@@ -202,7 +217,8 @@ internal sealed class StudyRevisionSchedulingCoordinator
                     Priority: PlannerPriority.Medium,
                     TimeZoneId: timeZoneId);
 
-                var scheduled = await _studyPlanner.ScheduleRevisionAsync(request, DateTimeOffset.Now, CancellationToken.None);
+                var scheduled = await captured.ScheduleCapturedRevisionAsync(request, selectedList, DateTimeOffset.Now,
+                    CancellationToken.None);
                 _sidebar.Scene.SetStatus(
                     $"Scheduled {scheduled.Task.Title} for {FormatPlannerTime(scheduled.Task.StartsAt ?? request.WindowStart, scheduled.Task.TimeZoneId)}.");
                 await _refresh();
@@ -213,14 +229,22 @@ internal sealed class StudyRevisionSchedulingCoordinator
                 validation.Content = exception.Message;
                 validation.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
             }
+            finally
+            {
+                submitting = false;
+                if (ReferenceEquals(overlay.Parent, root))
+                {
+                    submit.Content = "Find free time";
+                    submit.SetValue(HavenProperties.Enabled, true);
+                    cancel.SetValue(HavenProperties.Enabled, true);
+                }
+            }
         };
         card.Add(submit);
 
-        var cancel = new HavenButton { Name = "CancelRevisionSchedule", Content = "Cancel", Variant = ButtonVariant.Ghost };
-        cancel.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         cancel.Invoked += (_, _) =>
         {
-            if (ReferenceEquals(overlay.Parent, root)) root.Remove(overlay);
+            if (!submitting && ReferenceEquals(overlay.Parent, root)) root.Remove(overlay);
         };
         card.Add(cancel);
 

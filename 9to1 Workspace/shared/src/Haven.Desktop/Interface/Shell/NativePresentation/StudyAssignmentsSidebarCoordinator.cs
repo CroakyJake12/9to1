@@ -109,6 +109,7 @@ internal sealed class StudyAssignmentsSidebarCoordinator : IDisposable
         var now = DateTimeOffset.UtcNow;
         var rows = selected
             ? _assignments
+                .Where(item => item.Link.SubjectId == _subjectId)
                 .Select(item => ToEntry(item, now))
                 .Where(item => string.IsNullOrWhiteSpace(_query)
                     || item.Title.Contains(_query, StringComparison.OrdinalIgnoreCase)
@@ -133,27 +134,39 @@ internal sealed class StudyAssignmentsSidebarCoordinator : IDisposable
             ? task.CompletedAt is { } completedAt ? $"Completed {FormatPlannerTime(completedAt, task.TimeZoneId)}" : "Completed"
             : task.DueAt is { } deadline ? $"{(overdue ? "Overdue" : "Due")} {FormatPlannerTime(deadline, task.TimeZoneId)}" : "No deadline";
         if (!string.IsNullOrWhiteSpace(lessonName)) state = $"{lessonName} · {state}";
-        return new StudyAssignmentSidebarEntry(task.Id, task.Title, state, completed, overdue);
+        return new StudyAssignmentSidebarEntry(task.Id, task.Title, state, completed, overdue)
+        { RenderedAssignment = assignment };
     }
 
     private async void OnAssignmentActionRequested(object? sender, StudyAssignmentSidebarRequest request)
     {
-        var assignment = _assignments.FirstOrDefault(item => item.PlanTaskId == request.PlanTaskId);
-        if (assignment is null) return;
+        // The DynamicUI row publishes its actual displayed task and link.
+        // A background refresh must not substitute a different task revision.
+        var assignment = request.RenderedAssignment;
+        if (assignment is null || assignment.PlanTaskId != request.PlanTaskId) return;
         try
         {
+            DemandCurrentSubject(assignment.Link.SubjectId);
             switch (request.Action)
             {
                 case StudyAssignmentSidebarAction.OpenPlan:
                     _openPlan();
                     break;
                 case StudyAssignmentSidebarAction.EditDeadline:
-                    ShowDeadlinePrompt(assignment);
+                {
+                    var captured = StudyPlanningCapture.Demand(_studyPlanner);
+                    var target = await captured.CaptureAssignmentAsync(assignment, CancellationToken.None);
+                    DemandCurrentSubject(target.Link.SubjectId);
+                    ShowDeadlinePrompt(captured, target);
                     break;
+                }
                 case StudyAssignmentSidebarAction.Complete:
                     if (assignment.Task.Status != PlannerTaskStatus.Completed && assignment.Task.CompletedAt is null)
                     {
-                        await _studyPlanner.CompleteAsync(assignment.PlanTaskId, DateTimeOffset.UtcNow, CancellationToken.None);
+                        var captured = StudyPlanningCapture.Demand(_studyPlanner);
+                        var target = await captured.CaptureAssignmentAsync(assignment, CancellationToken.None);
+                        DemandCurrentSubject(target.Link.SubjectId);
+                        await captured.CompleteCapturedAsync(target, DateTimeOffset.UtcNow, CancellationToken.None);
                         await RefreshAsync();
                     }
                     break;
@@ -165,18 +178,27 @@ internal sealed class StudyAssignmentsSidebarCoordinator : IDisposable
         }
     }
 
-    private void ShowDeadlinePrompt(PlannerStudyAssignment assignment)
+    private void DemandCurrentSubject(Guid subject)
     {
-        var initial = assignment.Task.DueAt is null
+        if (_disposed || _mode != HavenMode.Study || _subjectId != subject)
+            throw new InvalidOperationException("The selected Study subject changed. Reopen this editor.");
+        StudyPlanningCapture.DemandSubject(_sidebar, subject);
+    }
+
+    private void ShowDeadlinePrompt(IStudyPlannerCapturedOperations captured, StudyAssignmentTarget target)
+    {
+        var task = target.Task.Task;
+        var initial = task.DueAt is null
             ? "none"
-            : TimeZoneInfo.ConvertTime(assignment.Task.DueAt.Value, ResolveTimeZone(assignment.Task.TimeZoneId))
+            : TimeZoneInfo.ConvertTime(task.DueAt.Value, ResolveTimeZone(task.TimeZoneId))
                 .ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
         _sidebar.Scene.ShowTextPrompt("Deadline (yyyy-MM-dd HH:mm or none)", initial, "Save deadline", async value =>
         {
             try
             {
-                var dueAt = ParseDeadline(value, assignment.Task.TimeZoneId);
-                await _studyPlanner.UpdateDeadlineAsync(assignment.PlanTaskId, dueAt, DateTimeOffset.UtcNow, CancellationToken.None);
+                DemandCurrentSubject(target.Link.SubjectId);
+                var dueAt = ParseDeadline(value, task.TimeZoneId);
+                await captured.UpdateCapturedDeadlineAsync(target, dueAt, DateTimeOffset.UtcNow, CancellationToken.None);
                 await RefreshAsync();
             }
             catch (Exception exception) when (exception is ArgumentException or FormatException or InvalidOperationException)
