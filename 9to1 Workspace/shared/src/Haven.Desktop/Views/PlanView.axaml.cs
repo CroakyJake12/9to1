@@ -10,6 +10,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.Controls;
 using Haven.Desktop.ViewModels;
@@ -70,78 +71,72 @@ public sealed partial class PlanView : UserControl
         host.Children.Add(_automationControl);
     }
 
-    /// <summary>
-    /// Performs the task drag_on pointer pressed step owned by this component.
-    /// </summary>
+    // The native drag itself owns an exact source-bound record. A text
+    // payload naming a task or event id is not adequate mutation authority,
+    // particularly if a refresh replaces the displayed row during the drag.
+    private sealed record PlannerDrag(string Token, PlanPageViewModel Owner,
+        PlannerTaskTarget? Task, PlannerEventTarget? Event, PlannerEvent? Projection, DateOnly? DisplayDay);
+    private PlannerDrag? _drag;
+
     private async void TaskDrag_OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (sender is not Control { DataContext: PlannerTaskItemViewModel task }) return;
-        await StartDragAsync(e, $"haven-plan:task:{task.Id:D}");
+        if (DataContext is not PlanPageViewModel planner ||
+            sender is not Control { DataContext: PlannerTaskItemViewModel task } ||
+            planner.CaptureDraggedTask(task) is not { } target) return;
+        await StartDragAsync(e, new("haven-plan:" + Guid.NewGuid().ToString("N"), planner, target, null, null, null));
     }
 
-    /// <summary>
-    /// Performs the calendar entry drag_on pointer pressed step owned by this component.
-    /// </summary>
     private async void CalendarEntryDrag_OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (sender is not Control { DataContext: PlannerCalendarEntryViewModel item }) return;
-        await StartDragAsync(e, $"haven-plan:{(item.IsEvent ? "event" : "task")}:{item.Id:D}");
+        if (DataContext is not PlanPageViewModel planner ||
+            sender is not Control { DataContext: PlannerCalendarEntryViewModel item }) return;
+        if (item is { IsEvent: true, EventTarget: { } target, EventProjection: { } projection, EventDisplayDay: { } displayDay })
+            await StartDragAsync(e, new("haven-plan:" + Guid.NewGuid().ToString("N"), planner, null, target, projection, displayDay));
+        else if (!item.IsEvent && item.TaskTarget is { } task)
+            await StartDragAsync(e, new("haven-plan:" + Guid.NewGuid().ToString("N"), planner, task, null, null, null));
     }
 
-    /// <summary>
-    /// Performs start drag asynchronously so I/O does not block the caller's thread.
-    /// </summary>
-    private static async Task StartDragAsync(PointerPressedEventArgs e, string value)
+    private async Task StartDragAsync(PointerPressedEventArgs e, PlannerDrag drag)
     {
-        var transfer = new DataTransfer();
-        transfer.Add(DataTransferItem.CreateText(value));
-        await DragDrop.DoDragDropAsync(e, transfer, DragDropEffects.Move);
+        if (_drag is not null) return;
+        _drag = drag;
+        try
+        {
+            var transfer = new DataTransfer();
+            transfer.Add(DataTransferItem.CreateText(drag.Token));
+            await DragDrop.DoDragDropAsync(e, transfer, DragDropEffects.Move);
+        }
+        finally { if (ReferenceEquals(_drag, drag)) _drag = null; }
     }
 
-    /// <summary>
-    /// Performs the planner drop target_on drag over step owned by this component.
-    /// </summary>
     private void PlannerDropTarget_OnDragOver(object? sender, DragEventArgs e)
     {
-        e.DragEffects = TryReadDraggedItem(e.DataTransfer, out _, out _) ? DragDropEffects.Move : DragDropEffects.None;
+        var drag = ReadDrag(e.DataTransfer);
+        e.DragEffects = drag is not null &&
+            (sender is not Control { DataContext: PlannerBoardColumnViewModel } || drag.Task is not null)
+            ? DragDropEffects.Move : DragDropEffects.None;
         e.Handled = true;
     }
 
-    /// <summary>
-    /// Performs the calendar day_on drop step owned by this component.
-    /// </summary>
     private async void CalendarDay_OnDrop(object? sender, DragEventArgs e)
     {
-        if (DataContext is not PlanPageViewModel planner || sender is not Control { DataContext: PlannerCalendarDayViewModel day }
-            || !TryReadDraggedItem(e.DataTransfer, out var kind, out var id)) return;
+        if (sender is not Control { DataContext: PlannerCalendarDayViewModel day } ||
+            ReadDrag(e.DataTransfer) is not { } drag) return;
         e.Handled = true;
-        if (kind == "task") await planner.RescheduleTaskAsync(id, day.Date);
-        else if (kind == "event") await planner.RescheduleEventAsync(id, day.Date);
+        if (drag.Task is { } task) await drag.Owner.RescheduleTaskAsync(task, day.Date);
+        else if (drag.Event is { } target && drag.Projection is { } projection && drag.DisplayDay is { } sourceDay)
+            await drag.Owner.RescheduleEventAsync(target, projection, day.Date, sourceDay);
     }
 
-    /// <summary>
-    /// Performs the board column_on drop step owned by this component.
-    /// </summary>
     private async void BoardColumn_OnDrop(object? sender, DragEventArgs e)
     {
-        if (DataContext is not PlanPageViewModel planner || sender is not Control { DataContext: PlannerBoardColumnViewModel column }
-            || !TryReadDraggedItem(e.DataTransfer, out var kind, out var id) || kind != "task") return;
+        if (sender is not Control { DataContext: PlannerBoardColumnViewModel column } ||
+            ReadDrag(e.DataTransfer) is not { Task: { } task } drag) return;
         e.Handled = true;
-        await planner.MoveTaskToStatusAsync(id, column.Status);
+        await drag.Owner.MoveTaskToStatusAsync(task, column.Status);
     }
 
-    /// <summary>
-    /// Attempts to read dragged item and reports the result without using failure for normal control flow.
-    /// </summary>
-    private static bool TryReadDraggedItem(IDataTransfer data, out string kind, out Guid id)
-    {
-        kind = string.Empty;
-        id = Guid.Empty;
-        var text = data.TryGetText();
-        if (string.IsNullOrWhiteSpace(text)) return false;
-        var parts = text.Split(':', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length != 3 || parts[0] != "haven-plan" || parts[1] is not ("task" or "event") || !Guid.TryParse(parts[2], out id)) return false;
-        kind = parts[1];
-        return true;
-    }
+    private PlannerDrag? ReadDrag(IDataTransfer data) =>
+        _drag is { } drag && ReferenceEquals(DataContext, drag.Owner) &&
+        string.Equals(data.TryGetText(), drag.Token, StringComparison.Ordinal) ? drag : null;
 }

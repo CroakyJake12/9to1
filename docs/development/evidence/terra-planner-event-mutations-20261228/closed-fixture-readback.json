@@ -1,0 +1,62 @@
+{
+  "synthetic_event_rows": [
+    {
+      "calendar": "Haven",
+      "title": "Disposable fixture Beta",
+      "notes": "Beta independent event",
+      "location": "",
+      "starts_at": "2026-12-28T23:15:00.0000000+00:00",
+      "ends_at": "2026-12-28T23:35:00.0000000+00:00",
+      "time_zone_id": "Europe/London",
+      "recurrence_rule": null,
+      "deleted_at": "2026-12-28T21:22:56.0208505+00:00",
+      "is_all_day": 0,
+      "provider_event_id": null,
+      "provider_etag": null
+    },
+    {
+      "calendar": "Atomic fixture calendar",
+      "title": "Series fixture moved",
+      "notes": "Series final current",
+      "location": "Fixture place",
+      "starts_at": "2026-12-28T22:30:00.0000000+00:00",
+      "ends_at": "2026-12-28T23:00:00.0000000+00:00",
+      "time_zone_id": "Europe/London",
+      "recurrence_rule": "FREQ=DAILY",
+      "deleted_at": null,
+      "is_all_day": 0,
+      "provider_event_id": null,
+      "provider_etag": null
+    }
+  ],
+  "synthetic_task_rows": [
+    {
+      "task_list": "Personal",
+      "title": "Projection fixture task",
+      "notes": "Task deadline remains",
+      "status": 0,
+      "estimated_minutes": 30,
+      "starts_at": null,
+      "due_at": "2026-12-28T23:55:00.0000000+00:00",
+      "time_zone_id": "Europe/London"
+    }
+  ],
+  "local_calendars": [
+    {
+      "name": "Atomic fixture calendar",
+      "provider": 0,
+      "permission": 0,
+      "is_visible": 1
+    },
+    {
+      "name": "Haven",
+      "provider": 0,
+      "permission": 0,
+      "is_visible": 1
+    }
+  ],
+  "provider_accounts": 0,
+  "calendar_outbox_rows": 0,
+  "structured_planner_entities": 0,
+  "readback_mode": "immutable read-only after second clean app exit; no fixture DB writes"
+}

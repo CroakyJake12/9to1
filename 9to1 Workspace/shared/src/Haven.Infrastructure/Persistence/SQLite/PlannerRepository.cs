@@ -21,7 +21,7 @@ namespace Haven.Infrastructure;
 /// Represents planner repository and keeps its related state and behavior together.
 /// </summary>
 public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlannerRepository, ICalendarSyncStore,
-    IPlannerStructuredEntityRepository, IPlannerTaskMutationRepository
+    IPlannerStructuredEntityRepository, IPlannerTaskMutationRepository, IPlannerEventMutationRepository
 {
     public bool HasOriginalSqliteFactory(ISqliteConnectionFactory sameActual) => ReferenceEquals(factory, sameActual);
     internal static CalendarConnectionCapabilityMetadata ReadOriginalCapabilityMetadata(SqliteDataReader reader) => new(
@@ -391,8 +391,7 @@ public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlann
         await EnsureCalendarWritableAsync(connection, transaction, plannerEvent.CalendarId, cancellationToken).ConfigureAwait(false);
         var existing = await GetEventAsync(connection, transaction, plannerEvent.Id, cancellationToken).ConfigureAwait(false);
         if (existing?.IsReadOnly == true) throw new InvalidOperationException("This provider event is read-only.");
-        await UpsertEventAsync(connection, transaction, plannerEvent, cancellationToken).ConfigureAwait(false);
-        await QueueOutboxIfRemoteAsync(connection, transaction, plannerEvent, plannerEvent.ProviderEventId is null ? "create" : "update", cancellationToken).ConfigureAwait(false);
+        await WriteEventWithOutboxAsync(connection, transaction, plannerEvent, cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -406,9 +405,86 @@ public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlann
         var existing = await GetEventAsync(connection, transaction, id, cancellationToken).ConfigureAwait(false);
         if (existing is null) return;
         if (existing.IsReadOnly) throw new InvalidOperationException("This provider event is read-only.");
-        await QueueOutboxIfRemoteAsync(connection, transaction, existing, "delete", cancellationToken).ConfigureAwait(false);
-        await SoftDeleteEventAsync(connection, transaction, id, deletedAt, cancellationToken).ConfigureAwait(false);
+        await RemoveEventWithOutboxAsync(connection, transaction, existing, deletedAt, cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    async Task<PlannerEvent> IPlannerEventMutationRepository.CommitEventMutationAsync(PlannerEventMutation mutation, CancellationToken token)
+    {
+        var candidate = mutation.Candidate;
+        ValidateEvent(candidate);
+        if (candidate.CalendarId != mutation.Destination.Id || candidate.IsReadOnly || candidate.DeletedAt is not null)
+            throw new InvalidOperationException("The event destination or identity is invalid.");
+        await using var connection = await factory.OpenAsync(token).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(token).ConfigureAwait(false);
+        var actual = await GetEventAsync(connection, transaction, candidate.Id, token).ConfigureAwait(false);
+        if (mutation.Expected is { } expected)
+        {
+            await DemandExactEventAsync(connection, transaction, expected, actual, mutation.CalendarPolicy, token).ConfigureAwait(false);
+            if (candidate.Id != expected.Series.Id || candidate.CreatedAt != expected.Series.CreatedAt ||
+                candidate.ProviderEventId != expected.Series.ProviderEventId || candidate.ProviderETag != expected.Series.ProviderETag)
+                throw new InvalidOperationException("The event identity or provider binding changed.");
+            if (mutation.Destination.Id != expected.Calendar.Id &&
+                (mutation.Destination.Provider != CalendarProviderKind.Local || expected.Calendar.Provider != CalendarProviderKind.Local))
+                throw new InvalidOperationException("Moving an event between provider calendars is not supported.");
+        }
+        else if (actual is not null || candidate.ProviderEventId is not null || candidate.ProviderETag is not null)
+            throw new InvalidOperationException("The new event identity is already in use.");
+
+        await DemandExactCalendarAsync(connection, transaction, mutation.Destination, mutation.CalendarPolicy, token).ConfigureAwait(false);
+        await WriteEventWithOutboxAsync(connection, transaction, candidate, token).ConfigureAwait(false);
+        await transaction.CommitAsync(token).ConfigureAwait(false);
+        return candidate;
+    }
+
+    async Task IPlannerEventMutationRepository.RemoveEventMutationAsync(PlannerEventRemoval removal, CancellationToken token)
+    {
+        await using var connection = await factory.OpenAsync(token).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(token).ConfigureAwait(false);
+        var actual = await GetEventAsync(connection, transaction, removal.Expected.Series.Id, token).ConfigureAwait(false);
+        await DemandExactEventAsync(connection, transaction, removal.Expected, actual, removal.CalendarPolicy, token).ConfigureAwait(false);
+        await RemoveEventWithOutboxAsync(connection, transaction, actual!, removal.DeletedAt, token).ConfigureAwait(false);
+        await transaction.CommitAsync(token).ConfigureAwait(false);
+    }
+
+    private static async Task DemandExactEventAsync(SqliteConnection connection, SqliteTransaction transaction,
+        PlannerEventTarget expected, PlannerEvent? actual, PlannerEventCalendarPolicy policy, CancellationToken token)
+    {
+        if (actual is null || actual != expected.Series || actual.DeletedAt is not null ||
+            actual.CalendarId != expected.Calendar.Id || actual.IsReadOnly)
+            throw new InvalidOperationException("This event changed or was removed. Refresh Planner before editing it again.");
+        await DemandExactCalendarAsync(connection, transaction, expected.Calendar, policy, token).ConfigureAwait(false);
+    }
+
+    private static async Task DemandExactCalendarAsync(SqliteConnection connection, SqliteTransaction transaction,
+        PlannerCalendar expected, PlannerEventCalendarPolicy policy, CancellationToken token)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT * FROM planner_calendars WHERE id=$id;";
+        command.Parameters.AddWithValue("$id", expected.Id.ToString());
+        PlannerCalendar? actual;
+        await using (var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false))
+            actual = await reader.ReadAsync(token).ConfigureAwait(false) ? ReadCalendar(reader) : null;
+        if (actual is null || actual != expected || !PlannerEventOperations.CanWrite(actual, policy))
+            throw new InvalidOperationException("This calendar changed or is no longer editable. Refresh Planner first.");
+        await EnsureCalendarWritableAsync(connection, transaction, expected.Id, token).ConfigureAwait(false);
+    }
+
+    // Single persistence/outbox paths shared with the original raw API. No
+    // transport is invoked here; the same transactional outbox owns remote effects.
+    private static async Task WriteEventWithOutboxAsync(SqliteConnection connection, SqliteTransaction transaction,
+        PlannerEvent item, CancellationToken token)
+    {
+        await UpsertEventAsync(connection, transaction, item, token).ConfigureAwait(false);
+        await QueueOutboxIfRemoteAsync(connection, transaction, item, item.ProviderEventId is null ? "create" : "update", token).ConfigureAwait(false);
+    }
+
+    private static async Task RemoveEventWithOutboxAsync(SqliteConnection connection, SqliteTransaction transaction,
+        PlannerEvent item, DateTimeOffset deletedAt, CancellationToken token)
+    {
+        await QueueOutboxIfRemoteAsync(connection, transaction, item, "delete", token).ConfigureAwait(false);
+        await SoftDeleteEventAsync(connection, transaction, item.Id, deletedAt, token).ConfigureAwait(false);
     }
 
     /// <summary>

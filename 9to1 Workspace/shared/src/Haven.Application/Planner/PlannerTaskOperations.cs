@@ -93,6 +93,23 @@ public static class PlannerTaskOperations
             ? expected.Task.StartsAt is null ? PlannerTaskStatus.Inbox : PlannerTaskStatus.Planned
             : PlannerTaskStatus.Completed, listPolicy, token);
 
+    /// <summary>Legacy day drag moves a deadline (and a pre-existing relative
+    /// work start), not a separate calendar event. The typed task id, list,
+    /// recurrence, estimate, timezone and history remain in the same row.</summary>
+    public static Task<PlannerTask> MoveDeadlineAsync(IPlannerRepository repository, PlannerTaskTarget expected,
+        DateOnly targetDate, TimeZoneInfo displayZone, PlannerTaskListPolicy listPolicy, CancellationToken token)
+    {
+        var task = expected.Task;
+        var time = task.DueAt is { } originalDue
+            ? TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(originalDue, displayZone).DateTime)
+            : new TimeOnly(17, 0);
+        var dueAt = PlannerScheduleTimes.AtLocal(targetDate, time, displayZone);
+        var startsAt = task.StartsAt is { } start && task.DueAt is { } oldDue
+            ? dueAt - (oldDue - start) : task.StartsAt;
+        return SaveAsync(repository, expected, expected.Collection, PlannerTaskDraft.FromTask(task) with
+        { StartsAt = startsAt, DueAt = dueAt, Status = PlannerTaskStatus.Planned }, listPolicy, token);
+    }
+
     public static Task DeleteAsync(IPlannerRepository repository, PlannerTaskTarget expected, PlannerTaskListPolicy listPolicy,
         PlannerTaskChildDeletion childPolicy, CancellationToken token)
     {

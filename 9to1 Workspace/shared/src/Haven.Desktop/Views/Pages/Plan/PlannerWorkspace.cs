@@ -44,8 +44,8 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
     private IReadOnlyList<PlannerTask> _tasks = [];
     private IReadOnlyList<PlannerStructuredEntityEnvelope> _schedules = [];
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
-    private static bool CanEdit(PlannerCalendar item) => item.Provider == CalendarProviderKind.Local &&
-        item.AccountId is null && item.Permission is CalendarPermission.Owner or CalendarPermission.Writer;
+    private static bool CanEdit(PlannerCalendar item) =>
+        PlannerEventOperations.CanWrite(item, PlannerEventCalendarPolicy.LocalOnly);
     private PlannerCalendar[] Writable => _calendars.Where(CanEdit).ToArray();
     private bool Editing => _editor.Length != 0;
     private bool Grouping => _editor is "Schedule" or "Burrow";

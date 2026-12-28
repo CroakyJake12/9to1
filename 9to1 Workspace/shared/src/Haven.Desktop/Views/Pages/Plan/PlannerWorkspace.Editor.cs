@@ -12,20 +12,35 @@ internal sealed partial class PlannerWorkspace
 {
     private string _editor = "";
     private PlannerEvent? _event;
+    private PlannerEventTarget? _eventTarget;
+    private PlannerCalendar[] _editorCalendars = [];
     private PlannerTask? _task;
     private bool _scheduled, _allDay;
     private static readonly string?[] Rules = [null, "FREQ=DAILY", "FREQ=WEEKLY", "FREQ=MONTHLY", "FREQ=YEARLY"];
     private static InvalidOperationException Changed() =>
         new("This item changed or was removed. Cancel this draft and refresh Planner before editing it again.");
 
-    private async Task OpenAsync(Pick pick, CancellationToken token)
+    private bool IsCurrentDisplayedOccurrence(Pick pick, PlannerEvent series)
+    {
+        if (pick.Occurrence <= 0 || pick.Id != series.Id) return false;
+        var day = DateOf(new DateTimeOffset(pick.Occurrence, TimeSpan.Zero));
+        return _allEvents.Any(projection => PlannerEventOperations.IsProjectionOf(projection, series) &&
+            (projection.IsAllDay ? SourceDate(projection, projection.StartsAt) <= day &&
+                day < SourceDate(projection, projection.EndsAt) : projection.StartsAt.UtcTicks == pick.Occurrence));
+    }
+
+    private async Task OpenAsync(Pick pick, CancellationToken token, bool linkedSource = false)
     {
         switch (pick.Kind)
         {
             case "Task": EditTask(await CurrentTaskAsync(pick, token), false); break;
             case "Event":
                 var item = await _store.GetEventAsync(pick.Id, token);
-                if (item is null || item.DeletedAt is not null) throw Changed();
+                // A calendar tile carries one exact occurrence (or rendered
+                // all-day date). A saved Burrow/Schedule reference addresses
+                // the existing source series even outside the loaded period.
+                if (item is null || item.DeletedAt is not null ||
+                    !linkedSource && !IsCurrentDisplayedOccurrence(pick, item)) throw Changed();
                 if (!_calendars.Any(c => c.Id == item.CalendarId && (c.IsVisible || _selectedCalendar == c.Id)))
                     throw new InvalidOperationException("Show the source calendar to open this event.");
                 if (item.IsReadOnly || !_calendars.Any(c => c.Id == item.CalendarId && CanEdit(c)))
@@ -111,6 +126,8 @@ internal sealed partial class PlannerWorkspace
             throw new InvalidOperationException("This task needs an active list.");
         _task = task;
         _event = null;
+        _eventTarget = null;
+        _editorCalendars = [];
         _scheduled = schedule || task?.StartsAt is not null;
         _allDay = false;
         Begin("Task", task?.Title ?? "", task is not null,
@@ -136,8 +153,12 @@ internal sealed partial class PlannerWorkspace
         var index = Array.IndexOf(Rules, item?.RecurrenceRule);
         if (index < 0 || repeating && item?.TimeZoneId != Zone.Id)
             throw new InvalidOperationException("This series uses custom dates or a different timezone. Its original schedule has been preserved.");
+        var source = item is null ? null : writable.SingleOrDefault(calendar => calendar.Id == item.CalendarId);
+        if (item is not null && source is null) throw Changed();
         _task = null;
         _event = item;
+        _eventTarget = item is not null ? new(item, source!) : null;
+        _editorCalendars = writable;
         _scheduled = false;
         _allDay = item?.IsAllDay ?? hour == -1;
         var start = item is null || _allDay ? date.ToDateTime(new TimeOnly(Math.Max(hour, 0), 0)) : item.StartsAt.LocalDateTime;
@@ -160,10 +181,7 @@ internal sealed partial class PlannerWorkspace
     {
         if (!TimeOnly.TryParseExact(clock, ["H:mm", "HH:mm"], Format, DateTimeStyles.None, out var time))
             throw new FormatException("Use a 24-hour time like 09:30.");
-        var stamp = ParseDate(date).ToDateTime(time, DateTimeKind.Unspecified);
-        if (Zone.IsAmbiguousTime(stamp) || Zone.IsInvalidTime(stamp))
-            throw new FormatException("The clocks change at this time. Choose an unambiguous local time.");
-        return new DateTimeOffset(stamp, Zone.GetUtcOffset(stamp));
+        return PlannerScheduleTimes.AtLocal(ParseDate(date), time, Zone);
     }
 
     private int? Duration()
@@ -176,9 +194,14 @@ internal sealed partial class PlannerWorkspace
 
     private (DateTimeOffset Start, DateTimeOffset End) Interval()
     {
-        var from = Local(Field("date"), _allDay ? "00:00" : Field("start"));
+        // All-day events use source calendar dates; ordinary timed fields and
+        // task deadlines use the display clock, without changing the series timezone.
+        var allDayZone = _allDay && _event is { } existing
+            ? TimeZoneInfo.FindSystemTimeZoneById(string.IsNullOrWhiteSpace(existing.TimeZoneId) ? "UTC" : existing.TimeZoneId) : Zone;
+        var from = _allDay ? PlannerScheduleTimes.AtLocal(ParseDate(Field("date")), TimeOnly.MinValue, allDayZone)
+            : Local(Field("date"), Field("start"));
         var to = _editor == "Task" ? from.AddMinutes(Duration()!.Value) :
-            _allDay ? Local(Iso(ParseDate(Field("endDate")).AddDays(1)), "00:00") :
+            _allDay ? PlannerScheduleTimes.AtLocal(ParseDate(Field("endDate")).AddDays(1), TimeOnly.MinValue, allDayZone) :
             Local(Field("endDate"), Field("end"));
         if (to <= from) throw new FormatException("End must be after start. Check the dates and times.");
         return (from, to);
@@ -279,7 +302,7 @@ internal sealed partial class PlannerWorkspace
         _editor = "";
         Set("editing", false); Set("browsing", true);
         _changed = _confirm = _setting = false;
-        _event = null; _task = null; _burrow = null; _schedule = null;
+        _event = null; _eventTarget = null; _editorCalendars = []; _task = null; _burrow = null; _schedule = null;
         var previous = _editorReturnFocus;
         _editorReturnFocus = null;
         Notice("");
@@ -297,16 +320,14 @@ internal sealed partial class PlannerWorkspace
     {
         var title = TitleValue();
         var (start, end) = Interval();
-        if (Writable.ElementAtOrDefault(Index("calendarIndex")) is not { } calendar ||
-            !(await _store.GetCalendarsAsync(false, token)).Contains(calendar))
+        if (_editorCalendars.ElementAtOrDefault(Index("calendarIndex")) is not { } calendar)
             throw new InvalidOperationException("Select a current, editable local calendar.");
-        var now = DateTimeOffset.UtcNow;
-        if (_event is not null && await _store.GetEventAsync(_event.Id, token) != _event) throw Changed();
         if (Index("repeatIndex") is < 0 or > 4) throw new InvalidOperationException("Choose whether to repeat this event.");
-        var item = new PlannerEvent(_event?.Id ?? Guid.NewGuid(), calendar.Id, title, Field("notes"), Field("location"),
-            start, end, _allDay, Rules[Index("repeatIndex")], _event?.ReminderAt + (start - _event?.StartsAt), false,
-            _event?.ProviderEventId, _event?.ProviderETag, _event?.CreatedAt ?? now, now, TimeZoneId: Zone.Id);
-        await _store.UpsertEventAsync(item, token);
+        if (_event is not null && _eventTarget is null) throw Changed();
+        var draft = new PlannerEventDraft(title, Field("notes"), Field("location"), start, end, _allDay,
+            Rules[Index("repeatIndex")], _event?.ReminderAt + (start - _event?.StartsAt), _event?.TimeZoneId ?? Zone.Id);
+        await PlannerEventOperations.SaveAsync(_store, _eventTarget, calendar, draft,
+            PlannerEventCalendarPolicy.LocalOnly, token);
         _day = DateOf(start);
     }
 
@@ -339,9 +360,8 @@ internal sealed partial class PlannerWorkspace
     {
         if (_event is not null)
         {
-            if (await _store.GetEventAsync(_event.Id, token) != _event ||
-                !(await _store.GetCalendarsAsync(false, token)).Any(c => c.Id == _event.CalendarId && CanEdit(c))) throw Changed();
-            await _store.DeleteEventAsync(_event.Id, DateTimeOffset.UtcNow, token);
+            if (_eventTarget is not { } target) throw Changed();
+            await PlannerEventOperations.DeleteAsync(_store, target, PlannerEventCalendarPolicy.LocalOnly, token);
         }
         else if (_task is not null)
         {

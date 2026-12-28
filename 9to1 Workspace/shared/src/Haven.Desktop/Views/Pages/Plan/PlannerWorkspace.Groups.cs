@@ -63,7 +63,7 @@ internal sealed partial class PlannerWorkspace
     private async Task OpenGroupAsync(bool burrow, Guid? id, CancellationToken token)
     {
         _links.Clear();
-        _task = null; _event = null;
+        _task = null; _event = null; _eventTarget = null; _editorCalendars = [];
         _scheduled = _allDay = false;
         _schedule = null; _burrow = null;
         if (burrow)
@@ -187,7 +187,7 @@ internal sealed partial class PlannerWorkspace
                 var target = item.Target;
                 CloseEditor();
                 Present();
-                await OpenAsync(target, token);
+                await OpenAsync(target, token, linkedSource: true);
                 return;
             }
             if (action == "Detach") _links.RemoveAt(index);
