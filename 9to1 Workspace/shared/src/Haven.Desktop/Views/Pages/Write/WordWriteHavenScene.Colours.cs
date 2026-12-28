@@ -70,14 +70,32 @@ internal sealed partial class WordWriteHavenScene
         card.Add(Caption(label));
         var initial = Color.TryParse(previous, out var selected) && selected.A > 0 && previous != "#FFEEEEEE"
             ? selected : highlight ? Color.FromRgb(255, 226, 110) : Color.FromRgb(87, 151, 250);
-        var field = new WriteColourSpectrum(initial) { Name = "Write.Ink.Picker" };
+        var palette = new WriteColourSpectrum(initial) { Name = "Write.Ink.Picker" };
+        var field = new WriteColourSpectrum(initial, advancedOnly: true) { Name = "Write.Ink.Spectrum" };
         var hex = Field("Write.Ink.Hex", "Hex colour", "#RRGGBB");
         var apply = Btn("Write.Ink.Apply", "Apply colour", ButtonVariant.Primary);
         var clear = Btn("Write.Ink.Clear", reset);
+        card.Add(palette);
+        var advanced = Btn("Write.Ink.Advanced", "Advanced colour");
+        advanced.IconKey = "chevron-down";
+        advanced.Accessibility.AccessibleName = "Show advanced colour controls";
+        card.Add(advanced);
         card.Add(field);
         card.Add(hex);
         card.Add(apply);
         card.Add(clear);
+        bool expanded = false;
+        void SetAdvanced(bool open)
+        {
+            expanded = open;
+            field.SetValue(HavenProperties.Visibility, open ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+            hex.SetValue(HavenProperties.Visibility, open ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+            apply.SetValue(HavenProperties.Visibility, open ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+            advanced.IconKey = open ? "chevron-up" : "chevron-down";
+            advanced.Accessibility.AccessibleName = open ? "Hide advanced colour controls" : "Show advanced colour controls";
+        }
+        SetAdvanced(false);
+        advanced.Invoked += (_, _) => OwnOriginalCallback(() => SetAdvanced(!expanded));
         bool fromSpectrum = false;
         void Display(Color colour)
         {
@@ -94,12 +112,13 @@ internal sealed partial class WordWriteHavenScene
         void Set(string value) => accept(popup, value);
 
         Display(initial);
-        field.Changed += Display;
-        field.Picked += colour => OwnOriginalCallback(() => Set($"#FF{colour.R:X2}{colour.G:X2}{colour.B:X2}"));
+        palette.Changed += colour => { field.SetColour(colour); Display(colour); };
+        field.Changed += colour => { palette.SetColour(colour); Display(colour); };
+        palette.Picked += colour => OwnOriginalCallback(() => Set($"#FF{colour.R:X2}{colour.G:X2}{colour.B:X2}"));
         hex.TextChanged += (_, _) => OwnOriginalCallback(() =>
         {
             bool valid = Valid(out var colour);
-            if (!fromSpectrum && valid) field.SetColour(colour);
+            if (!fromSpectrum && valid) { field.SetColour(colour); palette.SetColour(colour); }
             apply.SetValue(HavenProperties.Enabled, valid);
             apply.SetState(HavenElementState.Disabled, !valid);
             apply.Content = valid ? "Apply colour" : "Enter six hex digits";

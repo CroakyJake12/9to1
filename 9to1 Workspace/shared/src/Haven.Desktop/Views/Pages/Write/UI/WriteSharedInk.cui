@@ -1,6 +1,6 @@
 <Cui id="9to1.Write.SharedInk" version="1">
   <Page>
-    <Container Type="Horizontal Stack" HorizontalScrolling="True" HorizontalOverflowArrows="True" VerticalScrolling="False" CellGap="6" Padding="7 6" CornerRadius="17" Background="{Resource CuiPanelBrush}" accessible-name="Shared drawing tools">
+    <Container Type="Horizontal Stack" HorizontalScrolling="True" HorizontalOverflowArrows="True" VerticalScrolling="False" CellGap="6" Padding="0" CornerRadius="0" Background="Transparent" accessible-name="Shared drawing tools">
       <Container Type="Horizontal Stack" CellGap="4" VerticalAlignment="Center" accessible-name="Drawing tool and history">
         <Button id="write-ink-done" Content="Done" Action="write.ink.done" AccentRole="Primary" MinHeight="32" Padding="12 5" CornerRadius="16" AccessibleName="Finish drawing and return to text" />
         <Button MinHeight="32" FontSize="12" CornerRadius="15" Padding="8 4" BorderWidth="0" Background="Transparent" SelectionRole="Navigation" Selected="{Binding PenSelected}" id="write-ink-pen" content="Pen" action="write.ink.pen" Interactive="{Binding CanDraw}" />

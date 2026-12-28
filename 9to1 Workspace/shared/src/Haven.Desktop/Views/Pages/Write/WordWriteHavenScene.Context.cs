@@ -80,12 +80,18 @@ internal sealed partial class WordWriteHavenScene
             var target = DocumentSurface.GetTarget();
             if (target is null) return;
             var actions = new List<PopupMenuItem>();
+            var groups = new List<(int Index, string Title)>();
+            void Group(string title, int start)
+            {
+                if (actions.Count > start) groups.Add((start, title));
+            }
             void Add(string label, Action invoke, string icon = "") =>
                 actions.Add(new(label, () => OwnOriginalCallback(() =>
                 {
                     if (target == DocumentSurface.GetTarget()) invoke();
                     else SetStatus("The selection changed. Open the menu again.");
                 }), IconKey: icon));
+            var groupStart = actions.Count;
             if (link != null)
             {
                 if (WriteDocumentEditor.SafeLink(link.Destination) is { } address)
@@ -107,6 +113,8 @@ internal sealed partial class WordWriteHavenScene
             }
             else if (target.Formatted && !_hostReadOnly && DocumentSurface.SelectedText.Length > 0)
                 Add("Insert link", OpenLinkForm, "link");
+            Group("Link", groupStart);
+            groupStart = actions.Count;
             if (mark is not null && !target.Frozen)
             {
                 foreach (var replacement in mark.Choices(_spellChecker))
@@ -121,6 +129,8 @@ internal sealed partial class WordWriteHavenScene
                     Add("Add to dictionary", () => RememberWord(mark.Original));
                 }
             }
+            Group("Spelling and grammar", groupStart);
+            groupStart = actions.Count;
             if (DocumentSurface.SelectedText.Length > 0)
             {
                 if (!target.Frozen) Add("Cut", () => DocumentSurface.RequestClipboard(WriteClipboardCommand.Cut), "cut");
@@ -131,12 +141,28 @@ internal sealed partial class WordWriteHavenScene
                 Add("Paste", () => DocumentSurface.RequestClipboard(WriteClipboardCommand.Paste), "paste");
                 if (target.Formatted) Add("Paste as plain text", () => DocumentSurface.RequestClipboard(WriteClipboardCommand.PasteText));
             }
+            Group("Clipboard", groupStart);
+            groupStart = actions.Count;
             if (!_hostReadOnly) Add("Comment", () => OpenReview("Comments"), "chat");
             Add("Select all", () => { _editor.SelectAllDocumentText(); DocumentSurface.RefreshAfterEdit(); });
             Add("Proofread", () => OpenReview("Proofread"), "check");
+            Group("Document", groupStart);
 
             var menu = new PopupMenu(DocumentSurface, Root, actions, 236, "Text actions", .86) { Name = "Write.Document.Context" };
-            var height = menu.NaturalHeight(actions.Count);
+            var rows = menu.Card.Children.ToArray();
+            foreach (var row in rows) menu.Card.Remove(row);
+            for (var i = 0; i < rows.Length; i++)
+            {
+                foreach (var group in groups.Where(value => value.Index == i))
+                {
+                    var heading = Caption(group.Title);
+                    heading.SetValue(HavenProperties.Margin, HavenThickness.Parse("8px 12px 2px 12px"));
+                    heading.SetValue(HavenProperties.FontWeight, 650);
+                    menu.Card.Add(heading);
+                }
+                menu.Card.Add(rows[i]);
+            }
+            var height = menu.NaturalHeight(actions.Count) + groups.Count * 27;
             var left = Math.Clamp(at.X - Root.Bounds.X + 2, 6, Math.Max(6, Root.Bounds.Width - 242));
             var y = at.Y - Root.Bounds.Y;
             var top = y + height + 12 <= Root.Bounds.Height ? y + 6 : y - height - 6;

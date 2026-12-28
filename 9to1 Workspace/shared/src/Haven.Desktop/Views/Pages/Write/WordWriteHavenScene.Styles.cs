@@ -1,5 +1,6 @@
 using System.Globalization;
 using Haven.Application;
+using Haven.Core;
 using Haven.UI;
 using Haven.UI.Components;
 
@@ -71,6 +72,10 @@ internal sealed partial class WordWriteHavenScene
         var size = Number(0, "Write.Styles.Size", "Size (pt)", face.FontSize);
         var line = Number(1, "Write.Styles.Spacing", "Line spacing", selected.Paragraph.LineSpacing);
         RightPaneBody.Add(numberRow);
+        RightPaneBody.Add(Caption("Paragraph alignment"));
+        var alignment = Choice("Write.Styles.Alignment", "Paragraph alignment", ["Left", "Centre", "Right", "Justified"],
+            (int)selected.Paragraph.Alignment);
+        RightPaneBody.Add(alignment);
 
         Toggle Flag(string id, string label, bool value)
         {
@@ -87,6 +92,8 @@ internal sealed partial class WordWriteHavenScene
         }
         var bold = Flag("Write.Styles.Bold", "Bold", face.Bold);
         var italic = Flag("Write.Styles.Italic", "Italic", face.Italic);
+        var underline = Flag("Write.Styles.Underline", "Underline", face.Underline);
+        var strike = Flag("Write.Styles.StrikeThrough", "Strikethrough", face.StrikeThrough);
         var note = Caption("Individual overrides stay in place.");
         var apply = Btn("Write.Styles.Apply", "Apply to document", ButtonVariant.Primary);
         bool Read(out double points, out double spacing)
@@ -123,8 +130,11 @@ internal sealed partial class WordWriteHavenScene
             line.Text = (editor.SelectedBlock?.Paragraph.LineSpacing ?? 1.25).ToString("0.##", CultureInfo.InvariantCulture);
             bold.IsChecked = current.Bold;
             italic.IsChecked = current.Italic;
+            alignment.SelectedIndex = (int)(editor.SelectedBlock?.Paragraph.Alignment ?? NotesTextAlignment.Left);
+            underline.IsChecked = current.Underline;
+            strike.IsChecked = current.StrikeThrough;
             Preview();
-            note.Content = "Previewing font, size, bold, italic and spacing.";
+            note.Content = "Selection formatting loaded. Alignment, underline and strikethrough are not shown in the preview.";
         });
         RightPaneBody.Add(adopt);
         RightPaneBody.Add(note);
@@ -132,7 +142,8 @@ internal sealed partial class WordWriteHavenScene
         {
             if (editor != _editor || _hostReadOnly || !Read(out var points, out var spacing)) return;
             if (!editor.UpdateStyle(selected.Id, family.SelectedItem ?? face.FontFamily, points,
-                    bold.IsChecked, italic.IsChecked, spacing)) return;
+                    bold.IsChecked, italic.IsChecked, spacing, underline.IsChecked, strike.IsChecked,
+                    alignment.SelectedIndex is >= 0 and <= 3 ? (NotesTextAlignment)alignment.SelectedIndex : null)) return;
             RebuildAll();
             SetStatus($"Updated {selected.Name} in this document. Undo to restore.");
         });

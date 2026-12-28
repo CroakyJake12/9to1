@@ -109,11 +109,9 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         _workspaceActions.Add(ViewsButton);
         DocumentOmnibar.Compose(Chrome, Header, Ribbon, _workspaceActions, _createTools);
         Root.Add(Chrome);
-        _inkCommands.SetValue(HavenProperties.Row, 1);
         _inkCommands.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         _inkCommands.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
-        _inkCommands.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Center);
-        Root.Add(_inkCommands);
+        _inkCommands.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
 
         Scroller = new Container { Name = "Write.Word.Scroller", Layout = HavenLayout.Grid, Columns = "256px 1fr 0px", Rows = "1fr" };
         Scroller.SetValue(HavenProperties.Row, 2);
@@ -385,9 +383,17 @@ RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationC
         });
         _createTools.Add(pen);
         PenButton = pen;
-        if (_editor.SelectedBlock is { } block && IsObjectSelection(block)) AddContextualAuthoringControls(block);
-        HomeModern();
-        AddSharedInkControls();
+        if (AddSharedInkControls())
+        {
+            // Drawing replaces the centre formatting group, rather than adding
+            // a second toolbar over it. The shared ink host keeps its native controls.
+            RibbonContent.Add(_inkCommands);
+        }
+        else
+        {
+            if (_editor.SelectedBlock is { } block && IsObjectSelection(block)) AddContextualAuthoringControls(block);
+            HomeModern();
+        }
         foreach (var control in Chrome.DescendantsAndSelf().Where(c => c is HavenButton or Select or Input))
         {
             control.SetValue(HavenProperties.Hover, true);

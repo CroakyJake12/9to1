@@ -55,38 +55,78 @@ internal sealed partial class WordWriteHavenScene
 
     private void AddMediaContextControls(NotesBlock block)
     {
-        var editor = _editor!;
-        var media = block.Media!;
-        RibbonContent.Add(Caption("Media"));
+        if (_editor is not { } editor || block.Media is null) return;
+        RibbonContent.Add(Caption(block.Kind == NotesBlockKind.Image ? "Image" : "Media"));
+        var options = Btn("Write.Media.Options", "Options");
+        DocumentOmnibar.ConfigureCommand(options, "sliders", "Media options", "Options");
+        options.Invoked += (_, _) => OwnOriginalCallback(() => OpenMediaOptions(options, editor, block));
+        RibbonContent.Add(options);
+    }
 
+    private void OpenMediaOptions(HavenElement anchor, Haven.Application.WriteDocumentEditor editor, NotesBlock block)
+    {
+        if (!ReferenceEquals(_editor, editor) || editor.SelectedBlockId != block.Id || block.Media is not { } media || _hostReadOnly) return;
+        bool CurrentMedia() => ReferenceEquals(_editor, editor) &&
+            ReferenceEquals(editor.SelectedBlock, block) && ReferenceEquals(block.Media, media);
+        var popup = ToolCard(anchor, "Write.Media.OptionsMenu", "Media options", 300, 540);
+        var card = popup.Card;
+        card.Add(Caption("Text wrapping"));
         var wrapItems = new[] { "Inline", "Square", "Tight", "Behind text", "In front of text" };
         var wrap = Choice("Write.Media.Wrap", "Text wrapping", wrapItems, Math.Max(0, Array.IndexOf(wrapItems, media.Wrapping)));
-        wrap.SelectionChanged += (_, _) =>
-        OwnOriginalCallback(() => {
-            if (_suppress || wrap.SelectedItem is null) return;
-            editor.UpdateMedia(media.AltText, media.Caption, wrap.SelectedItem);
-            DocumentSurface.InvalidateDocument();
-        });
-        RibbonContent.Add(wrap);
-
+        card.Add(wrap);
+        card.Add(Caption("Alternative text"));
         var alt = Field("Write.Media.Alt", "Image alternative text", "Describe image…");
-        alt.Text = media.AltText; alt.SetValue(HavenProperties.Width, HavenLength.Px(180));
-        alt.Invalidated += (_, _) => OwnOriginalCallback(() => { if (!_suppress && alt.Text != media.AltText) editor.UpdateMedia(alt.Text, media.Caption, media.Wrapping); });
-        RibbonContent.Add(alt);
-
+        alt.Text = media.AltText;
+        card.Add(alt);
+        card.Add(Caption("Caption"));
         var caption = Field("Write.Media.Caption", "Image caption", "Caption…");
-        caption.Text = media.Caption; caption.SetValue(HavenProperties.Width, HavenLength.Px(160));
-        caption.Invalidated += (_, _) => OwnOriginalCallback(() => { if (!_suppress && caption.Text != media.Caption) editor.UpdateMedia(media.AltText, caption.Text, media.Wrapping); });
-        RibbonContent.Add(caption);
-
-        AddContextButton("Write.Media.Smaller", "90%", () => editor.ResizeSelectedMedia(media.Width * .9, media.Height * .9));
-        AddContextButton("Write.Media.Larger", "110%", () => editor.ResizeSelectedMedia(media.Width * 1.1, media.Height * 1.1));
-        AddContextButton("Write.Media.RotateLeft", "Rotate −15°", () => editor.RotateSelectedMedia(-15));
-        AddContextButton("Write.Media.RotateRight", "Rotate +15°", () => editor.RotateSelectedMedia(15));
-        AddContextButton("Write.Media.CropReset", "Reset crop", () => editor.SetSelectedMediaCrop(0, 0, 0, 0));
-        AddContextButton("Write.Media.Crop5", "Crop 5%", () => editor.SetSelectedMediaCrop(.05, .05, .05, .05));
-        AddContextButton("Write.Media.Crop10", "Crop 10%", () => editor.SetSelectedMediaCrop(.1, .1, .1, .1));
-        RibbonContent.Add(Caption($"{media.Width:0}×{media.Height:0} · {media.Rotation:0.#}°"));
+        caption.Text = media.Caption;
+        card.Add(caption);
+        var wrapChanged = false;
+        void SaveProperties()
+        {
+            // Preserve an imported wrapping value that is not in this UI's
+            // choices until the user explicitly selects a replacement.
+            var wrapping = wrapChanged ? wrap.SelectedItem ?? media.Wrapping : media.Wrapping;
+            if (alt.Text != media.AltText || caption.Text != media.Caption || wrapping != media.Wrapping)
+                editor.UpdateMedia(alt.Text, caption.Text, wrapping);
+        }
+        void PublishProperties()
+        {
+            if (ReferenceEquals(_openPopup, popup) && CurrentMedia() &&
+                !_hostReadOnly && _editMode == WriteEditMode.Edit)
+                SaveProperties();
+        }
+        // Retain edits even if the user dismisses the popup rather than pressing Apply.
+        wrap.SelectionChanged += (_, _) => OwnOriginalCallback(() => { wrapChanged = true; PublishProperties(); });
+        alt.TextChanged += (_, _) => OwnOriginalCallback(PublishProperties);
+        caption.TextChanged += (_, _) => OwnOriginalCallback(PublishProperties);
+        var apply = Btn("Write.Media.ApplyProperties", "Done", ButtonVariant.Primary);
+        apply.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            if (!CurrentMedia()) { popup.Dismiss(); SetStatus("Select the media again to edit its properties."); return; }
+            CommitTool(popup, editor, SaveProperties);
+        });
+        card.Add(apply);
+        card.Add(Caption($"Size and rotation · {media.Width:0}×{media.Height:0} · {media.Rotation:0.#}°"));
+        void Action(string id, string label, Func<bool> change)
+        {
+            var button = Btn(id, label);
+            button.Invoked += (_, _) => OwnOriginalCallback(() =>
+            {
+                if (!CurrentMedia()) { popup.Dismiss(); SetStatus("Select the media again to edit it."); return; }
+                CommitTool(popup, editor, () => { SaveProperties(); change(); });
+            });
+            card.Add(button);
+        }
+        Action("Write.Media.Smaller", "Reduce size 10%", () => editor.ResizeSelectedMedia(media.Width * .9, media.Height * .9));
+        Action("Write.Media.Larger", "Increase size 10%", () => editor.ResizeSelectedMedia(media.Width * 1.1, media.Height * 1.1));
+        Action("Write.Media.RotateLeft", "Rotate left 15°", () => editor.RotateSelectedMedia(-15));
+        Action("Write.Media.RotateRight", "Rotate right 15°", () => editor.RotateSelectedMedia(15));
+        Action("Write.Media.CropReset", "Reset crop", () => editor.SetSelectedMediaCrop(0, 0, 0, 0));
+        Action("Write.Media.Crop5", "Crop 5%", () => editor.SetSelectedMediaCrop(.05, .05, .05, .05));
+        Action("Write.Media.Crop10", "Crop 10%", () => editor.SetSelectedMediaCrop(.1, .1, .1, .1));
+        Root.Add(popup);
     }
 
     private void AddVectorContextControls(NotesBlock block)

@@ -32,11 +32,13 @@ public sealed partial class WriteDocumentEditor
 
     /// <summary>Rebase inherited properties in one history entry. Explicit
     /// marks, links, colours, custom spacing and unrelated styles survive.</summary>
-    public bool UpdateStyle(string id, string family, double size, bool bold, bool italic, double spacing)
+    public bool UpdateStyle(string id, string family, double size, bool bold, bool italic, double spacing,
+        bool? underline = null, bool? strikeThrough = null, NotesTextAlignment? alignment = null)
     {
         if (!AllowsDirectEdit || PageScopeId is not null || string.IsNullOrWhiteSpace(family)
             || family.Length > 256 || family.Any(char.IsControl) || !double.IsFinite(size)
-            || size is < 4 or > 300 || !double.IsFinite(spacing) || spacing is < .7 or > 4) return false;
+            || size is < 4 or > 300 || !double.IsFinite(spacing) || spacing is < .7 or > 4
+            || alignment is { } proposedAlignment && !Enum.IsDefined(proposedAlignment)) return false;
         var style = AvailableStyles.FirstOrDefault(s => s.Id == id);
         if (style is null) return false;
         var old = style.Character;
@@ -53,15 +55,22 @@ public sealed partial class WriteDocumentEditor
                     if (run.FontSize == old.FontSize) run.FontSize = size;
                     if (run.Bold == old.Bold) run.Bold = bold;
                     if (run.Italic == old.Italic) run.Italic = italic;
+                    if (underline is { } underlineValue && run.Underline == old.Underline) run.Underline = underlineValue;
+                    if (strikeThrough is { } strikeValue && run.StrikeThrough == old.StrikeThrough) run.StrikeThrough = strikeValue;
                 }
                 if (block.Paragraph.LineSpacing == style.Paragraph.LineSpacing)
                     block.Paragraph.LineSpacing = spacing;
+                if (alignment is { } aligned && block.Paragraph.Alignment == style.Paragraph.Alignment)
+                    block.Paragraph.Alignment = aligned;
             }
             old.FontFamily = family;
             old.FontSize = size;
             old.Bold = bold;
             old.Italic = italic;
+            if (underline is { } finalUnderline) old.Underline = finalUnderline;
+            if (strikeThrough is { } finalStrike) old.StrikeThrough = finalStrike;
             style.Paragraph.LineSpacing = spacing;
+            if (alignment is { } finalAlignment) style.Paragraph.Alignment = finalAlignment;
         }, "Updated " + style.Name);
         return true;
     }
