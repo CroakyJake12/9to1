@@ -4,22 +4,26 @@
     <Action name="PickTeamSeat" command="TeamSeat" parameter="{Binding seat}" />
     <Action name="PickTeamReport" command="TeamReport" parameter="{Binding report}" />
   </Actions>
-  <Page>
-    <Container id="floating-ai-surface" AccessibleName="AI assistant" Type="Vertical Stack">
-      <Button id="ExpandAi" Action="Expand" Active="{Binding IsCollapsed}" Content="Ask AI" AccessibleName="Open AI assistant" Tooltip="Ask about this project" AccentRole="Primary" MinHeight="38" Padding="19 9" CornerRadius="19" HorizontalAlignment="Center" />
+  <Page OwnsBackdrop="True">
+    <Container id="floating-ai-surface" AccessibleName="AI assistant" Type="Vertical Stack" OwnsBackdrop="True">
+      <Button id="ExpandAi" Action="Expand" Active="{Binding IsCollapsed}" Content="Ask AI" AccessibleName="Open AI assistant" Tooltip="Ask AI" AccentRole="Primary" MinHeight="38" Padding="19 9" CornerRadius="19" HorizontalAlignment="Center" />
       <Container id="ai-panel" Type="Vertical Stack" Active="{Binding IsExpanded}" CellGap="10" CornerRadius="21" Background="{Resource CuiPanelBrush}" Padding="14" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" VerticalScrolling="True" HorizontalScrolling="False">
-        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+        <Container Type="Grid" ColumnSizes="1fr Auto Auto Auto" CellGap="6">
           <Text id="AiContext" Text="{Binding ContextLabel}" TextTrimming="CharacterEllipsis" FontWeight="700" VerticalAlignment="Center" />
-          <Button id="CloseAi" Column="1" Action="Collapse" AccessibleName="Minimise assistant" Tooltip="Minimise" Background="Transparent" BorderWidth="0" Width="32" Height="32" MinHeight="32" CornerRadius="16" Padding="0" Interactive="{Binding IsIdle}">
+          <Button id="document-model" Column="1" Active="{Binding NeedsModel}" Action="ToggleModels" Content="Choose model" MinHeight="32" CornerRadius="16" Padding="11 5" />
+          <Button id="assistant-more" Column="2" Active="{Binding CanShowMore}" Action="MoreOptions" AccessibleName="More options" Tooltip="More" Width="32" MinHeight="32" Height="32" Background="Transparent" BorderWidth="0" Padding="0" CornerRadius="16">
+            <Image Source="icon:more" Width="18" Height="18" IsHitTestVisible="False" />
+          </Button>
+          <Button id="CloseAi" Column="3" Action="Collapse" AccessibleName="Minimise assistant" Tooltip="Minimise" Background="Transparent" BorderWidth="0" Width="32" Height="32" MinHeight="32" CornerRadius="16" Padding="0" Interactive="{Binding IsIdle}">
             <Image id="ai-minimise-icon" Source="icon:close" Width="15" Height="15" IsHitTestVisible="False" />
           </Button>
         </Container>
-        <Container Type="Wrap" CellGap="7">
+        <Container Type="Wrap" CellGap="7" Active="{Binding ShowOptions}">
           <Container id="ai-access" AccessibleName="AI access mode" Type="Horizontal Stack" CornerRadius="20" Padding="3" Background="{Resource CuiPanel2Brush}" CellGap="3">
-            <Button id="ReadOnlyMode" Content="Read-only" Action="SetReadOnly" AccessibleName="Set AI access to read-only" SelectionRole="Navigation" Selected="{Binding IsReadOnly}" MinHeight="32" Padding="11 6" CornerRadius="16" BorderWidth="0" Background="Transparent" Interactive="{Binding IsIdle}" />
+            <Button id="ReadOnlyMode" Content="{Binding ReadLabel}" Action="SetReadOnly" AccessibleName="Set AI access to read-only" SelectionRole="Navigation" Selected="{Binding IsReadOnly}" MinHeight="32" Padding="11 6" CornerRadius="16" BorderWidth="0" Background="Transparent" Interactive="{Binding IsIdle}" />
             <Button id="WriteMode" Active="{Binding CanRequestWrite}" Content="Write" Action="SetWriteMode" AccessibleName="Request write access for reviewed changes" SelectionRole="Navigation" Selected="{Binding IsWriteMode}" MinHeight="32" Padding="11 6" CornerRadius="16" BorderWidth="0" Background="Transparent" Interactive="{Binding IsIdle}" />
           </Container>
-          <Button id="team-edit" Action="TeamEdit" Content="Edit" Selected="{Binding WorkforceEdit}" SelectionRole="Navigation" AccessibleName="Review an edit to the open document" MinHeight="36" Padding="14 6" CornerRadius="18" />
+          <Button id="team-edit" Action="TeamEdit" Content="{Binding EditLabel}" Selected="{Binding WorkforceEdit}" SelectionRole="Navigation" AccessibleName="Review an edit to the open document" MinHeight="36" Padding="14 6" CornerRadius="18" />
           <Button id="team-toggle" Action="TeamToggle" Content="Workforce" Selected="{Binding WorkforceMulti}" SelectionRole="Navigation" AccessibleName="Configure workforce" MinHeight="36" Padding="14 6" CornerRadius="18" />
           <Button id="team-edit-model" Action="TeamEditPicker" Active="{Binding WorkforceCanPick}" Content="{Binding WorkforceEditModel}" AccessibleName="Choose an editor model" MinHeight="36" Padding="14 6" CornerRadius="18" MaxWidth="258" />
           <Button id="AiModel" Active="{Binding SingleAi}" Content="{Binding ModelPickerLabel}" Action="ToggleModels" AccessibleName="Choose AI model" MinHeight="36" Padding="14 6" CornerRadius="18" MaxWidth="252" Interactive="{Binding IsIdle}" />
@@ -85,7 +89,7 @@
             <Button id="team-apply" Action="TeamApply" Interactive="{Binding WorkforceCanApply}" Content="{Binding WorkforceApplyLabel}" HorizontalAlignment="Left" AccentRole="Primary" Padding="14 7" CornerRadius="18" MinHeight="36" />
           </Container>
         </Container>
-        <Container id="ai-shared-composer" Active="{Binding ShowAiComposer}" Type="Vertical Stack" MinHeight="46" AccessibleName="Ask about this project" />
+        <Container id="ai-shared-composer" Active="{Binding ShowAiComposer}" Type="Vertical Stack" MinHeight="46" AccessibleName="AI message" />
       </Container>
     </Container>
   </Page>

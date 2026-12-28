@@ -77,6 +77,12 @@ internal sealed partial class DeveloperWorkforceSession(
             var roles = string.Join(", ", group.Select(s => s.Role));
             var id = model.Id.StartsWith(model.ProviderId + ":", StringComparison.Ordinal)
                 ? model.Id : model.ProviderId + " · " + model.Id;
+            if (Writing && QuickEdit)
+            {
+                if (model.IsLocal) return model.DisplayName + " · On this device";
+                if (_remote.FirstOrDefault(r => ReferenceEquals(r.Option, model)) is { } provider)
+                    return $"{provider.Name} · {provider.Endpoint}";
+            }
             if (!model.IsLocal && _remote.FirstOrDefault(r => ReferenceEquals(r.Option, model)) is { } route)
                 return $"{roles} · {model.DisplayName}\n{route.Name} → {route.Endpoint}";
             return $"{roles}   ·   {model.DisplayName}\n{id}";
@@ -147,7 +153,7 @@ internal sealed partial class DeveloperWorkforceSession(
         "WorkforceMulti" => Active && !QuickEdit,
         "WorkforceEdit" => QuickEdit,
         "WorkforceCanPick" => Allowed("TeamEditPicker"),
-        "WorkforceEditModel" => Developer.Model == null ? "Choose model" : Developer.Label,
+        "WorkforceEditModel" => Developer.Model == null ? "Choose model" : Writing ? Developer.Model.DisplayName : Developer.Label,
         "WorkforceIdle" => Active && !QuickEdit && !Locked && !_finished,
         "WorkforceSource" => _source,
         "WorkforceScope" => "Include " + Subject,
@@ -165,18 +171,21 @@ internal sealed partial class DeveloperWorkforceSession(
         "WorkforceHasNotice" => _notice.Length > 0,
         "WorkforceReview" => _target != null && !Busy && !_finished,
         "WorkforceSummary" => _target == null ? "" : Summary(),
+        "WorkforceValues" when Writing && QuickEdit => _target?.Text ?? "",
         "WorkforceValues" => _source && _target != null ? _target.EditablePath + "\n" +
             (scene == null ? _target.Text : scene.Describe(_target.Text!)) :
             _draft == null ? "" : string.Join("\n", _draft.Values.Select(v => $"#{v.Id} · {v.Property}   {v.Value}")),
         "WorkforceShowValues" => (_draft != null || _source) && _target != null && !Busy && !_finished,
         "WorkforceBrief" => _brief,
+        "WorkforceStart" when Writing && QuickEdit => UsesCloud ? "Send to cloud" : "Suggest edit",
         "WorkforceStart" => UsesCloud ? (_attempt > 0 ? "Resume with cloud" : "Start with cloud") :
             QuickEdit ? "Propose edit" : _attempt > 0 || _reports.Count != 0 ? "Resume team" : "Start team",
         "WorkforceCanStart" => Allowed("TeamStart"),
-        "WorkforceCanReview" => CanReview,
+        "WorkforceCanReview" => !Writing && CanReview,
         "WorkforcePause" => Allowed("TeamPause"),
         "WorkforceCanStop" => Busy,
         "WorkforceCanReset" => !Busy && (_target != null || _finished),
+        "WorkforceResetLabel" when Writing => _finished ? "New request" : "Back",
         "WorkforceResetLabel" => _finished ? "New brief" : "Edit brief",
         "WorkforceReports" => _reports.ToArray(),
         "WorkforceHasReports" => _reports.Count > 0 && !(QuickEdit && _reviewedChanges != null),
@@ -193,6 +202,8 @@ internal sealed partial class DeveloperWorkforceSession(
 
     private string Summary()
     {
+        if (Writing && QuickEdit)
+            return UsesCloud ? "Send this request and selection to the provider? Charges may apply." : "Check your request and selection.";
         var scope = _source ? " and the " + Subject + " below" : _draft != null ? " and the listed 9UI values" : "";
         var detail = QuickEdit ? "the brief" : "the brief and earlier reports";
         var count = _steps.Length == 1 ? "1 turn" : _steps.Length + " turns";
@@ -354,7 +365,7 @@ internal sealed partial class DeveloperWorkforceSession(
                         _brief = brief;
                         _draft = draft;
                         _target = current;
-                        message = "Review who receives the brief. Only you can apply a proposal.";
+                        message = Writing && QuickEdit ? "" : "Review who receives the brief. Only you can apply a proposal.";
                         return;
                     }
                     if (_target is not { } expected) return;
@@ -374,7 +385,8 @@ internal sealed partial class DeveloperWorkforceSession(
                         ct.ThrowIfCancellationRequested();
                         var step = _steps[_reports.Count];
                         var route = _seats[(int)step.Member].Model!;
-                        Publish($"{step.Member} · {step.Title}   {_reports.Count + 1} of {_steps.Length}  ·  {route.DisplayName}");
+                        Publish(Writing && QuickEdit ? "Preparing an edit…" :
+                            $"{step.Member} · {step.Title}   {_reports.Count + 1} of {_steps.Length}  ·  {route.DisplayName}");
                         _attempt++;
                         string? answer;
                         var clock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -425,10 +437,12 @@ internal sealed partial class DeveloperWorkforceSession(
                         "No valid edits to apply. Try a smaller change or a more specific brief.";
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                { message = _target == null ? "Cancelled." : "Stopped. Your brief and completed turns are kept in this tab."; }
+                { message = Writing && QuickEdit ? "Stopped. Your text is unchanged." :
+                    _target == null ? "Cancelled." : "Stopped. Your brief and completed turns are kept in this tab."; }
                 catch (Exception error) when (error is TargetChangedException or UnauthorizedAccessException)
                 {
-                    message = Writing ? "The document, selection or access changed. Review a new brief." :
+                    if (Writing) ResetReview();
+                    message = Writing ? "Your text or access changed. Check the selection and try again." :
                         "The project, draft or permissions changed. Return to the original or review a new brief.";
                 }
                 catch (Exception error) when (error is not OutOfMemoryException)

@@ -94,14 +94,14 @@ public sealed partial class WritePage
         var width = Bounds.Width > 0 ? Bounds.Width : 1200;
         var height = Bounds.Height > 0 ? Bounds.Height : 720;
         var dock = expanded && width >= 870;
-        double side = Math.Clamp(width * .34, 354, 486);
+        double side = Math.Clamp(width * .29, 342, 420);
         Grid.SetRow(host, expanded && !dock ? 1 : 0);
         Grid.SetColumn(host, dock ? 1 : 0);
         host.VerticalAlignment = VerticalAlignment.Bottom;
         host.HorizontalAlignment = expanded && !dock ? HorizontalAlignment.Center : HorizontalAlignment.Right;
         host.MaxHeight = expanded ? Math.Max(126, dock ? height - 24 : height * .46) : 48;
         host.Width = expanded ? dock ? side : Math.Max(230, width - 22) : 110;
-        host.Margin = expanded ? new Thickness(6, 8, 10, 10)
+        host.Margin = expanded ? new Thickness(6, 8, 16, 16)
             : new Thickness(0, 0, _route.RightPaneMode == WriteRightPaneMode.None || width < 700 ? 18 : 350, 52);
     }
 
@@ -138,9 +138,7 @@ public sealed partial class WritePage
     {
         _needsAssistantReset = false;
         _shareSelection = true;
-        _documentBridge?.Team.ResetDocument();
-        _documentAi?.Collapse();
-        _documentAi?.MarkPromoted();
+        _documentBridge?.ClearDocument();
     }
 
     private Task RunPassageTurnAsync(Func<CancellationToken, Task> action, CancellationToken token) =>
@@ -160,7 +158,10 @@ public sealed partial class WritePage
             {
                 if (owner._documentAi?.Mode == FloatingAiBarMode.Collapsed || !owner._shareSelection ||
                     owner._documentBridge?.Team.Locked == true || owner.CapturePassage()?.Text is not { } text) return [];
-                return [new(Key, $"Selection · {text.Length} chars · v{owner.Document?.Version}", true, "write")];
+                var shortText = text.ReplaceLineEndings(" ").Trim();
+                var length = System.Globalization.StringInfo.ParseCombiningCharacters(shortText);
+                if (length.Length > 28) shortText = shortText[..length[27]] + "…";
+                return [new(Key, $"“{shortText}”", true, "write")];
             }
         }
 
@@ -220,7 +221,8 @@ internal sealed partial class WordWriteHavenScene
 {
     internal void InspectPassage(string text)
     {
-        BeginForm("Selection in Write", "Only this passage is attached. Close this preview to continue.", "Write.Assistant.Context.");
+        BeginForm("Selected text", $"From {Document?.Title} · version {Document?.Version}. Only these words are attached.",
+            "Write.Assistant.Context.");
         _formPanel!.Add(Caption(text));
         var done = Btn("Write.Assistant.CloseContext", "Done", Haven.UI.Components.ButtonVariant.Primary);
         done.Invoked += (_, _) => OwnOriginalCallback(CloseForm);

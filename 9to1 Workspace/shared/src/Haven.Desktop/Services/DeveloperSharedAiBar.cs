@@ -20,8 +20,19 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
     internal DeveloperWorkforceSession Team { get; } = team;
     private IEnumerable<AppAiModelOption> Options => Team.Active ? Team.Options : _state.Models.Where(m => m.IsAvailable);
     internal void NotifyTeam() => OnStateChanged(this, EventArgs.Empty);
+    internal void ClearDocument()
+    {
+        _showOptions = _choosing = false;
+        Team.ResetDocument();
+        _state.Collapse();
+        _state.MarkPromoted();
+    }
     private volatile bool _disposed;
-    private bool _choosing;
+    private bool _choosing, _showOptions;
+    private bool Simple => contextLabel is not null;
+    private bool CanShowMore => Simple && !Streaming && !Team.Locked && !Team.Busy;
+    private bool NeedsModel => CanShowMore && !Team.Active && !_showOptions && !_choosing &&
+        (_state.ModelSelection is not { } selected || !_state.Models.Any(m => m.IsAvailable && m.Id == selected.ModelId));
     internal AppAiModelOption? ChosenModel { get; private set; }
     private int _refreshQueued;
     private bool Streaming => _state.RequestState is AppAiRequestState.CapturingContext or AppAiRequestState.Generating
@@ -73,6 +84,11 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
         ObjectDisposedException.ThrowIf(_disposed, this);
         value = path switch
         {
+            "CanShowMore" => CanShowMore,
+            "ShowOptions" => !Simple || _showOptions && CanShowMore,
+            "NeedsModel" => NeedsModel,
+            "ReadLabel" => Simple ? "Ask" : "Read-only",
+            "EditLabel" => Simple ? "Suggest edit" : "Edit",
             "SingleAi" => !Team.Active,
             "ShowAiComposer" => !Team.Active || Team.Value("WorkforceComposer") is true,
             "AccessModeLabel" => _state.AccessModeLabel,
@@ -90,6 +106,7 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
             "ModelPickerAvailable" => _state.ModelPickerAvailable,
             "IsCollapsed" => _state.Mode == FloatingAiBarMode.Collapsed,
             "IsExpanded" => _state.Mode != FloatingAiBarMode.Collapsed,
+            "ContextLabel" when Simple && Team.QuickEdit => Team.Locked && !Team.Busy ? "Review edit" : "Suggest an edit",
             "ContextLabel" when Team.Active => Team.Caption,
             "ContextLabel" when contextLabel is not null => contextLabel(),
             "ContextLabel" => string.IsNullOrWhiteSpace(_state.ContextLabel) ? "Ask AI" : _state.ContextLabel,
@@ -124,6 +141,7 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
         if (Team.Active && Team.Locked && command is "ChooseModel" or "RefreshModels") return false;
         return command switch
         {
+            "MoreOptions" => CanShowMore,
             "SetWriteMode" => false, // These three actions do not include an edit owner.
             "SetReadOnly" or "ChooseModel" or "ToggleModels" or "RefreshModels" => !Streaming,
             "SelectNextModel" => _state.ModelPickerAvailable,
@@ -144,24 +162,35 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
         {
             if (IsActionAvailable(command) != true) return;
             _choosing = false;
+            if (Simple && command is "TeamEdit" or "TeamToggle" or "TeamEditPicker" or "TeamReset") _showOptions = false;
             await Team.DispatchAsync(command, parameter, cancellationToken);
+            OnStateChanged(this, EventArgs.Empty);
             return;
         }
         if (IsActionAvailable(command) != true)
             throw new InvalidOperationException("This shared AI bar action is unavailable.");
         switch (command)
         {
+            case "MoreOptions":
+                _showOptions = !_showOptions;
+                _choosing = false;
+                OnStateChanged(this, EventArgs.Empty);
+                break;
             case "SetReadOnly":
+                _showOptions = false;
+                _choosing = false;
                 if (Team.Active) await Team.DispatchAsync("TeamReadOnly", null, cancellationToken);
                 _state.SetReadOnly();
+                OnStateChanged(this, EventArgs.Empty);
                 break;
             case "SetWriteMode": _state.SetWriteMode(); break;
             case "SelectNextModel": await _state.SelectNextModelAsync(cancellationToken).ConfigureAwait(false); break;
             case "Expand":
                 await _state.ExpandAsync(cancellationToken).ConfigureAwait(false);
                 break;
-            case "Collapse": _choosing = false; _state.Minimise(); break;
+            case "Collapse": _showOptions = _choosing = false; _state.Minimise(); break;
             case "ToggleModels":
+                _showOptions = false;
                 _choosing = !_choosing;
                 OnStateChanged(this, EventArgs.Empty);
                 break;

@@ -35,11 +35,11 @@ public sealed partial class WritePage
     private string PassageLabel()
     {
         var text = _route.SelectedText;
-        if (!_shareSelection) return "Write · Selection detached";
-        if (string.IsNullOrWhiteSpace(text)) return "Write · No text selected";
+        if (!_shareSelection) return "Ask AI";
+        if (string.IsNullOrWhiteSpace(text)) return "Ask AI";
         if (text.Length > 12000) return "Write · Selection too long";
         if (DeveloperWorkforceRedaction.ContainsSecret(text)) return "Write · Selection withheld";
-        return $"Write · {text.Length} characters selected";
+        return "Ask AI";
     }
 
     private sealed class PassageContext(WritePage page, ICuiSceneReadiness readiness) : IAppAiContext, IAppAiActions

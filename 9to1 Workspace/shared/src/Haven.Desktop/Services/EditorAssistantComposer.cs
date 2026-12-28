@@ -29,7 +29,9 @@ internal sealed class EditorAssistantComposer(FloatingAiBarState state, Develope
             state.Prompt = value;
         }
     }
-    public string Placeholder => Team?.QuickEdit == true ? "Describe a change to this " + subject : Team != null ? "Describe the work for your team" : subject == "passage" ? HasModel ? "Ask about your selection" : "Choose a local model or use Edit" :
+    public string Placeholder => Team?.QuickEdit == true ? selection != null ? "What would you like to change?" :
+        "Describe a change to this " + subject : Team != null ? "Describe the work for your team" :
+        selection != null ? "Ask a question…" :
         HasModel ? "Ask about this project" : "Choose a model first";
     private bool HasModel => state.ModelSelection is { } selected &&
         state.Models.Any(item => item.IsAvailable && item.Id == selected.ModelId);
