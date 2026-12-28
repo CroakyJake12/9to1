@@ -4,28 +4,21 @@
     <Action name="ApplySize" command="ApplySize" parameter="{Binding Event}" />
   </Actions>
   <Page>
-    <Container ID="AdaptiveToolbar" Type="Grid" ColumnSizes="Auto 1fr" CellGap="4" HorizontalAlignment="Stretch" VerticalAlignment="Center">
-      <Container ID="AdaptiveCreationActions" Type="Horizontal Stack" Column="0" CellGap="3" VerticalAlignment="Center">
-        <Button ID="AdaptiveAdd" AccessibleName="Insert" Tooltip="Insert a block" Height="32" MinHeight="32" MinWidth="32" Padding="8 0" CornerRadius="16" Interactive="{Binding CanEditToolbar}" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
-          <Container Type="Horizontal Stack" ID="BoardInsertContent" CellGap="7" VerticalAlignment="Center">
-            <Image ID="BoardInsertIcon" Source="icon:plus" Width="18" Height="18" VerticalAlignment="Center" />
-            <Text ID="BoardInsertLabel" Text="Insert" FontWeight="600" FontSize="13" VerticalAlignment="Center" Active="{Binding BoardOmnibarLabels}" />
-          </Container>
+    <Container ID="AdaptiveToolbar" Type="Grid" ColumnSizes="Auto 1fr" CellGap="8" HorizontalAlignment="Stretch" VerticalAlignment="Center">
+      <Container ID="AdaptiveCreationActions" Type="Horizontal Stack" Column="0" CellGap="2" VerticalAlignment="Center" Background="{Resource CuiFloatingSurfaceMaterial}" CornerRadius="22" Padding="6 5">
+        <Button ID="AdaptiveAdd" AccessibleName="Insert" Tooltip="Insert a block" Width="32" Height="32" MinHeight="32" MinWidth="32" Padding="0" CornerRadius="16" Interactive="{Binding CanEditToolbar}" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+          <Image ID="BoardInsertIcon" Source="icon:plus" Width="18" Height="18" VerticalAlignment="Center" HorizontalAlignment="Center" />
         </Button>
-        <Button ID="AdaptiveDrawing" Action="ToggleDrawing" Selected="{Binding DrawingMode}" AccessibleName="Draw" Tooltip="Draw on this page" Height="32" MinHeight="32" MinWidth="32" Padding="7 0" CornerRadius="16" Interactive="{Binding CanEditToolbar}" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
-          <Container Type="Horizontal Stack" CellGap="7" VerticalAlignment="Center" ID="BoardDrawContent">
-            <Image Source="icon:pen" Width="18" Height="18" ID="BoardDrawIcon" VerticalAlignment="Center" />
-            <Text Text="Draw" FontWeight="600" FontSize="13" VerticalAlignment="Center" ID="BoardDrawLabel" Active="{Binding BoardOmnibarLabels}" />
-          </Container>
+        <Button ID="AdaptiveDrawing" Action="ToggleDrawing" Selected="{Binding DrawingMode}" AccessibleName="Draw" Tooltip="Draw on this page" Width="32" Height="32" MinHeight="32" MinWidth="32" Padding="0" CornerRadius="16" Interactive="{Binding CanEditToolbar}" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+          <Image Source="icon:pen" Width="18" Height="18" ID="BoardDrawIcon" VerticalAlignment="Center" HorizontalAlignment="Center" />
         </Button>
-        <Container ID="BoardInsertBoundary" Type="Separator" Width="1" Height="18" Margin="4 0" Background="{Resource CuiLineBrush}" VerticalAlignment="Center" />
       </Container>
-      <Container ID="AdaptivePill" Type="Toolbar" Column="1" CellGap="2" Padding="0" CornerRadius="0" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Interactive="{Binding CanEditToolbar}">
+      <Container ID="AdaptivePill" Type="Toolbar" Column="1" CellGap="2" Padding="6 5" CornerRadius="22" Background="{Resource CuiFloatingSurfaceMaterial}" BorderWidth="0" Interactive="{Binding CanEditToolbar}">
         <Container ID="AdaptiveFontSection" Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" Active="{Binding ShowTypographyGroup}" Tooltip="{Binding TypographyGroupHint}">
           <!-- Measured on the running app (2 Nov frame 225, zoom of the style control): the selected
                label "Paragraph" was drawn cut off at the control edge, so the toolbar opened with a
                visibly broken word. The name has to fit the longest style label plus the drop marker. -->
-          <Input ID="AdaptiveStyle" Type="Select" Width="128" Height="32" ItemsSource="{Binding StyleNames}" SelectedIndex="{Binding StyleIndex, mode=TwoWay}" AccessibleName="Paragraph style" MinHeight="32" VerticalAlignment="Center" IsEnabled="{Binding CanUseParagraphStyle}" Tooltip="{Binding StyleControlHint}" />
+          <Input ID="AdaptiveStyle" Type="Select" Width="148" Height="32" ItemsSource="{Binding StyleNames}" SelectedIndex="{Binding StyleIndex, mode=TwoWay}" AccessibleName="Paragraph style" MinHeight="32" VerticalAlignment="Center" IsEnabled="{Binding CanUseParagraphStyle}" Tooltip="{Binding StyleControlHint}" />
           <Input ID="AdaptiveFont" Type="Text" Width="98" Height="32" Value="{Binding FontDraft, mode=TwoWay}" SubmitAction="ApplyFont" AccessibleName="Font family" Tooltip="{Binding FontControlHint}" Padding="6 0" MinHeight="32" MaxHeight="32" VerticalContentAlignment="Center" VerticalAlignment="Center" FontSize="13" IsEnabled="{Binding CanUseTypography}" />
           <Container Type="Menu" ID="AdaptiveFontSection_Menu" Tooltip="{Binding FontControlHint}">
             <Button Type="Menu Item" Content="" IconSource="icon:chevron-down" IconOnly="True" IconSize="14" Height="32" Padding="0" AccessibleName="Choose font family" Width="24" ID="AdaptiveFontSection_Menu_Choose_font_family" IsEnabled="{Binding CanUseTypography}" Tooltip="{Binding FontControlHint}">
@@ -58,43 +51,47 @@
           <Button ID="RangeStrike" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Width="32" Height="32" Padding="0" Action="ToggleStrike" Selected="{Binding RangeStrikeSelected}" Interactive="{Binding CanFormatTextRange}" AccessibleName="{Binding RangeStrikeState}" Tooltip="Strike" MinWidth="32">
             <Image Source="icon:strikethrough" Width="18" Height="18" ID="RangeStrike_Image" />
           </Button>
-          <Container Type="Menu" ID="AdaptiveFormatSection_Menu">
-            <Button Type="Menu Item" Content="" Height="32" Padding="7 0" AccessibleName="Text colour" ID="AdaptiveTextColor" IconSource="icon:text-color" IconSize="18" IconOnly="True" Width="32" Tooltip="{Binding TextColorLabel}">
-              <Button Content="Black" IconSource="swatch:#FF111111" Action="TextColor#FF111111" Type="Menu Item" AccessibleName="Black" ID="AdaptiveTextColor_TextColor_FF111111" />
-              <Button Content="Dark grey" IconSource="swatch:#FF5F6368" Action="TextColor#FF5F6368" Type="Menu Item" AccessibleName="Dark grey" ID="AdaptiveTextColor_TextColor_FF5F6368" />
-              <Button Content="Grey" IconSource="swatch:#FF9AA0A6" Action="TextColor#FF9AA0A6" Type="Menu Item" AccessibleName="Grey" ID="AdaptiveTextColor_TextColor_FF9AA0A6" />
-              <Button Content="Red" IconSource="swatch:#FFD32F2F" Action="TextColor#FFD32F2F" Type="Menu Item" AccessibleName="Red" ID="AdaptiveTextColor_TextColor_FFD32F2F" />
-              <Button Content="Orange" IconSource="swatch:#FFE8710A" Action="TextColor#FFE8710A" Type="Menu Item" AccessibleName="Orange" ID="AdaptiveTextColor_TextColor_FFE8710A" />
-              <Button Content="Green" IconSource="swatch:#FF1E8E3E" Action="TextColor#FF1E8E3E" Type="Menu Item" AccessibleName="Green" ID="AdaptiveTextColor_TextColor_FF1E8E3E" />
-              <Button Content="Blue" IconSource="swatch:#FF1A73E8" Action="TextColor#FF1A73E8" Type="Menu Item" AccessibleName="Blue" ID="AdaptiveTextColor_TextColor_FF1A73E8" />
-              <Button Content="Purple" IconSource="swatch:#FF9334E6" Action="TextColor#FF9334E6" Type="Menu Item" AccessibleName="Purple" ID="AdaptiveTextColor_TextColor_FF9334E6" />
-              <Button Content="White" IconSource="swatch:#FFFFFFFF" Action="TextColor#FFFFFFFF" Type="Menu Item" AccessibleName="White" ID="AdaptiveTextColor_TextColor_FFFFFFFF" />
-              <Button Content="Yellow" IconSource="swatch:#FFF9AB00" Action="TextColor#FFF9AB00" Type="Menu Item" AccessibleName="Yellow" ID="AdaptiveTextColor_TextColor_FFF9AB00" />
-              <Button Content="Navy" IconSource="swatch:#FF1B4F72" Action="TextColor#FF1B4F72" Type="Menu Item" AccessibleName="Navy" ID="AdaptiveTextColor_TextColor_FF1B4F72" />
-              <Button Content="Brown" IconSource="swatch:#FF795548" Action="TextColor#FF795548" Type="Menu Item" AccessibleName="Brown" ID="AdaptiveTextColor_TextColor_FF795548" />
-            </Button>
+          <Container ID="AdaptiveFormatSection_MenuSlot" Type="Overlay" Width="32" Height="32" VerticalAlignment="Center">
+            <Container Type="Menu" ID="AdaptiveFormatSection_Menu">
+              <Button Type="Menu Item" Content="" Height="32" Padding="7 0" AccessibleName="Text colour" ID="AdaptiveTextColor" IconSource="icon:text-color" IconSize="18" IconOnly="True" Width="32" Tooltip="{Binding TextColorLabel}">
+                <Button Content="Black" IconSource="swatch:#FF111111" Action="TextColor#FF111111" Type="Menu Item" AccessibleName="Black" ID="AdaptiveTextColor_TextColor_FF111111" />
+                <Button Content="Dark grey" IconSource="swatch:#FF5F6368" Action="TextColor#FF5F6368" Type="Menu Item" AccessibleName="Dark grey" ID="AdaptiveTextColor_TextColor_FF5F6368" />
+                <Button Content="Grey" IconSource="swatch:#FF9AA0A6" Action="TextColor#FF9AA0A6" Type="Menu Item" AccessibleName="Grey" ID="AdaptiveTextColor_TextColor_FF9AA0A6" />
+                <Button Content="Red" IconSource="swatch:#FFD32F2F" Action="TextColor#FFD32F2F" Type="Menu Item" AccessibleName="Red" ID="AdaptiveTextColor_TextColor_FFD32F2F" />
+                <Button Content="Orange" IconSource="swatch:#FFE8710A" Action="TextColor#FFE8710A" Type="Menu Item" AccessibleName="Orange" ID="AdaptiveTextColor_TextColor_FFE8710A" />
+                <Button Content="Green" IconSource="swatch:#FF1E8E3E" Action="TextColor#FF1E8E3E" Type="Menu Item" AccessibleName="Green" ID="AdaptiveTextColor_TextColor_FF1E8E3E" />
+                <Button Content="Blue" IconSource="swatch:#FF1A73E8" Action="TextColor#FF1A73E8" Type="Menu Item" AccessibleName="Blue" ID="AdaptiveTextColor_TextColor_FF1A73E8" />
+                <Button Content="Purple" IconSource="swatch:#FF9334E6" Action="TextColor#FF9334E6" Type="Menu Item" AccessibleName="Purple" ID="AdaptiveTextColor_TextColor_FF9334E6" />
+                <Button Content="White" IconSource="swatch:#FFFFFFFF" Action="TextColor#FFFFFFFF" Type="Menu Item" AccessibleName="White" ID="AdaptiveTextColor_TextColor_FFFFFFFF" />
+                <Button Content="Yellow" IconSource="swatch:#FFF9AB00" Action="TextColor#FFF9AB00" Type="Menu Item" AccessibleName="Yellow" ID="AdaptiveTextColor_TextColor_FFF9AB00" />
+                <Button Content="Navy" IconSource="swatch:#FF1B4F72" Action="TextColor#FF1B4F72" Type="Menu Item" AccessibleName="Navy" ID="AdaptiveTextColor_TextColor_FF1B4F72" />
+                <Button Content="Brown" IconSource="swatch:#FF795548" Action="TextColor#FF795548" Type="Menu Item" AccessibleName="Brown" ID="AdaptiveTextColor_TextColor_FF795548" />
+              </Button>
+            </Container>
+            <Container Type="Overlay" Width="14" Height="3" CornerRadius="1" IsHitTestVisible="False" HorizontalAlignment="Center" Margin="0 0 0 2" Background="{Binding TextColor}" VerticalAlignment="Bottom" Active="{Binding TextColorUniform}" ID="AdaptiveFormatSection_Overlay" />
+            <Text Text="—" Width="14" Height="12" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Bottom" Active="{Binding TextColorMixed}" Tooltip="Mixed text colours" ID="AdaptiveFormatSection_Text" />
           </Container>
-          <Container Type="Overlay" Width="12" Height="4" Background="{Binding TextColor}" VerticalAlignment="Center" Active="{Binding TextColorUniform}" ID="AdaptiveFormatSection_Overlay" />
-          <Text Text="—" Width="12" VerticalAlignment="Center" Active="{Binding TextColorMixed}" Tooltip="Mixed text colours" ID="AdaptiveFormatSection_Text" />
-          <Container Type="Menu" ID="AdaptiveFormatSection_Menu_2" Tooltip="{Binding HighlightControlHint}">
-            <Button Type="Menu Item" Content="" Height="32" Padding="7 0" AccessibleName="Highlight colour" ID="AdaptiveHighlight" IconSource="icon:highlighter" IconSize="18" IconOnly="True" Width="32" Tooltip="{Binding HighlightControlHint}" IsEnabled="{Binding CanUseTypography}">
-              <Button Content="None" IconSource="swatch:none" Action="HighlightNone" Type="Menu Item" AccessibleName="None" ID="AdaptiveHighlight_HighlightNone" IsEnabled="{Binding CanUseTypography}" Tooltip="{Binding HighlightControlHint}" />
-              <Button Content="Yellow" IconSource="swatch:#FFFFFF00" Action="Highlight#FFFFFF00" Type="Menu Item" AccessibleName="Yellow" ID="AdaptiveHighlight_Highlight_FFFFFF00" IsEnabled="{Binding CanUseTypography}" Tooltip="{Binding HighlightControlHint}" />
-              <Button Content="Green" IconSource="swatch:#FFCCFF90" Action="Highlight#FFCCFF90" Type="Menu Item" AccessibleName="Green" ID="AdaptiveHighlight_Highlight_FFCCFF90" IsEnabled="{Binding CanUseTypography}" Tooltip="{Binding HighlightControlHint}" />
-              <Button Content="Blue" IconSource="swatch:#FFB3E5FC" Action="Highlight#FFB3E5FC" Type="Menu Item" AccessibleName="Blue" ID="AdaptiveHighlight_Highlight_FFB3E5FC" IsEnabled="{Binding CanUseTypography}" Tooltip="{Binding HighlightControlHint}" />
-              <Button Content="Pink" IconSource="swatch:#FFF8BBD0" Action="Highlight#FFF8BBD0" Type="Menu Item" AccessibleName="Pink" ID="AdaptiveHighlight_Highlight_FFF8BBD0" IsEnabled="{Binding CanUseTypography}" Tooltip="{Binding HighlightControlHint}" />
-              <Button Content="Orange" IconSource="swatch:#FFFFE0B2" Action="Highlight#FFFFE0B2" Type="Menu Item" AccessibleName="Orange" ID="AdaptiveHighlight_Highlight_FFFFE0B2" IsEnabled="{Binding CanUseTypography}" Tooltip="{Binding HighlightControlHint}" />
-              <Button Content="Grey" IconSource="swatch:#FFE0E0E0" Action="Highlight#FFE0E0E0" Type="Menu Item" AccessibleName="Grey" ID="AdaptiveHighlight_Highlight_FFE0E0E0" IsEnabled="{Binding CanUseTypography}" Tooltip="{Binding HighlightControlHint}" />
-              <Button Content="Peach" IconSource="swatch:#FFFFF3C4" Action="Highlight#FFFFF3C4" Type="Menu Item" AccessibleName="Peach" ID="AdaptiveHighlight_Highlight_FFFFF3C4" IsEnabled="{Binding CanUseTypography}" Tooltip="{Binding HighlightControlHint}" />
-            </Button>
+          <Container ID="AdaptiveFormatSection_Menu_2Slot" Type="Overlay" Width="32" Height="32" VerticalAlignment="Center">
+            <Container Type="Menu" ID="AdaptiveFormatSection_Menu_2" Tooltip="{Binding HighlightControlHint}">
+              <Button Type="Menu Item" Content="" Height="32" Padding="7 0" AccessibleName="Highlight colour" ID="AdaptiveHighlight" IconSource="icon:highlighter" IconSize="18" IconOnly="True" Width="32" Tooltip="{Binding HighlightControlHint}" IsEnabled="{Binding CanUseTypography}">
+                <Button Content="None" IconSource="swatch:none" Action="HighlightNone" Type="Menu Item" AccessibleName="None" ID="AdaptiveHighlight_HighlightNone" IsEnabled="{Binding CanUseTypography}" Tooltip="{Binding HighlightControlHint}" />
+                <Button Content="Yellow" IconSource="swatch:#FFFFFF00" Action="Highlight#FFFFFF00" Type="Menu Item" AccessibleName="Yellow" ID="AdaptiveHighlight_Highlight_FFFFFF00" IsEnabled="{Binding CanUseTypography}" Tooltip="{Binding HighlightControlHint}" />
+                <Button Content="Green" IconSource="swatch:#FFCCFF90" Action="Highlight#FFCCFF90" Type="Menu Item" AccessibleName="Green" ID="AdaptiveHighlight_Highlight_FFCCFF90" IsEnabled="{Binding CanUseTypography}" Tooltip="{Binding HighlightControlHint}" />
+                <Button Content="Blue" IconSource="swatch:#FFB3E5FC" Action="Highlight#FFB3E5FC" Type="Menu Item" AccessibleName="Blue" ID="AdaptiveHighlight_Highlight_FFB3E5FC" IsEnabled="{Binding CanUseTypography}" Tooltip="{Binding HighlightControlHint}" />
+                <Button Content="Pink" IconSource="swatch:#FFF8BBD0" Action="Highlight#FFF8BBD0" Type="Menu Item" AccessibleName="Pink" ID="AdaptiveHighlight_Highlight_FFF8BBD0" IsEnabled="{Binding CanUseTypography}" Tooltip="{Binding HighlightControlHint}" />
+                <Button Content="Orange" IconSource="swatch:#FFFFE0B2" Action="Highlight#FFFFE0B2" Type="Menu Item" AccessibleName="Orange" ID="AdaptiveHighlight_Highlight_FFFFE0B2" IsEnabled="{Binding CanUseTypography}" Tooltip="{Binding HighlightControlHint}" />
+                <Button Content="Grey" IconSource="swatch:#FFE0E0E0" Action="Highlight#FFE0E0E0" Type="Menu Item" AccessibleName="Grey" ID="AdaptiveHighlight_Highlight_FFE0E0E0" IsEnabled="{Binding CanUseTypography}" Tooltip="{Binding HighlightControlHint}" />
+                <Button Content="Peach" IconSource="swatch:#FFFFF3C4" Action="Highlight#FFFFF3C4" Type="Menu Item" AccessibleName="Peach" ID="AdaptiveHighlight_Highlight_FFFFF3C4" IsEnabled="{Binding CanUseTypography}" Tooltip="{Binding HighlightControlHint}" />
+              </Button>
+            </Container>
+            <Container Type="Overlay" Width="14" Height="3" CornerRadius="1" IsHitTestVisible="False" HorizontalAlignment="Center" Margin="0 0 0 2" Background="{Binding HighlightColor}" VerticalAlignment="Bottom" Active="{Binding HighlightColorUniform}" ID="AdaptiveFormatSection_Overlay_2" />
+            <Text Text="—" Width="14" Height="12" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Bottom" Active="{Binding HighlightColorMixed}" Tooltip="Mixed highlight colours" ID="AdaptiveFormatSection_Text_2" />
           </Container>
-          <Container Type="Overlay" Width="12" Height="4" Background="{Binding HighlightColor}" VerticalAlignment="Center" Active="{Binding HighlightColorUniform}" ID="AdaptiveFormatSection_Overlay_2" />
-          <Text Text="—" Width="12" VerticalAlignment="Center" Active="{Binding HighlightColorMixed}" Tooltip="Mixed highlight colours" ID="AdaptiveFormatSection_Text_2" />
           <Container Type="Separator" Width="1" Height="22" Margin="5 0" Background="{Resource CuiLineBrush}" ID="AdaptiveFormatSection_Separator" />
         </Container>
         <Container ID="AdaptiveCaseSection" Type="Horizontal Stack" CellGap="1" VerticalAlignment="Center" Active="{Binding ShowTypographyGroup}">
           <Container Type="Menu" ID="AdaptiveFontSection_Menu_2">
-            <Button Type="Menu Item" Content="Case" Height="32" Padding="7 0" AccessibleName="Text case" ID="AdaptiveFontSection_Menu_2_Text_case" Tooltip="Change text case">
+            <Button Type="Menu Item" Content="Aa" Width="36" Height="32" Padding="4 0" AccessibleName="Text case" ID="AdaptiveFontSection_Menu_2_Text_case" Tooltip="Change text case">
               <Button Content="UPPERCASE" Action="CaseUpper" Type="Menu Item" AccessibleName="UPPERCASE" ID="AdaptiveFontSection_Menu_2_Text_case_CaseUpper" Tooltip="Change text case" />
               <Button Content="lowercase" Action="CaseLower" Type="Menu Item" AccessibleName="lowercase" ID="AdaptiveFontSection_Menu_2_Text_case_CaseLower" Tooltip="Change text case" />
             </Button>
@@ -236,12 +233,9 @@
             <Button Content="Manage styles…" Action="ManageStyles" Type="Menu Item" AccessibleName="Manage styles…" ID="AdaptiveProperties_ManageStyles" />
           </Button>
         </Container>
-        <!-- BOARD-UI-001 (18 November specification): the disclosure is NAMED "Format" and stays
-             presented at every width (OverflowHost="always"), opening the original text/paragraph/
-             font/list/alignment controls, rather than appearing only as an anonymous "…" under
-             collapse pressure. -->
+        <!-- Keep Format reachable at every width, including when adjacent groups collapse. -->
         <Container Type="Menu" OverflowHost="always" ID="AdaptivePill_Menu_2">
-          <Button Type="Menu Item" Content="Format" Height="32" Padding="8 0" AccessibleName="Format" ID="OverflowAdaptiveOverflow" Tooltip="Text, paragraph, font, list and alignment controls">
+          <Button Type="Menu Item" Content="" IconSource="icon:sliders" IconOnly="True" IconSize="18" Width="32" Height="32" Padding="7 0" AccessibleName="Format" ID="OverflowAdaptiveOverflow" Tooltip="Text, paragraph, font, list and alignment controls">
             <Button Active="{Binding TextMode}" Type="Menu Item" Content="Font and style" ID="OverflowAdaptiveOverflow_Font_and_style">
               <Container Type="Vertical Stack" ID="OverflowAdaptiveOverflow_Font_and_style_Vertical_Stack" Tooltip="{Binding TypographyGroupHint}">
                 <Input ID="OverflowAdaptiveStyle" Type="Select" Width="124" Height="32" ItemsSource="{Binding StyleNames}" SelectedIndex="{Binding StyleIndex, mode=TwoWay}" AccessibleName="Paragraph style" MinHeight="32" VerticalAlignment="Center" IsEnabled="{Binding CanUseParagraphStyle}" Tooltip="{Binding StyleControlHint}" />

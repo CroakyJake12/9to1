@@ -23,6 +23,8 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
     private readonly List<RnotePointerSample> _samples = [];
     private HomeProductivityCuiObjectSession? _rendered;
     private CanvasSharedInkScene? _scene;
+    public bool TransparentPage { get; init; }
+    private IReadOnlyList<CanvasNativeViewport.CanvasInkDraft.DraftPath>? _overlay;
     private CanvasSharedInkOwnerSnapshot? _shown, _captured;
     private IPointer? _pointer;
     private CanvasRnoteInkStyle _style = CanvasRnoteInkStyle.Default;
@@ -156,10 +158,13 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
             if (_shown is not null && _rendered is not null && CanvasSharedInkStrokeFactory.SameOwner(_shown, captured))
             { CanDraw = !_submitting; return CanDraw; }
             CancelCapture();
-            var scene = CanvasSharedInkStrokeFactory.RenderScene(_engine, captured.Context, captured.LayerId, captured.Bundles);
+            List<CanvasNativeViewport.CanvasInkDraft.DraftPath>? paths = TransparentPage ? [] : null;
+            var scene = CanvasSharedInkStrokeFactory.RenderScene(_engine, captured.Context, captured.LayerId, captured.Bundles,
+                paths == null ? null : (samples, style) => paths.Add(CanvasNativeViewport.CanvasInkDraft.CreatePreview(samples, style)
+                    ?? throw new InvalidDataException("The stroke has no visible path.")));
             next = new HomeProductivityCuiObjectSession(scene.Rendered, captured.LayerId);
             if (!Current(captured)) { Clear("The drawing changed while its renderer was preparing. Refresh it."); return false; }
-            var old = _rendered; _rendered = next; next = null; _scene = scene; _shown = captured;
+            var old = _rendered; _rendered = next; next = null; _scene = scene; _shown = captured; _overlay = paths;
             CanDraw = !_submitting; LastError = null; _failedOwner = null;
             Status = "Draw with pen, mouse or touch. Release to add a stroke; Undo restores the previous drawing." +
                 (scene.Rendered.RetainedUnsupportedProperties.Count == 0 ? "" : " Some drawing properties are retained but cannot be displayed here.");
@@ -192,11 +197,20 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
         // Only already prepared native output is painted. No parsing, loading or engine work occurs here.
         if (PaintPreparedScene && _rendered != null && _shown != null && _scene is { IsEmpty: false } scene)
         {
-            var image = _rendered.BorrowRasterImage();
-            var destination = DocumentCoordinates ? new Rect(scene.X, scene.Y, scene.Width, scene.Height) :
-                new Rect(scene.X / _shown.LogicalWidth * Bounds.Width, scene.Y / _shown.LogicalHeight * Bounds.Height,
-                    scene.Width / _shown.LogicalWidth * Bounds.Width, scene.Height / _shown.LogicalHeight * Bounds.Height);
-            context.DrawImage(image, new Rect(image.Size), destination);
+            if (_overlay is { } strokes)
+            {
+                using var layer = context.PushTransform(DocumentCoordinates ? Matrix.Identity :
+                    Matrix.CreateScale(Bounds.Width / _shown.LogicalWidth, Bounds.Height / _shown.LogicalHeight));
+                foreach (var stroke in strokes) CanvasNativeViewport.CanvasInkDraft.Paint(context, stroke);
+            }
+            else
+            {
+                var image = _rendered.BorrowRasterImage();
+                var destination = DocumentCoordinates ? new Rect(scene.X, scene.Y, scene.Width, scene.Height) :
+                    new Rect(scene.X / _shown.LogicalWidth * Bounds.Width, scene.Y / _shown.LogicalHeight * Bounds.Height,
+                        scene.Width / _shown.LogicalWidth * Bounds.Width, scene.Height / _shown.LogicalHeight * Bounds.Height);
+                context.DrawImage(image, new Rect(image.Size), destination);
+            }
         }
         if (!LivePreview || _samples.Count == 0 || _captured is not { } frame ||
             _capturedStyle is not { } style || _disposed || _retiring) return;
@@ -425,7 +439,7 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
     private void Detached(object? sender, VisualTreeAttachmentEventArgs args) { CancelCapture(); }
     private void Clear(string status)
     {
-        CancelCapture(); CanDraw = false; Status = status; _shown = null; _scene = null;
+        CancelCapture(); CanDraw = false; Status = status; _shown = null; _scene = null; _overlay = null;
         var old = _rendered; _rendered = null; old?.Dispose(); InvalidateVisual(); Changed?.Invoke(this, EventArgs.Empty);
     }
     /// <summary>Retire ingress, join the exact original callback, then release only this view's resources.</summary>
@@ -454,7 +468,7 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
         _disposed = true; CanDraw = false;
         var failures = new List<Exception>();
         Attempt(_lifetime.Cancel); Attempt(CancelCapture);
-        Status = "Drawing closed."; _shown = null; _scene = null;
+        Status = "Drawing closed."; _shown = null; _scene = null; _overlay = null;
         var rendered = _rendered; _rendered = null;
         Attempt(() => rendered?.Dispose()); Attempt(InvalidateVisual);
         Attempt(() => Changed?.Invoke(this, EventArgs.Empty));

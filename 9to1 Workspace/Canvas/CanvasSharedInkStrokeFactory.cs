@@ -113,7 +113,11 @@ public static class CanvasSharedInkStrokeFactory
     /// <summary>The SAME Rnote renderer and handler rules for an entire drawing, preserving native
     /// bounds. The resulting raster is transient presentation, never a replacement canonical store.</summary>
     public static CanvasSharedInkScene RenderScene(HomeProductivityEngine engine, HomeProductivityContext context,
-        Guid layerId, IReadOnlyList<JsonElement> sources)
+        Guid layerId, IReadOnlyList<JsonElement> sources) => RenderScene(engine, context, layerId, sources, null);
+
+    // Layer hosts can reuse the exact validated strokes without painting Rnote's opaque page.
+    public static CanvasSharedInkScene RenderScene(HomeProductivityEngine engine, HomeProductivityContext context,
+        Guid layerId, IReadOnlyList<JsonElement> sources, Action<IReadOnlyList<RnotePointerSample>, CanvasRnoteInkStyle>? prepareOverlay)
     {
         var captured = Snapshot(engine, new(context, layerId, "render", sources));
         var objects = captured.Bundles.SelectMany(bundle => engine.ParseBundle(bundle.GetRawText()).Objects).ToArray();
@@ -128,8 +132,10 @@ public static class CanvasSharedInkStrokeFactory
             unsupported.AddRange(CanvasInkObjectHandler.RetainedUnsupportedProperties(value, stroke).Select(path => value.ObjectId.ToString("D") + ":" + path));
             sampleCount = checked(sampleCount + stroke.Samples.Count);
             if (sampleCount > MaximumSamples) throw new InvalidDataException("The shared scene exceeds its sample bound.");
-            native.DrawStroke(stroke.Samples.Select(sample => new RnotePointerSample(sample.X, sample.Y, sample.Pressure, sample.TiltX, sample.TiltY)).ToArray(),
-                CanvasInkObjectHandler.ResolveStyle(stroke));
+            var samples = stroke.Samples.Select(sample => new RnotePointerSample(sample.X, sample.Y, sample.Pressure, sample.TiltX, sample.TiltY)).ToArray();
+            var style = CanvasInkObjectHandler.ResolveStyle(stroke);
+            native.DrawStroke(samples, style);
+            prepareOverlay?.Invoke(samples, style);
         }
         // Real transient capability probe for an empty canvas. It is not published, inserted or saved
         // to any user artifact. Both the donor and raster/materializer must work before pen is enabled.

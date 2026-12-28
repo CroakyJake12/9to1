@@ -62,7 +62,7 @@
           <Button ID="UndoButton" Column="2" Active="{Binding ShowHistoryButtons}" Chromeless="True" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" Action="Undo" Interactive="{Binding CanUndo}" AccessibleName="Undo" Tooltip="Undo (Ctrl+Z)" ><Image Source="icon:undo" Width="18" Height="18" AccessibleName="Undo" /></Button>
           <Button ID="RedoButton" Column="3" Active="{Binding ShowHistoryButtons}" Chromeless="True" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" Action="Redo" Interactive="{Binding CanRedo}" AccessibleName="Redo" Tooltip="Redo (Ctrl+Y)" ><Image Source="icon:redo" Width="18" Height="18" AccessibleName="Redo" /></Button>
         </Container>
-        <Container Type="Grid" Column="1" Active="{Binding ShowCompactToolbar}" ID="FormattingToolbar" MinWidth="0" Height="42" VerticalAlignment="Center" Background="{Resource CuiFloatingSurfaceMaterial}" CornerRadius="22" Padding="6 5">
+        <Container Type="Grid" Column="1" Active="{Binding ShowCompactToolbar}" ID="FormattingToolbar" MinWidth="0" Height="42" VerticalAlignment="Center">
           <Container Type="Overlay" ID="ToolbarHost" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
         </Container>
         <Container ID="TopBarRight" Type="Horizontal Stack" Column="2" CellGap="3" VerticalAlignment="Center" MinHeight="42" Background="{Resource CuiFloatingSurfaceMaterial}" Padding="6 5" CornerRadius="22">

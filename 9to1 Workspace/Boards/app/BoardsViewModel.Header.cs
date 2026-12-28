@@ -28,7 +28,6 @@ public sealed partial class BoardsViewModel
         Set("NavActionLabel", expanded ? "Hide pages" : "Show pages");
         Set("BoardTitleWidth", narrow ? 127d : compact ? 152d : width < 1200 ? 174d : 202d);
         Set("ShowHistoryButtons", width >= 820);
-        Set("BoardOmnibarLabels", width >= 1180);
         Set("BoardDirectHistoryHidden", width < 820);
         Set("ShowBoardTypography", width >= 1230);
         Set("BoardShowModeNames", width >= 884);

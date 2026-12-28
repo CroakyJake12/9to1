@@ -249,7 +249,7 @@ public sealed partial class WritePage
                         () => pageLayer ? CapturePageOwner(editor, id) : CaptureInkOwner(editor, id),
                         (request, token) => new ValueTask<CanvasSharedInkCommitResult>(RunOriginalAsync<CanvasSharedInkCommitResult>(
                             () => pageLayer ? CommitPageInkAsync(editor, id, request, token) : CommitInkAsync(editor, id, request, token))))
-                        { EraserEnabled = true, EraseMode = _sharedInkEraseMode, LivePreview = true, IsHitTestVisible = false };
+                        { EraserEnabled = true, EraseMode = _sharedInkEraseMode, LivePreview = true, TransparentPage = pageLayer, IsHitTestVisible = false };
                     AutomationProperties.SetName(input, "Shared drawing. Pen, highlighter or eraser with mouse, pen or touch. Undo restores the previous drawing.");
                     if (!pageLayer) input.AddHandler(PointerPressedEvent, (_, _) => OwnOriginalSceneCallback(() =>
                     {
