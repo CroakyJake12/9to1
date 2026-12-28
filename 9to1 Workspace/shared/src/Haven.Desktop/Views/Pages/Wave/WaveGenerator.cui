@@ -13,6 +13,7 @@
     <Action name="Stop" command="wave.Stop"/>
     <Action name="Beginning" command="wave.Beginning"/>
     <Action name="Apply" command="wave.Apply"/>
+    <Action name="Discard" command="wave.Discard"/>
     <Action name="Export" command="wave.Export"/>
     <Action name="Reload" command="wave.Reload"/>
     <Action name="Open" command="wave.Open" parameter="{Binding work.id}"/>
@@ -39,7 +40,7 @@
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
               <Container Type="Wrap" CellGap="7" AccessibleName="Transport" IsEnabled="{Binding transport}">
                 <Button Action="Beginning" Tooltip="Return to start" AccessibleName="Return to start" Content="Start" MinHeight="34" CornerRadius="17" Padding="12 7"/>
-                <Button Action="Play" Content="{Binding playLabel}" MinHeight="34" CornerRadius="17" Padding="16 7" AccentRole="Primary"/>
+                <Button Action="Play" Content="{Binding playLabel}" Width="74" MinHeight="34" CornerRadius="17" Padding="16 7" AccentRole="Primary"/>
                 <Button Action="Stop" Content="Stop" MinHeight="34" CornerRadius="17" Padding="12 7"/>
                 <Text Text="{Binding time}" AccessibleName="Position and duration" FontWeight="650" FontSize="14" Margin="7 0" VerticalAlignment="Center"/>
               </Container>
@@ -93,7 +94,8 @@
                   <Text Text="Fade out (s)" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}"/>
                   <Input Type="Text" Value="{Binding fadeout, mode=TwoWay}" AccessibleName="Fade out (s)" Width="103" MinHeight="36" Padding="12 8"/>
                 </Container>
-                <Button Action="Apply" Content="Apply mix" VerticalAlignment="Bottom" CornerRadius="18" MinHeight="36" Padding="15 8"/>
+                <Button Action="Apply" Content="Apply mix" IsEnabled="{Binding changed}" VerticalAlignment="Bottom" CornerRadius="18" MinHeight="36" Padding="15 8"/>
+                <Button Action="Discard" Content="Discard edits" IsVisible="{Binding changed}" VerticalAlignment="Bottom" Background="Transparent" BorderWidth="0" CornerRadius="18" MinHeight="36" Padding="12 8"/>
               </Container>
               <Text Text="{Binding mixNote}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}"/>
             </Container>

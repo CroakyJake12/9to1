@@ -43,6 +43,15 @@ internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceConten
     private string _panel = "effects";
     private Guid _selected;
     private bool _busy, _ready, _active, _disposed;
+    private bool _mixChanged;
+    private string[] _baseline = [];
+    private string[] MixValues() => [Field("gain"), Field("offset"), Field("fadein"), Field("fadeout")];
+    private void ChangedMix(bool changed)
+    {
+        _mixChanged = changed;
+        Set("changed", changed);
+        UpdateHeading();
+    }
     private WaveTrack? Selected => _shown?.Tracks.SingleOrDefault(t => t.TrackId == _selected);
     private void Set(string key, object value) => _vm.Set(key, value);
     private string Field(string key) => _vm.Get(key)?.ToString()?.Trim() ?? "";
@@ -91,6 +100,8 @@ internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceConten
         {
             if (!_busy && args.PropertyName is "voice" or "script" or "effect" or "speed" or "length" or "placement")
                 Status("");
+            if (!_busy && args.PropertyName is "gain" or "offset" or "fadein" or "fadeout")
+                ChangedMix(!MixValues().SequenceEqual(_baseline));
         };
         Content = view.Root;
         SizeChanged += (_, _) => Adapt();
@@ -120,9 +131,16 @@ internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceConten
         Set("offset", Seconds(clip?.TimelineStartFrame ?? 0));
         Set("fadein", Seconds(clip?.FadeInFrames ?? 0));
         Set("fadeout", Seconds(clip?.FadeOutFrames ?? 0));
+        _baseline = MixValues(); ChangedMix(false);
         Set("selected", track is null ? "" : "Mix · " + track.Name);
         Set("mixNote", clip?.Generated is { } g && g.Kind == "speech"
             ? $"{DulcheKokoro.Voices.FirstOrDefault(s => s.Key == g.Voice).Name ?? g.Voice} · {g.Speed:0.##}×   {g.Text}" : "Use Apply mix to save the values. The source recording stays unchanged.");
+    }
+
+    private void UpdateHeading()
+    {
+        Set("heading", _shown is null ? "New audio" : _shown.Tracks[0].Name +
+            (_session?.IsDirty == true || _mixChanged ? " · Unsaved mix" : $" · Saved v{_shown.Revision}"));
     }
 
     private void Present()
@@ -131,7 +149,7 @@ internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceConten
         var speech = _panel == "speech";
         var history = _panel == "recent";
         var dirty = _session?.IsDirty == true;
-        Set("heading", _shown is null ? "New audio" : _shown.Tracks[0].Name + (dirty ? " · Unsaved" : $" · Saved v{_shown.Revision}"));
+        UpdateHeading();
         Set("speech", speech); Set("effects", _panel == "effects"); Set("recent", history);
         Set("idle", !_busy && !dirty); Set("transport", !_busy && !dirty && _shown is not null);
         Set("empty", _shown is null); Set("hasProject", _shown is not null);
@@ -231,12 +249,19 @@ internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceConten
             var action = command[5..];
             if (_session?.IsDirty == true && action != "Reload")
                 throw new InvalidOperationException("Reload the last saved mix before continuing.");
+            if (_mixChanged && action is not ("Apply" or "Discard" or "Stop" or "Beginning"))
+            {
+                Status("Apply or discard the mixer edits before continuing.");
+                return;
+            }
             switch (action)
             {
+                case "Discard": Mixer(); break;
                 case "Speech": _panel = "speech"; break;
                 case "Effects": _panel = "effects"; break;
                 case "Recent": _projects = await _store.RecentAsync(token); _panel = "recent"; break;
                 case "New":
+                    Set("script", ""); Set("placement", 0);
                     await StopAsync(); _session = null; _shown = null; _selected = Guid.Empty; _peaks.Clear();
                     _panel = "effects"; Mixer(); break;
                 case "Open" when parameter is Guid id && _projects.Any(p => p.ProjectId == id):
@@ -262,7 +287,7 @@ internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceConten
         })));
     }
 
-    bool ILocalWorkspaceContent.CanLeave => !_busy && _session?.IsDirty != true && _loader.WhenActionsIdleAsync().IsCompletedSuccessfully;
+    bool ILocalWorkspaceContent.CanLeave => !_busy && !_mixChanged && _session?.IsDirty != true && _loader.WhenActionsIdleAsync().IsCompletedSuccessfully;
     public void Deactivate()
     {
         _active = false;

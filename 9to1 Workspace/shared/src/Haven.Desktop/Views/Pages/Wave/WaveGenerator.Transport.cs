@@ -50,6 +50,7 @@ internal sealed partial class WaveGenerator : IWaveTimelineSource
         await _run(() => ObserveAsync(async () =>
         {
             if (before != _shown || !before.Tracks.Any(x => x.TrackId == trackId)) return;
+            if (_mixChanged) { Status("Apply or discard the mixer edits first."); return; }
             _selected = trackId;
             Mixer();
             await SeekAsync(Math.Clamp(frame, 0, Duration), _life.Token);

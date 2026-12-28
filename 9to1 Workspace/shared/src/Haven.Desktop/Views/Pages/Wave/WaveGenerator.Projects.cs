@@ -17,7 +17,8 @@ internal sealed partial class WaveGenerator
         await ShowAsync(session, session.Project.Tracks[0].TrackId, token);
         var speech = _shown?.Tracks.SelectMany(t => t.Clips).Select(c => c.Generated)
             .LastOrDefault(g => g?.Kind == "speech");
-        if (speech is not null)
+        if (speech is null) Set("script", "");
+        else
         {
             Set("script", speech.Text ?? "");
             Set("voice", Math.Max(0, Array.FindIndex(DulcheKokoro.Voices, v => v.Key == speech.Voice)));
