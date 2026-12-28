@@ -68,6 +68,7 @@ internal sealed partial class WordWriteHavenScene
             _ => WriteEditingMode.Edit
         });
         ApplySurfaceReadOnly();
+        if (mode != WriteEditMode.Edit && _rightPaneMode == WriteRightPaneMode.Styles) CloseRightPane();
         if (mode == WriteEditMode.View && _rightPaneMode == WriteRightPaneMode.Review) OpenReview("Comments");
         if (mode == WriteEditMode.Suggest)
             OpenReview("Suggestions");
@@ -543,7 +544,7 @@ internal sealed partial class WordWriteHavenScene
 
     private void ShowPopup(HavenElement anchor, IReadOnlyList<PopupMenuItem> items, string name, string accessibleName)
     {
-        var popup = new PopupMenu(anchor, Root, items, menuWidth: 220, accessibleName: accessibleName) { Name = name };
+        var popup = new PopupMenu(anchor, Root, items, menuWidth: 258, accessibleName: accessibleName, scale: .86) { Name = name };
         popup.Dismissed += (_, _) =>
         {
             if (ReferenceEquals(_openPopup, popup))

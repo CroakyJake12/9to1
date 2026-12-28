@@ -46,6 +46,8 @@ public sealed class NotesNamedStyle
     public static List<NotesNamedStyle> CreateDefaults() =>
     [
         new NotesNamedStyle(),
+        new NotesNamedStyle { Id = "title", Name = "Title", Character = new NotesTextRun { FontSize = 34, Bold = true }, Paragraph = new NotesParagraphFormat { SpaceAfter = 12, KeepWithNext = true } },
+        new NotesNamedStyle { Id = "subtitle", Name = "Subtitle", Character = new NotesTextRun { FontSize = 18, Italic = true }, Paragraph = new NotesParagraphFormat { SpaceAfter = 10, KeepWithNext = true } },
         Heading(1, 28, 18, 10), Heading(2, 22, 14, 8), Heading(3, 20, 12, 6),
         Heading(4, 18, 10, 6), Heading(5, 16, 8, 4), Heading(6, 14, 6, 4),
         new NotesNamedStyle { Id = "quote", Name = "Quote", Character = new NotesTextRun { Italic = true }, Paragraph = new NotesParagraphFormat { IndentLeft = 24, IndentRight = 24, SpaceBefore = 8, SpaceAfter = 8 } },

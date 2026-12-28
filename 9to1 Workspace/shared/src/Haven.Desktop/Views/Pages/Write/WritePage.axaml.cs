@@ -110,6 +110,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         Scene.Root = _route.Root;
         Scene.ContextRequested += OnDocumentContext;
         _route.FocusDocumentRequested += FocusDocument;
+        _route.FocusRequested += FocusWriteElement;
         SizeChanged += OnWriteSizeChanged;
         _route.LibraryRequested += OnLibraryRequested;
         _route.DocumentOpenRequested += OnDocumentOpenRequested;
@@ -2138,6 +2139,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         _route.DocumentSurface.ClipboardRequested -= OnDocumentClipboard;
         Scene.ContextRequested -= OnDocumentContext;
         _route.FocusDocumentRequested -= FocusDocument;
+        _route.FocusRequested -= FocusWriteElement;
         _route.RecoverDraftRequested -= OnRecoverDraftRequested;
         _route.DiscardDraftRequested -= OnDiscardDraftRequested;
         _route.SaveTemplateRequested -= OnSaveTemplateRequested;

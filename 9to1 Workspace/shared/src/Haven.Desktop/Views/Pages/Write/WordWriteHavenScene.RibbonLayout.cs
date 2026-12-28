@@ -27,7 +27,7 @@ internal sealed partial class WordWriteHavenScene
             < 910 => (206, 190),
             < 1080 => (236, 228),
             < 1260 => (261, 298),
-            _ => (344, 298)
+            _ => (286, 298)
         };
         // Properties belongs to the selected element. Its 36px travel with it.
         var propertiesShown = width >= 610;
@@ -90,36 +90,14 @@ internal sealed partial class WordWriteHavenScene
     {
         if (_editor is not { } editor || _hostReadOnly || _editMode != WriteEditMode.Edit) return;
         DismissPopup();
-        void Choose(string label, IEnumerable<string> options, Action<string> apply)
-        {
-            var menu = options.Select(option => new PopupMenuItem(option,
-                () => OwnOriginalCallback(() =>
-                {
-                    if (_editor != editor || _hostReadOnly || _editMode != WriteEditMode.Edit) return;
-                    apply(option);
-                    RebuildRibbon();
-                    DocumentSurface.InvalidateDocument();
-                }))).ToArray();
-            ShowPopup(MoreButton, menu, "Write.Format.Choices", label);
-        }
         void Emphasis(WriteCharacterFormat kind) =>
             Apply(current => { current.ToggleSelectionCharacter(kind); return true; });
         var items = new List<PopupMenuItem>
         {
-            new("Paragraph style", () => OwnOriginalCallback(() =>
-            {
-                if (_editor != editor) return;
-                var options = editor.AvailableStyles.Select(style => new PopupMenuItem(style.Name, () =>
-                    OwnOriginalCallback(() =>
-                    {
-                        if (_editor != editor || _hostReadOnly || _editMode != WriteEditMode.Edit) return;
-                        editor.ApplyStyle(style.Id); DocumentSurface.InvalidateDocument(); RebuildRibbon();
-                    }))).ToArray();
-                ShowPopup(MoreButton, options, "Write.Format.Style", "Paragraph style");
-            }), IconKey: "text"),
-            new("Font", () => OwnOriginalCallback(() => Choose("Font", CommonFonts, editor.SetFontFamily)), IconKey: "format-text"),
-            new("Size", () => OwnOriginalCallback(() => Choose("Font size", CommonSizes,
-                size => editor.SetFontSize(double.Parse(size, System.Globalization.CultureInfo.InvariantCulture)))), IconKey: "font-increase"),
+            new("Paragraph style", () => OwnOriginalCallback(() => OpenTypography(MoreButton, Typography.Style)), IconKey: "text"),
+            new("Edit styles", () => OwnOriginalCallback(OpenStyles), IconKey: "pen"),
+            new("Font", () => OwnOriginalCallback(() => OpenTypography(MoreButton, Typography.Family)), IconKey: "format-text"),
+            new("Size", () => OwnOriginalCallback(() => OpenTypography(MoreButton, Typography.Size)), IconKey: "font-increase"),
             new("Bold", () => OwnOriginalCallback(() => Emphasis(WriteCharacterFormat.Bold)), IconKey: "bold"),
             new("Italic", () => OwnOriginalCallback(() => Emphasis(WriteCharacterFormat.Italic)), IconKey: "italic"),
             new("Underline", () => OwnOriginalCallback(() => Emphasis(WriteCharacterFormat.Underline)), IconKey: "underline"),
@@ -127,7 +105,8 @@ internal sealed partial class WordWriteHavenScene
             new("Text colour", () => OwnOriginalCallback(() => OpenTextColourMenu(MoreButton)), IconKey: "text-color"),
             new("Alignment", () => OwnOriginalCallback(() => OpenAlignmentMenu(MoreButton)), IconKey: "align-left"),
             new("Lists", () => OwnOriginalCallback(() => OpenListsMenu(MoreButton)), IconKey: "bulleted-list"),
-            new("Spacing and highlight", () => OwnOriginalCallback(() => OpenParagraphMenu(MoreButton, editor.SelectedBlock)), IconKey: "highlighter"),
+            new("Highlight", () => OwnOriginalCallback(() => OpenHighlightMenu(MoreButton)), IconKey: "highlighter"),
+            new("Spacing and indents", () => OwnOriginalCallback(() => OpenParagraphMenu(MoreButton, editor.SelectedBlock)), IconKey: "arrow-up-down"),
             new("Link", () => OwnOriginalCallback(OpenLinkForm), IconKey: "link")
         };
         ShowPopup(MoreButton, items, "Write.Format.Menu", "Format selection");

@@ -8,7 +8,7 @@ using HavenButton = Haven.UI.Components.Button;
 namespace Haven.Desktop.Views.Pages.Write;
 
 /// <summary>Which right-hand pane is showing (s8.B.b.i.3, s8.B.b.iii.3, s8.B.b.iv.1).</summary>
-internal enum WriteRightPaneMode { None, Properties, Review, Layout, Versions, Collaborate, Print, Tools }
+internal enum WriteRightPaneMode { None, Properties, Review, Layout, Versions, Collaborate, Print, Tools, Styles }
 
 /// <summary>
 /// Right Properties / Review / Layout / Versions panes and compact-drawer
@@ -163,6 +163,7 @@ internal sealed partial class WordWriteHavenScene
         RightPaneTitle.Content = _rightPaneMode switch
         {
             WriteRightPaneMode.Properties => "Properties",
+            WriteRightPaneMode.Styles => "Edit styles",
             WriteRightPaneMode.Review when _editor is { } owner =>
                 $"Review · {owner.Document.Comments.Count + owner.Document.Suggestions.Count(s => s.Status == WriteSuggestionStatus.Proposed)}",
             WriteRightPaneMode.Review => "Review",
@@ -185,6 +186,7 @@ internal sealed partial class WordWriteHavenScene
         switch (_rightPaneMode)
         {
             case WriteRightPaneMode.Properties: BuildPropertiesPane(); break;
+            case WriteRightPaneMode.Styles: BuildStylesPane(_editor); break;
             case WriteRightPaneMode.Review: BuildReviewPane(); break;
             case WriteRightPaneMode.Layout: BuildLayoutPane(); break;
             case WriteRightPaneMode.Versions: BuildVersionsPane(); break;
@@ -240,7 +242,15 @@ internal sealed partial class WordWriteHavenScene
                 RebuildAll();
             }
         });
+        Searchable(style, Typography.Style);
         RightPaneBody.Add(style);
+        if (editor.AllowsDirectEdit && !_hostReadOnly)
+        {
+            var modify = Btn("Write.Properties.EditStyles", "Edit styles");
+            modify.IconKey = "pen";
+            modify.Invoked += (_, _) => OwnOriginalCallback(OpenStyles);
+            RightPaneBody.Add(modify);
+        }
 
         var fontItems = CommonFonts.Contains(run?.FontFamily ?? "", StringComparer.OrdinalIgnoreCase)
             ? CommonFonts
@@ -251,6 +261,7 @@ internal sealed partial class WordWriteHavenScene
         {
             if (font.SelectedItem is { } family) { editor.SetFontFamily(family); RebuildAll(); }
         });
+        Searchable(font, Typography.Family);
         RightPaneBody.Add(font);
 
         var sizeItems = CommonSizes.Contains(Math.Round(run?.FontSize ?? 14).ToString(CultureInfo.InvariantCulture))
@@ -266,6 +277,7 @@ internal sealed partial class WordWriteHavenScene
                 RebuildAll();
             }
         });
+        Searchable(size, Typography.Size);
         RightPaneBody.Add(size);
         var marks = new List<string>();
         if (formatting.Bold) marks.Add("Bold");

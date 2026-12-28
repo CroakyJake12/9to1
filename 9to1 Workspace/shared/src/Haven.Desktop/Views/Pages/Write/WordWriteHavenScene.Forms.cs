@@ -653,6 +653,7 @@ internal sealed partial class WordWriteHavenScene
         });
         RebuildEntries();
         Root.Add(popup);
+        FocusRequested?.Invoke(search);
     }
 
     private void InsertCatalogueBlock(NotesBlockKind kind, NotesListKind listKind = NotesListKind.Bulleted, string? style = null)

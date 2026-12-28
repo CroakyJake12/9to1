@@ -1167,9 +1167,24 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
     {
         HavenTokenBrush token => HavenAvaloniaThemeResolver.Resolve(token.Token, scope),
         HavenSolidBrush solid => new SolidColorBrush(Color.FromArgb(solid.A, solid.R, solid.G, solid.B)),
+        HavenLinearGradientBrush gradient => ResolveGradient(gradient),
         HavenContrastHoverBrush hover => ResolveContrastHover(hover.Background, scope),
         _ => throw new InvalidOperationException($"Unsupported 9to1 brush '{brush.GetType().Name}'.")
     };
+
+    private static IBrush ResolveGradient(HavenLinearGradientBrush gradient)
+    {
+        var result = new LinearGradientBrush
+        {
+            EndPoint = gradient.Vertical ? new RelativePoint(0, 1, RelativeUnit.Relative) : new RelativePoint(1, 0, RelativeUnit.Relative)
+        };
+        for (int i = 0; i < gradient.Stops.Count; i++)
+        {
+            var s = gradient.Stops[i];
+            result.GradientStops.Add(new GradientStop(Color.FromArgb(s.A, s.R, s.G, s.B), i / (double)Math.Max(1, gradient.Stops.Count - 1)));
+        }
+        return result;
+    }
 
     private static IBrush ResolveContrastHover(HavenBrush background, Control? scope)
     {

@@ -22,7 +22,14 @@ public static class WriteNamedStyleOperations
         else block.Metadata.Remove("headingLevel");
         CopyParagraph(style.Paragraph, block.Paragraph);
         EnsureRuns(block);
-        foreach (var run in block.Runs) CopyCharacter(style.Character, run);
+        foreach (var run in block.Runs)
+        {
+            var link = run.Link;
+            var language = run.Language;
+            CopyCharacter(style.Character, run);
+            run.Link = link;
+            run.Language = language;
+        }
     }
 
     internal static void EnsureRuns(NotesBlock block) { if (block.Runs.Count == 0) block.Runs.Add(new NotesTextRun { Text = block.PlainText, Bold = block.Kind == NotesBlockKind.Heading, Italic = block.Kind == NotesBlockKind.Quote, FontFamily = block.Kind == NotesBlockKind.Code ? "Cascadia Mono" : "Montserrat", FontSize = block.Kind == NotesBlockKind.Heading ? 24 : 14 }); }

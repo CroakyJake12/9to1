@@ -47,6 +47,7 @@ internal sealed partial class WordWriteHavenScene
                 if (_editor == editor && style.SelectedIndex >= 0 && style.SelectedIndex < styles.Count)
                 { editor.ApplyStyle(styles[style.SelectedIndex].Id); DocumentSurface.RefreshAfterEdit(); FocusDocumentRequested?.Invoke(); }
             });
+            Searchable(style, Typography.Style);
             RibbonContent.Add(style);
         }
         if (room >= 482)
@@ -62,6 +63,7 @@ internal sealed partial class WordWriteHavenScene
             DocumentOmnibar.ConfigureChoice(familyChoice, 136);
             familyChoice.SelectionChanged += (_, _) => OwnOriginalCallback(() =>
             { if (_editor == editor && familyChoice.SelectedItem is { } family) { editor.SetFontFamily(family); FocusDocumentRequested?.Invoke(); } });
+            Searchable(familyChoice, Typography.Family);
             RibbonContent.Add(familyChoice);
         }
         if (room >= 202)
@@ -75,6 +77,7 @@ internal sealed partial class WordWriteHavenScene
                 if (_editor == editor && double.TryParse(fontSize.SelectedItem, System.Globalization.NumberStyles.Float,
                     System.Globalization.CultureInfo.InvariantCulture, out var size)) { editor.SetFontSize(size); FocusDocumentRequested?.Invoke(); }
             });
+            Searchable(fontSize, Typography.Size);
             RibbonContent.Add(fontSize);
         }
         if (room >= 116)
@@ -97,6 +100,7 @@ internal sealed partial class WordWriteHavenScene
             spent += 37;
         }
         AddIfRoom("Write.Home.TextColourMenu", "text-color", "Text colour", OpenTextColourMenu);
+        AddIfRoom("Write.Home.HighlightMenu", "highlighter", "Highlight", OpenHighlightMenu);
         var alignIcon = block?.Paragraph.Alignment switch
         {
             NotesTextAlignment.Center => "align-center", NotesTextAlignment.Right => "align-right",
@@ -104,14 +108,9 @@ internal sealed partial class WordWriteHavenScene
         };
         AddIfRoom("Write.Home.AlignMenu", alignIcon, "Text alignment", OpenAlignmentMenu);
         AddIfRoom("Write.Home.ListsMenu", "bulleted-list", "Lists", OpenListsMenu);
-        AddIfRoom("Write.Home.ParagraphMenu", "highlighter", "Spacing and highlight", anchor => OpenParagraphMenu(anchor, block));
+        AddIfRoom("Write.Home.ParagraphMenu", "arrow-up-down", "Line spacing and indentation", anchor => OpenParagraphMenu(anchor, block));
         AddIfRoom("Write.Home.Link", "link", "Insert or edit a link", _ => OpenLinkForm());
     }
-
-    private void OpenTextColourMenu(HavenElement anchor) =>
-        OpenColourMenu(anchor, "Text colour",
-            [("Black", "#FF1C222A"), ("Blue", "#FF246BCE"), ("Red", "#FFD64545"), ("Green", "#FF238B57")],
-            value => _editor?.SetForeground(value));
 
     private void OpenAlignmentMenu(HavenElement anchor)
     {
@@ -131,27 +130,26 @@ internal sealed partial class WordWriteHavenScene
     {
         if (_editor is null) return;
         DismissPopup();
-        var items = new[]
+        var items = new List<PopupMenuItem>();
+        foreach (double value in new[] { 1d, 1.15, 1.25, 1.5, 2d })
         {
-            new PopupMenuItem("Highlight · None", () => OwnOriginalCallback(() => _editor.SetBackground("#00000000"))),
-            new PopupMenuItem("Highlight · Yellow", () => OwnOriginalCallback(() => _editor.SetBackground("#FFFFE66D"))),
-            new PopupMenuItem("Highlight · Mint", () => OwnOriginalCallback(() => _editor.SetBackground("#FFBCEFD0"))),
-            new PopupMenuItem("Highlight · Pink", () => OwnOriginalCallback(() => _editor.SetBackground("#FFFFC8DD"))),
-            new PopupMenuItem("Line spacing · 1.0", () => OwnOriginalCallback(() => _editor.SetLineSpacing(1.0))),
-            new PopupMenuItem("Line spacing · 1.15", () => OwnOriginalCallback(() => _editor.SetLineSpacing(1.15))),
-            new PopupMenuItem("Line spacing · 1.5", () => OwnOriginalCallback(() => _editor.SetLineSpacing(1.5))),
-            new PopupMenuItem("Line spacing · 2.0", () => OwnOriginalCallback(() => _editor.SetLineSpacing(2.0))),
-            new PopupMenuItem("Outdent", () => OwnOriginalCallback(() => _editor.SetLeftIndent(Math.Max(0, (block?.Paragraph.IndentLeft ?? 0) - 24)))),
-            new PopupMenuItem("Indent", () => OwnOriginalCallback(() => _editor.SetLeftIndent((block?.Paragraph.IndentLeft ?? 0) + 24)))
-        };
-        ShowPopup(anchor, items, "Write.Toolbar.ParagraphMenu", "Paragraph");
-    }
-
-    private void OpenColourMenu(HavenElement anchor, string title, (string Label, string Value)[] colours, Action<string> apply)
-    {
-        DismissPopup();
-        var items = colours.Select(colour => new PopupMenuItem(colour.Label, () => OwnOriginalCallback(() => apply(colour.Value)))).ToList();
-        ShowPopup(anchor, items, "Write.Toolbar.ColourMenu", title);
+            var chosen = Math.Abs((block?.Paragraph.LineSpacing ?? 1.25) - value) < .001;
+            items.Add(new PopupMenuItem($"Line spacing  {value:0.##}", () => OwnOriginalCallback(() =>
+            {
+                _editor.SetLineSpacing(value);
+                FocusDocumentRequested?.Invoke();
+            }), IconKey: chosen ? "check" : "arrow-up-down"));
+        }
+        void Indent(double delta)
+        {
+            _editor.SetLeftIndent(Math.Max(0, (block?.Paragraph.IndentLeft ?? 0) + delta));
+            FocusDocumentRequested?.Invoke();
+        }
+        items.Add(new("Decrease indent", () => OwnOriginalCallback(() => Indent(-24)), IconKey: "indent-decrease",
+            Enabled: block?.Paragraph.IndentLeft > 0));
+        items.Add(new("Increase indent", () => OwnOriginalCallback(() => Indent(24)), IconKey: "indent-increase"));
+        items.Add(new("Paragraph properties", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Properties)), IconKey: "sliders"));
+        ShowPopup(anchor, items, "Write.Toolbar.ParagraphMenu", "Line spacing and indentation");
     }
 
     private void OpenListsMenu(HavenElement anchor)
@@ -182,6 +180,7 @@ internal sealed partial class WordWriteHavenScene
         {
             new("Format selection", () => OwnOriginalCallback(OpenFormatMenu), IconKey: "format-text",
                 Enabled: _editMode == WriteEditMode.Edit && !_hostReadOnly),
+            new("Edit styles", () => OwnOriginalCallback(OpenStyles), IconKey: "pen", Enabled: _editor.AllowsDirectEdit && !_hostReadOnly),
             new("Document layout…", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Layout)), IconKey: "layout"),
             new("Find & replace…", () => OwnOriginalCallback(OpenFindForm), IconKey: "search"),
             new("Review proposals…", () => OwnOriginalCallback(() => OpenReview("Suggestions")), IconKey: "messages-square"),

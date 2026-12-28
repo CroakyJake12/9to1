@@ -28,6 +28,44 @@ public sealed partial class WriteDocumentEditor
             Document.Styles.Add(style);
     }
 
+    public int StyleUseCount(string id) => TextBlocks().Count(b => b.StyleId == id);
+
+    /// <summary>Rebase inherited properties in one history entry. Explicit
+    /// marks, links, colours, custom spacing and unrelated styles survive.</summary>
+    public bool UpdateStyle(string id, string family, double size, bool bold, bool italic, double spacing)
+    {
+        if (!AllowsDirectEdit || PageScopeId is not null || string.IsNullOrWhiteSpace(family)
+            || family.Length > 256 || family.Any(char.IsControl) || !double.IsFinite(size)
+            || size is < 4 or > 300 || !double.IsFinite(spacing) || spacing is < .7 or > 4) return false;
+        var style = AvailableStyles.FirstOrDefault(s => s.Id == id);
+        if (style is null) return false;
+        var old = style.Character;
+        Mutate(() =>
+        {
+            RegisterStyle(style);
+            _typingFormat = null;
+            foreach (var block in TextBlocks().Where(b => b.StyleId == id))
+            {
+                EnsureRuns(block);
+                foreach (var run in block.Runs)
+                {
+                    if (run.FontFamily == old.FontFamily) run.FontFamily = family;
+                    if (run.FontSize == old.FontSize) run.FontSize = size;
+                    if (run.Bold == old.Bold) run.Bold = bold;
+                    if (run.Italic == old.Italic) run.Italic = italic;
+                }
+                if (block.Paragraph.LineSpacing == style.Paragraph.LineSpacing)
+                    block.Paragraph.LineSpacing = spacing;
+            }
+            old.FontFamily = family;
+            old.FontSize = size;
+            old.Bold = bold;
+            old.Italic = italic;
+            style.Paragraph.LineSpacing = spacing;
+        }, "Updated " + style.Name);
+        return true;
+    }
+
     private IEnumerable<NotesBlock> ParagraphsInSelection()
     {
         if (!TryOrderedSelection(out var from, out var to))
@@ -106,7 +144,7 @@ public sealed partial class WriteDocumentEditor
             FinishRuns(current, nextFormat);
             current = NotesBlock.CreateParagraph();
             current.Runs.Clear();
-            if (block.Kind == NotesBlockKind.Heading)
+            if (block.Kind == NotesBlockKind.Heading || block.StyleId is "title" or "subtitle")
             {
                 var normal = Document.Styles.FirstOrDefault(s => s.Id == "normal");
                 nextFormat = normal?.Character ?? new NotesTextRun();

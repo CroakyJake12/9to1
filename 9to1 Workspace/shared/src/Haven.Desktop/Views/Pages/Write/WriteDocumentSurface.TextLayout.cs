@@ -12,11 +12,11 @@ internal sealed partial class WriteDocumentSurface
         {
             Text = block.PlainText,
             FontFamily = block.Kind == NotesBlockKind.Code ? "Cascadia Mono" : "Montserrat",
-            FontSize = block.Kind == NotesBlockKind.Heading ? 24 : 14
+            Bold = block.Kind == NotesBlockKind.Heading, FontSize = block.Kind == NotesBlockKind.Heading ? 24 : 14
         }];
         var runs = source.Select(run => new HavenParagraphRun(run.Text,
             string.IsNullOrWhiteSpace(run.FontFamily) ? "Montserrat" : run.FontFamily,
-            Math.Max(8, run.FontSize * _zoom), run.Bold || block.Kind == NotesBlockKind.Heading ? 700 : 400,
+            Math.Max(8, run.FontSize * _zoom), run.Bold ? 700 : 400,
             run.Italic, DocumentTextColour(run.Foreground), Colour(run.Background, transparentFallback: true),
             run.Underline, run.StrikeThrough)).ToArray();
         var alignment = block.Paragraph.Alignment switch
