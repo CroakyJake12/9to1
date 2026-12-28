@@ -86,7 +86,17 @@ internal sealed partial class WordWriteHavenScene
             if (alt.Text != media.AltText || caption.Text != media.Caption || wrapping != media.Wrapping)
                 editor.UpdateMedia(alt.Text, caption.Text, wrapping);
         }
-        var apply = Btn("Write.Media.ApplyProperties", "Apply properties", ButtonVariant.Primary);
+        void PublishProperties()
+        {
+            if (ReferenceEquals(_openPopup, popup) && ReferenceEquals(_editor, editor) &&
+                editor.SelectedBlockId == block.Id && !_hostReadOnly && _editMode == WriteEditMode.Edit)
+                SaveProperties();
+        }
+        // Retain edits even if the user dismisses the popup rather than pressing Apply.
+        wrap.SelectionChanged += (_, _) => OwnOriginalCallback(PublishProperties);
+        alt.TextChanged += (_, _) => OwnOriginalCallback(PublishProperties);
+        caption.TextChanged += (_, _) => OwnOriginalCallback(PublishProperties);
+        var apply = Btn("Write.Media.ApplyProperties", "Done", ButtonVariant.Primary);
         apply.Invoked += (_, _) => OwnOriginalCallback(() =>
         {
             if (editor.SelectedBlockId != block.Id) { popup.Dismiss(); SetStatus("Select the media again to edit its properties."); return; }
