@@ -66,6 +66,8 @@ internal sealed partial class WordWriteHavenScene
     private void OpenMediaOptions(HavenElement anchor, Haven.Application.WriteDocumentEditor editor, NotesBlock block)
     {
         if (!ReferenceEquals(_editor, editor) || editor.SelectedBlockId != block.Id || block.Media is not { } media || _hostReadOnly) return;
+        bool CurrentMedia() => ReferenceEquals(_editor, editor) &&
+            ReferenceEquals(editor.SelectedBlock, block) && ReferenceEquals(block.Media, media);
         var popup = ToolCard(anchor, "Write.Media.OptionsMenu", "Media options", 300, 540);
         var card = popup.Card;
         card.Add(Caption("Text wrapping"));
@@ -91,8 +93,8 @@ internal sealed partial class WordWriteHavenScene
         }
         void PublishProperties()
         {
-            if (ReferenceEquals(_openPopup, popup) && ReferenceEquals(_editor, editor) &&
-                editor.SelectedBlockId == block.Id && !_hostReadOnly && _editMode == WriteEditMode.Edit)
+            if (ReferenceEquals(_openPopup, popup) && CurrentMedia() &&
+                !_hostReadOnly && _editMode == WriteEditMode.Edit)
                 SaveProperties();
         }
         // Retain edits even if the user dismisses the popup rather than pressing Apply.
@@ -102,7 +104,7 @@ internal sealed partial class WordWriteHavenScene
         var apply = Btn("Write.Media.ApplyProperties", "Done", ButtonVariant.Primary);
         apply.Invoked += (_, _) => OwnOriginalCallback(() =>
         {
-            if (editor.SelectedBlockId != block.Id) { popup.Dismiss(); SetStatus("Select the media again to edit its properties."); return; }
+            if (!CurrentMedia()) { popup.Dismiss(); SetStatus("Select the media again to edit its properties."); return; }
             CommitTool(popup, editor, SaveProperties);
         });
         card.Add(apply);
@@ -112,7 +114,7 @@ internal sealed partial class WordWriteHavenScene
             var button = Btn(id, label);
             button.Invoked += (_, _) => OwnOriginalCallback(() =>
             {
-                if (editor.SelectedBlockId != block.Id) { popup.Dismiss(); SetStatus("Select the media again to edit it."); return; }
+                if (!CurrentMedia()) { popup.Dismiss(); SetStatus("Select the media again to edit it."); return; }
                 CommitTool(popup, editor, () => { SaveProperties(); change(); });
             });
             card.Add(button);
