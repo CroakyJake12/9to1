@@ -128,7 +128,7 @@ internal sealed partial class HomeSettingsDestinationPage
         if (command == "Sidebar.Stay") return;
         if (command == "Sidebar.SaveAndLeave")
         {
-            await RunAuthorizedAsync(inner => SaveSidebarAsync(true, inner), token);
+            await RunSidebarActionAsync(true, token);
             if (!IsAlive || !_active || PendingSidebar) return;
         }
         if (destination is { } dashboard && NavigateHomeAsync is { } navigate) await navigate(dashboard, token);

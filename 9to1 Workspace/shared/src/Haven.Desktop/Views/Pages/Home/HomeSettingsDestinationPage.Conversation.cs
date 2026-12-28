@@ -7,11 +7,12 @@ internal sealed partial class HomeSettingsDestinationPage
     internal HavenLayoutPreferences<ConversationLayout>? ConversationPreferences { get; init; }
     private string _widthMessage = "";
     private bool _widthSaving;
+    private ConversationWidth? _widthPending;
     private bool CanSetContentWidth => IsAlive && _active && !_widthSaving && ConversationPreferences?.Current is not null;
 
     private void RefreshContentWidth()
     {
-        var selected = ConversationPreferences?.Current?.Value.Width ?? ConversationWidth.Natural;
+        var selected = _widthPending ?? ConversationPreferences?.Current?.Value.Width ?? ConversationWidth.Natural;
         _bindings.Set("ContentWidthAvailable", ConversationPreferences is not null);
         _bindings.Set("ContentWidthValue", (double)selected);
         _bindings.Set("CanSetContentWidth", CanSetContentWidth);
@@ -39,24 +40,36 @@ internal sealed partial class HomeSettingsDestinationPage
         {
             original.BindPublicationGuard(() => _active && IsAlive && generation == _generation);
             _widthSaving = true;
+            _widthPending = width;
+            _widthMessage = "Saving…";
             try
             {
                 PublishWidth();
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(original.Token, cancellationToken);
-                if (!await original.AwaitAsync(IsAdmittedAsync(linked.Token))) { Deny(original, false); return; }
+                if (!await original.AwaitAsync(IsAdmittedAsync(linked.Token)))
+                {
+                    if (original.IsAcceptedPublicationCurrent)
+                        _widthMessage = "The current profile is unavailable. Reopen Home and try again.";
+                    Deny(original, false);
+                    return;
+                }
                 if (!original.IsAcceptedPublicationCurrent) return;
                 var result = await original.AwaitAsync(store.SaveAsync(before, new ConversationLayout(width), linked.Token));
                 if (!original.IsAcceptedPublicationCurrent) return;
                 _widthMessage = result.Saved ? "" : result.Message ?? "Couldn’t save the width.";
                 if (!result.Saved) await original.AwaitAsync(store.RestoreAsync(linked.Token));
             }
-            catch (OperationCanceledException) when (original.Token.IsCancellationRequested || cancellationToken.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (original.Token.IsCancellationRequested || cancellationToken.IsCancellationRequested)
+            {
+                if (original.IsAcceptedPublicationCurrent) _widthMessage = "Save cancelled. Try again.";
+            }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
                 if (original.IsAcceptedPublicationCurrent) _widthMessage = "Couldn’t save the width. Try again.";
             }
             finally
             {
+                _widthPending = null;
                 _widthSaving = false;
                 if (original.IsAcceptedPublicationCurrent) PublishWidth();
             }

@@ -105,7 +105,7 @@ internal sealed class CuiButtonFeedback
         // Professional text-only buttons reveal from the pointer, including authored chromeless
         // toolbar buttons. High contrast uses the ordinary focus treatment instead of a radial wash.
         var reveal = professional && role == CuiAccentRole.Text && Resource("CuiHighContrast") is not true &&
-            _owner.IsPointerOver && _owner.IsEffectivelyEnabled;
+            CuiHoverTintPolicy.PaintsFill(_owner) && _owner.IsPointerOver && _owner.IsEffectivelyEnabled;
         _frame.SetTextReveal(reveal
             ? Resource("CuiHoverTextRevealBrush") as IBrush ?? Resource("CuiAccentTextForegroundBrush") as IBrush
             : null, duration);
@@ -203,7 +203,9 @@ internal sealed class CuiHoverFeedback : IDisposable
         }
         if (_owner is MenuItem menuItem) menuItem.Classes.CollectionChanged += MenuItemClassesChanged;
         _store.Changed += EffectiveChanged;
-        _subscriptions.Add(_owner.GetResourceObservable("CuiHighContrast").Subscribe(new Observer(_ => Refresh())));
+        foreach (var key in new[] { "CuiHighContrast", "CuiHoverFillAlpha", "CuiHoverOutlineBrush",
+            "CuiHoverAccentOutlineBrush", "CuiFocusBrush" })
+            _subscriptions.Add(_owner.GetResourceObservable(key).Subscribe(new Observer(_ => Refresh())));
         _subscriptions.Add(_owner.GetResourceObservable("CuiPanelBrush").Subscribe(new Observer(value =>
         {
             var brush = value as IBrush;
@@ -315,16 +317,18 @@ internal sealed class CuiHoverFeedback : IDisposable
         var highContrast = Resource("CuiHighContrast") is true;
         var optedIn = _requiredClass is null || _owner.Classes.Contains(_requiredClass);
         var selectedMenuItem = _owner is MenuItem { IsSelected: true };
-        // Chromeless interactive buttons (including Files sidebar items) still need a hover outline;
-        // Chromeless removes rest chrome, not interaction feedback. Their authored background stays
-        // transparent because buttons never receive the fill wash.
-        var chromelessButton = chromeless && _owner is Button;
+        // Chromeless removes resting chrome. Preserve implicit neutral outlines for real
+        // content-bearing buttons, not invisible click-away surfaces with no button content.
+        // Explicit Default/Outline may opt any chromeless control into its authored feedback.
+        var explicitMode = CuiHoverTintPolicy.IsExplicit(_owner);
+        var contentButton = _owner is Button { Content: { } content } &&
+            (content is not string label || !string.IsNullOrWhiteSpace(label));
         var active = optedIn && _owner.IsEffectivelyEnabled && (_owner.IsPointerOver || selectedMenuItem)
             && _owner is not Button { IsPressed: true }
             && !(_owner is MenuItem && _owner.Classes.Contains(":pressed"))
             && !_dragging
             && !CuiPropertyPresentation.SuppressesTemplateHover(_owner)
-            && (!chromeless || chromelessButton);
+            && (!chromeless || explicitMode || contentButton);
         var background = _store.Contains("Background") ? _store.Resolve("Background").Value as IBrush : null;
         var fillAlpha = Resource("CuiHoverFillAlpha") is double authoredAlpha
             ? authoredAlpha : (highContrast ? .14 : .08);
@@ -335,17 +339,18 @@ internal sealed class CuiHoverFeedback : IDisposable
             : DeriveTint(background, fillAlpha);
         if (active && tint is null)
             tint = DeriveTint(Resource("CuiPanelBrush") as IBrush, fillAlpha);
-        // Keep authored button and card colours stable. Only the inner edge
-        // responds to hover. Menu rows and input feedback remain independent.
+        // Explicit Default requests a translucent theme-derived fill, while Outline and
+        // None stay distinct. Implicit ordinary buttons keep the theme's neutral/accent
+        // outline rather than a fill; high-contrast feedback retains its focus outline.
         var outline = active && CuiHoverTintPolicy.WantsOutline(_owner);
         var normal = active && CuiHoverTintPolicy.PaintsFill(_owner);
         var button = _owner is Button || _requiredClass is not null;
-        _frame.SetHoverTint(normal && !button ? tint : null);
+        _frame.SetHoverTint(normal && (!button || explicitMode) ? tint : null);
         var outlineBrush = outline
             ? Resource("CuiHoverAccentOutlineBrush") as IBrush ?? Resource("CuiFocusBrush") as IBrush
             : normal && button && highContrast
                 ? Resource("CuiFocusBrush") as IBrush
-                : normal && button
+                : normal && button && !explicitMode
                     ? Resource("CuiHoverOutlineBrush") as IBrush
                         ?? (tint is { } ink ? new SolidColorBrush(Color.FromArgb(86, ink.R, ink.G, ink.B)) : null)
                     : null;

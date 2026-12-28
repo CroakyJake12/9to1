@@ -310,12 +310,12 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
 
     private bool IsDulcheLifecyclePage => _category is "local-models" or "local-general" or "haven-services" or "haven-model-memory";
 
-    private static string? LegacySection(string category) => category switch
+    private string? LegacySection(string category) => category switch
     {
         "ai-providers" => "integrations",
         "security-privacy" => "privacy",
         "ai-plugins" or "ai-skills" => "extensions",
-        "ai-voice" => "voice",
+        "ai-voice" when LocalPreferences is null => "voice",
         "security-general" or "security-permissions" or "security-sandbox" => "permissions",
         "apps-shared" => "apps",
         _ => null
@@ -864,6 +864,11 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsDulcheProviderVisible", _external is not null && _category == "ai-providers");
         _bindings.Set("SettingsLegacyOwnerVisible", _legacyFactory is not null && LegacySection(_category) is not null &&
             !(_category == "security-permissions" && V10Guardian is not null));
+        var voiceProfiles = _category == "ai-voice" ? LocalPreferences?.CustomVoiceProfiles : null;
+        _bindings.Set("SettingsVoiceProfilesVisible", voiceProfiles is not null);
+        _bindings.Set("SettingsVoiceProfilesStatus", voiceProfiles is null ? "" : voiceProfiles.Count == 0
+            ? "No custom voice profiles are stored. Built-in profiles remain available to 9to1 Voice."
+            : $"{voiceProfiles.Count} custom voice profile{(voiceProfiles.Count == 1 ? string.Empty : "s")} stored locally.");
         _bindings.Set("SettingsPermissionReviewAvailable", _category == "security-permissions" && OpenPermissionReviewAsync is not null);
         RefreshSpacesStoreBindings();
         _bindings.Set("SettingsNarrowLayout", _narrowLayout == true);

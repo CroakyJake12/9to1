@@ -362,8 +362,9 @@ public static class CuiThemeResourceApplier
             : new Thickness(10 * spacing, 5 * spacing);
         resources["CuiMenuSelectionBrush"] = new SolidColorBrush(professional && !settings.HighContrast ? palette.PanelHover : palette.AccentSoft);
         // Canonical hover policy tokens. Interactive rows use a restrained neutral fill; buttons use
-        // a neutral outline (Glow uses an accent-tinted outline) and Professional text-only buttons use
-        // a pointer-radial reveal. HoverTint="Outline" always uses the theme focus/accent outline.
+        // a neutral outline (Glow uses an accent-tinted outline) unless explicitly authored Default.
+        // Professional text-only buttons use a pointer-radial reveal when fill is allowed;
+        // HoverTint="Outline" always uses the theme focus/accent outline.
         resources["CuiHoverFillAlpha"] = settings.HighContrast ? .14 : .08;
         resources["CuiHoverOutlineAlpha"] = 86;
         resources["CuiHoverOutlineBrush"] = settings.HighContrast ? resources["CuiFocusBrush"]
@@ -390,10 +391,13 @@ public static class CuiThemeResourceApplier
         // Tooltips are transient, non-interactive reading surfaces. Keep the
         // whole shadow in the popup and the label legible over both appearances.
         var scale = settings.DisplayScale;
-        // Tooltips are transient reading surfaces, not raised cards. In dark appearances they are a
-        // slightly deeper neutral than the panel; light appearances retain the existing quiet tint.
+        // Tooltips are transient reading surfaces, not raised cards. Keep Professional dark
+        // at the verified restrained lift above its panel; other dark expressions use the
+        // new deeper neutral. Light and high-contrast paths stay unchanged.
         var hintSurface = settings.HighContrast ? palette.Panel
-            : dark ? Blend(palette.Panel, Colors.Black, .12)
+            : dark ? professional
+                ? Blend(palette.Panel2, palette.Text, .035)
+                : Blend(palette.Panel, Colors.Black, .12)
             : Blend(palette.Panel2, palette.Text, .015);
         resources["CuiTooltipBrush"] = new SolidColorBrush(WithAlpha(hintSurface, 255));
         resources["CuiTooltipTextBrush"] = new SolidColorBrush(CuiContrast.EnsureForegroundContrast(palette.Text, hintSurface, 7));

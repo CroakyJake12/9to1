@@ -1,0 +1,15 @@
+# Terra isolated integration review — 28 December 2026
+
+## Baseline and source receipts
+
+- External committed main baseline: `2bd6d0f4c50d95b6080003379b62bbde5a2a63ad`.
+- Haven finalized source candidate: `52016af7387521080ad3dc47985c6161319830d8`; finalized branch with evidence documentation: `3083ec6f85e782d4e0af4562c176bb64a18063b5`.
+- Integrate in distinct branch `dot/terra-integration-20261228`. This is a review candidate, not a main merge or a release. Earlier individual-candidate interaction evidence is not evidence of this combined revision.
+
+## Haven conflict review
+
+Two files conflicted with external main:
+- `framework/CUI/Runtime/CuiButtonFeedback.cs`: preserve the upstream canonical theme alpha, neutral/Glow accent outline, focus outline and Professional Text pointer reveal. The Haven explicit `HoverTint` mode has precedence: Default requests the theme-derived fill; Outline uses the focus/accent outline; None suppresses hover tint/outline and Text reveal. Keep the upstream implicit outline on actual content-bearing chromeless buttons, without broadly outlining empty click-away surfaces or giving implicit buttons a fill. High-contrast focus outline, disabled/pressed handling, template suppression, drag protection and keyboard access remain. Subscribe to the upstream resource keys so the decoration refreshes when the theme changes. A content-less click-away button is still focusable according to its original control semantics; no hit-target or command-routing changes.
+- `framework/CUI/Themes/CuiThemeResourceApplier.cs`: retain external main's canonical hover tokens and new popup/opaque fallback tone. Keep the verified Haven Professional dark tooltip formula (3.5% neutral lift from Panel2 toward text); other dark themes use the upstream 12% deeper Panel neutral. Light and high-contrast paths and 7:1 tooltip foreground contrast are unchanged.
+
+All other Haven changes merged without textual conflicts. No permission policy/broker changes. Integrated build and actual interaction verification are pending the shared SDK queue and further approved lane integration.

@@ -88,6 +88,9 @@ public sealed partial class BrowseNativeWorkspace
         {
             "Toolbar.Columns" => _toolbarSizes,
             "Toolbar.MenuOpen" => _toolbarOpen,
+            // The tab-strip account action is only a fallback when the
+            // canonical toolbar profile control is not currently available.
+            "Toolbar.ProfileFallbackVisible" => !_toolbarColumns.ContainsKey("profile"),
             "Toolbar.Extras" => _toolbarExtras,
             "Toolbar.Overflow" => _toolbarOverflow,
             "Toolbar.MenuHeight" => Math.Max(120, _searchViewportHeight - 134),

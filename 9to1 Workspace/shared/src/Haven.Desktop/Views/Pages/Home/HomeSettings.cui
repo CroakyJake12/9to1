@@ -710,6 +710,12 @@
             </Container>
             <Container id="home-settings-keyboard-host" Type="Overlay" IsVisible="{Binding SettingsCatalogHasKeyboard, fallback=false}" />
             <Container id="home-settings-dulche-provider-host" Type="Overlay" IsVisible="{Binding SettingsDulcheProviderVisible, fallback=false}" />
+            <Container id="home-settings-voice-profiles" Type="Vertical Stack" CellGap="8"
+                       IsVisible="{Binding SettingsVoiceProfilesVisible, fallback=false}">
+              <Text Text="Voice profiles" FontSize="17" FontRole="SectionTitle" />
+              <Text Text="{Binding SettingsVoiceProfilesStatus}" FontSize="13" TextWrapping="Wrap" />
+              <Text Text="Custom profiles are stored on this device." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
             <Container id="home-settings-legacy-owner-host" Type="Overlay" IsVisible="{Binding SettingsLegacyOwnerVisible, fallback=false}" />
                       <If Condition="{Binding SettingsDulcheLifecycleVisible, fallback=false}">
                         <Container id="home-settings-dulche-lifecycle" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="18" Padding="20" CellGap="8">
