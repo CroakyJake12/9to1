@@ -1,6 +1,6 @@
 {
   "_meaning": "Explicit tombstones for source owners retired after verified migration; do not broaden to CUI rendering infrastructure or reachable platform adapters.",
-  "_evidence": "Verified private Files, Team Chat and Planner retirement branches: 2707558ef, 4f779b824, cb5d33650; Write retirement 8d1e83661; shared Write/Boards character owner e29cf9d3b. Static prevention is not runtime parity.",
+  "_evidence": "Verified private Files, Team Chat and Planner retirement branches: 2707558ef, 4f779b824, cb5d33650; Write retirement 8d1e83661; shared Write/Boards character owner e29cf9d3b; Planner unreachable projection factory 32ade1781. Static prevention is not runtime parity.",
   "paths": [
     "9to1 Workspace/Files/NativeUI/FilesNativeNavigationIcons.cs",
     "9to1 Workspace/shared/src/Haven.Desktop/Services/FilesNativeWindowSession.CanonicalTasks.cs",
@@ -16,6 +16,8 @@
     "HavenChatComposerInputPort",
     "PlanPage",
     "AddSharedInkInsertion",
-    "SelectedFormattingRuns"
+    "SelectedFormattingRuns",
+    "CreateNativePlanPage",
+    "OnNativePlanStudyRequested"
   ]
 }
