@@ -36,7 +36,7 @@
               <Repeat Source="{Binding study.rows}" As="row" Key="{Binding row.id}">
                 <Container Type="Vertical Stack" CellGap="8" Padding="16" Background="{Resource CuiPanelBrush}" CornerRadius="16">
                   <Text Text="{Binding row.title}" FontSize="16" FontWeight="700" TextWrapping="Wrap" />
-                  <Text Text="{Binding row.detail}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text id="study-confidence-detail" Text="{Binding row.detail}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                   <Container Type="Wrap" CellGap="8">
                     <Button action="OpenStudyRow" Content="Study" AccentRole="Primary" CornerRadius="18" MinHeight="36" Padding="14 6" />
                     <Container Active="{Binding row.canRate}" Type="Wrap" CellGap="4" AccessibleName="Your confidence">
@@ -150,7 +150,7 @@
               <Repeat Source="{Binding study.rows}" As="row" Key="{Binding row.id}">
                 <Container Type="Vertical Stack" Padding="18 14" CellGap="5" Background="{Resource CuiPanelBrush}" CornerRadius="17">
                   <Text id="study-resource-row-title" Text="{Binding row.title}" FontSize="15" FontWeight="700" TextWrapping="Wrap" />
-                  <Text Text="{Binding row.detail}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text id="study-resource-detail" Text="{Binding row.detail}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
               </Repeat>
             </Container>
