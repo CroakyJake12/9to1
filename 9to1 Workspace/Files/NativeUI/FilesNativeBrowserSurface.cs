@@ -1039,7 +1039,13 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                     "9to1.Files.FolderColor.Blue" => "#3978D4", "9to1.Files.FolderColor.Green" => "#258B57",
                     "9to1.Files.FolderColor.Purple" => "#8652C8", "9to1.Files.FolderColor.Red" => "#C74747", _ => null
                 };
-                await _browser.SetNativeFolderColorAsync(originalPage!, selection, _originalActor, color, linked.Token);
+                await _browser.SetNativeFolderColorAsync(originalPage!, selection, _originalActor, color,
+                    () => Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (!OriginalAlive() || !ReferenceEquals(_page, originalPage) ||
+                            originalSelectionEpoch != _selectionEpoch || !ReferenceEquals(_items.SelectedItem, selection))
+                            throw new InvalidOperationException("The selected folder changed. Choose it again.");
+                    }).GetTask(), linked.Token);
                 RequireRetainedPage();
                 restoreSelectionOnReload = true; // retain the same selected identity after reading the new presentation
                 completedMessage = color is null ? "Folder colour reset." : "Folder colour updated.";

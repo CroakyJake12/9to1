@@ -552,13 +552,16 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
 
     /// <summary>Set personal folder colour only for the original displayed folder and actor.</summary>
     public async Task SetNativeFolderColorAsync(FilesNativeBrowserPage page, HostedItemMetadata row,
-        AuthenticatedResourceActor actor, string? color, CancellationToken token = default)
+        AuthenticatedResourceActor actor, string? color, Func<Task> requireCurrentSelection, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(page); ArgumentNullException.ThrowIfNull(row); ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(requireCurrentSelection);
         if (page.IsTrash || row.Kind != HostedItemKind.Folder || !_originalPages.TryGetValue(page, out var original)
             || original.Actor != actor || !page.Items.Any(item => ReferenceEquals(item, row)))
             throw new UnauthorizedAccessException("Retain the same displayed folder, Files page and actor.");
         await RevalidateAsync(page, actor, token).ConfigureAwait(false);
+        await requireCurrentSelection().ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
         await PresentationStoreFor(original.Workspace).SetAsync(row.Id, color, DateTimeOffset.UtcNow, actor.ActorId, token).ConfigureAwait(false);
     }
 
