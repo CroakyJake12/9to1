@@ -27,7 +27,7 @@
                 <Text id="home-brand-name" Text="Home" FontSize="19" FontRole="SectionTitle" VerticalAlignment="Center" />
               </Container>
             </Button>
-            <Button id="home-sidebar-edit" Column="1" Action="home.edit-sidebar" AccessibleName="Customise Home sidebar" Tooltip="Customise sidebar"
+            <Button id="home-sidebar-edit" HoverTint="Default" Column="1" Action="home.edit-sidebar" AccessibleName="Customise Home sidebar" Tooltip="Customise sidebar"
                     IsVisible="{Binding rail.canEdit}" Width="34" Height="34" Padding="7" CornerRadius="17" Chromeless="True" BorderWidth="0" Background="Transparent" VerticalAlignment="Center">
               <Image id="home-sidebar-edit-icon" Source="icon:edit" Width="17" Height="17" />
             </Button>
@@ -40,7 +40,7 @@
             <Repeat id="home-rail-destinations" Source="{Binding rail.items}" As="destination" Key="{Binding destination.Key}">
               <Container id="home-navigation-row" Type="Vertical Stack" CellGap="8">
                 <Container id="home-navigation-rule" Type="Overlay" IsVisible="{Binding destination.Separator}" Height="1" Margin="10 11 10 6" Background="{Resource CuiLineBrush}" IsHitTestVisible="False" />
-                <Button id="home-navigate" Action="HomeDestination" AccessibleName="{Binding destination.Label}" AutomationId="{Binding destination.AutomationId}"
+                <Button id="home-navigate" HoverTint="Default" Action="HomeDestination" AccessibleName="{Binding destination.Label}" AutomationId="{Binding destination.AutomationId}"
                         IsEnabled="{Binding destination.Available}" Tooltip="{Binding destination.Hint}" Selected="{Binding destination.Selected}" SelectionRole="Navigation"
                         MinHeight="42" Padding="11 8" Background="Transparent" BorderWidth="0" CornerRadius="10" HorizontalContentAlignment="Stretch">
                   <Container id="home-navigation-command" Type="Grid" ColumnSizes="20 1fr" CellGap="13" VerticalAlignment="Center" IsHitTestVisible="False">
@@ -53,14 +53,14 @@
           </Container>
           <Container id="home-rail-footer" Row="2" Type="Vertical Stack" CellGap="3" Padding="0 0 4 0">
             <Container id="home-footer-rule" Type="Overlay" Height="1" Margin="10 0 10 10" Background="{Resource CuiLineBrush}" IsHitTestVisible="False" />
-            <Button id="home-settings" Action="home.settings" AccessibleName="Settings" MinHeight="42" Padding="11 8" BorderWidth="0" CornerRadius="10"
+            <Button id="home-settings" HoverTint="Default" Action="home.settings" AccessibleName="Settings" MinHeight="42" Padding="11 8" BorderWidth="0" CornerRadius="10"
                     HorizontalContentAlignment="Stretch" Background="Transparent" IsEnabled="{Binding rail.settingsAvailable}">
               <Container id="home-settings-command" Type="Grid" ColumnSizes="20 1fr" CellGap="13" VerticalAlignment="Center" IsHitTestVisible="False">
                 <Image id="home-settings-icon" Source="icon:settings" Width="19" Height="19" VerticalAlignment="Center" />
                 <Text id="home-settings-caption" Column="1" Text="Settings" FontSize="14" FontWeight="600" VerticalAlignment="Center" />
               </Container>
             </Button>
-            <Button id="home-account" Action="home.account" AccessibleName="Account" MinHeight="42" Padding="11 8" BorderWidth="0" CornerRadius="10"
+            <Button id="home-account" HoverTint="Default" Action="home.account" AccessibleName="Account" MinHeight="42" Padding="11 8" BorderWidth="0" CornerRadius="10"
                     HorizontalContentAlignment="Stretch" Background="Transparent" IsEnabled="{Binding rail.settingsAvailable}">
               <Container id="home-account-command" Type="Grid" ColumnSizes="20 1fr" CellGap="13" VerticalAlignment="Center" IsHitTestVisible="False">
                 <Image id="home-account-icon" Source="icon:account-user" Width="19" Height="19" VerticalAlignment="Center" />
