@@ -264,7 +264,7 @@ public sealed partial class FilesNativeBrowserSurface
     private CuiSceneHost CreateOriginalCanonicalSceneHost()
     {
         var registry = new CuiControlRegistry();
-        registry.RegisterImageSourceResolver(ResolveFilesImage);
+        NineToOne.Web.BrowserCanonicalIcons.Register(registry, ResolveFilesImage);
         registry.BindAuthoredControl("files-canonical-list", _ => _items);
         registry.BindAuthoredControl("files-search-input", _ => _search);
         registry.BindAuthoredControl("files-v10-share-recipient", _ => _v10ShareRecipient);

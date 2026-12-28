@@ -228,7 +228,7 @@
                 <Text id="files-clipboard-description" Column="1" Text="{Binding MoveSelection}" MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                 <Button id="files-cut-confirm" Column="2" Content="Paste" Action="9to1.Files.Move" IsVisible="{Binding CanMove}" Interactive="{Binding CanMove}" AccessibleName="Move here" />
                 <Button id="files-cut-clear" Column="3" Action="9to1.Files.CancelMove" ToolTip="Clear cut" AccessibleName="Clear cut" Interactive="{Binding CanCancelMove}" Width="28" Height="28" MinWidth="28" MinHeight="28" Padding="0" Chromeless="True" Background="{Resource CuiTransparentBrush}">
-                  <Image id="files-clear-cut-icon" Source="files:close" Width="16" Height="16" />
+                  <Image id="files-clear-cut-icon" Source="icon:close" Width="16" Height="16" />
                 </Button>
               </Container>
               <Container id="files-review-panel" Row="1" Type="Wrap" IsVisible="{Binding ReviewVisible}" CellGap="8" Padding="14 6" Margin="8 6 12 0" CornerRadius="10" Background="{Resource CuiPanelBrush}" AccessibleName="Pending change">
@@ -297,7 +297,7 @@
               </Container>
             </Container>
             <Container id="files-details-pane" MaxHeight="{Binding DetailsMaxHeight}" Column="{Binding DetailsColumn}" Row="{Binding DetailsRow}" Width="{Binding DetailsWidth}" IsVisible="{Binding DetailsShown}" Type="Grid" RowSizes="Auto Auto Auto 1fr" CellGap="{Binding DetailsGap}" Padding="{Binding DetailsPadding}" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1 0 0 0" AccessibleName="Selected item details">
-              <Container id="files-details-heading" Type="Grid" ColumnSizes="1fr Auto"><Text id="files-details-title" Text="Details" FontSize="14" FontWeight="SemiBold" /><Button id="files-details-close" Column="1" Action="9to1.Files.Details.Toggle" Interactive="{Binding CanToggleDetails}" AccessibleName="Hide selected item details" Chromeless="True" Width="28" MinWidth="28" Height="28" MinHeight="28" Padding="0" VerticalAlignment="Top" Background="{Resource CuiTransparentBrush}"><Image id="files-details-close-artwork" Source="files:close" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button></Container>
+              <Container id="files-details-heading" Type="Grid" ColumnSizes="1fr Auto"><Text id="files-details-title" Text="Details" FontSize="14" FontWeight="SemiBold" /><Button id="files-details-close" Column="1" Action="9to1.Files.Details.Toggle" Interactive="{Binding CanToggleDetails}" AccessibleName="Hide selected item details" Chromeless="True" Width="28" MinWidth="28" Height="28" MinHeight="28" Padding="0" VerticalAlignment="Top" Background="{Resource CuiTransparentBrush}"><Image id="files-details-close-artwork" Source="icon:close" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button></Container>
               <Container id="files-selected-artwork" Row="1" Type="Grid" Height="88" IsVisible="{Binding SelectedArtworkVisible}" Margin="0 0 0 4">
                 <Image id="files-selected-file-artwork" Source="{Binding SelectedIcon}" Width="62" Height="62" HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Container>
@@ -315,7 +315,7 @@
                   <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
                     <Text id="files-preview-message" Text="{Binding TextPreviewMessage}" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
                     <Button id="files-preview-close" Column="1" Action="CloseSelectedTextPreview" Interactive="{Binding CanCloseTextPreview}" AccessibleName="Close preview" ToolTip="Close preview" Chromeless="True" Width="28" MinWidth="28" Height="28" MinHeight="28" Padding="0" CornerRadius="7">
-                      <Image id="files-preview-close-artwork" Source="files:close" Width="16" Height="16" />
+                      <Image id="files-preview-close-artwork" Source="icon:close" Width="16" Height="16" />
                     </Button>
                   </Container>
                   <Text id="files-preview-content" Text="{Binding TextPreviewContent}" FontSize="13" TextWrapping="Wrap" AccessibleName="Selected file plain text, read only" />

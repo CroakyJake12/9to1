@@ -1640,10 +1640,10 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         if (source.StartsWith("files:document-", StringComparison.Ordinal))
         {
             var kind = source["files:document-".Length..];
-            return _documentArtwork?.Invoke(kind, target) ?? FilesNativeNavigationIcons.Resolve("icon:document", target);
+            return _documentArtwork?.Invoke(kind, target) ?? NineToOne.Web.BrowserCanonicalIcons.ResolveCatalogIcon("document", target);
         }
         if (source != "files:folder" && !source.StartsWith("files:folder-", StringComparison.Ordinal))
-            return FilesNativeNavigationIcons.Resolve(source, target);
+            return null; // Ordinary icon sources belong to the shared registry.
         if (_folderIcon is null)
         {
             using var stream = typeof(FilesNativeBrowserSurface).Assembly.GetManifestResourceStream("HavenOS.Files.NativeUI.Assets.FolderIcon.png")
@@ -1772,7 +1772,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         using var reader = new StreamReader(stream);
         var parser = new CuiRichParser(); var document = parser.Parse(reader.ReadToEnd(), resource);
         var registry = new CuiControlRegistry();
-        registry.RegisterImageSourceResolver(ResolveFilesImage);
+        NineToOne.Web.BrowserCanonicalIcons.Register(registry, ResolveFilesImage);
         var loader = new CuiControlLoader(registry);
         loader.SetSurface("Files", "files");
         if (_interfaceTheme is { } theme) loader.SetThemePreferenceContext(theme);

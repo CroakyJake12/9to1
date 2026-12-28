@@ -66,18 +66,6 @@ public sealed partial class MainView
         finally { _originalFilesPublicationCheck = null; }
     }
 
-    internal async Task RevalidateOriginalFilesWindowPublicationAsync(CancellationToken cancellationToken)
-    {
-        Dispatcher.UIThread.VerifyAccess();
-        var original = _originalFilesRoute
-            ?? throw new UnauthorizedAccessException("The original Files route is unavailable.");
-        var surface = _originalFilesSurface
-            ?? throw new UnauthorizedAccessException("The original Files view is unavailable.");
-        await original.RevalidateBeforePublicationAsync(surface, cancellationToken);
-        CheckOriginalFilesWindowPublicationCurrent();
-        cancellationToken.ThrowIfCancellationRequested();
-    }
-
     internal void CheckOriginalFilesWindowPublicationCurrent()
     {
         Dispatcher.UIThread.VerifyAccess();
