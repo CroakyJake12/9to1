@@ -69,7 +69,7 @@ public sealed partial class HomeAppAiServices : IAppAiCoordinatorFactory, IDulch
         AppAiModelOption option, string modelName, string reviewedPrompt, Func<CancellationToken, Task<IDisposable>> admit,
         string appId, int outputTokens)
     {
-        if (appId is not ("dev" or "games") || outputTokens is < 128 or > 1536)
+        if (appId is not ("dev" or "games" or "write") || outputTokens is < 128 or > 1536)
             throw new ArgumentOutOfRangeException();
         var client = new ReviewedTurn(_providers, option, modelName, reviewedPrompt, admit, outputTokens, editor: appId);
         return new(new AppAiCoordinator(new RegisteringContext(this, context, actions), actions, this,
@@ -154,6 +154,7 @@ public sealed partial class HomeAppAiServices : IAppAiCoordinatorFactory, IDulch
             {
                 "dev" => "Developer.Workspace",
                 "games" => "games-level-editor",
+                "write" => "write-document-editor",
                 _ => "build-workforce"
             }))
                 throw new UnauthorizedAccessException();

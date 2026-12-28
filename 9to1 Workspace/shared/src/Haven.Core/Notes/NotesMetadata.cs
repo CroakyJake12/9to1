@@ -286,6 +286,11 @@ public sealed class NotesAiChange
     /// Gets or sets the original content.
     /// </summary>
     public string OriginalContent { get; set; } = string.Empty;
+    /// <summary>Exact passage in the source block. Older proposals cover that block in full.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? SelectionStart { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceTextDigest { get; set; }
     /// <summary>
     /// Gets or sets the proposed content.
     /// </summary>

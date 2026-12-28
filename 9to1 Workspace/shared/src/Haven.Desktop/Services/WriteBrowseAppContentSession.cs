@@ -2,6 +2,7 @@ using System.IO;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using CakeOS.Cui.Runtime;
+using CakeOS.Cui.Themes;
 using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.Events;
@@ -27,6 +28,7 @@ internal sealed class WriteBrowseAppContentSession : IBrowseNativeAppContentSess
     private Task<Task>? _initializationDispatch, _closeDispatch;
     private Task<bool>? _preparation;
     private WritePage? _page;
+    private readonly CuiThemePreferenceContext? _editorTheme;
     private object? _preparedFence;
     private AuthenticatedResourceActor? _actor;
     private CuiSceneAvailability? _homeObservation;
@@ -40,8 +42,9 @@ internal sealed class WriteBrowseAppContentSession : IBrowseNativeAppContentSess
 
     internal WriteBrowseAppContentSession(BrowseAppContentRequest request, IServiceProvider provider,
         HomeNativeWindowsComposition home, CancellationToken appLifetime, CancellationToken hostLifetime,
-        CancellationTokenSource lifetime)
+        CancellationTokenSource lifetime, CuiThemePreferenceContext? editorTheme = null)
     {
+        _editorTheme = editorTheme;
         _request = request; _provider = provider; _home = home;
         _location = new(request.Address, "Write", false);
         _appLifetime = appLifetime; _hostLifetime = hostLifetime; _lifetime = lifetime; _token = lifetime.Token;
@@ -149,6 +152,22 @@ internal sealed class WriteBrowseAppContentSession : IBrowseNativeAppContentSess
         }
     }
 
+    private sealed class EditorReadiness(WriteBrowseAppContentSession owner) : ICuiSceneReadiness
+    {
+        public async ValueTask<CuiSceneAvailability> CheckAsync(CancellationToken token)
+        {
+            owner.DemandPublicationCurrent();
+            token.ThrowIfCancellationRequested();
+            // An optional model turn must never withdraw the Write document's
+            // readiness just because the user cancelled an assistant request.
+            var actor = await owner._home.Profiles.GetCurrentAsync(token);
+            token.ThrowIfCancellationRequested();
+            owner.DemandPublicationCurrent();
+            if (actor is null || actor != owner._actor) throw new UnauthorizedAccessException();
+            return owner._homeObservation ?? throw new UnauthorizedAccessException();
+        }
+    }
+
     public Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         lock (_gate)
@@ -202,6 +221,12 @@ internal sealed class WriteBrowseAppContentSession : IBrowseNativeAppContentSess
                 return true;
             });
             var original = _page ?? throw new InvalidOperationException("The actual Write page was not retained.");
+            if (originals.Invoke(() => DesktopEditorAi.Create(_provider, _home, _actor!)) is { } editorFactory)
+            {
+                var bar = originals.Invoke(() => original.BindDocumentAssistantAsync(editorFactory,
+                    new DesktopCloudModels(_provider, _request.ProfileId), new EditorReadiness(this), _editorTheme, linked.Token));
+                await originals.AwaitAsync(bar);
+            }
             var target = EditorDocumentLocation.ReadTarget(_request.Address, "write");
             _actualPageInitialization = originals.Invoke(() => original.InitializeWorkspaceAsync(target, linked.Token));
             await originals.AwaitAsync(_actualPageInitialization);

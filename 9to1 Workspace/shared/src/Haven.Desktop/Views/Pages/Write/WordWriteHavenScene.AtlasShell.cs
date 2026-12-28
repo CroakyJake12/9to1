@@ -68,7 +68,7 @@ internal sealed partial class WordWriteHavenScene
             _ => WriteEditingMode.Edit
         });
         ApplySurfaceReadOnly();
-        if (mode != WriteEditMode.Edit && _rightPaneMode == WriteRightPaneMode.Styles) CloseRightPane();
+        if (mode != WriteEditMode.Edit && _rightPaneMode is WriteRightPaneMode.Styles or WriteRightPaneMode.Layout) CloseRightPane();
         if (mode == WriteEditMode.View && _rightPaneMode == WriteRightPaneMode.Review) OpenReview("Comments");
         if (mode == WriteEditMode.Suggest)
             OpenReview("Suggestions");

@@ -1,3 +1,4 @@
+using CakeOS.Cui.Themes;
 using Haven.Browser;
 using Haven.Core;
 using HavenOS.Apps.Browse;
@@ -8,6 +9,7 @@ namespace Haven.Desktop.Services;
 /// <summary>Borrow the actual process Home and existing Write services; allocate no UI or store here.</summary>
 internal sealed class WriteBrowseAppContentFactory : IBrowseAppContentFactory
 {
+    internal CuiThemePreferenceContext? EditorTheme { get; set; }
     private readonly IServiceProvider _provider;
     private readonly HomeNativeWindowsComposition _home;
     private readonly CancellationToken _appLifetime, _hostLifetime;
@@ -36,7 +38,7 @@ internal sealed class WriteBrowseAppContentFactory : IBrowseAppContentFactory
         _ = EditorDocumentLocation.ReadTarget(request.Address, "write");
         WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(_provider, _home);
         var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_appLifetime, _hostLifetime);
-        try { return new WriteBrowseAppContentSession(request, _provider, _home, _appLifetime, _hostLifetime, lifetime); }
+        try { return new WriteBrowseAppContentSession(request, _provider, _home, _appLifetime, _hostLifetime, lifetime, EditorTheme); }
         catch { lifetime.Dispose(); throw; }
     }
 }

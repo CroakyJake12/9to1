@@ -61,7 +61,7 @@ public sealed partial class WritePage
 
     internal bool IsOriginalDocumentClosePrepared => Dispatcher.UIThread.CheckAccess()
         && !_work.IsRetiring && !_disposed && CanAdmitOriginalPresentation && _initialized && _originalInitializationFailure is null
-        && (_initialDocumentId is null || Document is not null) && !_busy && !_closePreparing
+        && (_initialDocumentId is null || Document is not null) && !_busy && !_closePreparing && !AssistantRunning
         && Volatile.Read(ref _saveRunning) == 0 && Volatile.Read(ref _pendingAsyncBodies) == 0
         && !_dirty && Document?.Recovery.HasUnsavedRecovery != true && !_readAloudStopUnacknowledged
         && _readAloud?.IsActive != true;
@@ -270,6 +270,7 @@ public sealed partial class WritePage
         {
             DetachOriginalCallbacks();
             _route?.RequestRetirement();
+            StopDocumentAssistant();
             BeginSharedInkRetirement();
         })).GetTask().ConfigureAwait(false);
         // Borrowed speech services are stopped, never disposed by this page. Accepted
@@ -318,7 +319,9 @@ public sealed partial class WritePage
             }
         if (failures.Count != 0) _readAloudStopUnacknowledged = true;
         if (sharedInkFailure is not null) failures.Add(sharedInkFailure);
-        if (failures.Count != 0) throw new AggregateException("Original Write drawing or read-aloud stop failed.", failures);
+        try { await Dispatcher.UIThread.InvokeAsync<Task>(CloseDocumentAssistantAsync).GetTask().Unwrap().ConfigureAwait(false); }
+        catch (Exception error) { failures.Add(error); }
+        if (failures.Count != 0) throw new AggregateException("Write could not finish closing drawing, read-aloud or assistant tools.", failures);
     }
 
     private async Task CleanupOriginalPresentationAsync()

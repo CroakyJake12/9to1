@@ -483,7 +483,9 @@ internal sealed partial class WordWriteHavenScene
 
     private void BuildAiProposalSection(WriteDocumentEditor editor)
     {
-        RightPaneBody.Add(Caption($"AI proposal · {editor.Statistics.Words} words in document"));
+        RightPaneBody.Add(Caption(editor.HasDocumentSelection
+            ? $"Propose an edit to {editor.SelectedDocumentText.Length} selected characters."
+            : "Select a passage, or include document context to edit the current paragraph."));
         var modelIndex = _aiModels.ToList().FindIndex(value => value.Equals(_selectedAiModel, StringComparison.Ordinal));
         var aiModel = Choice("Write.Review.AiModel", "AI model", _aiModels, modelIndex);
         aiModel.SelectionChanged += (_, _) => OwnOriginalCallback(() => { _selectedAiModel = aiModel.SelectedItem ?? string.Empty; });
@@ -493,7 +495,7 @@ internal sealed partial class WordWriteHavenScene
         aiInstruction.TextChanged += (_, _) => OwnOriginalCallback(() => { _aiInstruction = aiInstruction.Text; });
         RightPaneBody.Add(aiInstruction);
         var aiContextRow = new Container { Name = "Write.Review.AiContextRow", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
-        aiContextRow.Add(Caption("Allow full document context"));
+        aiContextRow.Add(Caption("Include document and citations"));
         var aiContext = new Toggle { Name = "Write.Review.AiContext", IsChecked = _allowAiDocumentContext };
         aiContext.Accessibility.AccessibleName = "Allow full document context for AI proposal";
         aiContext.SetValue(HavenProperties.Column, 1);
@@ -528,7 +530,7 @@ internal sealed partial class WordWriteHavenScene
             RightPaneBody.Add(proposed);
             RightPaneBody.Add(Caption(string.IsNullOrWhiteSpace(pending.Explanation) ? "AI proposal ready for review. Nothing has been applied." : pending.Explanation));
             var apply = Btn("Write.Review.AiApply", "Apply proposal", ButtonVariant.Primary);
-            apply.Invoked += (_, _) => OwnOriginalCallback(() => { if (ApplyPendingAiChange()) AiApplyRequested?.Invoke(this, EventArgs.Empty); });
+            apply.Invoked += (_, _) => OwnOriginalCallback(() => { if (ApplyPendingAiChange()) AiApplyRequested?.Invoke(this, EventArgs.Empty); else SetStatus("The passage changed or is read-only. Request a fresh edit."); });
             RightPaneBody.Add(apply);
             var reject = Btn("Write.Review.AiReject", "Reject proposal", ButtonVariant.Danger);
             reject.Invoked += (_, _) => OwnOriginalCallback(() => { if (RejectPendingAiChange()) AiRejectRequested?.Invoke(this, EventArgs.Empty); });

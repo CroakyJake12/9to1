@@ -526,6 +526,7 @@ public sealed partial class App
             canvas.RequestAsk = tabId => IsCurrent && _workspace?.TryStartAppQuestion(tabId) == true;
             var present = PresentBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime);
             var write = WriteBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime);
+            write.EditorTheme = actualTheme.Context;
             var mesh = MeshBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime);
             var games = GamesBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime, actualTheme.Context,
                 (intent, settlement) => OriginalClose is null && _workspace is { } workspace && workspace.QueueNavigation(intent, settlement), build: build);

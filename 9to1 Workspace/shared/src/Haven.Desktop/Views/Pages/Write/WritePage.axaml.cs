@@ -171,7 +171,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
 
     private void OnWriteSizeChanged(object? sender, SizeChangedEventArgs args)
     {
-        if (_disposed || args.NewSize.Width <= 0 || !args.WidthChanged || _work.IsRetiring) return;
+        if (_documentBar is not null || _disposed || args.NewSize.Width <= 0 || !args.WidthChanged || _work.IsRetiring) return;
         Scene.UpdateScene(() => _route.ApplyOmnibarWidth(args.NewSize.Width));
     }
 
@@ -916,6 +916,11 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
             Publish(() => _route.SetStatus("Finish opening this Write workspace before closing."));
             return false;
         }
+        if (AssistantRunning)
+        {
+            Publish(() => _route.SetStatus("Wait for the assistant to finish or stop the request before closing."));
+            return false;
+        }
         if (_busy || _closePreparing || Volatile.Read(ref _saveRunning) != 0)
         {
             Publish(() => _route.SetStatus("Finish the current Write operation before closing."));
@@ -1025,9 +1030,32 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
     {
         if (Document is null) return;
         if (_ai is null) { Publish(() => _route.SetStatus("AI proposals are unavailable because the Notes AI service is not registered.")); return; }
-        var selectedText = _route.SelectedText;
-        if (!allowDocumentContext && string.IsNullOrWhiteSpace(selectedText)) { Publish(() => _route.SetStatus("Select text, or explicitly allow document context, before requesting an AI edit.")); return; }
-        var context = allowDocumentContext ? string.Join("\n", NotesTextStatistics.EnumerateText(Document)) : string.Empty;
+        if (_route.SharedInkEditor is not { AllowsDirectEdit: true } editor || editor.SelectedBlock is not { } block ||
+            editor.TextBlocks().All(b => b.Id != block.Id) || _route.DocumentSurface.GetTarget() is not { Formatted: true } target)
+        {
+            Publish(() => _route.SetStatus("Select a text passage in Edit mode."));
+            return;
+        }
+        if (editor.DocumentAnchor is { } anchor && anchor.BlockId != editor.DocumentCaret.BlockId)
+        {
+            Publish(() => _route.SetStatus("For a multi-paragraph change, use Ask AI and choose Edit."));
+            return;
+        }
+        var selection = editor.CommentTarget();
+        if (selection is not { } passage || (!editor.HasDocumentSelection && !allowDocumentContext))
+        {
+            Publish(() => _route.SetStatus("Select text first, or allow full document context to revise the current paragraph."));
+            return;
+        }
+        var source = Document;
+        var selectedText = passage.Passage;
+        var context = allowDocumentContext ? string.Join("\n", NotesTextStatistics.EnumerateText(source)) : string.Empty;
+        var digest = WriteDocumentEditor.PassageDigest(block);
+        if (selectedText.Length > 12000 || context.Length > 30000)
+        {
+            Publish(() => _route.SetStatus("Select a shorter passage or turn off document context to avoid truncating the request."));
+            return;
+        }
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var previous = Interlocked.Exchange(ref _aiProposalCts, cts);
         if (previous is not null)
@@ -1036,10 +1064,25 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         }
         try
         {
-            var result = await ObserveOriginalAsync(() => _ai.ProposeAsync(new NotesAiProposalRequest(Document.Id, _route.SelectedBlockId, instruction, selectedText, context, modelName, allowDocumentContext, Document.Citations), cts.Token));
+            var request = new NotesAiProposalRequest(source.Id, block.Id, instruction, selectedText, context, modelName,
+                allowDocumentContext, allowDocumentContext ? source.Citations.ToArray() : []);
+            var result = await ObserveOriginalAsync(() => _ai.ProposeAsync(request, cts.Token));
             if (!CanPublishOriginal || cts.IsCancellationRequested) return;
-            var change = new NotesAiChange { BlockId = _route.SelectedBlockId, Instruction = instruction.Trim(), OriginalContent = selectedText, ProposedContent = result.ProposedContent, Explanation = result.Explanation, CitationIds = result.CitationIds.ToList(), ProviderId = result.ProviderId, ModelName = result.ModelName, Status = NotesAiChangeStatus.Proposed, UserConsentRecorded = allowDocumentContext || !string.IsNullOrWhiteSpace(selectedText), SentDocumentContext = allowDocumentContext };
-            Document.AiChanges.Add(change); MarkDirty(); Publish(() => _route.SetPendingAiChange(change)); Publish(() => _route.SetStatus("AI proposal ready for review. Nothing has been applied.")); Publish(() => _bus.Fire("Write.Ai.Proposed"));
+            if (!ReferenceEquals(Document, source) || _route.DocumentSurface.GetTarget() != target ||
+                WriteDocumentEditor.PassageDigest(block) != digest)
+            {
+                Publish(() => _route.SetStatus("The document or selection changed. Request a new proposal."));
+                return;
+            }
+            var change = new NotesAiChange
+            {
+                BlockId = block.Id, SelectionStart = passage.Start, SourceTextDigest = digest,
+                Instruction = instruction.Trim(), OriginalContent = selectedText,
+                ProposedContent = result.ProposedContent, Explanation = result.Explanation,
+                CitationIds = result.CitationIds.ToList(), ProviderId = result.ProviderId, ModelName = result.ModelName,
+                Status = NotesAiChangeStatus.Proposed, UserConsentRecorded = true, SentDocumentContext = allowDocumentContext
+            };
+            source.AiChanges.Add(change); MarkDirty(); Publish(() => _route.SetPendingAiChange(change)); Publish(() => _route.SetStatus("AI proposal ready for review. Nothing has been applied.")); Publish(() => _bus.Fire("Write.Ai.Proposed"));
         }
         catch (OperationCanceledException)
         {

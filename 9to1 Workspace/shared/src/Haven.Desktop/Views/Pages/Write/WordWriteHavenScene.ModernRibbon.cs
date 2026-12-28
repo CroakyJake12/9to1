@@ -22,7 +22,7 @@ internal sealed partial class WordWriteHavenScene
         if (_outlineSelection != _editor.SelectedBlockId) RebuildSectionsPane();
         FollowInput();
         if (_rightPaneMode == WriteRightPaneMode.Properties ||
-            _rightPaneMode == WriteRightPaneMode.Review && _reviewFilter == "Comments") RebuildRightPane();
+            _rightPaneMode == WriteRightPaneMode.Review && _reviewFilter is "Comments" or "AI edits") RebuildRightPane();
         RefreshCommands();
         PresentationChanged?.Invoke(this, EventArgs.Empty);
     }

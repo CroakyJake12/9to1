@@ -291,23 +291,8 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
         catch { lifetime.Dispose(); throw; }
     }
 
-    private IAppAiCoordinatorFactory? EditorCoordinator(AuthenticatedResourceActor actor)
-    {
-        if (_services.GetService<IAppAiCoordinatorFactory>() is { } registered) return registered;
-        var providers = _services.GetService<IModelProviderRegistry>();
-        var graph = _services.GetService<IExecutionEventRepository>();
-        var modes = _services.GetService<IModeRegistry>();
-        var extensions = _services.GetService<IExtensionRepository>();
-        if (providers is null || graph is null || modes is null || extensions is null) return null;
-        var caller = new HomePermissionCallerIdentity(
-            actor.ActorId, actor.ActorId, actor.ProfileId, actor.AuthenticationRevision, true).Validate();
-        var routes = new HomePersonalModelRoutes(
-            _home.Profiles, new HomeVersionedModelRouteRepository(_home.StateStore), _home.Resources);
-        return new HomeAppAiServices(providers, _home.StateStore, caller, graph,
-            new HomeInvocationCatalogue(modes, extensions),
-            personalRoutes: routes,
-            modelSelectionSource: _services.GetService<HomeModelSelectionSource>());
-    }
+    private IAppAiCoordinatorFactory? EditorCoordinator(AuthenticatedResourceActor actor) =>
+        DesktopEditorAi.Create(_services, _home, actor);
 
     internal async Task<GamesLevelAssistantOwner?> CreateLevelAssistantAsync(string profile, CancellationToken token)
     {

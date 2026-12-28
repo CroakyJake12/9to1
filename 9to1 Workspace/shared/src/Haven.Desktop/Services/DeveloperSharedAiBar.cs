@@ -12,7 +12,8 @@ namespace Haven.Desktop.Services;
 /// single authored shared scene; this adapter only projects its typed state onto CUI
 /// bindings/actions. No Build-specific copy of the bar markup or composer exists.
 /// </summary>
-internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, DeveloperWorkforceSession team) : ICuiBindingContext,
+internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, DeveloperWorkforceSession team,
+    Func<string>? contextLabel = null) : ICuiBindingContext,
     ICuiWritableBindingContext, ICuiRepeatItemBindingContext, ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged, IDisposable
 {
     private readonly FloatingAiBarState _state = state ?? throw new ArgumentNullException(nameof(state));
@@ -90,6 +91,7 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
             "IsCollapsed" => _state.Mode == FloatingAiBarMode.Collapsed,
             "IsExpanded" => _state.Mode != FloatingAiBarMode.Collapsed,
             "ContextLabel" when Team.Active => Team.Caption,
+            "ContextLabel" when contextLabel is not null => contextLabel(),
             "ContextLabel" => string.IsNullOrWhiteSpace(_state.ContextLabel) ? "Ask AI" : _state.ContextLabel,
             "Prompt" => _state.Prompt,
             "RequestStateLabel" => _state.RequestStateLabel,

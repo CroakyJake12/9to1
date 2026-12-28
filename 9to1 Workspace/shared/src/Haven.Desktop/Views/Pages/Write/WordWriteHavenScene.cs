@@ -268,7 +268,7 @@ internal sealed partial class WordWriteHavenScene : IDisposable
     public HavenButton HeaderFileButton { get; } public HavenButton ModeEditButton { get; } public HavenButton ModeSuggestButton { get; } public HavenButton ModeViewButton { get; } public HavenButton ViewsButton { get; } public HavenButton SectionsNewButton { get; } public HavenButton SectionsViewContinuousButton { get; } public HavenButton SectionsViewPagesButton { get; } public HavenButton SectionsViewBookButton { get; } public HavenButton ZoomMenuButton { get; } public HavenButton GoToPageButton { get; } public HavenButton SectionsToggleButton { get; } public HavenButton ReviewButton { get; }
     public HavenButton SaveButton { get; } public HavenButton UndoButton { get; } public HavenButton RedoButton { get; } public HavenButton StatusZoomOutButton { get; } public HavenButton StatusZoomInButton { get; }
     public NotesDocument? Document => _editor?.Document;
-    public Guid? SelectedBlockId => _editor?.SelectedBlockId; public string SelectedText => _editor?.SelectedText ?? string.Empty;
+    public Guid? SelectedBlockId => _editor?.SelectedBlockId; public string SelectedText => _editor?.SelectedDocumentText ?? string.Empty;
 
     private void ResetDocumentPanels()
     {

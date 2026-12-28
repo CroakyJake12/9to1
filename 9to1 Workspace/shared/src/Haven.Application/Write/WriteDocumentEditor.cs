@@ -682,26 +682,55 @@ public sealed partial class WriteDocumentEditor
     }
 
     public bool DeleteComment(Guid commentId) { var comment = Document.Comments.FirstOrDefault(value => value.Id == commentId); if (comment is null) return false; MutateCore(() => Document.Comments.Remove(comment), "Deleted comment"); return true; }
+    public static string PassageDigest(NotesBlock block) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(EditableText(block))));
+
     public bool ApplyAiChange(NotesAiChange change)
     {
         ArgumentNullException.ThrowIfNull(change);
-        if (change.Status != NotesAiChangeStatus.Proposed) return false;
+        if (!AllowsDirectEdit || change.Status != NotesAiChangeStatus.Proposed) return false;
         var block = change.BlockId is { } blockId ? Blocks().FirstOrDefault(value => value.Id == blockId) : SelectedBlock;
-        if (block is null) return false;
+        if (block is null || block.Equation is null && !IsTextBlock(block)) return false;
+        var current = block.Equation?.Source ?? EditableText(block);
+        var start = change.SelectionStart ?? 0;
+        var original = change.OriginalContent;
+        if (start < 0 || start > current.Length || original.Length > current.Length - start ||
+            current.AsSpan(start, original.Length).SequenceEqual(original) == false) return false;
+        if (change.SelectionStart is null || block.Equation is not null)
+        {
+            if (current != original) return false;
+        }
+        else if (PassageDigest(block) != change.SourceTextDigest) return false;
         Mutate(() =>
         {
-            if (block.Equation is not null) { block.Equation.Source = change.ProposedContent; block.Equation.RenderedText = change.ProposedContent; block.Equation.Error = string.Empty; }
-            else if (block.Kind is NotesBlockKind.Paragraph or NotesBlockKind.Heading or NotesBlockKind.Quote or NotesBlockKind.Code) ReplaceTextPreservingRuns(block, change.ProposedContent);
-            else return;
-            change.Status = NotesAiChangeStatus.Applied; change.ReviewedAt = DateTimeOffset.UtcNow; change.ReviewedBy = Environment.UserName; change.UserConsentRecorded = true;
-            Document.Revisions.Add(new NotesRevision { Kind = NotesRevisionKind.AiApplied, BlockId = block.Id, Summary = "Applied reviewed AI proposal: " + change.Instruction, Author = Environment.UserName });
+            if (block.Equation is not null)
+            {
+                block.Equation.Source = block.Equation.RenderedText = change.ProposedContent;
+                block.Equation.Error = string.Empty;
+            }
+            else
+            {
+                var format = RunAt(block, RunIndexAtCaret(block, Math.Min(current.Length, start + 1)));
+                SetDocumentCaret(block.Id, start);
+                SetDocumentCaret(block.Id, start + original.Length, true);
+                if (HasDocumentSelection) DeleteDocumentSelectionCore();
+                _typingFormat = WithText(format, string.Empty);
+                InsertLines(block, start, change.ProposedContent.ReplaceLineEndings("\n").Split('\n'));
+            }
+            change.Status = NotesAiChangeStatus.Applied;
+            change.ReviewedAt = DateTimeOffset.UtcNow;
+            change.ReviewedBy = Environment.UserName;
+            change.UserConsentRecorded = true;
+            Document.Revisions.Add(new NotesRevision { Kind = NotesRevisionKind.AiApplied, BlockId = block.Id,
+                Summary = "Applied reviewed AI proposal: " + change.Instruction, Author = Environment.UserName });
         }, "Applied reviewed AI proposal");
         return change.Status == NotesAiChangeStatus.Applied;
     }
 
     public bool RejectAiChange(NotesAiChange change)
     {
-        ArgumentNullException.ThrowIfNull(change); if (change.Status != NotesAiChangeStatus.Proposed) return false;
+        ArgumentNullException.ThrowIfNull(change);
+        if (!AllowsDirectEdit || change.Status != NotesAiChangeStatus.Proposed) return false;
         Mutate(() => { change.Status = NotesAiChangeStatus.Rejected; change.ReviewedAt = DateTimeOffset.UtcNow; change.ReviewedBy = Environment.UserName; }, "Rejected AI proposal"); return true;
     }
 
