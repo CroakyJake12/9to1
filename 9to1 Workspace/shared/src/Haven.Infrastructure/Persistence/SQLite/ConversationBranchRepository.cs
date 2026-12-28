@@ -102,7 +102,16 @@ public sealed partial class ConversationProductionRepository(
     {
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
         await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
+        return await ReadConversationBranchesAsync(connection, null, conversationId, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The original presentation snapshot uses these same canonical readers within
+    // its one deferred read transaction. Ordinary independent reads keep their ABI.
+    internal static async Task<IReadOnlyList<ConversationBranch>> ReadConversationBranchesAsync(
+        SqliteConnection connection, SqliteTransaction? transaction, Guid conversationId, CancellationToken cancellationToken)
+    {
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "SELECT * FROM conversation_branches WHERE conversation_id=$conversationId ORDER BY created_at;";
         command.Parameters.AddWithValue("$conversationId", conversationId.ToString());
         return await ReadBranchesAsync(command, cancellationToken).ConfigureAwait(false);
@@ -391,7 +400,14 @@ public sealed partial class ConversationProductionRepository(
     {
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
         await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
+        return await ReadConversationAttachmentsAsync(connection, null, conversationId, messageId, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task<IReadOnlyList<MessageAttachment>> ReadConversationAttachmentsAsync(
+        SqliteConnection connection, SqliteTransaction? transaction, Guid conversationId, Guid? messageId, CancellationToken cancellationToken)
+    {
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = messageId is null
             ? "SELECT * FROM message_attachments WHERE conversation_id=$conversationId ORDER BY created_at;"
             : "SELECT * FROM message_attachments WHERE conversation_id=$conversationId AND message_id=$messageId ORDER BY created_at;";
@@ -474,7 +490,14 @@ public sealed partial class ConversationProductionRepository(
     {
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
         await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
+        return await ReadConversationDraftAsync(connection, null, conversationId, branchId, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task<ConversationDraft?> ReadConversationDraftAsync(
+        SqliteConnection connection, SqliteTransaction? transaction, Guid conversationId, Guid? branchId, CancellationToken cancellationToken)
+    {
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = branchId is null
             ? "SELECT * FROM conversation_drafts WHERE conversation_id=$conversationId AND branch_id IS NULL ORDER BY updated_at DESC LIMIT 1;"
             : "SELECT * FROM conversation_drafts WHERE conversation_id=$conversationId AND branch_id=$branchId LIMIT 1;";

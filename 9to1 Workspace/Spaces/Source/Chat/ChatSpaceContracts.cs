@@ -294,4 +294,17 @@ public sealed record ChatSpaceConversationData(
     IReadOnlyList<ChatMessage> Messages,
     IReadOnlyList<MessageAttachment> Attachments,
     IReadOnlyList<ConversationBranch> Branches,
-    ConversationDraft? Draft);
+    ConversationDraft? Draft)
+{
+    // Keep the existing positional constructor for injected/extension callers.
+    // Actual backend data retains the original admitted snapshot rather than
+    // claiming an order/branch receipt based on independently supplied lists.
+    public ConversationPresentationSnapshot? PresentationSnapshot { get; init; }
+}
+
+/// <summary>Optional original actual backend publication boundary. Older injected
+/// backends that do not retain a shared snapshot do not claim its stronger receipt.</summary>
+public interface IChatSpacePresentationSnapshotOwner
+{
+    Task DemandPresentationCurrentAsync(ChatSpaceConversationData data, bool requireDraftRevision, CancellationToken cancellationToken);
+}

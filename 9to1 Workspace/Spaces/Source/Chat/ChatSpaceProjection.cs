@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Haven.Core;
+using Haven.Application;
 
 namespace HavenOS.Apps.Spaces.Chat;
 
@@ -9,23 +10,19 @@ public static class ChatSpaceProjection
     public static ChatSpaceConversation Project(ChatSpaceConversationData data)
     {
         ArgumentNullException.ThrowIfNull(data);
-        var attachments = data.Attachments
+        var snapshot = data.PresentationSnapshot;
+        var sourceAttachments = snapshot?.VisibleAttachments() ?? data.Attachments;
+        var attachments = sourceAttachments
             .Where(item => item.MessageId is not null)
             .GroupBy(item => item.MessageId!.Value)
             .ToDictionary(group => group.Key, group => (IReadOnlyList<MessageAttachment>)group.ToArray());
 
-        // D04: the transcript is one ordered event stream, not a list of strings. Canonical
-        // chronology is imposed HERE, at the projection owner, so the rendered order never
-        // depends on whatever order the repository happened to return messages in. Without
-        // this, work/tool events can appear after the result they conclude, or a final answer
-        // can precede the work that produced it, purely because two records came from
-        // different arrays.
-        //
-        // OrderBy is a stable sort, so events recorded at the same instant keep their stored
-        // order instead of being reshuffled: chronology decides first, recorded order is the
-        // tiebreak. Message, Conversation and Branch identities are untouched by this ordering.
-        var messages = data.Messages
-            .OrderBy(message => message.CreatedAt)
+        // The actual persisted branch has an authoritative sequence. Do not undo
+        // edited/forked ordering with a timestamp sort. Legacy injected projection
+        // data without an exact receipt retains its documented stable chronology.
+        var ordered = snapshot is { CanonicalBranchSequence: true }
+            ? snapshot.Messages : data.Messages.OrderBy(message => message.CreatedAt).ToArray();
+        var messages = ordered
             .Select(message => new ChatSpaceMessage(
                 message.Id,
                 message.Role,
@@ -53,20 +50,10 @@ public static class ChatSpaceProjection
             branches.FirstOrDefault(item => item.IsCurrent)?.Id);
     }
 
-    public static IReadOnlyList<ToolActivity> ReadToolActivities(ChatMessage message)
-    {
-        ArgumentNullException.ThrowIfNull(message);
-        if (!message.Metadata.TryGetValue("toolActivities", out var value) || value.ValueKind != JsonValueKind.Array)
-            return [];
-        try
-        {
-            return value.Deserialize<ToolActivity[]>() ?? [];
-        }
-        catch (JsonException)
-        {
-            return [];
-        }
-    }
+    // Compatibility signature; one actual transcript metadata owner is shared with
+    // the ordinary native Chat presentation.
+    public static IReadOnlyList<ToolActivity> ReadToolActivities(ChatMessage message) =>
+        ChatTranscriptMetadata.ReadToolActivities(message);
 
     private static string? ReadResponseProgressLabel(ChatMessage message)
     {
@@ -93,7 +80,7 @@ public static class ChatSpaceProjection
     public static IReadOnlyList<ChatSpaceCitation> ReadCitations(ChatMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        if (!message.Metadata.TryGetValue("citations", out var value) || value.ValueKind != JsonValueKind.Array)
+        if (!ChatTranscriptMetadata.TryReadArray(message, "citations", out var value))
             return [];
 
         var result = new List<ChatSpaceCitation>();

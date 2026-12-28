@@ -17,12 +17,30 @@ public sealed partial class NewChatPage
         }
         var original = RequireChatOriginal();
         var reference = SourceInputFor(message);
-        var branch = await original.AwaitAsync(_conversationProduction.GetCurrentBranchAsync(message.ConversationId, original.Token));
-        var attachments = await original.AwaitAsync(_conversationProduction.GetAttachmentsAsync(message.ConversationId, reference.Id, original.Token));
+        ConversationBranch? branch;
+        IReadOnlyList<MessageAttachment> attachments;
+        if (UsesSharedPersistedChatSnapshot(_conversation))
+        {
+            var snapshot = await original.AwaitAsync(ReadOriginalPersistedChatSnapshotAsync(_conversation, waitForDraftWrites: false));
+            // An old selected message or previous branch's supplying input does not
+            // authorize reading an unrelated attachment, even if the id is reused.
+            if (!snapshot.Messages.Any(item => item.Id == reference.Id && item.Role == reference.Role &&
+                item.Content == reference.Content && item.ConversationId == reference.ConversationId))
+                return;
+            branch = snapshot.CurrentBranch;
+            attachments = snapshot.VisibleAttachments().Where(item => item.MessageId == reference.Id).ToArray();
+            await original.AwaitAsync(DemandOriginalPersistedSnapshotCurrentAsync(snapshot, _conversation, requireDraftRevision: false));
+        }
+        else
+        {
+            // Compatibility for still-owned non-Chat and injected legacy sources.
+            branch = await original.AwaitAsync(_conversationProduction.GetCurrentBranchAsync(message.ConversationId, original.Token));
+            attachments = await original.AwaitAsync(_conversationProduction.GetAttachmentsAsync(message.ConversationId, reference.Id, original.Token));
+            var currentBranch = await original.AwaitAsync(_conversationProduction.GetCurrentBranchAsync(message.ConversationId, original.Token));
+            if (branch?.Id != currentBranch?.Id) return;
+        }
         if (attachments.Any(item => item.ConversationId != message.ConversationId || item.MessageId != reference.Id))
             throw new InvalidOperationException("The selected message's source identities could not be confirmed.");
-        var currentBranch = await original.AwaitAsync(_conversationProduction.GetCurrentBranchAsync(message.ConversationId, original.Token));
-        if (branch?.Id != currentBranch?.Id) return;
         var description = new StringBuilder(message.Role == MessageRole.Assistant
             ? "Files supplied with the user message for this response. These records describe supplied context; they do not establish that the response cited each file."
             : "Files attached to this message.");

@@ -881,7 +881,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _redoMessages.Clear();
         _messages.Clear();
         ClearResponseFailureOriginalUi();
-        _messages.AddRange(await AwaitChatOriginalAsync(_conversations.GetMessagesAsync(conversation.Id, RequireChatOriginal().Token)));
+        var presentation = UsesSharedPersistedChatSnapshot(conversation)
+            ? await AwaitChatOriginalAsync(ReadOriginalPersistedChatSnapshotAsync(conversation, waitForDraftWrites: true))
+            : null;
+        if (presentation is null)
+            _messages.AddRange(await AwaitChatOriginalAsync(_conversations.GetMessagesAsync(conversation.Id, RequireChatOriginal().Token)));
         _finishedTaskDiscussion = conversation.Mode == HavenMode.Tasks &&
             await AwaitChatOriginalAsync(_sessions.CanDiscussFinishedTaskAsync(conversation, RequireChatOriginal().Token))
                 ? CaptureOriginalConversationTarget() : null;
@@ -893,10 +897,22 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             _scene.SetTaskMode(_isTaskMode);
             _scene.SetComposerPlaceholder(_isTaskMode ? "Describe your task" : "Ask anything");
         }
-        RestorePersistedResponseFailureOriginalUi();
-        await AwaitChatOriginalAsync(LoadPendingPersistedAttachmentsAsync(conversation));
+        if (presentation is null) RestorePersistedResponseFailureOriginalUi();
+        await AwaitChatOriginalAsync(LoadPendingPersistedAttachmentsAsync(conversation, presentation));
         RefreshAttachmentStatus();
         await AwaitChatOriginalAsync(RefreshSafetyStateAsync());
+        if (presentation is not null)
+        {
+            // Do not publish the retained transcript after an asynchronous safety/
+            // attachment read if its actual branch or conversation revision changed.
+            // The draft restore already checked its own exact revision; newer user
+            // typing after that point is not grounds to overwrite the composer.
+            await AwaitChatOriginalAsync(DemandOriginalPersistedSnapshotCurrentAsync(presentation, conversation, requireDraftRevision: false));
+            DemandOriginalChatPublication();
+            _conversation = presentation.Conversation;
+            _messages.AddRange(presentation.Messages);
+            RestorePersistedResponseFailureOriginalUi();
+        }
         _scene.FollowRestoredTranscript();
         RefreshMessages();
         await AwaitChatOriginalAsync(RefreshContextEntriesAsync());
@@ -2508,7 +2524,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 var toolMessageIndex = _messages.FindIndex(message => message.Id == toolMessageId);
                 if (toolMessageIndex >= 0)
                 {
-                    _messages[toolMessageIndex] = AppendToolActivity(_messages[toolMessageIndex], activity);
+                    _messages[toolMessageIndex] = ChatTranscriptMetadata.AppendToolActivity(_messages[toolMessageIndex], activity);
                     RefreshMessage(_messages[toolMessageIndex]);
                     ScrollToEndIfFollowing(followLatest);
                 }
@@ -2715,27 +2731,6 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         });
     }
 
-    private static IReadOnlyList<ToolActivity> ReadToolActivities(ChatMessage message)
-    {
-        if (!message.Metadata.TryGetValue("toolActivities", out var value) || value.ValueKind != JsonValueKind.Array) return [];
-        try
-        {
-            return value.Deserialize<ToolActivity[]>() ?? [];
-        }
-        catch (JsonException)
-        {
-            return [];
-        }
-    }
-
-    private static ChatMessage AppendToolActivity(ChatMessage message, ToolActivity activity)
-    {
-        var activities = ReadToolActivities(message).Where(item => item.Id != activity.Id).Append(activity).ToArray();
-        var metadata = message.Metadata.Where(pair => !string.Equals(pair.Key, "toolActivities", StringComparison.Ordinal)).ToDictionary(pair => pair.Key, pair => (object?)pair.Value);
-        metadata["toolActivities"] = activities;
-        return message with { MetadataJson = JsonSerializer.Serialize(metadata) };
-    }
-
     private ChatSceneMessage BuildSceneMessage(ChatMessage message)
     {
         var directive = message.Role == MessageRole.Assistant && _conversation.SpaceId != SpaceRegistry.TranslateSpaceId
@@ -2774,7 +2769,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             message.AgentName ?? "Haven",
             _streamingMessages.Contains(message.Id),
             progress,
-            ReadToolActivities(message),
+            ChatTranscriptMetadata.ReadToolActivities(message),
             MessageModelLabel(message.ModelName));
     }
 
@@ -3724,7 +3719,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             message.AgentName,
             message.ModelName,
             _streamingMessages.Contains(message.Id),
-            ReadToolActivities(message)
+            ChatTranscriptMetadata.ReadToolActivities(message)
                 .Select(activity => new ChatProjectionToolActivity(
                     activity.Id,
                     activity.Title,
