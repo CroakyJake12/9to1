@@ -8,44 +8,98 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using CakeOS.Cui.Runtime;
+using System.Runtime.CompilerServices;
 
 namespace CakeOS.Apps.Boards.App;
 
 public static class NavBuilder
 {
-    private static readonly HashSet<string> CollapsedSections = new(StringComparer.Ordinal);
-    private static readonly HashSet<string> CollapsedPages = new(StringComparer.Ordinal);
-    private static IRichBoardSession? _stateSession;
-    private static (string SectionId, string PageId)? _lastRevealedSelection;
+    // Each real navigation mount owns its own session/document, collapse state and inline draft.
+    // A different alive board/tab must not reset or commit this host's transient navigation state.
+    private static readonly ConditionalWeakTable<StackPanel, NavigationOwner> Owners = new();
 
-    /// <summary>Pending inline rename: set by double-click, F2 or the Rename menu item.</summary>
-    private static (bool IsSection, string SectionId, string? PageId)? _pendingRename;
+    private sealed record RenameTarget(bool IsSection, string SectionId, string? PageId);
 
-    /// <summary>True while an inline rename box is open (hosts must not rebuild nav).</summary>
-    internal static bool RenameActive { get; private set; }
+    private sealed class NavigationOwner
+    {
+        private BoardsViewModel? _vm;
+        private IRichBoardSession? _session;
+        private RichBoardDocument? _document;
+        private bool _released;
+        internal HashSet<string> CollapsedSections { get; } = new(StringComparer.Ordinal);
+        internal HashSet<string> CollapsedPages { get; } = new(StringComparer.Ordinal);
+        internal (string SectionId, string PageId)? LastRevealedSelection;
+        internal RenameTarget? PendingRename;
+        internal RenameTarget? ActiveRename;
+        internal long Epoch { get; private set; }
+
+        internal void Admit(BoardsViewModel vm)
+        {
+            if (IsOwner(vm)) return;
+            // Retire the old draft and callback capabilities BEFORE clearing old controls; removing a
+            // focused old TextBox can synchronously produce LostFocus and must not rename a new board.
+            Epoch++;
+            _released = false;
+            ActiveRename = null;
+            PendingRename = null;
+            CollapsedSections.Clear();
+            CollapsedPages.Clear();
+            LastRevealedSelection = null;
+            _vm = vm;
+            _session = vm.Session;
+            _document = vm.Session.Document;
+        }
+
+        internal bool IsOwner(BoardsViewModel vm) => !_released && ReferenceEquals(_vm, vm) &&
+            ReferenceEquals(_session, vm.Session) && ReferenceEquals(_document, vm.Session.Document);
+
+        internal bool IsCurrent(BoardsViewModel vm, long epoch) => epoch == Epoch && IsOwner(vm);
+        internal void BeginRebuild() { Epoch++; ActiveRename = null; }
+        internal void Release() { _released = true; Epoch++; PendingRename = null; ActiveRename = null; }
+
+        internal bool TargetExists(BoardsViewModel vm, RenameTarget target)
+        {
+            var section = vm.Session.Document.Sections.FirstOrDefault(s => s.Id == target.SectionId);
+            return section is not null && (target.IsSection || section.Pages.Any(p => p.Id == target.PageId));
+        }
+
+        internal bool KeepRename(BoardsViewModel vm) => ActiveRename is { } target &&
+            vm.CanEdit && vm.IsEditMode && TargetExists(vm, target);
+
+        internal void RequestRename(BoardsViewModel vm, long epoch, RenameTarget target)
+        {
+            if (!IsCurrent(vm, epoch) || !vm.CanEdit || !vm.IsEditMode || !TargetExists(vm, target)) return;
+            PendingRename = target;
+            vm.RequestNavRebuild();
+        }
+
+        internal bool FinishRename(BoardsViewModel vm, long epoch, RenameTarget target)
+        {
+            if (!IsCurrent(vm, epoch) || !ReferenceEquals(ActiveRename, target)) return false;
+            ActiveRename = null;
+            return true;
+        }
+    }
 
     public static void Rebuild(StackPanel host, BoardsViewModel vm)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(vm);
-        if (!ReferenceEquals(_stateSession, vm.Session))
-        {
-            CollapsedSections.Clear();
-            CollapsedPages.Clear();
-            _pendingRename = null;
-            RenameActive = false;
-            _lastRevealedSelection = null;
-            _stateSession = vm.Session;
-        }
-        RevealSelectedPageOnNavigation(vm);
-        RenameActive = false;
+        var owner = Owners.GetValue(host, static _ => new NavigationOwner());
+        owner.Admit(vm);
+        // Actual generic Haven and standalone hosts use the same gate. An unrelated content, toolbar
+        // or theme render must not replace the focused rename field and implicitly commit its draft.
+        if (owner.KeepRename(vm)) return;
+        RevealSelectedPageOnNavigation(owner, vm);
+        owner.BeginRebuild();
+        var epoch = owner.Epoch;
         host.Children.Clear();
 
         var filter = vm.SearchText?.Trim() ?? string.Empty;
         var sections = vm.Session.Document.Sections.Select(section => new RichBoardSection
         {
             Id = section.Id, Title = section.Title, IconKey = section.IconKey, IconColor = section.IconColor,
-            GeneratedIcon = section.GeneratedIcon,
+            IconEmoji = section.IconEmoji, GeneratedIcon = section.GeneratedIcon,
             Pages = section.Pages.Where(page => page.TabberOwnerBlockId is null ||
                 !section.Pages.Any(parent => parent.Blocks.Any(block => block.Id == page.TabberOwnerBlockId &&
                     block.Tabber?.Panes.Any(pane => pane.PageId == page.Id) == true))).ToList()
@@ -73,8 +127,8 @@ public static class NavBuilder
             if (!showSection)
                 continue;
             anyMatch = true;
-            var collapsed = CollapsedSections.Contains(section.Id) && string.IsNullOrEmpty(filter);
-            host.Children.Add(BuildSectionHeader(host, vm, section, collapsed));
+            var collapsed = owner.CollapsedSections.Contains(section.Id) && string.IsNullOrEmpty(filter);
+            host.Children.Add(BuildSectionHeader(owner, epoch, vm, section, collapsed));
             if (collapsed)
                 continue;
             if (section.Pages.Count == 0)
@@ -87,32 +141,32 @@ public static class NavBuilder
                 var children = section.Pages.Where(child => child.ParentPageId == page.Id).ToArray();
                 var matches = Matches(page.Title, filter) || children.Any(HasMatch);
                 if (matches)
-                    host.Children.Add(BuildPageRow(host, vm, section, page, depth, children.Length > 0,
-                        CollapsedPages.Contains(page.Id) && string.IsNullOrEmpty(filter)));
-                if (matches && (string.IsNullOrEmpty(filter) && !CollapsedPages.Contains(page.Id) ||
+                    host.Children.Add(BuildPageRow(owner, epoch, vm, section, page, depth, children.Length > 0,
+                        owner.CollapsedPages.Contains(page.Id) && string.IsNullOrEmpty(filter)));
+                if (matches && (string.IsNullOrEmpty(filter) && !owner.CollapsedPages.Contains(page.Id) ||
                                 !string.IsNullOrEmpty(filter)))
                     foreach (var child in children) AddPageTree(child, depth + 1);
             }
         }
         if (!anyMatch)
             host.Children.Add(Hint($"No matches for “{filter}”."));
-        TakePendingRename(host, vm);
+        TakePendingRename(host, owner, epoch, vm);
     }
 
-    private static void RevealSelectedPageOnNavigation(BoardsViewModel vm)
+    private static void RevealSelectedPageOnNavigation(NavigationOwner owner, BoardsViewModel vm)
     {
         var selection = (vm.SelectedSectionId, vm.SelectedPageId);
-        if (_lastRevealedSelection == selection) return;
-        _lastRevealedSelection = selection;
+        if (owner.LastRevealedSelection == selection) return;
+        owner.LastRevealedSelection = selection;
         var section = vm.Session.Document.Sections.FirstOrDefault(item => item.Id == selection.SelectedSectionId);
         if (section is null) return;
-        CollapsedSections.Remove(section.Id);
+        owner.CollapsedSections.Remove(section.Id);
         var pages = section.Pages.ToDictionary(page => page.Id, StringComparer.Ordinal);
         if (!pages.TryGetValue(selection.SelectedPageId, out var page)) return;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         while (page.ParentPageId is { } parentId && seen.Add(parentId) && pages.TryGetValue(parentId, out var parent))
         {
-            CollapsedPages.Remove(parent.Id);
+            owner.CollapsedPages.Remove(parent.Id);
             page = parent;
         }
     }
@@ -130,7 +184,7 @@ public static class NavBuilder
     };
 
     private static Control BuildSectionHeader(
-        StackPanel host, BoardsViewModel vm, RichBoardSection section, bool collapsed)
+        NavigationOwner owner, long epoch, BoardsViewModel vm, RichBoardSection section, bool collapsed)
     {
         var row = new Grid
         {
@@ -153,12 +207,14 @@ public static class NavBuilder
         SetNavigationButtonPresentation(chevron, "Boards section disclosure", new CornerRadius(6));
         ToolTip.SetTip(chevron, collapsed ? "Expand section" : "Collapse section");
         Avalonia.Automation.AutomationProperties.SetName(chevron, (collapsed ? "Expand " : "Collapse ") + section.Title);
+        bool Current() => owner.IsCurrent(vm, epoch);
         chevron.Click += (_, _) =>
         {
+            if (!Current()) return;
             if (collapsed)
-                CollapsedSections.Remove(section.Id);
+                owner.CollapsedSections.Remove(section.Id);
             else
-                CollapsedSections.Add(section.Id);
+                owner.CollapsedSections.Add(section.Id);
             vm.RequestNavRebuild();
         };
         row.Children.Add(chevron);
@@ -203,7 +259,7 @@ public static class NavBuilder
             sectionIcon = image;
         }
         sectionIcon = ActivatableIcon(sectionIcon, "Choose section icon",
-            () => vm.OpenSectionIconPicker(section.Id), vm.CanEdit && vm.IsEditMode);
+            () => { if (Current()) vm.OpenSectionIconPicker(section.Id); }, vm.CanEdit && vm.IsEditMode);
         Grid.SetColumn(sectionIcon, 1);
         row.Children.Add(sectionIcon);
         var title = new Button
@@ -227,35 +283,26 @@ public static class NavBuilder
         Grid.SetColumn(title, 2);
         ToolTip.SetTip(title, "Open first page of " + section.Title);
         Avalonia.Automation.AutomationProperties.SetName(title, "Section " + section.Title);
-        title.Click += (_, _) => vm.SelectSection(section.Id);
-        title.DoubleTapped += (_, _) =>
-        {
-            if (!vm.CanEdit) return;
-            _pendingRename = (true, section.Id, null);
-            vm.RequestNavRebuild();
-        };
+        title.Click += (_, _) => { if (Current()) vm.SelectSection(section.Id); };
+        void Rename() => owner.RequestRename(vm, epoch, new RenameTarget(true, section.Id, null));
+        title.DoubleTapped += (_, _) => Rename();
         title.KeyDown += (_, e) =>
         {
-            if (vm.CanEdit && e.Key == Key.F2)
+            if (vm.CanEdit && vm.IsEditMode && Current() && e.Key == Key.F2)
             {
-                _pendingRename = (true, section.Id, null);
-                vm.RequestNavRebuild();
+                Rename();
                 e.Handled = true;
             }
         };
         if (vm.CanEdit && vm.IsEditMode)
         {
             var menu = new ContextMenu();
-            AddMenuItem(menu, "Rename", () =>
-            {
-                _pendingRename = (true, section.Id, null);
-                vm.RequestNavRebuild();
-            });
-            AddMenuItem(menu, "Icon and color…", () => vm.OpenSectionIconPicker(section.Id));
-            AddMenuItem(menu, "Duplicate", async () => await vm.DuplicateSectionAsync(section.Id));
-            AddMenuItem(menu, "Move up", async () => await vm.MoveSectionAsync(section.Id, -1));
-            AddMenuItem(menu, "Move down", async () => await vm.MoveSectionAsync(section.Id, 1));
-            AddMenuItem(menu, "Delete", async () => await vm.DeleteSectionAsync(section.Id));
+            AddMenuItem(menu, "Rename", Rename, Current);
+            AddMenuItem(menu, "Icon and color…", () => vm.OpenSectionIconPicker(section.Id), Current);
+            AddMenuItem(menu, "Duplicate", async () => await vm.DuplicateSectionAsync(section.Id), Current);
+            AddMenuItem(menu, "Move up", async () => await vm.MoveSectionAsync(section.Id, -1), Current);
+            AddMenuItem(menu, "Move down", async () => await vm.MoveSectionAsync(section.Id, 1), Current);
+            AddMenuItem(menu, "Delete", async () => await vm.DeleteSectionAsync(section.Id), Current);
             title.ContextMenu = menu;
         }
         row.Children.Add(title);
@@ -274,9 +321,10 @@ public static class NavBuilder
     }
 
     private static Control BuildPageRow(
-        StackPanel host, BoardsViewModel vm, RichBoardSection section, RichBoardPage page,
+        NavigationOwner owner, long epoch, BoardsViewModel vm, RichBoardSection section, RichBoardPage page,
         int depth, bool hasChildren, bool collapsed)
     {
+        bool Current() => owner.IsCurrent(vm, epoch);
         var selected = vm.SelectedPageId == page.Id && vm.SelectedSectionId == section.Id;
         var rowRadius = new CornerRadius(selected ? 8 : 4);
         var row = new Grid
@@ -306,7 +354,8 @@ public static class NavBuilder
                 (collapsed ? "Expand subpages of " : "Collapse subpages of ") + page.Title);
             disclosure.Click += (_, _) =>
             {
-                if (collapsed) CollapsedPages.Remove(page.Id); else CollapsedPages.Add(page.Id);
+                if (!Current()) return;
+                if (collapsed) owner.CollapsedPages.Remove(page.Id); else owner.CollapsedPages.Add(page.Id);
                 vm.RequestNavRebuild();
             };
         }
@@ -353,7 +402,7 @@ public static class NavBuilder
         }
         ToolTip.SetTip(pageIcon, page.Title);
         pageIcon = ActivatableIcon(pageIcon, "Choose page icon",
-            () => vm.OpenPageIconPicker(section.Id, page.Id), vm.CanEdit && vm.IsEditMode);
+            () => { if (Current()) vm.OpenPageIconPicker(section.Id, page.Id); }, vm.CanEdit && vm.IsEditMode);
         Grid.SetColumn(pageIcon, 2);
         row.Children.Add(pageIcon);
         var button = new Button
@@ -380,44 +429,35 @@ public static class NavBuilder
         Grid.SetColumn(button, 3);
         ToolTip.SetTip(button, page.Title);
         Avalonia.Automation.AutomationProperties.SetName(button, "Page " + page.Title);
-        button.Click += (_, _) => vm.SelectPage(section.Id, page.Id);
-        button.DoubleTapped += (_, _) =>
-        {
-            if (!vm.CanEdit) return;
-            _pendingRename = (false, section.Id, page.Id);
-            vm.RequestNavRebuild();
-        };
+        button.Click += (_, _) => { if (Current()) vm.SelectPage(section.Id, page.Id); };
+        void Rename() => owner.RequestRename(vm, epoch, new RenameTarget(false, section.Id, page.Id));
+        button.DoubleTapped += (_, _) => Rename();
         button.KeyDown += (_, e) =>
         {
-            if (vm.CanEdit && e.Key == Key.F2)
+            if (vm.CanEdit && vm.IsEditMode && Current() && e.Key == Key.F2)
             {
-                _pendingRename = (false, section.Id, page.Id);
-                vm.RequestNavRebuild();
+                Rename();
                 e.Handled = true;
             }
         };
         if (vm.CanEdit)
         {
             var menu = new ContextMenu();
-            AddMenuItem(menu, "Rename", () =>
-            {
-                _pendingRename = (false, section.Id, page.Id);
-                vm.RequestNavRebuild();
-            });
-            AddMenuItem(menu, "Icon and color…", () => vm.OpenPageIconPicker(section.Id, page.Id));
-            AddMenuItem(menu, "Duplicate", async () => await vm.DuplicatePageAsync(section.Id, page.Id));
-            AddMenuItem(menu, "Move up", async () => await vm.MovePageAsync(section.Id, page.Id, -1));
-            AddMenuItem(menu, "Move down", async () => await vm.MovePageAsync(section.Id, page.Id, 1));
+            AddMenuItem(menu, "Rename", Rename, Current);
+            AddMenuItem(menu, "Icon and color…", () => vm.OpenPageIconPicker(section.Id, page.Id), Current);
+            AddMenuItem(menu, "Duplicate", async () => await vm.DuplicatePageAsync(section.Id, page.Id), Current);
+            AddMenuItem(menu, "Move up", async () => await vm.MovePageAsync(section.Id, page.Id, -1), Current);
+            AddMenuItem(menu, "Move down", async () => await vm.MovePageAsync(section.Id, page.Id, 1), Current);
             // Hard delete is replaced by the recoverable route. Two destructive-sounding rows in the same
             // menu invite the wrong click, and UX27-BOARD-015 describes the recoverable one; the impact
             // confirmation is raised by the view model before anything leaves navigation.
-            AddMenuItem(menu, "Move to Trash…", () => vm.PromptMovePageToTrashAsync(section.Id, page.Id));
-            AddMenuItem(menu, "Add subpage", async () => await vm.AddSubpageAsync(section.Id, page.Id));
+            AddMenuItem(menu, "Move to Trash…", () => vm.PromptMovePageToTrashAsync(section.Id, page.Id), Current);
+            AddMenuItem(menu, "Add subpage", async () => await vm.AddSubpageAsync(section.Id, page.Id), Current);
             if (page.ParentPageId is not null)
-                AddMenuItem(menu, "Move to section root", async () => await vm.SetPageParentAsync(section.Id, page.Id, null));
+                AddMenuItem(menu, "Move to section root", async () => await vm.SetPageParentAsync(section.Id, page.Id, null), Current);
             var pageIndex = section.Pages.IndexOf(page);
             if (pageIndex > 0)
-                AddMenuItem(menu, "Nest under previous page", async () => await vm.SetPageParentAsync(section.Id, page.Id, section.Pages[pageIndex - 1].Id));
+                AddMenuItem(menu, "Nest under previous page", async () => await vm.SetPageParentAsync(section.Id, page.Id, section.Pages[pageIndex - 1].Id), Current);
             button.ContextMenu = menu;
         }
         row.Children.Add(button);
@@ -456,16 +496,12 @@ public static class NavBuilder
             CuiPropertyLevel.Instance, source + " padding");
     }
 
-    private static void TakePendingRename(StackPanel host, BoardsViewModel vm)
+    private static void TakePendingRename(StackPanel host, NavigationOwner owner, long epoch, BoardsViewModel vm)
     {
-        if (!vm.CanEdit)
-        {
-            _pendingRename = null;
-            return;
-        }
-        if (_pendingRename is not var (isSection, sectionId, pageId))
-            return;
-        _pendingRename = null;
+        var target = owner.PendingRename;
+        owner.PendingRename = null;
+        if (target is null || !vm.CanEdit || !vm.IsEditMode || !owner.TargetExists(vm, target)) return;
+        var (isSection, sectionId, pageId) = target;
         string current = isSection
             ? vm.Session.Document.Sections.FirstOrDefault(s => s.Id == sectionId)?.Title ?? string.Empty
             : vm.Session.Document.Sections.FirstOrDefault(s => s.Id == sectionId)?.Pages
@@ -477,18 +513,16 @@ public static class NavBuilder
             Margin = new Thickness(24, 2, 4, 2),
         });
         Avalonia.Automation.AutomationProperties.SetName(box, "Rename to");
+        owner.ActiveRename = target;
         host.Children.Add(box);
-        RenameActive = true;
         box.Focus();
         box.SelectAll();
-        var done = false;
         async Task CommitAsync(bool save)
         {
-            if (done)
-                return;
-            done = true;
-            RenameActive = false;
-            if (save)
+            // Enter, Escape, focus loss and stale callbacks can only settle this exact host-owned
+            // draft once; a render or a different board cannot transfer its edit authority.
+            if (!owner.FinishRename(vm, epoch, target)) return;
+            if (save && vm.CanEdit && vm.IsEditMode && owner.TargetExists(vm, target))
             {
                 try
                 {
@@ -503,10 +537,7 @@ public static class NavBuilder
                     vm.RequestNavRebuild();
                 }
             }
-            else
-            {
-                vm.RequestNavRebuild();
-            }
+            else vm.RequestNavRebuild();
         }
         box.KeyDown += async (_, e) =>
         {
@@ -522,6 +553,12 @@ public static class NavBuilder
             }
         };
         box.LostFocus += async (_, _) => await CommitAsync(save: true);
+    }
+
+    internal static void Release(StackPanel host)
+    {
+        if (Owners.TryGetValue(host, out var owner)) owner.Release();
+        Owners.Remove(host);
     }
 
     /// <summary>
@@ -550,19 +587,19 @@ public static class NavBuilder
         return button;
     }
 
-    private static void AddMenuItem(ContextMenu menu, string header, Action tapped)
+    private static void AddMenuItem(ContextMenu menu, string header, Action tapped, Func<bool> current)
     {
         var item = new MenuItem { Header = header };
         Avalonia.Automation.AutomationProperties.SetName(item, header);
-        item.Click += (_, _) => tapped();
+        item.Click += (_, _) => { if (current()) tapped(); };
         menu.Items.Add(item);
     }
 
-    private static void AddMenuItem(ContextMenu menu, string header, Func<Task> tapped)
+    private static void AddMenuItem(ContextMenu menu, string header, Func<Task> tapped, Func<bool> current)
     {
         var item = new MenuItem { Header = header };
         Avalonia.Automation.AutomationProperties.SetName(item, header);
-        item.Click += async (_, _) => await tapped();
+        item.Click += async (_, _) => { if (current()) await tapped(); };
         menu.Items.Add(item);
     }
 }

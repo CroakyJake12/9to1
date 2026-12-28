@@ -529,16 +529,14 @@ internal sealed class BoardsApp : Application
         if (Dispatcher.UIThread.CheckAccess())
         {
             RefreshToolbarAndContext();
-            if (!NavBuilder.RenameActive)
-                RebuildNav();
+            RebuildNav();
         }
         else
         {
             Dispatcher.UIThread.Post(() =>
             {
                 RefreshToolbarAndContext();
-                if (!NavBuilder.RenameActive)
-                    RebuildNav();
+                RebuildNav();
             });
         }
     }
@@ -569,8 +567,6 @@ internal sealed class BoardsApp : Application
     private void RebuildNavCore()
     {
         if (_root is null || _viewModel is null)
-            return;
-        if (NavBuilder.RenameActive)
             return;
         var host = FindByAutomationId<StackPanel>(_root, "NavHost");
         if (host is not null)
