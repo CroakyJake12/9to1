@@ -35,11 +35,20 @@ public static class MotionNativeSurface
 }
 
 /// <summary>Specialised CUI Object: graphical projection of canonical frame ranges. Gestures select; typed actions edit.</summary>
-internal sealed class MotionTimelineControl : Control
+public interface IMotionTimelineSource : System.ComponentModel.INotifyPropertyChanged
 {
-    private readonly MotionCuiWorkspace _workspace;
+    MotionSequence Sequence { get; }
+    Guid? SelectedElementId { get; }
+    long Playhead { get; }
+    long SnapTimelineFrame(long frame, long toleranceFrames);
+    void Select(Guid? elementId, long frame);
+}
+
+public sealed class MotionTimelineControl : Control
+{
+    private readonly IMotionTimelineSource _workspace;
     private const double LabelWidth = 100, RowHeight = 36, RulerHeight = 24;
-    public MotionTimelineControl(MotionCuiWorkspace workspace)
+    public MotionTimelineControl(IMotionTimelineSource workspace)
     {
         _workspace = workspace; Focusable = true;
         AttachedToVisualTree += (_, _) => _workspace.PropertyChanged += Changed;
@@ -57,6 +66,15 @@ internal sealed class MotionTimelineControl : Control
         var width = Math.Max(1, Bounds.Width - LabelWidth); var duration = Duration;
         var typeface = new Typeface(GetValue(TextBlock.FontFamilyProperty), FontStyle.Normal, FontWeight.Medium);
         void Text(string text, double x, double y) => context.DrawText(new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 12, foreground), new(x, y));
+        var divisions = Math.Max(1, (int)(width / 94));
+        for (var tick = 0; tick < divisions; tick++)
+        {
+            var frame = (long)((double)duration * tick / divisions);
+            var x = LabelWidth + frame / (double)duration * width;
+            var seconds = (double)frame * _workspace.Sequence.FrameRateDenominator / _workspace.Sequence.FrameRateNumerator;
+            context.DrawLine(new Pen(foreground, 1), new(x, RulerHeight - 6), new(x, RulerHeight));
+            Text($"{seconds:0.00}s", x + 5, 2);
+        }
         for (var index = 0; index < _workspace.Sequence.VideoTracks.Count; index++)
         {
             var track = _workspace.Sequence.VideoTracks[index]; var top = RulerHeight + index * RowHeight;

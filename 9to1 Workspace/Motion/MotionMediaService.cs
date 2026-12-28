@@ -49,6 +49,7 @@ public sealed class MotionMediaService(IMediaAssetSourceResolver sources, IMedia
     private async Task<MediaRenderOutput> RenderCoreAsync(MotionProject project, Guid sequenceId, string filesResolvedOutputPath,
         IProgress<MediaRenderProgress>? progress, CancellationToken token, MotionOriginalSourceObserver? originals)
     {
+        if (project.Generated is not null) throw new NotSupportedException("Use the Motion generator to render a local frame sequence.");
         if (renderer is null) throw new NotSupportedException("The shared timeline renderer is not installed.");
         MotionProjectStore.Validate(project);
         // Freeze structural collections before awaiting source leases. The job stays pinned to this revision.

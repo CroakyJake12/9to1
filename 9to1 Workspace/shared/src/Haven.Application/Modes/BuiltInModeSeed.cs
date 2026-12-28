@@ -198,8 +198,8 @@ public sealed class BuiltInModeSeed
         { InvocationOperability = new(AppOperabilityClassification.OrdinaryApplication, AppOperabilityPath.TypedApi) },
         new ModeDefinition(
             Guid.Parse("a0000000-0000-0000-0000-000000000025"),
-            "motion", "Motion", "Open the Motion workspace shell; editing tools are not enabled in this checkpoint", "play",
-            HavenMode.Chat, "[\"Motion\"]", "[]", "[]", "[]", "Act as 9to1 Motion checkpoint shell. Help plan motion work, but do not claim timeline editing, rendering, export or project persistence is available until the corresponding Motion workspace capability is installed.",
+            "motion", "Motion", "Generate short videos and animated titles", "play",
+            HavenMode.Chat, "[\"Motion\"]", "[]", "[]", "[]", "Help plan Motion sequences. Keep project edits and rendering under the user’s control and report only observed results.",
             ModeSource.BuiltIn, ModeInstallState.BuiltIn, "Haven", "1.0.0", "[\"media\",\"creative\"]",
             DateTimeOffset.MinValue, DateTimeOffset.MinValue)
         { InvocationOperability = new(AppOperabilityClassification.OrdinaryApplication, AppOperabilityPath.TypedApi) },

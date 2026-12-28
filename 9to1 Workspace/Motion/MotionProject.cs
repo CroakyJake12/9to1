@@ -35,7 +35,11 @@ public sealed record MotionProject(
     IReadOnlyList<MotionAssetReference> AssetReferences,
     DateTimeOffset CreatedAt,
     DateTimeOffset ModifiedAt,
-    long Revision);
+    long Revision)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MotionGeneratedSource? Generated { get; init; }
+}
 
 public sealed partial class MotionProjectStore
 {
@@ -234,6 +238,14 @@ public sealed partial class MotionProjectStore
         var assets = project.AssetReferences.Select(asset => asset.AssetId).ToHashSet();
         if (assets.Count != project.AssetReferences.Count || project.AssetReferences.Any(asset => asset.AssetId == Guid.Empty || string.IsNullOrWhiteSpace(asset.FileId)))
             throw new InvalidDataException("Motion asset references must have unique stable IDs and a canonical FileID.");
+        if (project.Generated is { } generated)
+        {
+            // A local generated clip is not a Files import. No FileID or
+            // authority to open an arbitrary path can be derived from it.
+            generated.Validate(project);
+            if (!assets.Add(generated.AssetId))
+                throw new InvalidDataException("The generated source conflicts with a Files asset.");
+        }
         var sequenceIds = new HashSet<Guid>();
         var trackIds = new HashSet<Guid>();
         var elementIds = new HashSet<Guid>();

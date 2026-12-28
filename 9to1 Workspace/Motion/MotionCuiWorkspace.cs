@@ -8,7 +8,7 @@ using Haven.Core.Media;
 namespace HavenOS.Apps.Motion;
 
 /// <summary>The CUI workspace and API dispatcher share the same revision-aware editing session.</summary>
-public sealed partial class MotionCuiWorkspace : ICuiWritableBindingContext, ICuiActionDispatcher, ICuiActionAvailability, ICuiRepeatItemBindingContext, INotifyPropertyChanged, IAsyncDisposable
+public sealed partial class MotionCuiWorkspace : ICuiWritableBindingContext, ICuiActionDispatcher, ICuiActionAvailability, ICuiRepeatItemBindingContext, IMotionTimelineSource, IAsyncDisposable
 {
     private readonly MotionEditSession _session;
     private readonly MotionProjectStore _store = new();
