@@ -264,7 +264,9 @@
                 <Container id="space-recent-chats-heading-row" Type="Vertical Stack" Padding="9 13 9 9">
                   <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="4">
                     <Text id="space-recent-chats-heading" text="{Binding spaces.conversationHistoryHeading}" font-size="12" FontRole="SectionLabel" foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
-                    <Button id="space-team-history-find" Column="1" IsVisible="{Binding spaces.teamChatSelected}" Interactive="{Binding spaces.canSearchConversations}" Action="ToggleOverflow" AccessibleName="Find saved Team chats" Tooltip="Find chats" IconSource="icon:search" IconSize="16" Width="32" Height="32" Padding="6" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="8" />
+                    <Button id="space-team-history-find" Column="1" IsVisible="{Binding spaces.teamChatSelected}" Interactive="{Binding spaces.canSearchConversations}" Action="ToggleOverflow" AccessibleName="Find saved Team chats" Tooltip="Find chats" Width="32" Height="32" Padding="6" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="8">
+                      <Image Source="icon:search" Width="16" Height="16" />
+                    </Button>
                   </Container>
                 <Container Type="Vertical Stack" IsVisible="{Binding spaces.spaceOverflowOpen}" Padding="4 2" CellGap="4">
                   <Input id="space-history-query" Type="Text" Value="{Binding spaces.conversationQuery, mode=TwoWay}" SubmitAction="SearchConversationTitles"
