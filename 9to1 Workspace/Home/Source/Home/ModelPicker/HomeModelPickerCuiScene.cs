@@ -60,7 +60,12 @@ public sealed record HomeModelPickerActionRequest(
     HomeModelPickerSpecialistSelection? SpecialistSelection = null,
     string? ContextPolicy = null,
     int? ContextTokens = null,
-    int? StepDirection = null);
+    int? StepDirection = null)
+{
+    // Native UI only. A serialised request cannot supply a Home decision.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Func<string, CancellationToken, Task<bool>>? ConfirmPickerClick { get; init; }
+}
 
 /// <summary>V7 first-time context setup for one newly chosen unconfigured model. The choice is not
 /// preselected; Auto/Set Manually are explicit. A saved policy is loaded from the durable default
@@ -1256,11 +1261,12 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
         Surface.SetPreparationWaiting(true, "Saving model selection…");
         try
         {
+            var confirm = _editor.Current.HasUnsavedChanges ? null : action.ConfirmPickerClick;
             var choice = _editor.PreferCandidate(entry, exactSelection: true);
             if (!choice.Succeeded) return Box(choice);
             if (_editor.Current.HasUnsavedChanges)
             {
-                var saved = await SaveRouteAsync(cancellationToken);
+                var saved = await SaveRouteAsync(cancellationToken, entry, confirm);
                 if (!saved.Succeeded) return saved;
             }
             if (CanPublish()) Surface.ApplyState(_editor.Current);
@@ -1394,7 +1400,8 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
     /// presents that same request inline, and an approved decision resumes the SAME route edit
     /// rather than minting another review. A denied/cancelled review publishes the canonical
     /// refusal and leaves the draft for correction.</summary>
-    private async Task<HomeCoreOperationResult<object>> SaveRouteAsync(CancellationToken cancellationToken)
+    private async Task<HomeCoreOperationResult<object>> SaveRouteAsync(CancellationToken cancellationToken,
+        HomeModelPickerCatalogueEntry? choice = null, Func<string, CancellationToken, Task<bool>>? confirm = null)
     {
         // Selecting a model can request approval and retain the exact pending review without
         // presenting it. Resuming Save route presents that SAME request before submitting its
@@ -1409,7 +1416,14 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
         for (var attempt = 0; attempt < 2 && !result.Succeeded && result.Code == "ApprovalRequired" &&
             _presentApproval is { } present && _editor.Current.PendingApprovalRequestId is { Length: > 0 } requestId; attempt++)
         {
-            await present(requestId, cancellationToken);
+            if (!CanPublish()) return Box(result);
+            // Both sides must name the SAME live row and the SAME pending
+            // request. Advanced edits and delegated requests retain review.
+            if (attempt != 0 || choice is null || confirm is null ||
+                result.Value?.PendingApprovalRequestId != requestId ||
+                !ReferenceEquals(result.Value.PersonalChoice, choice) ||
+                !await confirm(requestId, cancellationToken))
+                await present(requestId, cancellationToken);
             if (!CanPublish()) return Box(result);
             // Resume the SAME reviewed edit with its retained approval identity. The provider
             // revalidates the current actor, route revision and exact approval state before CAS.

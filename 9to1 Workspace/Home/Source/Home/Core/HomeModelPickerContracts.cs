@@ -14,6 +14,9 @@ public sealed record HomeModelPickerSnapshot(long Revision, string Scope, string
 {
     public string? PendingApprovalRequestId { get; init; }
     public string? PendingAuditRequestId { get; init; }
+    // In-process observation of a single exact catalogue promotion. It conveys
+    // no ability to decide a request and is never set by the route editor.
+    internal HomeModelPickerCatalogueEntry? PersonalChoice { get; init; }
 }
 
 public sealed record HomeModelRouteEdit(HomeModelRouteContract Route, long ExpectedRevision)

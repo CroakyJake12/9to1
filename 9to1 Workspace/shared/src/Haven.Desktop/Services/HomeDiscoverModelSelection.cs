@@ -9,12 +9,13 @@ namespace Haven.Desktop.Services;
 internal static class HomeDiscoverModelSelection
 {
     internal static async Task<HomeDiscoverModelUseResult> UseAsync(HomeModelPickerCuiController controller,
-        HomeDiscoverIdentity identity, CancellationToken token)
+        HomeDiscoverIdentity identity, CancellationToken token,
+        Func<string, CancellationToken, Task<bool>>? confirmClick = null)
     {
         ArgumentNullException.ThrowIfNull(controller); ArgumentNullException.ThrowIfNull(identity);
         var result = await controller.ExecuteAsync(new(HomeModelPickerAction.ChooseCompactModel,
             Category: "chat", ProviderId: identity.ProviderId, ModelId: identity.ModelId,
-            ArtifactRevision: identity.ArtifactRevision), token);
+            ArtifactRevision: identity.ArtifactRevision) { ConfirmPickerClick = confirmClick }, token);
         return new(result.Succeeded, result.Code, result.Message);
     }
 }

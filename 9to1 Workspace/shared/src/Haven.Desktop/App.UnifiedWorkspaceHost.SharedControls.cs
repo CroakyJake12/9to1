@@ -1558,7 +1558,7 @@ public sealed partial class App
                     _ = Track(controller.ObserveRuntimeUntilSettledAsync(ModelProjectionToken));
                     HomeDiscoverModelUseResult? selection = null;
                     if (modelToUse is not null)
-                        selection = await HomeDiscoverModelSelection.UseAsync(controller, modelToUse, cancellationToken);
+                        selection = await HomeDiscoverModelSelection.UseAsync(controller, modelToUse, cancellationToken, pickerDispatcher.ConfirmPickerClickAsync);
                     if (IsPanelCurrent(generation, actor.ProfileId))
                         FocusModelPickerControl(loaded.Root, "compact-model-main-role");
                     return new(HavenSharedOpenResult.Succeeded(), selection);
@@ -1836,6 +1836,27 @@ public sealed partial class App
         {
             private readonly HomeModelPickerCuiController _controller = controller;
 
+            // A click chooses a preference only. It authorises neither
+            // dispatch, context sharing, provider access nor a future action.
+            internal async Task<bool> ConfirmPickerClickAsync(string id, CancellationToken token)
+            {
+                if (!_host.IsPanelCurrent(_generation, _profile)) return false;
+                var permissions = _host._home.Permissions;
+                var request = await permissions.ReadRequestObservationAsync(id, token);
+                if (request is not
+                    {
+                        State: HomePermissionRequestState.PendingApproval,
+                        Scope: { TargetAppId: HomeModelPickerFeatureProvider.AppId, ActionName: "models.routes.update", IncludesAllObjects: false },
+                        Policy: { Risk: HomePermissionRisk.Routine, IsReversible: true, HasExternalSideEffects: false },
+                        Caller.IsVerified: true
+                    } || request.RequestId != id || request.Impact.ResourceBinding?.OriginalActor != _actor ||
+                    request.Caller.CallerId != _actor.ActorId || request.Caller.Origin != _profile ||
+                    request.SessionId != _actor.AuthenticationRevision ||
+                    await _host.ReobserveActorAsync(_actor, token) != ActorAdmissionStatus.Current ||
+                    !_host.IsPanelCurrent(_generation, _profile)) return false;
+                return (await permissions.DecideAsync(id, HomeApprovalChoice.AcceptOnce, cancellationToken: token)).Succeeded;
+            }
+
             internal void DiscoverIfExpanded()
             {
                 if (suggestions is null || !_host.IsPanelCurrent(_generation, _profile) || _controller.Surface.CompactRole != "chat" ||
@@ -1977,7 +1998,8 @@ public sealed partial class App
                     case "ChooseCompactModel" when parameter is HomeModelPickerCatalogueSelection compactChoice:
                         await Dispatch(() => _controller.ExecuteAsync(new HomeModelPickerActionRequest(
                             HomeModelPickerAction.ChooseCompactModel, Category: compactChoice.CompactRole, ProviderId: compactChoice.ProviderId,
-                            ModelId: compactChoice.ModelId, ArtifactRevision: compactChoice.ArtifactRevision), cancellationToken));
+                            ModelId: compactChoice.ModelId, ArtifactRevision: compactChoice.ArtifactRevision)
+                            { ConfirmPickerClick = ConfirmPickerClickAsync }, cancellationToken));
                         return;
                     case "ChooseCompactSpecialist" when parameter is HomeModelPickerSpecialistSelection specialist:
                         await Dispatch(() => _controller.ExecuteAsync(new HomeModelPickerActionRequest(

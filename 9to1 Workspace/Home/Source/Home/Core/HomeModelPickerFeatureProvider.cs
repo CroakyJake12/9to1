@@ -196,7 +196,12 @@ public sealed class HomeModelPickerFeatureProvider(HomeLocalProfileIdentity prof
                 changePreview, null,
                 actor.AuthenticationRevision, cancellationToken).ConfigureAwait(false);
             return new(false, "ApprovalRequired", "Review this exact route change in Home before saving.",
-                Snapshot(current ?? route with { Revision = 0 }) with { PendingApprovalRequestId = authorization.RequestId });
+                Snapshot(current ?? route with { Revision = 0 }) with
+                {
+                    PendingApprovalRequestId = authorization.RequestId,
+                    PersonalChoice = expectedActor == actor && authorization.State == HomePermissionRequestState.PendingApproval
+                        ? ExactPersonalChoice(actor, current, route) : null
+                });
         }
         var capability = await operations.BeginExecutionCapabilityAsync(edit.ApprovalRequestId, arguments, cancellationToken).ConfigureAwait(false);
         if (capability is null || await operations.ClaimExecutionAsync(capability, AppId, "models.routes.update", scopeList, arguments, cancellationToken).ConfigureAwait(false) != actor)
@@ -250,6 +255,31 @@ public sealed class HomeModelPickerFeatureProvider(HomeLocalProfileIdentity prof
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
         { return new(false, "AuditPending", "The original outcome is retained; its audit is still unavailable."); }
+    }
+
+    private HomeModelPickerCatalogueEntry? ExactPersonalChoice(AuthenticatedResourceActor actor,
+        ConfiguredModelRoute? before, ConfiguredModelRoute after)
+    {
+        var catalogue = Volatile.Read(ref _reviewCatalogue);
+        if (catalogue?.Actor != actor || after.Category != ModelCapabilityCategory.Chat ||
+            after.Policy != new ProviderPolicy() || before is not null && before.Policy != after.Policy ||
+            after.Candidates.FirstOrDefault() is not { Enabled: true, Order: 0 } chosen ||
+            before?.Candidates.Count(item => item.Enabled) > 1) return null;
+
+        // Reconstruct only the normal compact picker operation from the
+        // trusted prior revision. No other removal, reorder, reasoning or
+        // fallback policy change can be covered by selecting this one row.
+        var previous = before?.Candidates.OrderBy(item => item.Order).ToArray() ?? [];
+        var selected = previous.FirstOrDefault(item => item.Model == chosen.Model) ?? new ModelRouteCandidate(chosen.Model);
+        var expected = previous.Where(item => item.Model != chosen.Model).Prepend(selected)
+            .Select((item, index) => item with { Order = index, Enabled = index == 0 });
+        if (!after.Candidates.SequenceEqual(expected)) return null;
+        var matches = catalogue.Entries.Where(row => row.ProviderId == chosen.Model.ProviderId &&
+            row.ModelId == chosen.Model.ModelId && row.ArtifactRevision == chosen.Model.ArtifactRevision).Take(2).ToArray();
+        if (matches.Length != 1 || matches[0].IsLocal is not { } local ||
+            !local && privacy.Current.LocalOnlyMode || matches[0].Capabilities?.Contains("Text") != true)
+            return null;
+        return matches[0];
     }
 
     private string? DescribeLocalChoice(AuthenticatedResourceActor actor,
