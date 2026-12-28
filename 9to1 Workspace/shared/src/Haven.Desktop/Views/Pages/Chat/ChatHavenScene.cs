@@ -51,8 +51,6 @@ internal sealed record ChatSceneContextEntry(Guid EntryId, string CategoryLabel,
 internal sealed partial class ChatHavenScene : IDisposable
 {
     private readonly HavenPrefabCatalog _prefabs;
-    private readonly Dictionary<Guid, IReadOnlyList<HavenElement>> _generatedContent = [];
-    private readonly Dictionary<Guid, HavenSceneControl> _generatedHosts = [];
     private readonly ChatAttachmentMenu _addMenu;
     private readonly IHavenNativeControlRegistrar _nativeResolver;
     private readonly HavenComposerSource _composerSource;
@@ -587,8 +585,7 @@ internal sealed partial class ChatHavenScene : IDisposable
         foreach (var stale in _presentedMessages.Keys.Where(id => !expectedMessages.Contains(id)).ToArray())
         {
             _presentedMessages.Remove(stale);
-            _generatedContent.Remove(stale);
-            _generatedHosts.Remove(stale);
+            RetireGeneratedProjection(stale);
         }
         var expectedTools = messages.SelectMany(message => message.ToolActivities ?? []).Select(activity => activity.Id).ToHashSet();
         foreach (var stale in _presentedActivities.Keys.Where(id => !expectedTools.Contains(id)).ToArray())
@@ -617,33 +614,6 @@ internal sealed partial class ChatHavenScene : IDisposable
         SetHasMessages(true);
         RefreshHeaderActivities();
     }
-
-    public void SetGeneratedContent(Guid messageId, IReadOnlyList<HavenElement> elements)
-    {
-        _generatedContent[messageId] = elements;
-        if (elements.Count == 0)
-        {
-            _generatedHosts.Remove(messageId);
-        }
-        else
-        {
-            var host = new Container { Layout = HavenLayout.Vertical };
-            host.SetValue(HavenProperties.Gap, HavenLength.Px(10));
-            foreach (var element in elements) host.Add(element);
-            _generatedHosts[messageId] = new HavenSceneControl(new HavenDesktopImageResolver(), _nativeResolver) { Root = host };
-        }
-        PublishTranscript();
-    }
-
-    public void ClearGeneratedContent(Guid messageId)
-    {
-        _generatedContent.Remove(messageId);
-        _generatedHosts.Remove(messageId);
-        PublishTranscript();
-    }
-
-    private Avalonia.Controls.Control? ResolveGeneratedContentControl(Guid messageId) =>
-        _generatedHosts.TryGetValue(messageId, out var control) ? control : null;
 
     public void ScrollToEnd()
     {
@@ -1011,7 +981,7 @@ internal sealed partial class ChatHavenScene : IDisposable
                     activity.Detail,
                     activity.Succeeded,
                     activity.HasDeferredInvocations)).ToArray();
-            var hasGenerated = _generatedContent.TryGetValue(id, out var elements) && elements.Count > 0;
+            var hasGenerated = _generatedHosts.ContainsKey(id);
             projected.Add(new ChatTranscriptMessage(
                 id,
                 message.Role,
@@ -1320,8 +1290,7 @@ internal sealed partial class ChatHavenScene : IDisposable
         }
         _messageOrder.Clear();
         _presentedMessages.Clear();
-        _generatedContent.Clear();
-        _generatedHosts.Clear();
+        RetireAllGeneratedProjections();
         _presentedActivities.Clear();
         ResolveProblems.Invoked -= OnResolveInvoked;
         ContextToggle.Invoked -= OnContextToggleInvoked;
