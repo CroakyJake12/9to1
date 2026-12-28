@@ -922,7 +922,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         var applyInlineFolder = false;
         var renameCommitted = false;
         var moveCommitted = false;
-        var stashReorderCommitted = false;
+        var restoreSelectionOnReload = false;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
         await _operations.WaitAsync(linked.Token);
         Exception? handled = null;
@@ -1041,7 +1041,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 };
                 await _browser.SetNativeFolderColorAsync(originalPage!, selection, _originalActor, color, linked.Token);
                 RequireRetainedPage();
-                stashReorderCommitted = true; // retain the same selected identity after reading the new presentation
+                restoreSelectionOnReload = true; // retain the same selected identity after reading the new presentation
                 completedMessage = color is null ? "Folder colour reset." : "Folder colour updated.";
             }
             if (command == "9to1.Files.StashToggleReviewed")
@@ -1053,7 +1053,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 var reviewed = !(_page!.ReviewedItemIds?.Contains(selection.Id.Value) ?? false);
                 await _browser.SetNativeStashReviewedAsync(originalPage!, selection, _originalActor, reviewed, linked.Token);
                 RequireRetainedPage();
-                stashReorderCommitted = true;
+                restoreSelectionOnReload = true;
                 completedMessage = reviewed
                     ? $"Marked ‘{selection.Name}’ reviewed."
                     : $"Marked ‘{selection.Name}’ unreviewed.";
@@ -1154,7 +1154,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 if (command == "9to1.Files.Rename") renameCommitted = true;
                 if (command is "9to1.Files.ReorderStashItemUp" or "9to1.Files.ReorderStashItemDown"
                     && outcome.Operation is { IsSuccess: true, Value: { State: FilesOperationState.Committed } })
-                    stashReorderCommitted = true;
+                    restoreSelectionOnReload = true;
                 if (outcome is { AuditRecorded: true, Operation.Error.Code: FilesErrorCode.NameConflict } &&
                     (command == RequestedCreation || command == "9to1.Files.Rename"))
                 {
@@ -1250,10 +1250,9 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             ApplyDisplayedNameSort();
             await ApplyCanonicalSearchAsync(canonicalSearchQuery, destination.IsTrash, linked.Token);
             RequireOriginalAlive(linked.Token);
-            // Spec s6.B.a.iv.9: reordering preserves the currently open entry,
-            // so a committed reorder restores the moved item's selection on
-            // the reloaded page instead of falling back to the first entry.
-            if (stashReorderCommitted && originalSelection is { } stashSelection)
+            // A committed reorder or colour change retains the same item identity
+            // after the refreshed page replaces its displayed row objects.
+            if (restoreSelectionOnReload && originalSelection is { } stashSelection)
                 _items.SelectedItem = page.Items.FirstOrDefault(item => item.Id == stashSelection.Id);
             _status = completedMessage ?? ItemCount(page.Items.Count);
         }
