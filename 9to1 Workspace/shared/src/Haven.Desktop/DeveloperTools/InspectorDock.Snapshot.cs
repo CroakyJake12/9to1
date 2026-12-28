@@ -279,7 +279,7 @@ internal sealed partial class InspectorDock
         var generation = _generation;
         Dispatcher.UIThread.Post(() =>
         {
-            if (!Visible || !Current(generation) || Picked?.Id != current || _root == null) return;
+            if (!Visible || !Current(generation) || Picked?.Id != current || _root is not { } panel) return;
             var index = Array.FindIndex(VisibleNodes(), node => node.Id == current);
             if (index < 0) return;
             if (_treeViewport is { } scroll && (index < _windowRows.Start || index >= _windowRows.Start + _windowRows.Count))
@@ -287,13 +287,14 @@ internal sealed partial class InspectorDock
                 _movingTree = true;
                 try
                 {
-                    scroll.Offset = new Vector(0, Math.Max(0, index * LineHeight * CuiInterfaceScale.For(_root ?? _dock) - scroll.Viewport.Height / 2));
+                    scroll.Offset = new Vector(0, Math.Max(0, index * LineHeight * CuiInterfaceScale.For(panel) - scroll.Viewport.Height / 2));
                     PublishTree();
-                    _root.UpdateLayout();
+                    if (!ReferenceEquals(panel, _root)) return;
+                    panel.UpdateLayout();
                 }
                 finally { _movingTree = false; }
             }
-            var button = _root.GetVisualDescendants().OfType<Button>()
+            var button = panel.GetVisualDescendants().OfType<Button>()
                 .Where(node => node.Name == "inspect-node").ElementAtOrDefault(index - _windowRows.Start);
             if (focus) button?.Focus();
             button?.BringIntoView();
