@@ -31,7 +31,7 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
     /// <summary>
     /// Stores sync providers locally so this component can preserve the dependency, cache, or state between member calls.
     /// </summary>
-    private readonly ICalendarSyncProviderRegistry _syncProviders;
+    private readonly PlannerCalendarConnections _calendarConnections;
     /// <summary>
     /// Stores ollama locally so this component can preserve the dependency, cache, or state between member calls.
     /// </summary>
@@ -145,11 +145,11 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
         IPlannerRepository repository,
         IPlannerProposalService proposals,
         ICalendarSyncProviderRegistry syncProviders,
-        IOllamaClient ollama)
+        IOllamaClient ollama, PlannerCalendarConnections? calendarConnections = null)
     {
         _repository = repository;
         _proposals = proposals;
-        _syncProviders = syncProviders;
+        _calendarConnections = calendarConnections ?? new(repository, syncProviders);
         _ollama = ollama;
         RefreshCommand = new AsyncRelayCommand(RefreshAsync);
         SelectViewCommand = new RelayCommand<PlannerViewOption>(option => { if (option is not null) SelectedView = option.Kind; });
@@ -188,7 +188,7 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
         ShowAiPanelCommand = new RelayCommand(() => ActiveSidePanel = ActiveSidePanel == PlannerSidePanel.Ai ? PlannerSidePanel.None : PlannerSidePanel.Ai);
         ShowCalendarPanelCommand = new RelayCommand(() => ActiveSidePanel = ActiveSidePanel == PlannerSidePanel.Calendars ? PlannerSidePanel.None : PlannerSidePanel.Calendars);
         CloseSidePanelCommand = new RelayCommand(() => ActiveSidePanel = PlannerSidePanel.None);
-        foreach (var provider in _syncProviders.Providers) Providers.Add(new(provider));
+        foreach (var provider in syncProviders.Providers) Providers.Add(new(provider));
         _calendarSyncTimer = new DispatcherTimer(TimeSpan.FromMinutes(5), DispatcherPriority.Background,
             async (_, _) => await SyncConnectedCalendarsAsync());
         _ = RefreshAsync();
@@ -692,18 +692,13 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
             UpdateProgress(progressTasks);
             Events.Clear();
             foreach (var plannerEvent in events) Events.Add(new(plannerEvent));
-            var conflicts = await _repository.GetUnresolvedConflictsAsync(cancellationToken);
+            var conflicts = await _calendarConnections.ReadConflictsAsync(cancellationToken);
             Conflicts.Clear();
             foreach (var conflict in conflicts) Conflicts.Add(new(conflict));
             RaisePropertyChanged(nameof(HasConflicts));
-            var accounts = await _repository.GetCalendarAccountsAsync(cancellationToken);
-            foreach (var provider in Providers)
-            {
-                var account = accounts.Where(account => account.Provider == provider.Provider.Kind)
-                    .OrderByDescending(account => account.UpdatedAt).FirstOrDefault();
-                provider.Update(account?.Status ?? (provider.IsConfigured ? CalendarSyncStatus.Disconnected : CalendarSyncStatus.NotConfigured),
-                    account?.StatusMessage ?? provider.Provider.ConfigurationStatus);
-            }
+            foreach (var state in await _calendarConnections.ReadAsync(cancellationToken))
+                Providers.FirstOrDefault(provider => provider.Provider.Kind == state.Provider.Kind)
+                    ?.Update(state.Status.SyncStatus, state.Status.Message);
             BuildProjections();
             RaisePropertyChanged(nameof(ShowsEmptyState));
             Status = $"{Tasks.Count} task{(Tasks.Count == 1 ? string.Empty : "s")} · {Events.Count} event{(Events.Count == 1 ? string.Empty : "s")}";
@@ -976,21 +971,10 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
         if (item is null) return;
         try
         {
-            var result = await item.Provider.ConnectAsync(CancellationToken.None);
-            item.Update(result.Status, result.Message);
+            var result = await _calendarConnections.ConnectAsync(item.Provider.Kind, true,
+                update => { item.Update(update.Status, update.Message); Status = update.Message; }, CancellationToken.None);
+            if (result.SyncAttempted) await RefreshAsync();
             Status = result.Message;
-            if (!result.Succeeded) return;
-
-            var accounts = await _repository.GetCalendarAccountsAsync(CancellationToken.None);
-            var account = accounts.Where(account => account.Provider == item.Provider.Kind)
-                .OrderByDescending(account => account.UpdatedAt).FirstOrDefault();
-            if (account is null) return;
-            item.Update(CalendarSyncStatus.Syncing, "Running the initial calendar sync…");
-            var sync = await item.Provider.SyncAsync(new CalendarSyncRequest(account.Id, true,
-                DateTimeOffset.Now.AddMonths(-1), DateTimeOffset.Now.AddMonths(12)), CancellationToken.None);
-            item.Update(sync.Status, sync.Message);
-            await RefreshAsync();
-            Status = sync.Message;
         }
         catch (Exception ex) { Status = $"Calendar connection failed: {ex.Message}"; }
     }
@@ -1001,13 +985,15 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
     private async Task SyncProviderAsync(CalendarProviderItemViewModel? item)
     {
         if (item is null) return;
-        var accounts = await _repository.GetCalendarAccountsAsync(CancellationToken.None);
-        var account = accounts.FirstOrDefault(account => account.Provider == item.Provider.Kind);
-        if (account is null) { Status = $"Connect {item.Name} before synchronising."; return; }
-        var result = await item.Provider.SyncAsync(new CalendarSyncRequest(account.Id, false, DateTimeOffset.Now.AddMonths(-1), DateTimeOffset.Now.AddMonths(12)), CancellationToken.None);
-        item.Update(result.Status, result.Message);
-        await RefreshAsync();
-        Status = result.Message;
+        try
+        {
+            var result = await _calendarConnections.SyncAsync(item.Provider.Kind, null, null, CancellationToken.None);
+            if (result is null) { Status = $"Connect {item.Name} before synchronising."; return; }
+            item.Update(result.Status, result.Message);
+            await RefreshAsync();
+            Status = result.Message;
+        }
+        catch (Exception ex) { Status = $"Calendar sync failed: {ex.Message}"; }
     }
 
     /// <summary>
@@ -1018,9 +1004,7 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
         if (item is null) return;
         try
         {
-            var accounts = await _repository.GetCalendarAccountsAsync(CancellationToken.None);
-            foreach (var account in accounts.Where(account => account.Provider == item.Provider.Kind))
-                await item.Provider.DisconnectAsync(account.Id, CancellationToken.None);
+            await _calendarConnections.DisconnectProviderAccountsAsync(item.Provider.Kind, CancellationToken.None);
             item.Update(CalendarSyncStatus.Disconnected, $"{item.Name} disconnected. Local calendar data is retained.");
             Status = item.Status;
             await RefreshAsync();
@@ -1041,22 +1025,8 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
         var cancellationToken = _calendarSyncCancellation.Token;
         try
         {
-            var now = DateTimeOffset.UtcNow;
-            string? lastMessage = null;
-            var accounts = await _repository.GetCalendarAccountsAsync(cancellationToken);
-            foreach (var account in accounts.Where(account => account.Status != CalendarSyncStatus.Disconnected
-                                                               && (account.LastSyncedAt is null || account.LastSyncedAt <= now.AddMinutes(-5))))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var provider = _syncProviders.Get(account.Provider);
-                if (!provider.IsConfigured) continue;
-                var item = Providers.FirstOrDefault(candidate => candidate.Provider.Kind == account.Provider);
-                item?.Update(CalendarSyncStatus.Syncing, "Synchronising in the background…");
-                var result = await provider.SyncAsync(new CalendarSyncRequest(account.Id, false,
-                    DateTimeOffset.Now.AddMonths(-1), DateTimeOffset.Now.AddMonths(12)), cancellationToken);
-                item?.Update(result.Status, result.Message);
-                lastMessage = result.Message;
-            }
+            var lastMessage = await _calendarConnections.SyncDueAsync((kind, update) =>
+                Providers.FirstOrDefault(candidate => candidate.Provider.Kind == kind)?.Update(update.Status, update.Message), cancellationToken);
             if (_isActive) await RefreshAsync(cancellationToken);
             if (!string.IsNullOrWhiteSpace(lastMessage)) Status = lastMessage;
         }
@@ -1073,7 +1043,7 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
         if (item is null) return;
         try
         {
-            await _repository.ResolveConflictAsync(item.Definition.Id, resolution, DateTimeOffset.UtcNow, CancellationToken.None);
+            await _calendarConnections.ResolveConflictAsync(item.Definition, resolution, CancellationToken.None);
             await RefreshAsync();
             Status = resolution switch
             {
@@ -1965,53 +1935,4 @@ public sealed class CalendarProviderItemViewModel : ObservableObject
     /// Performs the update step owned by this component.
     /// </summary>
     public void Update(CalendarSyncStatus status, string message) { SyncStatus = status; Status = message; }
-}
-
-/// <summary>
-/// Represents calendar conflict item view model and keeps its related state and behavior together.
-/// </summary>
-public sealed class CalendarConflictItemViewModel
-{
-    /// <summary>
-    /// Stores haven locally so this component can preserve the dependency, cache, or state between member calls.
-    /// </summary>
-    private readonly PlannerEvent? _haven;
-    /// <summary>
-    /// Stores provider locally so this component can preserve the dependency, cache, or state between member calls.
-    /// </summary>
-    private readonly PlannerEvent? _provider;
-
-    public CalendarConflictItemViewModel(CalendarConflict definition)
-    {
-        Definition = definition;
-        try { _haven = JsonSerializer.Deserialize<PlannerEvent>(definition.HavenSnapshotJson); } catch (JsonException) { }
-        try { _provider = JsonSerializer.Deserialize<PlannerEvent>(definition.ProviderSnapshotJson); } catch (JsonException) { }
-    }
-
-    /// <summary>
-    /// Gets or updates definition, the bindable or domain state represented by this property.
-    /// </summary>
-    public CalendarConflict Definition { get; }
-    /// <summary>
-    /// Gets or updates title, the bindable or domain state represented by this property.
-    /// </summary>
-    public string Title => _haven?.Title ?? _provider?.Title ?? "Calendar event conflict";
-    /// <summary>
-    /// Gets or updates detected, the bindable or domain state represented by this property.
-    /// </summary>
-    public string Detected => $"Detected {Definition.DetectedAt.ToLocalTime():g}";
-    /// <summary>
-    /// Gets or updates haven version, the bindable or domain state represented by this property.
-    /// </summary>
-    public string HavenVersion => _haven is null
-        ? "9to1 version unavailable"
-        : $"9to1: {_haven.StartsAt.ToLocalTime():g} · {_haven.Title}";
-    /// <summary>
-    /// Gets or updates provider version, the bindable or domain state represented by this property.
-    /// </summary>
-    public string ProviderVersion => _provider is null
-        ? "Provider version unavailable"
-        : _provider.DeletedAt is not null
-            ? "Provider: event was deleted"
-            : $"Provider: {_provider.StartsAt.ToLocalTime():g} · {_provider.Title}";
 }

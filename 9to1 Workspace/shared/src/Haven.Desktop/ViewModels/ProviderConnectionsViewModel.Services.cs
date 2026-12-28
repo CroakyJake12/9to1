@@ -6,18 +6,16 @@ namespace Haven.Desktop.ViewModels;
 
 public sealed partial class ProviderConnectionsViewModel
 {
-    private ICalendarSyncProviderRegistry _calendarProviders = null!;
-    private IPlannerRepository _planner = null!;
+    private PlannerCalendarConnections _calendarConnections = null!;
     private string _servicesStatus = "Loading connected services.";
     public ObservableCollection<ServiceConnectionItemViewModel> Services { get; } = [];
     public AsyncRelayCommand<ServiceConnectionItemViewModel> ConnectServiceCommand { get; private set; } = null!;
     public AsyncRelayCommand<ServiceConnectionItemViewModel> DisconnectServiceCommand { get; private set; } = null!;
     public string ServicesStatus { get => _servicesStatus; private set => SetProperty(ref _servicesStatus, value); }
 
-    private void InitializeServiceConnections(ICalendarSyncProviderRegistry calendarProviders, IPlannerRepository planner)
+    private void InitializeServiceConnections(PlannerCalendarConnections calendarConnections)
     {
-        _calendarProviders = calendarProviders ?? throw new ArgumentNullException(nameof(calendarProviders));
-        _planner = planner ?? throw new ArgumentNullException(nameof(planner));
+        _calendarConnections = calendarConnections ?? throw new ArgumentNullException(nameof(calendarConnections));
         ConnectServiceCommand = new AsyncRelayCommand<ServiceConnectionItemViewModel>(ConnectServiceAsync);
         DisconnectServiceCommand = new AsyncRelayCommand<ServiceConnectionItemViewModel>(DisconnectServiceAsync);
     }
@@ -26,16 +24,13 @@ public sealed partial class ProviderConnectionsViewModel
     {
         try
         {
-            var accounts = await _planner.GetCalendarAccountsAsync(CancellationToken.None);
             var existing = Services.ToDictionary(item => item.Kind);
             var refreshed = new List<ServiceConnectionItemViewModel>();
-            foreach (var provider in _calendarProviders.Providers.OrderBy(provider => provider.Kind))
+            foreach (var state in await _calendarConnections.ReadAsync(CancellationToken.None))
             {
-                var account = accounts.Where(account => account.Provider == provider.Kind)
-                    .OrderByDescending(account => account.UpdatedAt).FirstOrDefault();
-                if (!existing.TryGetValue(provider.Kind, out var item))
-                    item = new ServiceConnectionItemViewModel(provider.Kind);
-                item.Apply(provider, account);
+                if (!existing.TryGetValue(state.Provider.Kind, out var item))
+                    item = new ServiceConnectionItemViewModel(state.Provider.Kind);
+                item.Apply(state.Provider, state.LatestAccount);
                 refreshed.Add(item);
             }
 
@@ -54,18 +49,13 @@ public sealed partial class ProviderConnectionsViewModel
     private async Task ConnectServiceAsync(ServiceConnectionItemViewModel? item)
     {
         if (item is null) return;
-        var provider = _calendarProviders.Get(item.Kind);
-        if (!provider.IsConfigured)
-        {
-            item.Status = provider.ConfigurationStatus;
-            return;
-        }
+        if (!item.CanConnect) return;
 
         try
         {
             item.IsBusy = true;
             item.Status = "Continue sign-in, MFA/CAPTCHA and consent with the provider in your browser.";
-            var result = await provider.ConnectAsync(CancellationToken.None);
+            var result = await _calendarConnections.ConnectAsync(item.Kind, false, null, CancellationToken.None);
             if (result.Succeeded)
                 await RefreshServicesAsync();
             else
@@ -87,7 +77,7 @@ public sealed partial class ProviderConnectionsViewModel
         try
         {
             item.IsBusy = true;
-            await _calendarProviders.Get(item.Kind).DisconnectAsync(accountId, CancellationToken.None);
+            await _calendarConnections.DisconnectAsync(item.Kind, accountId, null, CancellationToken.None);
             await RefreshServicesAsync();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -144,19 +134,12 @@ public sealed class ServiceConnectionItemViewModel : ObservableObject
 
     public void Apply(ICalendarSyncProvider provider, CalendarAccount? account)
     {
-        IsConfigured = provider.IsConfigured;
+        var state = PlannerCalendarConnections.Describe(provider, account);
+        IsConfigured = state.IsConfigured;
         AccountId = account?.Id;
-        IsConnected = account is not null && account.Status is not (CalendarSyncStatus.NotConfigured or CalendarSyncStatus.Disconnected);
-        RequiresReconnect = account is not null && NeedsAuthorizationRefresh(account.Status, account.StatusMessage);
-        ConnectionLabel = !IsConfigured ? "Not configured" : account is null ? "Disconnected" : account.Status switch
-        {
-            CalendarSyncStatus.Ready => "Connected",
-            CalendarSyncStatus.Syncing => "Syncing",
-            CalendarSyncStatus.Offline => "Offline",
-            CalendarSyncStatus.Error when RequiresReconnect => "Reconnect required",
-            CalendarSyncStatus.Error => "Needs attention",
-            _ => "Disconnected"
-        };
+        IsConnected = state.IsConnected;
+        RequiresReconnect = state.RequiresReconnect;
+        ConnectionLabel = state.Label;
 
         AccountLabel = account is null
             ? "No account connected"
@@ -166,20 +149,7 @@ public sealed class ServiceConnectionItemViewModel : ObservableObject
         LastSyncLabel = account?.LastSyncedAt is { } synced
             ? $"Last synced {synced.LocalDateTime:g}"
             : "Never synced";
-        Status = account?.StatusMessage ?? provider.ConfigurationStatus;
-    }
-
-    private static bool NeedsAuthorizationRefresh(CalendarSyncStatus status, string? message)
-    {
-        if (status != CalendarSyncStatus.Error || string.IsNullOrWhiteSpace(message))
-            return false;
-
-        return message.Contains("connect again", StringComparison.OrdinalIgnoreCase)
-               || message.Contains("connected again", StringComparison.OrdinalIgnoreCase)
-               || message.Contains("session expired", StringComparison.OrdinalIgnoreCase)
-               || message.Contains("refresh token", StringComparison.OrdinalIgnoreCase)
-               || message.Contains("token refresh", StringComparison.OrdinalIgnoreCase)
-               || message.Contains("authorization expired", StringComparison.OrdinalIgnoreCase);
+        Status = state.Message;
     }
 
     private void OnAvailabilityChanged()

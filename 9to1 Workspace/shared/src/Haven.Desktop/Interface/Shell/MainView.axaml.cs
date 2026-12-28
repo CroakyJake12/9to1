@@ -115,6 +115,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
     private readonly IPlannerRepository _planner;
     private readonly IPlannerProposalService _plannerProposals;
     private readonly ICalendarSyncProviderRegistry _calendarProviders;
+    private readonly PlannerCalendarConnections _calendarConnections;
     private readonly SurfaceOrchestrationService _surfaceOrchestration;
     private readonly IModeRegistry _modeRegistry;
     private readonly IModeUsageRepository _modeUsage;
@@ -234,7 +235,8 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         AgentTaskRuntimeService? agentRuntime = null,
         HomeModelSelectionSource? homeModelSelectionSource = null,
         IHuggingFaceModelService? huggingFaceModels = null,
-        HomeLocalProfileIdentity? discoverProfiles = null)
+        HomeLocalProfileIdentity? discoverProfiles = null,
+        PlannerCalendarConnections? calendarConnections = null)
     {
         _eventBus = bus;
         _bus = bus;
@@ -298,6 +300,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         _planner = planner;
         _plannerProposals = plannerProposals;
         _calendarProviders = calendarProviders;
+        _calendarConnections = calendarConnections ?? new(planner, calendarProviders);
         _surfaceOrchestration = surfaceOrchestration;
         _modeRegistry = modeRegistry;
         _modeUsage = modeUsage;
@@ -1178,7 +1181,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
 
     private void OpenLegacyPlan()
     {
-        _planPage ??= new PlanPageViewModel(_planner, _plannerProposals, _calendarProviders, _ollama);
+        _planPage ??= new PlanPageViewModel(_planner, _plannerProposals, _calendarProviders, _ollama, _calendarConnections);
         AddOrSelectTab("plan", "Plan", _planPage, false, HavenSurface.Plan);
     }
 

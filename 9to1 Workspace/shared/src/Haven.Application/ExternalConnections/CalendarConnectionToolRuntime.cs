@@ -5,8 +5,10 @@ using Haven.Core;
 namespace Haven.Application;
 
 /// <summary>Exposes configured calendar accounts through Haven's shared tool loop without duplicating provider or OAuth logic.</summary>
-public sealed class CalendarConnectionToolRuntime(IPlannerRepository planner, ICalendarSyncProviderRegistry providers)
+public sealed class CalendarConnectionToolRuntime(IPlannerRepository planner, ICalendarSyncProviderRegistry providers,
+    PlannerCalendarConnections? calendarConnections = null)
 {
+    private readonly PlannerCalendarConnections _calendarConnections = calendarConnections ?? new(planner, providers);
     private enum CalendarRouteKind { ListEvents, Sync }
     private sealed record Route(Guid AccountId, CalendarRouteKind Kind);
     private readonly Dictionary<string, Route> _routes = new(StringComparer.Ordinal);
@@ -83,8 +85,8 @@ public sealed class CalendarConnectionToolRuntime(IPlannerRepository planner, IC
                     const string detail = "Calendar synchronization can change external state and requires one-action approval before execution.";
                     return Failure(call.Name, detail, started, PermissionFailure(account, detail));
                 }
-                var sync = await providers.Get(account.Provider)
-                    .SyncAsync(new CalendarSyncRequest(account.Id, Boolean(call, "full_sync"), start, end), cancellationToken)
+                var sync = await _calendarConnections.SyncAdmittedWindowAsync(account.Provider,
+                    new CalendarSyncRequest(account.Id, Boolean(call, "full_sync"), start, end), account.UpdatedAt, cancellationToken)
                     .ConfigureAwait(false);
                 var output = JsonSerializer.Serialize(new
                 {

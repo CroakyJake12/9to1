@@ -4,6 +4,15 @@
     <Action name="Tasks" command="planner.Tasks"/>
     <Action name="Schedules" command="planner.Schedules"/>
     <Action name="Burrows" command="planner.Burrows"/>
+    <Action name="Connections" command="planner.Connections"/>
+    <Action name="ProviderConnect" command="planner.ProviderConnect" parameter="{Binding connection.target}"/>
+    <Action name="ProviderSync" command="planner.ProviderSync" parameter="{Binding connection.target}"/>
+    <Action name="ProviderDisconnect" command="planner.ProviderDisconnect" parameter="{Binding connection.target}"/>
+    <Action name="ProviderConfirmDisconnect" command="planner.ProviderConfirmDisconnect" parameter="{Binding connection.target}"/>
+    <Action name="ProviderCancelDisconnect" command="planner.ProviderCancelDisconnect"/>
+    <Action name="ConflictKeepHaven" command="planner.ConflictKeepHaven" parameter="{Binding conflict.target}"/>
+    <Action name="ConflictKeepProvider" command="planner.ConflictKeepProvider" parameter="{Binding conflict.target}"/>
+    <Action name="ConflictDuplicate" command="planner.ConflictDuplicate" parameter="{Binding conflict.target}"/>
     <Action name="New" command="planner.New"/>
     <Action name="NewTask" command="planner.NewTask"/>
     <Action name="Day" command="planner.Day"/>
@@ -75,6 +84,12 @@
               <Text Column="1" Text="Burrows" FontSize="14" FontWeight="650" VerticalAlignment="Center"/>
             </Container>
           </Button>
+          <Button ID="PlannerConnectionsNav" Action="Connections" Selected="{Binding isConnections}" AccessibleName="Calendar accounts" HorizontalContentAlignment="Stretch" BorderWidth="0" Background="Transparent" Padding="13 10" CornerRadius="15">
+            <Container ID="PlannerConnectionsNavRow" Type="Grid" ColumnSizes="Auto 1fr" CellGap="11" IsHitTestVisible="False">
+              <Image ID="PlannerConnectionsNavIcon" Source="icon:link" Height="18" Width="18" VerticalAlignment="Center"/>
+              <Text ID="PlannerConnectionsNavLabel" Column="1" Text="Accounts" FontSize="14" FontWeight="650" VerticalAlignment="Center"/>
+            </Container>
+          </Button>
           <Text Text="Calendars" FontWeight="650" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" Margin="12 20 0 3"/>
           <Repeat Source="{Binding calendars}" As="calendar" Key="{Binding calendar.id}">
             <Button Action="ToggleCalendar" AccessibleName="{Binding calendar.access}" HorizontalContentAlignment="Stretch" Background="Transparent" BorderWidth="0" Padding="12 7" CornerRadius="13">
@@ -97,6 +112,7 @@
             <Button Action="Tasks" Content="Tasks" Selected="{Binding isTasks}" Padding="10 8" FontSize="13" Background="Transparent" BorderWidth="0" CornerRadius="16"/>
             <Button Action="Schedules" Content="Schedules" Selected="{Binding isSchedules}" Padding="10 8" FontSize="13" Background="Transparent" BorderWidth="0" CornerRadius="16"/>
             <Button Action="Burrows" Content="Burrows" Selected="{Binding isBurrows}" Padding="10 8" FontSize="13" Background="Transparent" BorderWidth="0" CornerRadius="16"/>
+            <Button ID="PlannerConnectionsNarrowNav" Action="Connections" Content="Accounts" AccessibleName="Calendar accounts" Selected="{Binding isConnections}" Padding="10 8" FontSize="13" Background="Transparent" BorderWidth="0" CornerRadius="16"/>
             </Container>
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Margin="0 6 0 0">
               <Container Type="Vertical Stack" CellGap="4" VerticalAlignment="Center">
@@ -107,7 +123,7 @@
                 <Button Action="Refresh" AccessibleName="Refresh Planner" Tooltip="Refresh" Width="35" Height="35" Padding="9" Background="Transparent" BorderWidth="0" CornerRadius="17">
                   <Image Source="icon:refresh" Width="17" Height="17" IsHitTestVisible="False"/>
                 </Button>
-                <Button Action="New" Content="{Binding newLabel}" FontSize="14" FontWeight="650" Padding="18 9" MinHeight="39" CornerRadius="20" AccentRole="Primary"/>
+                <Button Action="New" IsVisible="{Binding showNew}" Content="{Binding newLabel}" FontSize="14" FontWeight="650" Padding="18 9" MinHeight="39" CornerRadius="20" AccentRole="Primary"/>
               </Container>
             </Container>
             <Container Type="Wrap" CellGap="10" IsVisible="{Binding isCalendar}">
@@ -146,6 +162,47 @@
             <Text Text="{Binding notice}" IsVisible="{Binding hasNotice}" Role="status" FontSize="14" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}"/>
           </Container>
           <Container Row="1" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="12">
+            <Container ID="PlannerConnectionsContent" Type="Vertical Stack" CellGap="12" IsVisible="{Binding isConnections}">
+              <Text ID="PlannerConnectionsIntro" Text="Connect a calendar using its provider’s sign-in and consent. Sync only account data you have authorised." FontSize="14" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}"/>
+              <Repeat ID="PlannerProviderRepeat" Source="{Binding providerRows}" As="connection" Key="{Binding connection.id}">
+                <Container ID="PlannerProviderEntry" Type="Vertical Stack" CellGap="8" CornerRadius="15" Padding="16" Background="{Resource CuiPanelBrush}">
+                  <Container ID="PlannerProviderLabelRow" Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                    <Container ID="PlannerProviderLabels" Type="Vertical Stack" CellGap="5">
+                      <Text ID="PlannerProviderTitle" Text="{Binding connection.title}" FontWeight="650" FontSize="15" TextWrapping="Wrap"/>
+                      <Text ID="PlannerProviderStatus" Text="{Binding connection.status}" Foreground="{Resource CuiTextSoftBrush}" FontSize="13"/>
+                      <Text ID="PlannerProviderDetail" Text="{Binding connection.detail}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}"/>
+                    </Container>
+                    <Button ID="PlannerProviderConnect" Column="1" Action="ProviderConnect" Content="Connect account" AccessibleName="Connect calendar account" IsVisible="{Binding connection.isProvider}" Interactive="{Binding connection.connect}" AccentRole="Primary" CornerRadius="16" Padding="12 8" VerticalAlignment="Center"/>
+                  </Container>
+                  <Container ID="PlannerProviderActions" Type="Wrap" CellGap="8" IsVisible="{Binding connection.isAccount}">
+                    <Button ID="PlannerProviderSync" Action="ProviderSync" Content="Sync" Interactive="{Binding connection.sync}" CornerRadius="16" Padding="12 8"/>
+                    <Button ID="PlannerProviderDisconnect" Action="ProviderDisconnect" Content="Disconnect" Interactive="{Binding connection.disconnect}" CornerRadius="16" Padding="12 8"/>
+                  </Container>
+                  <Container ID="PlannerProviderConfirmation" Type="Vertical Stack" CellGap="8" IsVisible="{Binding connection.confirming}">
+                    <Text ID="PlannerProviderConfirmText" Text="Disconnect this account? Existing local calendar data is retained." TextWrapping="Wrap"/>
+                    <Container ID="PlannerProviderConfirmActions" Type="Wrap" CellGap="8">
+                      <Button ID="PlannerProviderCancel" Action="ProviderCancelDisconnect" Content="Cancel" CornerRadius="16" Padding="12 8"/>
+                      <Button ID="PlannerProviderConfirm" Action="ProviderConfirmDisconnect" Content="Disconnect account" CornerRadius="16" Padding="12 8" AccentRole="Primary"/>
+                    </Container>
+                  </Container>
+                </Container>
+              </Repeat>
+              <Text ID="PlannerConflictHeading" Text="Sync conflicts" FontRole="SectionTitle" FontWeight="750" FontSize="17" Margin="0 10 0 0"/>
+              <Text ID="PlannerNoConflicts" Text="No unresolved calendar conflicts." IsVisible="{Binding noConflicts}" Foreground="{Resource CuiTextSoftBrush}" FontSize="14"/>
+              <Repeat ID="PlannerConflictRepeat" Source="{Binding conflictRows}" As="conflict" Key="{Binding conflict.id}">
+                <Container ID="PlannerConflictEntry" Type="Vertical Stack" CellGap="8" CornerRadius="15" Padding="16" Background="{Resource CuiPanelBrush}">
+                  <Text ID="PlannerConflictTitle" Text="{Binding conflict.title}" FontWeight="650" TextWrapping="Wrap"/>
+                  <Text ID="PlannerConflictDetected" Text="{Binding conflict.detected}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap"/>
+                  <Text ID="PlannerConflictHaven" Text="{Binding conflict.haven}" TextWrapping="Wrap"/>
+                  <Text ID="PlannerConflictProvider" Text="{Binding conflict.provider}" TextWrapping="Wrap"/>
+                  <Container ID="PlannerConflictActions" Type="Wrap" CellGap="8">
+                    <Button ID="PlannerKeepHaven" Action="ConflictKeepHaven" Content="Keep 9to1" CornerRadius="16" Padding="12 8"/>
+                    <Button ID="PlannerKeepProvider" Action="ConflictKeepProvider" Content="Keep provider" CornerRadius="16" Padding="12 8"/>
+                    <Button ID="PlannerDuplicateConflict" Action="ConflictDuplicate" Content="Duplicate" CornerRadius="16" Padding="12 8"/>
+                  </Container>
+                </Container>
+              </Repeat>
+            </Container>
             <If Condition="{Binding hasGrid}">
               <Container Type="Grid" ColumnSizes="{Binding columns}" RowSizes="{Binding rowsizes}" CellGap="4" AccessibleName="Calendar dates">
                 <Repeat Source="{Binding dates}" As="cell" Key="{Binding cell.id}" ItemRow="{Binding cell.row}" ItemColumn="{Binding cell.col}">

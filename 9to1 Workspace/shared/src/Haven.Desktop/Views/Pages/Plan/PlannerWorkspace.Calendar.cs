@@ -237,7 +237,7 @@ internal sealed partial class PlannerWorkspace
                     : "No time slots"));
             empty = "Create your first timetable from events and scheduled tasks.";
         }
-        else
+        else if (_section == "Burrows")
         {
             var groups = _groups.Current?.Value.Items ?? [];
             for (var i = 0; i < groups.Length; i++)
