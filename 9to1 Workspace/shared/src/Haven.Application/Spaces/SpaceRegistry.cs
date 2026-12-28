@@ -581,7 +581,19 @@ public sealed partial class SpaceRegistry
     /// All paths are validated before changing a Space; a stale selection or
     /// invalid path leaves the entire original set unchanged.</summary>
     public Task<SpaceDefinition> AddFilesAsync(Guid id, IReadOnlyList<string> paths,
-        SpaceFilePermission permission, long? expectedRevision, CancellationToken cancellationToken = default)
+        SpaceFilePermission permission, long? expectedRevision, CancellationToken cancellationToken = default) =>
+        AddActiveFilesCoreAsync(id, paths, permission, expectedRevision, null, cancellationToken);
+
+    /// <summary>Active references may only change while the exact observed saved-draft
+    /// revision still has no draft. A separate host's SaveDraft does not increment
+    /// the active registry revision, so both checks must share the mutation.</summary>
+    public Task<SpaceDefinition> AddObservedActiveFilesAsync(Guid id, IReadOnlyList<string> paths,
+        SpaceFilePermission permission, long expectedRevision, long expectedDraftRevision,
+        CancellationToken cancellationToken = default) =>
+        AddActiveFilesCoreAsync(id, paths, permission, expectedRevision, expectedDraftRevision, cancellationToken);
+
+    private Task<SpaceDefinition> AddActiveFilesCoreAsync(Guid id, IReadOnlyList<string> paths,
+        SpaceFilePermission permission, long? expectedRevision, long? expectedDraftRevision, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(paths);
         if (paths.Count is < 1 or > 1000)
@@ -603,9 +615,7 @@ public sealed partial class SpaceRegistry
         if (fullPaths.Count == 0) throw new ArgumentException("Choose file references.", nameof(paths));
         return MutateSpaceAsync(id, (space, _) =>
         {
-            if (expectedRevision is { } revision && space.Revision != revision)
-                throw new SpaceRevisionConflictException(id, revision, space.Revision);
-            if (space.IsArchived) throw new InvalidOperationException("Restore this Space before adding sources.");
+            DemandActiveReferenceMutation(space, expectedRevision, expectedDraftRevision);
             var now = _clock();
             var files = space.Files.Where(file => !unique.Contains(file.Path))
                 .Concat(fullPaths.Select(path => new SpaceFileReference(path, Path.GetFileName(path), permission, now)))
@@ -618,21 +628,55 @@ public sealed partial class SpaceRegistry
         RemoveFileAsync(id, path, expectedRevision: null, cancellationToken);
 
     public Task<SpaceDefinition> RemoveFileAsync(Guid id, string path, long? expectedRevision,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        RemoveActiveFileCoreAsync(id, path, expectedRevision, null, cancellationToken);
+
+    public Task<SpaceDefinition> RemoveObservedActiveFileAsync(Guid id, string path,
+        long expectedRevision, long expectedDraftRevision, CancellationToken cancellationToken = default) =>
+        RemoveActiveFileCoreAsync(id, path, expectedRevision, expectedDraftRevision, cancellationToken);
+
+    private Task<SpaceDefinition> RemoveActiveFileCoreAsync(Guid id, string path, long? expectedRevision,
+        long? expectedDraftRevision, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("A file path is required.", nameof(path));
         var fullPath = Path.GetFullPath(path);
         return MutateSpaceAsync(id, (space, _) =>
         {
-            if (expectedRevision is { } revision && space.Revision != revision)
-                throw new SpaceRevisionConflictException(id, revision, space.Revision);
-            if (space.IsArchived) throw new InvalidOperationException("Restore this Space before removing sources.");
+            DemandActiveReferenceMutation(space, expectedRevision, expectedDraftRevision);
             return space with
             {
                 Files = space.Files.Where(file => !file.Path.Equals(fullPath, LocalPathComparison)).ToArray(),
                 UpdatedAt = _clock()
             };
         }, cancellationToken);
+    }
+
+    /// <summary>Remove one exact hosted context reference from the active configuration,
+    /// never mutate the original resource or replace an unrelated Space field.</summary>
+    public Task<SpaceDefinition> RemoveObservedActiveContextReferenceAsync(Guid id, Guid contextId,
+        long expectedRevision, long expectedDraftRevision, CancellationToken cancellationToken = default)
+    {
+        if (contextId == Guid.Empty) throw new ArgumentException("A stable context reference is required.", nameof(contextId));
+        return MutateSpaceAsync(id, (space, _) =>
+        {
+            DemandActiveReferenceMutation(space, expectedRevision, expectedDraftRevision);
+            return space with
+            {
+                ContextReferences = (space.ContextReferences ?? []).Where(reference => reference.ContextId != contextId).ToArray(),
+                UpdatedAt = _clock()
+            };
+        }, cancellationToken);
+    }
+
+    private static void DemandActiveReferenceMutation(SpaceDefinition space, long? expectedRevision, long? expectedDraftRevision)
+    {
+        if (expectedRevision is { } revision && space.Revision != revision)
+            throw new SpaceRevisionConflictException(space.Id, revision, space.Revision);
+        if (expectedDraftRevision is { } draftRevision && space.DraftConfigurationRevision != draftRevision)
+            throw new SpaceDraftRevisionConflictException(space.Id, draftRevision, space.DraftConfigurationRevision);
+        if (space.IsArchived) throw new InvalidOperationException("Restore this Space before changing sources.");
+        if (space.DraftConfiguration is not null)
+            throw new InvalidOperationException("Edit sources in the saved Space Builder draft, or activate it before changing active references.");
     }
 
     private async Task<SpaceDefinition> MutateSpaceAsync(

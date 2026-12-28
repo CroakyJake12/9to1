@@ -571,8 +571,10 @@ public sealed class NativeSpacesPage : UserControl, IActivatablePage, IDisposabl
             }
             // One actual registry CAS for the complete explicitly selected
             // batch; do not partially attach paths or expand their permission.
-            var saved = await ObserveAsync(() => _registry.AddFilesAsync(current.Id, localPaths, permission,
-                current.Revision, CancellationToken.None));
+            var request = new SpaceNavigationRequest(current.Id, current.Revision, epoch);
+            var saved = await ObserveEditorMutationAsync(request, () => _registry.AddObservedActiveFilesAsync(current.Id, localPaths, permission,
+                current.Revision, current.DraftConfigurationRevision, CancellationToken.None));
+            if (saved is null) return;
             var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
             var addedPaths = localPaths.Select(path => Path.GetFullPath(path)).ToHashSet(comparer);
             var count = saved.Files.Count(file => addedPaths.Contains(file.Path) && file.Permission == permission);
@@ -589,15 +591,16 @@ public sealed class NativeSpacesPage : UserControl, IActivatablePage, IDisposabl
     {
         var current = CurrentSpace();
         if (current is null || current.Id != request.SpaceId || current.Revision != request.Revision ||
-            _scene.SelectionEpoch != request.SelectionEpoch)
+            current.DraftConfigurationRevision != request.DraftRevision || _scene.SelectionEpoch != request.SelectionEpoch)
             return;
         await RunMutationAsync(async () =>
         {
             if (!await AllowManagerReplacementAsync(protectsSavedDraft: true) ||
                 !await IsObservedSelectionAsync(request.SpaceId, request.Revision, request.SelectionEpoch)) return;
-            await ObserveAsync(() => _registry.RemoveFileAsync(request.SpaceId, request.Path,
-                request.Revision, CancellationToken.None));
-            await RefreshAsync();
+            var selection = new SpaceNavigationRequest(request.SpaceId, request.Revision, request.SelectionEpoch);
+            var saved = await ObserveEditorMutationAsync(selection, () => _registry.RemoveObservedActiveFileAsync(request.SpaceId, request.Path,
+                request.Revision, request.DraftRevision, CancellationToken.None));
+            if (saved is not null) await RefreshAsync();
         }, "remove file");
     }
 

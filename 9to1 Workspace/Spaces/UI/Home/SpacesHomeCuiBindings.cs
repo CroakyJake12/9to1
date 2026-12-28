@@ -298,7 +298,7 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
             "spaces.rename" or "spaces.move" or "spaces.archive" => selection is { CanEdit: true },
             "spaces.fork" => selection is not null,
             "spaces.restore" => !snapshot.IsLoading && snapshot.ArchivedSpaces.Count > 0,
-            "spaces.add-context" or "spaces.remove-file-source" or "spaces.remove-context-reference" => !snapshot.IsLoading && selection is { CanEdit: true },
+            "spaces.add-context" or "spaces.remove-file-source" or "spaces.remove-context-reference" => !snapshot.IsLoading && selection is { CanEdit: true, HasSavedDraft: false },
             "spaces.confirm-rename" => snapshot.PendingRenameSpaceId.HasValue,
             "spaces.edit-extensions" => selection is { CanEditExtensions: true },
             "spaces.edit-graph" => selection is { CanEditGraph: true },

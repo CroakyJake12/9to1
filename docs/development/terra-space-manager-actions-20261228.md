@@ -159,3 +159,39 @@ functional preview; actual shell tab/window preflight refuses dirty inactive pag
 and permits a clean closed original. Unavailable alternate host should show honest
 refusal. No code-test suite added or run; no SDK/runtime/UI verification in this
 source-only checkpoint.
+
+## Active-reference no-draft CAS (fourth bounded source increment)
+
+A saved Builder draft increments `DraftConfigurationRevision`, not
+`SpaceDefinition.Revision`. A read-before-write or active-revision-only CAS is
+therefore insufficient: another host can save a draft after the native picker
+or CUI source row was presented. The active and draft revisions plus actual
+no-saved-draft predicate now share the **same** `SpaceRegistry.MutateSpaceAsync`
+transaction for local reference addition/removal and exact hosted context-reference
+removal. Existing `AddFileAsync`, `AddFilesAsync`, `RemoveFileAsync` public signatures
+stay compatible and share the same no-draft invariant; the historical Research
+built-in no-draft source operation continues to work through that owner. No
+source file contents, Home access, shares or other fields are changed by this
+admission. A CUI hosted-reference removal no longer sends the full cached Space
+back through `UpdateAsync`.
+
+Actual native multi-file picker and rendered file removal carry the observed
+`DraftConfigurationRevision` as well as the active registry revision; the exact
+typed stale revision is a reversible refusal through the existing original
+terminal observer. The generic CUI controller publishes the actual draft revision
+and saved-draft existence on its real registry catalogue snapshot and dispatches
+both exact original source row operations through the same mutation owner. Both
+presentations disable known unavailable active-source actions and show the draft
+owner/activation alternative. Ordinary no-draft file references, specific native
+read/write and CUI read-only permissions, original file preservation and public
+ABI remain unchanged. Other external `UpdateAsync` operations and legacy layout
+mutation are not claimed to have this new reference-specific no-draft fence.
+
+Future bounded real acceptance: clean ordinary create → local file reference
+add/remove in each manager; hosted context-reference remove without resource
+body modification; second real Builder saves between first manager's original
+picker or row admission and attempted active edit (including unchanged active
+registry revision) → exact draft conflict/no partial metadata mutation, no active
+revision increment, saved draft still openable. Existing pending-draft controls
+must show disabled and honest guidance; independent Research built-in local-source
+path unchanged. No separate build or UI run at this checkpoint.

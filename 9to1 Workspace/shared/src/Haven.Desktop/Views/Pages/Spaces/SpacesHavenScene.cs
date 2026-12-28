@@ -17,7 +17,7 @@ internal sealed record SpaceEditorDraft(
     IReadOnlyList<SpaceExamplePair> ExamplePairs,
     SpaceGeneratedSurface? GeneratedSurface);
 
-internal sealed record SpaceFileRemovalRequest(Guid SpaceId, long Revision, long SelectionEpoch, string Path);
+internal sealed record SpaceFileRemovalRequest(Guid SpaceId, long Revision, long DraftRevision, long SelectionEpoch, string Path);
 internal sealed record SpaceNavigationRequest(Guid SpaceId, long Revision, long SelectionEpoch);
 internal sealed record SpaceConversationOpenRequest(SpaceNavigationRequest Space, long RowsEpoch, Conversation Row);
 internal sealed record SpaceEditorSaveRequest(SpaceNavigationRequest Space, long EditorRevision, SpaceEditorDraft Draft);
@@ -489,6 +489,11 @@ internal sealed class SpacesHavenScene : IDisposable
         Write(() => Save.Content = legacy ? "Save active legacy configuration" : "Save draft");
         Write(() => Save.SetValue(HavenProperties.Enabled, !_busy && saveAvailable && HasConfigurationChanges && !HasPendingInputs));
         Write(() => Discard.SetValue(HavenProperties.Enabled, !_busy && HasUnsavedChanges));
+        var canChangeActiveSources = !_busy && !HasUnsavedChanges && selected is { IsArchived: false, DraftConfiguration: null };
+        Write(() => AddFile.SetValue(HavenProperties.Enabled, canChangeActiveSources));
+        Write(() => FilePermission.SetValue(HavenProperties.Enabled, canChangeActiveSources));
+        foreach (var remove in Files.DescendantsAndSelf().OfType<HavenButton>().ToArray())
+            Write(() => remove.SetValue(HavenProperties.Enabled, canChangeActiveSources));
         Write(() => ActivateDraft.SetValue(HavenProperties.Visibility, legacy ? HavenVisibility.Collapsed : HavenVisibility.Visible));
         Write(() => ActivateDraft.SetValue(HavenProperties.Enabled, !_busy && !HasUnsavedChanges && refusal is null));
         var state = selected is null ? string.Empty
@@ -581,7 +586,6 @@ internal sealed class SpacesHavenScene : IDisposable
         RefreshDraftControls();
         Write(() => Fork.SetValue(HavenProperties.Enabled, !busy && _selected is not null));
         Write(() => Archive.SetValue(HavenProperties.Enabled, !busy && _selected is not null));
-        Write(() => AddFile.SetValue(HavenProperties.Enabled, !busy && _selected is not null));
         Write(() => AddExample.SetValue(HavenProperties.Enabled, !busy && _selected is not null));
         Write(() => ApplySuggestedEdit.SetValue(HavenProperties.Enabled, !busy && _editWithHavenAvailable && _selected is not null));
         // Busy recovery must never re-enable an unadmitted permanent deletion.
@@ -638,11 +642,12 @@ internal sealed class SpacesHavenScene : IDisposable
             Write(() => row.Add(Muted(file.Permission == SpaceFilePermission.ReadWrite ? "Read & write" : "Read-only")));
             var remove = new HavenButton { Content = "Remove", Variant = ButtonVariant.Text };
             remove.Accessibility.AccessibleName = $"Remove {file.DisplayName} from Space";
-            var request = new SpaceFileRemovalRequest(space.Id, space.Revision, selectionEpoch, file.Path);
+            var request = new SpaceFileRemovalRequest(space.Id, space.Revision, space.DraftConfigurationRevision, selectionEpoch, file.Path);
             remove.Invoked += (_, _) => OwnOriginalCallback(() =>
             {
                 if (_selected is not { } selected || selected.Id != request.SpaceId ||
-                    selected.Revision != request.Revision || SelectionEpoch != request.SelectionEpoch)
+                    selected.Revision != request.Revision || selected.DraftConfigurationRevision != request.DraftRevision ||
+                    SelectionEpoch != request.SelectionEpoch)
                     return; // The old rendered file row cannot act on a replacement selection.
                 RemoveFileRequested?.Invoke(this, request);
             });
