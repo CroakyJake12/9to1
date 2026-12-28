@@ -23,7 +23,7 @@ public sealed class BuiltInModeSeed
     [
         new ModeDefinition(
             Guid.Parse("a0000000-0000-0000-0000-000000000001"),
-            "chat", "Chat", "Private conversation with local models", "chat",
+            "chat", "Chat", "Chat with the model you choose", "chat",
             HavenMode.Chat, "[\"Chat\"]", "[]", "[]", "[]", "",
             ModeSource.BuiltIn, ModeInstallState.BuiltIn, "Haven", "1.0.0", "[]",
             DateTimeOffset.MinValue, DateTimeOffset.MinValue)
@@ -233,7 +233,7 @@ public sealed class BuiltInModeSeed
         { InvocationOperability = new(AppOperabilityClassification.OrdinaryApplication, AppOperabilityPath.TypedApi) },
         new ModeDefinition(
             Guid.Parse("a0000000-0000-0000-0000-000000000031"),
-            "games", "Games", "Open, edit and run existing Godot projects", "gamepad",
+            "games", "Games", "Build and edit game scenes", "gamepad",
             HavenMode.Studio, "[\"Games\"]", "[]", "[]", "[]", "Support the user's own game development with explanations and attributable assistance. Opening a project does not execute its code.",
             ModeSource.BuiltIn, ModeInstallState.BuiltIn, "Haven", "1.0.0", "[\"developer\",\"creative\"]",
             DateTimeOffset.MinValue, DateTimeOffset.MinValue)

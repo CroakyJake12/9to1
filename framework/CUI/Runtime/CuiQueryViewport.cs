@@ -120,6 +120,7 @@ public sealed class CuiQueryViewport : CuiContainerControl,
                 return;
             }
             _source = value;
+            _cursor = null; // A page token only belongs to its issuing catalogue.
             _appliedRevision = value is ICuiMutablePagedSource revised ? revised.Revision : null;
             _generation++;
             Reevaluate();

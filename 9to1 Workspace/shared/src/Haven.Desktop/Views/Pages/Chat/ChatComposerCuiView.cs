@@ -165,6 +165,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     internal event Action<bool>? OptionsVisibilityChanged;
     private bool _optionsDismissRestoresFocus;
     private bool _emojiOpen;
+    private EmojiCatalogueSource _emojiGroup = EmojiCatalogueSource.Groups[0];
     private bool _focused;
     private bool _expanded;
     private bool _narrow;
@@ -401,7 +402,10 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 // operate on the FULL catalogue (including flags and trigger-excluded sequences);
                 // the neutral allowlist/flag/suggestive filters apply only to the random-trigger
                 // icon pool, never to the picker path.
-                value = EmojiCatalogueSource.Instance;
+                value = _emojiGroup;
+                return true;
+            case "Composer.EmojiGroups":
+                value = EmojiCatalogueSource.Groups;
                 return true;
             case "Composer.EmojiIconCandidates":
                 // Read-only catalogue eligibility: the random-trigger pool. CUI owns the
@@ -438,14 +442,20 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     /// <see cref="ICuiPagedSource"/> contract. This is immutable catalogue data projection, never
     /// per-view page/query/cursor state.
     /// </summary>
-    private sealed class EmojiCatalogueSource : ICuiPagedSource
+    private sealed record EmojiCatalogueSource(string Icon, string? Group) : ICuiPagedSource
     {
-        public static readonly EmojiCatalogueSource Instance = new();
+        public static readonly EmojiCatalogueSource[] Groups =
+        [
+            new("🗂️", null), new("🙂", "Smileys & Emotion"), new("👋", "People & Body"),
+            new("🐻", "Animals & Nature"), new("🍎", "Food & Drink"), new("🚗", "Travel & Places"),
+            new("⚽", "Activities"), new("💡", "Objects"), new("💛", "Symbols"), new("🏁", "Flags")
+        ];
+        public string Label => Group ?? "All emoji";
 
         public CuiPagedResult Evaluate(string? query, CuiPageCursor? cursor)
         {
             var result = ComposerEmojiCatalogueQuery.Evaluate(
-                query, cursor is null ? null : new ComposerEmojiCatalogueQuery.Cursor(cursor.Offset));
+                query, cursor is null ? null : new ComposerEmojiCatalogueQuery.Cursor(cursor.Offset), Group);
             return new CuiPagedResult(
                 result.Items.Cast<object>().ToArray(),
                 result.TotalCount,
@@ -477,7 +487,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             "composer.resume" => _source.CanResume,
             "composer.add" => _source.HasAdd,
             "composer.close-attach" or "composer.close-emoji" or "composer.focus-draft" => true,
-            "composer.emoji" or "composer.emoji-toggle" or "composer.emoji-search" or "composer.emoji-insert" => _source.HasFormatting,
+            "composer.emoji" or "composer.emoji-toggle" or "composer.emoji-search" or "composer.emoji-group" or "composer.emoji-insert" => _source.HasFormatting,
             "composer.settings" or "composer.permissions" => _source.HasSettings,
             "composer.toggle-permissions" => HasCurrentOptions,
             "composer.set-approval-policy" => CanSetApproval,
@@ -495,7 +505,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     private bool IsBlockedBySafetyLock(string command) => _source.IsSafetyLocked && command is
         "composer.submit" or "composer.send" or "composer.queue" or "composer.steer" or "composer.resume" or
         "composer.voice" or "composer.add" or "composer.remove-chip" or "composer.format" or
-        "composer.emoji" or "composer.emoji-toggle" or "composer.emoji-search" or "composer.emoji-insert" or "composer.cancel-edit" or
+        "composer.emoji" or "composer.emoji-toggle" or "composer.emoji-search" or "composer.emoji-group" or "composer.emoji-insert" or "composer.cancel-edit" or
         "composer.temporary" or "composer.compact-context" or "composer.set-approval-policy";
 
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
@@ -593,6 +603,11 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 _emojiOpen = !_emojiOpen;
                 if (_emojiOpen) _expanded = true;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+                return ValueTask.CompletedTask;
+            case "composer.emoji-group" when _emojiOpen && _source.HasFormatting &&
+                parameter is string group && EmojiCatalogueSource.Groups.FirstOrDefault(x => x.Label == group) is { } selected:
+                _emojiGroup = selected;
+                Refresh();
                 return ValueTask.CompletedTask;
             case "composer.emoji-insert" when parameter is string emoji:
                 return InsertEmojiProjectedAsync(emoji);
@@ -807,13 +822,23 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 {
                     "instruction" => chip.IconKey == "plan" ? "plan" : "skills",
                     "agent" => "user-check", "capability" => "plugin",
-                    "app" => chip.IconKey is "boards" or "present" or "files" or "study" or "chat" or "data" or "mail"
-                        or "pen" or "studio" or "table" or "document" or "build" or "gamepad" or "settings"
-                        ? chip.IconKey : "apps",
+                    "app" => chip.IconKey is { Length: > 0 and <= 64 } icon &&
+                        icon.All(c => char.IsAsciiLetterOrDigit(c) || c == '-') &&
+                        !ReferenceEquals(Haven.UI.HavenIconCatalog.Resolve(icon), Haven.UI.HavenIconCatalog.Resolve("help-circle"))
+                        ? icon : "apps",
                     "tab" => "window",
                     _ => chip.IconKey is "mic" or "image" or "play" ? chip.IconKey : "file"
                 }),
                 _ => null
+            };
+            return value is not null;
+        }
+        if (item is EmojiCatalogueSource group)
+        {
+            value = path switch
+            {
+                "Label" => group.Label, "Icon" => group.Icon,
+                "Selected" => ReferenceEquals(_emojiGroup, group), _ => null
             };
             return value is not null;
         }

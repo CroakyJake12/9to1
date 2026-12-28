@@ -519,7 +519,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             _modelAvailability = admittedSelected is null ? ChatModelAvailability.Unavailable : ChatModelAvailability.Available;
             _modelAvailabilityCause = null;
             SetProjectionStatus(_selectedModel is null
-                ? models.Any(model => model.Supports(ToolCapability.Text)) ? "Choose a model to send a message." : NoLocalModelStatus
+                ? models.Any(model => model.Supports(ToolCapability.Text)) ? "Choose a model to send a message." : NoTextModelStatus
                 : _modelAvailability == ChatModelAvailability.Unavailable
                     ? "The selected model is unavailable. Refresh the model list or choose another model."
                     : null);
@@ -534,9 +534,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     }
 
     private const string ModelUnavailableStatus =
-        "Couldn’t reach a local model. Your draft will stay here.";
+        "Couldn’t reach the selected model. Your draft will stay here.";
 
-    private const string NoLocalModelStatus = "No local model is available.";
+    private const string NoTextModelStatus = "Add a model or connect a provider to start chatting.";
 
     /// <summary>Restores the terminal model-availability status without clearing a
     /// truthful unavailable observation. Transient projection status is still reset;
@@ -2232,7 +2232,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 ?? models.FirstOrDefault()?.Name;
             if (candidate is null)
             {
-                SetProjectionStatus("Dual mode is on, but no local model is available for Model B yet.");
+                SetProjectionStatus("Dual mode is on, but choose another available model for Model B.");
                 return;
             }
             controller.SetSecondModel(candidate);
@@ -2266,7 +2266,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             if (keys.Length == 0) keys = models.Select(model => model.Name).ToArray();
             if (keys.Length == 0)
             {
-                SetProjectionStatus("No local models are installed for a dual comparison.");
+                SetProjectionStatus("Choose two available models to compare replies.");
                 return;
             }
             _scene.ShowDualModelChoices(keys);

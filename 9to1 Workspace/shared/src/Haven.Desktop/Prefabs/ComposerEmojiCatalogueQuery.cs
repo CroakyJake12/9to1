@@ -38,9 +38,9 @@ public static class ComposerEmojiCatalogueQuery
     /// and operates on the FULL catalogue (including flags and every trigger-excluded sequence); the
     /// neutral allowlist/flag/suggestive filters apply only to the random-trigger icon pool, never to
     /// the picker/search path. Returns only the bounded window, never the full match set.</summary>
-    public static Result Evaluate(string? query, Cursor? cursor)
+    public static Result Evaluate(string? query, Cursor? cursor, string? group = null)
     {
-        var all = Filter(query);
+        var all = Filter(query, group is null ? EmojiCatalogue.Entries : EmojiCatalogue.InGroup(group));
         var total = all.Count;
         if (total == 0) return new Result(Array.Empty<EmojiEntry>(), 0, 0, null, null);
 
@@ -54,11 +54,11 @@ public static class ComposerEmojiCatalogueQuery
             start + count < total ? new Cursor(start + PageSize) : null);
     }
 
-    private static IReadOnlyList<EmojiEntry> Filter(string? query)
+    private static IReadOnlyList<EmojiEntry> Filter(string? query, IReadOnlyList<EmojiEntry> entries)
     {
         var trimmed = query?.Trim();
-        if (string.IsNullOrEmpty(trimmed)) return EmojiCatalogue.Entries;
-        return EmojiCatalogue.Entries.Where(entry =>
+        if (string.IsNullOrEmpty(trimmed)) return entries;
+        return entries.Where(entry =>
             entry.Name.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
             || entry.Group.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
             || entry.Text == trimmed).ToArray();

@@ -30,12 +30,7 @@ public sealed partial class NewChatPage
         chips.AddRange(_taskAttachments.Capabilities.Select(item =>
             new ChatAttachmentChip($"capability:{item.Id:D}", item.Name, "plugin")));
         chips.AddRange(_taskAttachments.Apps.Select(item =>
-            new ChatAttachmentChip($"app:{item.Id:D}", item.Name, item.Key.ToLowerInvariant() switch
-            {
-                "boards" => "boards", "write" => "document", "present" => "present", "data" => "table",
-                "files" => "files", "canvas" => "pen", "studio" => "studio", "spaces" => "chat",
-                "build" or "dev" => "build", "games" => "gamepad", "settings" => "settings", _ => item.IconKey
-            })));
+            new ChatAttachmentChip($"app:{item.Id:D}", ChatAttachmentMenu.AppLabel(item), ChatAttachmentMenu.AppIcon(item))));
         return chips;
     }
 

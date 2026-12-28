@@ -80,7 +80,9 @@ internal sealed class ChatAttachmentMenu(ChatComposerCuiView composer, CuiThemeP
         _capabilities = capabilities.Where(c => c.IsEnabled && c.IsAttachable).OrderBy(c => c.Name).ToArray();
         _skills = instructions.Where(i => i.IsEnabled).OrderBy(i => i.Name).ToArray();
         var existing = _capabilities.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        _apps = apps.Where(a => a.IsEnabled && !existing.Contains(a.Name)).OrderBy(a => a.Name).ToArray();
+        _apps = apps.Where(a => a.IsEnabled && !existing.Contains(a.Name) &&
+                !(a.Source == ModeSource.BuiltIn && a.Key.ToLowerInvariant() is "go" or "launcher" or "training"))
+            .OrderBy(AppLabel).ToArray();
         if (IsOpen) Rebuild(false);
     }
 
@@ -133,6 +135,27 @@ internal sealed class ChatAttachmentMenu(ChatComposerCuiView composer, CuiThemeP
         Rebuild(true);
     }
 
+    internal static string AppLabel(ModeDefinition app) =>
+        app.Source == ModeSource.BuiltIn ? app.Key.ToLowerInvariant() switch
+        {
+            "imagine" => "Frame", "plan" => "Planner", _ => app.Name
+        } : app.Name;
+
+    // Both the picker and the attached chip use the same vetted vector key.
+    internal static string AppIcon(ModeDefinition app) => app.Key.ToLowerInvariant() switch
+    {
+        "automations" => "actions", "terminal" => "terminal", "tasks" => "tasks",
+        "boards" => "boards", "write" => "document", "present" => "present", "data" => "table",
+        "files" => "files", "canvas" => "pen", "studio" => "code", "spaces" => "manage-spaces",
+        "assistants" => "assistant", "chat" => "chat", "study" => "book", "browse" => "globe",
+        "build" or "dev" => "build", "games" => "gamepad", "settings" => "settings",
+        "imagine" or "frame" => "image", "motion" => "file-video", "wave" => "wave",
+        "plan" or "planner" => "calendar", "maps" => "compass", "mesh" => "devices-network",
+        "cards" => "layers", "shelf" => "library", "forms" => "bulleted-list", "flow" => "link",
+        "play" => "play", "train" => "train", "vision" => "video-camera", "translate" => "translate",
+        "dashboard" => "dashboard", "mail" => "mail", _ => "apps"
+    };
+
     private IEnumerable<Row> Catalogue()
     {
         yield return new("Files", "Choose files", "From this device", "paperclip", Kind.File, null, Destination.Files);
@@ -175,7 +198,9 @@ internal sealed class ChatAttachmentMenu(ChatComposerCuiView composer, CuiThemeP
             if (PromptCatalog.IsSkill(skill))
                 yield return new("Skills", PromptCatalog.DisplayName(skill), skill.Description, "skills", Kind.Instruction, skill);
         foreach (var app in _apps)
-            yield return new("Apps", app.Name, app.Description, "apps", Kind.App, app);
+            yield return new("Apps", AppLabel(app),
+                app is { Source: ModeSource.BuiltIn, Key: "games" } ? "Build and edit game scenes" : app.Description,
+                AppIcon(app), Kind.App, app);
     }
 
     private void Rebuild(bool reset)
