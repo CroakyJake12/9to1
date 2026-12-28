@@ -170,7 +170,7 @@ public sealed partial class NewChatPage
         _selectedModel = ConfiguredModelDescriptor(homeDefault, _appliedHomeModelProjection);
         _modelAvailability = ChatModelAvailability.Unavailable;
         SetProjectionStatus(_selectedModel is null
-            ? NoLocalModelStatus
+            ? NoTextModelStatus
             : "The selected model is unavailable. Refresh the model list or choose another model.");
         _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel);
     }

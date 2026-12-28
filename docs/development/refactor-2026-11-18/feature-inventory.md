@@ -516,3 +516,4 @@ Full record: `docs/development/dulche-integration-20261209.md`. Evidence: `~/.lo
 - H17–18. Verify the whole device tile, name and icon and single pairing path. Labels are local, keyed by device and fingerprint. Peer grants are distinct from resource providers. Chat, Files and Settings mirrors and physical pairing remain unverified.
 - W02 and W11. Review covered rich list markers on editable paragraphs, validated links, related context actions, clipboard and DOCX. Verify paste, editing, selection, restart, no automatic web navigation. Pasted list numbers are fixed.
 - 263e7af1d compile-time CUI validation caught matching Study detail identities. Give confidence and resource text separate IDs.
+- 64d0d2ef2 compiler caught a remaining reference from the configured provider fallback. Use the same neutral text across both chat paths.
