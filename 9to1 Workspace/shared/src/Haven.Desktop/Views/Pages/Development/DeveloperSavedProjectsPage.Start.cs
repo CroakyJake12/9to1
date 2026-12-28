@@ -325,8 +325,14 @@ public sealed partial class DeveloperSavedProjectsPage
         }));
     }
 
-    private ValueTask BrowseStartFolderAsync(CancellationToken caller)
+    private ValueTask BrowseStartFolderAsync(CancellationToken caller, string? teamChoice = null)
     {
+        var team = teamChoice != null ? WorktreeTeam : null;
+        void Report(string message)
+        {
+            if (team != null) team.DraftFeedback(message);
+            else _manualStatus = message;
+        }
         long generation, revision;
         lock (_gate) { generation = _generation; revision = _templateInputRevision; _startFolderPicking = true; }
         try { return new(_work.RunAsync(async original =>
@@ -338,11 +344,30 @@ public sealed partial class DeveloperSavedProjectsPage
                 NotifyOriginal(original);
                 var readiness = await ObserveOriginalHomeAsync(original, linked.Token);
                 if (readiness.State != CuiSceneAvailabilityState.Ready)
-                { await PublishAsync(original, () => _manualStatus = readiness.Message); return; }
+                { await PublishAsync(original, () => Report(readiness.Message)); return; }
                 var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+                if (team != null && teamChoice == "add")
+                {
+                    if (storage?.CanOpen != true)
+                    { await PublishAsync(original, () => Report("Choose Edit paths to add your files.")); return; }
+                    var files = await ChooseSourcesAsync(original, storage, team.Folder, linked.Token);
+                    if (files.Length == 0) return;
+                    var available = await ObserveOriginalHomeAsync(original, linked.Token);
+                    await PublishAsync(original, () =>
+                    {
+                        if (available.State != CuiSceneAvailabilityState.Ready) Report(available.Message);
+                        else if (team is { Busy: false, TaskState: null } && _startSurface == "workforce")
+                            AddSourcePaths(team, files);
+                    });
+                    return;
+                }
                 if (storage?.CanPickFolder != true) throw new NotSupportedException("The native folder picker is unavailable. Type an existing project folder instead.");
                 var selected = await original.AwaitAsync(InvokeOriginalSource(() => storage.OpenFolderPickerAsync(
-                    new FolderPickerOpenOptions { Title = "Choose a project folder", AllowMultiple = false })));
+                    new FolderPickerOpenOptions
+                    {
+                        Title = team == null ? "Choose a project folder" : "Choose a linked Git worktree",
+                        AllowMultiple = false
+                    })));
                 string path;
                 try
                 {
@@ -353,9 +378,24 @@ public sealed partial class DeveloperSavedProjectsPage
                 finally { foreach (var folder in selected) folder.Dispose(); }
                 var after = await ObserveOriginalHomeAsync(original, linked.Token);
                 if (after.State != CuiSceneAvailabilityState.Ready)
-                { await PublishAsync(original, () => _manualStatus = after.Message); return; }
+                { await PublishAsync(original, () => Report(after.Message)); return; }
                 await PublishAsync(original, () =>
                 {
+                    if (team != null)
+                    {
+                        if (team.Busy || team.TaskState != null || _startSurface != "workforce") return;
+                        if (path.Any(char.IsControl) || path != path.Trim() || !Path.IsPathFullyQualified(path))
+                        { Report("Choose a local folder without leading or trailing spaces."); return; }
+                        var changed = Path.TrimEndingDirectorySeparator(team.Folder.Trim()) != Path.TrimEndingDirectorySeparator(path);
+                        if (changed && !string.IsNullOrWhiteSpace(team.Files))
+                        {
+                            team.Files = "";
+                            Report("The folder changed. Choose files from this worktree.");
+                        }
+                        else Report("");
+                        team.Folder = path;
+                        return;
+                    }
                     if (_templateInputRevision != revision) return; // Preserve a newer typed destination.
                     if (_startSurface == "new")
                     {
@@ -373,6 +413,14 @@ public sealed partial class DeveloperSavedProjectsPage
                         _templateReviewStatus = "The folder changed. Review the exact template files again before creation.";
                     }
                 });
+            }
+            catch (OperationCanceledException) when (team != null && linked.IsCancellationRequested) { }
+            catch (Exception ex) when (team != null && ex is InvalidDataException or IOException or NotSupportedException or UnauthorizedAccessException or ArgumentException)
+            {
+                if (original.IsPublicationCurrent)
+                    await PublishAsync(original, () => Report(ex is InvalidDataException
+                        ? "Choose a local worktree folder and files on this device."
+                        : "The picker couldn’t open that location. Use Edit paths to enter it instead."));
             }
             finally
             {

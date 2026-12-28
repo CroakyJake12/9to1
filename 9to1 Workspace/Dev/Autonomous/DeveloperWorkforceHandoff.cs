@@ -45,12 +45,37 @@ public sealed partial class DeveloperWorkforceJournal
         using var lease = Acquire();
         if (Read() != null || ReadDraft() != current || suggestion != null && ReadSuggestion() != suggestion)
             throw new InvalidOperationException("The saved task changed. Refresh Workforce before saving.");
+        var draft = CreateDraft(folder, paths, brief, route);
+        Atomic(Draft, JsonSerializer.SerializeToUtf8Bytes(draft, Format));
+        if (suggestion != null) File.Move(Inbox, Path.Combine(_root, "opened-" + draft.Id.ToString("N") + ".json"));
+        return draft;
+    }
+
+    private static Setup CreateDraft(string folder, string paths, string brief, string? route)
+    {
         if (folder.Length > 2048 || paths.Length > 3000 || brief.Length > 3000 ||
             DeveloperWorkforceRedaction.ContainsSecret(folder + "\n" + paths + "\n" + brief))
             throw new InvalidDataException("Use a shorter draft without credentials.");
-        var draft = new Setup(Guid.NewGuid(), folder, paths, brief, route);
-        Atomic(Draft, JsonSerializer.SerializeToUtf8Bytes(draft, Format));
-        if (suggestion != null) File.Move(Inbox, Path.Combine(_root, "opened-" + draft.Id.ToString("N") + ".json"));
+        return new Setup(Guid.NewGuid(), folder, paths, brief, route);
+    }
+
+    // Called under the same journal lease as inspect. Save the exact ranges
+    // first so a crash cannot lose the brief or expand a selection on reopen.
+    public Setup EditScope(DeveloperWorkforceRun run)
+    {
+        DemandCurrent(run);
+        if (run.Phase != DeveloperWorkforcePhase.Scope || run.Attempts != 0)
+            throw new InvalidOperationException("Only an unsent task can return to a draft.");
+        var rows = run.Tree.Parts.Select(p => new DeveloperWorkforceWorktree.Selection(p.Path, p.First, p.Last));
+        var draft = CreateDraft(run.Tree.Root, string.Join("\n", rows), run.Brief, run.RouteStamp);
+        if (ReadDraft() is { } prior)
+        {
+            // Resume only an identical draft if archiving was interrupted.
+            draft = draft with { Id = prior.Id };
+            if (draft != prior) throw new InvalidOperationException("A different draft is already saved. Refresh Workforce.");
+        }
+        else Atomic(Draft, JsonSerializer.SerializeToUtf8Bytes(draft, Format));
+        Archive(run);
         return draft;
     }
 

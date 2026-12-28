@@ -74,18 +74,52 @@
             <Button Action="dev.workforce.adopt" Content="Use as brief" IsVisible="{Binding TeamCanAdopt}" HorizontalAlignment="Left" />
           </Container>
           <Container Type="Vertical Stack" CellGap="13" IsVisible="{Binding TeamSetup}" Padding="22" CornerRadius="20" Background="{Resource CuiPanelBrush}">
-            <Text Text="New task" FontSize="19" FontWeight="750" />
-            <Text Text="Linked Git worktree" FontWeight="700" FontSize="13" />
-            <Input id="team-tree" Type="Text" MinHeight="40" Padding="12 9" CornerRadius="11" Value="{Binding TeamPath}" IsEnabled="{Binding TeamIdle}" AccessibleName="Linked Git worktree path" PlaceholderText="Absolute path to a clean checkout on a feature branch" />
-            <Text Text="Source files" FontSize="13" FontWeight="700" />
-            <Text Text="One relative C# or CUI path per line. For a large file, add a range such as Main.cui:12-34." Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" FontSize="12" />
-            <Input id="team-scope" Type="Text" Multiline="True" TextWrapping="Wrap" MinHeight="72" Padding="12 9" CornerRadius="11" IsEnabled="{Binding TeamIdle}" Value="{Binding TeamFiles}" AccessibleName="Source files and line ranges" PlaceholderText="Choose up to five files" />
-            <Text Text="Task" FontWeight="700" FontSize="13" />
-            <Input id="team-objective" Type="Text" Multiline="True" TextWrapping="Wrap" MinHeight="76" Padding="12 9" CornerRadius="11" IsEnabled="{Binding TeamIdle}" Value="{Binding TeamBrief}" AccessibleName="Workforce brief" PlaceholderText="What should change and how will you check it?" />
+            <Text Text="What should the team do?" FontSize="18" FontWeight="750" />
+            <Input id="team-objective" Type="Text" Multiline="True" TextWrapping="Wrap" MinHeight="76" Padding="12 9" CornerRadius="11" IsEnabled="{Binding TeamIdle}" Value="{Binding TeamBrief}" AccessibleName="Task" PlaceholderText="Describe the change and how to check it" />
+            <Container id="team-source-choices" Type="Vertical Stack" CellGap="8">
+              <Container Type="Wrap" CellGap="8">
+                <Button Content="{Binding TeamFolderLabel}" Action="dev.workforce.folder" IsEnabled="{Binding TeamCanPickFolder}" CornerRadius="18" MinHeight="36" />
+                <Button Content="Add files…" Action="dev.workforce.add" IsEnabled="{Binding TeamCanAddFiles}" CornerRadius="18" MinHeight="36" />
+                <Button Content="{Binding TeamPathAction}" Action="dev.workforce.paths" Chromeless="True" MinHeight="36" />
+              </Container>
+              <Container id="team-file-list" Type="Vertical Stack" CellGap="6" IsVisible="{Binding TeamShowList}">
+                <Text Text="{Binding TeamFolderHint}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Repeat id="team-files" Source="{Binding TeamSources}" As="item" Key="{Binding item.Key}">
+                  <Container id="team-file-row" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="6" Padding="0 4">
+                    <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
+                      <Text Text="{Binding item.Name}" TextWrapping="Wrap" FontSize="13" FontWeight="700" />
+                      <Text Text="{Binding item.Location}" IsVisible="{Binding item.Nested}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    </Container>
+                    <Button Column="1" Action="dev.workforce.lines" AccessibleName="{Binding item.EditLabel}" Content="{Binding item.Lines}" CornerRadius="16" MinHeight="32" FontSize="12" />
+                    <Button Column="2" Action="dev.workforce.remove" AccessibleName="{Binding item.RemoveLabel}" Tooltip="Remove file" Chromeless="True" MinHeight="32" Padding="8">
+                      <Image id="team-remove-icon" Source="icon:close" Width="14" Height="14" />
+                    </Button>
+                  </Container>
+                </Repeat>
+              </Container>
+              <Container id="team-edit-lines" Type="Vertical Stack" CellGap="8" IsVisible="{Binding TeamEditingLines}">
+                <Text Text="{Binding TeamLineFile}" FontWeight="700" TextWrapping="Wrap" FontSize="13" />
+                <Container Type="Wrap" CellGap="8">
+                  <Text Text="From line" FontSize="13" VerticalAlignment="Center" />
+                  <Input id="team-first" Type="Text" Width="82" MinHeight="34" Value="{Binding TeamFirstLine}" AccessibleName="First line" />
+                  <Text Text="to" FontSize="13" VerticalAlignment="Center" />
+                  <Input id="team-last" Type="Text" Width="82" MinHeight="34" Value="{Binding TeamLastLine}" AccessibleName="Last line" />
+                  <Button Content="Use lines" Action="dev.workforce.use-lines" AccentRole="Primary" CornerRadius="17" MinHeight="34" />
+                  <Button Content="Whole file" Action="dev.workforce.whole-file" CornerRadius="17" MinHeight="34" />
+                  <Button Content="Cancel" Action="dev.workforce.cancel-lines" Chromeless="True" MinHeight="34" />
+                </Container>
+              </Container>
+              <Container id="team-edit-paths" Type="Vertical Stack" CellGap="8" IsVisible="{Binding TeamManual}">
+                <Text Text="Linked Git worktree" FontWeight="700" FontSize="13" />
+                <Input id="team-tree" Type="Text" MinHeight="40" Padding="12 9" CornerRadius="11" Value="{Binding TeamPath}" IsEnabled="{Binding TeamIdle}" AccessibleName="Linked Git worktree path" PlaceholderText="Absolute path to a clean checkout on a feature branch" />
+                <Text Text="One relative path per line. You can include a range such as Main.cui:12-34." Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" FontSize="12" />
+                <Input id="team-scope" Type="Text" Multiline="True" TextWrapping="Wrap" MinHeight="72" Padding="12 9" CornerRadius="11" IsEnabled="{Binding TeamIdle}" Value="{Binding TeamFiles}" AccessibleName="Source files and line ranges" PlaceholderText="Up to five C# or CUI files" />
+              </Container>
+            </Container>
             <Text Text="Team model" FontWeight="700" FontSize="13" />
             <Input id="team-route" Type="Select" ItemsSource="{Binding TeamModels}" SelectedIndex="{Binding TeamModel, mode=TwoWay, type=int}" IsEnabled="{Binding TeamIdle}" AccessibleName="Model for the coordinator, developer and reviewer" MinHeight="38" />
             <Container Type="Wrap" CellGap="14">
-              <Button Content="Review scope" Action="dev.workforce.inspect" IsEnabled="{Binding TeamCanInspect}" MinHeight="40" CornerRadius="20" Padding="18 8" AccentRole="Primary" />
+              <Button Content="Review task" Action="dev.workforce.inspect" IsEnabled="{Binding TeamCanInspect}" MinHeight="40" CornerRadius="20" Padding="18 8" AccentRole="Primary" />
               <Button Content="Save draft" Action="dev.workforce.draft" IsEnabled="{Binding TeamCanSaveDraft}" MinHeight="40" CornerRadius="20" Padding="18 8" />
               <Text Text="Review the selected lines before anything is sent." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
             </Container>
@@ -106,6 +140,7 @@
                 <Button Content="Pause after turn" Action="dev.workforce.pause" IsVisible="{Binding TeamCanPause}" />
                 <Button Content="Stop" Action="dev.workforce.stop" IsVisible="{Binding TeamCanStop}" />
                 <Button Content="{Binding TeamExpandLabel}" Action="dev.workforce.excerpts" />
+                <Button Content="Edit task" Action="dev.workforce.revise" IsVisible="{Binding TeamCanRevise}" />
                 <Button Content="Archive task" Action="dev.workforce.archive" IsVisible="{Binding TeamCanArchive}" Chromeless="True" />
               </Container>
             </Container>

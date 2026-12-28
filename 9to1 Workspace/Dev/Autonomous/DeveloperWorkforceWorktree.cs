@@ -12,6 +12,25 @@ public sealed partial record DeveloperWorkforceWorktree(string Root, string Bran
     DeveloperWorkforceWorktree.Part[] Parts)
 {
     public sealed record Part(string Path, int First, int Last, string Text, string Hash);
+    public const int FileLimit = 5;
+    public const int LineLimit = 200;
+    public sealed record Selection(string File, int? First = null, int? Last = null)
+    {
+        public override string ToString() => First == null ? File : $"{File}:{First}-{Last}";
+
+        public static Selection? Parse(string row)
+        {
+            var spec = Regex.Match(row, @"^([^:]+)(?::([1-9][0-9]{0,6})-([1-9][0-9]{0,6}))?$", RegexOptions.CultureInvariant);
+            if (!spec.Success) return null;
+            return spec.Groups[2].Success
+                ? new(spec.Groups[1].Value, int.Parse(spec.Groups[2].Value), int.Parse(spec.Groups[3].Value))
+                : new(spec.Groups[1].Value);
+        }
+    }
+
+    public static string[] SourceRows(string selected) =>
+        selected.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
     public sealed record Edit(int File, string Before, string After);
     public sealed record Change(Edit Edit, string ExpectedHash);
     public const string Desktop = "9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj";
@@ -108,22 +127,22 @@ public sealed partial record DeveloperWorkforceWorktree(string Root, string Bran
         var identity = await IdentityAsync(root, token);
         await CheckStatusAsync(root, [], token);
         var parts = new List<Part>();
-        var rows = selected.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        Require(rows.Length is >= 1 and <= 5, "Choose one to five source files. Use a separate line per path.");
+        var rows = SourceRows(selected);
+        Require(rows.Length is >= 1 and <= FileLimit, "Choose one to five source files. Use a separate line per path.");
         foreach (var row in rows)
         {
             token.ThrowIfCancellationRequested();
-            var spec = Regex.Match(row, @"^([^:]+)(?::([1-9][0-9]{0,6})-([1-9][0-9]{0,6}))?$", RegexOptions.CultureInvariant);
-            Require(spec.Success, "Use a relative path or a line range such as View.cs:10-25.");
-            var file = spec.Groups[1].Value;
+            var spec = Selection.Parse(row) ?? throw new InvalidDataException("Use a relative path or a line range such as View.cs:10-25.");
+            var file = spec.File;
             _ = SourcePath(root, file);
             Require(parts.All(part => part.Path != file), "Give each source file one range.");
             Require(await GitAsync(root, token, "ls-files", "-v", "--", file) == "H " + file, "Choose an ordinary tracked file in the worktree.");
             var content = Read(root, file);
             var lines = content.Text.ReplaceLineEndings("\n").Split('\n');
-            var first = spec.Groups[2].Success ? int.Parse(spec.Groups[2].Value) : 1;
-            var last = spec.Groups[3].Success ? int.Parse(spec.Groups[3].Value) : lines.Length;
-            Require(first <= last && last <= lines.Length && last - first < 200, $"Choose up to 200 lines within the {lines.Length} lines of {file}.");
+            var first = spec.First ?? 1;
+            var last = spec.Last ?? lines.Length;
+            Require(first <= last && last <= lines.Length && last - first < LineLimit,
+                $"Choose Lines for {Path.GetFileName(file)}. Select up to {LineLimit} of its {lines.Length} lines.");
             var excerpt = string.Join('\n', lines[(first - 1)..last]);
             Require(!string.IsNullOrWhiteSpace(excerpt) && !DeveloperWorkforceRedaction.ContainsSecret(file + "\n" + excerpt),
                 "Select non-empty source without private keys or credentials.");

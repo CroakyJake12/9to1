@@ -487,7 +487,8 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
     /// Home admission. Filter writeback changes the visible page and withdraws hidden row keys.</summary>
     public bool TrySetValue(string path, object? value)
     {
-        if (path is "TeamPath" or "TeamFiles" or "TeamBrief" or "TeamModel") return SetTeamField(path, value);
+        if (path is "TeamPath" or "TeamFiles" or "TeamBrief" or "TeamModel" or "TeamFirstLine" or "TeamLastLine")
+            return SetTeamField(path, value);
         if (TrySetSetupValue(path, value)) return true;
         var indexCount = path switch
         {
@@ -563,6 +564,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
     }
     bool ICuiRepeatItemBindingContext.TryGetItemValue(object item, string path, out object? value)
     {
+        if (item is SourceRow source) return ReadSourceRow(source, path, out value);
         if (TryGetStartItemValue(item, path, out value)) return true;
         if (TryGetSetupItemValue(item, path, out value)) return true;
         value = null;
@@ -662,7 +664,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
     {
         if (IsActionAvailable(command) != true) throw new InvalidOperationException("This saved-project action is unavailable.");
         if (command.StartsWith(TeamPrefix, StringComparison.Ordinal))
-            return DispatchTeamAsync(command[TeamPrefix.Length..], cancellationToken);
+            return DispatchTeamAsync(command[TeamPrefix.Length..], parameter, cancellationToken);
         if (IsStartCommand(command)) return DispatchStartActionAsync(command, parameter, cancellationToken);
         if (IsSetupCommand(command)) return DispatchSetupActionAsync(command, parameter, cancellationToken);
         if (command.StartsWith("dev.templates.", StringComparison.Ordinal))

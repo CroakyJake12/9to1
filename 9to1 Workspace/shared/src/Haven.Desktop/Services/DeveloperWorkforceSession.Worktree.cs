@@ -57,6 +57,10 @@ internal sealed partial class DeveloperWorkforceSession
         internal string Files { get; set; } = "";
         internal string Brief { get; set; } = "";
         internal string Status { get; private set; } = "";
+        internal void DraftFeedback(string message)
+        {
+            if (!Busy && TaskState == null) Status = message;
+        }
         internal bool Busy => _current != null;
         internal bool Loaded => _journal != null;
         internal string[] Labels { get; private set; } = ["Choose a model"];
@@ -94,6 +98,7 @@ internal sealed partial class DeveloperWorkforceSession
                 "apply" => TaskState?.Phase == Phase.Proposal,
                 "publish" => TaskState?.Phase == Phase.Applied && DeveloperWorkforceBuild.IsAvailable,
                 "checkpoint" => TaskState is { Phase: Phase.Reviewed, Approved: true },
+                "revise" => TaskState is { Phase: Phase.Scope, Attempts: 0 },
                 "archive" => TaskState is not null,
                 _ => false
             };
@@ -219,6 +224,17 @@ internal sealed partial class DeveloperWorkforceSession
                     return;
                 }
                 if (TaskState is not { } task) return;
+                if (command == "revise")
+                {
+                    _draft = journal.EditScope(task);
+                    TaskState = null;
+                    Folder = _draft.Folder;
+                    Files = _draft.Paths;
+                    Brief = _draft.Brief;
+                    _selected = 1 + Array.FindIndex(_models, item => item.Stamp == _draft.RouteStamp);
+                    Status = "Draft saved. Review your changes before starting.";
+                    return;
+                }
                 if (command == "archive")
                 {
                     journal.Archive(task);

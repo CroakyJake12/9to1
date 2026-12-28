@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using Haven.Desktop.Services;
 using HavenOS.Apps.Dev.Autonomous;
 using Phase = HavenOS.Apps.Dev.Autonomous.DeveloperWorkforcePhase;
@@ -12,9 +13,19 @@ public sealed partial class DeveloperSavedProjectsPage
 
     private bool TeamAllowed(string action)
     {
-        if (WorktreeTeam is not { } team || _operationLiveTestRoot != null) return false;
-        if (action == "open") return !team.Busy && !_manualBusy && !_templateBusy && !_startFolderPicking;
-        return _startSurface == "workforce" && (action == "excerpts" ? team.TaskState != null : team.Allows(action));
+        if (WorktreeTeam is not { } team || _operationLiveTestRoot != null || _startFolderPicking) return false;
+        if (action == "open") return !team.Busy && !_manualBusy && !_templateBusy;
+        if (_startSurface != "workforce") return false;
+        if (action == "excerpts") return team.TaskState != null;
+        if (team is { Busy: false, Loaded: true, TaskState: null })
+        {
+            if (_lineRow != null) return action is "use-lines" or "whole-file" or "cancel-lines";
+            if (action == "folder") return TopLevel.GetTopLevel(this)?.StorageProvider.CanPickFolder == true;
+            if (action == "add") return Path.IsPathFullyQualified(team.Folder.Trim()) &&
+                TopLevel.GetTopLevel(this)?.StorageProvider.CanOpen == true;
+            if (action is "paths" or "lines" or "remove") return true;
+        }
+        return team.Allows(action);
     }
 
     private bool TryReadTeam(string key, out object? value)
@@ -25,7 +36,8 @@ public sealed partial class DeveloperSavedProjectsPage
         var task = team?.TaskState;
         var available = team != null && _operationLiveTestRoot == null;
         var active = available && _startSurface == "workforce";
-        var idle = active && team?.Busy == false;
+        var idle = active && team?.Busy == false && !_startFolderPicking;
+        var folder = team?.Folder.Trim() ?? "";
         var phase = task?.Phase;
         var remote = team?.Remote == true;
         value = key switch
@@ -41,6 +53,19 @@ public sealed partial class DeveloperSavedProjectsPage
             "TeamSetup" => active && task == null,
             "TeamRunning" => active && task != null,
             "TeamIdle" => idle,
+            "TeamFolderLabel" => folder.Length == 0 ? "Choose folder…" : "Change folder…",
+            "TeamFolderHint" => folder.Length == 0 ? "Choose a clean, linked Git worktree on a feature branch." : folder,
+            "TeamCanPickFolder" => TeamAllowed("folder"),
+            "TeamCanAddFiles" => TeamAllowed("add"),
+            "TeamPathAction" => _editPaths ? "Done" : "Edit paths",
+            "TeamManual" => _editPaths,
+            "TeamShowList" => !_editPaths && _lineRow == null,
+            "TeamSources" => active && task == null && team != null && !_editPaths && _lineRow == null ? SourceList(team) : Array.Empty<SourceRow>(),
+            "TeamEditingLines" => _lineRow != null,
+            "TeamLineFile" => _lineRow?.Choice?.File ?? "",
+            "TeamFirstLine" => _firstLine,
+            "TeamLastLine" => _lastLine,
+            "TeamCanRevise" => TeamAllowed("revise"),
             "TeamPath" => team?.Folder ?? "",
             "TeamFiles" => team?.Files ?? "",
             "TeamBrief" => team?.Brief ?? "",
@@ -107,8 +132,9 @@ public sealed partial class DeveloperSavedProjectsPage
 
     private bool SetTeamField(string key, object? value)
     {
-        if (WorktreeTeam is not { Busy: false, TaskState: null } team || _startSurface != "workforce" || !IsCurrent(_generation))
-            return false;
+        if (WorktreeTeam is not { Busy: false, TaskState: null } team || _startSurface != "workforce" ||
+            _startFolderPicking || !IsCurrent(_generation)) return false;
+        if ((key is "TeamFirstLine" or "TeamLastLine") && _lineRow == null) return false;
         if (key == "TeamModel" ? value is not int : value is not string) return false;
         var generation = _generation;
         _work.RunSynchronous(original =>
@@ -117,7 +143,10 @@ public sealed partial class DeveloperSavedProjectsPage
             original.DemandPublication();
             lock (_gate)
             {
-                if (key == "TeamModel") team.Selected = (int)value!;
+                team.DraftFeedback("");
+                if (key == "TeamFirstLine") _firstLine = (string)value!;
+                else if (key == "TeamLastLine") _lastLine = (string)value!;
+                else if (key == "TeamModel") team.Selected = (int)value!;
                 else if (key == "TeamPath") team.Folder = (string)value!;
                 else if (key == "TeamFiles") team.Files = (string)value!;
                 else team.Brief = (string)value!;
@@ -127,18 +156,20 @@ public sealed partial class DeveloperSavedProjectsPage
         return true;
     }
 
-    private ValueTask DispatchTeamAsync(string action, CancellationToken caller)
+    private ValueTask DispatchTeamAsync(string action, object? parameter, CancellationToken caller)
     {
         var team = WorktreeTeam!;
+        if (action is "folder" or "add") return BrowseStartFolderAsync(caller, action);
         var generation = _generation;
-        if (action is "pause" or "stop" or "excerpts")
+        if (action is "pause" or "stop" or "excerpts" or "paths" or "remove" or "lines" or "cancel-lines" or "use-lines" or "whole-file")
         {
             _work.RunSynchronous(original =>
             {
                 original.BindPublicationGuard(() => IsCurrent(generation));
                 original.DemandPublication();
                 if (action == "excerpts") _showExcerpts = !_showExcerpts;
-                else team.Interrupt(action);
+                else if (action is "pause" or "stop") team.Interrupt(action);
+                else { lock (_gate) UpdateSource(team, action, parameter as string); }
                 NotifyOriginal(original);
             });
             return ValueTask.CompletedTask;
@@ -153,13 +184,15 @@ public sealed partial class DeveloperSavedProjectsPage
                 await PublishAsync(original, () =>
                 {
                     if (team.TaskState == null && _startSurface == "open") team.Folder = _manualFolderPath;
+                    _editPaths = false;
+                    _lineRow = null;
                     _startSurface = "workforce";
                     _setupNavigationRevision++;
                     _showExcerpts = false;
                 });
             }
             if (action == "inspect") _showExcerpts = true;
-            else if (action is "start" or "archive") _showExcerpts = false;
+            else if (action is "start" or "archive" or "revise") { _showExcerpts = false; _editPaths = false; }
             await original.AwaitAsync(InvokeOriginalSource(() => team.DispatchAsync(action == "open" ? "refresh" : action,
                 () => PublishAsync(original, () => { }), linked.Token)));
         }));
