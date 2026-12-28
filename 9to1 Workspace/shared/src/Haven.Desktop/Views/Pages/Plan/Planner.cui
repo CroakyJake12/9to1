@@ -115,17 +115,17 @@
             </Container>
             <Container Type="Vertical Stack" IsVisible="{Binding narrow}" CellGap="5">
               <Container Type="Wrap" CellGap="5">
-                <Button Action="AllCalendars" Content="All calendars" Selected="{Binding allCalendars}" />
+                <Button id="planner-narrow-all-calendars" Action="AllCalendars" Content="All calendars" Selected="{Binding allCalendars}" />
                 <Repeat Source="{Binding calendars}" As="calendar" Key="{Binding calendar.id}">
-                  <Button Action="SelectCalendar" Content="{Binding calendar.title}" Selected="{Binding calendar.selected}" AccessibleName="{Binding calendar.selectAccess}"/>
-                  <Button Action="ToggleCalendar" AccessibleName="{Binding calendar.access}" Tooltip="{Binding calendar.access}"><Image Source="{Binding calendar.icon}" Width="16" Height="16" IsHitTestVisible="False"/></Button>
+                  <Button id="planner-narrow-select-calendar" Action="SelectCalendar" Content="{Binding calendar.title}" Selected="{Binding calendar.selected}" AccessibleName="{Binding calendar.selectAccess}"/>
+                  <Button id="planner-narrow-toggle-calendar" Action="ToggleCalendar" AccessibleName="{Binding calendar.access}" Tooltip="{Binding calendar.access}"><Image id="planner-narrow-toggle-calendar-icon" Source="{Binding calendar.icon}" Width="16" Height="16" IsHitTestVisible="False"/></Button>
                 </Repeat>
-                <Button Action="AddCalendar" Content="+ Add calendar"/>
+                <Button id="planner-narrow-add-calendar" Action="AddCalendar" Content="+ Add calendar"/>
               </Container>
               <Container Type="Vertical Stack" IsVisible="{Binding addingCalendar}" CellGap="6">
-                <Input Type="Text" Value="{Binding calendarName, mode=TwoWay}" AccessibleName="New local calendar name" PlaceholderText="Calendar name" MinHeight="36"/>
-                <Button Action="CreateCalendar" Content="Create local calendar" AccentRole="Primary"/>
-                <Button Action="CancelCalendar" Content="Cancel"/>
+                <Input id="planner-narrow-calendar-name" Type="Text" Value="{Binding calendarName, mode=TwoWay}" AccessibleName="New local calendar name" PlaceholderText="Calendar name" MinHeight="36"/>
+                <Button id="planner-narrow-create-calendar" Action="CreateCalendar" Content="Create local calendar" AccentRole="Primary"/>
+                <Button id="planner-narrow-cancel-calendar" Action="CancelCalendar" Content="Cancel"/>
               </Container>
             </Container>
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Margin="0 6 0 0">
