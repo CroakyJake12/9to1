@@ -13,7 +13,7 @@
   </Actions>
   <Container id="chat-transcript-root" Type="Grid" ColumnSizes="1fr" RowSizes="1fr" OwnsBackdrop="True" Background="{Resource CuiTransparentBrush}" AccessibleName="Conversation transcript">
     <Container id="chat-transcript-scroll" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" FollowAtEnd="True" Padding="0 8 0 0" AccessibleName="Conversation messages">
-      <Container id="chat-transcript-column" Type="Vertical Stack" CellGap="18" MaxWidth="{Binding ContentMaxWidth}" HorizontalAlignment="Stretch">
+      <Container id="chat-transcript-column" Type="Vertical Stack" CellGap="18" MaxWidth="{Binding ContentMaxWidth}" HorizontalAlignment="Center">
         <Repeat Source="{Binding Messages}" As="message" Key="{Binding message.Id}">
           <Container id="chat-message-row" Type="Vertical Stack" CellGap="8" HorizontalAlignment="Stretch" AccessibleName="{Binding message.AccessibleLabel}">
             <Container id="chat-message-identity" Type="Wrap" CellGap="8" HorizontalAlignment="{Binding message.IdentityAlignment}">

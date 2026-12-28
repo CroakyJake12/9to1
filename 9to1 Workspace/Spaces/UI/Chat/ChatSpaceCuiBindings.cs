@@ -275,7 +275,7 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
         {
             "chat.new" or "chat.open" or "chat.clear-search" => !_hostedNavigation,
             "chat.send" => !snapshot.IsSafetyLocked && snapshot.Composer.CanSend,
-            "chat.send-collaborative" => snapshot.Conversation is not null && !snapshot.IsSafetyLocked && snapshot.Composer.CanSend,
+            "chat.send-collaborative" => _extensionAvailability?.Invoke(command) ?? (snapshot.Conversation is not null && !snapshot.IsSafetyLocked && snapshot.Composer.CanSend),
             "chat.execute-assignment" => snapshot.Conversation is not null && !snapshot.IsSafetyLocked && !snapshot.Composer.IsSending,
             "chat.execute-procedure" => snapshot.Conversation is not null && !snapshot.IsSafetyLocked && !snapshot.Composer.IsSending,
             "chat.stop" => _canStop?.Invoke() == true,

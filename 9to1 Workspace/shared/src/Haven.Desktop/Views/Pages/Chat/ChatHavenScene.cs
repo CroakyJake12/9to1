@@ -1126,7 +1126,7 @@ internal sealed partial class ChatHavenScene : IDisposable
     {
         var markup = $$"""
             <Page Name="ChatRoot" Layout="Overlay" Background="Transparent">
-              <Container Name="Workspace" Layout="Grid" Width="100%" Height="100%" Rows="Auto 1fr" Padding="10px 22px 16px 22px" Gap="6px">
+              <Container Name="Workspace" Layout="Grid" Width="100%" Height="100%" Rows="Auto 1fr" Padding="10px 22px 20px 22px" Gap="6px">
                 <Container Name="ConversationTop" Layout="Grid" Width="100%" Columns="1fr Auto Auto" Rows="Auto" Gap="8px">
                   <Container Name="ConversationIdentity" Column="0" Layout="Grid" Columns="{{(_content is null ? "1fr" : "32px 1fr")}}" VerticalAlignment="Center" Gap="10px">
                     {{(_content is null ? "" : "<NativeHost Name=\"OwnerAvatar\" Column=\"0\" Width=\"32px\" Height=\"32px\" VerticalAlignment=\"Center\" />")}}

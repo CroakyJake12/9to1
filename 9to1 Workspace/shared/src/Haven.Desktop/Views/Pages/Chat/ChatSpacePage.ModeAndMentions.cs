@@ -85,6 +85,7 @@ public sealed partial class ChatSpacePage
     private sealed record MentionSuggestionItem(string Id, string DisplayName, string Handle, string Badge);
 
     private ChatConversationMode _mode = ChatConversationMode.Team;
+    private ChatConversationMode? _persistedMode;
     private bool _modeChosenByUser;
     private bool _rosterOpen;
     private bool _advancedEditorOpen;
@@ -101,6 +102,10 @@ public sealed partial class ChatSpacePage
     private string? _modeNotice;
     private long _rosterLoadVersion;
     private Func<Guid?, ValueTask>? _hostedSingleModelReturn;
+
+    private bool IsModeAlignedWithSavedRoster =>
+        _mode == ChatConversationMode.SingleModel ||
+        (_activeRoster is { Participants.Count: > 0 } && _persistedMode == _mode);
 
     /// <summary>Allows the owning Spaces host to return to canonical ordinary Chat
     /// when the user selects Single Model in the top-middle switcher.</summary>
@@ -125,6 +130,26 @@ public sealed partial class ChatSpacePage
     {
         _bindings.BindHostExtensions(TryGetModeExtensionValue, TryGetModeExtensionItemValue, IsModeExtensionAvailable);
         _composerView.AddHandler(InputElement.KeyDownEvent, OnMentionKeyDown, RoutingStrategies.Tunnel);
+        if (_teamEditor is not null)
+        {
+            _teamEditor.TeamSaved += OnTeamRosterSaved;
+            _teamEditor.TeamDeleted += OnTeamRosterDeleted;
+        }
+    }
+
+    private void OnTeamRosterSaved(object? sender, AssistantTeam saved)
+    {
+        if (saved.ConversationId is { } boundId && boundId != _rosterConversationId) return;
+        _modeChosenByUser = false;
+        _modeNotice = null;
+        _ = RefreshActiveRosterAsync(_rosterConversationId);
+    }
+
+    private void OnTeamRosterDeleted(object? sender, Guid teamId)
+    {
+        _modeChosenByUser = false;
+        _modeNotice = null;
+        _ = RefreshActiveRosterAsync(_rosterConversationId);
     }
 
     private void UpdateModeHeaderWidth(double width)
@@ -142,6 +167,7 @@ public sealed partial class ChatSpacePage
         {
             _rosterConversationId = conversationId;
             _modeChosenByUser = false;
+            _persistedMode = null;
             _activeRoster = null;
             _leaderMember = null;
             _rosterMembers = [];
@@ -177,19 +203,20 @@ public sealed partial class ChatSpacePage
         _activeRoster = roster;
         if (roster is null)
         {
+            _persistedMode = null;
             _leaderMember = null;
             _rosterMembers = [];
             _memberRefs = new(ReferenceEqualityComparer.Instance);
         }
         else
         {
+            var savedMode = roster.CoordinationMode == CollaborativeCoordinationMode.DesignatedLeader &&
+                            !string.IsNullOrWhiteSpace(roster.LeaderParticipantId)
+                ? ChatConversationMode.Swarm
+                : ChatConversationMode.Team;
+            _persistedMode = savedMode;
             if (!_modeChosenByUser)
-            {
-                _mode = roster.CoordinationMode == CollaborativeCoordinationMode.DesignatedLeader &&
-                        !string.IsNullOrWhiteSpace(roster.LeaderParticipantId)
-                    ? ChatConversationMode.Swarm
-                    : ChatConversationMode.Team;
-            }
+                _mode = savedMode;
             var leaderId = _mode == ChatConversationMode.Swarm ? roster.LeaderParticipantId : null;
             _leaderMember = leaderId is null
                 ? null
@@ -323,7 +350,7 @@ public sealed partial class ChatSpacePage
         }
         else
         {
-            if (_activeRoster is null)
+            if (_activeRoster is null || _persistedMode != target)
                 _rosterOpen = true;
             ApplyActiveRoster(_activeRoster);
             return;
@@ -339,6 +366,13 @@ public sealed partial class ChatSpacePage
             var csv = text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             return (csv, false);
         }
+        var canonicalMode = collaboration.CoordinationMode == CollaborativeCoordinationMode.DesignatedLeader &&
+                            !string.IsNullOrWhiteSpace(collaboration.LeaderParticipantId)
+            ? ChatConversationMode.Swarm
+            : ChatConversationMode.Team;
+        if (_mode != canonicalMode)
+            throw new InvalidOperationException(
+                $"This conversation's saved roster is configured for {canonicalMode}, not {_mode}. Save the roster in Edit roster before sending.");
         var mentions = ChatMentionHelper.ResolveDirectedMentions(_controller.State.Composer.Draft, collaboration);
         if (mentions.Count > 0)
             return (mentions, false);
@@ -354,6 +388,8 @@ public sealed partial class ChatSpacePage
     private bool? IsModeExtensionAvailable(string command) => command switch
     {
         "chat.set-mode" => !_controller.State.Composer.IsSending,
+        "chat.send-collaborative" => _controller.State.Conversation is not null &&
+            !_controller.State.IsSafetyLocked && _controller.State.Composer.CanSend && IsModeAlignedWithSavedRoster,
         "chat.toggle-roster" or "chat.toggle-advanced-editor" => _mode != ChatConversationMode.SingleModel,
         "chat.insert-mention" => _mentionSuggestions.Count > 0,
         _ => null
@@ -363,14 +399,21 @@ public sealed partial class ChatSpacePage
     {
         var isCollaborative = _mode != ChatConversationMode.SingleModel;
         var hasRoster = _activeRoster is { Participants.Count: > 0 };
+        var aligned = IsModeAlignedWithSavedRoster;
         var showSwarmLeader = _mode == ChatConversationMode.Swarm && _leaderMember is not null;
-        var setupSummary = _modeNotice ?? (_mode switch
-        {
-            ChatConversationMode.Swarm =>
-                "Messages go to the lead coordinator by default, or use @name to address a worker. Automatic coordinator delegation requires the collaborative routing update.",
-            _ =>
-                "Messages reach the whole team by default, or use @name to direct specific members."
-        });
+        var setupSummary = _modeNotice ?? (!hasRoster
+            ? "Unconfirmed setup — no saved roster is bound yet. Save a Team or Swarm roster in Edit roster before sending."
+            : !aligned
+                ? _mode == ChatConversationMode.Swarm
+                    ? "Unconfirmed switch to Swarm — saved roster is Team (peer mode). Save a Lead coordinator roster in Edit roster to align delivery before sending."
+                    : "Unconfirmed switch to Team — saved roster is Swarm (lead coordinator). Save peer coordination in Edit roster to align delivery before sending."
+                : _mode switch
+                {
+                    ChatConversationMode.Swarm =>
+                        "Messages go to the lead coordinator by default, or use @name to address a worker. Automatic coordinator delegation requires the collaborative routing update.",
+                    _ =>
+                        "Messages reach the whole team by default, or use @name to direct specific members."
+                });
         object? value = path switch
         {
             "Header.Columns" => _compactModeWidth ? "1fr Auto" : "1fr Auto 1fr",
@@ -383,14 +426,18 @@ public sealed partial class ChatSpacePage
             "Mode.IsTeam" => _mode == ChatConversationMode.Team,
             "Mode.IsSwarm" => _mode == ChatConversationMode.Swarm,
             "Mode.IsCollaborative" => isCollaborative,
+            "Mode.CanSend" => isCollaborative && aligned && _controller.State.Conversation is not null &&
+                !_controller.State.IsSafetyLocked && _controller.State.Composer.CanSend,
             "Mode.SendLabel" => _mode == ChatConversationMode.Swarm ? "Send to lead" : "Send to team",
-            "Mode.SendAccessibleName" => _mode == ChatConversationMode.Swarm
-                ? "Send this message to the lead coordinator or mentioned workers"
-                : "Send this message to the team or mentioned members",
+            "Mode.SendAccessibleName" => !aligned
+                ? "Sending is disabled until the saved roster matches the selected mode"
+                : _mode == ChatConversationMode.Swarm
+                    ? "Send this message to the lead coordinator or mentioned workers"
+                    : "Send this message to the team or mentioned members",
             "Mode.SetupTitle" => _mode == ChatConversationMode.Swarm ? "Swarm setup" : "Team setup",
             "Mode.SetupSummary" => setupSummary,
-            "Roster.ShowPanel" => isCollaborative && (_rosterOpen || !hasRoster),
-            "Roster.IsOpen" => _rosterOpen || !hasRoster,
+            "Roster.ShowPanel" => isCollaborative && (_rosterOpen || !hasRoster || !aligned),
+            "Roster.IsOpen" => _rosterOpen || !hasRoster || !aligned,
             "Roster.ToggleLabel" => hasRoster ? $"Roster ({_activeRoster!.Participants.Count})" : "Set up roster",
             "Roster.HasMembers" => hasRoster,
             "Roster.IsEmpty" => !hasRoster,

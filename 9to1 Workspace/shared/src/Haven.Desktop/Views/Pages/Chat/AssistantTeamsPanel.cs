@@ -36,6 +36,9 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
     private bool _suspendSelection;
     private bool _disposed;
 
+    public event EventHandler<AssistantTeam>? TeamSaved;
+    public event EventHandler<Guid>? TeamDeleted;
+
     public AssistantTeamsPanel(IAssistantTeamStore store, IAssistantCanonicalBridge? bridge = null,
         Guid? conversationId = null)
     {
@@ -254,6 +257,7 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
         if (!_disposed)
             SetStatus($"Saved '{saved.Name}' (revision {saved.Revision})" +
                 (saved.ConversationId is { } boundId ? $" bound to conversation {boundId:D}." : "."));
+        TeamSaved?.Invoke(this, saved);
     }
 
     private async Task DeleteAsync(CancellationToken cancellationToken)
@@ -270,6 +274,7 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
         await RefreshAsync(cancellationToken);
         if (!_disposed)
             SetStatus(removed ? "Team deleted." : "Team was already gone; refreshed the saved list.");
+        if (removed) TeamDeleted?.Invoke(this, teamId);
     }
 
     private void LoadSelectedIntoEditor()

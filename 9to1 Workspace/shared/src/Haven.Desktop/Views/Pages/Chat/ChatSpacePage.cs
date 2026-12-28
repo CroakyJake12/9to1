@@ -633,6 +633,11 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         _controller.StateChanged -= OnControllerStateChanged;
         _bindings.PropertyChanged -= OnBindingsPropertyChanged;
         _transcriptView.CodeActionRequested -= OnTranscriptCodeActionRequested;
+        if (_teamEditor is not null)
+        {
+            _teamEditor.TeamSaved -= OnTeamRosterSaved;
+            _teamEditor.TeamDeleted -= OnTeamRosterDeleted;
+        }
         // Start the shared child closes now (withdraw producers and detach watchers); the
         // parent joins these exact tasks during detach.
         try { _transcriptClose = _transcriptView.CloseAsync(); }
