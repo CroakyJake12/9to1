@@ -79,25 +79,25 @@
       </Container>
       <Container id="files-shell-split" Row="1" Type="Grid" ColumnSizes="{Binding ShellColumns}">
         <Container id="files-sidebar" Type="Vertical Stack" IsVisible="{Binding SidebarVisible}" Width="{Binding SidebarWidth}" Padding="8 6" CellGap="3" Background="{Resource CuiPanelBrush}" VerticalScrolling="True" AccessibleName="Files locations">
-          <Button id="files-home" Action="9to1.Files.Home" Interactive="{Binding CanNavigate}" AccessibleName="This device" ToolTip="This device" HorizontalContentAlignment="{Binding SidebarButtonAlignment}" Padding="{Binding SidebarButtonPadding}" Height="36" CornerRadius="8" Chromeless="True" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0" Selected="{Binding DeviceSelected}" SelectionRole="Navigation">
+          <Button id="files-home" HoverTint="Default" Action="9to1.Files.Home" Interactive="{Binding CanNavigate}" AccessibleName="This device" ToolTip="This device" HorizontalContentAlignment="{Binding SidebarButtonAlignment}" Padding="{Binding SidebarButtonPadding}" Height="36" CornerRadius="8" Chromeless="True" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0" Selected="{Binding DeviceSelected}" SelectionRole="Navigation">
             <Container id="files-home-content" Type="Horizontal Stack" CellGap="11" VerticalAlignment="Center">
               <Image id="files-home-symbol" Source="icon:monitor" Width="18" Height="18" VerticalAlignment="Center" />
               <Text id="files-home-text" Text="This device" IsVisible="{Binding WideSidebar}" FontSize="13" FontWeight="600" VerticalAlignment="Center" />
             </Container>
           </Button>
-          <Button id="files-recent" Action="9to1.Files.Recent" Interactive="{Binding CanBrowseLocal}" AccessibleName="Recent" ToolTip="Recent" HorizontalContentAlignment="{Binding SidebarButtonAlignment}" Padding="{Binding SidebarButtonPadding}" Height="36" CornerRadius="8" Chromeless="True" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0" Selected="{Binding RecentSelected}" SelectionRole="Navigation">
+          <Button id="files-recent" HoverTint="Default" Action="9to1.Files.Recent" Interactive="{Binding CanBrowseLocal}" AccessibleName="Recent" ToolTip="Recent" HorizontalContentAlignment="{Binding SidebarButtonAlignment}" Padding="{Binding SidebarButtonPadding}" Height="36" CornerRadius="8" Chromeless="True" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0" Selected="{Binding RecentSelected}" SelectionRole="Navigation">
             <Container id="files-recent-content" Type="Horizontal Stack" CellGap="11" VerticalAlignment="Center">
               <Image id="files-recent-symbol" Source="icon:history" Width="18" Height="18" VerticalAlignment="Center" />
               <Text id="files-recent-text" Text="Recent" IsVisible="{Binding WideSidebar}" FontSize="13" FontWeight="600" VerticalAlignment="Center" />
             </Container>
           </Button>
-          <Button id="files-favourites" Action="9to1.Files.Favourites" Interactive="{Binding CanBrowseLocal}" AccessibleName="Favourites" ToolTip="Favourites" HorizontalContentAlignment="{Binding SidebarButtonAlignment}" Padding="{Binding SidebarButtonPadding}" Height="36" CornerRadius="8" Chromeless="True" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0" Selected="{Binding FavouritesSelected}" SelectionRole="Navigation">
+          <Button id="files-favourites" HoverTint="Default" Action="9to1.Files.Favourites" Interactive="{Binding CanBrowseLocal}" AccessibleName="Favourites" ToolTip="Favourites" HorizontalContentAlignment="{Binding SidebarButtonAlignment}" Padding="{Binding SidebarButtonPadding}" Height="36" CornerRadius="8" Chromeless="True" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0" Selected="{Binding FavouritesSelected}" SelectionRole="Navigation">
             <Container id="files-favourites-content" Type="Horizontal Stack" CellGap="11" VerticalAlignment="Center">
               <Image id="files-favourites-symbol" Source="icon:star" Width="18" Height="18" VerticalAlignment="Center" />
               <Text id="files-favourites-text" Text="Favourites" IsVisible="{Binding WideSidebar}" FontSize="13" FontWeight="600" VerticalAlignment="Center" />
             </Container>
           </Button>
-          <Button id="files-trash" Action="9to1.Files.Trash" Interactive="{Binding CanNavigate}" AccessibleName="Trash" ToolTip="Trash" HorizontalContentAlignment="{Binding SidebarButtonAlignment}" Padding="{Binding SidebarButtonPadding}" Height="36" CornerRadius="8" Chromeless="True" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0" Selected="{Binding TrashSelected}" SelectionRole="Navigation">
+          <Button id="files-trash" HoverTint="Default" Action="9to1.Files.Trash" Interactive="{Binding CanNavigate}" AccessibleName="Trash" ToolTip="Trash" HorizontalContentAlignment="{Binding SidebarButtonAlignment}" Padding="{Binding SidebarButtonPadding}" Height="36" CornerRadius="8" Chromeless="True" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0" Selected="{Binding TrashSelected}" SelectionRole="Navigation">
             <Container id="files-trash-content" Type="Horizontal Stack" CellGap="11" VerticalAlignment="Center">
               <Image id="files-trash-symbol" Source="icon:delete" Width="18" Height="18" VerticalAlignment="Center" />
               <Text id="files-trash-text" Text="Trash" IsVisible="{Binding WideSidebar}" FontSize="13" FontWeight="600" VerticalAlignment="Center" />
@@ -106,7 +106,7 @@
           <Container id="files-current-folders" Type="Vertical Stack" CellGap="4" IsVisible="{Binding ShowLibraryFolders}">
             <Text id="files-sidebar-heading" Text="{Binding SidebarHeading}" FontSize="12" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" Margin="12 21 8 5" />
             <Repeat Source="{Binding SidebarFolders}" As="folder" Key="{Binding folder.id}" Panel="Vertical Stack">
-              <Button id="files-sidebar-folder" Action="OpenSidebarFolder" Selected="{Binding folder.selected}" SelectionRole="Navigation" Interactive="{Binding CanNavigate}" AccessibleName="{Binding folder.openName}" ToolTip="{Binding folder.name}" HorizontalContentAlignment="Stretch" Padding="12 4" Height="35" MinHeight="35" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="8">
+              <Button id="files-sidebar-folder" HoverTint="Default" Action="OpenSidebarFolder" Selected="{Binding folder.selected}" SelectionRole="Navigation" Interactive="{Binding CanNavigate}" AccessibleName="{Binding folder.openName}" ToolTip="{Binding folder.name}" HorizontalContentAlignment="Stretch" Padding="12 4" Height="35" MinHeight="35" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="8">
                 <Container id="files-sidebar-folder-content" Type="Grid" ColumnSizes="Auto 1fr" CellGap="11">
                   <Image id="files-sidebar-folder-artwork" Source="{Binding folder.artwork}" Width="21" Height="21" VerticalAlignment="Center" />
                   <Text id="files-sidebar-folder-name" Column="1" Text="{Binding folder.name}" FontSize="13" VerticalAlignment="Center" FontWeight="Medium" TextTrimming="CharacterEllipsis" MaxLines="1" />
@@ -115,13 +115,13 @@
             </Repeat>
           </Container>
           <Text id="files-cloud-heading" Text="Cloud and network" IsVisible="{Binding WideSidebar}" FontSize="12" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" Margin="12 21 8 5" />
-          <Button id="files-drive" Action="9to1.Files.Drive.Connect" Interactive="{Binding CanDriveConnect}" AccessibleName="Google Drive" ToolTip="Google Drive" HorizontalContentAlignment="{Binding SidebarButtonAlignment}" Padding="{Binding SidebarButtonPadding}" Height="36" CornerRadius="8" Chromeless="True" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0" Selected="{Binding DriveSelected}" SelectionRole="Navigation">
+          <Button id="files-drive" HoverTint="Default" Action="9to1.Files.Drive.Connect" Interactive="{Binding CanDriveConnect}" AccessibleName="Google Drive" ToolTip="Google Drive" HorizontalContentAlignment="{Binding SidebarButtonAlignment}" Padding="{Binding SidebarButtonPadding}" Height="36" CornerRadius="8" Chromeless="True" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0" Selected="{Binding DriveSelected}" SelectionRole="Navigation">
             <Container id="files-drive-content" Type="Horizontal Stack" CellGap="11" VerticalAlignment="Center">
               <Image id="files-drive-symbol" Source="icon:google-drive" Width="18" Height="18" VerticalAlignment="Center" />
               <Text id="files-drive-text" Text="Google Drive" IsVisible="{Binding WideSidebar}" FontSize="13" FontWeight="600" VerticalAlignment="Center" />
             </Container>
           </Button>
-          <Button id="files-providers-menu" Action="9to1.Files.Providers" Interactive="{Binding CanNavigate}" AccessibleName="Other drives" ToolTip="Other drives" HorizontalContentAlignment="{Binding SidebarButtonAlignment}" Padding="{Binding SidebarButtonPadding}" Height="36" CornerRadius="8" Chromeless="True" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0">
+          <Button id="files-providers-menu" HoverTint="Default" Action="9to1.Files.Providers" Interactive="{Binding CanNavigate}" AccessibleName="Other drives" ToolTip="Other drives" HorizontalContentAlignment="{Binding SidebarButtonAlignment}" Padding="{Binding SidebarButtonPadding}" Height="36" CornerRadius="8" Chromeless="True" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0">
             <Container id="files-providers-menu-content" Type="Horizontal Stack" CellGap="11" VerticalAlignment="Center">
               <Image id="files-providers-menu-symbol" Source="icon:drive" Width="18" Height="18" VerticalAlignment="Center" />
               <Text id="files-providers-menu-text" Text="Other drives" IsVisible="{Binding WideSidebar}" FontSize="13" FontWeight="600" VerticalAlignment="Center" />
