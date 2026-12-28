@@ -167,7 +167,13 @@ internal sealed partial class WriteDocumentSurface
             return true;
         }
 
-        var objectLayout = _layouts.LastOrDefault(layout =>
+        // The selected handle straddles the object's edge. Test it before
+        // body hit-testing, otherwise the outer half of the visible handle is
+        // ignored and a normal corner drag can start a text selection instead.
+        var selectedLayout = _layouts.LastOrDefault(layout => layout.Block.Id == _editor.SelectedBlockId &&
+            (layout.Block.Kind is NotesBlockKind.Image or NotesBlockKind.Audio or NotesBlockKind.Video or NotesBlockKind.Shape));
+        var onSelectedHandle = selectedLayout is not null && ResizeHandle(DisplayRectLocal(selectedLayout)).Contains(input.LocalPosition);
+        var objectLayout = onSelectedHandle ? selectedLayout : _layouts.LastOrDefault(layout =>
             layout.Block.Kind is NotesBlockKind.Image or NotesBlockKind.Audio or NotesBlockKind.Video or NotesBlockKind.Shape &&
             DisplayRectLocal(layout).Contains(input.LocalPosition));
         if (objectLayout is null) return false;
@@ -181,8 +187,9 @@ internal sealed partial class WriteDocumentSurface
         _objectDragMode = ResizeHandle(DisplayRectLocal(objectLayout)).Contains(input.LocalPosition) ? WriteObjectDragMode.Resize : WriteObjectDragMode.Move;
         if (objectLayout.Block.Media is { } media)
         {
-            _startMediaWidth = media.Width;
-            _startMediaHeight = media.Height;
+            var rendered = DisplayRectLocal(objectLayout);
+            _startMediaWidth = Math.Min(media.Width, rendered.Width / Math.Max(.001, _zoom));
+            _startMediaHeight = Math.Min(media.Height, rendered.Height / Math.Max(.001, _zoom));
         }
         _startVectorTransform = objectLayout.Block.VectorShape is { } shape ? CloneTransform(shape.Transform) : null;
         Accessibility.Description = _objectDragMode == WriteObjectDragMode.Resize

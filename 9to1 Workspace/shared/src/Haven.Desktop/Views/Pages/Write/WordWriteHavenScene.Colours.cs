@@ -75,9 +75,23 @@ internal sealed partial class WordWriteHavenScene
         var apply = Btn("Write.Ink.Apply", "Apply colour", ButtonVariant.Primary);
         var clear = Btn("Write.Ink.Clear", reset);
         card.Add(field);
+        var advanced = Btn("Write.Ink.Advanced", "Advanced colour");
+        advanced.IconKey = "chevron-down";
+        advanced.Accessibility.AccessibleName = "Show advanced colour controls";
+        card.Add(advanced);
         card.Add(hex);
         card.Add(apply);
         card.Add(clear);
+        void SetAdvanced(bool open)
+        {
+            field.ShowAdvanced = open;
+            hex.SetValue(HavenProperties.Visibility, open ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+            apply.SetValue(HavenProperties.Visibility, open ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+            advanced.IconKey = open ? "chevron-up" : "chevron-down";
+            advanced.Accessibility.AccessibleName = open ? "Hide advanced colour controls" : "Show advanced colour controls";
+        }
+        SetAdvanced(false);
+        advanced.Invoked += (_, _) => OwnOriginalCallback(() => SetAdvanced(!field.ShowAdvanced));
         bool fromSpectrum = false;
         void Display(Color colour)
         {

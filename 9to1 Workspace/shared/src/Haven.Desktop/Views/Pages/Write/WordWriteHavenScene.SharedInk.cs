@@ -46,7 +46,7 @@ internal sealed partial class WordWriteHavenScene
         var host = new Haven.UI.Components.NativeHost { Name = "Write.Drawing.Tools" };
         host.Accessibility.AccessibleName = "Shared drawing tools";
         host.SetValue(HavenProperties.Width, HavenLength.Px(750));
-        host.SetValue(HavenProperties.Height, HavenLength.Px(54));
+        host.SetValue(HavenProperties.Height, HavenLength.Px(34));
         host.SetValue(HavenProperties.Clip, true);
         return host;
     }
@@ -62,7 +62,6 @@ internal sealed partial class WordWriteHavenScene
         if (_editor is null) return;
         _dismissedBlock = null;
         _editor.SelectBlock(blockId);
-        AddSharedInkControls();
         OnDocumentSelectionChangedCore(this, EventArgs.Empty);
     }
 
@@ -86,7 +85,7 @@ internal sealed partial class WordWriteHavenScene
         RibbonContent.Add(drawing);
     }
 
-    private void AddSharedInkControls()
+    private bool AddSharedInkControls()
     {
         if (_drawingEditor != null && (!CanDraw || !ReferenceEquals(_editor, _drawingEditor)))
         {
@@ -96,10 +95,14 @@ internal sealed partial class WordWriteHavenScene
         var drawing = CanDraw && (PageDrawingId != null || _editor?.SelectedBlock?.SharedProductivityBundles is not null &&
             _editor.SelectedBlockId != _dismissedBlock);
         _inkCommands.SetValue(HavenProperties.Visibility, drawing ? HavenVisibility.Visible : HavenVisibility.Collapsed);
-        if (!drawing) return;
+        if (!drawing) return false;
         // Composition, tools, labels and selected state are owned by WriteSharedInk.cui.
         // This is only its existing native mounting boundary within the Write chrome.
         DrawingToolsHost.Parent?.Remove(DrawingToolsHost);
+        // Give the native CUI toolbar the visible width so its own horizontal
+        // scrolling remains usable in a narrow centre group.
+        DrawingToolsHost.SetValue(HavenProperties.Width, HavenLength.Px(_commandSpace > 0 ? Math.Min(750, _commandSpace) : 750));
         _inkCommands.Add(DrawingToolsHost);
+        return true;
     }
 }

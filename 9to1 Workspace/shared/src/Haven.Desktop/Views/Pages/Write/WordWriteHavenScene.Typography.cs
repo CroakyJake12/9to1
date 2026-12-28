@@ -74,6 +74,8 @@ internal sealed partial class WordWriteHavenScene
             }
         }
 
+        const int pageSize = 16;
+        int page = 0;
         void Rebuild()
         {
             foreach (var child in card.Children.Skip(1).ToArray()) card.Remove(child);
@@ -104,7 +106,15 @@ internal sealed partial class WordWriteHavenScene
             // disclosure when browsing, so the base family stays easy to find.
             if (type == Typography.Family && term.Length == 0)
                 matches = matches.Where(name => !name.StartsWith("Rubik ", StringComparison.Ordinal));
-            foreach (var name in matches.Take(64))
+            var visibleNames = matches.Skip(page * pageSize).Take(pageSize + 1).ToArray();
+            if (page > 0)
+            {
+                var previous = Btn("Write.Font.PreviousResults", "Previous results");
+                previous.IconKey = "chevron-up";
+                previous.Invoked += (_, _) => OwnOriginalCallback(() => { page--; Rebuild(); });
+                card.Add(previous);
+            }
+            foreach (var name in visibleNames.Take(pageSize))
             {
                 var style = type == Typography.Style ? styles.First(s => s.Name == name) : null;
                 var title = type == Typography.Size ? name + " pt" : name;
@@ -146,9 +156,16 @@ internal sealed partial class WordWriteHavenScene
                     card.Add(variants);
                 }
             }
+            if (visibleNames.Length > pageSize)
+            {
+                var moreResults = Btn("Write.Font.MoreResults", "Next results");
+                moreResults.IconKey = "chevron-down";
+                moreResults.Invoked += (_, _) => OwnOriginalCallback(() => { page++; Rebuild(); });
+                card.Add(moreResults);
+            }
             if (index == 0) card.Add(Caption("No match. Try another name."));
         }
-        search.TextChanged += (_, _) => OwnOriginalCallback(() => { if (_openPopup == popup) Rebuild(); });
+        search.TextChanged += (_, _) => OwnOriginalCallback(() => { if (_openPopup == popup) { page = 0; Rebuild(); } });
         Rebuild();
         Root.Add(popup);
         FocusRequested?.Invoke(search);
