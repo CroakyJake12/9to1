@@ -48,7 +48,8 @@ internal sealed partial class HomeSettingsDestinationPage
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(original.Token, cancellationToken);
                 if (!await original.AwaitAsync(IsAdmittedAsync(linked.Token)))
                 {
-                    _widthMessage = "The current profile is unavailable. Reopen Home and try again.";
+                    if (original.IsAcceptedPublicationCurrent)
+                        _widthMessage = "The current profile is unavailable. Reopen Home and try again.";
                     Deny(original, false);
                     return;
                 }
