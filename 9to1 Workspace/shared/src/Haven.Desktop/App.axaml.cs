@@ -68,8 +68,10 @@ public sealed partial class App : Avalonia.Application
         collection.AddSingleton<Haven.Desktop.Services.V10DevelopmentAgentService>();
         collection.AddSingleton<Haven.Desktop.Services.V10OrganisationActionService>();
         collection.AddSingleton<Haven.Desktop.Services.V10IntegrationService>();
+#if !ANDROID
         collection.AddSingleton<HavenOS.Files.NativeHost.IFilesCanonicalOperationRecorder>(provider =>
             provider.GetRequiredService<Haven.Desktop.Services.V10FoundationService>());
+#endif
         collection.AddHavenPlannerInfrastructure();
         collection.AddHavenDesktopCallServices();
 #if ANDROID
@@ -142,13 +144,15 @@ public sealed partial class App : Avalonia.Application
             ValidateScopes = true
         });
         Services = _services;
+#if !ANDROID
+        // This recorder belongs to the desktop Files browser registered by
+        // ConfigureOriginalWindowsHomeRegistrations. Mobile has its own file services.
         var v10FilesBridge = _services.GetRequiredService<Haven.Desktop.Services.V10FoundationService>();
         var filesNative = _services.GetRequiredService<HavenOS.Files.NativeHost.FilesNativeBrowserService>();
         filesNative.AttachCanonicalRecorder(v10FilesBridge);
         filesNative.AttachCanonicalSearch(v10FilesBridge);
         filesNative.AttachCanonicalRetentionGate(v10FilesBridge);
         filesNative.AttachCanonicalSharing(v10FilesBridge);
-#if !ANDROID
         CaptureOriginalCanonicalProcessOwner(_services);
         CaptureOriginalWindowsDeveloperBorrowers(_services);
         CaptureOriginalAssistantDevelopmentOwners(_services);

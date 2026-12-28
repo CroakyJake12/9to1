@@ -148,8 +148,14 @@ adb shell am force-stop com.cakemods.haven || fail "$?" "Could not stop a previo
 stage="launching Haven"
 adb shell am start -W -n "$component" > artifacts/smoke/actity-start.txt 2>&1 || fail "$?" "Android activity launch failed."
 cat artifacts/smoke/actity-start.txt
-stage="waiting for Haven startup"
-sleep 30
+stage="waiting for the mobile main view"
+attempt=0
+while [ "$attempt" -lt 45 ]; do
+  sleep 2
+  attempt=$((attempt + 1))
+  adb logcat -d -s Haven:I | grep -Eq '9to1 mobile main view ready|9to1 Android runtime report' && break
+done
+sleep 5
 
 stage="collecting startup evidence"
 collect_evidence
@@ -164,7 +170,9 @@ if [ -z "$pid" ]; then
   exit 1
 fi
 
-if grep -q 'Haven encountered an error' artifacts/smoke/haven-window.xml 2>/dev/null; then
+if grep -Eq '(Haven|9to1) encountered an error|9to1 Android runtime report' artifacts/smoke/haven-window.xml 2>/dev/null ||
+   grep -Fq '9to1 Android runtime report' artifacts/smoke/haven-runtime-errors.log ||
+   grep -Fq '9to1 Android runtime report' artifacts/smoke/logcat.txt; then
   publish_startup_excerpt
   echo "::error title=Haven Android startup::The native recovery dialog reported an Avalonia startup failure."
   grep -E -A 60 -B 5 'Haven Android runtime report|FATAL EXCEPTION|AndroidRuntime' \
@@ -179,5 +187,8 @@ if grep -q 'FATAL EXCEPTION' artifacts/smoke/logcat.txt &&
   exit 1
 fi
 
+stage="confirming mobile main view"
+grep -Fq '9to1 mobile main view ready' artifacts/smoke/logcat.txt ||
+  fail 1 "The process is alive but the mobile main view did not finish loading."
 stage="confirming stable Haven process"
 adb shell pidof com.cakemods.haven >/dev/null || fail "$?" "Haven was no longer running after startup validation."

@@ -202,6 +202,9 @@ internal static class AndroidHavenBootstrap
 
                 if (!_safeModeStartup)
                     StartTrustedPeerWarmup(services);
+                // A living process can be the native crash reporter. Emit readiness only
+                // after the actual mobile shell has finished its launch request.
+                global::Android.Util.Log.Info("Haven", "9to1 mobile main view ready");
             }
             finally
             {
