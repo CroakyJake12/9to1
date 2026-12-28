@@ -1719,6 +1719,8 @@ public sealed partial class HomeDiscoverPage
                 _profileContextStatus = "The saved context policy changed elsewhere. Reopen the profile editor and try again.";
                 return;
             }
+            if (!ReferenceEquals(model, _profileModel) || !ProfileModelCurrent) return;
+            _catalogueLimits[modelKey] = saved;
             _profileContext = saved;
             _profileContextEditing = false;
             _typedContextTokens = null;

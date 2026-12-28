@@ -175,7 +175,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             case "CompactContextOpen": value = IsSectionOpen("context"); return true;
             case "SetupChevron": value = SectionChevron("setup"); return true;
             case "ShowContextSetup": value = _firstTimeContext is not null && IsSectionOpen("setup"); return true;
-            case "CanInspectContext": value = _firstTimeContext is null && CompactIdentity is not null; return true;
+            case "CanInspectContext": value = _firstTimeContext is null && HasSessionSelection; return true;
             case "InspectingContext": value = _firstTimeContext is null && IsSectionOpen("context"); return true;
             case "ShowSessionTile": value = CompactIdentity is not null || CompactRole == MainRole; return true;
             case "HasCurrentModel": value = HasSessionSelection; return true;
@@ -220,12 +220,16 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             case "CompactReasoningExplanation": value = CompactReasoningExplanation; return true;
             case "CanSetCompactRequestedReasoning": value = CanSetCompactRequestedReasoning; return true;
             case "CompactContextCapacity":
-                value = CompactCatalogueModel?.ContextWindow is { } capacity && capacity > 0 ? $"{capacity:N0} tokens" : "Capacity unknown";
+                value = _savedContextPolicy is { } allocation ? $"{allocation.EffectiveTokens:N0} tokens" :
+                    SessionModel?.ContextWindow is > 0 and var capacity ? $"{capacity:N0} tokens" :
+                    SessionModel?.IsLocal == false ? "Provider managed" : "Capacity unknown";
                 return true;
             case "CompactContextDetails":
-                value = CompactCatalogueModel?.ContextWindow is { } reported && reported > 0
+                value = SessionModel?.ContextWindow is { } reported && reported > 0
                     ? $"Reported model context capacity: {reported:N0} tokens."
-                    : "The selected model reports no context capacity.";
+                    : SessionModel?.IsLocal == false
+                        ? "The provider does not report a maximum. Set your limit in the model profile."
+                        : "The selected model reports no context capacity.";
                 return true;
             // V7 first-time context policy (Auto / Set Manually). The setup is only exposed while a
             // real durable policy is absent for the selected model; a saved policy is read back and
@@ -262,7 +266,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             case "FirstTimeContextExplanation": value = FirstTimeContextExplanation; return true;
             case "CanSaveFirstTimeContextPolicy": value = CanSaveFirstTimeContextPolicy; return true;
             case "HasCompactContextPolicy": value = _savedContextPolicy is not null && !_editingContextPolicy; return true;
-            case "HasSavedContextPolicyEdit": value = _savedContextPolicy is not null && _firstTimeContext is null; return true;
+            case "HasSavedContextPolicyEdit": value = CanEditSavedContext; return true;
             case "CompactContextPolicy":
                 value = _savedContextPolicy is { } saved
                     ? $"Context policy: {saved.EffectiveTokens:N0} tokens ({saved.Mode switch
@@ -347,7 +351,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
     // Presentation only. Context edits, loads and persistent route mutations
     // must still use the configured identity, never an inferred conversation.
     public bool HasSessionSelection => CompactIdentity != null || ConversationModel != null;
-    private HomeModelPickerCatalogueEntry? SessionModel => CompactIdentity == null ? ConversationModel : CompactCatalogueModel;
+    internal HomeModelPickerCatalogueEntry? SessionModel => CompactIdentity == null ? ConversationModel : CompactCatalogueModel;
 
     // A chat may already have an admitted model before the first profile
     // selection. Showing it here does not create a route or enable execution.
@@ -636,9 +640,13 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
     {
         _savedContextPolicy = record;
         _editingContextPolicy = false;
-        if (record is not null) _firstTimeContext = null;
+        _firstTimeContext = null;
+        _contextPolicyStatus = null;
         NotifyChanged();
     }
+
+    private bool CanEditSavedContext => _firstTimeContext is null && _savedContextPolicy is not null &&
+        FirstTimeContextModel?.ContextWindow is > 0;
 
     /// <summary>Opens the SAME Auto/Set Manually editor for an already saved policy so context can
     /// be changed later without repeating setup. The editor is seeded with the saved mode and
@@ -646,13 +654,14 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
     /// without a confirmed saved policy exposes no edit action.</summary>
     public bool BeginContextPolicyEdit()
     {
-        if (_savedContextPolicy is not { } saved || _firstTimeContext is not null) return false;
+        if (!CanEditSavedContext || _savedContextPolicy is not { } saved ||
+            FirstTimeContextModel is not { ContextWindow: > 0 } model) return false;
         var requested = saved.Mode == HomeModelContextPolicyMode.Manual
             ? saved.EffectiveTokens
             : HomeModelContextPolicy.InitialManualTokens(saved.ModelCapacity);
         _firstTimeContext = new(saved.StableKey,
-            CompactCatalogueModel?.DisplayName ?? SelectedRuntimeModel?.DisplayName ?? "",
-            saved.ModelCapacity, saved.Mode, requested, saved.EffectiveTokens, null,
+            model.DisplayName,
+            model.ContextWindow.Value, saved.Mode, requested, saved.EffectiveTokens, null,
             HasChoice: true, saved.Revision);
         _editingContextPolicy = true;
         _compactSections[(CompactRole, "setup")] = true;
@@ -863,9 +872,9 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
             Surface.ApplyState(_editor.Current);
             await ApplyEffectiveReasoningAsync(cancellationToken);
             if (result.Succeeded && CanPublish()) await LoadCatalogueAsync(cancellationToken);
-            if (result.Succeeded && CanPublish()) await RefreshContextPolicyAsync(cancellationToken);
             if (result.Succeeded && CanPublish() && _conversationSource is not null)
                 await RefreshConversationAsync(cancellationToken);
+            if (result.Succeeded && CanPublish()) await RefreshContextPolicyAsync(cancellationToken);
             if (result.Succeeded && CanPublish()) await ObserveRuntimeAsync(cancellationToken);
         }
         return result;
@@ -1058,7 +1067,7 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
     {
         if (_contextPolicyRepository is null || !CanPublish()) return;
         if (_actor is not { ProfileId: { Length: > 0 } profileId }) return;
-        if (Surface.FirstTimeContextModel is not { } model
+        if (Surface.SessionModel is not { } model
             || string.IsNullOrWhiteSpace(model.ProviderId) || string.IsNullOrWhiteSpace(model.ModelId))
             return;
         var stableKey = HomeModelContextPolicyRepository.ProfileKey(profileId,
@@ -1070,11 +1079,17 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
             if (!CanPublish()) return;
             // Revalidate the exact model after the awaited read: a role/model switch during the read
             // must not publish a policy for the previous selection.
-            if (Surface.FirstTimeContextModel is not { } current
+            if (Surface.SessionModel is not { } current
                 || !string.Equals(current.ProviderId, model.ProviderId, StringComparison.Ordinal)
                 || !string.Equals(current.ModelId, model.ModelId, StringComparison.Ordinal))
                 return;
-            Surface.ApplyFirstTimeContext(stableKey, model.DisplayName, capacity, existing);
+            // Conversation-only selections are read-only. For an unreported cloud
+            // maximum the profile editor owns the manual budget, never Auto.
+            if (Surface.FirstTimeContextModel is null || (current.IsLocal == false && capacity == 0))
+                Surface.ApplySavedContextPolicy(existing is not null && existing.StableKey == stableKey &&
+                    HomeModelContextPolicy.AppliesTo(existing, capacity, current.IsLocal == false) ? existing : null);
+            else
+                Surface.ApplyFirstTimeContext(stableKey, model.DisplayName, capacity, existing);
         }
         catch (OperationCanceledException) { throw; }
         catch (InvalidDataException)

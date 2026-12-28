@@ -505,12 +505,15 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             {
                 var selectedName = _selectedModel?.Name ?? _preferences.DefaultModel;
                 _selectedModel = models.FirstOrDefault(model => model.Name.Equals(selectedName, StringComparison.OrdinalIgnoreCase)) ??
-                    (string.IsNullOrWhiteSpace(selectedName) ? models.FirstOrDefault() : null);
+                    // Catalogue ordering must never opt a new conversation into a cloud provider.
+                    (string.IsNullOrWhiteSpace(selectedName) ? models.FirstOrDefault(model =>
+                        model.ProviderIdentity is { IsLocal: true } && model.Supports(ToolCapability.Text)) : null);
             }
             var admittedSelected = _selectedModel is null ? null : AdmittedCatalogueEntry(_selectedModel);
             _modelAvailability = admittedSelected is null ? ChatModelAvailability.Unavailable : ChatModelAvailability.Available;
             _modelAvailabilityCause = null;
-            SetProjectionStatus(_selectedModel is null ? NoLocalModelStatus
+            SetProjectionStatus(_selectedModel is null
+                ? models.Any(model => model.Supports(ToolCapability.Text)) ? "Choose a model to send a message." : NoLocalModelStatus
                 : _modelAvailability == ChatModelAvailability.Unavailable
                     ? "The selected model is unavailable. Refresh the model list or choose another model."
                     : null);

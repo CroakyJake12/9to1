@@ -22,8 +22,22 @@ public sealed partial class HomeDiscoverPage
     private bool _savedProfilesBusy;
     private long _savedProfilesEpoch;
 
+    private readonly Dictionary<string, HomeModelContextPolicyRecord> _catalogueLimits = new(StringComparer.Ordinal);
+
+    private string ContextSummary(HomeDiscoverModel model)
+    {
+        var key = new ModelIdentity(model.Identity.ProviderId, model.Identity.ModelId).StableKey;
+        if (_catalogueLimits.TryGetValue(key, out var policy) &&
+            HomeModelContextPolicy.AppliesTo(policy, model.ContextLimit, model.Locality == HomeDiscoverLocality.Cloud))
+            return $"{policy.EffectiveTokens:N0} token limit";
+        return model.ContextLimit is > 0 and var capacity ? $"{capacity:N0} token capacity" :
+            model.Locality == HomeDiscoverLocality.Cloud && model.InitialCloudBudget is > 0 and var budget
+                ? $"{budget:N0} token budget" : "Context unreported";
+    }
+
     private async Task ReadSavedProfilesAsync(long epoch, CancellationToken token)
     {
+        _catalogueLimits.Clear();
         if (_modelProfiles is null || _currentProfile is null)
         {
             _savedProfilesStatus = "Model profiles are unavailable in this view.";
@@ -46,6 +60,25 @@ public sealed partial class HomeDiscoverPage
             if (epoch != _savedProfilesEpoch || !_active) return;
             _savedProfiles = HomeModelProfileCatalogue.Project(saved).ToArray();
             _savedProfilesStatus = null;
+            if (_contextPolicies is not null)
+            {
+                var keys = _catalogueModels.Select(model => new ModelIdentity(
+                        model.Identity.ProviderId, model.Identity.ModelId).StableKey)
+                    .Distinct(StringComparer.Ordinal).ToDictionary(key => HomeModelContextPolicyRepository.ProfileKey(
+                        profileId, key), key => key, StringComparer.Ordinal);
+                try
+                {
+                    var policies = await AwaitDiscoverSourceAsync(_contextPolicies.GetManyAsync(keys.Keys, token));
+                    if (epoch != _savedProfilesEpoch || !_active) return;
+                    foreach (var (key, policy) in policies)
+                        if (keys.TryGetValue(key, out var id)) _catalogueLimits[id] = policy;
+                }
+                catch (Exception error) when (error is InvalidDataException or InvalidOperationException or System.Text.Json.JsonException)
+                {
+                    if (epoch == _savedProfilesEpoch && _active)
+                        _savedProfilesStatus = "Saved context limits are unavailable. Refresh to try again.";
+                }
+            }
         }
         catch (OperationCanceledException) { throw; }
         catch (InvalidDataException)
@@ -63,7 +96,7 @@ public sealed partial class HomeDiscoverPage
             if (epoch == _savedProfilesEpoch)
             {
                 _savedProfilesBusy = false;
-                RefreshSavedProfiles();
+                RefreshPresentation();
             }
         }
     }

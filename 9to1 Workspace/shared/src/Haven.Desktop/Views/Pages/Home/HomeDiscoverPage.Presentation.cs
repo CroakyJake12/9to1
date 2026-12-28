@@ -114,7 +114,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
                 : model.Locality == HomeDiscoverLocality.Cloud ? "Cloud" : AvailabilityLabel(model.InstallState),
             "connection" => ConnectionLabel(model.ConnectionState),
             "routesummary" => model.Identity.ProviderId + " · " + LocationLabel(model.Locality) + " · " +
-                (model.ContextLimit is { } capacity ? $"{capacity:N0} token context" : "Context unreported"),
+                ContextSummary(model),
             "needsattention" => model.ConnectionState != HomeDiscoverConnectionState.Connected,
             "attention" => ConnectionLabel(model.ConnectionState),
             "capabilities" => model.Capabilities is { Count: > 0 }

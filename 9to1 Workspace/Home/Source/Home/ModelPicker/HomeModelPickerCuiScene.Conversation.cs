@@ -28,8 +28,11 @@ public sealed partial class HomeModelPickerCuiSurface
     {
         // An unavailable/stale read must never leave the old rows actionable. The user's
         // presentation-only query survives refresh, role changes and compact/settings switches.
+        var previous = SessionModel;
         _conversation = result.Succeeded && result.Value is { } snapshot
             ? snapshot with { Specialists = Array.AsReadOnly(snapshot.Specialists.ToArray()) } : null;
+        if (CompactIdentity is null && previous != SessionModel)
+            _savedContextPolicy = null;
         _conversationMessage = result.Succeeded ? "" : result.Message;
         NotifyChanged();
     }
@@ -57,7 +60,9 @@ public sealed partial class HomeModelPickerCuiSurface
         }
     }
 
-    private string ConversationContext => ConversationModel is { ContextWindow: > 0 } model
+    private string ConversationContext => SessionModel?.IsLocal == false
+        ? "Token usage is unavailable for this conversation."
+        : ConversationModel is { ContextWindow: > 0 } model
         ? string.Equals(model.ProviderId, "dulche-local", StringComparison.Ordinal)
             ? $"Configured context: {model.ContextWindow.Value:N0} tokens."
             : $"Selected Chat model capacity: {model.ContextWindow.Value:N0} tokens."
@@ -66,6 +71,7 @@ public sealed partial class HomeModelPickerCuiSurface
 
     private string ContextChangeMessage => ConversationModel is { ProviderId: "dulche-local" }
         ? "Context is pinned to Dulche's configured profile here. Changing it needs a guarded runtime transaction; this picker cannot reload it. Conversation usage is not reported here."
+        : SessionModel?.IsLocal == false ? "Edit this model’s limit in Models → Model profile."
         : "Context changes and conversation usage are not available from this model's current owner.";
 
     private bool TryGetConversationValue(string path, out object? value)

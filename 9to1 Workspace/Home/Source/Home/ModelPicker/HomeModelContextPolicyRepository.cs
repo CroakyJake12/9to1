@@ -27,6 +27,17 @@ public interface IHomeModelContextPolicyRepository
 {
     Task<HomeModelContextPolicyRecord?> GetAsync(string stableKey, CancellationToken cancellationToken = default);
 
+    // The catalogue must not read the whole state store once per row.
+    async Task<IReadOnlyDictionary<string, HomeModelContextPolicyRecord>> GetManyAsync(
+        IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default)
+    {
+        var saved = new Dictionary<string, HomeModelContextPolicyRecord>(StringComparer.Ordinal);
+        foreach (var key in keys)
+            if (await GetAsync(key, cancellationToken).ConfigureAwait(false) is { } policy)
+                saved[key] = policy;
+        return saved;
+    }
+
     /// <summary>Saves the policy only when <paramref name="expectedRevision"/> still matches the
     /// stored record (zero for a first save). Returns null on a stale revision/refusal so the caller
     /// can surface a conflict instead of overwriting a concurrent profile change.</summary>
@@ -53,6 +64,23 @@ public sealed class HomeModelContextPolicyRepository(IHomeCoreStateStore store) 
             throw new InvalidOperationException(read.Failure?.Message ?? "Home context-policy state unavailable.");
         var envelope = read.State!.Records.SingleOrDefault(record => record.RecordId == RecordId(stableKey));
         return envelope is null ? null : Decode(envelope);
+    }
+
+    public async Task<IReadOnlyDictionary<string, HomeModelContextPolicyRecord>> GetManyAsync(
+        IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default)
+    {
+        var selected = keys.Select(RecordId).ToHashSet(StringComparer.Ordinal);
+        var saved = new Dictionary<string, HomeModelContextPolicyRecord>(StringComparer.Ordinal);
+        if (selected.Count == 0) return saved;
+        var read = await store.ReadAsync(cancellationToken).ConfigureAwait(false);
+        if (!read.IsSuccess)
+            throw new InvalidOperationException("Home context-policy state unavailable.");
+        foreach (var envelope in read.State!.Records.Where(item => selected.Contains(item.RecordId)))
+        {
+            var policy = Decode(envelope);
+            saved.Add(policy.StableKey, policy);
+        }
+        return saved;
     }
 
     public async Task<HomeModelContextPolicyRecord?> SaveAsync(HomeModelContextPolicyRecord record,

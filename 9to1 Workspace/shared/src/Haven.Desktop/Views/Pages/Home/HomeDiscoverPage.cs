@@ -285,13 +285,13 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
         return (++_generation, _readCancellation.Token);
     }
     private bool Current(long generation, CancellationToken token) => !_disposed && !_work.IsRetiring && !token.IsCancellationRequested && generation == _generation;
-    private static string Describe(HomeDiscoverModel model) =>
+    private string Describe(HomeDiscoverModel model) =>
         $"{model.DisplayName ?? model.Name} · {model.Identity.ProviderId}\n" +
         $"Model ID: {model.Identity.ModelId} · {model.Locality} · {model.InstallState} · {model.ConnectionState}\n" +
         $"Architecture: {model.Architecture ?? "Unknown"} · Parameters: {model.ParameterInformation ?? "Unknown"} · Format: {model.QuantizationOrFormat ?? "Unknown"}\n" +
-        $"Context: {model.ContextLimit?.ToString() ?? "Unknown"} · Cost: {model.CostClass ?? "Unknown"} · Residency: {model.Residency ?? "Unknown"}\n" +
+        $"Context: {ContextSummary(model)} · Cost: {model.CostClass ?? "Unknown"} · Residency: {model.Residency ?? "Unknown"}\n" +
         $"Capabilities: {(model.Capabilities is { Count: > 0 } ? string.Join(", ", model.Capabilities.Order()) : "Unknown")}";
-    public void Deactivate() { ClearCloudInput(); _active = false; _shortlist = null; _reviewingDownload = false; _recommendationGeneration++; _huggingFaceActivated = false; _generation++; _modelDetailsEpoch++; _savedProfilesEpoch++; _readCancellation?.Cancel(); _huggingFace.Deactivate(); _dulche?.Deactivate(); RefreshPresentation(); }
+    public void Deactivate() { _catalogueLimits.Clear(); ClearCloudInput(); _active = false; _shortlist = null; _reviewingDownload = false; _recommendationGeneration++; _huggingFaceActivated = false; _generation++; _modelDetailsEpoch++; _savedProfilesEpoch++; _readCancellation?.Cancel(); _huggingFace.Deactivate(); _dulche?.Deactivate(); RefreshPresentation(); }
     public Task? OriginalClose => _work.OriginalClose;
     public Task<bool> TryPrepareToCloseAsync(CancellationToken cancellationToken)
     {
