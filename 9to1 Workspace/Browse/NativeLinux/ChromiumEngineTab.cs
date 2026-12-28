@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Text.Json;
 using Avalonia.Controls;
@@ -50,6 +51,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
     private readonly Dictionary<string, int> _lifecycleCounts = new(StringComparer.Ordinal);
     private long _framesAccepted;
     private bool _firstFrameReported;
+    private bool _retryGeometry;
     private int _publishDiagCount;
     private string? _lastKeyText;
     private ChromiumViewport _viewport = ChromiumViewport.Default;
@@ -258,6 +260,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         {
             _frameViewport = viewport;
             _lastStreamFrame = null;
+            _retryGeometry = true;
         }
         if (_view is ChromiumEngineSurface surface)
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => surface.ApplyViewport(viewport)).GetTask().ConfigureAwait(false);
@@ -702,6 +705,19 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         _ = QueueInputAsync(() => SendBrowserAsync("Target.closeTarget",
             new Dictionary<string, object?> { ["targetId"] = targetId }, CancellationToken.None));
 
+    // CDP sometimes associates the new CSS metadata with a frame from the
+    // old compositor on resize. Check PNG geometry before decoding. Allow
+    // harmless rounding at fractional scales and compositor alignment.
+    private static bool FitsViewport(ReadOnlySpan<byte> frame, ChromiumViewport view, bool stream)
+    {
+        if (frame.Length < 24 || BinaryPrimitives.ReadUInt64BigEndian(frame) != 0x89504e470d0a1a0aUL ||
+            !frame[12..16].SequenceEqual("IHDR"u8)) return false;
+        var w = BinaryPrimitives.ReadUInt32BigEndian(frame[16..]);
+        var h = BinaryPrimitives.ReadUInt32BigEndian(frame[20..]);
+        return Math.Abs((long)w - (stream ? view.ScaledCaptureWidth : view.CaptureWidth)) <= 2 &&
+            Math.Abs((long)h - (stream ? view.ScaledCaptureHeight : view.CaptureHeight)) <= 2;
+    }
+
     private void HandleScreencastFrame(JsonElement parameters)
     {
         if (!parameters.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.String) return;
@@ -728,6 +744,16 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
                 // never replace the last correctly sized, interactive frame.
                 if (expected != surface.RequestedViewport || MatchScreencastViewport(parameters, expected) == null) return;
                 var frame = data.GetBytesFromBase64();
+                if (!FitsViewport(frame, expected, stream: true))
+                {
+                    lock (_gate)
+                    {
+                        if (!_retryGeometry || expected != _frameViewport) return;
+                        _retryGeometry = false;
+                    }
+                    RequestSettledCapture();
+                    return;
+                }
                 lock (_gate)
                 {
                     if (_retiring || !_pageVisible || expected != _frameViewport) return;
@@ -858,7 +884,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
                 var png = await CaptureSettledFrameAsync().ConfigureAwait(false);
                 if (Volatile.Read(ref _contentRevision) != revision) continue;
                 Interlocked.Exchange(ref _settledRevision, revision);
-                if (png is null) continue;
+                if (png is null || !FitsViewport(png, viewport, stream: false)) continue;
                 if (!SettledCaptureCanRun()) return;
                 lock (_gate)
                 {
