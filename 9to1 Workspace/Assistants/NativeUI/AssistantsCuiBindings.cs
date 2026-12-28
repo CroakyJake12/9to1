@@ -250,7 +250,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         _projectRows = actual.Candidates.Select((candidate, index) => new OriginalProjectRow(candidate, index)).ToArray();
         _hasMoreProjects = actual.NextContinuation is not null; _publishedProjectSearchRevision = actualSearchRevision;
         _projectLibraryAction = null;
-        _projectStatus = _projectRows.Length == 0
+        _projectStatus = _projectRows.Count == 0
             ? "No matching saved projects. Create a project in Build or try another search."
             : "Choose a saved project to review access. Creating a task requires a separate decision.";
         SetConversationStatus("");

@@ -51,6 +51,10 @@ public sealed partial class DeveloperSavedProjectsPage
             "TeamCanInspect" => TeamAllowed("inspect"),
             "TeamCanStart" => TeamAllowed("start"),
             "TeamCanApply" => TeamAllowed("apply"),
+            "TeamCanDiagnose" => TeamAllowed("diagnose"),
+            "TeamDiagnosisAction" => remote ? "Send diff and diagnostics to cloud" : "Diagnose failure",
+            "TeamHasDiagnosis" => !string.IsNullOrWhiteSpace(task?.Diagnosis),
+            "TeamDiagnosis" => task?.Diagnosis ?? "",
             "TeamCanBuild" => TeamAllowed("publish"),
             "TeamCanCheckpoint" => TeamAllowed("checkpoint"),
             "TeamCanPause" => TeamAllowed("pause"),
@@ -60,7 +64,7 @@ public sealed partial class DeveloperSavedProjectsPage
                 phase == Phase.Plan ? (remote ? "Resume with cloud" : "Resume developer") :
                 remote ? "Start with cloud" : "Start team",
             "TeamTitle" => task?.Brief ?? "",
-            "TeamRepository" => task == null ? "" : $"{task.Tree.Branch}  ·  {task.Tree.Commit[..12]}  ·  {task.Tree.Parts.Length} selected file(s)\n{task.Tree.Root}",
+            "TeamRepository" => task == null ? "" : $"{task.Tree.Branch}  ·  {task.Tree.Commit[..12]}  ·  {task.Tree.Parts.Length} selected {(task.Tree.Parts.Length == 1 ? "file" : "files")}\n{task.Tree.Root}",
             "TeamDestination" => team?.Destination ?? "",
             "TeamDisclosure" => phase == Phase.Built
                 ? remote ? "Review sends the brief, plan and displayed diff to this provider. Charges may apply."

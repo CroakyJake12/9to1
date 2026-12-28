@@ -20,6 +20,7 @@ public sealed record DeveloperWorkforceRun(Guid Id, long Revision, DeveloperWork
     public string Diff { get; init; } = "";
     public DeveloperWorkforceBuild.Receipt? Build { get; init; }
     public string Review { get; init; } = "";
+    public string Diagnosis { get; init; } = "";
     public bool Approved { get; init; }
     public string Note { get; init; } = "";
     public string Patch { get; init; } = "";
@@ -39,6 +40,12 @@ public sealed record DeveloperWorkforceRun(Guid Id, long Revision, DeveloperWork
                 "As coordinator, delegate the smallest concrete edit to the Developer for each requested file number. " +
                 "Assign a precise acceptance check to the Reviewer. Return a plan in at most 90 words. Do not edit.\n" +
                 JsonSerializer.Serialize(new { task = Brief, scope }),
+            DeveloperWorkforcePlan.Role.Developer when Phase == DeveloperWorkforcePhase.Applied &&
+                Build is { Success: false } && Build.DeltaHash == Sha256Hex(Diff) =>
+                "Diagnose the failed publish using the selected diff and compiler diagnostics. " +
+                "Explain the cause and the smallest safe next edit or prerequisite in at most 100 words. " +
+                "Do not claim a fix. Do not run commands.\n" +
+                JsonSerializer.Serialize(new { task = Brief, changes = Diff, diagnostics = Build.Summary }),
             DeveloperWorkforcePlan.Role.Developer =>
                 "As Developer, follow the task and coordinator plan. Call propose_source_edits once if available. " +
                 "Otherwise return only the JSON object {\"edits\":[{\"file\":1,\"before\":\"exact unique text\",\"after\":\"replacement\"}]}. " +
@@ -167,6 +174,8 @@ public sealed partial class DeveloperWorkforceJournal
         if (run.Phase != DeveloperWorkforcePhase.Reviewed || !run.Approved || run.Build?.Success != true ||
             run.Build.DeltaHash != Sha256Hex(run.Diff)) throw new InvalidOperationException("Review this build before checkpointing.");
         var path = Path.Combine(Folder(run), "reviewed-" + run.Build.DeltaHash[..12] + ".patch");
+        if (run.Build.OutputDigest != null && DeveloperWorkforceBuild.OutputDigest(run.Build.Folder) != run.Build.OutputDigest)
+            throw new InvalidDataException("The build outputs changed after review.");
         Atomic(path, Encoding.UTF8.GetBytes(run.Diff));
         return path;
     }

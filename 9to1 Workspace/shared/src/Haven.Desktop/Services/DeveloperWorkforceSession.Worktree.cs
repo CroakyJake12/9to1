@@ -85,6 +85,7 @@ internal sealed partial class DeveloperWorkforceSession
                 "inspect" => Loaded && TaskState == null && Model != null && !string.IsNullOrWhiteSpace(Brief) &&
                     !string.IsNullOrWhiteSpace(Folder) && !string.IsNullOrWhiteSpace(Files),
                 "start" => TaskState is { Phase: Phase.Scope or Phase.Plan or Phase.Built, Attempts: < 10 } && RouteCurrent,
+                "diagnose" => TaskState is { Phase: Phase.Applied, Build.Success: false, Attempts: < 10 } && RouteCurrent,
                 "apply" => TaskState?.Phase == Phase.Proposal,
                 "publish" => TaskState?.Phase == Phase.Applied && DeveloperWorkforceBuild.IsAvailable,
                 "checkpoint" => TaskState is { Phase: Phase.Reviewed, Approved: true },
@@ -132,7 +133,7 @@ internal sealed partial class DeveloperWorkforceSession
                 .Select(group => group.Single()).ToArray();
             Labels = ["Choose a model", .. _models.Select(m => m.Display)];
             _selected = 1 + Array.FindIndex(_models, item => item.Stamp == stamp);
-            Status = TaskState != null ? (RouteCurrent ? TaskState.Note : Destination) :
+            Status = TaskState != null ? (RouteCurrent || TaskState.Phase == Phase.Checkpoint ? TaskState.Note : Destination) :
                 _models.Length == 0 ? "Add an available model in Home → Models first." : "";
         }
 
@@ -204,6 +205,15 @@ internal sealed partial class DeveloperWorkforceSession
                     case "start":
                         await DispatchTeamAsync(publish, token);
                         break;
+                    case "diagnose":
+                        Save(task with { Attempts = task.Attempts + 1 }, "Developer · Reading the failed build…");
+                        await publish();
+                        var analysis = await AskAsync(TaskState!, Role.Developer, Model!, token);
+                        await ActorAsync(token);
+                        if (await treeToVerify.DiffAsync(task.Changes, token) != task.Diff)
+                            throw new InvalidDataException("The working copy changed during diagnosis.");
+                        Save(TaskState! with { Diagnosis = analysis.Answer }, "Diagnosis ready. Review the next step.");
+                        break;
                     case "apply":
                         await ApprovedOperationAsync(task, false, publish, token);
                         break;
@@ -218,7 +228,7 @@ internal sealed partial class DeveloperWorkforceSession
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
-                Status = "Stopped. Open Workforce to resume the last saved step.";
+                Status = "Stopped. Resume when you’re ready.";
                 if (TaskState is { } paused && command == "start")
                 {
                     try { using var lease = _journal!.Acquire(); Save(paused, Status); }
@@ -258,6 +268,12 @@ internal sealed partial class DeveloperWorkforceSession
                 };
                 if (run.Attempts >= 10) throw new InvalidOperationException("This brief reached its turn limit.");
                 Save(run with { Attempts = run.Attempts + 1 }, $"{role} · Turn {run.Attempts + 1} started. Review before resuming.");
+                Status = role switch
+                {
+                    Role.Coordinator => "Coordinator · Planning the task…",
+                    Role.Developer => "Developer · Preparing exact replacements…",
+                    _ => "Reviewer · Checking the working diff against the plan…"
+                };
                 await publish();
                 var active = TaskState!;
                 var route = Model!;
@@ -331,7 +347,7 @@ internal sealed partial class DeveloperWorkforceSession
                     var receipt = await DeveloperWorkforceBuild.PublishAsync(task.Tree, task.Changes, task.Diff,
                         journal.Folder(task), token);
                     detail = receipt.Success ? "Guarded publish completed." : "Build failed. See the local diagnostics.";
-                    Save(task with { Phase = receipt.Success ? Phase.Built : Phase.Applied, Build = receipt }, detail);
+                    Save(task with { Phase = receipt.Success ? Phase.Built : Phase.Applied, Build = receipt, Diagnosis = "" }, detail);
                     if (receipt.Success) outcome = HomePermissionRequestState.Succeeded;
                 }
                 else
@@ -389,7 +405,7 @@ internal sealed partial class DeveloperWorkforceSession
             var budget = role == Role.Developer ? 2048 : 1024;
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
             limit.CancelAfter(TimeSpan.FromSeconds(120));
-            var proposal = role == Role.Developer && model.Remote != null ? new HomeAppAiServices.WorkforceProposal() : null;
+            var proposal = role == Role.Developer && current.Phase == Phase.Plan && model.Remote != null ? new HomeAppAiServices.WorkforceProposal() : null;
             if (model.Remote is { } remote) await cloud.CheckBudgetAsync(remote, prompt, budget, limit.Token);
             using var turn = model.Remote is { } choice
                 ? _factory!.CreateWorktreeTurn(context, context, model.Model, choice.Name, prompt,

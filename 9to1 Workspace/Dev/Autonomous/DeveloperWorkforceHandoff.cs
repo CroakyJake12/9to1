@@ -78,6 +78,8 @@ public sealed partial class DeveloperWorkforceJournal
         if (new FileInfo(receipt) is { LinkTarget: not null } or { Length: > 65536 } || new DirectoryInfo(desktop).LinkTarget != null ||
             !File.Exists(Path.Combine(desktop, "Haven.dll")) || !File.Exists(Path.Combine(desktop, "Haven")))
             throw new InvalidDataException("The guarded publish is no longer available.");
+        if (build.OutputDigest != null && DeveloperWorkforceBuild.OutputDigest(build.Folder) != build.OutputDigest)
+            throw new InvalidDataException("Published files no longer match their build.");
         using var document = JsonDocument.Parse(File.ReadAllBytes(receipt));
         var root = document.RootElement;
         var command = root.GetProperty("command").EnumerateArray().Select(value => value.GetString()).ToArray();

@@ -560,6 +560,9 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             ? "Files" : request?.Scope.ActionName switch
         {
             "dev.project.source.read" or "dev.project.registered.source.read" => "Read project files",
+            "dev.workforce.apply" => "Apply the reviewed Workforce edits",
+            "dev.workforce.publish" => "Run a guarded desktop build",
+            "dev.workforce.suggest" => "Save the assistant’s brief for review",
             "dev.project.selected-file.read" => "Open this source file",
             "dev.project.stacks-virtual.read" when readStacksFile => "Read this file once",
             "files.stacks.branch-working-edit" when saveStacksBranch => "Save this file to its branch",

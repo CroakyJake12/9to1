@@ -9,7 +9,24 @@ namespace HavenOS.Apps.Dev.Autonomous;
 /// supply executable paths, projects, environment settings or switches.</summary>
 public static class DeveloperWorkforceBuild
 {
-    public sealed record Receipt(bool Success, string Folder, string Summary, string DeltaHash);
+    public sealed record Receipt(bool Success, string Folder, string Summary, string DeltaHash)
+    {
+        public string? OutputDigest { get; init; }
+    }
+
+    internal static string OutputDigest(string output)
+    {
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        foreach (var name in new[] { "publish.log.guard.json", "desktop/Haven", "desktop/Haven.dll" })
+        {
+            var item = Path.Combine(output, name);
+            if (new FileInfo(item) is { LinkTarget: not null } or { Length: > 512_000_000 })
+                throw new InvalidDataException("The saved publish changed.");
+            using var input = File.OpenRead(item);
+            hash.AppendData(System.Security.Cryptography.SHA256.HashData(input));
+        }
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
     private static readonly Regex Diagnostic = new(
         @"\b(?:error|warning) [A-Z]{1,12}[0-9]{2,6}\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
         TimeSpan.FromMilliseconds(100));
@@ -91,10 +108,10 @@ public static class DeveloperWorkforceBuild
             .Where(line => !DeveloperWorkforceRedaction.ContainsSecret(line))
             .OrderByDescending(line => line.Contains("error ", StringComparison.OrdinalIgnoreCase)).Take(4)
             .Select(line => line[..Math.Min(line.Length, 420)]);
-        var summary = success ? "Desktop published · guard passed" :
+        var summary = success ? $"Desktop published · exit 0 · {root.GetProperty("seconds").GetDouble():F1} seconds" :
             $"Publish failed · exit {build.ExitCode}. Inspect publish.log and the guard receipt.";
         return new(success, output, string.Join("\n", lines.Prepend(summary)),
-            DeveloperAutonomousMissionStore.Sha256Hex(expectedDiff));
+            DeveloperAutonomousMissionStore.Sha256Hex(expectedDiff)) { OutputDigest = success ? OutputDigest(output) : null };
     }
 
     private static long Available(string path)

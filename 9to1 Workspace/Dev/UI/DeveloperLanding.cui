@@ -98,6 +98,7 @@
               <Container Type="Wrap" CellGap="10">
                 <Button Content="{Binding TeamStartLabel}" Action="dev.workforce.start" IsVisible="{Binding TeamCanStart}" AccentRole="Primary" />
                 <Button Content="Review and apply" Action="dev.workforce.apply" IsVisible="{Binding TeamCanApply}" AccentRole="Primary" />
+                <Button Content="{Binding TeamDiagnosisAction}" Action="dev.workforce.diagnose" IsVisible="{Binding TeamCanDiagnose}" />
                 <Button Content="Run guarded build" Action="dev.workforce.publish" IsVisible="{Binding TeamCanBuild}" AccentRole="Primary" />
                 <Button Content="Save checkpoint" Action="dev.workforce.checkpoint" IsVisible="{Binding TeamCanCheckpoint}" AccentRole="Primary" />
                 <Button Content="Pause after turn" Action="dev.workforce.pause" IsVisible="{Binding TeamCanPause}" />
@@ -113,6 +114,10 @@
             <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding TeamHasReview}">
               <Text Text="Reviewer" FontWeight="750" FontSize="16" />
               <Text Text="{Binding TeamReview}" TextWrapping="Wrap" />
+            </Container>
+            <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding TeamHasDiagnosis}">
+              <Text Text="Developer diagnosis" FontWeight="750" FontSize="16" />
+              <Text Text="{Binding TeamDiagnosis}" TextWrapping="Wrap" />
             </Container>
             <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding TeamHasBuild}">
               <Text Text="Build output" FontWeight="750" FontSize="16" />
