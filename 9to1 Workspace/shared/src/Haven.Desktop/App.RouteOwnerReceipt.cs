@@ -144,7 +144,10 @@ public sealed partial class App
         // Parser provenance uses the exact decoded text. Match it against a real loaded
         // first-party embedded resource, then report its raw bytes hash. No arbitrary
         // sourceName or unmatched hash (which might describe a user-authored layout) escapes.
-        if (origin.ParsedTextSha256 is not { } expected) return new { status = "unknown", reason = "no-parser-fingerprint" };
+        if (origin.Compiled is { } compiled && IsFirstPartyName(compiled.EmbeddedBundle.AssemblyName))
+            return new { status = "admitted-compiled-embedded-document", compilerDeclaredSource = compiled.Source,
+                compilerDeclaredSourceSha256 = compiled.DeclaredSourceSha256, embeddedBundle = compiled.EmbeddedBundle };
+        if (origin.ParsedTextSha256 is not { } expected) return new { status = "unknown", reason = "no-embedded-provenance" };
         var file = Path.GetFileName(origin.SourceName);
         if (string.IsNullOrWhiteSpace(file) || !file.EndsWith(".cui", StringComparison.OrdinalIgnoreCase))
             return new { status = "unknown", reason = "no-cui-resource-name" };
@@ -176,10 +179,12 @@ public sealed partial class App
         static bool IsFirstParty(Assembly assembly)
         {
             if (assembly.IsDynamic) return false;
-            var name = assembly.GetName().Name ?? "";
-            return name == "Haven" || name.StartsWith("Haven.", StringComparison.Ordinal) || name.StartsWith("HavenOS.", StringComparison.Ordinal) ||
-                name.StartsWith("CakeOS.", StringComparison.Ordinal) || name.StartsWith("NineToOne.", StringComparison.Ordinal);
+            return IsFirstPartyName(assembly.GetName().Name ?? "");
         }
     }
+
+    private static bool IsFirstPartyName(string name) => name == "Haven" || name.StartsWith("Haven.", StringComparison.Ordinal) ||
+        name.StartsWith("HavenOS.", StringComparison.Ordinal) || name.StartsWith("CakeOS.", StringComparison.Ordinal) ||
+        name.StartsWith("NineToOne.", StringComparison.Ordinal);
 #endif
 }

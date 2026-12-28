@@ -66,8 +66,13 @@ public static class BoardsCuiDocuments
                 throw RuntimeAdmission(admission.Code, admission.Message, MainSourceName);
             }
             CuiRuntimeCompatibility.ValidateArtifactHostSupport(artifact, Span(MainSourceName));
-            documents.AddRange(artifact.Documents.Select(document =>
-                (document.Source, document.Semantics.ToCuiDocument())));
+            var diagnostic = CuiEmbeddedLayoutProvenance.CaptureBundle(artifactAssembly, CuiCompiledArtifactCodec.ResourceLogicalName, v2Bytes);
+            foreach (var document in artifact.Documents)
+            {
+                var semantics = document.Semantics.ToCuiDocument();
+                diagnostic?.RecordDocument(semantics, document.Source, document.Sha256);
+                documents.Add((document.Source, semantics));
+            }
         }
 
         var v1Bytes = ReadEmbeddedArtifact(artifactAssembly, CuiCompiledArtifactCodec.V1ResourceLogicalName);
@@ -80,7 +85,12 @@ public static class BoardsCuiDocuments
                 throw RuntimeAdmission(admission.Code, admission.Message, MainSourceName);
             }
             CuiRuntimeCompatibility.ValidateArtifactHostSupport(artifact, Span(MainSourceName));
-            documents.AddRange(artifact.Documents.Select(document => (document.Source, document.Semantics)));
+            var diagnostic = CuiEmbeddedLayoutProvenance.CaptureBundle(artifactAssembly, CuiCompiledArtifactCodec.V1ResourceLogicalName, v1Bytes);
+            foreach (var document in artifact.Documents)
+            {
+                diagnostic?.RecordDocument(document.Semantics, document.Source, document.Sha256);
+                documents.Add((document.Source, document.Semantics));
+            }
         }
 
         var result = new Dictionary<string, CuiDocument>(StringComparer.Ordinal);

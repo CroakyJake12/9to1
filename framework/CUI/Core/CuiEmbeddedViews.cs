@@ -9,6 +9,7 @@ namespace CakeOS.Cui;
 public sealed class CuiEmbeddedViews
 {
     private readonly Lazy<CuiCompiledArtifact> _bundle;
+    private CuiEmbeddedLayoutProvenance.Bundle? _diagnosticBundle;
 
     public CuiEmbeddedViews(Assembly assembly, Action<CuiCompiledArtifact>? admitHost = null)
     {
@@ -19,8 +20,10 @@ public sealed class CuiEmbeddedViews
                 ?? throw new InvalidDataException($"The compiled CUI bundle is missing from {assembly.GetName().Name}.");
             using var buffer = new MemoryStream();
             stream.CopyTo(buffer);
-            var bundle = CuiCompiledArtifactCodec.ReadArtifact(buffer.ToArray());
+            var bytes = buffer.ToArray();
+            var bundle = CuiCompiledArtifactCodec.ReadArtifact(bytes);
             admitHost?.Invoke(bundle);
+            _diagnosticBundle = CuiEmbeddedLayoutProvenance.CaptureBundle(assembly, CuiCompiledArtifactCodec.ResourceLogicalName, bytes);
             return bundle;
         }, LazyThreadSafetyMode.ExecutionAndPublication);
     }
@@ -35,6 +38,7 @@ public sealed class CuiEmbeddedViews
             throw new InvalidDataException($"The stateful view '{source}' requires CUI ABI 2.");
         var view = item.Semantics.ToCuiDocument();
         if (view.Components.Count == 0) throw new InvalidDataException($"The compiled CUI view '{source}' is empty.");
+        _diagnosticBundle?.RecordDocument(view, item.Source, item.Sha256);
         return view;
     }
 }

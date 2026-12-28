@@ -26,7 +26,8 @@ public sealed partial class CuiControlLoader : IDisposable
 {
     private readonly CuiControlRegistry _controlRegistry;
     /// <summary>Diagnostic evidence of the exact successfully loaded root, not a registration or authority.</summary>
-    public sealed record LoadedSourceOrigin(string SourceName, string? ParsedTextSha256, string? DispatcherType);
+    public sealed record LoadedSourceOrigin(string SourceName, string? ParsedTextSha256, string? DispatcherType,
+        CuiEmbeddedLayoutProvenance.DocumentOrigin? Compiled);
     private sealed record LoadedSourceStamp(WeakReference<CuiControlLoader> Loader, LoadedSourceOrigin Origin);
     private static readonly ConditionalWeakTable<Control, LoadedSourceStamp> LoadedSources = new();
     public static LoadedSourceOrigin? ObserveLoadedSource(Control root)
@@ -705,7 +706,8 @@ public sealed partial class CuiControlLoader : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         var generation = ++_loadGeneration;
         var origin = string.Equals(Environment.GetEnvironmentVariable("HAVEN_ROUTE_OWNER_RECEIPT"), "1", StringComparison.Ordinal)
-            ? new LoadedSourceOrigin(document.SourceName, CuiRichParser.TryGetParsedSourceFingerprint(document), _actionDispatcher?.GetType().FullName)
+            ? new LoadedSourceOrigin(document.SourceName, CuiRichParser.TryGetParsedSourceFingerprint(document),
+                _actionDispatcher?.GetType().FullName, CuiEmbeddedLayoutProvenance.Observe(document))
             : null;
         if (!CuiProjectItems.IsCuiSourceFamily(document.SourceName))
             throw new CuiRuntimeLoadException(new CuiDiagnostic("CUIR051", CuiDiagnosticSeverity.Error, "Production CUI loading rejects non-CUI/AXAML/HUI application input.", document.Span));
