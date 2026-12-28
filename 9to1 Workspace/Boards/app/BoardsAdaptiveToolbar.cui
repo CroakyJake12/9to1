@@ -179,7 +179,7 @@
         </Container>
         <Container ID="AdaptiveDrawingSection" Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" Active="{Binding DrawingMode}">
           <Container Type="Menu" ID="AdaptiveDrawingSection_Menu">
-            <Button Type="Menu Item" Content="{Binding InkLabel}" Height="32" Padding="7 0" AccessibleName="Drawing tool" ID="AdaptiveDrawingSection_Menu_Drawing_tool">
+            <Button Type="Menu Item" Content="" IconSource="{Binding InkToolIcon}" IconOnly="True" Width="32" IconSize="18" Height="32" Padding="0" Tooltip="{Binding InkLabel}" AccessibleName="Drawing tool" ID="AdaptiveDrawingSection_Menu_Drawing_tool">
               <Button Content="Pen" Action="InkPen" Type="Menu Item" AccessibleName="Pen drawing tool" IconSource="icon:pen" IconSize="18" ID="AdaptiveDrawingSection_Menu_Drawing_tool_InkPen" />
               <Button Content="Highlighter" Action="InkHighlighter" Type="Menu Item" AccessibleName="Highlighter drawing tool" IconSource="icon:highlighter" IconSize="18" ID="AdaptiveDrawingSection_Menu_Drawing_tool_InkHighlighter" />
               <Button Content="Eraser" Action="InkEraser" Type="Menu Item" AccessibleName="Eraser drawing tool" IconSource="icon:eraser" IconSize="18" ID="AdaptiveDrawingSection_Menu_Drawing_tool_InkEraser" />
@@ -195,23 +195,23 @@
             </Button>
           </Container>
           <Container Type="Menu" ID="AdaptiveDrawingSection_Menu_3">
-            <Button Type="Menu Item" Content="Ink colour" Height="32" Padding="7 0" AccessibleName="Ink colour" ID="AdaptiveDrawingSection_Menu_3_Ink_colour">
-              <Button Content="Black" Action="InkColor#FF111111" Type="Menu Item" AccessibleName="Black ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FF111111" />
-              <Button Content="Dark grey" Action="InkColor#FF5F6368" Type="Menu Item" AccessibleName="Dark grey ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FF5F6368" />
-              <Button Content="Grey" Action="InkColor#FF9AA0A6" Type="Menu Item" AccessibleName="Grey ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FF9AA0A6" />
-              <Button Content="Red" Action="InkColor#FFD32F2F" Type="Menu Item" AccessibleName="Red ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FFD32F2F" />
-              <Button Content="Orange" Action="InkColor#FFE8710A" Type="Menu Item" AccessibleName="Orange ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FFE8710A" />
-              <Button Content="Green" Action="InkColor#FF1E8E3E" Type="Menu Item" AccessibleName="Green ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FF1E8E3E" />
-              <Button Content="Blue" Action="InkColor#FF1A73E8" Type="Menu Item" AccessibleName="Blue ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FF1A73E8" />
-              <Button Content="Purple" Action="InkColor#FF9334E6" Type="Menu Item" AccessibleName="Purple ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FF9334E6" />
-              <Button Content="White" Action="InkColor#FFFFFFFF" Type="Menu Item" AccessibleName="White ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FFFFFFFF" />
-              <Button Content="Yellow" Action="InkColor#FFF9AB00" Type="Menu Item" AccessibleName="Yellow ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FFF9AB00" />
-              <Button Content="Navy" Action="InkColor#FF1B4F72" Type="Menu Item" AccessibleName="Navy ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FF1B4F72" />
-              <Button Content="Brown" Action="InkColor#FF795548" Type="Menu Item" AccessibleName="Brown ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FF795548" />
+            <Button Type="Menu Item" Content="" IconSource="{Binding InkSwatch}" IconOnly="True" Width="32" IconSize="18" Height="32" Padding="0" Tooltip="Ink colour" AccessibleName="Ink colour" ID="AdaptiveDrawingSection_Menu_3_Ink_colour">
+              <Button Content="Black" Action="InkColor#FF111111" IconSource="swatch:#FF111111" Type="Menu Item" AccessibleName="Black ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FF111111" />
+              <Button Content="Dark grey" Action="InkColor#FF5F6368" IconSource="swatch:#FF5F6368" Type="Menu Item" AccessibleName="Dark grey ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FF5F6368" />
+              <Button Content="Grey" Action="InkColor#FF9AA0A6" IconSource="swatch:#FF9AA0A6" Type="Menu Item" AccessibleName="Grey ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FF9AA0A6" />
+              <Button Content="Red" Action="InkColor#FFD32F2F" IconSource="swatch:#FFD32F2F" Type="Menu Item" AccessibleName="Red ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FFD32F2F" />
+              <Button Content="Orange" Action="InkColor#FFE8710A" IconSource="swatch:#FFE8710A" Type="Menu Item" AccessibleName="Orange ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FFE8710A" />
+              <Button Content="Green" Action="InkColor#FF1E8E3E" IconSource="swatch:#FF1E8E3E" Type="Menu Item" AccessibleName="Green ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FF1E8E3E" />
+              <Button Content="Blue" Action="InkColor#FF1A73E8" IconSource="swatch:#FF1A73E8" Type="Menu Item" AccessibleName="Blue ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FF1A73E8" />
+              <Button Content="Purple" Action="InkColor#FF9334E6" IconSource="swatch:#FF9334E6" Type="Menu Item" AccessibleName="Purple ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FF9334E6" />
+              <Button Content="White" Action="InkColor#FFFFFFFF" IconSource="swatch:#FFFFFFFF" Type="Menu Item" AccessibleName="White ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FFFFFFFF" />
+              <Button Content="Yellow" Action="InkColor#FFF9AB00" IconSource="swatch:#FFF9AB00" Type="Menu Item" AccessibleName="Yellow ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FFF9AB00" />
+              <Button Content="Navy" Action="InkColor#FF1B4F72" IconSource="swatch:#FF1B4F72" Type="Menu Item" AccessibleName="Navy ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FF1B4F72" />
+              <Button Content="Brown" Action="InkColor#FF795548" IconSource="swatch:#FF795548" Type="Menu Item" AccessibleName="Brown ink" ID="AdaptiveDrawingSection_Menu_3_Ink_colour_InkColor_FF795548" />
             </Button>
           </Container>
           <Container Type="Menu" ID="AdaptiveDrawingSection_Menu_4">
-            <Button Type="Menu Item" Content="View" Height="32" Padding="7 0" AccessibleName="Drawing view" ID="AdaptiveDrawingSection_Menu_4_Drawing_view">
+            <Button Type="Menu Item" Content="" IconSource="icon:search" IconOnly="True" Width="32" IconSize="18" Height="32" Padding="0" Tooltip="Zoom and drawing history" AccessibleName="Drawing view" ID="AdaptiveDrawingSection_Menu_4_Drawing_view">
               <Button Content="Zoom in" Action="InkZoomIn" Type="Menu Item" AccessibleName="Zoom drawing in" ID="AdaptiveDrawingSection_Menu_4_Drawing_view_InkZoomIn" />
               <Button Content="Zoom out" Action="InkZoomOut" Type="Menu Item" AccessibleName="Zoom drawing out" ID="AdaptiveDrawingSection_Menu_4_Drawing_view_InkZoomOut" />
               <Button Content="Reset view" Action="InkResetView" Type="Menu Item" AccessibleName="Reset drawing view" ID="AdaptiveDrawingSection_Menu_4_Drawing_view_InkResetView" />
@@ -219,7 +219,6 @@
               <Button Content="Redo drawing" Action="Redo" Type="Menu Item" AccessibleName="Redo drawing" Interactive="{Binding CanRedo}" ID="AdaptiveDrawingSection_Menu_4_Drawing_view_Redo" />
             </Button>
           </Container>
-          <Container Type="Overlay" Width="16" Height="4" Background="{Binding InkColor}" VerticalAlignment="Center" ID="AdaptiveDrawingSection_Overlay" />
         </Container>
         <Container ID="AdaptiveObjectSection" Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" Active="{Binding OtherMode}">
           <Text Text="{Binding ObjectLabel}" VerticalAlignment="Center" Margin="8 0" ID="AdaptiveObjectSection_Binding_ObjectLabel" />
@@ -235,7 +234,7 @@
         </Container>
         <!-- Keep Format reachable at every width, including when adjacent groups collapse. -->
         <Container Type="Menu" OverflowHost="always" ID="AdaptivePill_Menu_2">
-          <Button Type="Menu Item" Content="" IconSource="icon:sliders" IconOnly="True" IconSize="18" Width="32" Height="32" Padding="7 0" AccessibleName="Format" ID="OverflowAdaptiveOverflow" Tooltip="Text, paragraph, font, list and alignment controls">
+          <Button Type="Menu Item" Content="" IconSource="icon:more" IconOnly="True" IconSize="18" Width="32" Height="32" Padding="7 0" AccessibleName="Format" ID="OverflowAdaptiveOverflow" Tooltip="Text, paragraph, font, list and alignment controls">
             <Button Active="{Binding TextMode}" Type="Menu Item" Content="Font and style" ID="OverflowAdaptiveOverflow_Font_and_style">
               <Container Type="Vertical Stack" ID="OverflowAdaptiveOverflow_Font_and_style_Vertical_Stack" Tooltip="{Binding TypographyGroupHint}">
                 <Input ID="OverflowAdaptiveStyle" Type="Select" Width="124" Height="32" ItemsSource="{Binding StyleNames}" SelectedIndex="{Binding StyleIndex, mode=TwoWay}" AccessibleName="Paragraph style" MinHeight="32" VerticalAlignment="Center" IsEnabled="{Binding CanUseParagraphStyle}" Tooltip="{Binding StyleControlHint}" />

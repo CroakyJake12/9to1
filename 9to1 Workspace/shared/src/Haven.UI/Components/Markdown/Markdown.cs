@@ -141,7 +141,7 @@ public sealed class Markdown : Container
                     Add(BuildListItem("•", bullet.Groups[1].Value));
                     continue;
                 }
-                if (string.IsNullOrWhiteSpace(line))
+                if (string.IsNullOrWhiteSpace(line) || line.Trim() is "---" or "***" or "___")
                 {
                     FlushParagraph(paragraph);
                     continue;
@@ -334,18 +334,22 @@ public sealed class Markdown : Container
 
     private static string FlattenInline(string text)
     {
-        // Multiplication signs inside equations and code must never become emphasis.
-        var pieces = Regex.Matches(text, "`[^`]+`|" + CuiMathText.Inline, RegexOptions.CultureInvariant);
-        if (pieces.Count == 0) return FlattenProse(text);
-        var result = new StringBuilder();
-        var offset = 0;
-        foreach (Match piece in pieces)
+        // Keep equations and code opaque until prose markers spanning them are paired.
+        // Include literal object markers so user input cannot shift the replacements.
+        var tokens = new Queue<string>();
+        var prose = Regex.Replace(text, "\uFFFC|`[^`]+`|" + CuiMathText.Inline, match =>
         {
-            result.Append(FlattenProse(text[offset..piece.Index]));
-            result.Append(piece.Value[0] == '`' ? piece.Value[1..^1] : CuiMathText.InlineText(piece.Value));
-            offset = piece.Index + piece.Length;
-        }
-        return result.Append(FlattenProse(text[offset..])).ToString();
+            var value = match.Value;
+            tokens.Enqueue(value[0] switch
+            {
+                '\uFFFC' => value,
+                '`' => value[1..^1],
+                _ => CuiMathText.InlineText(value)
+            });
+            return "\uFFFC";
+        }, RegexOptions.CultureInvariant);
+        var flattened = FlattenProse(prose);
+        return tokens.Count == 0 ? flattened : Regex.Replace(flattened, "\uFFFC", _ => tokens.Dequeue());
     }
 
     private static string FlattenProse(string text)

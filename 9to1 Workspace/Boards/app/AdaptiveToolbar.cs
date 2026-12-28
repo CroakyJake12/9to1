@@ -217,6 +217,12 @@ internal static class AdaptiveToolbar
                 "ObjectLabel" => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(block?.Kind ?? "Block"),
                 "ImageFitLabel" => "Fit: " + (block?.Image?.FitMode ?? "contain"),
                 "InkLabel" => target.InkTool,
+                "InkToolIcon" => target.InkTool switch
+                {
+                    "Select" => "icon:select", "Highlighter" => "icon:highlighter",
+                    "Eraser" => "icon:eraser", _ => "icon:pen"
+                },
+                "InkSwatch" => "swatch:" + target.InkColor,
                 "InkWidthLabel" => target.InkWidth.ToString("0.#", CultureInfo.InvariantCulture) + " px",
                 "InkColor" => Brush(target.InkColor),
                 "CanUndo" => target.Session.CanUndo,
