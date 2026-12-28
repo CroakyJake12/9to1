@@ -256,12 +256,18 @@ public sealed partial class WritePage
         var parser = new CuiRichParser(); var document = parser.Parse(reader.ReadToEnd(), "WriteSharedInk.cui");
         if (parser.Diagnostics.Diagnostics.Any(value => value.Severity == CuiDiagnosticSeverity.Error))
             throw new InvalidDataException("The Write drawing CUI resource is invalid.");
-        _sharedInkToolsLoader = new(new CuiControlRegistry());
+        var controls = new CuiControlRegistry();
+        NineToOne.Web.BrowserCanonicalIcons.Register(controls);
+        _sharedInkToolsLoader = new(controls);
         _sharedInkToolsLoader.SetSurface("SharedInk", "write");
         _sharedInkToolsLoader.SetBindingContext(_sharedInkToolBindings); _sharedInkToolsLoader.SetActionDispatcher(_sharedInkToolBindings);
         var loaded = _sharedInkToolsLoader.TryLoad(document);
         if (loaded.Root is null || loaded.Diagnostics.Any(value => value.Severity == CuiDiagnosticSeverity.Error))
-            throw new InvalidDataException("The Write drawing CUI tools could not be materialized.");
+        {
+            var issues = loaded.Diagnostics.Where(d => d.Severity == CuiDiagnosticSeverity.Error)
+                .Take(3).Select(d => $"{d.Code} at line {d.Span.Start.Line}");
+            throw new InvalidDataException("Write drawing controls could not open. " + string.Join(", ", issues));
+        }
         _sharedInkToolsLoader.WireBindings(loaded.Root); _sharedInkToolsRoot = loaded.Root;
         _sharedInkControls.Register(_route.DrawingToolsHost, loaded.Root);
     }
