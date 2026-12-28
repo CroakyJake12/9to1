@@ -247,9 +247,12 @@ public static class ToolbarBuilder
         });
         foreach (var (label, tag) in matches)
         {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, IsHitTestVisible = false };
+            row.Children.Add(BoardsIcons.Glyph(InsertionIcon(tag), 16));
+            row.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
             var item = new Button
             {
-                Content = label,
+                Content = row,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 Background = Brushes.Transparent,
@@ -312,6 +315,25 @@ public static class ToolbarBuilder
         }
     }
 
+
+    private static string InsertionIcon(string tag) => tag switch
+    {
+        "data-linked" or "database-retry" => "database",
+        "database-tabs" or "table" => "table",
+        "database-timeline" => "calendar",
+        "tabber" => "layout",
+        "style:quote" => "quote",
+        "style:code" => "code",
+        "checklist" => "check-circle",
+        "bulleted" => "bulleted-list",
+        "numbered" => "numbered-list",
+        "graph" => "chart",
+        "image" => "image",
+        "attachment" => "paperclip",
+        "freeform" => "box",
+        "divider" => "minus",
+        _ => "format-text"
+    };
 
     private static Control DestinationHeader(string placement, Action changeBack)
     {
