@@ -98,12 +98,12 @@ internal sealed partial class WorkDocumentContextCuiView : ContentControl, IBrow
             var document = new CuiRichParser().Parse(reader.ReadToEnd(), "WorkDocumentContext.cui");
             await Dispatcher.UIThread.InvokeAsync(() =>
                 _host.ShowAsync(new CuiNativeScene(
-                    "work.document-context", "Document assistant", "Work",
+                    "work.document-context", "Document links and review", "Work",
                     document, this, this, ChatComposerReadiness.Instance)));
         }
         catch (Exception exception)
         {
-            Status = "Document assistant could not start: " + exception.Message;
+            Status = "Could not start document review. " + exception.Message;
         }
     }
 
@@ -359,7 +359,7 @@ internal sealed partial class WorkDocumentContextCuiView : ContentControl, IBrow
         }
         if (_service is null)
         {
-            Status = "Document assistant service is unavailable right now.";
+            Status = "Document review is unavailable right now.";
             return;
         }
 

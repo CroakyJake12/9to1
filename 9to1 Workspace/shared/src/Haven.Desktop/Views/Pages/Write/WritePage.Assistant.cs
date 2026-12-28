@@ -107,10 +107,20 @@ public sealed partial class WritePage
 
     private void OnDocumentAreaMoved(object? sender, EventArgs args) => PlaceDocumentAssistant();
 
+    internal bool HasWritingToolsOpen => _documentAi is { Mode: not FloatingAiBarMode.Collapsed };
+    internal void OpenWritingTools() => _documentAi?.Expand();
+    private bool _spacesChatMounted;
+    internal void SetSpacesChatMounted(bool mounted)
+    {
+        if (_spacesChatMounted == mounted) return;
+        _spacesChatMounted = mounted;
+        PlaceDocumentAssistant();
+    }
+
     private void PlaceDocumentAssistant()
     {
         if (_documentBar is not { } host || !CanPublishOriginal) return;
-        host.IsVisible = _route.Document is not null && !_needsAssistantReset;
+        host.IsVisible = _route.Document is not null && !_needsAssistantReset && (!_spacesChatMounted || HasWritingToolsOpen);
         if (!host.IsVisible) return;
         var expanded = _documentAi?.Mode != FloatingAiBarMode.Collapsed;
         var width = Bounds.Width > 0 ? Bounds.Width : 1200;

@@ -19,17 +19,17 @@
     <Page id="work-document-page" OwnsBackdrop="False">
       <Container id="work-panel" Type="Grid" RowSizes="Auto 1fr Auto" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch"
                  Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18"
-                 AccessibleName="Document assistant">
+                 AccessibleName="Document links and review">
         <Container id="work-header" Row="0" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="6" Padding="14 12 12 10"
                    BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
           <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
-            <Text id="work-title" Text="Document assistant" FontSize="15" FontWeight="750" />
+            <Text id="work-title" Text="Document links and review" FontSize="15" FontWeight="750" />
             <Text id="work-subtitle" Text="{Binding Work.Subtitle}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Button id="work-refresh" Column="1" Action="work.refresh" AccessibleName="Refresh active document context" Tooltip="Refresh from active document"
                   Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" Chromeless="True" CornerRadius="10" FontSize="16"
                   Interactive="{Binding Work.CanRefresh}">↻</Button>
-          <Button id="work-close" Column="2" Action="work.close" AccessibleName="Close document assistant" Tooltip="Close"
+          <Button id="work-close" Column="2" Action="work.close" AccessibleName="Close document links and review" Tooltip="Close"
                   Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent"
                   Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="10" FontSize="16">×</Button>
         </Container>
@@ -58,7 +58,7 @@
           <Container id="work-empty-state" Type="Vertical Stack" CellGap="8" Padding="18 24" Background="{Resource CuiSurfaceMaterial}"
                      BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14" IsVisible="{Binding Work.ShowEmptyState}" Role="status">
             <Text Text="Open a document to collaborate" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
-            <Text Text="Document assistant works directly beside Write, Present, Boards, Canvas, Flow, Decks and Forms. Open a document tab and select text or an item to review edits without changing the original." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="Work links and review are available beside Write, Present, Boards, Canvas, Flow, Decks and Forms. Open a document tab and select text or an item to review edits without changing the original." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
 
           <Container id="work-active-content" Type="Vertical Stack" CellGap="12" IsVisible="{Binding Work.HasDocument}">

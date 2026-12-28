@@ -157,6 +157,16 @@ public sealed partial class App
                 });
             }
 
+            internal async Task<ChatAppReference> CaptureWorkReferenceAsync(BrowseTabSnapshot tab, CancellationToken token)
+            {
+                if (!Current(tab) || _host._actor is not { } actor) throw new UnauthorizedAccessException();
+                await _host.AdmitHomeAsync(Request(tab), token);
+                if (!Current(tab) || CurrentApp(tab) is not AppSource source ||
+                    source.Drawing == null && _host.CaptureWorkDocument(tab) is not { HasLiveContent: true })
+                    throw new UnauthorizedAccessException();
+                return await BindAppAsync(source, actor, token);
+            }
+
             public async Task<string?> AskAsync(BrowseTabSnapshot tab, string prompt,
                 IReadOnlyList<BrowseAskReference> references, CancellationToken token)
             {

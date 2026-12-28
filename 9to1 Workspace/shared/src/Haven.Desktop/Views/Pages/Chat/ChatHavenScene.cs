@@ -507,13 +507,26 @@ internal sealed partial class ChatHavenScene : IDisposable
         }
     }
 
+    private bool _floatingWork;
+
+    internal void ConfigureFloatingWork(string placeholder)
+    {
+        _floatingWork = true;
+        Root.DescendantsAndSelf().Single(node => node.Name == "ConversationTop")
+            .SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+        Root.DescendantsAndSelf().Single(node => node.Name == "Workspace")
+            .SetValue(HavenProperties.Padding, HavenThickness.Parse("2px 6px"));
+        SetComposerPlaceholder(placeholder);
+        SetHasMessages(false);
+    }
+
     public void SetHasMessages(bool hasMessages)
     {
         // Move the same editor when the first turn appears. The draft, native
         // caret and action shelf survive without mounting an empty-state copy.
         var footer = ComposerHost.Parent!;
         footer.SetValue(HavenProperties.VerticalAlignment, hasMessages ? HavenVerticalAlignment.End : HavenVerticalAlignment.Center);
-        EmptyState.SetValue(HavenProperties.Visibility, hasMessages ? HavenVisibility.Collapsed : HavenVisibility.Visible);
+        EmptyState.SetValue(HavenProperties.Visibility, hasMessages || _floatingWork ? HavenVisibility.Collapsed : HavenVisibility.Visible);
         Messages.SetValue(HavenProperties.Visibility, hasMessages ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         ResolveProblems.SetValue(HavenProperties.Visibility, hasMessages ? HavenVisibility.Visible : HavenVisibility.Collapsed);
     }

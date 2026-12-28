@@ -131,7 +131,7 @@ internal sealed class WorkChartReferences(V10FoundationService foundation, strin
                         ReferenceMetadata: [record.Ref], SourcesToFetch: [record.Ref]), ctx, ct);
                     if (payload.BlockedSources.Count > 0) throw new UnauthorizedAccessException();
                     _copy = payload.CopyId;
-                    return new("Copied. Open Document assistant in Write, Boards or Present to link it.", image, CanCopy: true);
+                    return new("Copied. Use Document links and review in Write, Boards or Present.", image, CanCopy: true);
                 }
                 return new(existing == null ? "Copy the saved chart for another Work document." : "Links are enabled.",
                     CanCopy: existing != null);
@@ -214,7 +214,7 @@ internal sealed class WorkChartReferences(V10FoundationService foundation, strin
             }
 
             if (items.Count == 0)
-                return new(_copy == null ? "Copy a saved chart from Data’s Document assistant." :
+                return new(_copy == null ? "Copy a saved chart from Data’s Document links and review." :
                     "Live follows saved changes. Pinned keeps this revision.", CanPaste: _copy != null);
             var selected = items[index];
             var (saved, _) = await SourceAsync(runtime, selected.Source, false, ct);

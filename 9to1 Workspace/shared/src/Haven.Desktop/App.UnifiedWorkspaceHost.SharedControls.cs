@@ -430,6 +430,8 @@ public sealed partial class App
                     return;
                 }
                 sceneHost.AddChild(_scene!);
+                _workWidget = new WorkChatWidget(this);
+                sceneHost.AddChild(_workWidget);
                 _shellLoader = shellLoader;
                 _shellBindings = shellBindings;
                 _sharedPanelHost = FindNamedContainer(loaded.Root, SharedPanelHostId);

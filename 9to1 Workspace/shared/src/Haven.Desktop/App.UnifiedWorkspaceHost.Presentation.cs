@@ -38,6 +38,7 @@ public sealed partial class App
             if (!IsCurrent || _scene is null || _workspace is not { IsOriginalPublicationCurrent: true } workspace) return;
             _scene.UpdatePresentationScope(PresentationForAddress(workspace.State.SelectedTab.Address));
             _inspector?.PageChanged();
+            _workWidget?.Observe();
         }
     }
 }

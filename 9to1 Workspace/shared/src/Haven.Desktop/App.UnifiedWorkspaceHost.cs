@@ -2204,6 +2204,8 @@ public sealed partial class App
                     KeyDown -= OnWorkspaceKeyDown;
                     RemoveHandler(KeyDownEvent, OnWebShortcut);
                     _actualWindow.RemoveHandler(KeyDownEvent, OnSharedPanelKeyDown);
+                    try { await Join(RetireWorkWidgetAsync()); }
+                    catch (Exception error) { AddAppCause(failures, error); }
                     try { await Join(RetireDocumentInspector()); }
                     catch (Exception error) { AddAppCause(failures, error); }
                     if (_scene is { } startupScene) startupScene.AttachedToVisualTree -= OnOriginalBrowseSceneAttached;
@@ -2249,6 +2251,8 @@ public sealed partial class App
                 KeyDown -= OnWorkspaceKeyDown;
                 RemoveHandler(KeyDownEvent, OnWebShortcut);
                 _actualWindow.RemoveHandler(KeyDownEvent, OnSharedPanelKeyDown);
+                try { await Join(RetireWorkWidgetAsync()); }
+                catch (Exception error) { AddAppCause(failures, error); }
                 try { await Join(RetireDocumentInspector()); }
                 catch (Exception error) { AddAppCause(failures, error); }
                 if (_scene is { } scene) scene.AttachedToVisualTree -= OnOriginalBrowseSceneAttached;

@@ -577,6 +577,18 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _composerInput.Focus();
     }
 
+    internal void ConfigureWorkComposer(string placeholder) => _scene.ConfigureFloatingWork(placeholder);
+    internal bool HasWorkDraft => !string.IsNullOrWhiteSpace(_composerInput.Text);
+    internal void AttachWorkReference(ChatAppReference reference)
+    {
+        DemandOriginalChatCurrent();
+        if (IsSending || IsTemporary) throw new InvalidOperationException();
+        _appReferences.RemoveAll(item => item.TabId == reference.TabId);
+        _appReferences.Add(reference);
+        RefreshAttachmentStatus();
+        FocusComposer();
+    }
+
     public void SetDraft(string instruction)
     {
         DemandOriginalChatCurrent();

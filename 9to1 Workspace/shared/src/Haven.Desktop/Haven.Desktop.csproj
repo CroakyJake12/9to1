@@ -140,6 +140,7 @@
     <EmbeddedResource Include="Views/Pages/TaskEffects/TaskEffectActivity.cui" LogicalName="Haven.Desktop.TaskEffects.Activity.cui" />
     <EmbeddedResource Include="Views/Pages/Blitz/BlitzWorkspace.cui" LogicalName="Haven.Desktop.Blitz.Workspace.cui" />
     <EmbeddedResource Include="Views/Pages/Create/CreateWorkspace.cui" LogicalName="Haven.Desktop.Create.Workspace.cui" />
+    <EmbeddedResource Include="Views/Pages/Work/WorkChat.cui" LogicalName="Haven.Desktop.Work.WorkChat.cui" />
     <EmbeddedResource Include="Views/Pages/Work/WorkDocumentContext.cui" LogicalName="Haven.Desktop.Work.DocumentContext.cui" />
     <EmbeddedResource Include="Views/Pages/Outputs/EditableOutputs.cui" LogicalName="Haven.Desktop.Outputs.EditableOutputs.cui" />
     <EmbeddedResource Include="Views/Pages/Experiments/Experiments.cui" LogicalName="Haven.Desktop.Experiments.Trials.cui" />
