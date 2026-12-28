@@ -95,6 +95,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
     internal void ApplyViewport(ChromiumViewport value)
     {
         Dispatcher.UIThread.VerifyAccess();
+        ClearRegion();
         _frameViewport.Acknowledge(value);
         InvalidateVisual();
     }
@@ -130,6 +131,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         }
         if (next == _requestedViewport) return;
         Volatile.Write(ref _requestedViewport, next);
+        ClearRegion();
         _frameViewport.Request(next);
         ViewportChanged?.Invoke(this, next);
     }
@@ -151,8 +153,28 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
     // A BiDi input region is actual renderer output. It is usable only over
     // a complete frame for the same document and viewport. The next complete
     // image retires it even if the rest of the page did not change.
-    private Bitmap? _region;
-    private Rect _regionBounds;
+    private readonly InputRegion _region = new();
+
+    // Keep this a non-input visual. A small native repaint must not force
+    // Avalonia to redraw and upload the entire 4K image underneath it.
+    private sealed class InputRegion : Visual
+    {
+        private Bitmap? _image;
+        public void Replace(Bitmap? image, Rect bounds)
+        {
+            if (_image == null && image == null) return;
+            var previous = _image;
+            _image = image;
+            Bounds = bounds;
+            InvalidateVisual();
+            previous?.Dispose();
+        }
+        public override void Render(DrawingContext context)
+        {
+            if (_image != null)
+                context.DrawImage(_image, new Rect(_image.Size), new Rect(Bounds.Size));
+        }
+    }
     private sealed record PendingFrame(byte[] Encoded, ChromiumViewport? Viewport, long Epoch, Rect? Region);
     private PendingFrame? _latestFrame;
     private Task? _decoder;
@@ -179,6 +201,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
 
     public ChromiumEngineSurface()
     {
+        VisualChildren.Add(_region);
         LostFocus += (_, _) => Interlocked.Increment(ref _focusEpoch);
         Focusable = true;
         DragDrop.SetAllowDrop(this, true);
@@ -287,10 +310,11 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
                                 Math.Abs(image.PixelSize.Width - region.Width * _frameViewport.Displayed.Scale) > 1 ||
                                 Math.Abs(image.PixelSize.Height - region.Height * _frameViewport.Displayed.Scale) > 1) return;
                             decoded = null;
-                            ClearRegion();
-                            _region = image;
-                            _regionBounds = region;
-                            InvalidateVisual();
+                            var target = ChromiumViewport.Fit(_current.Size, Bounds.Size);
+                            var x = target.Width / _frameViewport.Displayed.Width;
+                            var y = target.Height / _frameViewport.Displayed.Height;
+                            _region.Replace(image, new Rect(target.X + region.X * x, target.Y + region.Y * y,
+                                region.Width * x, region.Height * y));
                             return;
                         }
                         decoded = null; // the surface now owns this bitmap
@@ -317,11 +341,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         }
     }
 
-    private void ClearRegion()
-    {
-        _region?.Dispose();
-        _region = null;
-    }
+    private void ClearRegion() => _region.Replace(null, default);
 
     private void PublishFrame(PendingFrame frame, Bitmap image)
     {
@@ -367,14 +387,6 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         }
         var target = ChromiumViewport.Fit(image.Size, Bounds.Size);
         context.DrawImage(image, new Rect(image.Size), target);
-        if (_region is { } recent && _frameViewport.CanAcceptInput)
-        {
-            var x = target.Width / _frameViewport.Displayed.Width;
-            var y = target.Height / _frameViewport.Displayed.Height;
-            context.DrawImage(recent, new Rect(recent.Size), new Rect(
-                target.X + _regionBounds.X * x, target.Y + _regionBounds.Y * y,
-                _regionBounds.Width * x, _regionBounds.Height * y));
-        }
     }
 
     private (double X, double Y) Scale(Point p)

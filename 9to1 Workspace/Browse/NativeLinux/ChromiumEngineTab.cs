@@ -67,6 +67,9 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
     private long _lastFrameTimestamp;
     private int _settledPump;
     private int _reportedSettledFailure;
+    private byte[]? _lastStreamFrame;
+    private ChromiumViewport? _lastStreamViewport;
+    private long _lastStreamGeneration;
 
     // Drag state shared between UI input events and CDP dragIntercepted events.
     private readonly object _dragGate = new();
@@ -251,7 +254,11 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             ["screenWidth"] = viewport.ScreenWidth, ["screenHeight"] = viewport.ScreenHeight,
             ["deviceScaleFactor"] = viewport.Scale, ["mobile"] = false
         }, token).ConfigureAwait(false);
-        lock (_gate) _frameViewport = viewport;
+        lock (_gate)
+        {
+            _frameViewport = viewport;
+            _lastStreamFrame = null;
+        }
         if (_view is ChromiumEngineSurface surface)
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => surface.ApplyViewport(viewport)).GetTask().ConfigureAwait(false);
     }
@@ -282,6 +289,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         {
             if (_retiring || _disposed || _pageVisible == visible) return;
             _pageVisible = visible;
+            _lastStreamFrame = null;
             _visibilityPending = true;
             SchedulePresentationLocked();
         }
@@ -719,7 +727,17 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
                 // Old compositor frames, including screenshot resizes, must
                 // never replace the last correctly sized, interactive frame.
                 if (expected != surface.RequestedViewport || MatchScreencastViewport(parameters, expected) == null) return;
-                surface.PresentFrame(data.GetBytesFromBase64(), expected);
+                var frame = data.GetBytesFromBase64();
+                lock (_gate)
+                {
+                    if (_retiring || !_pageVisible || expected != _frameViewport) return;
+                    if (_lastStreamFrame != null && _lastStreamViewport == expected &&
+                        _lastStreamGeneration == _documentGeneration && _lastStreamFrame.AsSpan().SequenceEqual(frame)) return;
+                    _lastStreamFrame = frame.Length <= 2_000_000 ? frame : null;
+                    _lastStreamViewport = expected;
+                    _lastStreamGeneration = _documentGeneration;
+                }
+                surface.PresentFrame(frame, expected);
             }
             else _view.PresentFrame(data.GetBytesFromBase64());
             // Do not recursively request another still on every compositor event.

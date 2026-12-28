@@ -380,10 +380,14 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
     {
         if (!parameters.TryGetProperty("url", out var urlEl) || urlEl.ValueKind != JsonValueKind.String) return;
         if (!Uri.TryCreate(urlEl.GetString(), UriKind.Absolute, out var uri)) return;
-        Interlocked.Increment(ref _documentGeneration);
-        _surface.InvalidateDocument();
+        lock (_gate)
+        {
+            Interlocked.Increment(ref _documentGeneration);
+            _completedMainFrame = null;
+            _presentationGeneration++;
+            _surface.InvalidateDocument();
+        }
         var allowed = GeckoNavigationPolicy.Assess(uri).IsAllowed;
-        lock (_gate) { _completedMainFrame = null; _presentationGeneration++; }
         if (!allowed)
         {
             Publish(State with { IsLoading = false, Status = "Firefox blocked that address." });
@@ -503,13 +507,16 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
     private readonly SemaphoreSlim _captureWake = new(0, 1);
     private Task? _frames;
     private long _lastInteraction;
+    private long _hover;
     private bool _clipUnavailable;
     private sealed record FocusRegion(double X, double Y, long Generation, long Presentation);
     private FocusRegion? _focusRegion;
 
-    private void InputSettled()
+    private void InputSettled(bool hover = false)
     {
-        Volatile.Write(ref _lastInteraction, Stopwatch.GetTimestamp());
+        var now = Stopwatch.GetTimestamp();
+        Volatile.Write(ref _hover, hover ? now : 0);
+        Volatile.Write(ref _lastInteraction, now);
         RequestCapture();
     }
 
@@ -556,6 +563,18 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             var large = (long)viewport.CaptureWidth * viewport.CaptureHeight > 2_000_000;
             var pause = firstRegion != 0 ? 98 : Interactive && !large ? 22 : idle > 6 ? 680 : idle > 2 ? 176 : 34;
             var requested = await _captureWake.WaitAsync(pause, token).ConfigureAwait(false);
+            // Collapse a burst of unpressed pointer positions. A completed
+            // click, drag or keyboard operation wakes this wait immediately.
+            if (requested && large)
+            {
+                var started = Stopwatch.GetTimestamp();
+                while (Volatile.Read(ref _hover) is > 0 and var hover &&
+                    Stopwatch.GetElapsedTime(started).TotalMilliseconds < 100)
+                {
+                    var remaining = 30 - (int)Stopwatch.GetElapsedTime(hover).TotalMilliseconds;
+                    if (remaining <= 0 || !await _captureWake.WaitAsync(remaining, token).ConfigureAwait(false)) break;
+                }
+            }
             if (!Current(generation)) { previous = null; continue; }
             var focus = Volatile.Read(ref _focusRegion);
             Avalonia.Rect? clip = null;
@@ -785,7 +804,8 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         lock (_gate)
             Volatile.Write(ref _focusRegion, args.Type == "mouseWheel" || args.X < 0 || args.Y < 0 || syntheticDrop != null
                 ? null : new FocusRegion(args.X, args.Y, _documentGeneration, _presentationGeneration));
-        if (args.Type != "mousePressed") InputSettled();
+        if (args.Type != "mousePressed")
+            InputSettled(args.Type == "mouseMoved" && args.Buttons == 0);
     }
 
     // Firefox's BiDi pointer synthesis starts dragstart but does not reliably continue the
