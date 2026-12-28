@@ -311,13 +311,19 @@ public sealed class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpacePresent
 
     public async Task SendAsync(ChatSpaceTurnRequest request, IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken)
     {
+        if (conversations is IConversationAdmittedChatInputRepository)
+            request = request with { AttachmentIds = Array.AsReadOnly(request.AttachmentIds.ToArray()) };
         var actual = await GetConversationAsync(request.Conversation.Id, cancellationToken).ConfigureAwait(false);
+        if (conversations is IConversationAdmittedChatInputRepository)
+            ConversationPresentationReader.DemandSameScope(request.Conversation, actual.Conversation);
         RequireCurrentBranch(actual, request.BranchId);
         await EnsureMayActAsync(actual.Conversation.Id, "chat.send", cancellationToken).ConfigureAwait(false);
         var model = await RequireEligibleModelAsync(request.Model, cancellationToken).ConfigureAwait(false);
         // The inventory lookup may await a provider: do not dispatch the earlier membership,
         // branch, attachment or safety snapshot if another action changed it while waiting.
         actual = await GetConversationAsync(request.Conversation.Id, cancellationToken).ConfigureAwait(false);
+        if (conversations is IConversationAdmittedChatInputRepository)
+            ConversationPresentationReader.DemandSameScope(request.Conversation, actual.Conversation);
         RequireCurrentBranch(actual, request.BranchId);
         await EnsureMayActAsync(actual.Conversation.Id, "chat.send", cancellationToken).ConfigureAwait(false);
         if (request.AttachmentIds.Any(id => !actual.Attachments.Any(item => item.Id == id && item.ConversationId == actual.Conversation.Id &&

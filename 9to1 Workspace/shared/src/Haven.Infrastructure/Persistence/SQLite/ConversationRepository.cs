@@ -16,7 +16,7 @@ namespace Haven.Infrastructure;
 /// <summary>
 /// Represents conversation repository and keeps its related state and behavior together.
 /// </summary>
-public sealed partial class ConversationRepository(ISqliteConnectionFactory factory) : IConversationRepository, IConversationCreateOnlyRepository, IConversationCurrentBranchBoundRepository, IConversationPresentationSnapshotRepository, ISpaceConversationSearch, ITemporaryChatSaveRepository
+public sealed partial class ConversationRepository(ISqliteConnectionFactory factory) : IConversationRepository, IConversationCreateOnlyRepository, IConversationCurrentBranchBoundRepository, IConversationPresentationSnapshotRepository, IConversationAdmittedChatInputRepository, ISpaceConversationSearch, ITemporaryChatSaveRepository
 {
     /// <summary>
     /// Retrieves recent async for the current operation.

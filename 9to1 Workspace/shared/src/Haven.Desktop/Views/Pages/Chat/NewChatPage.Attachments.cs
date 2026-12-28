@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Avalonia.Threading;
 using Haven.Application;
 using Haven.Core;
 
@@ -52,6 +53,15 @@ public sealed partial class NewChatPage
                 var owner = OriginalDraftInputOwner;
                 if (UsesExactOriginalDraftWrite(owner))
                 {
+                    bool submitting;
+                    lock (_originalDraftGate)
+                        submitting = _originalInputDraftFence is { } fence &&
+                            fence.Consumed.Target.Id == owner.Id && fence.Consumed.AttachmentIds.Contains(attachmentId);
+                    if (submitting)
+                    {
+                        _scene.SetStatus("This attachment is part of the message being submitted. Wait for its input to settle before removing it.");
+                        return;
+                    }
                     if (!_pendingAttachmentIds.Remove(attachmentId))
                         throw new InvalidOperationException("Only an attached pending source of this composer can be removed.");
                     var detached = CaptureOriginalDraftMutation(owner,
@@ -344,6 +354,7 @@ public sealed partial class NewChatPage
         public ConversationDraftWriteOwner? WriteOwner { get; set; } = CapturedOwner;
         public Guid[] RemovePendingAttachmentIds { get; init; } = [];
         public ConversationDraftConflictException? Conflict { get; set; }
+        public OriginalInputDraftFence? InputFence { get; set; }
         public void DemandNoConflict() { if (Conflict is not null) throw Conflict; }
         public Guid? ResolvedBranchId { get; private set; } = BranchId;
         public void BindResolvedBranch(Guid branchId) => ResolvedBranchId = branchId;
@@ -369,26 +380,64 @@ public sealed partial class NewChatPage
 
     private sealed record OriginalDraftTransition(OriginalDraftMutation Outgoing, string ComposerText, long Revision);
 
-    /// <summary>The exact canonical draft identity one admitted send consumed, captured at the
-    /// instant of its programmatic clear.</summary>
+    // Committed receipt IDs are never pending again, including when the owning
+    // UI retires before its local chip-removal callback can be shown.
+    private readonly HashSet<Guid> _acceptedOriginalPersistedAttachmentIds = [];
+    private bool _acceptedPersistedContextNeedsRefresh;
+
+    private sealed class OriginalInputDraftFence(OriginalDraftMutation consumed, Task? priorDraftWrite)
+    {
+        public OriginalDraftMutation Consumed { get; } = consumed;
+        public Task? PriorDraftWrite { get; } = priorDraftWrite;
+        public TaskCompletionSource Settlement { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private OriginalInputDraftFence? _originalInputDraftFence;
+
+    /// <summary>The exact canonical draft identity one admitted send consumed, captured at
+    /// the instant of its programmatic clear.</summary>
     private sealed record OriginalAcceptedSend(Conversation Target, long Revision, OriginalDraftMutation Consumed,
-        Task? DraftAcknowledgement);
+        Task? DraftAcknowledgement, OriginalInputDraftFence? InputFence);
 
     private OriginalAcceptedSend CaptureOriginalAcceptedSend(Conversation target, long revision,
-        string content, IEnumerable<Guid> attachmentIds)
+        string content, IEnumerable<Guid> attachmentIds, bool fencePersistedInput)
     {
         lock (_originalDraftGate)
         {
             var consumed = CaptureOriginalDraftMutation(target, content, attachmentIds);
+            Task? sameDraft = null;
             if (_originalDraftQueued is { } queued && queued.HasSameInputAs(consumed) &&
                 (consumed.ResolvedBranchId is null || queued.ResolvedBranchId == consumed.ResolvedBranchId))
             {
-                // Share the EXACT pending write's identity and acknowledgement. An unresolved
-                // branch is not equality evidence, but this actual input snapshot has an owner
-                // whose real branch resolution can be joined before committed retirement.
-                return new(target, revision, queued, _originalDraftChain);
+                // Share the EXACT pending write's identity and acknowledgement.
+                consumed = queued;
+                sameDraft = _originalDraftChain;
             }
-            return new(target, revision, consumed, null);
+            OriginalInputDraftFence? fence = null;
+            if (fencePersistedInput)
+            {
+                if (_originalInputDraftFence is not null)
+                    throw new InvalidOperationException("An earlier original input has not settled its attachment disposition.");
+                // New local draft mutations may still be composed, but their
+                // durable writes follow this input's bounded acceptance or refusal.
+                _originalInputDraftFence = fence = new(consumed, _originalDraftChain);
+            }
+            return new(target, revision, consumed, sameDraft, fence);
+        }
+    }
+
+    private void ReleaseOriginalInputDraftFence(OriginalAcceptedSend? accepted,
+        IReadOnlyList<Guid>? actualClaimedIds = null)
+    {
+        if (accepted is null) return;
+        lock (_originalDraftGate)
+        {
+            // A real accepted receipt can retire only its exact attachment IDs.
+            if (actualClaimedIds is not null)
+                _acceptedOriginalPersistedAttachmentIds.UnionWith(actualClaimedIds);
+            if (accepted.InputFence is not { } fence) return;
+            if (ReferenceEquals(_originalInputDraftFence, fence)) _originalInputDraftFence = null;
+            fence.Settlement.TrySetResult();
         }
     }
 
@@ -401,7 +450,8 @@ public sealed partial class NewChatPage
         {
             var known = _originalDraftBranches.TryGetValue(target.Id, out var branchId);
             var owner = known ? _originalDraftOwners.GetValueOrDefault((target.Id, branchId)) : null;
-            return new(target, content ?? string.Empty, attachmentIds.OrderBy(id => id).ToArray(),
+            return new(target, content ?? string.Empty, attachmentIds
+                    .Where(id => !_acceptedOriginalPersistedAttachmentIds.Contains(id)).OrderBy(id => id).ToArray(),
                 known ? branchId : null, _draftCatalogueOwner == target.Id ? _draftCatalogue : null,
                 owner, _locallyMintedDraftIdentities.Contains(target.Id));
         }
@@ -526,6 +576,8 @@ public sealed partial class NewChatPage
             // deduplicate a separate transition onto an unknown conflict outcome.
             if (!UsesExactOriginalDraftWrite(mutation.Target) && _originalDraftQueued is { } queued && queued.SameAs(mutation))
                 return _originalDraftChain ?? Task.CompletedTask;
+            if (_originalInputDraftFence is { } fence && fence.Consumed.Target.Id == mutation.Target.Id)
+                mutation.InputFence = fence;
             _originalDraftQueued = mutation;
             Interlocked.Increment(ref _originalDraftWriteVersion);
             _originalDraftChain = AdmitOriginalDraftMutationAsync(_originalDraftChain, mutation);
@@ -643,6 +695,10 @@ public sealed partial class NewChatPage
     {
         var target = mutation.Target;
         if (_conversationProduction is null || target.IsTemporary) return;
+        // This is the original page's own input disposition only. No external
+        // owner's later draft is read, rebased or overwritten.
+        if (mutation.InputFence is { } inputFence)
+            await inputFence.Settlement.Task.ConfigureAwait(false);
         if (_unpublishedFreshChat.TryGetValue(target.Id, out var fresh))
         {
             if (fresh != FreshChatOwnership.Eligible) return;
@@ -717,7 +773,10 @@ public sealed partial class NewChatPage
                 // local durability write (including exact outgoing/pre-seal writes).
                 // Recheck durable scope inside the transaction; do not bind to the
                 // currently selected page or grant any new resource access.
-                var receipt = await owner.CommitAsync(exact, mutation.Content, mutation.AttachmentIds,
+                Guid[] stillPending;
+                lock (_originalDraftGate)
+                    stillPending = mutation.AttachmentIds.Where(id => !_acceptedOriginalPersistedAttachmentIds.Contains(id)).ToArray();
+                var receipt = await owner.CommitAsync(exact, mutation.Content, stillPending,
                     mutation.CatalogueReferences, preserveCatalogueReferences: false, mutation.RemovePendingAttachmentIds,
                     _ => Task.CompletedTask, _ => Task.CompletedTask, CancellationToken.None).ConfigureAwait(false);
                 mutation.WriteAcknowledged = true;
@@ -801,6 +860,40 @@ public sealed partial class NewChatPage
         PublishOriginalComposerText(instruction, placeCaretAtEnd: true);
     }
 
+    private async Task AcknowledgeOriginalPersistedInputAttachmentsAsync(OriginalAcceptedSend accepted,
+        PersistedChatInputReceipt receipt)
+    {
+        if (receipt.Conversation.Id != accepted.Target.Id || receipt.BranchId != accepted.Consumed.ResolvedBranchId ||
+            !receipt.AttachmentIds.SequenceEqual(accepted.Consumed.AttachmentIds))
+            throw new InvalidOperationException("The committed input does not own this original attachment snapshot.");
+        ReleaseOriginalInputDraftFence(accepted, receipt.AttachmentIds);
+        if (receipt.AttachmentIds.Count == 0) return;
+        // This accepted callback is owned by the existing Send original. Closing
+        // may suppress presentation, but the final draft still observes the
+        // durable claimed identities recorded above.
+        var original = RequireChatOriginal();
+        await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
+            original.RunAcceptedPublicationCallback(() =>
+            {
+                bool sameBranch;
+                lock (_originalDraftGate)
+                    sameBranch = OriginalDraftInputOwner.Id == accepted.Target.Id &&
+                        _originalDraftBranches.GetValueOrDefault(accepted.Target.Id) == receipt.BranchId;
+                if (!sameBranch) return;
+                ClearAcceptedPersistedAttachmentsFromComposer(receipt.AttachmentIds);
+                // A newer attachment set must never inherit the consumed
+                // prompt context. Its own source is refreshed before sending.
+                if (_persistedAttachments.Count > 0)
+                {
+                    _attachedImages.Clear();
+                    _attachedContext.Remove("persisted-attachments");
+                    _acceptedPersistedContextNeedsRefresh = true;
+                }
+            })).GetTask()).ConfigureAwait(false);
+    }
+
+    // Retained only for fresh/temporary, Tasks and injected compatibility paths
+    // that have not yet adopted the exact original input transaction.
     private Task AssociatePendingAttachmentsWithUserMessageAsync(Guid userMessageId, OriginalAcceptedSend accepted, CancellationToken cancellationToken) =>
         accepted.Consumed.AttachmentIds.Length == 0 ? Task.CompletedTask :
             RunChatNestedOriginalAsync(() => AssociatePendingAttachmentsWithUserMessageOriginalBodyAsync(userMessageId, accepted, cancellationToken));

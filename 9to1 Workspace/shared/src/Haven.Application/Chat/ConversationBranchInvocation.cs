@@ -36,3 +36,67 @@ public interface IConversationBranchInvocation : IAsyncDisposable
     Task AddUserMessageWithAttachmentsAsync(ChatMessage message, IReadOnlyList<Guid> attachmentIds, CancellationToken cancellationToken);
     Task<IReadOnlyList<ChatMessage>> GetContextMessagesAsync(CancellationToken cancellationToken);
 }
+
+
+/// <summary>Frozen original normal input target. This is storage admission evidence, not
+/// a model/tool/actor permission. The existing caller must still admit its actual action.</summary>
+public sealed class PersistedChatInputIntent
+{
+    public PersistedChatInputIntent(Conversation conversation, Guid branchId, IReadOnlyList<Guid> attachmentIds)
+    {
+        ArgumentNullException.ThrowIfNull(conversation);
+        ArgumentNullException.ThrowIfNull(attachmentIds);
+        if (conversation.Id == Guid.Empty || conversation.Mode != HavenMode.Chat ||
+            conversation.Kind != ConversationKind.Chat || conversation.IsTemporary || conversation.IsArchived ||
+            branchId == Guid.Empty)
+            throw new ArgumentException("An admitted persisted Chat and its exact branch are required.");
+        var ids = attachmentIds.ToArray();
+        if (ids.Contains(Guid.Empty) || ids.Distinct().Count() != ids.Length)
+            throw new ArgumentException("The pending attachment identities must be exact and distinct.", nameof(attachmentIds));
+        Conversation = conversation;
+        BranchId = branchId;
+        AttachmentIds = Array.AsReadOnly(ids);
+    }
+    public Conversation Conversation { get; }
+    public Guid BranchId { get; }
+    public IReadOnlyList<Guid> AttachmentIds { get; }
+}
+
+/// <summary>Actual first-input transaction acknowledgement; does not authorize replay,
+/// provider dispatch, another branch or a later attachment mutation.</summary>
+public sealed record PersistedChatInputReceipt(Conversation Conversation, Guid BranchId, Guid TurnId,
+    ChatMessage Message, IReadOnlyList<Guid> AttachmentIds);
+
+public enum PersistedChatInputRefusal
+{
+    ScopeChanged,
+    BranchChanged,
+    AttachmentChanged,
+    AttachmentSharedWithAnotherBranch
+}
+
+/// <summary>Expected refusal is an explicit no-write disposition, not a failed durable-write
+/// task or a fabricated successful acceptance. Other storage/authority failures propagate.</summary>
+public sealed record PersistedChatInputAdmission(PersistedChatInputReceipt? Receipt, PersistedChatInputRefusal? Refusal)
+{
+    public string RefusalMessage => Refusal switch
+    {
+        PersistedChatInputRefusal.ScopeChanged => "This saved chat changed or is no longer available. Your input was not sent.",
+        PersistedChatInputRefusal.BranchChanged => "The selected chat branch changed. Your input was not sent.",
+        PersistedChatInputRefusal.AttachmentChanged => "A submitted attachment is no longer pending on this branch. Your input was not sent.",
+        PersistedChatInputRefusal.AttachmentSharedWithAnotherBranch => "A pending attachment also belongs to another saved branch draft. Your input was not sent.",
+        _ => throw new InvalidOperationException("No input refusal was acknowledged.")
+    };
+}
+
+/// <summary>Optional production capability. Existing injected and regeneration callers
+/// retain their original branch invocation APIs.</summary>
+public interface IConversationAdmittedChatInputRepository
+{
+    IConversationAdmittedChatInputInvocation BindAdmittedChatInput(PersistedChatInputIntent intent);
+}
+
+public interface IConversationAdmittedChatInputInvocation : IConversationBranchInvocation
+{
+    Task<PersistedChatInputAdmission> CommitInputAsync(ChatMessage message, CancellationToken cancellationToken);
+}

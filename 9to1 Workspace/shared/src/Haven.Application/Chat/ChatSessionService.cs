@@ -360,6 +360,49 @@ public sealed partial class ChatSessionService(
         Guid? expectedBranchId = null,
         ChatMessage? existingUserInput = null)
     {
+        return SendWithCommittedInputFromOriginalAsync(null, null, originalSynchronousScope, conversation,
+            prompt, model, effort, capabilities, agentName, agentInstructions, duoMode, workspaceRoot,
+            projectContext, projectInstructions, images, cancellationToken, prompts, registeredContext,
+            generationOptions, filePermission, commandPermission, browserPermission, explicitCapabilities,
+            availableCapabilities, computerUseRequest, executionContext, taskExecutionIntent,
+            userInputCommitted, expectedBranchId, existingUserInput);
+    }
+
+    /// <summary>Same ordinary source ledger, with an explicitly captured durable input
+    /// target when the actual caller owns a persisted normal Chat branch. The old overload
+    /// remains available for fresh, temporary, regeneration and injected callers.</summary>
+    public IAsyncEnumerable<ChatStreamEvent> SendWithCommittedInputFromOriginalAsync(
+        PersistedChatInputIntent? admittedInput,
+        Func<PersistedChatInputAdmission, CancellationToken, Task>? inputAdmission,
+        Action<Action> originalSynchronousScope,
+        Conversation conversation,
+        string prompt,
+        ModelDescriptor model,
+        EffortLevel effort,
+        IReadOnlyCollection<ActiveCapability> capabilities,
+        string agentName,
+        string agentInstructions,
+        DuoMode duoMode,
+        string? workspaceRoot,
+        string? projectContext,
+        string? projectInstructions,
+        IReadOnlyList<string>? images,
+        CancellationToken cancellationToken,
+        IReadOnlyCollection<ActivePrompt>? prompts = null,
+        string? registeredContext = null,
+        GenerationOptions? generationOptions = null,
+        PermissionMode filePermission = PermissionMode.FullAccess,
+        PermissionMode commandPermission = PermissionMode.FullAccess,
+        PermissionMode browserPermission = PermissionMode.FullAccess,
+        IReadOnlyCollection<ToolCapability>? explicitCapabilities = null,
+        IReadOnlyCollection<ActiveCapability>? availableCapabilities = null,
+        ComputerUseRequest? computerUseRequest = null,
+        ProviderExecutionContext? executionContext = null,
+        TaskRunExecutionIntent taskExecutionIntent = TaskRunExecutionIntent.OrdinaryConversation,
+        Func<ChatMessage, CancellationToken, Task>? userInputCommitted = null,
+        Guid? expectedBranchId = null,
+        ChatMessage? existingUserInput = null)
+    {
         ArgumentNullException.ThrowIfNull(originalSynchronousScope);
         if (taskExecutionIntent != TaskRunExecutionIntent.OrdinaryConversation || executionContext is not null)
             throw new InvalidOperationException("The original ordinary Chat producer cannot issue a canonical task invocation.");
@@ -378,7 +421,7 @@ public sealed partial class ChatSessionService(
             filePermission, commandPermission, browserPermission, explicitCapabilities, availableCapabilities,
             computerUseRequest, executionContext, taskExecutionIntent, null, original,
             expectedBranchId: expectedBranchId, existingUserInput: existingUserInput,
-            userInputCommitted: userInputCommitted));
+            userInputCommitted: userInputCommitted, admittedInput: admittedInput, inputAdmission: inputAdmission));
         return ConsumeAndJoinOrdinaryOriginalAsync(original);
     }
 
@@ -466,7 +509,9 @@ public sealed partial class ChatSessionService(
         ChatMessage? existingUserInput = null,
         IReadOnlyList<Guid>? branchAttachmentIds = null,
         Func<ChatMessage, CancellationToken, Task>? branchInputAccepted = null,
-        Func<ChatMessage, CancellationToken, Task>? userInputCommitted = null)
+        Func<ChatMessage, CancellationToken, Task>? userInputCommitted = null,
+        PersistedChatInputIntent? admittedInput = null,
+        Func<PersistedChatInputAdmission, CancellationToken, Task>? inputAdmission = null)
     {
         if (originalCustody is not null)
         {
@@ -496,7 +541,7 @@ public sealed partial class ChatSessionService(
                     duoMode, workspaceRoot, projectContext, projectInstructions, images, originalToken, prompts, registeredContext,
                     generationOptions, filePermission, commandPermission, browserPermission, explicitCapabilities,
                     availableCapabilities, computerUseRequest, context, taskExecutionIntent, custody, ordinaryOriginal, expectedBranchId, existingUserInput,
-                    branchAttachmentIds, branchInputAccepted, userInputCommitted);
+                    branchAttachmentIds, branchInputAccepted, userInputCommitted, admittedInput, inputAdmission);
                 return custody is null ? original : ObserveOriginalSendAsync(original, custody, originalToken);
             }
             if (custody is null) return CreateBody(token);
@@ -631,7 +676,9 @@ public sealed partial class ChatSessionService(
         ChatMessage? existingUserInput = null,
         IReadOnlyList<Guid>? branchAttachmentIds = null,
         Func<ChatMessage, CancellationToken, Task>? branchInputAccepted = null,
-        Func<ChatMessage, CancellationToken, Task>? userInputCommitted = null)
+        Func<ChatMessage, CancellationToken, Task>? userInputCommitted = null,
+        PersistedChatInputIntent? admittedInput = null,
+        Func<PersistedChatInputAdmission, CancellationToken, Task>? inputAdmission = null)
     {
         if (!Enum.IsDefined(taskExecutionIntent)) throw new ArgumentOutOfRangeException(nameof(taskExecutionIntent));
         var canonicalIntent = taskExecutionIntent == TaskRunExecutionIntent.CanonicalAgenticTask;
@@ -650,7 +697,21 @@ public sealed partial class ChatSessionService(
             throw new InvalidOperationException("The actual canonical task authority, typed tool owner and request context owner are unavailable.");
         if (expectedBranchId is not null && (canonicalIntent || conversation.IsTemporary))
             throw new InvalidOperationException("Explicit branch invocation requires a persisted ordinary conversation.");
-        await using var originalBranch = expectedBranchId is { } branchId
+        if (admittedInput is not null)
+        {
+            if (canonicalIntent || conversation.IsTemporary || existingUserInput is not null || inputAdmission is null ||
+                expectedBranchId is { } explicitBranch && explicitBranch != admittedInput.BranchId)
+                throw new InvalidOperationException("Exact input admission requires the original normal persisted Chat input and acknowledgement.");
+            ConversationPresentationReader.DemandSameScope(admittedInput.Conversation, conversation);
+            branchAttachmentIds = admittedInput.AttachmentIds;
+        }
+        else if (inputAdmission is not null)
+            throw new InvalidOperationException("An exact input callback requires its immutable admitted input.");
+        await using var originalBranch = admittedInput is not null
+            ? (conversations as IConversationAdmittedChatInputRepository
+                ?? throw new InvalidOperationException("The original repository cannot admit exact persisted Chat input."))
+                .BindAdmittedChatInput(admittedInput)
+            : expectedBranchId is { } branchId
             ? (conversations as IConversationBranchBoundRepository
                 ?? throw new InvalidOperationException("The original conversation repository cannot bind a branch invocation."))
                 .BindInvocation(conversation.Id, branchId)
@@ -936,50 +997,86 @@ public sealed partial class ChatSessionService(
             null,
             now);
 
-        // Yield before model discovery, context loading, or network preflight so the
-        // user's message is visible immediately.
+        // Old callers retain their early presentation-only user event. Exact admitted
+        // Chat publishes only after its actual input transaction, still before model
+        // discovery, context loading or network preflight.
         if (resumedInput is null)
         {
             if (originalCustody is not null) originalCustody.OriginalUserMessage = userMessage;
-            yield return ChatStreamEvent.User(userMessage);
-            if (originalCustody is not null) originalCustody.OriginalUserMessagePublished = true;
-            if (!conversation.IsTemporary)
+            if (admittedInput is not null)
             {
-                var acceptedConversation = conversation with { UpdatedAt = now };
-                var actualConversationWrite = ordinaryOriginal is null
-                    ? conversations.UpsertConversationAsync(acceptedConversation, cancellationToken)
-                    : ordinaryOriginal.Write(() => conversations.UpsertConversationAsync(acceptedConversation, cancellationToken));
-                if (originalCustody is not null)
+                // One real transaction acknowledges the user message, its turn, pending
+                // attachments and canonical conversation timestamp together. A refused
+                // transaction is never projected as an accepted/persisted user bubble.
+                var exact = (IConversationAdmittedChatInputInvocation)originalBranch!;
+                var actualWrite = ordinaryOriginal is null
+                    ? exact.CommitInputAsync(userMessage, cancellationToken)
+                    : ordinaryOriginal.WriteResult(() => exact.CommitInputAsync(userMessage, cancellationToken));
+                var disposition = await actualWrite.ConfigureAwait(false);
+                if (disposition.Receipt is not { } accepted)
                 {
-                    originalCustody.OriginalPersistedConversation = acceptedConversation;
-                    originalCustody.OriginalConversationWrite = actualConversationWrite;
-                    originalCustody.RetainAdditionalOriginal("input.conversation-write", actualConversationWrite);
+                    if (disposition.Refusal is null)
+                        throw new InvalidOperationException("The original persisted input returned no disposition.");
+                    await inputAdmission!(disposition, cancellationToken).ConfigureAwait(false);
+                    try { execution.Cancel(); }
+                    finally { execution.Changed -= PublishExecution; }
+                    yield break;
                 }
-                try { await actualConversationWrite.ConfigureAwait(false); }
-                catch (Exception failure) when (originalCustody is not null)
-                { originalCustody.Retain(failure, actualConversationWrite); throw; }
-                var actualMessageWrite = ordinaryOriginal is null
-                    ? WriteOriginalMessageAsync(userMessage)
-                    : ordinaryOriginal.Write(() => WriteOriginalMessageAsync(userMessage));
-                if (originalCustody is not null)
+                ConversationPresentationReader.DemandSameScope(admittedInput.Conversation, accepted.Conversation);
+                if (disposition.Refusal is not null || accepted.BranchId != admittedInput.BranchId ||
+                    accepted.TurnId == Guid.Empty || !ReferenceEquals(accepted.Message, userMessage) ||
+                    !accepted.AttachmentIds.SequenceEqual(admittedInput.AttachmentIds))
+                    throw new InvalidOperationException("The persisted input acknowledgement did not match its original invocation.");
+                // The ONE successful raw transaction is both storage proofs. The
+                // attachment source retains that actual task, not a manufactured
+                // completed task or a post-stream association.
+                RecordOriginalAttachmentAcceptance(originalAttachmentRequest, userMessage, actualWrite, actualWrite);
+                conversation = accepted.Conversation;
+                await inputAdmission!(disposition, cancellationToken).ConfigureAwait(false);
+                yield return ChatStreamEvent.User(userMessage);
+            }
+            else
+            {
+                yield return ChatStreamEvent.User(userMessage);
+                if (originalCustody is not null) originalCustody.OriginalUserMessagePublished = true;
+                if (!conversation.IsTemporary)
                 {
-                    originalCustody.OriginalUserMessageWrite = actualMessageWrite;
-                    originalCustody.RetainAdditionalOriginal("input.user-message-write", actualMessageWrite);
+                    var acceptedConversation = conversation with { UpdatedAt = now };
+                    var actualConversationWrite = ordinaryOriginal is null
+                        ? conversations.UpsertConversationAsync(acceptedConversation, cancellationToken)
+                        : ordinaryOriginal.Write(() => conversations.UpsertConversationAsync(acceptedConversation, cancellationToken));
+                    if (originalCustody is not null)
+                    {
+                        originalCustody.OriginalPersistedConversation = acceptedConversation;
+                        originalCustody.OriginalConversationWrite = actualConversationWrite;
+                        originalCustody.RetainAdditionalOriginal("input.conversation-write", actualConversationWrite);
+                    }
+                    try { await actualConversationWrite.ConfigureAwait(false); }
+                    catch (Exception failure) when (originalCustody is not null)
+                    { originalCustody.Retain(failure, actualConversationWrite); throw; }
+                    var actualMessageWrite = ordinaryOriginal is null
+                        ? WriteOriginalMessageAsync(userMessage)
+                        : ordinaryOriginal.Write(() => WriteOriginalMessageAsync(userMessage));
+                    if (originalCustody is not null)
+                    {
+                        originalCustody.OriginalUserMessageWrite = actualMessageWrite;
+                        originalCustody.RetainAdditionalOriginal("input.user-message-write", actualMessageWrite);
+                    }
+                    try { await actualMessageWrite.ConfigureAwait(false); }
+                    catch (Exception failure) when (originalCustody is not null)
+                    { originalCustody.Retain(failure, actualMessageWrite); throw; }
+                    RecordOriginalAttachmentAcceptance(originalAttachmentRequest, userMessage, actualConversationWrite, actualMessageWrite);
+                    // This explicit branch callback acknowledges the actual committed input. The
+                    // earlier UserMessage event keeps its legacy presentation-only semantics.
+                    if (branchInputAccepted is not null)
+                        await branchInputAccepted(userMessage, cancellationToken).ConfigureAwait(false);
+                    // The SAME genuine committed-input acknowledgement for an ordinary send: it is
+                    // invoked only after the actual conversation AND user-message writes both
+                    // succeeded, so a failed write after the presentation-only UserMessage event
+                    // can never be reported to the owner as an accepted input.
+                    if (userInputCommitted is not null)
+                        await userInputCommitted(userMessage, cancellationToken).ConfigureAwait(false);
                 }
-                try { await actualMessageWrite.ConfigureAwait(false); }
-                catch (Exception failure) when (originalCustody is not null)
-                { originalCustody.Retain(failure, actualMessageWrite); throw; }
-                RecordOriginalAttachmentAcceptance(originalAttachmentRequest, userMessage, actualConversationWrite, actualMessageWrite);
-                // This explicit branch callback acknowledges the actual committed input. The
-                // earlier UserMessage event keeps its legacy presentation-only semantics.
-                if (branchInputAccepted is not null)
-                    await branchInputAccepted(userMessage, cancellationToken).ConfigureAwait(false);
-                // The SAME genuine committed-input acknowledgement for an ordinary send: it is
-                // invoked only after the actual conversation AND user-message writes both
-                // succeeded, so a failed write after the presentation-only UserMessage event
-                // can never be reported to the owner as an accepted input.
-                if (userInputCommitted is not null)
-                    await userInputCommitted(userMessage, cancellationToken).ConfigureAwait(false);
             }
         }
 
