@@ -6,10 +6,10 @@
       <Text Text="{Binding PermissionCard.Title}" FontWeight="650" TextWrapping="Wrap" />
       <Text Text="{Binding PermissionCard.Explanation}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
       <Container Type="Wrap" CellGap="8">
-        <Button id="permission-approve-once" Action="permission.approve-once" Action-Argument="{Binding PermissionCard.ApproveOnceIntent}" IsVisible="{Binding PermissionCard.ApproveOnceVisible}" Content="Approve once" Interactive="{Binding PermissionCard.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
-        <Button id="permission-allow-conversation" Action="permission.allow-conversation" Action-Argument="{Binding PermissionCard.AllowConversationIntent}" IsVisible="{Binding PermissionCard.AllowConversationVisible}" Content="Allow for this conversation" Interactive="{Binding PermissionCard.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
-        <Button id="permission-always-allow" Action="permission.always-allow" Action-Argument="{Binding PermissionCard.AlwaysAllowIntent}" IsVisible="{Binding PermissionCard.AlwaysAllowVisible}" Content="Always allow" Interactive="{Binding PermissionCard.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
-        <Button id="permission-cancel" Action="permission.cancel" Action-Argument="{Binding PermissionCard.CancelIntent}" IsVisible="{Binding PermissionCard.CancelVisible}" Content="Cancel" Interactive="{Binding PermissionCard.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
+        <Button id="permission-approve-once" Action="permission.approve-once" action-argument="{Binding PermissionCard.ApproveOnceIntent}" IsVisible="{Binding PermissionCard.ApproveOnceVisible}" Content="Approve once" Interactive="{Binding PermissionCard.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
+        <Button id="permission-allow-conversation" Action="permission.allow-conversation" action-argument="{Binding PermissionCard.AllowConversationIntent}" IsVisible="{Binding PermissionCard.AllowConversationVisible}" Content="Allow for this conversation" Interactive="{Binding PermissionCard.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
+        <Button id="permission-always-allow" Action="permission.always-allow" action-argument="{Binding PermissionCard.AlwaysAllowIntent}" IsVisible="{Binding PermissionCard.AlwaysAllowVisible}" Content="Always allow" Interactive="{Binding PermissionCard.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
+        <Button id="permission-cancel" Action="permission.cancel" action-argument="{Binding PermissionCard.CancelIntent}" IsVisible="{Binding PermissionCard.CancelVisible}" Content="Cancel" Interactive="{Binding PermissionCard.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
       </Container>
     </Container>
   </Page>
