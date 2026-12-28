@@ -44,6 +44,10 @@ public static class CuiHoverTintPolicy
     public static string ModeOf(Control control) =>
         Modes.TryGetValue(control, out var entry) ? entry.Value : DefaultMode;
 
+    /// <summary>Whether the author explicitly chose a hover mode, including None.
+    /// This lets a chromeless control opt in without changing other chromeless controls.</summary>
+    public static bool IsExplicit(Control control) => Modes.TryGetValue(control, out _);
+
     /// <summary>False means the shared hover feedback must not paint a fill on this control.</summary>
     public static bool PaintsFill(Control control) => ModeOf(control).Equals(DefaultMode, StringComparison.OrdinalIgnoreCase);
 

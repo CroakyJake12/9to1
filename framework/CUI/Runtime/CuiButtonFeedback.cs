@@ -316,7 +316,7 @@ internal sealed class CuiHoverFeedback : IDisposable
             && !(_owner is MenuItem && _owner.Classes.Contains(":pressed"))
             && !_dragging
             && !CuiPropertyPresentation.SuppressesTemplateHover(_owner)
-            && !chromeless;
+            && (!chromeless || CuiHoverTintPolicy.IsExplicit(_owner));
         var background = _store.Contains("Background") ? _store.Resolve("Background").Value as IBrush : null;
         // A translucent tab is already composited over its parent. Do not
         // multiply the feedback alpha by the opacity of that filter again.
@@ -325,17 +325,15 @@ internal sealed class CuiHoverFeedback : IDisposable
             : DeriveTint(background, highContrast);
         if (active && tint is null)
             tint = DeriveTint(Resource("CuiPanelBrush") as IBrush, highContrast);
-        // Keep authored button and card colours stable. Only the inner edge
-        // responds to hover. Menu rows and input feedback remain independent.
+        // Default is a translucent theme-derived fill; Outline is a separate
+        // explicit mode. Authored background and foreground remain unchanged.
+        // High contrast also keeps a strong visible edge.
         var outline = active && CuiHoverTintPolicy.WantsOutline(_owner);
         var normal = active && CuiHoverTintPolicy.PaintsFill(_owner);
-        var button = _owner is Button || _requiredClass is not null;
-        _frame.SetHoverTint(normal && !button ? tint : null);
-        _frame.SetHoverOutline(outline || normal && button && highContrast
+        _frame.SetHoverTint(normal ? tint : null);
+        _frame.SetHoverOutline(outline || normal && highContrast
             ? Resource("CuiFocusBrush") as IBrush
-            : normal && button && tint is { } ink
-                ? new SolidColorBrush(Color.FromArgb(86, ink.R, ink.G, ink.B))
-                : null);
+            : null);
     }
 
     private object? Resource(string key) => _owner.TryFindResource(key, out var value) ? value : null;
