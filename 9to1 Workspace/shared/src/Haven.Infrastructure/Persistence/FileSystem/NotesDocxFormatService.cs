@@ -419,7 +419,10 @@ internal static class NotesDocxFormatService
     private static XDocument StylesDocument()
     {
         XElement Style(string id, string name, string? basedOn = null, int? size = null, bool bold = false, bool italic = false, string? font = null) { var style = new XElement(W + "style", A("type", "paragraph"), A("styleId", id), new XElement(W + "name", A("val", name))); if (basedOn is not null) style.Add(new XElement(W + "basedOn", A("val", basedOn))); var run = new XElement(W + "rPr"); if (font is not null) run.Add(new XElement(W + "rFonts", A("ascii", font), A("hAnsi", font))); if (size is not null) run.Add(new XElement(W + "sz", A("val", size * 2))); if (bold) run.Add(new XElement(W + "b")); if (italic) run.Add(new XElement(W + "i")); if (run.HasElements) style.Add(run); return style; }
-        return new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), new XElement(W + "styles", new XAttribute(XNamespace.Xmlns + "w", W), Style("Normal", "Normal", font: "Montserrat", size: 14), Style("Heading1", "heading 1", "Normal", 26, true), Style("Heading2", "heading 2", "Normal", 22, true), Style("Quote", "Quote", "Normal", italic: true), Style("Code", "Code", "Normal", 13, font: "Cascadia Mono")));
+        return new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), new XElement(W + "styles", new XAttribute(XNamespace.Xmlns + "w", W), Style("Normal", "Normal", font: "Montserrat", size: 14), Style("Heading1", "heading 1", "Normal", 26, true), Style("Heading2", "heading 2", "Normal", 22, true),
+            Style("Heading3", "heading 3", "Normal", 20, true), Style("Heading4", "heading 4", "Normal", 18, true),
+            Style("Heading5", "heading 5", "Normal", 16, true), Style("Heading6", "heading 6", "Normal", 14, true),
+            Style("Quote", "Quote", "Normal", italic: true), Style("Code", "Code", "Normal", 13, font: "Cascadia Mono")));
     }
 
     private static XDocument NumberingDocument(IReadOnlyList<ListSpec> lists)
@@ -447,8 +450,25 @@ internal static class NotesDocxFormatService
     private static string ParagraphText(XElement paragraph) => string.Concat(paragraph.Elements().Select(element => element.Name == W + "r" ? RunText(element) : element.Name == W + "hyperlink" ? string.Concat(element.Elements(W + "r").Select(RunText)) : string.Empty));
     private static string RunText(XElement run) { var builder = new StringBuilder(); foreach (var element in run.Elements()) { if (element.Name == W + "t") builder.Append(element.Value); else if (element.Name == W + "tab") builder.Append('\t'); else if (element.Name == W + "br" || element.Name == W + "cr") builder.Append('\n'); } return builder.ToString(); }
     private static NotesListItem? ParseChecklist(string text) { var level = 0; while (level < text.Length && text[level] == '\t') level++; var remaining = text[level..]; if (remaining.StartsWith("☐ ", StringComparison.Ordinal)) return new NotesListItem { Text = remaining[2..], Checked = false, Level = Math.Clamp(level, 0, 8) }; if (remaining.StartsWith("☒ ", StringComparison.Ordinal) || remaining.StartsWith("☑ ", StringComparison.Ordinal)) return new NotesListItem { Text = remaining[2..], Checked = true, Level = Math.Clamp(level, 0, 8) }; return null; }
-    private static (NotesBlockKind Kind, string StyleId) MapStyle(string? style) { if (string.IsNullOrWhiteSpace(style)) return (NotesBlockKind.Paragraph, "normal"); var normalised = style.Replace(" ", string.Empty, StringComparison.Ordinal).ToLowerInvariant(); if (normalised is "heading1" or "title") return (NotesBlockKind.Heading, "heading-1"); if (normalised.StartsWith("heading", StringComparison.Ordinal)) return (NotesBlockKind.Heading, "heading-2"); if (normalised.Contains("quote", StringComparison.Ordinal)) return (NotesBlockKind.Quote, "quote"); if (normalised.Contains("code", StringComparison.Ordinal)) return (NotesBlockKind.Code, "code"); return (NotesBlockKind.Paragraph, "normal"); }
-    private static string? WordStyle(NotesBlock block) => block.StyleId switch { "heading-1" => "Heading1", "heading-2" => "Heading2", "quote" => "Quote", "code" => "Code", _ => block.Kind switch { NotesBlockKind.Heading => "Heading1", NotesBlockKind.Quote => "Quote", NotesBlockKind.Code => "Code", _ => "Normal" } };
+    private static (NotesBlockKind Kind, string StyleId) MapStyle(string? style)
+    {
+        var normalised = style?.Replace(" ", string.Empty, StringComparison.Ordinal).ToLowerInvariant() ?? "";
+        if (normalised is "heading1" or "title") return (NotesBlockKind.Heading, "heading-1");
+        if (normalised.StartsWith("heading", StringComparison.Ordinal))
+            return (NotesBlockKind.Heading, normalised is { Length: 8 } && normalised[7] is >= '2' and <= '6'
+                ? "heading-" + normalised[7] : "heading-2");
+        if (normalised.Contains("quote", StringComparison.Ordinal)) return (NotesBlockKind.Quote, "quote");
+        if (normalised.Contains("code", StringComparison.Ordinal)) return (NotesBlockKind.Code, "code");
+        return (NotesBlockKind.Paragraph, "normal");
+    }
+
+    private static string WordStyle(NotesBlock block) => block.Kind switch
+    {
+        NotesBlockKind.Heading => "Heading" + NotesNamedStyle.HeadingLevel(block.StyleId),
+        NotesBlockKind.Quote => "Quote",
+        NotesBlockKind.Code => "Code",
+        _ => block.StyleId switch { "quote" => "Quote", "code" => "Code", _ => "Normal" }
+    };
     private static NotesTextAlignment ParseAlignment(string? value) => value?.ToLowerInvariant() switch { "center" => NotesTextAlignment.Center, "right" => NotesTextAlignment.Right, "both" or "distribute" => NotesTextAlignment.Justify, _ => NotesTextAlignment.Left };
     private static string ParseVerticalAlignment(string? value) => value?.ToLowerInvariant() switch { "center" => "Center", "bottom" => "Bottom", _ => "Top" };
     private static bool On(XElement? element) { if (element is null) return false; var value = Val(element); return value is null || value is not ("0" or "false" or "off" or "none"); }

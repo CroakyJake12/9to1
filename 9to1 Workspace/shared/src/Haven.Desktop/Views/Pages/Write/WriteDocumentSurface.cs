@@ -264,6 +264,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             return true;
         }
         if (TryTableTextInput(text)) return true;
+        if (text == " " && _editor?.TryHeadingShortcut() == true) { RefreshAfterEdit(); return true; }
         if (_editor?.InsertDocumentText(text) != true)
         {
             if (_suggesting && text is not null && text.Contains('\n'))
@@ -278,6 +279,13 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     private bool KeyDownCore(HavenKey key, HavenInputModifiers modifiers)
     {
         if (_editor is null) return false;
+        if (modifiers.Meta) modifiers = modifiers with { Control = true };
+        if (modifiers.Control && !modifiers.Alt)
+        {
+            if (key == HavenKey.C) return RequestClipboard(WriteClipboardCommand.Copy);
+            if (key == HavenKey.X) return RequestClipboard(WriteClipboardCommand.Cut);
+            if (key == HavenKey.V) return RequestClipboard(modifiers.Shift ? WriteClipboardCommand.PasteText : WriteClipboardCommand.Paste);
+        }
         if (_frozen && !(modifiers.Control && key is HavenKey.A or HavenKey.F) &&
             key is not (HavenKey.Left or HavenKey.Right or HavenKey.Up or HavenKey.Down or HavenKey.Home or HavenKey.End)) return false;
         if (_suggesting && ActiveTableCell() is not null && key is HavenKey.Backspace or HavenKey.Delete or HavenKey.Enter)
@@ -289,8 +297,23 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         if (modifiers.Control)
         {
             if (key == HavenKey.A) { _editor.SelectAllDocumentText(); SelectionChanged?.Invoke(this, EventArgs.Empty); Invalidate(); return true; }
-            if (key == HavenKey.Z) { if (_editor.Undo()) { InvalidateDocument(); return true; } return false; }
-            if (key == HavenKey.Y) { if (_editor.Redo()) { InvalidateDocument(); return true; } return false; }
+            if (!modifiers.Alt && key is HavenKey.B or HavenKey.I or HavenKey.U)
+            {
+                if (ActiveTableCell() is not null) { InputLimitation?.Invoke("Cell text uses the table style."); return true; }
+                _editor.ToggleCharacter(key switch
+                {
+                    HavenKey.B => WriteCharacterFormat.Bold,
+                    HavenKey.I => WriteCharacterFormat.Italic,
+                    _ => WriteCharacterFormat.Underline
+                });
+                RefreshAfterEdit();
+                return true;
+            }
+            if (key is HavenKey.Z or HavenKey.Y)
+            {
+                if (key == HavenKey.Y || modifiers.Shift ? _editor.Redo() : _editor.Undo()) RefreshAfterEdit();
+                return true;
+            }
             if (key == HavenKey.S) { SaveShortcutRequested?.Invoke(this, EventArgs.Empty); return true; }
             if (key == HavenKey.F) { FindShortcutRequested?.Invoke(this, EventArgs.Empty); return true; }
             if (key == HavenKey.Home) { _editor.MoveDocumentCaretToDocumentBoundary(false, modifiers.Shift); SelectionChanged?.Invoke(this, EventArgs.Empty); InvalidateDocument(); return true; }
@@ -307,7 +330,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             case HavenKey.Backspace: if (_editor.BackspaceDocument()) { InvalidateDocument(); return true; } break;
             case HavenKey.Delete: if (_editor.DeleteForwardDocument()) { InvalidateDocument(); return true; } break;
             case HavenKey.Enter:
-                if (_editor.InsertDocumentText("\n")) { InvalidateDocument(); return true; }
+                if (_editor.InsertDocumentText("\n")) { RefreshAfterEdit(); return true; }
                 if (_suggesting)
                 {
                     InputLimitation?.Invoke("Suggest can't create a new paragraph yet. Edit within the paragraph, or switch to Edit mode to split it.");
@@ -342,7 +365,18 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         return selected;
     }
 
-    public bool Paste(string? text) => InsertText(text);
+    public bool Paste(string? text) => OwnOriginalInput(() =>
+    {
+        if (_frozen || string.IsNullOrEmpty(text)) return false;
+        if (ActiveTableCell() is not null) return TextInputCore(text);
+        if (_editor?.InsertDocumentText(text) != true)
+        {
+            if (_suggesting) InputLimitation?.Invoke("Suggest text within a paragraph, or use Edit mode to paste multiple paragraphs.");
+            return false;
+        }
+        InvalidateDocument();
+        return true;
+    });
 
     public bool KeyUp(HavenKey key) => key is HavenKey.Left or HavenKey.Right or HavenKey.Up or HavenKey.Down or HavenKey.Home or HavenKey.End or HavenKey.Backspace or HavenKey.Delete or HavenKey.Enter or HavenKey.Tab or HavenKey.A or HavenKey.Z or HavenKey.Y;
 
@@ -540,7 +574,8 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
                 if (block.Media is { } media)
                 {
                     context.Add(new HavenFillRoundedRectCommand(rect, new HavenSolidBrush(255, 247, 249, 252), 6, opacity));
-                    if (!string.IsNullOrWhiteSpace(media.StoredPath)) context.Add(new HavenImageCommand(rect, new HavenImage(media.StoredPath), HavenImageLayout.Contain, opacity));
+                    if (block.Kind == NotesBlockKind.Image && media.AttachmentId != Guid.Empty && media.Sha256 is { Length: 64 })
+                        context.Add(new HavenImageCommand(rect, new HavenImage(WriteAttachmentImages.Key(media)), HavenImageLayout.Contain, opacity));
                     else context.Add(new HavenTextCommand(rect, new HavenTextLayout(string.IsNullOrWhiteSpace(media.AltText) ? media.OriginalName : media.AltText, "Montserrat", 14 * _zoom, 500, rect.Width, true), new HavenSolidBrush(255, 50, 60, 72), opacity));
                     if (!string.IsNullOrWhiteSpace(media.Caption)) context.Add(new HavenTextCommand(new HavenRect(rect.X, rect.Bottom + 4, rect.Width, 22 * _zoom), new HavenTextLayout(media.Caption, "Montserrat", 11 * _zoom, 400, rect.Width), new HavenSolidBrush(255, 75, 82, 94), opacity));
                 }

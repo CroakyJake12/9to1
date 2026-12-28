@@ -605,8 +605,8 @@ internal sealed partial class WordWriteHavenScene
             }
             group = "Text and structure";
             Entry("Paragraph", () => InsertCatalogueBlock(NotesBlockKind.Paragraph));
-            Entry("Heading 1", () => InsertCatalogueBlock(NotesBlockKind.Heading, style: "heading-1"));
-            Entry("Heading 2", () => InsertCatalogueBlock(NotesBlockKind.Heading, style: "heading-2"));
+            foreach (var level in Enumerable.Range(1, 6))
+                Entry($"Heading {level}", () => InsertCatalogueBlock(NotesBlockKind.Heading, style: $"heading-{level}"));
             Entry("Quote", () => InsertCatalogueBlock(NotesBlockKind.Quote));
             Entry("Bullets", () => InsertCatalogueBlock(NotesBlockKind.List, NotesListKind.Bulleted));
             Entry("Numbering", () => InsertCatalogueBlock(NotesBlockKind.List, NotesListKind.Numbered));

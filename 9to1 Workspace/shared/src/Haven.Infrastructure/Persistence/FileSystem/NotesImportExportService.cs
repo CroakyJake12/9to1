@@ -276,7 +276,7 @@ public sealed partial class NotesImportExportService(
             FlushList();
             var hashes = line.TakeWhile(character => character == '#').Count();
             if (hashes > 0 && hashes <= 6 && line.Length > hashes && line[hashes] == ' ')
-                blocks.Add(new NotesBlock { Kind = NotesBlockKind.Heading, PlainText = line[(hashes + 1)..], StyleId = hashes == 1 ? "heading-1" : "heading-2", Order = blocks.Count, Metadata = { ["headingLevel"] = hashes.ToString(System.Globalization.CultureInfo.InvariantCulture) } });
+                blocks.Add(new NotesBlock { Kind = NotesBlockKind.Heading, PlainText = line[(hashes + 1)..], StyleId = $"heading-{hashes}", Order = blocks.Count, Metadata = { ["headingLevel"] = hashes.ToString(System.Globalization.CultureInfo.InvariantCulture) } });
             else if (line.StartsWith("> ", StringComparison.Ordinal))
                 blocks.Add(new NotesBlock { Kind = NotesBlockKind.Quote, PlainText = line[2..], StyleId = "quote", Order = blocks.Count });
             else if (line.Trim() == "---")
@@ -368,7 +368,8 @@ public sealed partial class NotesImportExportService(
                 {
                     Kind = style?.StartsWith("Heading", StringComparison.OrdinalIgnoreCase) == true ? NotesBlockKind.Heading : NotesBlockKind.Paragraph,
                     PlainText = text,
-                    StyleId = style?.StartsWith("Heading", StringComparison.OrdinalIgnoreCase) == true ? "heading-1" : "normal",
+                    StyleId = style?.StartsWith("Heading", StringComparison.OrdinalIgnoreCase) == true
+                        ? "heading-" + (style[^1] is >= '1' and <= '6' ? style[^1] : '1') : "normal",
                     Order = blocks.Count
                 });
             }
@@ -423,7 +424,8 @@ public sealed partial class NotesImportExportService(
                 {
                     Kind = element.Name == textNamespace + "h" ? NotesBlockKind.Heading : NotesBlockKind.Paragraph,
                     PlainText = element.Value,
-                    StyleId = element.Name == textNamespace + "h" ? "heading-1" : "normal",
+                    StyleId = element.Name == textNamespace + "h"
+                        ? "heading-" + NotesNamedStyle.HeadingLevel("heading-" + (string?)element.Attribute(textNamespace + "outline-level")) : "normal",
                     Order = blocks.Count
                 });
             }
@@ -472,7 +474,7 @@ public sealed partial class NotesImportExportService(
             {
                 switch (block.Kind)
                 {
-                    case NotesBlockKind.Heading: builder.Append("### ").AppendLine(block.PlainText).AppendLine(); break;
+                    case NotesBlockKind.Heading: builder.Append('#', NotesNamedStyle.HeadingLevel(block.StyleId)).Append(' ').AppendLine(block.PlainText).AppendLine(); break;
                     case NotesBlockKind.Quote: builder.Append("> ").AppendLine(block.PlainText.ReplaceLineEndings("\n> ")).AppendLine(); break;
                     case NotesBlockKind.Code: builder.AppendLine("```").AppendLine(block.PlainText).AppendLine("```").AppendLine(); break;
                     case NotesBlockKind.List when block.List is not null:
@@ -578,7 +580,7 @@ public sealed partial class NotesImportExportService(
             foreach (var block in page.Blocks)
             {
                 if (block.Table is not null) body.Add(WordTable(word, block.Table));
-                else foreach (var line in BlockLines(block)) body.Add(WordParagraph(word, line, block.Kind == NotesBlockKind.Heading ? "Heading2" : null));
+                else foreach (var line in BlockLines(block)) body.Add(WordParagraph(word, line, block.Kind == NotesBlockKind.Heading ? "Heading" + NotesNamedStyle.HeadingLevel(block.StyleId) : null));
             }
         }
         body.Add(new XElement(word + "sectPr"));
@@ -619,7 +621,7 @@ public sealed partial class NotesImportExportService(
                     }
                     content.Add(table);
                 }
-                else foreach (var line in BlockLines(block)) content.Add(block.Kind == NotesBlockKind.Heading ? new XElement(text + "h", new XAttribute(text + "outline-level", "2"), line) : new XElement(text + "p", line));
+                else foreach (var line in BlockLines(block)) content.Add(block.Kind == NotesBlockKind.Heading ? new XElement(text + "h", new XAttribute(text + "outline-level", NotesNamedStyle.HeadingLevel(block.StyleId)), line) : new XElement(text + "p", line));
             }
         }
         var xml = new XDocument(new XDeclaration("1.0", "UTF-8", null), new XElement(office + "document-content", new XAttribute(XNamespace.Xmlns + "office", office), new XAttribute(XNamespace.Xmlns + "text", text), new XAttribute(XNamespace.Xmlns + "table", tableNamespace), new XAttribute(office + "version", "1.3"), new XElement(office + "body", content)));
@@ -728,7 +730,10 @@ public sealed partial class NotesImportExportService(
     {
         switch (block.Kind)
         {
-            case NotesBlockKind.Heading: builder.Append("<h3>").Append(WebUtility.HtmlEncode(block.PlainText)).AppendLine("</h3>"); break;
+            case NotesBlockKind.Heading:
+                var level = NotesNamedStyle.HeadingLevel(block.StyleId);
+                builder.Append($"<h{level}>").Append(WebUtility.HtmlEncode(block.PlainText)).AppendLine($"</h{level}>");
+                break;
             case NotesBlockKind.Quote: builder.Append("<blockquote>").Append(WebUtility.HtmlEncode(block.PlainText)).AppendLine("</blockquote>"); break;
             case NotesBlockKind.Code: builder.Append("<pre><code>").Append(WebUtility.HtmlEncode(block.PlainText)).AppendLine("</code></pre>"); break;
             case NotesBlockKind.List when block.List is not null:

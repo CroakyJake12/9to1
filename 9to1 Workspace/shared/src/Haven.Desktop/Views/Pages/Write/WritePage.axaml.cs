@@ -104,7 +104,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         InitializeComponent();
         _route = new WordWriteHavenScene(OwnOriginalSceneCallback, ScheduleOriginalStats);
         _route.SetSpellChecker(spellChecker);
-        Scene = new HavenSceneControl(new HavenDesktopImageResolver(), _sharedInkControls) { Name = "Scene" };
+        Scene = new HavenSceneControl(_images, _sharedInkControls) { Name = "Scene" };
         Content = Scene;
         InitializeSharedInkMount();
         Scene.Root = _route.Root;
@@ -127,6 +127,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         _route.VersionsRequested += OnVersionsRequested;
         _route.VersionRestoreRequested += OnVersionRestoreRequested;
         _route.ClipboardTextRequested += OnClipboardTextRequested;
+        _route.DocumentSurface.ClipboardRequested += OnDocumentClipboard;
         _route.RecoverDraftRequested += OnRecoverDraftRequested;
         _route.DiscardDraftRequested += OnDiscardDraftRequested;
         _route.SaveTemplateRequested += OnSaveTemplateRequested;
@@ -757,7 +758,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         _canonicalFilePath = null;
         _dirty = true;
         _journalledGeneration = _editGeneration;
-        Publish(() => _route.SetDocument(recovered, 0, 0));
+        Publish(() => PresentDocument(recovered, 0, 0));
         PublishDocumentLocation();
         Publish(() => _route.RestoreReadingAnchor());
         Publish(() => _route.SetSaveState("Unsaved draft (recovery copy kept)"));
@@ -866,7 +867,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         _canonicalFilePath = null;
         _dirty = false;
         _journalledGeneration = -1;
-        Publish(() => _route.SetDocument(draft, 0, 0));
+        Publish(() => PresentDocument(draft, 0, 0));
         PublishDocumentLocation();
         Publish(() => _route.SetSaveState("Unsaved draft"));
         Publish(() => _route.SetStatus($"Started new draft from template '{draft.Title}'. Choose Save to pick its name and destination."));
@@ -1374,7 +1375,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
             _canonicalFilePath = null;
             _documentIndex = IndexOfDocument(opened.Id);
             _dirty = false;
-            Publish(() => _route.SetDocument(opened, _documentIndex, _documents.Count));
+            Publish(() => PresentDocument(opened, _documentIndex, _documents.Count));
             Publish(() => _route.SetSaveState($"Saved locally · Version {save.Version}"));
             PublishDocumentLocation();
             Publish(() => _route.SetStatus($"Opened {Path.GetFileName(sourcePath)}"));
@@ -1508,7 +1509,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
             _canonicalFilePath = null;
             _documentIndex = IndexOfDocument(imported.Id);
             _dirty = false;
-            Publish(() => _route.SetDocument(imported, _documentIndex, _documents.Count));
+            Publish(() => PresentDocument(imported, _documentIndex, _documents.Count));
             Publish(() => _route.SetSaveState($"Saved locally · Version {save.Version}"));
             PublishDocumentLocation();
             Publish(() => _route.SetStatus(importDescription));
@@ -1927,7 +1928,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
     {
         if (!CanPublishOriginal) return;
         Document = null; _dirty = false; _documentIndex = 0; _hasCanonicalSave = false; _canonicalFilePath = null;
-        Publish(() => _route.SetLibrary(_documents));
+        Publish(() => { _images.SetOwner(null); _route.SetLibrary(_documents); });
         Publish(() => _route.SetStatus(string.Empty));
         PublishDocumentLocation();
         Publish(() => _bus.Fire("Write.Library.Opened"));
@@ -1991,7 +1992,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         _canonicalFilePath = null;
         _dirty = false;
         _journalledGeneration = -1;
-        Publish(() => _route.SetDocument(document, 0, 0));
+        Publish(() => PresentDocument(document, 0, 0));
         PublishDocumentLocation();
         Publish(() => _route.SetSaveState("Unsaved draft"));
         Publish(() => _route.SetStatus("New draft · Save to choose a destination."));
@@ -2031,7 +2032,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         _dirty = false;
         _hasCanonicalSave = true;
         _canonicalFilePath = null;
-        Publish(() => _route.SetDocument(loaded, index, _documents.Count));
+        Publish(() => PresentDocument(loaded, index, _documents.Count));
         PublishDocumentLocation();
         Publish(() => _route.RestoreReadingAnchor());
         Publish(() => _route.SetSaveState(loaded.Recovery.HasUnsavedRecovery ? "Recovered draft" : $"Saved locally · Version {loaded.Version}"));
@@ -2132,6 +2133,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         _route.VersionsRequested -= OnVersionsRequested;
         _route.VersionRestoreRequested -= OnVersionRestoreRequested;
         _route.ClipboardTextRequested -= OnClipboardTextRequested;
+        _route.DocumentSurface.ClipboardRequested -= OnDocumentClipboard;
         _route.RecoverDraftRequested -= OnRecoverDraftRequested;
         _route.DiscardDraftRequested -= OnDiscardDraftRequested;
         _route.SaveTemplateRequested -= OnSaveTemplateRequested;

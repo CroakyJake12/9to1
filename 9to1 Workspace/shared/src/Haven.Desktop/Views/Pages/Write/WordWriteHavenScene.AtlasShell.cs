@@ -438,7 +438,7 @@ internal sealed partial class WordWriteHavenScene
     {
         var text = block.Runs.Count > 0 ? string.Concat(block.Runs.Select(run => run.Text)) : block.PlainText;
         var label = string.IsNullOrWhiteSpace(text) ? Label(block) : text;
-        return block.StyleId.Equals("heading-2", StringComparison.OrdinalIgnoreCase) ? "H2 " + label : "H1 " + label;
+        return $"H{NotesNamedStyle.HeadingLevel(block.StyleId)} {label}";
     }
 
     internal void OpenViewsMenu()

@@ -78,7 +78,7 @@ public sealed partial class WriteDocumentEditor
 
             if (block.Kind == NotesBlockKind.Heading)
             {
-                var level = block.StyleId.Equals("heading-2", StringComparison.OrdinalIgnoreCase) ? 2 : 1;
+                var level = NotesNamedStyle.HeadingLevel(block.StyleId);
                 if (level > previousHeadingLevel + 1)
                 {
                     var text = EditableText(block);

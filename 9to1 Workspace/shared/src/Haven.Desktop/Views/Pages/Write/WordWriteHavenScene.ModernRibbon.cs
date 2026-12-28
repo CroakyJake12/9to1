@@ -34,7 +34,7 @@ internal sealed partial class WordWriteHavenScene
         var room = block is not null && IsObjectSelection(block) ? 0 : _commandSpace;
         if (room >= 336)
         {
-            var styles = editor.Document.Styles;
+            var styles = editor.AvailableStyles;
             var index = block is null ? -1 : styles.FindIndex(value => value.Id.Equals(block.StyleId, StringComparison.OrdinalIgnoreCase));
             var style = Choice("Write.Home.Style", "Paragraph style", styles.Select(value => value.Name).ToArray(), Math.Max(0, index));
             DocumentOmnibar.ConfigureChoice(style, 110);

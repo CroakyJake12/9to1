@@ -108,7 +108,7 @@ internal sealed partial class WordWriteHavenScene
             new("Paragraph style", () => OwnOriginalCallback(() =>
             {
                 if (_editor != editor) return;
-                var options = editor.Document.Styles.Select(style => new PopupMenuItem(style.Name, () =>
+                var options = editor.AvailableStyles.Select(style => new PopupMenuItem(style.Name, () =>
                     OwnOriginalCallback(() =>
                     {
                         if (_editor != editor || _hostReadOnly || _editMode != WriteEditMode.Edit) return;

@@ -1,0 +1,233 @@
+using Haven.Core;
+
+namespace Haven.Application;
+
+public sealed partial class WriteDocumentEditor
+{
+    // A mark at a collapsed caret applies to the next input, never retroactively
+    // to the entire paragraph. It is transient until real content is inserted.
+    private NotesTextRun? _typingFormat;
+
+    public List<NotesNamedStyle> AvailableStyles
+    {
+        get
+        {
+            var defaults = NotesNamedStyle.CreateDefaults();
+            var styles = Document.Styles.ToList();
+            // Do not dirty older documents just by displaying the choices.
+            for (var i = 0; i < defaults.Count; i++)
+                if (!styles.Any(s => s.Id.Equals(defaults[i].Id, StringComparison.OrdinalIgnoreCase)))
+                    styles.Insert(Math.Min(i, styles.Count), defaults[i]);
+            return styles;
+        }
+    }
+
+    private void RegisterStyle(NotesNamedStyle style)
+    {
+        if (!Document.Styles.Any(s => s.Id.Equals(style.Id, StringComparison.OrdinalIgnoreCase)))
+            Document.Styles.Add(style);
+    }
+
+    private IEnumerable<NotesBlock> ParagraphsInSelection()
+    {
+        if (!TryOrderedSelection(out var from, out var to))
+        {
+            if (SelectedBlock is { } selected && IsTextBlock(selected)) yield return selected;
+            yield break;
+        }
+        foreach (var block in TextBlocks().SkipWhile(b => b.Id != from.BlockId))
+        {
+            if (block.Id != to.BlockId || to.Offset > 0) yield return block;
+            if (block.Id == to.BlockId) break;
+        }
+    }
+
+    public bool TryHeadingShortcut()
+    {
+        if (!AllowsDirectEdit || HasDocumentSelection || SelectedBlock is not { Kind: NotesBlockKind.Paragraph } block)
+            return false;
+        var prefix = EditableText(block);
+        if (prefix.Length is < 1 or > 6 || DocumentCaret.Offset != prefix.Length || prefix.Any(c => c != '#'))
+            return false;
+        var style = AvailableStyles.First(s => s.Id.Equals($"heading-{prefix.Length}", StringComparison.OrdinalIgnoreCase));
+        Mutate(() =>
+        {
+            _typingFormat = null;
+            RegisterStyle(style);
+            block.Runs.Clear();
+            block.PlainText = string.Empty;
+            WriteNamedStyleOperations.Apply(block, style);
+            SetCaretState(new(block.Id, 0));
+        }, "Turned a heading shortcut into a heading");
+        return true;
+    }
+
+    private static NotesTextRun WithText(NotesTextRun format, string text)
+    {
+        var run = CloneRun(format);
+        run.Id = Guid.NewGuid();
+        run.Text = text;
+        return run;
+    }
+
+    // Split once and retain the original right-hand runs, including links and
+    // inline marks. The left-hand block keeps its identity and all its anchors.
+    private static List<NotesTextRun> DetachTail(NotesBlock block, int offset)
+    {
+        EnsureRuns(block);
+        SplitRunBoundary(block, offset);
+        var index = 0;
+        while (index < block.Runs.Count && offset > 0)
+            offset -= block.Runs[index++].Text.Length;
+        var tail = block.Runs.GetRange(index, block.Runs.Count - index);
+        block.Runs.RemoveRange(index, tail.Count);
+        return tail;
+    }
+
+    private static void FinishRuns(NotesBlock block, NotesTextRun emptyFormat)
+    {
+        block.Runs.RemoveAll(r => r.Text.Length == 0);
+        if (block.Runs.Count == 0) block.Runs.Add(WithText(emptyFormat, string.Empty));
+        block.PlainText = EditableText(block);
+    }
+
+    private void InsertLines(NotesBlock block, int offset, string[] lines)
+    {
+        EnsureRuns(block);
+        var format = _typingFormat ?? RunAt(block, RunIndexAtCaret(block, offset));
+        var tail = DetachTail(block, offset);
+        if (lines[0].Length > 0) block.Runs.Add(WithText(format, lines[0]));
+        var page = PageFor(block);
+        var at = page.Blocks.IndexOf(block) + 1;
+        var current = block;
+        var nextFormat = format;
+        for (var i = 1; i < lines.Length; i++)
+        {
+            FinishRuns(current, nextFormat);
+            current = NotesBlock.CreateParagraph();
+            current.Runs.Clear();
+            if (block.Kind == NotesBlockKind.Heading)
+            {
+                var normal = Document.Styles.FirstOrDefault(s => s.Id == "normal");
+                nextFormat = normal?.Character ?? new NotesTextRun();
+                if (normal is not null) WriteNamedStyleOperations.CopyParagraph(normal.Paragraph, current.Paragraph);
+            }
+            if (lines[i].Length > 0) current.Runs.Add(WithText(nextFormat, lines[i]));
+            page.Blocks.Insert(at++, current);
+        }
+        current.Runs.AddRange(tail);
+        FinishRuns(current, nextFormat);
+        if (lines.Length > 1) Renumber(page);
+        _typingFormat = null;
+        SetCaretState(new(current.Id, lines.Length == 1 ? offset + lines[0].Length : lines[^1].Length));
+    }
+
+    private static void JoinText(NotesBlock first, int offset, NotesBlock last, int suffixStart)
+    {
+        var format = RunAt(first, RunIndexAtCaret(first, offset));
+        var suffix = DetachTail(last, suffixStart);
+        DetachTail(first, offset);
+        first.Runs.AddRange(suffix);
+        FinishRuns(first, format);
+    }
+
+    public IReadOnlyList<NotesBlock> CopySelectionBlocks()
+    {
+        if (!TryOrderedSelection(out var start, out var end)) return [];
+        var result = new List<NotesBlock>();
+        foreach (var block in TextBlocks().SkipWhile(b => b.Id != start.BlockId))
+        {
+            var from = block.Id == start.BlockId ? start.Offset : 0;
+            var to = block.Id == end.BlockId ? end.Offset : EditableText(block).Length;
+            var clipped = new NotesBlock { Kind = block.Kind, StyleId = block.StyleId };
+            WriteNamedStyleOperations.CopyParagraph(block.Paragraph, clipped.Paragraph);
+            var at = 0;
+            foreach (var run in block.Runs)
+            {
+                var left = Math.Max(0, from - at);
+                var right = Math.Min(run.Text.Length, to - at);
+                if (right > left) clipped.Runs.Add(WithText(run, run.Text[left..right]));
+                at += run.Text.Length;
+            }
+            if (block.Runs.Count == 0) clipped.Runs.Add(new NotesTextRun { Text = block.PlainText[from..to] });
+            clipped.PlainText = EditableText(clipped);
+            result.Add(clipped);
+            if (block.Id == end.BlockId) break;
+        }
+        return result;
+    }
+
+    public bool PastePicture(NotesMediaData media)
+    {
+        if (!AllowsDirectEdit || DocumentCaret.BlockId == Guid.Empty) return false;
+        Mutate(() =>
+        {
+            if (HasDocumentSelection) DeleteDocumentSelectionCore();
+            var caret = DocumentCaret;
+            var block = TextBlocks().First(b => b.Id == caret.BlockId);
+            var page = PageFor(block);
+            var at = page.Blocks.IndexOf(block);
+            var after = block;
+            if (caret.Offset > 0)
+            {
+                var format = RunAt(block, RunIndexAtCaret(block, caret.Offset));
+                after = new NotesBlock { Runs = DetachTail(block, caret.Offset) };
+                FinishRuns(block, format);
+                FinishRuns(after, block.Kind == NotesBlockKind.Heading ? new NotesTextRun() : format);
+                page.Blocks.Insert(++at, after);
+            }
+            page.Blocks.Insert(at, new NotesBlock { Kind = NotesBlockKind.Image, Media = media });
+            Renumber(page);
+            _typingFormat = null;
+            SetCaretState(new(after.Id, 0));
+        }, "Pasted picture");
+        return true;
+    }
+
+    /// <summary>Insert an inert clipboard fragment as one undoable document edit.</summary>
+    public bool PasteParagraphs(IReadOnlyList<NotesBlock> source)
+    {
+        if (!AllowsDirectEdit || DocumentCaret.BlockId == Guid.Empty || source.Count == 0 || source.Any(b => !IsTextBlock(b)))
+            return false;
+        var styles = AvailableStyles;
+        Mutate(() =>
+        {
+            if (HasDocumentSelection) DeleteDocumentSelectionCore();
+            var caret = DocumentCaret;
+            var target = TextBlocks().First(b => b.Id == caret.BlockId);
+            var page = PageFor(target);
+            var at = page.Blocks.IndexOf(target) + 1;
+            var empty = EditableText(target).Length == 0;
+            var tail = DetachTail(target, caret.Offset);
+            for (var i = 0; i < source.Count; i++)
+            {
+                var block = source[i];
+                if (i > 0)
+                {
+                    target = new NotesBlock();
+                    page.Blocks.Insert(at++, target);
+                }
+                if (i > 0 || empty)
+                {
+                    var style = styles.FirstOrDefault(s => s.Id == block.StyleId);
+                    if (style is not null)
+                    {
+                        RegisterStyle(style);
+                        WriteNamedStyleOperations.Apply(target, style);
+                        target.Runs.Clear();
+                    }
+                    WriteNamedStyleOperations.CopyParagraph(block.Paragraph, target.Paragraph);
+                }
+                foreach (var run in block.Runs) target.Runs.Add(WithText(run, run.Text));
+                FinishRuns(target, block.Runs.FirstOrDefault() ?? new NotesTextRun());
+            }
+            var end = target.PlainText.Length;
+            target.Runs.AddRange(tail);
+            FinishRuns(target, target.Runs[0]);
+            Renumber(page);
+            _typingFormat = null;
+            SetCaretState(new(target.Id, end));
+        }, "Pasted formatted text");
+        return true;
+    }
+}

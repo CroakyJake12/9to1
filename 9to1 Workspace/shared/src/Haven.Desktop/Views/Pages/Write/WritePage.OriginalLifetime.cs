@@ -335,6 +335,7 @@ public sealed partial class WritePage
             _readAloudSessionCts.Dispose();
             if (_route is not null && ReferenceEquals(Scene?.Root, _route.Root)) Scene.Root = null;
             Content = null;
+            _images.Dispose();
         })).GetTask().ConfigureAwait(false);
     }
 }

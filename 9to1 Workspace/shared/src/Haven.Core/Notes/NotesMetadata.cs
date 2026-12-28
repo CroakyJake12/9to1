@@ -28,14 +28,26 @@ public sealed class NotesNamedStyle
     /// </summary>
     public NotesParagraphFormat Paragraph { get; set; } = new();
 
+    /// <summary>Maps a heading style to its outline level. Older unnumbered headings use level one.</summary>
+    public static int HeadingLevel(string? styleId) =>
+        styleId is { Length: 9 } && styleId.StartsWith("heading-", StringComparison.OrdinalIgnoreCase)
+        && styleId[8] is >= '1' and <= '6' ? styleId[8] - '0' : 1;
+
+    private static NotesNamedStyle Heading(int level, double size, double before, double after) => new()
+    {
+        Id = $"heading-{level}", Name = $"Heading {level}",
+        Character = new NotesTextRun { FontSize = size, Bold = true },
+        Paragraph = new NotesParagraphFormat { SpaceBefore = before, SpaceAfter = after, KeepWithNext = true }
+    };
+
     /// <summary>
     /// Creates the default style set.
     /// </summary>
     public static List<NotesNamedStyle> CreateDefaults() =>
     [
         new NotesNamedStyle(),
-        new NotesNamedStyle { Id = "heading-1", Name = "Heading 1", Character = new NotesTextRun { FontSize = 28, Bold = true }, Paragraph = new NotesParagraphFormat { SpaceBefore = 18, SpaceAfter = 10, KeepWithNext = true } },
-        new NotesNamedStyle { Id = "heading-2", Name = "Heading 2", Character = new NotesTextRun { FontSize = 22, Bold = true }, Paragraph = new NotesParagraphFormat { SpaceBefore = 14, SpaceAfter = 8, KeepWithNext = true } },
+        Heading(1, 28, 18, 10), Heading(2, 22, 14, 8), Heading(3, 20, 12, 6),
+        Heading(4, 18, 10, 6), Heading(5, 16, 8, 4), Heading(6, 14, 6, 4),
         new NotesNamedStyle { Id = "quote", Name = "Quote", Character = new NotesTextRun { Italic = true }, Paragraph = new NotesParagraphFormat { IndentLeft = 24, IndentRight = 24, SpaceBefore = 8, SpaceAfter = 8 } },
         new NotesNamedStyle { Id = "code", Name = "Code", Character = new NotesTextRun { FontFamily = "Cascadia Mono", FontSize = 13 }, Paragraph = new NotesParagraphFormat { SpaceBefore = 8, SpaceAfter = 8 } }
     ];

@@ -53,6 +53,7 @@ public sealed partial class WriteDocumentEditor
         if (block is null) return;
         var next = new WriteDocumentPosition(block.Id, Math.Clamp(offset, 0, EditableText(block).Length));
         var previous = DocumentCaret;
+        _typingFormat = null;
         if (extendSelection) _documentAnchor ??= previous;
         else _documentAnchor = null;
         SetCaretState(next);
@@ -62,6 +63,7 @@ public sealed partial class WriteDocumentEditor
     {
         var blocks = TextBlocks();
         if (blocks.Count == 0) return;
+        _typingFormat = null;
         _documentAnchor = new WriteDocumentPosition(blocks[0].Id, 0);
         var last = blocks[^1];
         SetCaretState(new WriteDocumentPosition(last.Id, EditableText(last).Length));
@@ -98,28 +100,18 @@ public sealed partial class WriteDocumentEditor
             var offset = Math.Clamp(caret.Offset, 0, current.Length);
             var normalized = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
             var lines = normalized.Split('\n');
-            if (lines.Length == 1)
+            if (lines.Length == 1 && _typingFormat is null)
             {
-                ReplaceTextPreservingRuns(block, current.Insert(offset, lines[0]));
-                SetCaretState(new WriteDocumentPosition(block.Id, offset + lines[0].Length));
-                return;
+                // Use the actual boundary, including when adjacent characters
+                // are identical on both sides of a formatting change.
+                var runIndex = RunIndexAtCaret(block, offset);
+                var run = block.Runs[runIndex];
+                var local = offset - block.Runs.Take(runIndex).Sum(r => r.Text.Length);
+                run.Text = run.Text.Insert(local, lines[0]);
+                block.PlainText = current.Insert(offset, lines[0]);
+                SetCaretState(new(block.Id, offset + lines[0].Length));
             }
-
-            var prefix = current[..offset] + lines[0];
-            var suffix = current[offset..];
-            ReplaceTextPreservingRuns(block, prefix);
-            var page = PageFor(block);
-            var insertion = page.Blocks.IndexOf(block) + 1;
-            NotesBlock? last = null;
-            for (var index = 1; index < lines.Length; index++)
-            {
-                var value = index == lines.Length - 1 ? lines[index] + suffix : lines[index];
-                var next = CreateContinuationBlock(block, value);
-                page.Blocks.Insert(insertion++, next);
-                last = next;
-            }
-            Renumber(page);
-            if (last is not null) SetCaretState(new WriteDocumentPosition(last.Id, lines[^1].Length));
+            else InsertLines(block, offset, lines);
         }, text.Contains('\n') || text.Contains('\r') ? "Inserted paragraph break" : "Edited document text");
         return true;
     }
@@ -158,7 +150,7 @@ public sealed partial class WriteDocumentEditor
         var previousText = EditableText(previous);
         Mutate(() =>
         {
-            ReplaceTextPreservingRuns(previous, previousText + text);
+            JoinText(previous, previousText.Length, block, 0);
             RemoveBlock(block);
             SetCaretState(new WriteDocumentPosition(previous.Id, previousText.Length));
         }, "Merged paragraphs");
@@ -184,10 +176,9 @@ public sealed partial class WriteDocumentEditor
         }
         if (index >= blocks.Count - 1) return false;
         var next = blocks[index + 1];
-        var nextText = EditableText(next);
         Mutate(() =>
         {
-            ReplaceTextPreservingRuns(block, text + nextText);
+            JoinText(block, text.Length, next, 0);
             RemoveBlock(next);
             SetCaretState(new WriteDocumentPosition(block.Id, text.Length));
         }, "Merged paragraphs");
@@ -276,8 +267,7 @@ public sealed partial class WriteDocumentEditor
             return;
         }
         var last = blocks[endIndex];
-        var combined = firstText[..start.Offset] + EditableText(last)[end.Offset..];
-        ReplaceTextPreservingRuns(first, combined);
+        JoinText(first, start.Offset, last, end.Offset);
         foreach (var block in blocks.Skip(startIndex + 1).Take(endIndex - startIndex).ToArray()) RemoveBlock(block);
         _documentAnchor = null;
         SetCaretState(new WriteDocumentPosition(first.Id, start.Offset));
@@ -289,7 +279,7 @@ public sealed partial class WriteDocumentEditor
     {
         if (!HasDocumentSelection)
         {
-            var active = ActiveRun;
+            var active = _typingFormat ?? ActiveRun;
             return (active, active?.Bold == true, active?.Italic == true, active?.Underline == true, active?.StrikeThrough == true);
         }
         NotesTextRun? first = null;
@@ -374,7 +364,8 @@ public sealed partial class WriteDocumentEditor
         if (_documentAnchor is { } anchor && Normalise(anchor) == normalized)
             _documentAnchor = null;
         SelectedBlockId = normalized.BlockId;
-        CaretIndex = normalized.Offset;
+        SelectedTableCellId = null;
+        CaretIndex = SelectionStart = SelectionEnd = normalized.Offset;
         var block = TextBlocks().FirstOrDefault(candidate => candidate.Id == normalized.BlockId);
         ActiveRunIndex = block is null ? 0 : RunIndexAtCaret(block, normalized.Offset);
     }

@@ -11,8 +11,10 @@ public sealed partial class WriteDocumentEditor
 {
     private const int HistoryLimit = 50;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    private readonly List<NotesDocument> _undo = [];
-    private readonly List<NotesDocument> _redo = [];
+    private sealed record HistoryEntry(NotesDocument Content, WriteDocumentPosition Caret, WriteDocumentPosition? Anchor, Guid? Selected);
+    private readonly List<HistoryEntry> _undo = [];
+    private readonly List<HistoryEntry> _redo = [];
+    private HistoryEntry Capture() => new(Clone(Document), DocumentCaret, DocumentAnchor, SelectedBlockId);
 
     public WriteDocumentEditor(NotesDocument document) : this(document, null) { }
 
@@ -54,6 +56,7 @@ public sealed partial class WriteDocumentEditor
     public bool SetMode(WriteEditingMode mode)
     {
         if (!Enum.IsDefined(mode) || Mode == mode) return false;
+        _typingFormat = null;
         Mode = mode;
         return true;
     }
@@ -94,13 +97,15 @@ public sealed partial class WriteDocumentEditor
     public NotesTextRun? ActiveRun => SelectedBlock is { } block ? RunAt(block, ActiveRunIndex) : null;
     public NotesStatistics Statistics => NotesTextStatistics.Calculate(Document);
     public IReadOnlyList<NotesBlock> Blocks() => Document.Sections.SelectMany(section => section.Pages)
-        .Where(page => PageScopeId is null || page.Id == PageScopeId).SelectMany(page => page.Blocks).OrderBy(block => block.Order).ToArray();
+        .Where(page => PageScopeId is null || page.Id == PageScopeId).SelectMany(page => page.Blocks.OrderBy(block => block.Order)).ToArray();
 
     public void SelectBlock(Guid blockId, int caretIndex = 0, int? selectionStart = null, int? selectionEnd = null)
     {
         var block = Blocks().FirstOrDefault(candidate => candidate.Id == blockId);
         if (block is null) return;
         var length = EditableText(block).Length;
+        _typingFormat = null;
+        SelectedTableCellId = null;
         SelectedBlockId = block.Id;
         CaretIndex = Math.Clamp(caretIndex, 0, length);
         var start = Math.Clamp(selectionStart ?? CaretIndex, 0, length);
@@ -116,6 +121,7 @@ public sealed partial class WriteDocumentEditor
     {
         var block = Blocks().FirstOrDefault(candidate => candidate.Id == blockId);
         if (block?.Table?.Rows.SelectMany(row => row.Cells).Any(cell => cell.Id == cellId) != true) return;
+        _typingFormat = null;
         SelectedBlockId = block.Id; SelectedTableCellId = cellId; SelectionStart = SelectionEnd = CaretIndex = 0; ActiveRunIndex = 0;
         _documentCaret = new WriteDocumentPosition(block.Id, 0);
         _documentAnchor = null;
@@ -147,10 +153,16 @@ public sealed partial class WriteDocumentEditor
 
     public void ApplyStyle(string styleId)
     {
-        if (SelectedBlock is not { } block) return;
-        var style = Document.Styles.FirstOrDefault(value => value.Id.Equals(styleId, StringComparison.OrdinalIgnoreCase));
-        if (style is null) return;
-        Mutate(() => WriteNamedStyleOperations.Apply(block, style), "Applied style " + style.Name);
+        if (!AllowsDirectEdit) return;
+        var style = AvailableStyles.FirstOrDefault(value => value.Id.Equals(styleId, StringComparison.OrdinalIgnoreCase));
+        var blocks = ParagraphsInSelection().ToArray();
+        if (style is null || blocks.Length == 0) return;
+        Mutate(() =>
+        {
+            _typingFormat = null;
+            RegisterStyle(style);
+            foreach (var block in blocks) WriteNamedStyleOperations.Apply(block, style);
+        }, "Applied style " + style.Name);
     }
 
     public void ToggleCharacter(WriteCharacterFormat format)
@@ -184,8 +196,7 @@ public sealed partial class WriteDocumentEditor
             }, "Changed character formatting");
             return;
         }
-        if (!TryActiveRun(out var run)) return;
-        Mutate(() => { switch (format) { case WriteCharacterFormat.Bold: run.Bold = !run.Bold; break; case WriteCharacterFormat.Italic: run.Italic = !run.Italic; break; case WriteCharacterFormat.Underline: run.Underline = !run.Underline; break; case WriteCharacterFormat.StrikeThrough: run.StrikeThrough = !run.StrikeThrough; break; } }, "Changed character formatting");
+        SetRun(run => SetCharacter(run, format, !CharacterEnabled(run, format)), "Changed character formatting");
     }
 
     public void ToggleSelectionCharacter(WriteCharacterFormat format)
@@ -777,8 +788,8 @@ public sealed partial class WriteDocumentEditor
 
     public void AddCitation(string title, string authors, string url) { if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(url)) return; Mutate(() => Document.Citations.Add(new NotesCitation { Key = "ref" + (Document.Citations.Count + 1), Title = title?.Trim() ?? string.Empty, Authors = authors?.Trim() ?? string.Empty, Url = url?.Trim() ?? string.Empty, AccessedAt = DateTimeOffset.UtcNow }), "Added citation"); }
 
-    public bool Undo() { if (Mode == WriteEditingMode.View || _undo.Count == 0) return false; _redo.Add(Clone(Document)); var restored = _undo[^1]; _undo.RemoveAt(_undo.Count - 1); Restore(restored); Changed?.Invoke(this, EventArgs.Empty); return true; }
-    public bool Redo() { if (Mode == WriteEditingMode.View || _redo.Count == 0) return false; _undo.Add(Clone(Document)); var restored = _redo[^1]; _redo.RemoveAt(_redo.Count - 1); Restore(restored); Changed?.Invoke(this, EventArgs.Empty); return true; }
+    public bool Undo() { if (Mode == WriteEditingMode.View || _undo.Count == 0) return false; _redo.Add(Capture()); var restored = _undo[^1]; _undo.RemoveAt(_undo.Count - 1); RestoreEntry(restored); Changed?.Invoke(this, EventArgs.Empty); return true; }
+    public bool Redo() { if (Mode == WriteEditingMode.View || _redo.Count == 0) return false; _undo.Add(Capture()); var restored = _redo[^1]; _redo.RemoveAt(_redo.Count - 1); RestoreEntry(restored); Changed?.Invoke(this, EventArgs.Empty); return true; }
 
     private IReadOnlyList<NotesTextRun> SelectedFormattingRuns(NotesBlock block, bool splitBoundaries = true)
     {
@@ -814,10 +825,16 @@ public sealed partial class WriteDocumentEditor
             Mutate(() => { foreach (var selected in SelectedFormattingRuns(block)) apply(selected); }, reason);
             return;
         }
-        if (!TryActiveRun(out var run)) return;
-        Mutate(() => apply(run), reason);
+        if (!AllowsDirectEdit || SelectedBlock is not { } active || !IsTextBlock(active) || !TryActiveRun(out var run)) return;
+        _typingFormat ??= WithText(run, string.Empty);
+        apply(_typingFormat);
     }
-    private void SetParagraph(Action<NotesParagraphFormat> apply, string reason) { if (SelectedBlock is not { } block) return; Mutate(() => apply(block.Paragraph), reason); }
+    private void SetParagraph(Action<NotesParagraphFormat> apply, string reason)
+    {
+        var blocks = ParagraphsInSelection().ToArray();
+        if (blocks.Length == 0) return;
+        Mutate(() => { foreach (var block in blocks) apply(block.Paragraph); }, reason);
+    }
     private bool TryActiveRun(out NotesTextRun run) { run = null!; if (SelectedBlock is not { } block) return false; EnsureRuns(block); ActiveRunIndex = Math.Clamp(ActiveRunIndex, 0, block.Runs.Count - 1); run = block.Runs[ActiveRunIndex]; return true; }
     private void Mutate(Action action, string reason)
     {
@@ -826,7 +843,7 @@ public sealed partial class WriteDocumentEditor
         if (!AllowsDirectEdit) return;
         MutateCore(action, reason);
     }
-    private void MutateCore(Action action, string reason) { _undo.Add(Clone(Document)); if (_undo.Count > HistoryLimit) _undo.RemoveAt(0); _redo.Clear(); action(); Document.UpdatedAt = DateTimeOffset.UtcNow; Changed?.Invoke(this, EventArgs.Empty); }
+    private void MutateCore(Action action, string reason) { _undo.Add(Capture()); if (_undo.Count > HistoryLimit) _undo.RemoveAt(0); _redo.Clear(); action(); Document.UpdatedAt = DateTimeOffset.UtcNow; Changed?.Invoke(this, EventArgs.Empty); }
     private NotesPage PageForSelection() => SelectedBlock is { } block ? PageFor(block) :
         Document.Sections.SelectMany(section => section.Pages).First(page => PageScopeId is null || page.Id == PageScopeId);
     private NotesPage PageFor(NotesBlock block) => Document.Sections.SelectMany(section => section.Pages).First(page => page.Blocks.Contains(block));
@@ -852,6 +869,15 @@ public sealed partial class WriteDocumentEditor
 
 
     private static NotesDocument Clone(NotesDocument document) => JsonSerializer.Deserialize<NotesDocument>(JsonSerializer.Serialize(document, JsonOptions), JsonOptions) ?? throw new InvalidDataException("Write document state could not be cloned.");
+    private void RestoreEntry(HistoryEntry entry)
+    {
+        Restore(entry.Content);
+        _typingFormat = null;
+        _documentAnchor = entry.Anchor;
+        if (entry.Caret.BlockId != Guid.Empty) SetCaretState(entry.Caret);
+        if (entry.Selected is { } selected && selected != entry.Caret.BlockId) SelectBlock(selected);
+    }
+
     private void Restore(NotesDocument source) { if (source.Id != Document.Id) throw new InvalidOperationException("Write history belongs to a different document."); /* Content undo retains the current acknowledged repository version. */ Document.SchemaVersion = source.SchemaVersion; Document.Id = source.Id; Document.Title = source.Title; Document.Language = source.Language; Document.CreatedAt = source.CreatedAt; Document.UpdatedAt = source.UpdatedAt; Document.LayoutMode = source.LayoutMode; Document.PageSetup = source.PageSetup; Document.Sections = source.Sections; Document.Styles = source.Styles; Document.Fields = source.Fields; Document.Bookmarks = source.Bookmarks; Document.Citations = source.Citations; Document.Comments = source.Comments; Document.Revisions = source.Revisions; Document.AiChanges = source.AiChanges; Document.FlashcardReviews = source.FlashcardReviews; Document.Collaboration = source.Collaboration; Document.Suggestions = source.Suggestions; Document.Footnotes = source.Footnotes; /* Recovery is repository custody, not undoable content. */ Document.Metadata = source.Metadata; if (SelectedBlockId is { } selected && Blocks().All(block => block.Id != selected)) SelectedBlockId = Blocks().FirstOrDefault()?.Id; }
     private void ApplyOrientation(string orientation) { var landscape = orientation.Equals("Landscape", StringComparison.OrdinalIgnoreCase); Document.PageSetup.Orientation = landscape ? "Landscape" : "Portrait"; var shortSide = Math.Min(Document.PageSetup.WidthPoints, Document.PageSetup.HeightPoints); var longSide = Math.Max(Document.PageSetup.WidthPoints, Document.PageSetup.HeightPoints); Document.PageSetup.WidthPoints = landscape ? longSide : shortSide; Document.PageSetup.HeightPoints = landscape ? shortSide : longSide; }
     private static string NormaliseColour(string value, string fallback) { if (string.IsNullOrWhiteSpace(value)) return fallback; var text = value.Trim(); return text.StartsWith('#') && (text.Length == 7 || text.Length == 9) ? text.ToUpperInvariant() : fallback; }

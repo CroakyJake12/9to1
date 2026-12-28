@@ -212,7 +212,7 @@ internal sealed partial class WordWriteHavenScene
         var formatting = editor.FormattingAtSelection();
         var run = formatting.First;
         RightPaneBody.Add(Caption("Text selection"));
-        var styles = editor.Document.Styles;
+        var styles = editor.AvailableStyles;
         var styleIndex = block is null ? -1 : styles.FindIndex(value => value.Id.Equals(block.StyleId, StringComparison.OrdinalIgnoreCase));
         var style = Choice("Write.Properties.Style", "Style", styles.Select(value => value.Name).ToArray(), Math.Max(0, styleIndex));
         style.SelectionChanged += (_, _) => OwnOriginalCallback(() =>
