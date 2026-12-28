@@ -11,7 +11,7 @@ namespace Haven.Desktop.Views.Shell.NativePresentation;
 /// Platform host and production coordinator for the Haven-owned Chat sidebar. Avalonia supplies only
 /// the single scene host; visible sidebar controls and runtime rows are Haven.UI/DynamicUI.
 /// </summary>
-internal sealed class NativeChatSidebar : UserControl, IDisposable
+internal sealed partial class NativeChatSidebar : UserControl, IDisposable
 {
     private readonly IConversationRepository _conversations;
     private readonly IContainerRepository _containers;
@@ -216,11 +216,7 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
                 .FirstOrDefault();
             if (existing is not null)
             {
-                await _stateStore.MarkReadAsync(existing.Id, DateTimeOffset.UtcNow, token);
-                if (!SelectionIsCurrent()) return;
-                _activeConversationId = existing.Id;
-                _activeGroupId = existing.ContainerId;
-                await _openConversation(existing);
+                await OpenObservedConversationAsync(existing, SelectionIsCurrent);
                 if (SelectionIsCurrent()) await RefreshAsync();
                 return;
             }
@@ -494,10 +490,7 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
 
         try
         {
-            await _stateStore.MarkReadAsync(chat.Id, DateTimeOffset.UtcNow, _lifetime.Token);
-            _activeConversationId = chat.Id;
-            _activeGroupId = chat.ContainerId;
-            await _openConversation(chat);
+            await OpenObservedConversationAsync(chat);
             await RefreshAsync();
         }
         catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException or System.Data.Common.DbException)
@@ -515,18 +508,11 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
             switch (request.Action)
             {
                 case ChatSidebarConversationAction.Open:
-                    await _stateStore.MarkReadAsync(chat.Id, DateTimeOffset.UtcNow, _lifetime.Token);
-                    _activeConversationId = chat.Id;
-                    _activeGroupId = chat.ContainerId;
-                    await _openConversation(chat);
+                    await OpenObservedConversationAsync(chat);
                     await RefreshAsync();
                     break;
                 case ChatSidebarConversationAction.Rename:
-                    _scene.ShowTextPrompt("Rename chat", chat.Title, "Save", async title =>
-                    {
-                        await _conversations.UpsertConversationAsync(chat with { Title = title, UpdatedAt = DateTimeOffset.UtcNow }, _lifetime.Token);
-                        await RefreshAsync();
-                    });
+                    ShowRenameOrganisationPrompt(chat);
                     break;
                 case ChatSidebarConversationAction.TogglePin:
                     await ToggleConversationPinAsync(chat);
@@ -541,15 +527,10 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
                     ShowSpaceChoices(chat);
                     break;
                 case ChatSidebarConversationAction.Archive:
-                    await ArchiveConversationAsync(chat);
+                    await ArchiveObservedConversationAsync(chat);
                     break;
                 case ChatSidebarConversationAction.Delete:
-                    // Destructive review (Specification s2.B.a.iv.7): name the exact chat
-                    // and its permanence before the final action; Cancel does nothing.
-                    _scene.ShowChoices("Delete chat",
-                    [
-                        ($"Delete \"{chat.Title}\" permanently", () => _ = DeleteConversationConfirmedAsync(chat))
-                    ]);
+                    ShowDeleteOrganisationPrompt(chat);
                     break;
             }
         }
@@ -696,21 +677,6 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
         await RefreshAsync();
     }
 
-    private async Task ArchiveConversationAsync(Conversation chat)
-    {
-        await _conversations.UpsertConversationAsync(chat with { IsArchived = true, UpdatedAt = DateTimeOffset.UtcNow }, _lifetime.Token);
-        await RefreshAsync();
-    }
-
-    private async Task DeleteConversationConfirmedAsync(Conversation chat)
-    {
-        try { await DeleteConversationAsync(chat); }
-        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException or System.Data.Common.DbException)
-        {
-            if (!_disposed) _scene.SetStatus(exception.Message);
-        }
-    }
-
     private async Task DeleteGroupConfirmedAsync(ContainerDefinition group)
     {
         try { await DeleteGroupAsync(group); }
@@ -718,14 +684,6 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
         {
             if (!_disposed) _scene.SetStatus(exception.Message);
         }
-    }
-
-    private async Task DeleteConversationAsync(Conversation chat)
-    {
-        var wasActive = _activeConversationId == chat.Id;
-        await _conversations.DeleteConversationAsync(chat.Id, _lifetime.Token);
-        if (wasActive) await StartChatAsync(null);
-        else await RefreshAsync();
     }
 
     private async Task ArchiveGroupAsync(ContainerDefinition group)

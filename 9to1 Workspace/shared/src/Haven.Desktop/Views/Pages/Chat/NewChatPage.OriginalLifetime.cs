@@ -83,6 +83,8 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
     /// its tab/window owner joins CloseAndDrainAsync later with UI and borrowed services alive.</summary>
     public void RequestRetirement()
     {
+        if (SavedOrganisationPending)
+            throw new InvalidOperationException("Wait for the exact saved conversation action before retiring this chat page.");
         // The pre-seal draft flush is admitted BEFORE the permanent admission seal. Its raw
         // durability write is joined by the SAME close, so typed text survives retirement
         // without a cancelled debounce or a fake clean receipt.
@@ -101,6 +103,8 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
     }
     public Task CloseAndDrainAsync()
     {
+        if (SavedOrganisationPending)
+            throw new InvalidOperationException("Wait for the exact saved conversation action before closing this chat page.");
         DemandExternalOriginalRetirementJoin();
         // Both retirement entry paths share ONE pre-seal flush owner: the final snapshot is
         // admitted before the permanent seal and joined by the SAME close, and repeated close
@@ -126,6 +130,8 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
         var pending = instruction?.Trim();
         if (string.IsNullOrWhiteSpace(pending)) return Task.CompletedTask;
         DemandOriginalChatPublication();
+        if (SavedOrganisationPending)
+            throw new InvalidOperationException("Wait for this saved conversation action to finish before submitting its instruction.");
         _composerInput.Text = pending;
         DemandOriginalChatPublication();
         _pendingInstruction = pending;
@@ -214,7 +220,7 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
 
     private void RunOriginalChatNotification(Action actualNotification)
     {
-        if (_originalWork.IsRetiring) return;
+        if (_originalWork.IsRetiring || SavedOrganisationPending) return;
         _ = _originalWork.RunAsync(original =>
         {
             original.BindPublicationGuard(() => !_disposed);
@@ -259,6 +265,8 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
         {
             _originalWork.DemandAdmission();
             if (_originalSend is { IsCompleted: false }) return _originalSend;
+            if (SavedOrganisationPending)
+                return Task.FromException(new InvalidOperationException("Wait for the saved conversation action to finish before sending."));
             var conversation = _conversation;
             var generation = _originalPresentationGeneration;
             var instruction = _composerInput.Text.Trim();
