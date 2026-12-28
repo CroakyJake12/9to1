@@ -1,0 +1,1 @@
+PASS: identical negative checkpoints, exact A run identity/clean, exact task persisted, genuine C new run/same clean, all three ordinary process exits 0, no phantom unclean and no provider activity.

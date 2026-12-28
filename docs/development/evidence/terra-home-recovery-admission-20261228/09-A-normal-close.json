@@ -1,0 +1,46 @@
+{
+  "startup": {
+    "sha256": "4f7391e6a0317ca0317c1a1c8770cff5c227f6066d2465ec8cf2748a2575a476",
+    "state": {
+      "version": 1,
+      "currentRun": {
+        "id": "8ab9ead6d801432fb765d4aae53e0d5e",
+        "startedAt": "2026-12-28T23:04:32.7155804+00:00",
+        "startupCompleted": true,
+        "cleanShutdown": true
+      },
+      "recentUncleanStarts": []
+    },
+    "size": 226
+  },
+  "runtime": {
+    "sha256": "50c2d8c404bbb3a6d06c7d3fef42c1ac0bc00aedbe249a67e633515058368eb0",
+    "state": {
+      "version": 1,
+      "activeOperations": [],
+      "targets": []
+    },
+    "size": 61
+  },
+  "tasks": [
+    [
+      "3f5471c2-7769-4d9e-8dc4-31f3c9d2e3e5",
+      "Recovery A current task",
+      "Original A recovery note"
+    ]
+  ],
+  "workspace": [
+    {
+      "id": 1,
+      "version": 1,
+      "payload_sha256": "242e33128f2b56887b2bf3756992aa5ad7f87684e7c79699f10d5bf0a2277c00",
+      "saved_at": "2026-12-28T23:05:40.5540187+00:00"
+    }
+  ],
+  "runs": {
+    "agent_runs": 0,
+    "surface_runs": 0,
+    "automation_runs": 0,
+    "training_runs": 0
+  }
+}
