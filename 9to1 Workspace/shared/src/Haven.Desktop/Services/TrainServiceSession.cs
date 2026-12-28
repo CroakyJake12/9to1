@@ -108,9 +108,10 @@ internal sealed record TrainFileReference(string Path, string Sha256)
 {
     internal JsonObject ToJson() => new() { ["path"] = Path, ["sha256"] = Sha256 };
 
-    internal static async Task<TrainFileReference> InspectSeedAsync(string path, CancellationToken token)
+    internal static async Task<(TrainFileReference File, JsonObject Document)> ReadJsonAsync(string path, CancellationToken token)
     {
-        if (!System.IO.Path.IsPathFullyQualified(path)) throw new InvalidDataException("The dataset must be a local file.");
+        if (!System.IO.Path.IsPathFullyQualified(path) || path.Contains('\n') || path.Contains('\r'))
+            throw new InvalidDataException("Choose a local JSON file by its full path.");
         // Reading and hashing happen off the UI thread. The service independently pins
         // the same digest; replacing the source after this read cannot change admission.
         return await Task.Run(async () =>
@@ -118,31 +119,47 @@ internal sealed record TrainFileReference(string Path, string Sha256)
             var info = new FileInfo(path);
             if (!info.Exists || (info.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0 ||
                 info.Length is <= 0 or > 1048576)
-                throw new InvalidDataException("Choose a regular JSON dataset of at most 1 MiB.");
+                throw new InvalidDataException("Choose a regular JSON file of at most 1 MiB.");
             await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
                 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            if (stream.Length is <= 0 or > 1048576) throw new InvalidDataException("The dataset size changed.");
+            if (stream.Length is <= 0 or > 1048576) throw new InvalidDataException("The JSON file size changed.");
             using var buffer = new MemoryStream();
             var chunk = new byte[65536];
             int count;
             while ((count = await stream.ReadAsync(chunk, token).ConfigureAwait(false)) != 0)
             {
-                if (buffer.Length + count > 1048576) throw new InvalidDataException("The dataset exceeds 1 MiB.");
+                if (buffer.Length + count > 1048576) throw new InvalidDataException("The JSON file exceeds 1 MiB.");
                 buffer.Write(chunk, 0, count);
             }
             var bytes = buffer.ToArray();
-            var node = JsonNode.Parse(bytes);
-            if (node is not JsonObject root || root.Count != 1 || root["rows"] is not JsonArray rows ||
-                rows.Count is < 1 or > 64 || rows.Any(row => row is not JsonObject item || item.Count != 2 ||
-                    item["prompt"] is not JsonValue p || !p.TryGetValue<string>(out var prompt) || string.IsNullOrWhiteSpace(prompt) ||
-                    item["response"] is not JsonValue r || !r.TryGetValue<string>(out var response) || string.IsNullOrWhiteSpace(response)))
-                throw new InvalidDataException("The dataset must contain 1–64 prompt/response rows in a JSON rows array.");
-            return new TrainFileReference(System.IO.Path.GetFullPath(path), Convert.ToHexStringLower(SHA256.HashData(bytes)));
+            var root = JsonNode.Parse(bytes) as JsonObject ?? throw new InvalidDataException("Choose a JSON object.");
+            var file = new TrainFileReference(System.IO.Path.GetFullPath(path), Convert.ToHexStringLower(SHA256.HashData(bytes)));
+            return (file, root);
         }, token).ConfigureAwait(false);
+    }
+
+    internal static async Task<TrainFileReference> InspectSeedAsync(string path, CancellationToken token)
+    {
+        var (file, root) = await ReadJsonAsync(path, token).ConfigureAwait(false);
+        if (root.Count != 1 || root["rows"] is not JsonArray rows ||
+            rows.Count is < 1 or > 64 || rows.Any(row => row is not JsonObject item || item.Count != 2 ||
+                item["prompt"] is not JsonValue p || !p.TryGetValue<string>(out var prompt) || string.IsNullOrWhiteSpace(prompt) ||
+                item["response"] is not JsonValue r || !r.TryGetValue<string>(out var response) || string.IsNullOrWhiteSpace(response)))
+            throw new InvalidDataException("The dataset must contain 1–64 prompt/response rows in a JSON rows array.");
+        return file;
     }
 }
 
-internal sealed record TrainPendingCommand(string Route, string Body, string Key);
+internal sealed record TrainPendingCommand(string Route, string Body, string Key)
+{
+    internal bool IsWorkflowAction => Route is "workflows/register" or "jobs" ||
+        Route.StartsWith("jobs/", StringComparison.Ordinal) && Route.EndsWith("/resume", StringComparison.Ordinal);
+}
+
+internal sealed class TrainReviewRequired(TrainPendingCommand pending) : Exception
+{
+    internal TrainPendingCommand Pending => pending;
+}
 internal sealed record TrainPendingCancellation(TrainPendingCommand Command,
     string SelectedKind, string SelectedId, string OwnerKind, string OwnerId)
 {
@@ -324,7 +341,8 @@ internal sealed class TrainServiceSession(DulcheLocalClient client, TrainWorkspa
         finally { _gate.Release(); }
     }
 
-    internal async Task<JsonNode> CommandAsync(string route, JsonObject body, CancellationToken token)
+    internal async Task<JsonNode> CommandAsync(string route, JsonObject body, CancellationToken token,
+        TrainPendingCommand? reviewedRetry = null)
     {
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
@@ -336,6 +354,8 @@ internal sealed class TrainServiceSession(DulcheLocalClient client, TrainWorkspa
                 throw new InvalidOperationException("Cancellation fenced the earlier uncertain action. Reconcile its receipt; that action will not be replayed.");
             var text = body.ToJsonString();
             var command = _state.Pending;
+            if (reviewedRetry != command && (reviewedRetry is not null || command?.IsWorkflowAction == true))
+                throw new InvalidOperationException("The pending request changed. Review the current receipt before retrying.");
             if (command is not null && (command.Route != route || command.Body != text))
                 throw new InvalidOperationException("A previous Train command has an unconfirmed outcome. Reconcile it before submitting another action.");
             command ??= new TrainPendingCommand(route, text, "train-" + Guid.NewGuid().ToString("N"));
@@ -421,6 +441,8 @@ internal sealed class TrainServiceSession(DulcheLocalClient client, TrainWorkspa
                     await VerifyCancellationOwnerAsync(cancellation, initial: false, token).ConfigureAwait(false);
                 else if (_state.StopFence is not null)
                     throw new IOException("The earlier command has no receipt and cancellation fenced its replay. Its uncertain request remains retained for owner intervention.");
+                else if (command.IsWorkflowAction)
+                    throw new TrainReviewRequired(command);
                 // Only the SAME immutable request/key may be retried. A cancelled
                 // original action is never resurrected by a missing receipt.
                 return await DispatchAsync(command, token, cancellation is not null).ConfigureAwait(false);
@@ -478,21 +500,20 @@ internal sealed class TrainServiceSession(DulcheLocalClient client, TrainWorkspa
             if (receipt[key] is { } value) retained[key] = value.DeepClone();
         var summary = new JsonObject();
         if (result is JsonObject resultObject)
-            foreach (var key in new[] { "id", "cycle", "cycle_id", "phase", "requested_action", "stop_confirmed" })
+            foreach (var key in new[] { "id", "registered", "cycle", "cycle_id", "phase", "requested_action", "stop_confirmed" })
                 if (resultObject[key] is { } value) summary[key] = value.DeepClone();
         retained["result"] = summary;
         var next = cancellation
             ? _state with { PendingCancellation = null, LastCancellationReceipt = retained.ToJsonString() }
             : _state with { Pending = null, LastReceipt = retained.ToJsonString(), StopFence = null };
-        if (!cancellation && phase == "completed" && pending.Route.StartsWith("jobs/", StringComparison.Ordinal) &&
-            pending.Route.EndsWith("/resume", StringComparison.Ordinal))
+        if (!cancellation && phase == "completed" && pending.IsWorkflowAction && pending.Route != "workflows/register")
         {
-            var resumed = TrainJson.Text(result, "id");
-            if (resumed.Length is < 1 or > 128 || resumed.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')))
-                throw new IOException("The resumed training attempt has no valid identity. Its command remains pending.");
+            var issued = TrainJson.Text(result, "id");
+            if (issued.Length != 32 || !issued.All(char.IsAsciiHexDigit))
+                throw new IOException("The training attempt has no valid identity. Its command remains pending.");
             // Clear the acknowledgement and adopt the issued child in ONE durable
             // publication, including when reconciliation follows a page/process crash.
-            next = next with { SelectedKind = "jobs", SelectedId = resumed };
+            next = next with { SelectedKind = "jobs", SelectedId = issued };
         }
         await PublishAsync(next, token).ConfigureAwait(false);
         if (phase == "failed")

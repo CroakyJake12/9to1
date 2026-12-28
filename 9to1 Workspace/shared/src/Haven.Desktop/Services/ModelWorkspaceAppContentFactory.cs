@@ -7,6 +7,7 @@ using Haven.Desktop.Views.Pages.Voice;
 using Haven.Desktop.Views.Shell;
 using HavenOS.Apps.Browse;
 using HavenOS.Home.Core;
+using HavenOS.Home.NativeUI;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Haven.Desktop.Services;
@@ -67,7 +68,12 @@ internal sealed class ModelWorkspaceAppContentFactory : IBrowseAppContentFactory
                     "vision" => new VoiceWorkspace(_services.GetRequiredService<IProviderModelClient>(),
                         _services.GetRequiredService<ICallCoordinator>(), _services.GetRequiredService<ISpeechModelManager>(), run),
                     "train" => new TrainPage(_services.GetRequiredService<DulcheLocalClient>(),
-                        _services.GetRequiredService<IAppPaths>()) { RunInTab = run },
+                        _services.GetRequiredService<IAppPaths>())
+                    {
+                        RunInTab = run,
+                        WorkflowApproval = new TrainWorkflowApproval(_home, actor,
+                            _services.GetRequiredService<HomeNativeApprovalWindowOwner>())
+                    },
                     _ => throw new NotSupportedException("This workspace has no registered implementation.")
                 });
                 retain(host);

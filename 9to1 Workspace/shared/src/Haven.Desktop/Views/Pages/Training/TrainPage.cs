@@ -60,14 +60,15 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
         using var reader = new StreamReader(resource);
         var parser = new CuiRichParser();
         var document = parser.Parse(reader.ReadToEnd(), "Train.cui");
-        foreach (var key in "mentor target reviewer backend promotion workflow device-one device-two starting-kind runs".Split(' '))
+        foreach (var key in "mentor target reviewer backend promotion workflow device-one device-two starting-kind runs direct-select".Split(' '))
             Mount(key, new ComboBox());
         foreach (var key in "objective instructions constraints checkpoint-digest ram vram temperature wall power inactivity rows tokens".Split(' '))
             Mount(key, new TextBox());
-        foreach (var key in "status heading subtitle readiness dataset saved current serving dreaming recent progress captured history detail-heading detail-body run-identity pending".Split(' '))
+        Mount("manifest", new TextBox());
+        foreach (var key in "workflow-title workflow-review status heading subtitle readiness dataset saved current serving dreaming recent progress captured history detail-heading detail-body run-identity pending".Split(' '))
             Mount(key, new TextBlock());
         foreach (var key in ("overview setup run episodes candidate checkpoints preferences data rewards lineage evaluation recovery retention adapters more " +
-            "step-goal step-models step-data step-limits continue open-run " +
+            "workflows choose-workflow inspect-workflow inspect-registered register-workflow launch-workflow step-goal step-models step-data step-limits continue open-run " +
             "new refresh save discard choose-data clear-data start pause resume cancel reconcile retry-gate verify-candidate admit").Split(' '))
         {
             var button = new Button();
@@ -100,6 +101,11 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
                 Edited();
                 PresentReadiness();
             };
+        Select("direct-select").SelectionChanged += (_, _) => { if (!_assigning) ShowWorkflow(null); };
+        Input("manifest").TextChanging += (_, _) =>
+        {
+            if (!_disposed && !_busy) ShowWorkflow(null);
+        };
         Select("runs").SelectionChanged += async (_, _) =>
         {
             if (_assigning || Selected("runs") is not { } selected) return;
@@ -258,7 +264,7 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
             if (catalogue) { _forceEvidence = true; await ReadCatalogueAsync(token); }
             if (!Current(generation)) return;
             await ReadSelectedAsync(token);
-            if (Current(generation) && catalogue) Label("status", "");
+            if (Current(generation) && catalogue && !(_selectedKind == "jobs" && _page == "run")) Label("status", "");
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error)
@@ -315,6 +321,11 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
             new Choice(TrainJson.Text(row, "id"),
                 TrainJson.Text(row, "id") + " · " + TrainJson.Text(row, "model") + " · " + TrainJson.Text(row, "device"),
                 row.DeepClone())), Selected("workflow")?.Id ?? setup?.WorkflowId);
+        var direct = (Choice[])Select("workflow").ItemsSource!;
+        Choices("direct-select", direct);
+        _bindings.Set("Train.HasWorkflows", direct.Length > 0);
+        if (_reviewed is { Source: null } review && (Selected("direct-select")?.Id != review.Id ||
+            TrainJson.Text(Selected("direct-select")?.Record, "sha256") != review.Digest)) ShowWorkflow(null);
         var gpuValues = status["resources"]?["gpus"];
         var gpuRows = gpuValues is JsonObject map ? map.Select(x => x.Value).OfType<JsonNode>() : TrainJson.Rows(gpuValues);
         var devices = gpuRows.Select(row =>
@@ -335,6 +346,7 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
                 var state = TrainJson.Text(row, "state", TrainJson.Text(row, "phase", "unknown"));
                 var title = kind == "objectives" ? TrainJson.Text(row, "objective") : TrainJson.Text(row, "workflow", id);
                 if (title.Length > 90) title = title[..90] + "…";
+                if (kind == "jobs" && id.Length >= 8) title += " · " + id[..8];
                 return new Choice(kind + ":" + id, title + "  ·  " + TrainJson.Pretty(state));
             }));
         Choices("runs", runs, _selectedKind + ":" + _selectedId);
@@ -394,7 +406,10 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
             if (TrainJson.Text(linkedCycle, "id") != owner)
                 throw new InvalidDataException("The training owner returned a different attempt-owner cycle identity.");
         }
-        if (kind == "jobs" && (_page is "checkpoints" or "recovery"))
+        if (kind == "jobs" && (TrainJson.Text(checkpoint, "job") != id ||
+            TrainJson.Text(checkpoint?["checkpoint"], "sha256") != TrainJson.Text(observed["checkpoint"], "sha256")))
+            checkpoint = null;
+        if (kind == "jobs" && observed["checkpoint"] is JsonObject && (_page is "checkpoints" or "recovery"))
         {
             var key = id + ":" + TrainJson.Text(observed["checkpoint"], "sha256");
             if (_forceEvidence || checkpoint is null || key != _checkpointKey)

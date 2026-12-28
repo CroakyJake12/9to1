@@ -20,10 +20,12 @@
                 <Image Source="icon:train" Width="32" Height="32" VerticalAlignment="Center" HorizontalAlignment="Center"/>
               </Container>
               <Text Text="Fine-tune a model" FontSize="23" FontRole="SectionTitle" TextAlignment="Center" TextWrapping="Wrap" />
-              <Text Text="Describe what you want to improve, then choose a model and examples."
+              <Text Text="Start with a learning goal or run a prepared local workflow."
                     Foreground="{Resource CuiTextSoftBrush}" FontSize="14" TextAlignment="Center" TextWrapping="Wrap" HorizontalAlignment="Center" MaxWidth="430" />
               <Container Type="Wrap" HorizontalAlignment="Center" Margin="0 6" CellGap="8">
                 <Button id="train-new" Content="New setup" AccessibleName="New training setup" AccentRole="Primary" IsVisible="{Binding Train.CanShowNew}"
+                        MinHeight="38" CornerRadius="19" Padding="18 8" />
+                <Button id="train-workflows" Content="Local workflows" AccessibleName="Import or start a local workflow"
                         MinHeight="38" CornerRadius="19" Padding="18 8" />
                 <Button id="train-setup" Content="{Binding Train.SetupLabel}" IsVisible="{Binding Train.HasSetup}"
                         MinHeight="38" CornerRadius="19" Padding="18 8" />
@@ -32,6 +34,31 @@
           </Container>
           <Text id="train-status" Role="status" IsVisible="{Binding Train.HasStatus, fallback=false}" AccessibleName="Train status"
                 Foreground="{Resource CuiTextSoftBrush}" HorizontalAlignment="Center" TextWrapping="Wrap" FontSize="13" />
+          <Container Type="Vertical Stack" CellGap="18" IsVisible="{Binding Train.Workflows, fallback=false}">
+            <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding Train.HasWorkflows, fallback=false}">
+              <Text Text="Registered workflows" FontSize="16" FontRole="SectionTitle" />
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                <Input id="train-direct-select" Type="Select" AccessibleName="Registered local workflow" HorizontalAlignment="Stretch" MinHeight="38" Padding="14 8"/>
+                <Button id="train-inspect-registered" Column="1" Content="Review" AccessibleName="Review registered workflow" MinHeight="38" Padding="16 8" CornerRadius="19"/>
+              </Container>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="9">
+              <Text Text="Add a workflow" FontSize="16" FontRole="SectionTitle" />
+              <Text Text="Choose a Dulche workflow JSON file with a pinned worker, dataset and resource limits." Foreground="{Resource CuiTextSoftBrush}" FontSize="13" TextWrapping="Wrap"/>
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                <Input id="train-manifest" Type="Text" PlaceholderText="Full path to workflow.json" AccessibleName="Local workflow path" HorizontalAlignment="Stretch" Padding="14 8" MinHeight="38" />
+                <Button id="train-choose-workflow" Column="1" Content="Browse…" AccessibleName="Choose workflow JSON file" Padding="16 8" MinHeight="38" CornerRadius="19"/>
+              </Container>
+              <Button id="train-inspect-workflow" Content="Review file" AccessibleName="Review local workflow file" HorizontalAlignment="Left" Padding="16 8" MinHeight="36" CornerRadius="18"/>
+            </Container>
+            <Container Type="Vertical Stack" IsVisible="{Binding Train.Review, fallback=false}" CellGap="12" Padding="20" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
+              <Text id="train-workflow-title" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap"/>
+              <Text id="train-workflow-review" TextWrapping="Wrap" AccessibleName="Workflow details" FontSize="13" />
+              <Text Text="Only run a worker you trust. It can read the folders shown here and keep working after you close Train." Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" FontSize="13"/>
+              <Button id="train-register-workflow" Content="Register workflow" AccentRole="Primary" IsVisible="{Binding Train.CanRegister, fallback=false}" HorizontalAlignment="Left" Padding="16 8" CornerRadius="19" MinHeight="38"/>
+              <Button id="train-launch-workflow" Content="Start training" AccentRole="Primary" IsVisible="{Binding Train.CanLaunch, fallback=false}" HorizontalAlignment="Left" Padding="16 8" CornerRadius="19" MinHeight="38"/>
+            </Container>
+          </Container>
           <Container Type="Vertical Stack" IsVisible="{Binding Train.ShowRuns}" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="18">
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
               <Text Text="Saved runs" FontSize="16" FontRole="SectionTitle" VerticalAlignment="Center"/>
@@ -151,11 +178,11 @@
               <Text id="train-current" FontWeight="700" TextWrapping="Wrap" />
             </Container>
             <Container Type="Vertical Stack" CellGap="6" Padding="18" MinWidth="200" MaxWidth="440" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
-              <Text Text="Serving checkpoint" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="{Binding Train.ServingCaption}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
               <Text id="train-serving" FontWeight="700" TextWrapping="Wrap" />
             </Container>
             <Container Type="Vertical Stack" CellGap="6" Padding="18" MinWidth="200" MaxWidth="440" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
-              <Text Text="Dreaming" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="{Binding Train.ThirdCaption}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
               <Text id="train-dreaming" FontWeight="700" TextWrapping="Wrap" />
             </Container>
           </Container>
@@ -165,14 +192,14 @@
             <Container Type="Vertical Stack" CellGap="12" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
               <Text Text="Run progress" FontSize="20" FontRole="SectionTitle" />
               <Text id="train-progress" AccessibleName="Training run progress" TextWrapping="Wrap" />
-              <Button id="train-admit" Content="Admit verified candidate" AccessibleName="Admit exact verified training candidate" />
+              <Button id="train-admit" IsVisible="{Binding Train.Mentored}" Content="Admit verified candidate" AccessibleName="Admit exact verified training candidate" />
             </Container>
             <Container Type="Vertical Stack" Column="{Binding Train.RightColumn}" Row="{Binding Train.RightRow}" CellGap="12" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
               <Text Text="Captured configuration" FontSize="20" FontRole="SectionTitle" />
               <Text id="train-captured" AccessibleName="Captured training configuration" TextWrapping="Wrap" />
             </Container>
           </Container>
-          <Container Type="Vertical Stack" CellGap="12" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
+          <Container Type="Vertical Stack" CellGap="12" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" IsVisible="{Binding Train.Mentored}">
             <Text Text="Run history" FontSize="20" FontRole="SectionTitle" />
             <Text id="train-history" AccessibleName="Training run history" TextWrapping="Wrap" />
           </Container>

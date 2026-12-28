@@ -545,6 +545,8 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             : modelRoute ? "Update model settings?" : localTitle is not null ? localTitle : registeredRead ? "Allow Build to read this folder?"
             : readStacksFile ? "Allow Build to read this Stacks file?"
             : saveStacksBranch ? "Save branch edit?"
+            : request?.Scope is { TargetAppId: "train", ActionName: "train.workflow.register" } ? "Register this workflow?"
+            : request?.Scope is { TargetAppId: "train", ActionName: "train.workflow.start" or "train.workflow.resume" } ? "Allow local training?"
             : request?.Scope is { TargetAppId: "home", ActionName: "home.connector.invoke" } ? "Allow this connector request?"
             : connectGit ? "Connect Git to this Build project?"
             : request is null && FocusedReviewOnly ? "Review complete"
@@ -568,6 +570,9 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             "dev.workforce.apply" => "Apply the reviewed Workforce edits",
             "dev.workforce.publish" => "Run a guarded desktop build",
             "home.connector.invoke" => "Run this connector tool once",
+            "train.workflow.register" => "Verify and register the selected workflow",
+            "train.workflow.start" => "Run the reviewed local worker once",
+            "train.workflow.resume" => "Resume from the verified checkpoint",
             "games.workforce.scene" => "Apply the reviewed scene changes",
             "dev.workforce.suggest" => "Save the assistant’s brief for review",
             "dev.project.selected-file.read" => "Open this source file",

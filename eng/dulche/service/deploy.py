@@ -69,14 +69,19 @@ def main():
         action="store_true",
         help="Start the local development socket in the current user session",
     )
+    a.add_argument("--stage-only", action="store_true",
+                   help="Verify and print the immutable release without switching links or managing units")
     args = a.parse_args()
+    if args.stage_only and (args.activate or args.rollback):
+        a.error("--stage-only cannot activate or roll back a release")
     if os.geteuid() == 0:
         raise SystemExit("Install as the desktop user")
     src = Path(__file__).resolve().parent
     base = Path.home() / ".local/share/9to1/dulche-service"
     units = Path.home() / ".config/systemd/user"
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
-    units.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not args.stage_only:
+        units.mkdir(mode=0o700, parents=True, exist_ok=True)
     releases = base / "releases"
     releases.mkdir(mode=0o700, exist_ok=True)
     with (base / "install.lock").open("a") as lock:
@@ -169,6 +174,9 @@ def main():
             for name, digest in manifest.items():
                 if hashlib.sha256((revision / name).read_bytes()).hexdigest() != digest:
                     raise SystemExit("Release hash mismatch")
+        if args.stage_only:
+            print(revision)
+            return
         for name in (
             "dulche-backend.service",
             "dulche-backend.socket",

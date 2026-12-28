@@ -225,6 +225,17 @@ class Handler(BaseHTTPRequestHandler):
             raise Fault(404, "Unknown API version or route")
         route = parts[1:]
         group = route[0]
+        if getattr(self.server, "workflows_only", False):
+            # A dedicated training node uses the same state, supervisor and
+            # resource guards. It may not accept inference, external gateway
+            # traffic, automatic data generation or new scheduled tasks.
+            read = get and (route == ["status"] or group == "training")
+            frontend = not get and len(route) == 2 and group == "frontend" and route[1] in ("connect", "close")
+            write = not get and group == "training" and (
+                route[1:] in (["workflows", "register"], ["jobs"]) or
+                len(route) == 4 and route[1] == "jobs" and route[3] in ("pause", "cancel", "resume"))
+            if not (read or write or frontend):
+                raise Fault(403, "This endpoint accepts independent training workflows only")
         if group == "external-api":
             cid = ctx.external.authorize(self.headers.get("Authorization"))
             if get and route == ["external-api", "health"]:
@@ -618,7 +629,18 @@ def main():
             )
         ),
     )
+    parser.add_argument("--workflows-only", action="store_true",
+                        help="Serve independent Train workflows without accepting inference requests")
     args = parser.parse_args()
+    if args.workflows_only:
+        primary = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "9to1/dulche"
+        if (args.socket.resolve() == default_socket().resolve() or "LISTEN_FDS" in os.environ
+                or args.state.resolve() == primary.resolve()):
+            parser.error("Use a dedicated private socket and state directory for independent training")
+        if args.state.exists():
+            info = args.state.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                parser.error("Training state requires a private local directory")
     os.umask(0o077)
     logging.basicConfig(level=logging.INFO)
     args.socket.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -641,6 +663,16 @@ def main():
                 raise SystemExit("Unexpected socket path")
             args.socket.unlink()
         args.state.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if args.workflows_only:
+            # A different socket must never dispatch jobs from an existing
+            # general-purpose state directory, including after a restart.
+            marker = args.state / ".workflows-only"
+            if not marker.exists():
+                if any(args.state.iterdir()):
+                    raise SystemExit("Choose an empty directory for independent training")
+                marker.touch(mode=0o600, exist_ok=False)
+        elif (args.state / ".workflows-only").exists():
+            raise SystemExit("This state directory belongs to independent training")
         manager = EngineManager(args.state)
         catalog = ModelCatalog(args.state)
         if hasattr(manager, "use_catalog"):
@@ -676,6 +708,7 @@ def main():
                         )
                 args.socket.chmod(0o600)
                 server.controller = ctx
+                server.workflows_only = args.workflows_only
                 ctx.stop_server = lambda: threading.Thread(
                     target=server.shutdown, daemon=True
                 ).start()

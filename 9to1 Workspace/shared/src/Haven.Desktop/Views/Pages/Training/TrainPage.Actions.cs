@@ -12,6 +12,7 @@ public sealed partial class TrainPage
     private static readonly Dictionary<string, (string Title, string Subtitle)> Pages = new(StringComparer.Ordinal)
     {
         ["overview"] = ("Train", "Fine-tune a model and compare results before you put it to use."),
+        ["workflows"] = ("Local workflows", "Use a prepared model, dataset and worker. Each run needs your approval."),
         ["setup"] = ("Training setup", "Choose a goal, models, examples and limits."),
         ["run"] = ("Training run", "Progress and controls belong to the captured configuration."),
         ["episodes"] = ("Episodes", "Retained preparation events and worker diagnostics."),
@@ -29,7 +30,7 @@ public sealed partial class TrainPage
 
     private async Task ActObservedAsync(string action)
     {
-        if (_disposed || !_active) return;
+        if (_disposed || !_active || _busy) return;
         if (action == "open-run")
         {
             if (_selectedId.Length > 0) ShowPage("run");
@@ -64,6 +65,11 @@ public sealed partial class TrainPage
         {
             switch (action)
             {
+                case "choose-workflow": await ChooseWorkflowAsync(token); break;
+                case "inspect-workflow": await InspectWorkflowAsync(token); break;
+                case "inspect-registered": await InspectRegisteredAsync(token); break;
+                case "register-workflow": await SubmitWorkflowAsync(true, token); break;
+                case "launch-workflow": await SubmitWorkflowAsync(false, token); break;
                 case "new":
                     if (_dirty) { ShowPage("setup"); return; }
                     LoadSetup(new TrainSetup()); _setupStep = 0; _dirty = true; ShowPage("setup");
@@ -89,7 +95,12 @@ public sealed partial class TrainPage
                     await StartAsync(token);
                     break;
                 case "reconcile":
-                    await _session.ReconcileAsync(token);
+                    try { await _session.ReconcileAsync(token); }
+                    catch (TrainReviewRequired missing)
+                    {
+                        await ReviewMissingReceiptAsync(missing.Pending, token);
+                        break;
+                    }
                     if (_session.State.Setup is { } saved) LoadSetup(saved);
                     SelectRun(_session.State.SelectedKind, _session.State.SelectedId, clearEvenIfSame: true);
                     Label("status", _session.State.Pending is not null
@@ -133,15 +144,17 @@ public sealed partial class TrainPage
     }
     private void PublishMore()
     {
-        _bindings.Set("Train.More", _more && _page is not ("overview" or "setup"));
+        _bindings.Set("Train.More", _more && _page is not ("overview" or "setup" or "workflows"));
         _bindings.Set("Train.MoreLabel", _more ? "Less" : "More");
     }
 
     private void ShowPage(string page)
     {
         if (_disposed) return;
+        if (_page == "workflows" && page != "workflows") ShowWorkflow(null);
         _page = page;
-        if (page is "overview" or "setup") _more = false;
+        if (page is "overview" or "setup" or "workflows") _more = false;
+        _bindings.Set("Train.Workflows", page == "workflows");
         PublishStep();
         PublishMore();
         var (title, subtitle) = Pages[page];
@@ -150,11 +163,11 @@ public sealed partial class TrainPage
         _bindings.Set("Train.Overview", page == "overview");
         _bindings.Set("Train.ShowBack", page != "overview");
         _bindings.Set("Train.ShowSubtitle", page is not ("overview" or "setup"));
-        _bindings.Set("Train.ShowRunPages", page is not ("overview" or "setup"));
+        _bindings.Set("Train.ShowRunPages", page is not ("overview" or "setup" or "workflows"));
         UpdateActions();
         _bindings.Set("Train.Setup", page == "setup");
         _bindings.Set("Train.Run", page == "run");
-        _bindings.Set("Train.Detail", page is not ("overview" or "setup" or "run"));
+        _bindings.Set("Train.Detail", page is not ("overview" or "setup" or "run" or "workflows"));
         _bindings.Set("Train.ShowCandidateCheck", page == "data" && _selectedKind == "objectives");
         _bindings.Set("Train.ShowRetryGate", page is "evaluation" or "candidate" or "recovery");
         PresentRun();
@@ -246,20 +259,12 @@ public sealed partial class TrainPage
             throw new InvalidOperationException("Candidate preparation supports cancellation. It has no pause or resume endpoint.");
         if (kind == "jobs" && action == "retry-gate")
             throw new InvalidOperationException("Evaluation gates are controlled by their owning cycle.");
-        var body = new JsonObject();
         if (kind == "jobs" && action == "resume")
         {
-            var checkpoint = await _session.GetAsync("jobs/" + Uri.EscapeDataString(id) + "/checkpoint", token);
-            var sha = TrainJson.Text(checkpoint["checkpoint"], "sha256");
-            if (!TrainJson.True(checkpoint, "verified_now") || !TrainSetup.IsDigest(sha))
-                throw new InvalidOperationException("The current checkpoint has not been verified by the training owner.");
-            body["checkpoint_sha256"] = sha;
+            await ResumeJobAsync(id, token);
+            return;
         }
-        var result = await _session.CommandAsync(kind + "/" + Uri.EscapeDataString(id) + "/" + action, body, token);
-        if (action == "resume" && kind == "jobs" && TrainJson.Text(result, "id") is { Length: > 0 } next)
-        {
-            SelectRun("jobs", next);
-        }
+        await _session.CommandAsync(kind + "/" + Uri.EscapeDataString(id) + "/" + action, new JsonObject(), token);
         Label("status", action is "pause" or "cancel"
             ? "Checkpoint-and-stop requested. Acknowledgement is not proof of process exit; observe the persisted owner state and release evidence."
             : "The independent owner accepted the control request. Its observed state remains authoritative.");
@@ -376,9 +381,29 @@ public sealed partial class TrainPage
                     lines.Add("Fresh activation calibration declared by backend: " + (fresh ? "yes" : "no"));
             }
         }
+        var direct = _selectedKind == "jobs" && _linkedCycle is null;
+        var activeJob = direct && HasObservedSelection && phase is not ("paused" or "completed" or "failed" or "cancelled");
+        var interval = TimeSpan.FromSeconds(activeJob && _page == "run" ? 1 : 5);
+        if (_timer.Interval != interval) _timer.Interval = interval;
+        _bindings.Set("Train.Mentored", !direct);
+        _bindings.Set("Train.ServingCaption", direct ? "Completed updates" : "Serving checkpoint");
+        _bindings.Set("Train.ThirdCaption", direct ? "Worker" : "Dreaming");
+        if (direct && HasObservedSelection && _page == "run" && !_busy)
+        {
+            Label("status", phase switch
+            {
+                "completed" => "Training finished. Review the checkpoint before using it.",
+                "paused" when TrainJson.True(_observed, "worker_stop_verified") => "Paused. The worker stopped and released its resources.",
+                "running" => "Training in Dulche. You can close Train while the worker runs.",
+                "admission-wait" => "Waiting for resources.",
+                _ => ""
+            });
+        }
         Label("current", TrainJson.Pretty(phase));
-        Label("serving", TrainJson.Text(actualRun, "serving_checkpoint", "No serving checkpoint reported for this selection."));
-        Label("dreaming", "No automatic Dreaming policy is enabled by this setup.");
+        Label("serving", direct ? TrainJson.Text(actualRun, "steps", "–") :
+            TrainJson.Text(actualRun, "serving_checkpoint", "No serving checkpoint reported for this selection."));
+        Label("dreaming", direct ? TrainJson.True(actualRun, "worker_stop_verified") ? "Stopped" :
+            TrainJson.Text(actualRun, "device", "Waiting") : "No automatic Dreaming policy is enabled by this setup.");
         Label("progress", string.Join("\n\n", lines));
         Label("run-identity", _selectedId.Length == 0 ? "No saved objective or run selected." : _selectedKind + " · " + _selectedId);
         Label("captured", CapturedSummary());
@@ -394,7 +419,7 @@ public sealed partial class TrainPage
     {
         if (_observed is null) return "Select a saved objective or training run to inspect its captured configuration.";
         var lines = new List<string>();
-        foreach (var key in new[] { "objective", "mentor_model", "target_model", "workflow", "workflow_sha256", "device", "parent", "cycle", "cutoff" })
+        foreach (var key in new[] { "model", "objective", "mentor_model", "target_model", "workflow", "workflow_sha256", "workflow_digest", "device", "parent", "resume_of", "cycle", "cutoff" })
             if (TrainJson.Text(_observed, key) is { Length: > 0 } value)
                 lines.Add(TrainJson.Pretty(key) + ": " + value);
         if (_observed["device_ids"] is JsonArray devices) lines.Add("Selected devices: " + string.Join(", ", devices.Select(x => x?.ToString())));
@@ -454,6 +479,7 @@ public sealed partial class TrainPage
                 "Select the actual training attempt to inspect its independently verified checkpoint. A cycle retains its own checkpoint and gate state.";
         return (TrainJson.True(_checkpoint, "verified_now") ? "Checkpoint bytes verified by owner." : "Checkpoint verification is not established.") +
             "\n" + TrainJson.Text(_checkpoint, "reason") + "\n" +
+            "Completed updates   " + TrainJson.Text(_checkpoint["checkpoint"], "steps") + "\n" +
             TrainJson.Text(_checkpoint["checkpoint"], "path") + "\nSHA-256 " +
             TrainJson.Text(_checkpoint["checkpoint"], "sha256", "unavailable");
     }
@@ -502,6 +528,12 @@ public sealed partial class TrainPage
         var free = _initialized && !_busy && !pending;
         foreach (var key in "save choose-data clear-data".Split(' ')) Enabled(key, free);
         Enabled("new", free && !_dirty);
+        Enabled("workflows", free && !_dirty);
+        foreach (var key in new[] { "manifest", "choose-workflow", "direct-select" }) Enabled(key, free && !_dirty);
+        Enabled("inspect-workflow", free && !_dirty && Value("manifest").Length > 0);
+        Enabled("inspect-registered", free && !_dirty && Selected("direct-select") is not null);
+        Enabled("register-workflow", free && !_dirty && _reviewed?.Source is not null);
+        Enabled("launch-workflow", free && !_dirty && _reviewed is { Source: null });
         Enabled("discard", _initialized && !_busy && _dirty);
         _bindings.Set("Train.Unsaved", _dirty);
         _bindings.Set("Train.HasDataset", _seed is not null);
@@ -510,7 +542,7 @@ public sealed partial class TrainPage
         _bindings.Set("Train.HasSetup", _dirty || _session.State.Setup is not null);
         _bindings.Set("Train.SetupLabel", _dirty ? "Resume draft" : "Edit saved setup");
         _bindings.Set("Train.ShowStart", _page == "setup" && _setupStep == SetupSteps.Length - 1 ||
-            _page is not ("setup" or "overview") && _selectedId.Length > 0);
+            _page is not ("setup" or "overview" or "workflows") && _selectedId.Length > 0);
         _bindings.Set("Train.HasSelection", _selectedId.Length > 0);
         foreach (var key in "mentor target reviewer backend promotion workflow device-one device-two starting-kind objective instructions constraints checkpoint-digest ram vram temperature wall power inactivity rows tokens".Split(' '))
             Enabled(key, free);
@@ -532,9 +564,11 @@ public sealed partial class TrainPage
         Enabled("start", free && canStart);
         Enabled("pause", free && HasObservedSelection && !terminalCycle &&
             (cycle || _selectedKind == "jobs") && phase is not ("paused" or "completed" or "cancelled" or "failed"));
-        Enabled("resume", free && HasObservedSelection && !terminalCycle && resumable);
+        Enabled("resume", free && HasObservedSelection && !terminalCycle && resumable &&
+            (cycle || TrainSetup.IsDigest(TrainJson.Text(_observed?["checkpoint"], "sha256"))));
         var cancellationPhase = _selectedKind == "objectives" ? TrainJson.Text(_observed, "state") : phase;
         Enabled("cancel", _initialized && !_busy && !cancellationPending && HasObservedSelection &&
+            !(!cycle && _selectedKind == "jobs" && phase is "failed" or "paused") &&
             (_selectedKind == "objectives" || !terminalCycle) && cancellationPhase is not ("cancelled" or "completed"));
         Enabled("retry-gate", free && HasObservedSelection && cycle && !terminalCycle);
         Enabled("verify-candidate", free && HasObservedSelection && _selectedKind == "objectives" &&
