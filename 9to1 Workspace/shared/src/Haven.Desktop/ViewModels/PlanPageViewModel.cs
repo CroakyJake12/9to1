@@ -738,15 +738,17 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
     /// </summary>
     private async Task CreateTaskAsync()
     {
-        if (SelectedCollection is null) return;
+        if (SelectedCollection is not { } selected) return;
         try
         {
-            var now = DateTimeOffset.UtcNow;
             DateTimeOffset? due = null;
             if (NewTaskDueDate is not null) due = LocalDay(NewTaskDueDate.Value).AddHours(17);
-            await _repository.UpsertTaskAsync(new PlannerTask(Guid.NewGuid(), SelectedCollection.Id, null, NewTaskTitle.Trim(), string.Empty,
-                NewTaskPriority, PlannerTaskStatus.Planned, "[]", null, null, due, null, null, null, Tasks.Count, now, now,
-                TimeZoneInfo.Local.Id), CancellationToken.None);
+            var draft = PlannerTaskDraft.New(selected.Id, NewTaskTitle, TimeZoneInfo.Local.Id) with
+            {
+                Priority = NewTaskPriority, Status = PlannerTaskStatus.Planned, DueAt = due, SortOrder = Tasks.Count
+            };
+            await PlannerTaskOperations.SaveAsync(_repository, null, selected.Definition, draft,
+                PlannerTaskListPolicy.ActiveOnly, CancellationToken.None);
             NewTaskTitle = string.Empty;
             await RefreshAsync();
         }
@@ -759,7 +761,13 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
     private async Task CompleteTaskAsync(PlannerTaskItemViewModel? item)
     {
         if (item is null) return;
-        try { await _repository.CompleteTaskAsync(item.Id, DateTimeOffset.UtcNow, CancellationToken.None); await RefreshAsync(); }
+        try
+        {
+            var target = await ReadLegacyTaskTargetAsync(item.Id, item.Definition);
+            await PlannerTaskOperations.SetStatusAsync(_repository, target, PlannerTaskStatus.Completed,
+                PlannerTaskListPolicy.IncludeArchived, CancellationToken.None);
+            await RefreshAsync();
+        }
         catch (Exception ex) { Status = $"Task could not be completed: {ex.Message}"; }
     }
 
@@ -771,7 +779,9 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
         if (item is null) return;
         try
         {
-            await _repository.UpsertTaskAsync(item.Definition with { Status = PlannerTaskStatus.InProgress, UpdatedAt = DateTimeOffset.UtcNow }, CancellationToken.None);
+            var target = await ReadLegacyTaskTargetAsync(item.Id, item.Definition);
+            await PlannerTaskOperations.SetStatusAsync(_repository, target, PlannerTaskStatus.InProgress,
+                PlannerTaskListPolicy.IncludeArchived, CancellationToken.None);
             await RefreshAsync();
         }
         catch (Exception ex) { Status = $"Task could not be started: {ex.Message}"; }
@@ -784,10 +794,9 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
     {
         try
         {
-            var task = await _repository.GetTaskAsync(taskId, CancellationToken.None)
-                       ?? throw new InvalidOperationException("The dragged task no longer exists.");
-            if (status == PlannerTaskStatus.Completed) await _repository.CompleteTaskAsync(taskId, DateTimeOffset.UtcNow, CancellationToken.None);
-            else await _repository.UpsertTaskAsync(task with { Status = status, CompletedAt = null, UpdatedAt = DateTimeOffset.UtcNow }, CancellationToken.None);
+            var target = await ReadLegacyTaskTargetAsync(taskId);
+            await PlannerTaskOperations.SetStatusAsync(_repository, target, status,
+                PlannerTaskListPolicy.IncludeArchived, CancellationToken.None);
             await RefreshAsync();
         }
         catch (Exception ex) { Status = $"Task could not be moved: {ex.Message}"; }
@@ -800,14 +809,17 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
     {
         try
         {
-            var task = await _repository.GetTaskAsync(taskId, CancellationToken.None)
-                       ?? throw new InvalidOperationException("The dragged task no longer exists.");
+            var target = await ReadLegacyTaskTargetAsync(taskId);
+            var task = target.Task;
             var localDay = LocalDay(day);
             var time = task.DueAt?.ToLocalTime().TimeOfDay ?? new TimeSpan(17, 0, 0);
             var dueAt = localDay.Add(time);
             var startsAt = task.StartsAt;
             if (task.StartsAt is not null && task.DueAt is not null) startsAt = dueAt - (task.DueAt.Value - task.StartsAt.Value);
-            await _repository.UpsertTaskAsync(task with { StartsAt = startsAt, DueAt = dueAt, Status = PlannerTaskStatus.Planned, CompletedAt = null, UpdatedAt = DateTimeOffset.UtcNow }, CancellationToken.None);
+            var draft = PlannerTaskDraft.FromTask(task) with
+                { StartsAt = startsAt, DueAt = dueAt, Status = PlannerTaskStatus.Planned };
+            await PlannerTaskOperations.SaveAsync(_repository, target, target.Collection, draft,
+                PlannerTaskListPolicy.IncludeArchived, CancellationToken.None);
             await RefreshAsync();
         }
         catch (Exception ex) { Status = $"Task could not be rescheduled: {ex.Message}"; }
@@ -859,8 +871,26 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
     private async Task DeleteTaskAsync(PlannerTaskItemViewModel? item)
     {
         if (item is null) return;
-        try { await _repository.DeleteTaskAsync(item.Id, CancellationToken.None); if (TaskEditor?.Definition.Id == item.Id) TaskEditor = null; await RefreshAsync(); }
+        try
+        {
+            var target = await ReadLegacyTaskTargetAsync(item.Id, item.Definition);
+            await PlannerTaskOperations.DeleteAsync(_repository, target, PlannerTaskListPolicy.IncludeArchived,
+                PlannerTaskChildDeletion.DetachChildren, CancellationToken.None);
+            if (TaskEditor?.Definition.Id == item.Id) TaskEditor = null;
+            await RefreshAsync();
+        }
         catch (Exception ex) { Status = $"Task could not be deleted: {ex.Message}"; }
+    }
+
+    private async Task<PlannerTaskTarget> ReadLegacyTaskTargetAsync(Guid taskId, PlannerTask? expected = null)
+    {
+        var target = await PlannerTaskTargets.ReadAsync(_repository, taskId, includeArchived: true, CancellationToken.None);
+        if (target is null || expected is not null && target.Task != expected)
+            throw new InvalidOperationException("The selected task or list changed. Refresh Planner first.");
+        if (Collections.SingleOrDefault(list => list.Id == target.Collection.Id) is { } displayed &&
+            displayed.Definition != target.Collection)
+            throw new InvalidOperationException("The selected task list changed. Refresh Planner first.");
+        return target;
     }
 
     /// <summary>
@@ -1132,8 +1162,17 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
     private void OpenTaskEditor(PlannerTaskItemViewModel? item)
     {
         if (item is null) return;
+        var collection = Collections.SingleOrDefault(list => list.Id == item.Definition.CollectionId)?.Definition;
+        OpenTaskEditor(item.Definition, collection is null ? null : new(item.Definition, collection));
+    }
+
+    private void OpenTaskEditor(PlannerTask definition, PlannerTaskTarget? captured)
+    {
         EventEditor = null;
-        TaskEditor = new PlannerTaskEditorViewModel(item.Definition, _repository, async () => { TaskEditor = null; await RefreshAsync(); });
+        Func<Task> saved = async () => { TaskEditor = null; await RefreshAsync(); };
+        TaskEditor = captured is not null
+            ? new PlannerTaskEditorViewModel(captured, _repository, saved)
+            : new PlannerTaskEditorViewModel(definition, _repository, saved);
         ActiveSidePanel = PlannerSidePanel.Task;
     }
 
@@ -1150,7 +1189,7 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
                 return false;
             }
 
-            OpenTaskEditor(new PlannerTaskItemViewModel(target.Task, target.Collection.Name));
+            OpenTaskEditor(target.Task, target);
             Status = $"Opened {target.Task.Title}.";
             return true;
         }
@@ -1173,13 +1212,15 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
         if (parent is null) return;
         try
         {
-            var now = DateTimeOffset.UtcNow;
-            var task = new PlannerTask(Guid.NewGuid(), parent.Definition.CollectionId, parent.Id, "New subtask", string.Empty,
-                parent.Definition.Priority, PlannerTaskStatus.Planned, "[]", null, null, parent.Definition.DueAt, null, null, null,
-                0, now, now, parent.Definition.TimeZoneId);
-            await _repository.UpsertTaskAsync(task, CancellationToken.None);
-            TaskEditor = new PlannerTaskEditorViewModel(task, _repository, async () => { TaskEditor = null; await RefreshAsync(); });
-            ActiveSidePanel = PlannerSidePanel.Task;
+            var target = await ReadLegacyTaskTargetAsync(parent.Id, parent.Definition);
+            var draft = PlannerTaskDraft.New(target.Collection.Id, "New subtask", target.Task.TimeZoneId) with
+            {
+                ParentTaskId = target.Task.Id, Priority = target.Task.Priority, Status = PlannerTaskStatus.Planned,
+                DueAt = target.Task.DueAt
+            };
+            var task = await PlannerTaskOperations.SaveAsync(_repository, null, target.Collection, draft,
+                PlannerTaskListPolicy.IncludeArchived, CancellationToken.None, expectedParent: target.Task);
+            OpenTaskEditor(task, new(task, target.Collection));
             await RefreshAsync();
             Status = "Subtask created. Add its details in the editor.";
         }
@@ -1438,9 +1479,20 @@ public sealed class PlannerTaskEditorViewModel : ObservableObject
     /// Stores message locally so this component can preserve the dependency, cache, or state between member calls.
     /// </summary>
     private string _message = "Edit the task details, then save.";
+    private PlannerTaskTarget? _capturedTarget;
+    private readonly Task _parentsInitialization;
+    private bool _parentsReady;
 
     public PlannerTaskEditorViewModel(PlannerTask definition, IPlannerRepository repository, Func<Task> saved)
+        : this(definition, null, repository, saved) { }
+
+    internal PlannerTaskEditorViewModel(PlannerTaskTarget target, IPlannerRepository repository, Func<Task> saved)
+        : this(target.Task, target, repository, saved) { }
+
+    private PlannerTaskEditorViewModel(PlannerTask definition, PlannerTaskTarget? target,
+        IPlannerRepository repository, Func<Task> saved)
     {
+        _capturedTarget = target;
         Definition = definition;
         _repository = repository;
         _saved = saved;
@@ -1457,7 +1509,7 @@ public sealed class PlannerTaskEditorViewModel : ObservableObject
         _timeZoneId = definition.TimeZoneId;
         SaveCommand = new AsyncRelayCommand(SaveAsync, () => !string.IsNullOrWhiteSpace(Title));
         ClearParentCommand = new RelayCommand(() => SelectedParent = Parents.FirstOrDefault(parent => parent.Id is null));
-        _ = LoadParentsAsync();
+        _parentsInitialization = LoadParentsAsync();
     }
 
     /// <summary>
@@ -1544,11 +1596,17 @@ public sealed class PlannerTaskEditorViewModel : ObservableObject
     {
         try
         {
+            var target = await PlannerTaskTargets.ReadAsync(_repository, Definition.Id, includeArchived: true, CancellationToken.None);
+            if (target is null || target.Task != Definition || _capturedTarget is not null && target != _capturedTarget)
+                throw new InvalidOperationException("The task or list changed. Reopen the task before saving.");
+            _capturedTarget = target;
             var tasks = await _repository.GetTasksAsync(new PlannerTaskQuery(Definition.CollectionId, IncludeCompleted: true), CancellationToken.None);
             Parents.Clear();
             Parents.Add(new(null, "No parent"));
             foreach (var task in tasks.Where(task => task.Id != Definition.Id)) Parents.Add(new(task.Id, task.Title));
-            SelectedParent = Parents.FirstOrDefault(parent => parent.Id == Definition.ParentTaskId) ?? Parents[0];
+            SelectedParent = Parents.FirstOrDefault(parent => parent.Id == Definition.ParentTaskId);
+            if (SelectedParent is null) throw new InvalidOperationException("The selected parent changed. Reopen the task.");
+            _parentsReady = true;
         }
         catch (Exception ex) { Message = $"Parent tasks could not be loaded: {ex.Message}"; }
     }
@@ -1560,6 +1618,9 @@ public sealed class PlannerTaskEditorViewModel : ObservableObject
     {
         try
         {
+            await _parentsInitialization;
+            if (!_parentsReady || _capturedTarget is not { } target)
+                throw new InvalidOperationException("The task or parent options are no longer current. Reopen the task before saving.");
             int? estimate = null;
             if (!string.IsNullOrWhiteSpace(EstimatedMinutes))
             {
@@ -1569,9 +1630,7 @@ public sealed class PlannerTaskEditorViewModel : ObservableObject
             }
             var tags = Tags.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            var now = DateTimeOffset.UtcNow;
-            var completing = Status == PlannerTaskStatus.Completed && Definition.Status != PlannerTaskStatus.Completed;
-            var updated = Definition with
+            var draft = PlannerTaskDraft.FromTask(Definition) with
             {
                 ParentTaskId = SelectedParent?.Id,
                 Title = Title.Trim(),
@@ -1579,17 +1638,15 @@ public sealed class PlannerTaskEditorViewModel : ObservableObject
                 TagsJson = PlannerStudyAssignmentTags.ReplaceUserTags(Definition.TagsJson, tags),
                 EstimatedMinutes = estimate,
                 Priority = Priority,
-                Status = completing ? Definition.Status : Status,
+                Status = Status,
                 StartsAt = StartsAt,
                 DueAt = DueAt,
                 ReminderAt = ReminderAt,
                 RecurrenceRule = string.IsNullOrWhiteSpace(RecurrenceRule) ? null : RecurrenceRule.Trim(),
-                TimeZoneId = string.IsNullOrWhiteSpace(TimeZoneId) ? TimeZoneInfo.Local.Id : TimeZoneId.Trim(),
-                CompletedAt = Status == PlannerTaskStatus.Completed ? Definition.CompletedAt : null,
-                UpdatedAt = now
+                TimeZoneId = string.IsNullOrWhiteSpace(TimeZoneId) ? TimeZoneInfo.Local.Id : TimeZoneId.Trim()
             };
-            await _repository.UpsertTaskAsync(updated, CancellationToken.None);
-            if (completing) await _repository.CompleteTaskAsync(updated.Id, now, CancellationToken.None);
+            await PlannerTaskOperations.SaveAsync(_repository, target, target.Collection, draft,
+                PlannerTaskListPolicy.IncludeArchived, CancellationToken.None);
             Message = "Task saved.";
             await _saved();
         }
