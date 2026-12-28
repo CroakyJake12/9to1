@@ -5,6 +5,8 @@
 // blocks, ink strokes) survives editor round-trips untouched.
 
 using CakeOS.Apps.Boards.Contract;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace CakeOS.Apps.Boards.App;
 
@@ -1447,80 +1449,150 @@ internal static class MergeDeltas
     };
 
     /// <summary>
-    /// Undo grouping for authoring text. Returns a group key when this merge changes **one** text surface (a
-    /// block's text, or a board/section/page title) and nothing else; null for every other merge, so structure,
-    /// formatting, placement, styles and ink each keep their own undo step exactly as before.
-    ///
-    /// The size of the change deliberately does not matter. The baseline a merge is diffed against is the last
-    /// saved draft rather than the previous keystroke, so while the user keeps typing each merge carries the
-    /// whole run since that baseline ("G", "GR", "GRAN"…). Requiring a one-character difference, which the
-    /// first version of this rule did, let only the first keystroke group and left every later one as its own
-    /// boundary - measured on the running app on 1 November 2026, where Ctrl+Z still stepped "GRAN" back one
-    /// letter per press (receipts P02-P03: richNotes.version 1 -> 9 for four characters, 7 after one undo).
-    /// What identifies the edit as one action is that the same single surface keeps changing, so that is the
-    /// rule, and the session's window decides when the run ends.
+    /// Only one logical authoring surface and no other mutation may extend an undo group. A rich
+    /// paragraph's text and deterministically updated styled runs are one surface, as is the text
+    /// of one visible canonical table cell. Everything else (formatting, placement, structure,
+    /// styles, ink, different surfaces) retains its independent undo boundary.
     /// </summary>
-    public static string? SingleTextSurfaceGroup(RichBoardDocument submitted, RichBoardDocument baseline)
+    /// <remarks>The adapter holds its merge gate, so the canonical document used to identify a cell
+    /// is the same one the pending delta will edit. The session owns the existing time window.</remarks>
+    public static string? SingleTextSurfaceGroup(RichBoardDocument submitted, RichBoardDocument baseline,
+        HavenRichNotes rich)
     {
-        var walk = new TextGroupWalker();
-        walk.Visit(System.Text.Json.Nodes.JsonNode.Parse(WorkerJson(baseline)),
-            System.Text.Json.Nodes.JsonNode.Parse(WorkerJson(submitted)), "document");
+        var walk = new TextGroupWalker(rich);
+        walk.Visit(JsonNode.Parse(WorkerJson(baseline)), JsonNode.Parse(WorkerJson(submitted)),
+            SurfaceNode.Document, "document", pageId: null);
         return walk.Qualified && walk.Scope is not null ? "text-edit:" + walk.Scope : null;
     }
 
-    private sealed class TextGroupWalker
+    // Only these actual editor containers may own an authoring text surface. A nested metadata
+    // object's coincidentally named "text" or "title" is not a typing operation.
+    private enum SurfaceNode { Document, Section, Page, Block }
+
+    private sealed class TextGroupWalker(HavenRichNotes rich)
     {
         internal bool Qualified = true;
         internal string? Scope;
-        private int _textDiffs;
 
-        internal void Visit(System.Text.Json.Nodes.JsonNode? before,
-            System.Text.Json.Nodes.JsonNode? after, string scope)
+        private void Record(string scope)
         {
-            if (!Qualified) return;
-            if (before is System.Text.Json.Nodes.JsonObject left &&
-                after is System.Text.Json.Nodes.JsonObject right)
+            if (Scope is not null) Qualified = false;
+            else Scope = scope;
+        }
+
+        private static string? Text(JsonNode? node) => node?.GetValueKind() == JsonValueKind.String
+            ? node.GetValue<string>() : null;
+
+        // IDs may legally contain punctuation. Length-prefix each component to avoid group-key
+        // collisions between distinct page/block/cell identities.
+        private static string Segment(string id) => $"{id.Length}:{id}";
+
+        internal void Visit(JsonNode? before, JsonNode? after, SurfaceNode kind, string scope, string? pageId)
+        {
+            if (!Qualified || JsonNode.DeepEquals(before, after)) return;
+            if (before is not JsonObject left || after is not JsonObject right || left.Count != right.Count)
+            { Qualified = false; return; }
+            if (kind != SurfaceNode.Document)
             {
-                var owner = right.TryGetPropertyValue("id", out var idNode) &&
-                    idNode is not null && idNode.GetValueKind() == System.Text.Json.JsonValueKind.String
-                        ? idNode.GetValue<string>() : scope;
-                foreach (var pair in left)
+                var id = Text(right["id"]);
+                if (string.IsNullOrEmpty(id) || Text(left["id"]) != id)
+                { Qualified = false; return; }
+                scope += $"/{kind}:{Segment(id)}";
+                if (kind == SurfaceNode.Page) pageId = id;
+            }
+
+            foreach (var pair in left)
+            {
+                if (!right.TryGetPropertyValue(pair.Key, out var other))
+                { Qualified = false; return; }
+                if (JsonNode.DeepEquals(pair.Value, other)) continue;
+                if ((kind == SurfaceNode.Document || kind == SurfaceNode.Section || kind == SurfaceNode.Page)
+                    && pair.Key == "title" && Text(pair.Value) is not null && Text(other) is not null)
+                    Record(scope + "/title");
+                else if (kind == SurfaceNode.Block && pair.Key == "text" &&
+                    Text(pair.Value) is not null && Text(other) is not null)
+                    Record(scope + "/text");
+                else if (kind == SurfaceNode.Block && pair.Key == "runs" && IsMirroredTextReplacement(left, right))
                 {
-                    var present = right.ContainsKey(pair.Key);
-                    var other = present ? right[pair.Key] : null;
-                    if ((pair.Key == "text" || pair.Key == "title") &&
-                        pair.Value is not null && present && other is not null &&
-                        pair.Value.GetValueKind() == System.Text.Json.JsonValueKind.String &&
-                        other.GetValueKind() == System.Text.Json.JsonValueKind.String)
-                    {
-                        if (string.Equals(pair.Value!.GetValue<string>(), other!.GetValue<string>(),
-                            StringComparison.Ordinal)) continue;
-                        if (++_textDiffs > 1) { Qualified = false; return; }   // two surfaces at once: no group
-                        Scope = owner;
-                        continue;
-                    }
-                    if (!present && pair.Value is not null) { Qualified = false; return; }
-                    Visit(pair.Value, other, owner);
+                    // The accompanying changed block text is counted separately above. This exact
+                    // derived mirror neither introduces a second surface nor relaxes style checks.
                 }
-                foreach (var pair in right)
-                    if (!left.ContainsKey(pair.Key)) { Qualified = false; return; }   // a property appeared
-                return;
+                else if (kind == SurfaceNode.Block && pair.Key == "tableCells" && pageId is not null &&
+                    TryVisibleCell(left, right, pageId, out var cellId))
+                    Record(scope + "/cell:" + Segment(cellId) + "/text");
+                else if (kind == SurfaceNode.Document && pair.Key == "sections")
+                    VisitChildren(pair.Value, other, SurfaceNode.Section, scope, pageId);
+                else if (kind == SurfaceNode.Section && pair.Key == "pages")
+                    VisitChildren(pair.Value, other, SurfaceNode.Page, scope, pageId);
+                else if (kind == SurfaceNode.Page && pair.Key == "blocks")
+                    VisitChildren(pair.Value, other, SurfaceNode.Block, scope, pageId);
+                else Qualified = false;
+                if (!Qualified) return;
             }
-            if (before is System.Text.Json.Nodes.JsonArray beforeArray &&
-                after is System.Text.Json.Nodes.JsonArray afterArray)
+        }
+
+        private void VisitChildren(JsonNode? before, JsonNode? after, SurfaceNode kind, string scope, string? pageId)
+        {
+            if (before is not JsonArray left || after is not JsonArray right || left.Count != right.Count)
+            { Qualified = false; return; }
+            for (var index = 0; index < left.Count && Qualified; index++)
+                Visit(left[index], right[index], kind, scope, pageId);
+        }
+
+        private static bool IsMirroredTextReplacement(JsonObject left, JsonObject right)
+        {
+            var kind = Text(left["kind"]);
+            var next = Text(right["text"]);
+            if (kind is not ("paragraph" or "heading") || Text(right["kind"]) != kind ||
+                next is null || next == Text(left["text"])) return false;
+            var previous = left.Deserialize<RichBoardBlock>(WorkerJsonOptions);
+            if (previous is null || previous.Runs.Count == 0 || !BoardTextRanges.Matches(previous)) return false;
+            BoardTextRanges.ReplaceText(previous, next);
+            // Compare the complete array, not just concatenated text. The existing replacement
+            // rule must reproduce every run boundary, all formatting, and the submitted text.
+            return JsonNode.DeepEquals(JsonSerializer.SerializeToNode(previous.Runs, WorkerJsonOptions), right["runs"]);
+        }
+
+        private bool TryVisibleCell(JsonObject left, JsonObject right, string pageId, out string cellId)
+        {
+            cellId = string.Empty;
+            if (Text(left["kind"]) != "table" || Text(right["kind"]) != "table" ||
+                left["tableCells"] is not JsonObject prior || right["tableCells"] is not JsonObject next ||
+                prior.Count != next.Count) return false;
+            string? coordinate = null;
+            foreach (var pair in prior)
             {
-                if (beforeArray.Count != afterArray.Count) { Qualified = false; return; }
-                for (var index = 0; index < beforeArray.Count; index++)
-                    Visit(beforeArray[index], afterArray[index], scope);
-                return;
+                if (!next.TryGetPropertyValue(pair.Key, out var value) ||
+                    Text(pair.Value) is null || Text(value) is null) return false;
+                if (JsonNode.DeepEquals(pair.Value, value)) continue;
+                if (coordinate is not null) return false;
+                coordinate = pair.Key;
             }
-            if (!System.Text.Json.Nodes.JsonNode.DeepEquals(before, after)) Qualified = false;
+            if (coordinate is null) return false;
+
+            // Coordinate dictionaries are view data; the history identity belongs to the existing
+            // rich contract. Never infer it from the coordinate or group text in a covered slot.
+            var block = rich.Sections.SelectMany(section => section.Pages).FirstOrDefault(page => page.Id == pageId)
+                ?.Blocks.FirstOrDefault(candidate => candidate.Id == Text(left["id"]));
+            if (block?.Kind != HavenRichBlockKind.Table || block.Table is not { } table ||
+                !TryCellPosition(coordinate, table, out var row, out var col) || coordinate != $"{row},{col}" ||
+                left["tableRows"]?.GetValue<int>() != table.Rows.Count ||
+                table.Rows.Any(r => r.Cells.Count != left["tableCols"]?.GetValue<int>()) ||
+                left["cellSpans"] is not JsonObject spans || spans[coordinate] is not JsonObject span)
+                return false;
+            var cell = table.Rows[row].Cells[col];
+            if (string.IsNullOrEmpty(cell.Id) || cell.CoveredByCellId is not null || span["coveredByCellId"] is not null ||
+                cell.RowSpan != span["rowSpan"]?.GetValue<int>() || cell.ColumnSpan != span["columnSpan"]?.GetValue<int>() ||
+                cell.Text != Text(prior[coordinate])) return false;
+            cellId = cell.Id;
+            // Visit still requires every other submitted view field (styles, span flags, dimensions,
+            // widths and heights, layout, all other cells and blocks) to equal the baseline.
+            return true;
         }
     }
 
-    private static string WorkerJson(RichBoardDocument document) =>
-        System.Text.Json.JsonSerializer.Serialize(document, new System.Text.Json.JsonSerializerOptions(
-            System.Text.Json.JsonSerializerDefaults.Web));
+    private static readonly JsonSerializerOptions WorkerJsonOptions = new(JsonSerializerDefaults.Web);
+    private static string WorkerJson(RichBoardDocument document) => JsonSerializer.Serialize(document, WorkerJsonOptions);
 }
 
 

@@ -1113,11 +1113,11 @@ public sealed partial class ContractSessionAdapter : IRichBoardSession, IBoardTe
             JsonSerializer.Serialize(_view, Json), Json) ?? new RichBoardDocument();
         if (!MergeDeltas.HasChanges(submitted, baseline))
             return;
-        // Per keystroke this merge is one character in one text surface, which is an edit the user makes as
-        // one continuous action; the session groups those into a single undo step. Anything else (structure,
-        // formatting, placement, styles, ink) gets no group and keeps its own step.
+        // A single logical text surface may extend the session's existing typing window. Resolve
+        // visible table-cell identity from this adapter's canonical document under its merge gate.
+        // Every other change (structure, formatting, placement, styles, ink) retains its own step.
         await _real.MutateAsync(rich => MergeDeltas.Apply(rich, submitted, baseline), cancellationToken,
-            MergeDeltas.SingleTextSurfaceGroup(submitted, baseline)).ConfigureAwait(false);
+            MergeDeltas.SingleTextSurfaceGroup(submitted, baseline, _real.Rich)).ConfigureAwait(false);
     }
 
     private string ProjectedViewJson()
