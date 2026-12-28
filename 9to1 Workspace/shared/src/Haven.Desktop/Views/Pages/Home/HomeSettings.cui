@@ -741,6 +741,11 @@
                 <Button id="home-settings-local-general-refresh" Action="SettingsLocalGeneralRefresh" Content="Refresh device status"
                         IsEnabled="{Binding SettingsLocalGeneralCanRefresh, fallback=false}" />
               </Container>
+              <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding ShowProjectTaskSetup, fallback=false}">
+                <Text Text="Assistant project tasks" FontSize="16" FontWeight="750" />
+                <Text Text="Use saved projects and protected task recovery on this device. Each project and action still requires its own access checks." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Button id="home-project-tasks" Action="SettingsProjectTasks" Content="{Binding ProjectTasksAction}" HorizontalAlignment="Left" IsEnabled="{Binding SettingsLocalGeneralCanRefresh, fallback=false}" />
+              </Container>
               <Text id="home-settings-local-general-status" Text="{Binding SettingsLocalGeneralStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
             <Container id="home-settings-catalog-section" Type="Vertical Stack" CellGap="10">

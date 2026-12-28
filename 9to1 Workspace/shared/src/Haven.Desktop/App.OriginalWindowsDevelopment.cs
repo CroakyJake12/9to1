@@ -59,7 +59,10 @@ public sealed partial class App
     // owners are filled before startup; evaluating an unbound resolver explicitly refuses.
     private void PrepareOriginalWindowsDeveloperPolicies()
     {
-        _windowsColdConfiguration = NativePersonalTaskColdRecoveryConfiguration.ReadExplicitEnvironment();
+        _windowsColdConfiguration = Environment.GetEnvironmentVariable(NativePersonalTaskColdRecoveryConfiguration.OriginalEnvironmentSelector) is null &&
+            UserPreferencesService.ProjectTasksRequestedAtLaunch()
+                ? NativePersonalTaskColdRecoveryConfiguration.ParseOriginalOptIn("1")
+                : NativePersonalTaskColdRecoveryConfiguration.ReadExplicitEnvironment();
         _windowsDeveloperReadResolver = new(() => _windowsDeveloperReads
             ?? throw new InvalidOperationException("The SAME Windows Home READ owner is not captured."));
         _windowsDeveloperDestinationResolver = new(() => _windowsDeveloperScopes

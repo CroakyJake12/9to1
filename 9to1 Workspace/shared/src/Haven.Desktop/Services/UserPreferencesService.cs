@@ -537,6 +537,35 @@ public sealed partial class UserPreferencesService
 
     /// <summary>Reports whether local models should stay loaded when Haven's main UI is closed.</summary>
     public bool AlwaysLoaded => DulchePolicy == "always";
+    public bool EnableProjectTasks => _preferences.EnableProjectTasks;
+    public void SetProjectTasks(bool enabled)
+    {
+        if (RecoveryState != UserPreferenceRecoveryState.None)
+            throw new InvalidOperationException("Recover your preferences before changing project access.");
+        _preferences = _preferences with { EnableProjectTasks = enabled };
+        Save();
+    }
+
+    // This one decision is needed before the desktop provider graph exists.
+    // Read the same canonical document without constructing a preference owner
+    // or writing migrations, and keep the default disabled on any read failure.
+    internal static bool ProjectTasksRequestedAtLaunch()
+    {
+        if (!OperatingSystem.IsLinux() || Environment.GetCommandLineArgs().Contains("--safe-mode")) return false;
+        try
+        {
+            var configured = Environment.GetEnvironmentVariable("HAVEN_DATA_DIR");
+            var root = string.IsNullOrWhiteSpace(configured)
+                ? Path.Combine(Haven.Infrastructure.AppPaths.ResolveApplicationDataDirectory(), "Haven")
+                : Path.GetFullPath(configured);
+            var file = Path.Combine(root, "preferences.json");
+            if (!File.Exists(file) || new FileInfo(file).LinkTarget != null) return false;
+            var document = HomeNativePreferenceFile.Read(file);
+            return document["enableProjectTasks"] is JsonValue flag && flag.TryGetValue<bool>(out var enabled) && enabled;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or
+            UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; }
+    }
     public string DulchePolicy => _preferences.DulchePolicy ?? (_preferences.AlwaysLoaded ? "always" : "never");
 
     public void SetDulchePolicy(string policy)
@@ -1043,6 +1072,7 @@ public sealed partial class UserPreferencesService
         /// Gets whether local models should remain loaded when Haven's main UI is closed.
         /// Enables faster reopen and background task continuity at the cost of memory.
         /// </summary>
+        public bool EnableProjectTasks { get; init; }
         public bool AlwaysLoaded { get; init; }
         public string? DulchePolicy { get; init; }
         public IReadOnlyList<VoiceProfile> CustomVoiceProfiles { get; init; } = [];

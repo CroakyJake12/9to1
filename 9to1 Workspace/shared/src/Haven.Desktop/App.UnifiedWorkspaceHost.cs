@@ -609,6 +609,7 @@ public sealed partial class App
                     SidebarPreferences = sidebar,
                     SidebarLocations = bookmarks => SidebarLocations(request, bookmarks),
                     AppPaths = _services.GetRequiredService<IAppPaths>(),
+                    LocalPreferences = _services.GetRequiredService<UserPreferencesService>(),
                     V10Sandbox = _services.GetRequiredService<V10SandboxSettingsService>(),
                     NativeAppAvailable = apps.HasImplementation,
                     SpacesStoreSetup = _services.GetRequiredService<SpacesOriginalStoreSetupBackend>(),
