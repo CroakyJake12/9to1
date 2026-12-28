@@ -157,7 +157,7 @@
               resolve stays visible but explicitly not actionable.
             -->
             <Container id="space-organisation-destinations" Type="Vertical Stack" CellGap="0" IsVisible="{Binding spaces.hasOrganisationDestinations}">
-              <Button id="space-team-chat" action="OpenTeamChat" accessible-name="Open multi-agent Team chat" Selected="{Binding spaces.teamChatSelected}" SelectionRole="Navigation" HorizontalContentAlignment="Stretch" MinHeight="{Binding spaces.navRowHeight}" Height="{Binding spaces.navRowHeight}" Padding="10 6" BorderWidth="0" CornerRadius="9" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}">
+              <Button id="space-team-chat" IsVisible="{Binding spaces.hasTeamChatDestination}" action="OpenTeamChat" accessible-name="Open multi-agent Team chat" Selected="{Binding spaces.teamChatSelected}" SelectionRole="Navigation" HorizontalContentAlignment="Stretch" MinHeight="{Binding spaces.navRowHeight}" Height="{Binding spaces.navRowHeight}" Padding="10 6" BorderWidth="0" CornerRadius="9" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}">
                 <Container id="space-team-chat-row" Type="Grid" ColumnSizes="16 1fr" CellGap="10">
                   <Image id="space-team-chat-icon" Source="icon:space-chat" Width="16" Height="16" VerticalAlignment="Center" />
                   <Container id="space-team-chat-label-host" Column="1" Type="Overlay">

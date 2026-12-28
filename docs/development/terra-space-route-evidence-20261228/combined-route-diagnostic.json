@@ -1,0 +1,46 @@
+{
+  "candidate": "25e0bc207e5be9467b7d1f7272675ce1ef4ba847",
+  "captureId": "6ee92a18266d41a5bee819948559f3a9",
+  "timestamp": "2026-12-28T19:13:35.0571713+00:00",
+  "spacesResource": {
+    "name": "HavenOS.Apps.Spaces.UI.Home.SpacesHome.cui",
+    "sha256": "B96058510C51665A536C403AF1B4CB6E1A6EB1B9D5E0E109B066A4250BAE6DFA",
+    "size": 55938,
+    "assembly": "HavenOS.Spaces, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null"
+  },
+  "mountedControlIdentities": [
+    {
+      "type": "Haven.Desktop.Views.Pages.Spaces.SpacesHomePage",
+      "name": ""
+    },
+    {
+      "type": "CakeOS.Cui.Runtime.CuiContainerControl",
+      "name": "space-context-sidebar"
+    },
+    {
+      "type": "Avalonia.Controls.Button",
+      "name": "space-team-chat"
+    },
+    {
+      "type": "Avalonia.Controls.Button",
+      "name": "space-chat-groups"
+    },
+    {
+      "type": "Avalonia.Controls.Button",
+      "name": "space-specialists"
+    },
+    {
+      "type": "Haven.Desktop.Views.Pages.Chat.ChatSpacePage",
+      "name": ""
+    },
+    {
+      "type": "Haven.Desktop.Views.Pages.Chat.AssistantTeamsPanel",
+      "name": "team-editor-mount"
+    },
+    {
+      "type": "Haven.Desktop.Views.Pages.Chat.ChatComposerCuiView",
+      "name": "composer-mount"
+    }
+  ],
+  "disposableTeamStoreFilePresentAfterRefusalAndColdRefresh": false
+}

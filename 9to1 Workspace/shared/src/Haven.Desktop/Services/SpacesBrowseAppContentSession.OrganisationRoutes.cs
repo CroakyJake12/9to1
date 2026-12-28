@@ -190,10 +190,17 @@ internal sealed partial class SpacesBrowseAppContentSession
     private async Task<bool> TryRestoreRequestedOrganisationAsync(CancellationToken token)
     {
         var parts = _request.Address.ResourceSegments;
-        if (parts.Count < 3 || parts[0] != "selected" || parts[2] is not ("groups" or "specialists")) return false;
+        if (parts.Count < 3 || parts[0] != "selected" || parts[2] is not ("groups" or "specialists" or "team-chat")) return false;
         if (parts.Count != 3 || !Guid.TryParseExact(parts[1], "D", out var spaceId) || spaceId == Guid.Empty)
             throw new FormatException("The saved Spaces organisation address is invalid.");
-        await OpenOrganisationOnUiAsync(spaceId, parts[2] == "groups" ? SpacesOrganisationKind.Groups : SpacesOrganisationKind.Specialists, token);
+        if (parts[2] == "team-chat")
+        {
+            if (!SpacesHomePage.SupportsTeamChatDestination(spaceId))
+                throw new SavedConversationUnavailable("Team chat is only available in the built-in Chat Space.", spaceTarget: true);
+            await OpenTeamChatOnUiAsync(spaceId, token);
+        }
+        else
+            await OpenOrganisationOnUiAsync(spaceId, parts[2] == "groups" ? SpacesOrganisationKind.Groups : SpacesOrganisationKind.Specialists, token);
         return true;
     }
 
@@ -202,56 +209,34 @@ internal sealed partial class SpacesBrowseAppContentSession
         Dispatcher.UIThread.VerifyAccess();
         var home = _spacesPage ?? throw new SpacesWorkspaceActionRefusal("The original Spaces sidebar is unavailable.");
         var selected = home.Controller.State.Selection;
-        if (selected is null || selected.Id != spaceId || !SpacesHomePage.SupportsOrganisationDestinations(spaceId))
-            throw new SpacesWorkspaceActionRefusal("Choose a supported conversation Space before opening Team chat.");
+        if (selected is null || selected.Id != spaceId || !SpacesHomePage.SupportsTeamChatDestination(spaceId))
+            throw new SpacesWorkspaceActionRefusal("Choose the built-in Chat Space before opening Team chat.");
 #if !ANDROID
         if (_publishedAssistantRoute is not null)
             throw new SpacesWorkspaceActionRefusal("Return from the Assistant workspace before opening Team chat.");
 #endif
-        var conversations = _services.GetRequiredService<IConversationRepository>();
-        var production = _services.GetRequiredService<IConversationProductionRepository>();
-        var versioning = _services.GetRequiredService<IConversationVersioningService>();
-        var attachments = _services.GetRequiredService<IMessageAttachmentService>();
-        var modelClient = _services.GetRequiredService<IProviderModelClient>();
-        var preferences = _services.GetRequiredService<UserPreferencesService>();
-        var sessions = _services.GetRequiredService<ChatSessionService>();
-        var safety = _services.GetRequiredService<IConversationSafetyService>();
-
-        var backend = new HavenOS.Apps.Spaces.Chat.HavenChatSpaceBackend(
-            conversations,
-            production,
-            versioning,
-            attachments,
-            new Haven.Desktop.Views.Pages.Chat.HavenChatSpaceModelCatalog(modelClient, preferences),
-            new Haven.Desktop.Views.Pages.Chat.HavenChatSpaceTurnExecutor(
-                sessions,
-                preferences,
-                capabilities: _services.GetService<ICapabilityRepository>(),
-                attachments: attachments),
-            safety);
-
-        HavenOS.Apps.Assistants.Contracts.IAssistantCanonicalBridge? collaborativeBridge = null;
-#if !ANDROID
-        collaborativeBridge = (global::Avalonia.Application.Current as global::Haven.Desktop.App)?.CurrentAssistantCanonicalBridge;
-#endif
-        collaborativeBridge ??= _services.GetService<HavenOS.Apps.Assistants.Contracts.IAssistantCanonicalBridge>();
-        var collaborativeTeams = _services.GetService<IAssistantTeamStore>();
-        var teamEditor = collaborativeTeams is null
-            ? null
-            : new Haven.Desktop.Views.Pages.Chat.AssistantTeamsPanel(collaborativeTeams, collaborativeBridge, null);
-
-        var page = new Haven.Desktop.Views.Pages.Chat.ChatSpacePage(
-            backend,
-            Haven.Desktop.Views.Pages.Chat.ChatSpacePage.ImmediateReadinessInstance,
-            null,
-            clipboard: _services.GetService<IPlatformShellService>(),
-            collaborativeRoster: collaborativeBridge is null
-                ? null
-                : collaborativeTeams is null
-                    ? Haven.Desktop.Views.Pages.Chat.ChatSpaceCollaborativeRoster.Factory(collaborativeBridge)
-                    : Haven.Desktop.Views.Pages.Chat.ChatSpaceCollaborativeRoster.Factory(collaborativeBridge, collaborativeTeams),
-            teamEditor: teamEditor,
-            remediations: _services.GetService<RemediationCoordinator>());
+        // Admit the actual actor and registry record, not the sidebar's display projection.
+        // The scoped backend will also re-read active membership and model policy on its operations.
+        var epoch = _routeEpoch;
+        var registry = _services.GetRequiredService<SpaceRegistry>();
+        var authority = await ReadHistoryHomeAuthorityAsync(token);
+        var registered = await registry.ReadExistingAsync(spaceId, token);
+        if (registered is not { IsBuiltIn: true, IsArchived: false })
+            throw new SpacesWorkspaceActionRefusal("The built-in Chat Space is unavailable.");
+        var outgoing = _chatPage;
+        if (outgoing is not null) await outgoing.PrepareWorkspaceNavigationAsync();
+        var confirmed = await registry.ReadExistingAsync(spaceId, token);
+        var finalAuthority = await ReadHistoryHomeAuthorityAsync(token);
+        token.ThrowIfCancellationRequested(); DemandAlive();
+        if (confirmed is not { IsBuiltIn: true, IsArchived: false } || confirmed.Id != registered.Id ||
+            confirmed.Revision != registered.Revision ||
+            !ReferenceEquals(home, _spacesPage) || !ReferenceEquals(home.Controller.State.Selection, selected) ||
+            !ReferenceEquals(outgoing, _chatPage) || _routeEpoch != epoch || authority != finalAuthority)
+            throw new SpacesWorkspaceActionRefusal("The Chat Space or profile changed before Team chat could open.");
+        // Repeated clicks keep the already-open Team chat's draft and active work.
+        if (home.SpaceWorkspaceContent is ChatSpacePage current && _ownedTeamChats.Contains(current)) return;
+        var context = new SpacesContext(SpacesModel.BuiltIns.Single(item => item.Scope == SpaceScope.Chat), confirmed);
+        var page = TeamChatPageFactory.CreateScoped(_services, context, registry);
 
         _ownedTeamChats.Add(page);
         var address = AppContentAddress.Parse($"9to1://spaces/selected/{spaceId:D}/team-chat");
@@ -274,11 +259,14 @@ internal sealed partial class SpacesBrowseAppContentSession
             PublishStateChanged();
             await page.ActivateAsync(token);
         }
-        catch
+        catch (Exception failure)
         {
-            _ownedTeamChats.Remove(page);
             if (ReferenceEquals(home.SpaceWorkspaceContent, page)) home.ClearSpaceWorkspace(page);
-            try { await page.CloseAndDrainAsync(); } catch { }
+            // A failed retirement is still an owned page; do not lose its original close custody.
+            try { await page.CloseAndDrainAsync(); }
+            catch (Exception cleanupFailure)
+            { throw new AggregateException("Team chat failed and its original cleanup also failed.", failure, cleanupFailure); }
+            _ownedTeamChats.Remove(page);
             throw;
         }
     }

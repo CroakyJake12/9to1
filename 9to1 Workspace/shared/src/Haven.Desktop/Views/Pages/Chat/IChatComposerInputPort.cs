@@ -2,8 +2,8 @@ namespace Haven.Desktop.Views.Pages.Chat;
 
 /// <summary>
 /// Typed presentation-independent composer input port. The Chat engine depends on this
-/// contract rather than a Haven or CUI control; a concrete adapter may wrap either the
-/// legacy Haven input or the canonical CUI input without changing engine behavior.
+/// contract rather than a concrete control. The live composer supplies the canonical CUI
+/// input without creating a parallel draft buffer.
 /// </summary>
 public interface IChatComposerInputPort
 {

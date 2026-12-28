@@ -1,0 +1,80 @@
+[
+  {
+    "candidate": "f49c39fa64f2af0aa7636207cad2cce463ec478a",
+    "captureId": "a4716a131b744dfabfb23debec00090c",
+    "timestamp": "2026-12-28T19:05:15.106159+00:00",
+    "spacesResource": {
+      "name": "HavenOS.Apps.Spaces.UI.Home.SpacesHome.cui",
+      "sha256": "B96058510C51665A536C403AF1B4CB6E1A6EB1B9D5E0E109B066A4250BAE6DFA",
+      "size": 55938,
+      "assembly": "HavenOS.Spaces, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null"
+    },
+    "mountedControlIdentities": [
+      {
+        "type": "Haven.Desktop.Views.Pages.Spaces.SpacesHomePage",
+        "name": ""
+      },
+      {
+        "type": "CakeOS.Cui.Runtime.CuiContainerControl",
+        "name": "space-context-sidebar"
+      },
+      {
+        "type": "Avalonia.Controls.Button",
+        "name": "space-team-chat"
+      },
+      {
+        "type": "Avalonia.Controls.Button",
+        "name": "space-chat-groups"
+      },
+      {
+        "type": "Avalonia.Controls.Button",
+        "name": "space-specialists"
+      },
+      {
+        "type": "Haven.Desktop.Views.Pages.Chat.ChatSpacePage",
+        "name": ""
+      },
+      {
+        "type": "Haven.Desktop.Views.Pages.Chat.AssistantTeamsPanel",
+        "name": "team-editor-mount"
+      },
+      {
+        "type": "Haven.Desktop.Views.Pages.Chat.ChatComposerCuiView",
+        "name": "composer-mount"
+      }
+    ]
+  },
+  {
+    "candidate": "f49c39fa64f2af0aa7636207cad2cce463ec478a",
+    "captureId": "b459a6ef23314fefa7b3300c46faf53e",
+    "timestamp": "2026-12-28T19:06:11.1042454+00:00",
+    "spacesResource": {
+      "name": "HavenOS.Apps.Spaces.UI.Home.SpacesHome.cui",
+      "sha256": "B96058510C51665A536C403AF1B4CB6E1A6EB1B9D5E0E109B066A4250BAE6DFA",
+      "size": 55938,
+      "assembly": "HavenOS.Spaces, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null"
+    },
+    "mountedControlIdentities": [
+      {
+        "type": "Haven.Desktop.Views.Pages.Spaces.SpacesHomePage",
+        "name": ""
+      },
+      {
+        "type": "CakeOS.Cui.Runtime.CuiContainerControl",
+        "name": "space-context-sidebar"
+      },
+      {
+        "type": "Avalonia.Controls.Button",
+        "name": "space-chat-groups"
+      },
+      {
+        "type": "Avalonia.Controls.Button",
+        "name": "space-specialists"
+      },
+      {
+        "type": "Haven.Desktop.Views.Pages.Shopping.ShoppingWorkspacePage",
+        "name": ""
+      }
+    ]
+  }
+]

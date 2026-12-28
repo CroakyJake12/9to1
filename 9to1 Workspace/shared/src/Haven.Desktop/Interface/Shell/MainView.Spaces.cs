@@ -3,7 +3,6 @@ using Haven.Core;
 using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Chat;
 using Haven.Desktop.Views.Pages.Spaces;
-using HavenOS.Apps.Spaces.Chat;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Haven.Desktop.Views.Shell;
@@ -172,64 +171,15 @@ public sealed partial class MainView
         return Task.CompletedTask;
     }
 
-    /// <summary>
-    /// Opens the CUI Chat Space page in a tab. This is the M3 shell-wiring validation surface;
-    /// <see cref="NewChatPage"/> remains the live Chat surface until the CUI page demonstrably
-    /// covers threading settings, send queueing, dual-model selection, attachments, follow-at-end
-    /// scrolling and Select bound-value display.
-    /// </summary>
-    private static (bool Visible, string? Source) ResolveChatSpaceAvatar(MessageRole role)
-    {
-        var havenSide = role == MessageRole.Assistant;
-        var enabled = havenSide ? Haven.Desktop.HavenUI.Tokens.HavenPersonalisation.HavenAvatarEnabled
-            : Haven.Desktop.HavenUI.Tokens.HavenPersonalisation.UserAvatarEnabled;
-        var available = AvatarStore.Current?.Has(havenSide ? HavenAvatarKind.Haven : HavenAvatarKind.User) == true;
-        if (!enabled || !available) return (false, null);
-        return (true, havenSide
-            ? Haven.Desktop.HavenUI.Backend.HavenDesktopImageResolver.HavenAvatarSource
-            : Haven.Desktop.HavenUI.Backend.HavenDesktopImageResolver.UserAvatarSource);
-    }
-
+    /// <summary>Open the retained Chat-only Team Chat tab through the canonical page factory.
+    /// This legacy shell still owns tab publication and the original page retirement cohort.</summary>
     internal async Task OpenChatSpacePageAsync(Guid? conversationId = null)
     {
-        var services = Haven.Desktop.App.Services;
-        var backend = new HavenChatSpaceBackend(
-            _conversations,
-            services?.GetRequiredService<IConversationProductionRepository>()
-                ?? throw new InvalidOperationException("The Chat Space backend requires conversation production."),
-            _conversationVersioning,
-            services?.GetRequiredService<IMessageAttachmentService>()
-                ?? throw new InvalidOperationException("The Chat Space backend requires attachment services."),
-            new HavenChatSpaceModelCatalog(_ollama, _preferences),
-            new HavenChatSpaceTurnExecutor(_sessions, _preferences,
-                capabilities: services?.GetService<ICapabilityRepository>(), attachments: services?.GetService<IMessageAttachmentService>()),
-            _conversationSafety);
-
+        var services = Haven.Desktop.App.Services
+            ?? throw new InvalidOperationException("The Chat Space backend requires the original services.");
         DemandCanonicalPageAcquisition();
-        // Collaborative roster: the SAME canonical bridge retained by the current Assistants
-        // acquisition (exposed read-only by the owning App), falling back to a DI registration
-        // if one is ever composed. Null keeps the page's explicit failure; never a substitute.
-        HavenOS.Apps.Assistants.Contracts.IAssistantCanonicalBridge? collaborativeBridge = null;
-#if !ANDROID
-        collaborativeBridge = (global::Avalonia.Application.Current as global::Haven.Desktop.App)?.CurrentAssistantCanonicalBridge;
-#endif
-        collaborativeBridge ??= services?.GetService<HavenOS.Apps.Assistants.Contracts.IAssistantCanonicalBridge>();
-        // Persistent Assistant Teams: when the canonical team store is composed, a team bound
-        // to this conversation defines the roster (leader/visibility/rounds included); without
-        // one the factory falls back to the enabled catalogue. No store, no substitute roster.
-        // The editor panel mounts alongside the same store so created/edited teams are the
-        // ones the factory resolves at send time.
-        var collaborativeTeams = services?.GetService<IAssistantTeamStore>();
-        var teamEditor = collaborativeTeams is null ? null
-            : new AssistantTeamsPanel(collaborativeTeams, collaborativeBridge, conversationId);
-        var page = new ChatSpacePage(backend, ChatSpacePage.ImmediateReadinessInstance, conversationId,
-            clipboard: services?.GetService<IPlatformShellService>(),
-            avatarResolver: role => ResolveChatSpaceAvatar(role),
-            collaborativeRoster: collaborativeBridge is null ? null
-                : collaborativeTeams is null ? ChatSpaceCollaborativeRoster.Factory(collaborativeBridge)
-                : ChatSpaceCollaborativeRoster.Factory(collaborativeBridge, collaborativeTeams),
-            teamEditor: teamEditor,
-            remediations: services?.GetService<RemediationCoordinator>());
+        var page = TeamChatPageFactory.CreateLegacyChat(services, _conversations, _conversationVersioning,
+            _ollama, _preferences, _sessions, _conversationSafety, conversationId);
         // A fresh page per open is not reachable from a shell field, so it must join the retained
         // cohort or its retirement would never be joined and the native CUI host would leak.
         RetainOriginalCanonicalPage(page);
