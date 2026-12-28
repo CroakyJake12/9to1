@@ -168,7 +168,8 @@ internal sealed partial class WordWriteHavenScene
         var readingAnchor = _editor.SelectedBlockId;
         _editor.SetView(view);
         RebuildAll();
-        if (readingAnchor is { } anchor) RevealBlock(anchor);
+        if (readingAnchor is { } anchor && DocumentSurface.TryGetBlockBounds(anchor, out var rect))
+            RevealRect(rect, alignTop: false);
     }
 
     private IReadOnlyList<(Guid Id, string Title)> _recoverableDrafts = [];

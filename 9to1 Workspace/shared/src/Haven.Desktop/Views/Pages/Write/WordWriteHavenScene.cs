@@ -231,6 +231,7 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         DocumentSurface.FindShortcutRequested += (_, _) => OwnOriginalCallback(OpenFindForm);
         DocumentSurface.HeaderFooterEditRequested += (sectionId, isHeader) => OwnOriginalCallback(() => OpenHeaderFooterForm(sectionId, isHeader));
         DocumentSurface.ViewportWidthChanged += width => OwnOriginalCallback(() => OnViewportWidthChanged(width));
+        DocumentSurface.PaginationChanged += () => OwnOriginalCallback(UpdatePagePosition);
         Root.Add(Scroller);
 
         StatusBar = new Container { Name = "Write.StatusBar", Layout = HavenLayout.Grid, Columns = "Auto Auto 1fr Auto Auto Auto Auto Auto Auto", Rows = "Auto" };

@@ -26,6 +26,9 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     private bool _layoutSyncPosted;
     private double? _pendingHeight;
     private double? _pendingViewportWidth;
+    private (int Page, int Count) _lastPagination;
+    private bool _pageStatusPending;
+    internal event Action? PaginationChanged;
 
     public WriteDocumentSurface(Action<Action>? originalCallbackOwner = null)
     {
@@ -933,6 +936,14 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             ? _pages.Max(page => page.Bottom) + 10
             : Math.Max(entries.Count > 0 ? entries[^1].Geom.PageHeight : 480, cursorY + (entries.Count > 0 ? entries[^1].Geom.MarginBottom : 0));
         ApplyMeasuredHeight(Math.Max(700, totalHeight), allowInvalidation);
+        if (paginated && _lastPagination != PageOf(_editor.SelectedBlockId))
+        {
+            // A startup measure can run before the host assigns its final
+            // width. Coalesce the count with the existing safe layout sync.
+            _lastPagination = PageOf(_editor.SelectedBlockId);
+            _pageStatusPending = true;
+            SchedulePostRenderLayoutSync(null, null);
+        }
     }
 
     private void ApplyMeasuredHeight(double targetHeight, bool allowInvalidation)
@@ -961,6 +972,11 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             var nextWidth = _pendingViewportWidth;
             _pendingHeight = null;
             _pendingViewportWidth = null;
+            if (_pageStatusPending)
+            {
+                _pageStatusPending = false;
+                PaginationChanged?.Invoke();
+            }
             if (nextWidth is { } width) ViewportWidthChanged?.Invoke(width);
             if (nextHeight is { } h)
             {
@@ -980,7 +996,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         var topInset = Math.Max(0, block.Paragraph.SpaceBefore * _zoom);
         var height = block.Kind switch
         {
-            NotesBlockKind.Paragraph or NotesBlockKind.Heading or NotesBlockKind.Quote or NotesBlockKind.Code => paragraph!.Size.Height + topInset + Math.Max(4, block.Paragraph.SpaceAfter * _zoom),
+            NotesBlockKind.Paragraph or NotesBlockKind.Heading or NotesBlockKind.Quote or NotesBlockKind.Code => paragraph!.Size.Height + topInset + Math.Max(4, block.Paragraph.SpaceAfter) * _zoom,
             NotesBlockKind.List => Math.Max(34 * _zoom, (block.List?.Items.Count ?? 1) * 27 * _zoom + 4 * _zoom),
             NotesBlockKind.Table => table!.Height + topInset,
             NotesBlockKind.Image or NotesBlockKind.Audio or NotesBlockKind.Video => Math.Clamp((block.Media?.Height ?? 240) * _zoom, 120 * _zoom, 380 * _zoom) + (string.IsNullOrWhiteSpace(block.Media?.Caption) ? 0 : 28 * _zoom),
