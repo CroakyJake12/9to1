@@ -31,7 +31,10 @@ public sealed partial class HomeCanonicalAssistantAttachmentReadSource
         private Task<HomePreparedReviewObservation>? _preparedTask;
         internal bool IsAdmitted { get { lock (_sync) return _close is null && Acquisition.IsCompletedSuccessfully && _capability is not null && _attestation is not null; } }
         internal bool Matches(AuthenticatedResourceActor actor, ResourceScope scope)
-        { lock (_sync) return (_close is null || !Acquisition.IsCompleted) && _actor == actor && _scope == scope; }
+        {
+            lock (_sync) return !_refusalSettled && !Acquisition.IsFaulted && !Acquisition.IsCanceled &&
+                (_close is null || !Acquisition.IsCompleted) && _actor == actor && _scope == scope;
+        }
         private HomeOwnershipOriginalSourceCallbacks Context(Action<Action> scope, Action<Task> retain) => new(
             body => CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { scope(body); return true; }),
             raw => CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { retain(raw); return true; }));

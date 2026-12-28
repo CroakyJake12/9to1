@@ -526,7 +526,13 @@ public sealed partial class AssistantsWorkspaceController : IAsyncDisposable
             lock (_gate) original.KnownRefusal = (IsObservedRefusal(original, error)
                 && original.Sources.All(value => value.IsCompletedSuccessfully || IsKnownSourceRefusal(value)))
                 || (error is OperationCanceledException && !entered && original.Sources.Count == 0);
-            Publish(state => state with { Error = error.Message }); throw;
+            // Preserve the original exception and all settlement evidence,
+            // but never pour nested technical errors or local paths into Chat.
+            var message = error is AggregateException || error.Message.Length > 480
+                ? "The Assistant couldn’t finish this action. Check your draft and access settings before retrying."
+                : error.Message;
+            Publish(state => state with { Error = message });
+            throw;
         }
         finally
         {

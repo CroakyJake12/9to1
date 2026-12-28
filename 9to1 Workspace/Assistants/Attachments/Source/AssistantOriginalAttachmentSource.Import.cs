@@ -62,6 +62,9 @@ public sealed partial class AssistantOriginalAttachmentSource
                             if (approval is not null) source.Run(() => acknowledged = reads.IsAcknowledgedOriginalReadRefusal(approval));
                             if (!acknowledged) throw;
                             source.Run(() => source.AcknowledgeOriginalRefusalOccurrences(reads.IsAcknowledgedOriginalReadRefusal));
+                            Task? close = null;
+                            source.Run(() => close = reads.CloseAcknowledgedReadRefusal(approval!));
+                            if (close is not null) await source.ReadCleanup(() => close).ConfigureAwait(false);
                             declined = "Attachment access was declined.";
                         }
                         if (declined is null)

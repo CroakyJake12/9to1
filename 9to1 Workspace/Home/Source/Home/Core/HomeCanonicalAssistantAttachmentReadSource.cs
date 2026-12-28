@@ -64,13 +64,21 @@ public sealed partial class HomeCanonicalAssistantAttachmentReadSource : ICanoni
     }
     public bool IsAcknowledgedOriginalReadRefusal(Task original) =>
         _acquisitions.TryGetValue(original, out var read) && read.IsKnownRefusal(original);
+    public Task? CloseAcknowledgedReadRefusal(Task sameAcquisition)
+    {
+        if (!_acquisitions.TryGetValue(sameAcquisition, out var read) || !read.IsKnownRefusal(sameAcquisition))
+            throw new InvalidOperationException("Only a confirmed refused attachment read can be retired here.");
+        return read.CloseAndDrainOriginalAsync();
+    }
+
     public ValueTask<ResourceAccessDecision> EvaluateAsync(AuthenticatedResourceActor actor, string action,
         ResourceScope scope, CancellationToken token) => new(EvaluateWithinOriginalSourceAsync(actor, action, scope, body => body(), _ => { }, token));
     public Task<ResourceAccessDecision> EvaluateWithinOriginalSourceAsync(AuthenticatedResourceActor actor, string action,
         ResourceScope resource, Action<Action> scope, Action<Task> retain, CancellationToken token)
     {
         Read? read;
-        lock (_gate) read = action == ReadAction ? _active.SingleOrDefault(value => value.Matches(actor, resource)) : null;
+        lock (_gate) read = action == ReadAction &&
+            _active.Where(value => value.Matches(actor, resource)).Take(2).ToArray() is [var unique] ? unique : null;
         return read is null ? Task.FromResult(new ResourceAccessDecision(false, "ATTACHMENT_ORIGINAL_SELECTION_REQUIRED", actor.ActorId, resource.Revision, actor.OrganisationId))
             : read.Evaluate(actor, resource, scope, retain, token);
     }

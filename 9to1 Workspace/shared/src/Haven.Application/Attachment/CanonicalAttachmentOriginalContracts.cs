@@ -46,6 +46,9 @@ public interface ICanonicalAttachmentOriginalReadAdmission : IAsyncDisposable
 public interface ICanonicalAttachmentOriginalReadSource
 {
     bool IsAcknowledgedOriginalReadRefusal(Task sameAcquisition) => false;
+    // A pre-effect refusal returns no admission to dispose. Owners retaining
+    // the failed acquisition can expose its real cleanup separately.
+    Task? CloseAcknowledgedReadRefusal(Task sameAcquisition) => null;
     Task<ICanonicalAttachmentOriginalReadAdmission> AcquireOriginalReadWithinSourceAsync(
         ICanonicalAttachmentOriginalSelection sameSelection,
         Action<Action> originalSynchronousScope, Action<Task> retainOriginalTask, CancellationToken token);
