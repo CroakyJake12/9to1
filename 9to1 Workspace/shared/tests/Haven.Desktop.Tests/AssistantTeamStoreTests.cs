@@ -9,7 +9,7 @@ namespace Haven.Desktop.Tests;
 
 /// <summary>Persistent Assistant Teams: the JSON store survives reopen with stable identity,
 /// revision and conversation binding; the production factory resolves the bound team (leader
-/// absence degrading to automatic) and falls back to the catalogue only when unbound. No
+/// absence refusing designated routing) and falls back to the catalogue only when unbound. No
 /// model, GPU or live bridge is involved.</summary>
 public sealed class AssistantTeamStoreTests
 {
