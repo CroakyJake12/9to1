@@ -19,7 +19,9 @@
             <Button id="ReadOnlyMode" Content="Read-only" Action="SetReadOnly" AccessibleName="Set AI access to read-only" SelectionRole="Navigation" Selected="{Binding IsReadOnly}" MinHeight="32" Padding="11 6" CornerRadius="16" BorderWidth="0" Background="Transparent" Interactive="{Binding IsIdle}" />
             <Button id="WriteMode" Active="{Binding CanRequestWrite}" Content="Write" Action="SetWriteMode" AccessibleName="Request write access for reviewed changes" SelectionRole="Navigation" Selected="{Binding IsWriteMode}" MinHeight="32" Padding="11 6" CornerRadius="16" BorderWidth="0" Background="Transparent" Interactive="{Binding IsIdle}" />
           </Container>
-          <Button id="team-toggle" Action="TeamToggle" Content="Workforce" Selected="{Binding Workforce}" SelectionRole="Navigation" AccessibleName="Configure Build workforce" MinHeight="36" Padding="14 6" CornerRadius="18" />
+          <Button id="team-edit" Action="TeamEdit" Content="Edit" Selected="{Binding WorkforceEdit}" SelectionRole="Navigation" AccessibleName="Review an edit to the open document" MinHeight="36" Padding="14 6" CornerRadius="18" />
+          <Button id="team-toggle" Action="TeamToggle" Content="Workforce" Selected="{Binding WorkforceMulti}" SelectionRole="Navigation" AccessibleName="Configure workforce" MinHeight="36" Padding="14 6" CornerRadius="18" />
+          <Button id="team-edit-model" Action="TeamEditPicker" Active="{Binding WorkforceCanPick}" Content="{Binding WorkforceEditModel}" AccessibleName="Choose an editor model" MinHeight="36" Padding="14 6" CornerRadius="18" MaxWidth="258" />
           <Button id="AiModel" Active="{Binding SingleAi}" Content="{Binding ModelPickerLabel}" Action="ToggleModels" AccessibleName="Choose AI model" MinHeight="36" Padding="14 6" CornerRadius="18" MaxWidth="252" Interactive="{Binding IsIdle}" />
         </Container>
         <Container id="team-setup" Type="Vertical Stack" Active="{Binding WorkforceIdle}" CellGap="8">
@@ -32,6 +34,7 @@
           <Container Type="Wrap" CellGap="6">
             <Button id="team-reuse" Action="TeamReuse" Content="Use for all" AccessibleName="Use the coordinator model for all active workers" Active="{Binding WorkforceCanReuse}" CornerRadius="16" MinHeight="32" Padding="12 6" />
             <Button id="team-source" Action="TeamInclude" Content="Include 9UI values" SelectionRole="Navigation" Selected="{Binding WorkforceInclude}" Active="{Binding WorkforceCanInclude}" CornerRadius="16" MinHeight="32" Padding="12 6" Tooltip="Review editable labels and layout values from the open draft before sharing with your team" />
+            <Button id="team-full-draft" Action="TeamSource" Content="{Binding WorkforceScope}" SelectionRole="Navigation" Selected="{Binding WorkforceSource}" Active="{Binding WorkforceCanShare}" CornerRadius="16" MinHeight="32" Padding="12 6" />
             <Text id="team-choice-hint" Text="{Binding WorkforceChoice}" Active="{Binding WorkforceChoosing}" VerticalAlignment="Center" FontWeight="700" />
             <Button id="team-disable" Action="TeamDisable" Content="Turn off" Active="{Binding WorkforceOptional}" CornerRadius="16" MinHeight="32" Padding="12 6" />
           </Container>
@@ -54,7 +57,7 @@
               <Text id="team-route" Text="{Binding WorkforceRoutes}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Text id="team-goal" Text="{Binding WorkforceBrief}" FontSize="14" TextWrapping="Wrap" />
             </Container>
-            <Container Type="Vertical Stack" MaxHeight="96" VerticalScrolling="True" HorizontalScrolling="False" Active="{Binding WorkforceShowValues}">
+            <Container Type="Vertical Stack" MaxHeight="158" VerticalScrolling="True" HorizontalScrolling="False" Active="{Binding WorkforceShowValues}">
               <Text id="team-fields" Text="{Binding WorkforceValues}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
           </Container>
@@ -77,9 +80,9 @@
             <Button id="team-reset" Action="TeamReset" Active="{Binding WorkforceCanReset}" Content="{Binding WorkforceResetLabel}" Padding="13 7" CornerRadius="17" MinHeight="34" />
           </Container>
           <Container Type="Vertical Stack" Active="{Binding WorkforceHasProposal}" CellGap="7">
-            <Text id="team-changes-heading" Text="Proposed draft changes" FontWeight="700" FontSize="14" />
+            <Text id="team-changes-heading" Text="Proposed changes" FontWeight="700" FontSize="14" />
             <Text id="team-changes" Text="{Binding WorkforceDiff}" TextWrapping="Wrap" />
-            <Button id="team-apply" Action="TeamApply" Interactive="{Binding WorkforceCanApply}" Content="Apply to draft" HorizontalAlignment="Left" AccentRole="Primary" Padding="14 7" CornerRadius="18" MinHeight="36" />
+            <Button id="team-apply" Action="TeamApply" Interactive="{Binding WorkforceCanApply}" Content="{Binding WorkforceApplyLabel}" HorizontalAlignment="Left" AccentRole="Primary" Padding="14 7" CornerRadius="18" MinHeight="36" />
           </Container>
         </Container>
         <Container id="ai-shared-composer" Active="{Binding ShowAiComposer}" Type="Vertical Stack" MinHeight="46" AccessibleName="Ask about this project" />

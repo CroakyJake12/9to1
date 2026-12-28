@@ -89,6 +89,7 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
             "ModelPickerAvailable" => _state.ModelPickerAvailable,
             "IsCollapsed" => _state.Mode == FloatingAiBarMode.Collapsed,
             "IsExpanded" => _state.Mode != FloatingAiBarMode.Collapsed,
+            "ContextLabel" when Team.Active => Team.Caption,
             "ContextLabel" => string.IsNullOrWhiteSpace(_state.ContextLabel) ? "Ask AI" : _state.ContextLabel,
             "Prompt" => _state.Prompt,
             "RequestStateLabel" => _state.RequestStateLabel,
@@ -116,7 +117,7 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
     {
         if (_disposed) return false;
         if (command.StartsWith("Team", StringComparison.Ordinal)) return !Streaming && Team.Allowed(command);
-        if (Team.Active && command == "SetReadOnly") return !Streaming && Team.Allowed("TeamToggle");
+        if (Team.Active && command == "SetReadOnly") return !Streaming && Team.Allowed("TeamReadOnly");
         if (Team.Active && command is "Submit" or "ToggleModels" or "SelectNextModel") return false;
         if (Team.Active && Team.Locked && command is "ChooseModel" or "RefreshModels") return false;
         return command switch
@@ -149,7 +150,7 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
         switch (command)
         {
             case "SetReadOnly":
-                if (Team.Active) await Team.DispatchAsync("TeamToggle", null, cancellationToken);
+                if (Team.Active) await Team.DispatchAsync("TeamReadOnly", null, cancellationToken);
                 _state.SetReadOnly();
                 break;
             case "SetWriteMode": _state.SetWriteMode(); break;

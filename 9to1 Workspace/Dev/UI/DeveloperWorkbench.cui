@@ -32,6 +32,7 @@
   <Page OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
     <Container id="dev-workbench" accessible-name="Development project workspace" Type="Grid" CellGap="0" RowSizes="Auto 1fr" Background="{Resource CuiTransparentBrush}">
       <Container id="dev-workbench-header" Type="Vertical Stack" CellGap="8" Background="{Resource CuiWorkspaceBrush}" Padding="12 8" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 1 0">
+        <Text id="dev-stacks-unavailable" Active="{Binding StacksUnavailable}" Text="Project saved locally. Stacks can’t publish from this storage. Open a copy on a supported local drive to use Stacks." FontSize="13" TextWrapping="Wrap" />
         <Container Type="Grid" ColumnSizes="{Binding LayoutHeaderColumns}" RowSizes="{Binding LayoutHeaderRows}" CellGap="8">
           <Container Type="Wrap" CellGap="6" VerticalAlignment="Center">
             <Button FontSize="13" FontWeight="650" CornerRadius="17" id="dev-explorer-toggle" action="dev.layout.toggle-explorer" MinHeight="34" Padding="11 6" BorderWidth="0" Background="{Resource CuiPanel2Brush}" AccessibleName="Show or hide Explorer" Tooltip="Show or hide the project Explorer">

@@ -193,11 +193,11 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
                     throw new InvalidOperationException("The configured Files root has no canonical write destination folder for a new manual project.");
                 var reference = await manualAdapter.RegisterExistingFolderAsync(configuration.StoreId, writeFolder.Value, root, ct);
                 // Publish the exact registered Build project to Files/Stacks through the
-                // owning-app publisher. A refusal fails this stage honestly; retrying the
+                // owning-app publisher. A publication error is retained. Retrying the
                 // same manual registration recovers the retained attempt and republishes
                 // idempotently instead of duplicating the project.
                 if (stacksPublisher is not null)
-                    await PublishToStacksAsync(stacksPublisher, reference, ct);
+                    await PublishToStacksAsync(session, stacksPublisher, reference, ct);
                 return reference;
             });
             if (stacksPublisher is not null)
@@ -205,7 +205,7 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
                 // Template files are created after registration, so publication runs
                 // from the session once those exact files exist and were verified.
                 session.AttachStacksPublisher(async (reference, ct) =>
-                    await PublishToStacksAsync(stacksPublisher, reference, ct));
+                    await PublishToStacksAsync(session, stacksPublisher, reference, ct));
             }
             var templateEntry = new DeveloperTemplateProjectEntryAdapter(manualAdapter, templateMaterializer);
             session.AttachTemplateProjectAgents(templateCatalog, templateMaterializer,
@@ -357,15 +357,21 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
             : "Stacks could not admit this project. Refresh Build or Files and try again. No project was opened.";
     }
 
-    private static async Task PublishToStacksAsync(FilesStacksPublisher publisher,
+    private static async Task PublishToStacksAsync(BuildBrowseAppContentSession session, FilesStacksPublisher publisher,
         DeveloperProjectReference reference, CancellationToken token)
     {
         var published = await publisher.RegisterExistingBuildProjectAsync(reference, token);
-        if (!published.IsSuccess)
-            throw new InvalidOperationException(
-                "The Build project was registered, but its Files/Stacks publication did not complete: " +
-                published.Error!.Message +
-                " Retry the same project registration to publish it idempotently; no second project was created.");
+        // Registration and source ownership have already been verified. Never
+        // relax the writer fence or fault the whole editor for an unsupported store.
+        if (published.IsSuccess || published.Error?.Code == FilesErrorCode.ProviderCapabilityUnsupported)
+        {
+            session.SetStacksUnavailable(reference.ProjectId, !published.IsSuccess);
+            return;
+        }
+        throw new InvalidOperationException(
+            "The Build project was registered, but its Files/Stacks publication did not complete: " +
+            published.Error!.Message +
+            " Retry the same project registration to publish it idempotently; no second project was created.");
     }
 
     // Build must not create a child and only THEN discover that the user's

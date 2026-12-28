@@ -68,6 +68,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         const string stale = "The draft changed. Review the current source before applying.";
         if (!TrySetValue("DraftText", draft)) return (false, stale);
         const string updated = "Updated the Build draft. Undo in Build or review before saving.";
+        if (!HasCuiDesignerSource()) return (true, updated);
         try
         {
             bool SameDraft() => current() && CurrentSourceTab()?.Id == tabId && CurrentEditorText() == draft;

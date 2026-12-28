@@ -8,6 +8,18 @@ namespace Haven.Desktop.Views.Pages.Development;
 public sealed partial class DeveloperProjectWorkbenchPage
 {
     private Func<DeveloperProjectReference, CancellationToken, Task<string>>? _stacksNavigator;
+    private bool _stacksUnavailable;
+
+    internal Task ReportStacksUnavailableAsync()
+    {
+        var generation = _generation;
+        return _work.RunAsync(async original =>
+        {
+            original.BindPublicationGuard(() => IsCurrent(generation));
+            original.DemandPublication();
+            await PublishAsync(original, () => _stacksUnavailable = true).ConfigureAwait(false);
+        });
+    }
 
     internal void BindStacksNavigator(Func<DeveloperProjectReference, CancellationToken, Task<string>> navigator)
     {

@@ -87,7 +87,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
         var current = CaptureSharedAiTarget();
         var tab = CurrentSourceTab();
         var editable = _manual && tab != null && _sourcePath == tab.Path && !HasLargeSectionDraft &&
-            !HasUnadoptedRecoveryMerge() && !IsAutonomousMissionActive && HasCuiDesignerSource() &&
+            !HasUnadoptedRecoveryMerge() && !IsAutonomousMissionActive &&
+            (HasCuiDesignerSource() || tab.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) &&
             CurrentEditorText().Length <= 32000;
         return new(tab?.Id, current.ProjectId.ToString(), current.MetadataScope().Revision,
             editable ? tab!.Path : null, editable ? CurrentEditorText() : null);
@@ -133,7 +134,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 state.Prompt = value;
             }
         }
-        public string Placeholder => Team != null ? "Describe the work for your team" : HasModel ? "Ask about this project" : "Choose a model first";
+        public string Placeholder => Team?.QuickEdit == true ? "Describe a change to this file" : Team != null ? "Describe the work for your team" : HasModel ? "Ask about this project" : "Choose a model first";
         private bool HasModel => state.ModelSelection is { } selected &&
             state.Models.Any(item => item.IsAvailable && item.Id == selected.ModelId);
         public bool IsSending => Team?.Busy == true || state.RequestState is AppAiRequestState.CapturingContext or AppAiRequestState.Generating

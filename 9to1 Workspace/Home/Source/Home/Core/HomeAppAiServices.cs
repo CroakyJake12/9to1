@@ -65,6 +65,17 @@ public sealed partial class HomeAppAiServices : IAppAiCoordinatorFactory, IDulch
             client, this, null, this, client, _invocations));
     }
 
+    public FloatingAiBarState CreateReviewedEditorTurn(IAppAiContext context, IAppAiActions actions,
+        AppAiModelOption option, string modelName, string reviewedPrompt, Func<CancellationToken, Task<IDisposable>> admit,
+        string appId, int outputTokens)
+    {
+        if (appId is not ("dev" or "games") || outputTokens is < 128 or > 1536)
+            throw new ArgumentOutOfRangeException();
+        var client = new ReviewedTurn(_providers, option, modelName, reviewedPrompt, admit, outputTokens, editor: appId);
+        return new(new AppAiCoordinator(new RegisteringContext(this, context, actions), actions, this,
+            client, this, null, this, client, _invocations));
+    }
+
     // This single function records a proposed diff. It cannot edit files or
     // dispatch arbitrary app tools. The worktree owner validates every hunk
     // and separately obtains an exact action decision before applying it.
@@ -101,7 +112,7 @@ public sealed partial class HomeAppAiServices : IAppAiCoordinatorFactory, IDulch
 
     private sealed class ReviewedTurn(IModelProviderRegistry providers, AppAiModelOption selected, string name,
         string reviewed, Func<CancellationToken, Task<IDisposable>> admit, int? budget = null, WorkforceProposal? proposal = null,
-        AssistantBuildTurn? inspection = null) : IDulcheAppClient, IAppAiModelPicker
+        AssistantBuildTurn? inspection = null, string? editor = null) : IDulcheAppClient, IAppAiModelPicker
     {
         private int _used;
         public ValueTask<IReadOnlyList<AppAiModelOption>> GetModelsAsync(CancellationToken token) =>
@@ -114,7 +125,7 @@ public sealed partial class HomeAppAiServices : IAppAiCoordinatorFactory, IDulch
             [EnumeratorCancellation] CancellationToken token)
         {
             if (Interlocked.Exchange(ref _used, 1) != 0 || selected.IsLocal && inspection == null || !selected.IsAvailable ||
-                prompt.AccessMode != AppAiAccessMode.ReadOnly || prompt.Context.AppId != (inspection == null ? "dev" : "assistants") ||
+                prompt.AccessMode != AppAiAccessMode.ReadOnly || prompt.Context.AppId != (editor ?? (inspection == null ? "dev" : "assistants")) ||
                 prompt.Context.HostState != "ReadOnly" || prompt.Prompt != reviewed ||
                 prompt.AvailableActions is { Count: > 0 } || prompt.Invocations is { Count: > 0 } ||
                 prompt.ModelSelection?.ModelId != selected.Id || selected.Id != selected.ProviderId + ":" + name)
@@ -139,7 +150,12 @@ public sealed partial class HomeAppAiServices : IAppAiCoordinatorFactory, IDulch
                 yield return new("", IsFinal: true);
                 yield break;
             }
-            if (options != null && prompt.Context.SurfaceId != "build-workforce")
+            if (options != null && prompt.Context.SurfaceId != (editor switch
+            {
+                "dev" => "Developer.Workspace",
+                "games" => "games-level-editor",
+                _ => "build-workforce"
+            }))
                 throw new UnauthorizedAccessException();
             if (proposal is null)
             {

@@ -501,6 +501,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 "AfterText" => _manual ? (_manualReviewed ? _manualAfterText : _manualDraftText) : (_pass?.AfterText ?? ""),
                 "Command" => _command, "TestCommand" => _testCommand, "StageTaskId" => _stageTaskId, "StageId" => _stageId,
                 "CanRunCommand" => IsActionAvailable("dev.run-command"), "CanRunTests" => IsActionAvailable("dev.run-tests"),
+                "StacksUnavailable" => _stacksUnavailable,
                 "BranchName" => _branchName, "ProcessStatus" => _processStatus, "ProcessOutput" => _processOutput, "Status" => _status,
                 "SourceTabs" => _sourceTabs.Select(tab => new SourceTabItem(tab.Id.ToString("D"),
                     (tab.Id == _selectedSourceTab ? "● " : "") + System.IO.Path.GetFileName(tab.Path) +

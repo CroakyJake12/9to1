@@ -56,6 +56,16 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
     private readonly List<FloatingAiBarState> _aiBarStates = [];
     private Func<CancellationToken, Task<string?>>? _defaultDestinationParent;
     private Func<DeveloperProjectReference, CancellationToken, Task>? _stacksPublisher;
+    private readonly HashSet<Guid> _unsupportedStacks = [];
+
+    internal void SetStacksUnavailable(Guid project, bool unavailable)
+    {
+        lock (_gate)
+        {
+            if (unavailable) _unsupportedStacks.Add(project);
+            else _unsupportedStacks.Remove(project);
+        }
+    }
     private Func<DeveloperProjectReference, string, CancellationToken, Task<string>>? _stacksNavigator;
     private DeveloperProjectCatalog? _templateCatalog;
     private DeveloperProjectTemplateMaterializer? _templateMaterializer;
@@ -739,6 +749,10 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
             if (publisher is not null)
                 await publisher(resolved.Reference, token);
         }
+        bool unavailable;
+        lock (_gate) unavailable = _unsupportedStacks.Contains(resolved.Reference.ProjectId);
+        if (unavailable)
+            await page.ReportStacksUnavailableAsync();
         if (template is { ProviderId: "9to1.starters", TemplateId: "start-ai" } && !page.HasRetainedTemplateImportFailure)
         {
             var brief = template.Files.Single(file => file.RelativePath == "PROJECT-BRIEF.md").Text;
