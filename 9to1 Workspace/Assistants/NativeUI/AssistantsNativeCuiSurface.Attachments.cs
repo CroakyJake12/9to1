@@ -55,6 +55,13 @@ public sealed partial class AssistantsNativeCuiSurface
             if (!IsPresentationCurrent(binding, generation)) return;
             await RefreshOriginalAttachmentsAsync(binding, generation, "File attached to the saved draft.", token);
         }
+        catch
+        {
+            // The command owner reports a refusal or a fault. Do not retain
+            // the obsolete instruction to wait for approval beside its result.
+            if (IsPresentationCurrent(binding, generation)) PublishSynchronous(() => Bindings.SetAttachmentStatus(""));
+            throw;
+        }
         finally
         {
             if (IsPresentationCurrent(binding, generation)) PublishSynchronous(() => Bindings.SetAttachmentBusy(false));

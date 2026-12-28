@@ -496,7 +496,7 @@
       </Container>
     </Container>
     <Container id="composer-drop-guide" Type="Overlay" Layer="15" Background="{Resource CuiPanelBrush}" CornerRadius="{Binding Composer.SurfaceRadius}" BorderWidth="2" BorderColor="{Resource CuiAccentTextForegroundBrush}" IsVisible="{Binding Composer.FileDropTarget}" IsHitTestVisible="False">
-      <Text id="composer-drop-label" Text="Drop to attach" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{Resource CuiAccentTextForegroundBrush}" FontSize="14" FontWeight="650" Role="status" />
+      <Text id="composer-drop-label" Text="{Binding Composer.FileDropLabel}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{Resource CuiAccentTextForegroundBrush}" FontSize="14" FontWeight="650" Role="status" />
     </Container>
   </Container>
 </Cui>

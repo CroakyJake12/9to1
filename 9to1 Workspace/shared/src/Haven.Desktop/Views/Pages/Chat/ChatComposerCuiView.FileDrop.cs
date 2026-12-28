@@ -72,7 +72,16 @@ public sealed partial class ChatComposerCuiView
         _bindings.ShowFileTarget(accepted);
     }
 
-    private void LeaveFiles(object? sender, DragEventArgs args) => EndFileDrop();
+    private void LeaveFiles(object? sender, DragEventArgs args)
+    {
+        // The X11 backend confirms a rejected URI list with a format-only
+        // leave and no permitted effect. Moving away retains Copy.
+        var rejected = OperatingSystem.IsLinux() && _trackingDrop && LiveDropTarget &&
+            args.DragEffects == DragDropEffects.None && args.DataTransfer.Contains(DataFormat.File) &&
+            args.DataTransfer.Items.Count == 0 && Equals(_dropOwner, Source.ActionIdentity);
+        EndFileDrop();
+        if (rejected) _bindings.FileNotice("Choose individual local files. Folders and links aren’t supported.");
+    }
 
     private void EndFileDrop()
     {

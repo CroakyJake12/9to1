@@ -23,7 +23,7 @@ internal unsafe partial class X11Window
     private sealed class DropOffer
     {
         public IntPtr Source, Owner, Format, Time;
-        public bool Pending;
+        public bool Pending, RejectedFileList;
         public Point Location;
         public Interactive? Target, Preview;
         public IDisposable? Timeout;
@@ -156,7 +156,7 @@ internal unsafe partial class X11Window
             if (_inputRoot?.RootElement.TranslatePoint(offer.Location, element) is not { } point) return;
             element.RaiseEvent(new DragEventArgs(route, formats, element, point, KeyModifiers.None)
             {
-                DragEffects = DragDropEffects.Copy
+                DragEffects = offer.RejectedFileList ? DragDropEffects.None : DragDropEffects.Copy
             });
         }
 
@@ -228,7 +228,11 @@ internal unsafe partial class X11Window
                 return;
             TraceDrop("receiving selection");
             var data = ReadDropData(offer, ev.property);
-            if (data == null) return;
+            if (data == null)
+            {
+                offer.RejectedFileList = offer.Format == DndAtom("text/uri-list");
+                return;
+            }
             TraceDrop("offering data");
             using (data)
             {

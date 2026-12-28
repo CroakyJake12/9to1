@@ -36,7 +36,10 @@ public sealed partial class FilesNativeBrowserService : ICanonicalAttachmentOrig
         Action<Action> scope, Action<Task> retain, CancellationToken token) =>
         AdmitAttachmentSource<ICanonicalAttachmentOriginalSelection?>(scope, retain, async source =>
         {
-            var workspace = await RequireAttachmentWorkspace(expectedHomeActor, null, source, token).ConfigureAwait(false);
+            // A first visit may have no registered store yet. No selection
+            // was issued. The caller can offer the normal Files setup path.
+            var workspace = await FindAttachmentWorkspace(expectedHomeActor, null, source, token).ConfigureAwait(false);
+            if (workspace is null) return null;
             source.Invoke(() => { RememberAttachmentStores(workspace); return true; });
             var materialization = await source.Observe(() => workspace.Materializations.GetExistingOriginalAttachmentByPathAsync(
                 observedPickedPath, source.OriginalSynchronousScope, source.RetainOriginalTask, token)).ConfigureAwait(false);
@@ -61,7 +64,12 @@ public sealed partial class FilesNativeBrowserService : ICanonicalAttachmentOrig
                 ? (AttachmentSelection)sameSelection : throw new UnauthorizedAccessException("Retain the current Files attachment selection."));
             await DemandAttachmentSelection(actual, source, token).ConfigureAwait(false); return true;
         });
-    private async Task<NativeFilesWorkspace> RequireAttachmentWorkspace(AuthenticatedResourceActor actor, Guid? store,
+    private async Task<NativeFilesWorkspace> RequireAttachmentWorkspace(AuthenticatedResourceActor actor, Guid store,
+        FilesOriginalReadSourceScope source, CancellationToken token) =>
+        await FindAttachmentWorkspace(actor, store, source, token).ConfigureAwait(false) ??
+            throw new UnauthorizedAccessException("The original Files store is no longer verified.");
+
+    private async Task<NativeFilesWorkspace?> FindAttachmentWorkspace(AuthenticatedResourceActor actor, Guid? store,
         FilesOriginalReadSourceScope source, CancellationToken token)
     {
         if (actors is not IOriginalScopedResourceActorSource actualActors)
@@ -70,9 +78,10 @@ public sealed partial class FilesNativeBrowserService : ICanonicalAttachmentOrig
             source.RetainOriginalTask, token)).ConfigureAwait(false) != actor)
             throw new UnauthorizedAccessException("The current Home profile changed.");
         var workspace = await source.Observe(() => workspaces.GetOriginalCurrentWithinSourceAsync(store, source, token)).ConfigureAwait(false);
-        if (workspace?.Actor != actor || await source.Observe(() => actualActors.GetCurrentWithinOriginalSourceAsync(
-            source.OriginalSynchronousScope, source.RetainOriginalTask, token)).ConfigureAwait(false) != actor)
-            throw new UnauthorizedAccessException("The current Home profile has no verified Files store.");
+        if ((workspace is not null && workspace.Actor != actor) || await source.Observe(() =>
+            actualActors.GetCurrentWithinOriginalSourceAsync(source.OriginalSynchronousScope,
+                source.RetainOriginalTask, token)).ConfigureAwait(false) != actor)
+            throw new UnauthorizedAccessException("The current Home profile changed.");
         return workspace;
     }
     private async Task<FilesOriginalAttachmentMetadata> ReadAttachmentRow(NativeFilesWorkspace workspace, FilesMaterializedFile mapping,

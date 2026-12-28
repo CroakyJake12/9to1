@@ -338,6 +338,10 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 value = !_source.IsSafetyLocked && !_source.IsSending && _source.HasPendingMessage && _source.CanSend;
                 return true;
             case "Composer.HasAdd": value = _source.HasAdd; return true;
+            case "Composer.FileDropLabel":
+                value = _source.ConversationActions?.Current?.IsTemporary == true
+                    ? "Turn off Temporary to attach files" : "Drop to attach";
+                return true;
             case "Composer.FileDropTarget": value = _fileTarget; return true;
             case "Composer.FileDropNotice": value = CurrentFileNotice; return true;
             case "Composer.HasFileDropNotice": value = CurrentFileNotice.Length > 0; return true;
