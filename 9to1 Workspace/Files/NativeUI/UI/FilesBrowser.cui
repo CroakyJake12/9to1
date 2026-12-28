@@ -127,8 +127,8 @@
               <Text id="files-providers-menu-text" Text="Other drives" IsVisible="{Binding WideSidebar}" FontSize="13" FontWeight="600" VerticalAlignment="Center" />
             </Container>
             <Container Type="Context Menu" AccessibleName="Other drives">
-            <Button id="files-connect-server" Content="Server Drive (R2, S3)" Action="9to1.Files.Drive.Server" Interactive="{Binding CanDriveConnect}" AccessibleName="Connect a Cloudflare R2 or S3-compatible drive" />
-            <Button id="files-connect-selfhosted" Content="Self-Hosted Drive (WebDAV)" Action="9to1.Files.Drive.SelfHosted" Interactive="{Binding CanDriveConnect}" AccessibleName="Connect a self-hosted WebDAV drive" />
+            <Button id="files-connect-server" Content="R2 / S3 drives (unavailable)" Action="9to1.Files.Drive.Server" Interactive="False" AccessibleName="R2 and S3 drives are unavailable in this build" />
+            <Button id="files-connect-selfhosted" Content="WebDAV drives (unavailable)" Action="9to1.Files.Drive.SelfHosted" Interactive="False" AccessibleName="WebDAV drives are unavailable in this build" />
             <Button id="files-drive-disconnect" Content="Disconnect Google Drive" Action="9to1.Files.Drive.Disconnect" IsVisible="{Binding DriveConnected}" AccessibleName="Disconnect Google Drive" />
             </Container>
           </Button>

@@ -68,7 +68,9 @@ public sealed partial class FilesNativeBrowserSurface
         "9to1.Files.Drive.Disconnect" => Available && _pendingMutation is null && _driveAccount is not null,
         // Truthful availability (V3-FILES-FEA-01): the chooser lists every provider kind;
         // the ones not wired in this build answer honestly when selected.
-        "9to1.Files.Drive.Server" or "9to1.Files.Drive.SelfHosted" => Available && _pendingMutation is null,
+        // These commands only described future providers and never connected anything.
+        // Keep them visibly unavailable until a real provider is wired.
+        "9to1.Files.Drive.Server" or "9to1.Files.Drive.SelfHosted" => false,
         _ => false,
     };
 
