@@ -10,6 +10,7 @@ namespace Haven.Desktop.Views.Pages.Plan;
 internal sealed record PlannerBurrow(Guid Id, string Name, PlannerEntityReference[] Links);
 internal sealed record PlannerGroups(PlannerBurrow[] Items)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
     public bool Valid => Items is { Length: <= 500 } &&
         Items.All(x => x is { Name.Length: > 0 and <= 300, Links.Length: <= 500 } && x.Id != Guid.Empty &&
             x.Links.All(r => r is { AppId: "plan", EntityType: "Task" or "Event" or "Schedule" } &&
@@ -90,7 +91,33 @@ internal sealed partial class PlannerWorkspace
             {
                 var target = slot.EventId is { } eventId ? new Pick("Event", eventId, slot.StartsAt.UtcTicks) :
                     slot.PlannerTaskId is { } taskId ? new Pick("Task", taskId) : new Pick("Slot", slot.ScheduleItemId);
-                _links.Add(new(target, slot.Title, Range(slot.StartsAt, slot.EndsAt), slot));
+                var info = Range(slot.StartsAt, slot.EndsAt);
+                var title = slot.Title;
+                if (slot.PlannerTaskId is { } task)
+                {
+                    var current = _tasks.FirstOrDefault(x => x.Id == task);
+                    if (current is null) info += " · Task unavailable";
+                    else
+                    {
+                        title = current.Title;
+                        if (current.StartsAt is null) info += " · Task now unscheduled";
+                        else if (current.StartsAt != slot.StartsAt || current.EstimatedMinutes != (slot.EndsAt - slot.StartsAt).TotalMinutes)
+                            info += " · Task time changed";
+                    }
+                }
+                else if (slot.EventId is { } source)
+                {
+                    var current = await _store.GetEventAsync(source, token);
+                    if (current is null || current.DeletedAt is not null ||
+                        !_calendars.Any(c => c.Id == current.CalendarId && c.IsVisible)) info += " · Event unavailable";
+                    else
+                    {
+                        title = current.Title;
+                        if (current.RecurrenceRule is null &&
+                            (current.StartsAt != slot.StartsAt || current.EndsAt != slot.EndsAt)) info += " · Event time changed";
+                    }
+                }
+                _links.Add(new(target, title, info, slot with { Title = title }));
             }
         }
         Begin(burrow ? "Burrow" : "Schedule", _burrow?.Name ?? _schedule?.Schedule.Name ?? "", id is not null,
@@ -150,8 +177,10 @@ internal sealed partial class PlannerWorkspace
             _links.Add(candidate);
             if (_editor == "Schedule") _links.Sort((a, b) => a.Slot!.StartsAt.CompareTo(b.Slot!.StartsAt));
         }
-        else if (parameter is Link item && _links.IndexOf(item) is var index && index >= 0)
+        else if (parameter is Link item)
         {
+            var index = _links.IndexOf(item);
+            if (index < 0) return;
             if (action == "Visit")
             {
                 if (_changed) throw new InvalidOperationException("Save your changes before opening a linked item.");

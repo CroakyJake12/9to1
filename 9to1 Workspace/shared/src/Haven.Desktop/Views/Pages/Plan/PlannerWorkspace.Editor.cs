@@ -201,6 +201,7 @@ internal sealed partial class PlannerWorkspace
             "dueTime" or "location" or "priority" or "calendarIndex" or "listIndex" or "repeatIndex")
         {
             _changed = true;
+            Notice("");
             if (_confirm) Confirm(false);
             if (_editor == "Event" || _scheduled) Preview();
         }

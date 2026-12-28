@@ -1,18 +1,6 @@
-using Avalonia.Controls.Primitives;
-using Avalonia;
-using System.ComponentModel;
 using System.Globalization;
 using Avalonia.Controls;
-using Avalonia.Input;
-using Avalonia.Threading;
-using CakeOS.Cui;
-using CakeOS.Cui.Language;
-using CakeOS.Cui.Runtime;
-using CakeOS.Cui.Themes;
-using Haven.Application;
 using Haven.Core;
-using Haven.Desktop.Services;
-using Haven.Desktop.Views.Pages.Home;
 using Row = System.Collections.Generic.Dictionary<string, object?>;
 
 namespace Haven.Desktop.Views.Pages.Plan;
@@ -86,7 +74,7 @@ internal sealed partial class PlannerWorkspace
             ? solid.Color.ToString() : "Transparent";
     }
 
-    private string Interval(PlannerDayItem item)
+    private static string Interval(PlannerDayItem item)
     {
         if (item.IsAllDay) return "All day";
         if (item.StartsAt is not { } start) return "Unscheduled";

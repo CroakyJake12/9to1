@@ -107,7 +107,11 @@ public sealed partial class BrowseNativeWorkspace
         var hadPrefix = _addressDraft && BrowserAddressIntent.HasWebPrefix(_address);
         _address = value;
         _addressError = null;
-        _addressDraft = value != CommittedAddress(_snapshot.SelectedTab);
+        // A typed native address may pass through the current route on
+        // the way to another one (plan → planner). Do not put the friendly
+        // title under the caret on the next keypress.
+        _addressDraft = value != CommittedAddress(_snapshot.SelectedTab) ||
+            _addressDraft && _snapshot.SelectedTab.Address.Namespace == AppContentNamespace.NativeApp;
         // An explicit manual choice made after entering the prefix wins.
         if (!hadPrefix && BrowserAddressIntent.HasWebPrefix(value))
         {

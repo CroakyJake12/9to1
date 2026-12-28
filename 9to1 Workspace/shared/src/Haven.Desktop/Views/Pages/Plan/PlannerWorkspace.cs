@@ -47,6 +47,7 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
     private int Index(string key) => _vm.Get(key) is int n ? n : -1;
     private void Notice(string text)
     {
+        if (Editing && text.Length != 0 && text == Field("preview")) text = "";
         Set("notice", text);
         Set("hasNotice", text.Length != 0);
     }

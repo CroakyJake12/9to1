@@ -1233,10 +1233,20 @@ public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlann
     private static IEnumerable<PlannerEvent> ExpandRecurringEvent(PlannerEvent item, DateTimeOffset rangeStart, DateTimeOffset rangeEnd)
     {
         var duration = item.EndsAt - item.StartsAt;
+        // All-day spans count calendar dates. The first day of the series
+        // may have 23 or 25 hours, unlike a later occurrence.
+        var zone = item.IsAllDay ? ResolveTimeZone(item.TimeZoneId) : null;
+        var dates = zone is null ? 0 : Math.Max(1, (TimeZoneInfo.ConvertTime(item.EndsAt, zone).Date -
+            TimeZoneInfo.ConvertTime(item.StartsAt, zone).Date).Days);
         var occurrence = item.StartsAt;
         for (var iteration = 0; iteration < 10_000 && occurrence < rangeEnd; iteration++)
         {
             var occurrenceEnd = occurrence + duration;
+            if (zone is not null)
+            {
+                var lastDate = TimeZoneInfo.ConvertTime(occurrence, zone).Date.AddDays(dates - 1).AddHours(12);
+                occurrenceEnd = PlannerDayTimeline.GetDayBounds(new DateTimeOffset(lastDate, zone.GetUtcOffset(lastDate)), zone.Id).End;
+            }
             if (occurrenceEnd > rangeStart) yield return item with { StartsAt = occurrence, EndsAt = occurrenceEnd };
             occurrence = PlannerRecurrence.GetNextOccurrence(occurrence, item.RecurrenceRule, item.TimeZoneId)
                          ?? throw new InvalidOperationException("A recurring event did not produce its next occurrence.");
