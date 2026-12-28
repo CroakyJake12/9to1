@@ -200,7 +200,11 @@ internal sealed class SpacesHavenScene : IDisposable
     // Source compatibility for prior internal consumers only. This retired
     // bare-ID event is never raised. A future guarded owner must receive an
     // exact revisioned request and acknowledge its durable detach receipt.
-    public event EventHandler<Guid>? DeleteRequested;
+    public event EventHandler<Guid>? DeleteRequested
+    {
+        add { } // Retired compatibility notification; deliberately no subscription or dispatch.
+        remove { }
+    }
     public event EventHandler<SpaceFilePermission>? AddFileRequested;
     public event EventHandler<SpaceFileRemovalRequest>? RemoveFileRequested;
     public event EventHandler<SpaceNavigationRequest>? ManageLayoutRequested;
@@ -954,7 +958,6 @@ internal sealed class SpacesHavenScene : IDisposable
         Fork.Invoked -= OnFork;
         Archive.Invoked -= OnArchive;
         Delete.Invoked -= OnDelete;
-        DeleteRequested = null;
         AddExample.Invoked -= OnAddExample;
         AddFile.Invoked -= OnAddFile;
         ManageLayout.Invoked -= OnManageLayout;

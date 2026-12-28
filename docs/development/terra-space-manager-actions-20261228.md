@@ -195,3 +195,13 @@ registry revision) → exact draft conflict/no partial metadata mutation, no act
 revision increment, saved draft still openable. Existing pending-draft controls
 must show disabled and honest guidance; independent Research built-in local-source
 path unchanged. No separate build or UI run at this checkpoint.
+
+Guarded exact source `ee991658addb29de8f8bb4cc2cff96168bec9a17` build reached
+Desktop and failed only CS0414 (`SpacesHavenScene.DeleteRequested` retired bare-ID
+compatibility event, no production subscriber/invocation; disposal assignment
+made its backing field unused). 159.4 seconds, minimum available RAM 17,908 MiB,
+exit 1; no app or diagnostic run. The narrow subsequent correction preserves the
+historical internal source subscription syntax via deliberately empty accessors,
+removes the unused backing slot/disposal assignment, and keeps Delete visibly
+unavailable with zero actual dispatch. No warning suppression or restored delete
+path. Incremental guarded rebuild and actual generic UI/storage acceptance pending.
