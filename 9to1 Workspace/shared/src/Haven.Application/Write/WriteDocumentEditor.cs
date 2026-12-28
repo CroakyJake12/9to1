@@ -309,23 +309,23 @@ public sealed partial class WriteDocumentEditor
     {
         var block = SelectedBlock;
         if (NotesStructuredEditing.FindListItem(block, itemId) is not { } item || item.Text == text) return;
-        Mutate(() => NotesStructuredEditing.UpdateListItem(block, itemId, text: text ?? string.Empty), "Edited list item");
+        Mutate(() => NotesStructuredEditing.PatchListItem(item, text: text ?? string.Empty), "Edited list item");
     }
 
     public void ToggleListItem(Guid itemId, bool value)
     {
         var block = SelectedBlock;
         if (NotesStructuredEditing.FindListItem(block, itemId) is not { } item || item.Checked == value) return;
-        Mutate(() => NotesStructuredEditing.UpdateListItem(block, itemId, isChecked: value), "Changed checklist item");
+        Mutate(() => NotesStructuredEditing.PatchListItem(item, isChecked: value), "Changed checklist item");
     }
 
     public void SetListItemLevel(Guid itemId, int level)
     {
         var block = SelectedBlock;
         if (NotesStructuredEditing.FindListItem(block, itemId) is not { } item) return;
-        var next = Math.Clamp(level, 0, 8);
+        var next = NotesStructuredEditing.ClampListLevel(level);
         if (item.Level == next) return;
-        Mutate(() => NotesStructuredEditing.UpdateListItem(block, itemId, level: next), "Changed list nesting");
+        Mutate(() => NotesStructuredEditing.PatchListItem(item, level: next), "Changed list nesting");
     }
 
     private (int Row, int Column) TableCellPosition(NotesTableData table) =>
@@ -337,7 +337,7 @@ public sealed partial class WriteDocumentEditor
         if (NotesStructuredEditing.FindTableCell(block, cellId) is not { } cell) return;
         SelectedTableCellId = cellId;
         if (cell.Text == text) return;
-        Mutate(() => NotesStructuredEditing.UpdateTableCell(block, cellId, text), "Edited table cell");
+        Mutate(() => NotesStructuredEditing.PatchTableCell(cell, text), "Edited table cell");
     }
 
     public void AddTableRow()

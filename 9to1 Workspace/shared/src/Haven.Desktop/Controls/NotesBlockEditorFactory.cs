@@ -304,14 +304,14 @@ public static class NotesBlockEditorFactory
         {
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), ColumnSpacing = 6 };
             var check = new HavenCheckBox { IsChecked = item.Checked, IsVisible = block.List.Kind == NotesListKind.Checklist };
-            check.IsCheckedChanged += async (_, _) => { await beginEdit(block); NotesStructuredEditing.UpdateListItem(block, item.Id, isChecked: check.IsChecked == true); await endEdit(block, "Changed checklist item"); };
+            check.IsCheckedChanged += async (_, _) => { await beginEdit(block); NotesStructuredEditing.UpdateListItem(block, item, isChecked: check.IsChecked == true); await endEdit(block, "Changed checklist item"); };
             var text = new HavenTextInput { Text = item.Text };
             text.GotFocus += async (_, _) => await beginEdit(block);
-            text.TextChanged += (_, _) => NotesStructuredEditing.UpdateListItem(block, item.Id, text: text.Text ?? string.Empty);
+            text.TextChanged += (_, _) => NotesStructuredEditing.UpdateListItem(block, item, text: text.Text ?? string.Empty);
             text.LostFocus += async (_, _) => await endEdit(block, "Edited list item");
             var level = new HavenNumericInput { Minimum = 0, Maximum = 8, Value = item.Level, Width = 60 };
             level.GotFocus += async (_, _) => await beginEdit(block);
-            level.ValueChanged += (_, _) => NotesStructuredEditing.UpdateListItem(block, item.Id, level: (int)(level.Value ?? 0m));
+            level.ValueChanged += (_, _) => NotesStructuredEditing.UpdateListItem(block, item, level: (int)(level.Value ?? 0m));
             level.LostFocus += async (_, _) => await endEdit(block, "Changed list nesting");
             var remove = SmallButton("×", async () =>
             {
@@ -378,7 +378,7 @@ public static class NotesBlockEditorFactory
                 FontWeight = rowIndex == 0 && block.Table.HeaderRow ? FontWeight.SemiBold : FontWeight.Normal
             };
             editor.GotFocus += async (_, _) => await beginEdit(block);
-            editor.TextChanged += (_, _) => NotesStructuredEditing.UpdateTableCell(block, cell.Id, editor.Text);
+            editor.TextChanged += (_, _) => NotesStructuredEditing.UpdateTableCell(block, cell, editor.Text);
             editor.LostFocus += async (_, _) => await endEdit(block, "Edited table cell");
             Grid.SetRow(editor, rowIndex);
             Grid.SetColumn(editor, columnIndex);

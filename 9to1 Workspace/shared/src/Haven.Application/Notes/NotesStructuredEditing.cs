@@ -18,10 +18,29 @@ public static class NotesStructuredEditing
         bool? isChecked = null, int? level = null)
     {
         if (FindListItem(block, itemId) is not { } item) return false;
+        PatchListItem(item, text, isChecked, level);
+        return true;
+    }
+
+    /// <summary>Older retained controls must still refer to the same item instance they rendered.</summary>
+    public static bool UpdateListItem(NotesBlock block, NotesListItem expected, string? text = null,
+        bool? isChecked = null, int? level = null)
+    {
+        if (!ReferenceEquals(FindListItem(block, expected.Id), expected)) return false;
+        PatchListItem(expected, text, isChecked, level);
+        return true;
+    }
+
+    internal static int ClampListLevel(int level) => Math.Clamp(level, 0, 8);
+
+    // The editor has already resolved this exact item before its synchronous
+    // history boundary. Do not scan a large selected list a second time per key.
+    internal static void PatchListItem(NotesListItem item, string? text = null,
+        bool? isChecked = null, int? level = null)
+    {
         if (text is not null) item.Text = text;
         if (isChecked is { } completed) item.Checked = completed;
-        if (level is { } nesting) item.Level = Math.Clamp(nesting, 0, 8);
-        return true;
+        if (level is { } nesting) item.Level = ClampListLevel(nesting);
     }
 
     public static void SetListKind(NotesListData list, NotesListKind kind) => list.Kind = kind;
@@ -36,9 +55,21 @@ public static class NotesStructuredEditing
     public static bool UpdateTableCell(NotesBlock? block, Guid cellId, string? text)
     {
         if (FindTableCell(block, cellId) is not { } cell) return false;
-        cell.Text = text ?? string.Empty;
+        PatchTableCell(cell, text);
         return true;
     }
+
+    /// <summary>Older retained controls cannot update a replacement cell from a stale callback.</summary>
+    public static bool UpdateTableCell(NotesBlock block, NotesTableCell expected, string? text)
+    {
+        if (!ReferenceEquals(FindTableCell(block, expected.Id), expected)) return false;
+        PatchTableCell(expected, text);
+        return true;
+    }
+
+    // Same synchronous selected-cell identity as before; no second table scan.
+    internal static void PatchTableCell(NotesTableCell cell, string? text) =>
+        cell.Text = text ?? string.Empty;
 
     /// <summary>
     /// The retained editor's existing selected-cell position; its fallback is the
