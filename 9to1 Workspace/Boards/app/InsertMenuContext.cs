@@ -3,10 +3,11 @@ using Avalonia.Controls.Primitives;
 using Avalonia.VisualTree;
 using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
+using CakeOS.Cui.Themes;
 
 namespace CakeOS.Apps.Boards.App;
 
-/// <summary>One floating insertion surface. CUI owns destination actions; this owns native hosting.</summary>
+/// <summary>One floating insertion surface. Compiled CUI owns the search and stages; this owns native popup custody and exact edit admission.</summary>
 internal sealed class InsertMenuContext(BoardsViewModel vm, Popup popup, TextBox search) : IDisposable
 {
     private readonly string _pageId = vm.SelectedPageId;
@@ -14,6 +15,7 @@ internal sealed class InsertMenuContext(BoardsViewModel vm, Popup popup, TextBox
     private readonly List<Task> _actions = [];
     private CuiControlLoader? _destinationLoader;
     private CuiControlLoader? _surfaceLoader;
+    private InsertTypeCatalogue? _types;
     private bool _disposed;
     private long _opening;
     internal long ContentVersion { get; private set; }
@@ -26,19 +28,25 @@ internal sealed class InsertMenuContext(BoardsViewModel vm, Popup popup, TextBox
     public Action? Refill { get; set; }
     internal long Opening => _opening;
 
-    internal Control CreateSurface(Control body)
+    internal static (InsertMenuContext Context, Control Root, Grid Panel, StackPanel List) CreateSurface(
+        BoardsViewModel vm, Popup popup, string? anchorBlockId, string? rowBlockId, CuiThemePreferenceContext? theme)
     {
-        var loader = BoardsCuiDocuments.CreateLoader();
-        var (root, diagnostics) = loader.TryLoad(BoardsCuiDocuments.Load(BoardsCuiDocuments.InsertMenuSurfaceSourceName));
-        var host = root is null ? null : BoardsCuiControlFinder.FindByAutomationId<StackPanel>(root, "InsertMenuContents");
-        if (root is null || host is null)
+        var loader = BoardsCuiDocuments.CreateLoader(theme);
+        try
         {
-            loader.Dispose();
-            throw new InvalidOperationException("Insertion surface CUI: " + string.Join("; ", diagnostics.Select(d => d.Message)));
+            var (root, diagnostics) = loader.TryLoad(BoardsCuiDocuments.Load(BoardsCuiDocuments.InsertMenuSurfaceSourceName));
+            var panel = root is null ? null : BoardsCuiControlFinder.FindByAutomationId<Grid>(root, "InsertMenuBody");
+            var search = root is null ? null : BoardsCuiControlFinder.FindByAutomationId<TextBox>(root, "InsertSearchField");
+            var list = root is null ? null : BoardsCuiControlFinder.FindByAutomationId<StackPanel>(root, "InsertMenuContents");
+            if (root is null || panel is null || search is null || list is null)
+                throw new InvalidOperationException("Insertion surface CUI missing the authored search/body/choice hosts: " +
+                    string.Join("; ", diagnostics.Select(d => d.Message)));
+            loader.WireBindings(root);
+            var context = new InsertMenuContext(vm, popup, search)
+                { AnchorBlockId = anchorBlockId, RowBlockId = rowBlockId, _surfaceLoader = loader };
+            return (context, root, panel, list);
         }
-        host.Children.Add(body);
-        _surfaceLoader = loader;
-        return root;
+        catch { loader.Dispose(); throw; }
     }
 
     internal bool Open()
@@ -73,17 +81,31 @@ internal sealed class InsertMenuContext(BoardsViewModel vm, Popup popup, TextBox
         Owner = null;
         Placement = null;
         if (owner is not null) vm.EndInsertionPreview(owner);
-        RetireDestination();
+        RetireStage();
         Popup.Close();
     }
 
-    internal void RetireDestination()
+    internal void RetireStage()
     {
         ContentVersion++;
-        if (_destinationLoader is not { } loader) return;
-        _destinationLoader = null;
-        Retain(loader.WhenActionsIdleAsync());
-        loader.Dispose();
+        if (_destinationLoader is { } destination)
+        {
+            _destinationLoader = null;
+            Retain(destination.WhenActionsIdleAsync());
+            destination.Dispose();
+        }
+        if (_types is { } types)
+        {
+            _types = null;
+            Retain(types.WhenActionsIdleAsync());
+            types.Dispose();
+        }
+    }
+
+    internal Control CreateTypes(string filter, Control paletteOwner, CuiThemePreferenceContext? theme)
+    {
+        _types = InsertTypeCatalogue.Create(this, vm, filter, paletteOwner, theme);
+        return _types.Root;
     }
 
     internal Control CreateDestination()
@@ -132,17 +154,12 @@ internal sealed class InsertMenuContext(BoardsViewModel vm, Popup popup, TextBox
         CuiPropertyPresentation.TryGetExisting(row, out var store) && store is not null &&
         store.Resolve("Height").Value is double height && height > 0 ? height : FallbackMenuRowHeight;
 
-    /// <summary>Applies the chosen cue to one row. ToolbarBuilder builds the type rows itself, so it calls
-    /// this per row; GetVisualDescendants() excludes the element it is called on, which is why the rows are
-    /// passed directly rather than by walking a subtree (measured: a walk from the row itself attached
-    /// nothing, and the new headless case failed on exactly that).</summary>
+    /// <summary>Applies the same visible chosen cue to each authored row in either stage.</summary>
     internal static void AttachRowCues(Control row) => ApplyRowCue(row);
 
     private static void AttachDestinationRowCues(Control root)
     {
-        // Both stages need the cue and they are built from different control kinds - the authored
-        // destination rows load as CuiMenuItem, the type list is built as Button - so the walk covers
-        // Control and filters to the actionable ones rather than to one class.
+        // Type choices are authored Buttons; destination rows are authored CuiMenuItems.
         foreach (var row in root.GetVisualDescendants().OfType<Control>()
                  .Where(candidate => candidate is MenuItem or Button && candidate.Name != "InsertSearchField"))
             ApplyRowCue(row);
@@ -161,8 +178,8 @@ internal sealed class InsertMenuContext(BoardsViewModel vm, Popup popup, TextBox
             // gets the dark palette's accent.
             var focusHeld = row.IsKeyboardFocusWithin;
             var chosen = focusHeld || row.IsPointerOver;
-            // order 100: the type rows' own reconciliation (ToolbarBuilder.ReconcileRowState via
-            // SetQuietToolbarControl) also writes BorderWidth at instance priority, and the store's
+            // order 100: the type rows' own reconciliation (InsertTypeCatalogue via
+            // ToolbarBuilder.SetQuietToolbarControl) also writes BorderWidth at instance priority, and the store's
             // precedence tuple is (level, order, sequence) - a higher order wins, so the cue is not
             // decided by whichever handler ran last. The framework's Overlay-level focus colour still
             // outranks this instance value, which is what keeps the keyboard route CUI-owned.
@@ -199,12 +216,25 @@ internal sealed class InsertMenuContext(BoardsViewModel vm, Popup popup, TextBox
         row.PointerExited += (_, _) => Reconcile();
     }
 
-    internal void Commit(string kind, long opening, long contentVersion, BlockInsertionPreviewOwner? owner, string? placement)
+    private bool IsCurrent(long opening, long contentVersion, BlockInsertionPreviewOwner? owner, string? placement)
     {
         if (_disposed || !Popup.IsOpen || opening != _opening || contentVersion != ContentVersion ||
             placement != Placement || vm.SelectedPageId != _pageId ||
-            !ReferenceEquals(_document, vm.Session.Document) || !vm.IsEditMode) return;
-        if (AnchorBlockId is not null && (owner is null || !vm.IsInsertionPreviewCurrent(owner) || placement is null)) return;
+            !ReferenceEquals(_document, vm.Session.Document) || !vm.IsEditMode) return false;
+        return AnchorBlockId is null || (owner is not null && vm.IsInsertionPreviewCurrent(owner) && placement is not null);
+    }
+
+    internal void ChangeDestination(long opening, long contentVersion, BlockInsertionPreviewOwner? owner, string? placement)
+    {
+        if (AnchorBlockId is null || !IsCurrent(opening, contentVersion, owner, placement)) return;
+        Placement = null;
+        Refill?.Invoke();
+        Search.Focus();
+    }
+
+    internal void Commit(string kind, long opening, long contentVersion, BlockInsertionPreviewOwner? owner, string? placement)
+    {
+        if (!IsCurrent(opening, contentVersion, owner, placement)) return;
         // Snapshot the destination before Closed revokes transient ownership. The actual typed edit
         // then captures its own revision/origin and never reads mutable popup state after an await.
         Close();
@@ -227,8 +257,9 @@ internal sealed class InsertMenuContext(BoardsViewModel vm, Popup popup, TextBox
         catch (Exception error) { vm.Set("StatusText", "Insert failed: " + error.Message); }
     }
 
-    internal Task WhenActionsIdleAsync() => Task.WhenAll(_actions.Append(
-        _destinationLoader?.WhenActionsIdleAsync() ?? Task.CompletedTask));
+    internal Task WhenActionsIdleAsync() => Task.WhenAll(_actions
+        .Append(_destinationLoader?.WhenActionsIdleAsync() ?? Task.CompletedTask)
+        .Append(_types?.WhenActionsIdleAsync() ?? Task.CompletedTask));
 
     public void Dispose()
     {

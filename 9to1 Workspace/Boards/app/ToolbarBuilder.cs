@@ -9,7 +9,6 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using CakeOS.Cui.Runtime;
-using CakeOS.Apps.Boards.Contract;
 using System.Runtime.CompilerServices;
 using Avalonia.VisualTree;
 
@@ -96,15 +95,9 @@ public static class ToolbarBuilder
                 Avalonia.Threading.Dispatcher.UIThread.Post(Report, Avalonia.Threading.DispatcherPriority.Loaded);
             };
         }
-        var panel = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), MinWidth = 329, MaxWidth = 420,
-            Height = 384, MaxHeight = 384 };
-        var search = new TextBox { PlaceholderText = "Search blocks and styles…", Height = 36, MinHeight = 36,
-            Margin = new Thickness(0, 0, 0, 8) };
-        CuiPropertyPresentation.Set(search, "Height", 36d, CuiPropertyLevel.Instance, "Boards insert search geometry");
-        CuiPropertyPresentation.Set(search, "MinHeight", 36d, CuiPropertyLevel.Instance, "Boards insert search geometry");
-        CuiPropertyPresentation.Set(search, "MaxHeight", 36d, CuiPropertyLevel.Instance, "Boards insert search geometry");
-        var context = new InsertMenuContext(vm, popup, search)
-            { AnchorBlockId = insertAfterBlockId, RowBlockId = previewBlockId ?? insertAfterBlockId };
+        var (context, surface, panel, list) = InsertMenuContext.CreateSurface(vm, popup,
+            insertAfterBlockId, previewBlockId ?? insertAfterBlockId, preferenceContext);
+        var search = context.Search;
         button.Tag = context;
         InsertMenus.Add(button, context);
         popup.Closed += (_, _) => context.Close();
@@ -114,14 +107,7 @@ public static class ToolbarBuilder
             ((ISetLogicalParent)popup).SetParent(null);
         };
         panel.Tag = button.Tag;
-        Avalonia.Automation.AutomationProperties.SetName(search, "Search insert menu");
-        var list = new StackPanel { Orientation = Orientation.Vertical, Tag = button.Tag };
-        panel.Children.Add(search);
-        var scroll = new ScrollViewer { Content = list,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Visible };
-        Grid.SetRow(scroll, 1);
-        panel.Children.Add(scroll);
+        list.Tag = button.Tag;
         panel.AddHandler(InputElement.KeyDownEvent, (_, args) =>
         {
             if (args.Handled || !popup.IsOpen || args.KeyModifiers != KeyModifiers.None) return;
@@ -158,7 +144,7 @@ public static class ToolbarBuilder
                 CuiPropertyLevel.Instance, "Boards insertion search text");
             CuiPropertyPresentation.Set(search, "Background", BoardsTheme.CardBrush,
                 CuiPropertyLevel.Instance, "Boards insertion search surface");
-            context.RetireDestination();
+            context.RetireStage();
             list.Children.Clear();
             if (context.AnchorBlockId is not null && context.Owner is null) return;
             if (context.AnchorBlockId is not null && context.Placement is null)
@@ -166,54 +152,13 @@ public static class ToolbarBuilder
                 list.Children.Add(context.CreateDestination());
                 return;
             }
-            if (context.AnchorBlockId is not null && context.Placement is not null)
-            {
-                list.Children.Add(DestinationHeader(context.Placement, () =>
-                {
-                    context.Placement = null;
-                    Fill(search.Text ?? string.Empty);
-                    search.Focus();
-                }));
-            }
-            AddGroup(list, "Data", [("Data-linked block", "data-linked")], vm, popup, filter, context);
-            if (vm.DatabaseBlocks.IsAvailable)
-            {
-                if (context.AnchorBlockId is null && vm.FindBlock(vm.SelectedBlockId) is { Kind: "database", Database: not null })
-                    AddGroup(list, "Linked Data view", [("Table view", "database-tabs"),
-                        ("Timeline view", "database-timeline")], vm, popup, filter, context);
-                if (vm.HasPendingDatabaseLink)
-                    AddGroup(list, "Recovery", [("Link created database", "database-retry")], vm, popup, filter, context);
-            }
-            if (vm.CanAddTabber) AddGroup(list, "Containers", [("Tabber", "tabber")], vm, popup, filter, context);
-            AddGroup(list, "Text", [
-                ("Paragraph", "paragraph"), ("Title", "style:title"), ("Header", "style:heading-1"),
-                ("Quote", "style:quote"), ("Code", "style:code"),
-            ], vm, popup, filter, context);
-            var customs = vm.StyleList.Where(s => !s.IsBuiltIn).ToList();
-            if (customs.Count > 0)
-                AddGroup(list, "Custom styles", customs.Select(s => (s.Name, "style:" + s.Id)).ToList(), vm, popup, filter, context);
-            AddGroup(list, "Content", [
-                ("Checklist", "checklist"), ("Bulleted list", "bulleted"), ("Numbered list", "numbered"),
-                ("Table", "table"), ("Graph", "graph"), ("Image…", "image"), ("Attachment…", "attachment"),
-            ], vm, popup, filter, context);
-            AddGroup(list, "Other", [("Freeform box", "freeform"), ("Divider", "divider")], vm, popup, filter, context);
+            list.Children.Add(context.CreateTypes(filter, button, preferenceContext));
         }
         context.Refill = () => Fill(search.Text ?? string.Empty);
         search.TextChanged += (_, _) => Fill(search.Text ?? string.Empty);
-        // A closed menu must not keep a chosen-looking row. Closing the popup does not necessarily
-        // raise LostFocus on the row inside it, so the state is reconciled here as well: measured on
-        // 1 November, Escape left the row that had been arrow-navigated painted as if it were still
-        // selected.
-        popup.Closed += (_, _) =>
-        {
-            foreach (var row in list.GetVisualDescendants().OfType<Button>())
-            {
-                SetQuietToolbarControl(row, selected: false, "Boards insertion menu item state", button);
-                CuiPropertyPresentation.SetSelected(row, false);
-            }
-        };
-        Fill(string.Empty);
-        popup.Child = context.CreateSurface(panel);
+        // The popup's first real Open owns the initial content version and loads its compiled stage.
+        // Closed gutter triggers should not eagerly build a type catalogue that cannot be invoked.
+        popup.Child = surface;
         button.Click += (_, _) =>
         {
             OpenInsertMenu(button);
@@ -228,146 +173,7 @@ public static class ToolbarBuilder
 
     public static bool HasInsertMenu(Control button) => InsertMenuFor(button) is not null;
 
-    private static void AddGroup(
-        StackPanel list, string heading, IReadOnlyList<(string Label, string Tag)> entries,
-        BoardsViewModel vm, Popup popup, string filter, InsertMenuContext context)
-    {
-        var matches = string.IsNullOrWhiteSpace(filter)
-            ? entries
-            : entries.Where(e => e.Label.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (matches.Count == 0)
-            return;
-        list.Children.Add(new TextBlock
-        {
-            Text = heading.ToUpperInvariant(),
-            FontSize = 11,
-            FontWeight = FontWeight.SemiBold,
-            Foreground = BoardsTheme.SecondaryTextBrush,
-            Margin = new Thickness(0, 6, 0, 2),
-        });
-        foreach (var (label, tag) in matches)
-        {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, IsHitTestVisible = false };
-            row.Children.Add(BoardsIcons.Glyph(InsertionIcon(tag), 16));
-            row.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
-            var item = new Button
-            {
-                Content = row,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Left,
-                Background = Brushes.Transparent,
-                BorderThickness = new Thickness(0),
-                Padding = new Thickness(8, 7),
-                FontSize = 13,
-                FontWeight = FontWeight.SemiBold,
-            };
-            // The shared CUI button alignment resource is centred and is written at Theme level, so the
-            // assignment above loses to it. Measured 1 November on the running app, every insert row sat
-            // centred under its left-aligned group heading while the app's own destination menu rows sat
-            // left: the same list, two alignments. This row is a menu row, so it is pinned left through
-            // CUI's own property precedence instead of leaving the centred default in place.
-            CuiPropertyPresentation.Set(item, "HorizontalContentAlignment", HorizontalAlignment.Left,
-                CuiPropertyLevel.Instance, "Boards insertion menu row alignment");
-            SetQuietToolbarControl(item, selected: false, "Boards insertion menu item", context.Popup.PlacementTarget as Control);
-            // Keyboard and pointer position must be visible. Measured 1 November on the running app: five
-            // Down presses moved focus out of the search field and an item did activate, yet no row ever
-            // showed a state, so a keyboard-only user could not see where they were. The cue is the same
-            // selection treatment the toolbar already uses for a selected control, plus CUI's own
-            // selection state, reconciled whenever the row gains or loses hover or keyboard focus.
-            void ReconcileRowState()
-            {
-                var chosen = item.IsKeyboardFocusWithin || item.IsPointerOver;
-                SetQuietToolbarControl(item, selected: chosen, "Boards insertion menu item state", context.Popup.PlacementTarget as Control);
-                CuiPropertyPresentation.SetSelected(item, chosen);
-            }
-            item.PointerEntered += (_, _) => ReconcileRowState();
-            item.PointerExited += (_, _) => ReconcileRowState();
-            item.GotFocus += (_, _) => ReconcileRowState();
-            item.LostFocus += (_, _) => ReconcileRowState();
-            // The type rows and the destination rows are different control kinds, and until now they showed
-            // the same interaction differently: a hovered type row got a soft wash, while a keyboard-selected
-            // type row got only CUI's accent BorderColor against a theme-declared zero border width, i.e. no
-            // cue at all. Measured on the running build (2 November, run65 receipt BL04, frame 338): after
-            // Down in the type stage the row's drawn state was unchanged from the previous frame, while the
-            // destination stage now shows an accent outline (run62 frames 321-323). Same surface, two
-            // languages. The accent outline from the destination stage is applied here too, so focus and
-            // hover are recognisable in both stages; the wash stays for the pointer.
-            InsertMenuContext.AttachRowCues(item);
-            CuiPropertyPresentation.Attach(item);
-            Avalonia.Automation.AutomationProperties.SetName(item, "Insert " + label);
-            var unavailable = tag == "data-linked" ? HavenRichNotesOps.DataLinkedInsertionUnavailableReason :
-                context.AnchorBlockId is not null ? vm.RelativeInsertionUnavailableReason(tag, context.AnchorBlockId, context.Placement) : null;
-            if (unavailable is not null)
-            {
-                item.IsEnabled = false;
-                ToolTip.SetTip(item, unavailable);
-                Avalonia.Automation.AutomationProperties.SetHelpText(item, unavailable);
-            }
-            var opening = context.Opening;
-            var contentVersion = context.ContentVersion;
-            var owner = context.Owner;
-            var placement = context.Placement;
-            item.Click += (_, _) =>
-            {
-                context.Commit(tag, opening, contentVersion, owner, placement);
-            };
-            list.Children.Add(item);
-        }
-    }
-
-
-    private static string InsertionIcon(string tag) => tag switch
-    {
-        "data-linked" or "database-retry" => "database",
-        "database-tabs" or "table" => "table",
-        "database-timeline" => "calendar",
-        "tabber" => "layout",
-        "style:quote" => "quote",
-        "style:code" => "code",
-        "checklist" => "check-circle",
-        "bulleted" => "bulleted-list",
-        "numbered" => "numbered-list",
-        "graph" => "chart",
-        "image" => "image",
-        "attachment" => "paperclip",
-        "freeform" => "box",
-        "divider" => "minus",
-        _ => "format-text"
-    };
-
-    private static Control DestinationHeader(string placement, Action changeBack)
-    {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 0, 0, 6) };
-        row.Children.Add(new TextBlock
-        {
-            Text = placement switch
-            {
-                "above" => "ABOVE THIS BLOCK",
-                "below" => "BELOW THIS BLOCK",
-                _ => "REPLACE THIS BLOCK",
-            },
-            FontSize = 11,
-            FontWeight = FontWeight.SemiBold,
-            Foreground = BoardsTheme.AccentBrush,
-            VerticalAlignment = VerticalAlignment.Center,
-        });
-        var back = new Button
-        {
-            Content = "Change",
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(6, 2),
-            FontSize = 11,
-        };
-        SetQuietToolbarControl(back, selected: false, "Boards insert destination change");
-        CuiPropertyPresentation.Attach(back);
-        Avalonia.Automation.AutomationProperties.SetName(back, "Change the insert destination");
-        back.Click += (_, _) => changeBack();
-        row.Children.Add(back);
-        return row;
-    }
-
-    private static void SetQuietToolbarControl(Control control, bool selected, string source, Control? paletteOwner = null)
+    internal static void SetQuietToolbarControl(Control control, bool selected, string source, Control? paletteOwner = null)
     {
         using var palette = BoardsTheme.UseSurface(paletteOwner);
         CuiPropertyPresentation.Set(control, "Foreground", BoardsTheme.TextBrush,

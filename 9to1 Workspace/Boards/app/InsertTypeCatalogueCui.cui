@@ -1,0 +1,38 @@
+<Cui>
+  <Actions>
+    <Action Name="ChooseInsertType" Command="ChooseInsertType" Parameter="{Binding row}" />
+    <Action Name="ChangeInsertDestination" Command="ChangeInsertDestination" Parameter="{Binding ChangeRequest}" />
+  </Actions>
+  <Page>
+    <Container Type="Vertical Stack" ID="InsertTypeCatalogue" CellGap="0" Background="Transparent">
+      <If Condition="{Binding HasPlacement}">
+        <Container Type="Horizontal Stack" ID="InsertTypePlacement" CellGap="8" Margin="0 0 0 6" Background="Transparent">
+          <Text Text="{Binding PlacementLabel}" FontSize="11" FontWeight="SemiBold"
+                Foreground="{Resource CuiAccentBrush}" VerticalAlignment="Center" />
+          <Button ID="InsertTypeChange" Content="Change" AccessibleName="Change the insert destination"
+                  Action="ChangeInsertDestination" Background="Transparent" BorderWidth="0" Padding="6 2" FontSize="11" />
+        </Container>
+      </If>
+      <!-- Each row is a typed immutable admission snapshot. The owning host retains and checks its
+           exact opening, content version, document/page, anchor owner, and placement at activation. -->
+      <Repeat Source="{Binding Rows}" As="row" Key="{Binding row.Key}">
+        <If Condition="{Binding row.IsHeading}">
+          <Text ID="InsertTypeGroupHeading" Text="{Binding row.Label}" FontSize="11" FontWeight="SemiBold"
+                Foreground="{Resource CuiTextSoftBrush}" Margin="0 6 0 2" />
+        </If>
+        <Else>
+          <Button ID="InsertTypeRow" Action="ChooseInsertType" AccessibleName="{Binding row.AccessibleName}"
+                  AccessibleDescription="{Binding row.Description}" Tooltip="{Binding row.Description}"
+                  IsEnabled="{Binding row.IsAvailable}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                  Background="Transparent" BorderWidth="0" CornerRadius="8" Padding="8 7" Height="34" MinHeight="34"
+                  FontSize="13" FontWeight="SemiBold">
+            <Container Type="Horizontal Stack" ID="InsertTypeRowContent" CellGap="10" IsHitTestVisible="False" Background="Transparent">
+              <Image Source="{Binding row.IconSource}" Width="16" Height="16" VerticalAlignment="Center" />
+              <Text Text="{Binding row.Label}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </Container>
+          </Button>
+        </Else>
+      </Repeat>
+    </Container>
+  </Page>
+</Cui>
