@@ -1220,7 +1220,11 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
             };
             var task = await PlannerTaskOperations.SaveAsync(_repository, null, target.Collection, draft,
                 PlannerTaskListPolicy.IncludeArchived, CancellationToken.None, expectedParent: target.Task);
-            OpenTaskEditor(task, new(task, target.Collection));
+            // The legacy subtask action selected its task panel without discarding
+            // an existing event draft. Preserve that presentation-specific behavior.
+            TaskEditor = new PlannerTaskEditorViewModel(new PlannerTaskTarget(task, target.Collection), _repository,
+                async () => { TaskEditor = null; await RefreshAsync(); });
+            ActiveSidePanel = PlannerSidePanel.Task;
             await RefreshAsync();
             Status = "Subtask created. Add its details in the editor.";
         }
