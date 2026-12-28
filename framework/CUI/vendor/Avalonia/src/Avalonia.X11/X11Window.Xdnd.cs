@@ -25,7 +25,7 @@ internal unsafe partial class X11Window
         public IntPtr Source, Owner, Format, Time;
         public bool Pending;
         public Point Location;
-        public Interactive? Target;
+        public Interactive? Target, Preview;
         public IDisposable? Timeout;
     }
 
@@ -35,6 +35,15 @@ internal unsafe partial class X11Window
     private static void TraceDrop(string stage)
     {
         if (TraceDrops) Console.Error.WriteLine("X11 drop: " + stage);
+    }
+
+    // A position may advertise a file list. The actual paths and contents
+    // remain unavailable until selection conversion on a confirmed release.
+    private sealed class FileFormats : IDataTransfer
+    {
+        public IReadOnlyList<DataFormat> Formats { get; } = new[] { DataFormat.File };
+        public IReadOnlyList<IDataTransferItem> Items => Array.Empty<IDataTransferItem>();
+        public void Dispose() { }
     }
 
     private DropOffer? _dropOffer;
@@ -108,6 +117,7 @@ internal unsafe partial class X11Window
             }
             if (TraceDrops)
                 TraceDrop($"position format={current.Format != IntPtr.Zero} owner={current.Owner != IntPtr.Zero} target={current.Target != null}");
+            PreviewDrop(current, current.Target);
             SendDropReply(current, true, current.Target != null);
             return true;
         }
@@ -135,6 +145,25 @@ internal unsafe partial class X11Window
         XConvertSelection(_x11.Display, DndAtom("XdndSelection"), current.Format, property, _handle, current.Time);
         XFlush(_x11.Display);
         return true;
+    }
+
+    private void PreviewDrop(DropOffer offer, Interactive? target)
+    {
+        if (target == offer.Preview || offer.Format != DndAtom("text/uri-list")) return;
+        using var formats = new FileFormats();
+        void Indicate(Interactive element, RoutedEvent<DragEventArgs> route)
+        {
+            if (_inputRoot?.RootElement.TranslatePoint(offer.Location, element) is not { } point) return;
+            element.RaiseEvent(new DragEventArgs(route, formats, element, point, KeyModifiers.None)
+            {
+                DragEffects = DragDropEffects.Copy
+            });
+        }
+
+        var previous = offer.Preview;
+        offer.Preview = target;
+        if (previous != null) Indicate(previous, DragDrop.DragLeaveEvent);
+        if (target != null && ReferenceEquals(_dropOffer, offer)) Indicate(target, DragDrop.DragOverEvent);
     }
 
     private bool TryDropPoint(bool held, out Point point)
@@ -181,10 +210,12 @@ internal unsafe partial class X11Window
         if (offer == null || !offer.Pending) { TraceDrop("no pending offer"); return; }
         if (ev.requestor != _handle) { TraceDrop("unexpected requestor"); return; }
         if (ev.target != offer.Format) { TraceDrop("unexpected selection format"); return; }
-        if (ev.time != offer.Time)
+        // X timestamps have 32 wire bits. Xlib may sign-extend the
+        // ClientMessage data slot and zero-extend the same SelectionNotify
+        // time on LP64. Require all 32 bits and every other identity check.
+        if (unchecked((uint)ev.time.ToInt64()) != unchecked((uint)offer.Time.ToInt64()))
         {
-            if (TraceDrops)
-                TraceDrop($"time mismatch: offered zero={offer.Time == IntPtr.Zero} returned zero={ev.time == IntPtr.Zero} same wire time={unchecked((uint)offer.Time.ToInt64()) == unchecked((uint)ev.time.ToInt64())}");
+            TraceDrop("unexpected selection time");
             return;
         }
         var accepted = false;
@@ -305,7 +336,10 @@ internal unsafe partial class X11Window
 
     private void ForgetDrop()
     {
-        _dropOffer?.Timeout?.Dispose();
+        var offer = _dropOffer;
         _dropOffer = null;
+        if (offer == null) return;
+        offer.Timeout?.Dispose();
+        PreviewDrop(offer, null);
     }
 }
