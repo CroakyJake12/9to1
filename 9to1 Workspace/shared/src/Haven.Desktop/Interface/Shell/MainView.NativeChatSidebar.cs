@@ -12,6 +12,10 @@ public sealed partial class MainView
     private void InitialiseNativeChatSidebar()
     {
         var services = App.Services ?? throw new InvalidOperationException("9to1 services are unavailable while constructing the Chat sidebar.");
+        var registry = services.GetRequiredService<SpaceRegistry>();
+        if (!registry.HasOriginalSettingsStore(_versionedSettings))
+            throw new UnauthorizedAccessException("The native Chat sidebar requires the same original Spaces settings owner.");
+        _spaceRegistry = registry;
         _nativeChatSidebar = new NativeChatSidebar(
             _conversations,
             _containers,
@@ -19,7 +23,7 @@ public sealed partial class MainView
             StartNativeConversationAsync,
             OpenNativeContainerAsync,
             production: services.GetRequiredService<IConversationProductionRepository>(),
-            spaces: services.GetService<SpaceRegistry>(),
+            spaces: registry,
             // MainView is constructed before lifecycle.StartupAsync migrates SQLite on Android and desktop.
             // MainView.InitializeAsync triggers the initial sidebar load once the database is ready.
             loadOnConstruct: false);
