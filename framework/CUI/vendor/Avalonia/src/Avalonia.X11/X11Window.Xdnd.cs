@@ -178,8 +178,15 @@ internal unsafe partial class X11Window
     private void CompleteDrop(XSelectionEvent ev)
     {
         var offer = _dropOffer;
-        if (offer == null || !offer.Pending || ev.requestor != _handle || ev.target != offer.Format ||
-            ev.time != offer.Time) return;
+        if (offer == null || !offer.Pending) { TraceDrop("no pending offer"); return; }
+        if (ev.requestor != _handle) { TraceDrop("unexpected requestor"); return; }
+        if (ev.target != offer.Format) { TraceDrop("unexpected selection format"); return; }
+        if (ev.time != offer.Time)
+        {
+            if (TraceDrops)
+                TraceDrop($"time mismatch: offered zero={offer.Time == IntPtr.Zero} returned zero={ev.time == IntPtr.Zero} same wire time={unchecked((uint)offer.Time.ToInt64()) == unchecked((uint)ev.time.ToInt64())}");
+            return;
+        }
         var accepted = false;
         try
         {
