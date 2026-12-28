@@ -11,7 +11,7 @@ public sealed record CuiMarkupValidationIssue(string Code, string Message, CuiSo
 
 /// <summary>
 /// Shared compile-time guard for authored CUI markup. It consumes the canonical parsed document
-/// (never a second XML parser) and checks the two invariants that otherwise surface only when a
+/// (never a second XML parser) and checks invariants that otherwise surface only when a
 /// host loads the document at startup:
 /// <list type="bullet">
 /// <item>One authored control ID may name only one control in a document. Duplicate IDs make
@@ -19,6 +19,7 @@ public sealed record CuiMarkupValidationIssue(string Code, string Message, CuiSo
 /// <item>Every literal <c>icon:</c> image source must name a key from the canonical interface
 /// icon catalogue (the same embedded TSV read by <c>HavenIconCatalog</c>). A missing key makes
 /// the host's image resolver return no image at mount.</item>
+/// <item>Only the actual scene root can opt into ownership of its backdrop.</item>
 /// </list>
 /// </summary>
 public static class CuiMarkupValidation
@@ -26,6 +27,7 @@ public static class CuiMarkupValidation
     public const string DuplicateIdCode = "CUIB020";
     public const string MissingIconCode = "CUIB021";
     public const string UnreadableIconCatalogueCode = "CUIB022";
+    public const string NestedBackdropCode = "CUIB023";
 
     private const string IconPrefix = "icon:";
     private const int MaxIconKeyLength = 64;
@@ -54,6 +56,7 @@ public static class CuiMarkupValidation
     {
         ArgumentNullException.ThrowIfNull(document);
         var issues = new List<CuiMarkupValidationIssue>();
+        var root = document.Components.FirstOrDefault(component => !component.IsDefinition);
         var firstById = new Dictionary<string, CuiSourceSpan>(StringComparer.Ordinal);
 
         void CheckComponent(CuiComponent component)
@@ -79,6 +82,11 @@ public static class CuiMarkupValidation
             foreach (var (name, value) in component.Properties)
             {
                 if (value is not CuiLiteralValue literal) continue;
+                if (!ReferenceEquals(component, root) && !component.IsDefinition &&
+                    name.Replace("-", "", StringComparison.Ordinal).Equals("OwnsBackdrop", StringComparison.OrdinalIgnoreCase) &&
+                    bool.TryParse(literal.Value, out var enabled) && enabled)
+                    issues.Add(new CuiMarkupValidationIssue(NestedBackdropCode,
+                        "Only the root control can own the scene backdrop. Remove OwnsBackdrop from this child.", literal.Span));
                 if (!IsIconBearingProperty(name)) continue;
                 if (!literal.Value.StartsWith(IconPrefix, StringComparison.Ordinal)) continue;
                 var reference = literal.Value[IconPrefix.Length..].Trim();

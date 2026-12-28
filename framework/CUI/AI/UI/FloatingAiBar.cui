@@ -5,7 +5,7 @@
     <Action name="PickTeamReport" command="TeamReport" parameter="{Binding report}" />
   </Actions>
   <Page OwnsBackdrop="True">
-    <Container id="floating-ai-surface" AccessibleName="AI assistant" Type="Vertical Stack" OwnsBackdrop="True">
+    <Container id="floating-ai-surface" AccessibleName="AI assistant" Type="Vertical Stack">
       <Button id="ExpandAi" Action="Expand" Active="{Binding IsCollapsed}" Content="Ask AI" AccessibleName="Open AI assistant" Tooltip="Ask AI" AccentRole="Primary" MinHeight="38" Padding="19 9" CornerRadius="19" HorizontalAlignment="Center" />
       <Container id="ai-panel" Type="Vertical Stack" Active="{Binding IsExpanded}" CellGap="10" CornerRadius="21" Background="{Resource CuiPanelBrush}" Padding="14" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" VerticalScrolling="True" HorizontalScrolling="False">
         <Container Type="Grid" ColumnSizes="1fr Auto Auto Auto" CellGap="6">
