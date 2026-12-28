@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia.Controls;
-using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using CakeOS.Cui;
@@ -82,6 +81,10 @@ internal sealed class FrameWorkspace : UserControl, ILocalWorkspaceContent, ICui
             throw new InvalidDataException("Could not open Frame.");
         }
         _loader.WireBindings(view.Root);
+        _vm.PropertyChanged += (_, change) =>
+        {
+            if (!_busy && change.PropertyName is "prompt" or "seed" or "caption") Status("");
+        };
         Content = view.Root;
         SizeChanged += (_, _) => Adapt();
     }
@@ -94,6 +97,7 @@ internal sealed class FrameWorkspace : UserControl, ILocalWorkspaceContent, ICui
         Set("bodyRows", narrow ? "2fr 3fr" : "1fr");
         Set("sideRow", narrow ? 1 : 0);
         Set("sideColumn", narrow ? 0 : 1);
+        if (!_fit) Set("imageLimit", 512d / (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1));
     }
 
     private void Present()
@@ -103,13 +107,14 @@ internal sealed class FrameWorkspace : UserControl, ILocalWorkspaceContent, ICui
         Set("idle", !_busy);
         Set("ready", _ready); Set("needsFiles", !_ready);
         Set("cancellable", _operation is not null && !_operation.IsCancellationRequested);
-        Set("availability", _ready ? "Installed · 512 × 512 · Local" : "Local image model · Download required");
+        Set("availability", _ready ? "Installed · 512 × 512 · Local" :
+            _operation is not null ? "Installing local image model…" : "Local image model · Download required");
         Set("composing", _panel == "compose"); Set("editing", _panel == "edit");
         Set("gallery", _panel == "gallery"); Set("noRecent", _recent.Count == 0);
         Set("canUndo", _session?.CanUndo == true); Set("canRedo", _session?.CanRedo == true);
         Set("empty", _bitmap is null); Set("hasImage", _bitmap is not null);
         Set("fit", _fit); Set("actual", !_fit); Set("origin", _origin);
-        _art.Stretch = _fit ? Stretch.Uniform : Stretch.None;
+        Set("imageLimit", _fit ? 16384d : 512d / (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1));
         Set("ink", _white ? "White text" : "Black text");
         Set("recentImages", _recent.Select(item => new Row
         {
@@ -184,6 +189,7 @@ internal sealed class FrameWorkspace : UserControl, ILocalWorkspaceContent, ICui
             {
                 case "frame.install" or "frame.generate": await GenerateOrInstallAsync(command == "frame.install", token); break;
                 case "frame.new":
+                    _fit = true;
                     _session = null; _origin = ""; Set("prompt", ""); Set("seed", ""); Set("caption", "");
                     ReplaceArtwork(null, null); _panel = "compose"; break;
                 case "frame.compose": _panel = "compose"; break;
@@ -231,7 +237,8 @@ internal sealed class FrameWorkspace : UserControl, ILocalWorkspaceContent, ICui
             if (Field("seed") != "" && !int.TryParse(Field("seed"), NumberStyles.None, CultureInfo.InvariantCulture, out seed))
                 throw new ArgumentException("Choose a seed between 0 and 2147483647 or leave it blank.");
             var title = string.Join(' ', prompt.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-            if (title.Length > 51) title = title[..50].TrimEnd() + "…";
+            if (title.IndexOf(',') is > 5 and <= 50) title = title[..title.IndexOf(',')];
+            if (title.Length > 51) title = title[..(char.IsHighSurrogate(title[49]) ? 49 : 50)].TrimEnd() + "…";
             Update("Waiting for Dulche…");
             var request = new ImagineGenerationRequest(prompt, Size: "512x512", Quality: "standard")
                 { Seed = seed, Progress = new Progress<string>(Update) };
@@ -345,8 +352,12 @@ internal sealed class FrameWorkspace : UserControl, ILocalWorkspaceContent, ICui
         if (_png is not { } image || Project is not { } project) return;
         var picker = TopLevel.GetTopLevel(this)?.StorageProvider;
         if (picker?.CanSave != true) throw new InvalidOperationException("No save picker is available on this device.");
+        using var pictures = await picker.TryGetWellKnownFolderAsync(WellKnownFolder.Pictures);
+        using var fallback = Directory.Exists(pictures?.TryGetLocalPath()) ? null :
+            await picker.TryGetFolderFromPathAsync(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
         using var file = await picker.SaveFilePickerAsync(new FilePickerSaveOptions
         {
+            SuggestedStartLocation = fallback ?? pictures,
             Title = "Export Frame image", SuggestedFileName = "Frame-" + project.Id.ToString("N")[..8] + ".png",
             DefaultExtension = "png", FileTypeChoices = [new FilePickerFileType("PNG image") { Patterns = ["*.png"] }]
         });

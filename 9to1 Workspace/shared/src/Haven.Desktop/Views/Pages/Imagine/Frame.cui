@@ -42,7 +42,7 @@
                 <Text Text="Create an image" FontSize="22" FontRole="SectionTitle" TextAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap"/>
                 <Text Text="Describe a scene to generate a new 512 × 512 image. Every result is saved as a separate project." Foreground="{Resource CuiTextSoftBrush}" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
               </Container>
-              <Image id="frame-artwork" Stretch="Uniform" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" AccessibleName="Frame canvas" IsVisible="{Binding hasImage}"/>
+              <Image id="frame-artwork" Stretch="Uniform" MaxWidth="{Binding imageLimit}" MaxHeight="{Binding imageLimit}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" AccessibleName="Frame canvas" IsVisible="{Binding hasImage}"/>
             </Container>
             <Container Row="1" Type="Wrap" CellGap="7" VerticalAlignment="Center" IsVisible="{Binding hasImage}">
               <Button Action="Fit" Content="Fit" Selected="{Binding fit}" Background="Transparent" BorderWidth="0" FontSize="13" CornerRadius="16" Padding="12 6"/>
