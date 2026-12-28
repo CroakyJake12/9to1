@@ -25,11 +25,14 @@ public sealed partial class NewDashboardPage
     private readonly Button RefreshWidgetsButton = new();
     private CuiContainerControl? _widgetControls;
     private CuiControlLoader? _dashboardLoader;
+    private CuiThemePreferenceContext? _dashboardTheme;
+    private readonly List<CuiControlLoader> _shortcutLoaders = [];
     private CuiContainerControl? _dashboardRoot, _dashboardScroll;
     private readonly CuiViewModel _dashboardBindings = new();
 
     private void LoadDashboardCui(CuiThemePreferenceContext? interfaceTheme)
     {
+        _dashboardTheme = interfaceTheme;
         var document = DashboardCuiDocument.Fragment("home-dashboard");
         var loader = _dashboardLoader = DashboardCuiDocument.CreateLoader(interfaceTheme);
         _dashboardBindings.Set("IsCustomizing", false);
@@ -95,6 +98,36 @@ public sealed partial class NewDashboardPage
         if (columns == _modelColumns) return;
         _modelColumns = columns;
         PublishRecommendedModelRows();
+    }
+
+    private Control CreateShortcutCard(string iconKey, string title, string detail, string? tooltip, Action invoke)
+    {
+        var resolvedIcon = string.IsNullOrWhiteSpace(iconKey) ? "chat" : iconKey.Trim();
+        var values = new CuiViewModel();
+        values.Set("Icon", "icon:" + resolvedIcon);
+        values.Set("Title", title);
+        values.Set("Detail", detail);
+        values.Set("AccessibleName", string.IsNullOrWhiteSpace(detail) ? title : $"{title}, {detail}");
+        values.Set("Tooltip", tooltip ?? title);
+        values.On("OpenShortcut", _ => { if (!_disposed && !_homeWork.IsRetiring) invoke(); });
+        var loader = DashboardCuiDocument.CreateLoader(_dashboardTheme);
+        _shortcutLoaders.Add(loader);
+        loader.SetBindingContext(values);
+        loader.SetActionDispatcher(values);
+        var loaded = loader.TryLoad(DashboardCuiDocument.Fragment("dashboard-shortcut-card"));
+        if (loaded.Root is not { } card || loaded.Diagnostics.Any(item => item.Severity == CuiDiagnosticSeverity.Error))
+            throw new InvalidDataException("The Home dashboard shortcut card CUI could not be rendered: " +
+                string.Join("; ", loaded.Diagnostics.Select(item => item.Message)));
+        loader.WireBindings(card);
+        return card;
+    }
+
+    private CuiControlLoader[] DrainShortcutLoaders()
+    {
+        var loaders = _shortcutLoaders.ToArray();
+        _shortcutLoaders.Clear();
+        foreach (var loader in loaders) loader.Dispose();
+        return loaders;
     }
 
     private static void SetDashboardValue(Control control, string property, object? value) =>

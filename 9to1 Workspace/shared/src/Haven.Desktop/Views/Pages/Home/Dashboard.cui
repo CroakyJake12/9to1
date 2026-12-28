@@ -234,5 +234,16 @@
         </Button>
       </Container>
     </Container>
+    <Button id="dashboard-shortcut-card" Action="OpenShortcut" AccessibleName="{Binding AccessibleName}" Tooltip="{Binding Tooltip}"
+            Width="208" Height="136" Margin="0 0 12 12" Padding="16" CornerRadius="24" BorderWidth="0"
+            Background="{Resource CuiPanelBrush}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+      <Container Type="Vertical Stack" CellGap="9" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
+        <Image Source="{Binding Icon}" Width="38" Height="38" HorizontalAlignment="Center" />
+        <Text Text="{Binding Title}" FontSize="15" FontWeight="800" TextAlignment="Center" TextWrapping="Wrap"
+              MaxWidth="174" Foreground="{Resource CuiTextBrush}" />
+        <Text Text="{Binding Detail}" FontSize="12" TextAlignment="Center" HorizontalAlignment="Center"
+              TextWrapping="Wrap" MaxWidth="174" Foreground="{Resource CuiTextSoftBrush}" />
+      </Container>
+    </Button>
   </Theme>
 </Cui>

@@ -159,6 +159,7 @@ public sealed partial class NewDashboardPage : UserControl, IActivatablePage, ID
             ? _cachedPins.OrderBy(pin => pin.SortOrder).Select(pin => pin.ModeId).ToHashSet()
             : page.ModeIds.ToHashSet();
 
+        DrainShortcutLoaders();
         PinnedPanel.Children.Clear();
         foreach (var modeId in page.IncludeAllPinned
                      ? _cachedPins.OrderBy(pin => pin.SortOrder).Select(pin => pin.ModeId)
@@ -463,38 +464,21 @@ public sealed partial class NewDashboardPage : UserControl, IActivatablePage, ID
             _ => string.Empty
         }, StringComparison.OrdinalIgnoreCase);
 
-    private DashboardCard BuildModeCard(ModeDefinition mode, string detail)
-    {
-        var card = new DashboardCard
-        {
-            IconKey = mode.IconKey,
-            TitleText = mode.Name,
-            DetailText = detail
-        };
-        card.Click += (_, _) =>
+    private Control BuildModeCard(ModeDefinition mode, string detail) =>
+        CreateShortcutCard(mode.IconKey, mode.Name, detail, mode.Name, () =>
         {
             _bus.Fire($"Dashboard.Mode.{mode.Key}.Click");
             ModeRequested?.Invoke(this, mode);
-        };
-        return card;
-    }
+        });
 
-    private DashboardCard BuildConversationCard(Conversation conversation, ModeDefinition mode)
+    private Control BuildConversationCard(Conversation conversation, ModeDefinition mode)
     {
         var detail = conversation.UpdatedAt.ToLocalTime().ToString("ddd d MMM, HH:mm");
-        var card = new DashboardCard
-        {
-            IconKey = "chat",
-            TitleText = conversation.Title,
-            DetailText = detail
-        };
-        card.Click += (_, _) =>
+        return CreateShortcutCard("chat", conversation.Title, detail, $"Open in {mode.Name}", () =>
         {
             _bus.Fire("Dashboard.Conversation.Click");
             ConversationRequested?.Invoke(this, conversation);
-        };
-        ToolTip.SetTip(card, $"Open in {mode.Name}");
-        return card;
+        });
     }
 
     private void RefreshClock()

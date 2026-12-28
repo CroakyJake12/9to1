@@ -110,12 +110,15 @@ public sealed partial class NewDashboardPage
         if (_briefingLibraryPage is { } library)
             await (_briefingLibraryClose ??= library.CloseAndDrainAsync()).ConfigureAwait(false);
         Task? actions = null;
+        Task[] shortcutActions = [];
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             _dashboardLoader?.Dispose();
             actions = _dashboardLoader?.WhenActionsIdleAsync();
+            shortcutActions = DrainShortcutLoaders().Select(loader => loader.WhenActionsIdleAsync()).ToArray();
         });
         if (actions is not null) await actions.ConfigureAwait(false);
+        if (shortcutActions.Length > 0) await Task.WhenAll(shortcutActions).ConfigureAwait(false);
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             _widgetRefreshCancellation?.Dispose();

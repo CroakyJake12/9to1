@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "captureId": "203bc8bcecb4481f8925737dd718486b",
+  "timestamp": "2026-12-28T21:38:52.2786683+00:00",
+  "platform": "Linux",
+  "build": {
+    "type": "Haven.Desktop.App",
+    "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+    "moduleVersionId": "332c2d33-5b7f-4966-9818-c9745edc6bed"
+  },
+  "entryProduct": "haven",
+  "mounted": {
+    "shell": "UnifiedWorkspaceHost",
+    "routeCategory": "Browse",
+    "status": "unknown",
+    "reason": "no-current-mounted-registered-owner"
+  }
+}
