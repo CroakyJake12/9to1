@@ -616,13 +616,12 @@ internal sealed partial class WordWriteHavenScene
                 card.Add(button);
             }
             group = "Text and structure";
-            Entry("Paragraph", () => InsertCatalogueBlock(NotesBlockKind.Paragraph));
+            Entry("Paragraph", () => InsertDocumentBlock(NotesBlockKind.Paragraph));
             foreach (var level in Enumerable.Range(1, 6))
-                Entry($"Heading {level}", () => InsertCatalogueBlock(NotesBlockKind.Heading, style: $"heading-{level}"));
-            Entry("Quote", () => InsertCatalogueBlock(NotesBlockKind.Quote));
-            Entry("Bullets", () => InsertCatalogueBlock(NotesBlockKind.List, NotesListKind.Bulleted));
-            Entry("Numbering", () => InsertCatalogueBlock(NotesBlockKind.List, NotesListKind.Numbered));
-            Entry("Checklist", () => InsertCatalogueBlock(NotesBlockKind.List, NotesListKind.Checklist));
+                Entry($"Heading {level}", () => InsertDocumentBlock(NotesBlockKind.Heading, style: $"heading-{level}"));
+            Entry("Quote", () => InsertDocumentBlock(NotesBlockKind.Quote));
+            foreach (var option in ListInsertOptions)
+                Entry(option.CatalogueLabel, () => InsertDocumentBlock(NotesBlockKind.List, option.Kind));
             group = "Tables";
             Entry("Table 2x2", () => InsertSizedTable(2, 2));
             Entry("Table 3x3", () => InsertSizedTable(3, 3));
@@ -642,9 +641,9 @@ internal sealed partial class WordWriteHavenScene
                 else SetStatus("Shared drawing is unavailable because a compatible Home drawing engine is not connected.");
             });
             group = "Mathematics";
-            Entry("Equation", () => InsertCatalogueBlock(NotesBlockKind.Equation));
+            Entry("Equation", () => InsertDocumentBlock(NotesBlockKind.Equation));
             group = "Structure";
-            Entry("Divider", () => InsertCatalogueBlock(NotesBlockKind.Divider));
+            Entry("Divider", () => InsertDocumentBlock(NotesBlockKind.Divider));
             Entry("Page break", () =>
             {
                 _editor?.InsertPageBreak();
@@ -668,7 +667,9 @@ internal sealed partial class WordWriteHavenScene
         FocusRequested?.Invoke(search);
     }
 
-    private void InsertCatalogueBlock(NotesBlockKind kind, NotesListKind listKind = NotesListKind.Bulleted, string? style = null)
+    // Shared insertion command for the searchable catalogue and the ribbon/overflow Lists menu.
+    // Existing-list conversion in Properties remains a distinct editor operation.
+    private void InsertDocumentBlock(NotesBlockKind kind, NotesListKind listKind = NotesListKind.Bulleted, string? style = null)
     {
         if (_editor is null) return;
         var block = _editor.InsertBlock(kind, listKind);
