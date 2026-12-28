@@ -16,7 +16,50 @@ public sealed partial class WorkspaceSessionCoordinator(IWorkspaceSessionReposit
     private readonly List<QueuedSave> _queuedSaves = [];
     private QueuedSave? _pending;
     private Task? _finalSave;
-    internal bool IsFinalSnapshotSealed { get { lock (_gate) return _finalSave is not null; } }
+    private enum OriginalHomeSaveAdmission { NotRequired, Awaiting, Admitted, SealedWithoutSnapshot }
+    private OriginalHomeSaveAdmission _homeSaveAdmission;
+    internal bool IsFinalSnapshotSealed { get { lock (_gate) return _finalSave is not null ||
+        _homeSaveAdmission == OriginalHomeSaveAdmission.SealedWithoutSnapshot; } }
+
+    // Only the actual Linux process-local App opts into this gate before opening
+    // its native window. No background/explicit save may overtake its Home lease.
+    internal void WithholdOriginalSaveAdmissionUntilHomeRecovery()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        lock (_gate)
+        {
+            if (_homeSaveAdmission != OriginalHomeSaveAdmission.NotRequired || _queuedSaves.Count != 0 || _finalSave is not null)
+                throw new InvalidOperationException("Original Home recovery admission must precede any workspace persistence.");
+            _homeSaveAdmission = OriginalHomeSaveAdmission.Awaiting;
+        }
+    }
+
+    internal void AdmitOriginalSavesAfterHomeRecovery()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        lock (_gate)
+        {
+            if (_homeSaveAdmission != OriginalHomeSaveAdmission.Awaiting)
+                throw new InvalidOperationException("The original workspace Home recovery admission changed.");
+            _homeSaveAdmission = OriginalHomeSaveAdmission.Admitted;
+        }
+    }
+
+    /// <summary>Seal a never-admitted process before close callbacks unregister
+    /// its in-memory windows. This is deliberately not a snapshot save or a
+    /// completed final-recovery writer; no repository original was admitted.</summary>
+    internal Task SealUnadmittedOriginalSavesAsync()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        lock (_gate)
+        {
+            if (_homeSaveAdmission == OriginalHomeSaveAdmission.SealedWithoutSnapshot) return Task.CompletedTask;
+            if (_homeSaveAdmission != OriginalHomeSaveAdmission.Awaiting || _queuedSaves.Count != 0 || _pending is not null || _finalSave is not null)
+                throw new InvalidOperationException("A non-admitted workspace cannot claim that no snapshot was saved.");
+            _homeSaveAdmission = OriginalHomeSaveAdmission.SealedWithoutSnapshot;
+            return Task.CompletedTask; // Actual synchronous in-memory admission seal, no repository write.
+        }
+    }
     private readonly ConditionalWeakTable<AggregateException, ReportedFailureCauses> _reportedFailures = new();
     private sealed record ReportedFailureCauses(Exception[] Originals);
 
@@ -90,7 +133,7 @@ public sealed partial class WorkspaceSessionCoordinator(IWorkspaceSessionReposit
         {
             // Final close seals only save admission. Ordinary reversible registration
             // and unregister callbacks still update the same in-memory ownership maps.
-            if (_finalSave is not null) return;
+            if (_finalSave is not null || _homeSaveAdmission is OriginalHomeSaveAdmission.Awaiting or OriginalHomeSaveAdmission.SealedWithoutSnapshot) return;
             RetireSuccessfulQueuedSavesUnderLock();
             DemandOriginalCapacityUnderLock();
             previous = _pending;
@@ -121,6 +164,8 @@ public sealed partial class WorkspaceSessionCoordinator(IWorkspaceSessionReposit
         lock (_gate)
         {
             if (_finalSave is not null) return _finalSave;
+            if (_homeSaveAdmission is OriginalHomeSaveAdmission.Awaiting or OriginalHomeSaveAdmission.SealedWithoutSnapshot)
+                throw new UnauthorizedAccessException("Workspace persistence requires the actual original Home recovery admission.");
             RetireSuccessfulQueuedSavesUnderLock();
             DemandOriginalCapacityUnderLock();
             pending = cancelPending ? _pending : null;
@@ -254,6 +299,8 @@ public sealed partial class WorkspaceSessionCoordinator(IWorkspaceSessionReposit
         lock (_gate)
         {
             if (_finalSave is not null) return _finalSave;
+            if (_homeSaveAdmission is OriginalHomeSaveAdmission.Awaiting or OriginalHomeSaveAdmission.SealedWithoutSnapshot)
+                throw new UnauthorizedAccessException("An unadmitted process must not save a final workspace snapshot.");
             originals = _queuedSaves.ToArray();
             foreach (var original in originals) ReserveCancellationUnderLock(original);
             _pending = null;

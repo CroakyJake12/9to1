@@ -11,7 +11,9 @@ internal sealed class DesktopOriginalShutdownSequence(
     Func<Task<IStartupRecoveryFinalCleanWriter>> prepareOriginalFinalWriter,
     Func<Task> retireAndJoinActualBorrowers,
     Func<Task> disposeActualProvider,
-    Func<Action, Task>? scheduleExternalOriginalStart = null)
+    Func<Action, Task>? scheduleExternalOriginalStart = null,
+    Func<bool>? neverAdmittedRecoveryRun = null,
+    Func<Task>? sealUnadmittedOriginalSession = null)
 {
     private readonly object _gate = new();
     private readonly List<Task> _actualSources = [];
@@ -20,7 +22,7 @@ internal sealed class DesktopOriginalShutdownSequence(
     private readonly AsyncLocal<LiveOriginal?> _executing = new();
     [ThreadStatic] private static List<DesktopOriginalShutdownSequence>? _synchronousSources;
     private Task? _originalShutdown;
-    private Task<IStartupRecoveryFinalCleanWriter>? _actualRequiredDrain;
+    private Task<IStartupRecoveryFinalCleanWriter?>? _actualRequiredDrain;
     private Task? _actualExternalStart;
 
     private sealed class LiveOriginal(LiveOriginal? parent)
@@ -99,14 +101,19 @@ internal sealed class DesktopOriginalShutdownSequence(
         try
         {
             var drainStart = new TaskCompletionSource();
-            Task<IStartupRecoveryFinalCleanWriter> actualDrain;
+            Task<IStartupRecoveryFinalCleanWriter?> actualDrain;
             lock (_gate) _actualRequiredDrain = actualDrain = DrainActualRequiredOriginalsAsync(drainStart.Task);
             drainStart.SetResult(); // Publish actual drain before callbacks, outside metadata gate.
             var writer = await actualDrain;
             // The exact real required-drain Task is already terminal. Never pass this
             // currently executing controller to its child writer (that would self-join).
-            var final = AcquireActual(() => writer.CompleteAfterOriginalDrainAsync(actualDrain, CancellationToken.None));
-            await JoinActualAsync(final);
+            if (writer is not null)
+            {
+                var final = AcquireActual(() => writer.CompleteAfterOriginalDrainAsync(actualDrain, CancellationToken.None));
+                await JoinActualAsync(final);
+            }
+            // A real no-run refusal drained only its own process resources. It
+            // intentionally has NO writer and does not publish any clean marker.
             ThrowOriginalFailures();
         }
         catch (Exception error)
@@ -121,18 +128,28 @@ internal sealed class DesktopOriginalShutdownSequence(
         }
     }
 
-    private async Task<IStartupRecoveryFinalCleanWriter> DrainActualRequiredOriginalsAsync(Task start)
+    private async Task<IStartupRecoveryFinalCleanWriter?> DrainActualRequiredOriginalsAsync(Task start)
     {
         await start;
         IStartupRecoveryFinalCleanWriter? writer = null;
+        var noRun = false;
         try { await JoinActualAsync(AcquireActual(retireAndJoinActualAppProducers)); }
         catch (Exception error) { Retain(error); }
         if (!HasOriginalFailure())
         {
-            try { await JoinActualAsync(AcquireActual(captureAndSaveOriginalSession)); }
+            try
+            {
+                // Read the actual disposition only after its startup producer
+                // has joined. Do not turn a failed or interrupted recovery write
+                // into a never-admitted disposition.
+                noRun = neverAdmittedRecoveryRun?.Invoke() == true;
+                var seal = noRun ? sealUnadmittedOriginalSession ?? throw new InvalidOperationException(
+                    "No-run shutdown requires the original unadmitted session seal.") : captureAndSaveOriginalSession;
+                await JoinActualAsync(AcquireActual(seal));
+            }
             catch (Exception error) { Retain(error); }
         }
-        if (!HasOriginalFailure())
+        if (!HasOriginalFailure() && !noRun)
         {
             try
             {
@@ -152,7 +169,7 @@ internal sealed class DesktopOriginalShutdownSequence(
         try { await JoinActualAsync(AcquireActual(disposeActualProvider)); }
         catch (Exception error) { Retain(error); }
         ThrowOriginalFailures();
-        return writer ?? throw new InvalidOperationException("The original final writer preparation is unavailable.");
+        return noRun ? null : writer ?? throw new InvalidOperationException("The original final writer preparation is unavailable.");
     }
 
     private T AcquireActual<T>(Func<T> source) where T : Task

@@ -294,12 +294,20 @@ public sealed partial class App
         _actualDesktop = desktop; _actualPrimaryWindow = window;
         _actualDesktopBorrowers = actualBorrowers.ToArray();
         _actualDocumentClosePrimaryShell = shell;
+#if !ANDROID
+        ConfigureOriginalLinuxRecoveryAdmission(sessions);
+#endif
         _actualShutdownSequence = new(JoinOriginalAppProducersAsync,
             () => sessions.SaveFinalSnapshotAndSealAsync(CancellationToken.None),
             () => PrepareFinalWriterAfterOriginalAppRetirementAsync(_originalAppWork, actualRecovery),
             () => JoinOriginalDesktopBorrowersAsync(actualBorrowers, desktop),
             () => services.DisposeAsync().AsTask(),
-            signal => Dispatcher.UIThread.InvokeAsync(signal, DispatcherPriority.Background).GetTask());
+            signal => Dispatcher.UIThread.InvokeAsync(signal, DispatcherPriority.Background).GetTask()
+#if !ANDROID
+            , neverAdmittedRecoveryRun: OriginalLinuxRecoveryWasNeverAdmitted,
+            sealUnadmittedOriginalSession: sessions.SealUnadmittedOriginalSavesAsync
+#endif
+            );
 #if !ANDROID
         lock (_actualStartupAcquisitionGate)
         {
@@ -1247,7 +1255,11 @@ public sealed partial class App
             if (_actualWindowClosure is not { IsCompletedSuccessfully: true })
                 throw new InvalidOperationException("The actual native window cohort has not supplied its terminal close witness.");
 #if !ANDROID
-            if (_dulcheUserCloseRequested && _localDulche is not null)
+            // The canonical Home borrower closed before the real final marker.
+            // Its same pre-admitted App lease is held until this joined sequence,
+            // including explicit no-run shutdown, is actually terminal.
+            _originalLinuxRecoveryHome?.ReleaseOriginalLinuxApplicationRecoveryAfterDrain(actualSequence);
+            if (!OriginalLinuxRecoveryWasNeverAdmitted() && _dulcheUserCloseRequested && _localDulche is not null)
                 await _localDulche.RecordAcceptedUserExitAsync();
 #endif
             var actualExit = Dispatcher.UIThread.InvokeAsync(() => desktop.TryShutdown()).GetTask();
