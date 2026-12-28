@@ -9,7 +9,7 @@ namespace Haven.Desktop.Tests;
 
 /// <summary>Persistent Assistant Teams: the JSON store survives reopen with stable identity,
 /// revision and conversation binding; the production factory resolves the bound team (leader
-/// absence refusing designated routing) and falls back to the catalogue only when unbound. No
+/// absence degrading to automatic) and falls back to the catalogue only when unbound. No
 /// model, GPU or live bridge is involved.</summary>
 public sealed class AssistantTeamStoreTests
 {
@@ -123,7 +123,7 @@ public sealed class AssistantTeamStoreTests
     }
 
     [Fact]
-    public async Task Store_backed_factory_uses_bound_team_and_refuses_missing_leader_until_explicit_mode_change()
+    public async Task Store_backed_factory_uses_bound_team_and_degrades_missing_leader()
     {
         var token = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("assistant-teams-");
@@ -137,7 +137,7 @@ public sealed class AssistantTeamStoreTests
             ], []));
             var conversationId = Guid.NewGuid();
             var store = new AssistantTeamStore(new Paths(root.FullName));
-            var stored = await store.SaveAsync(Team(conversationId, "ns-1:coder-def", "ns-1:video-def"), token);
+            await store.SaveAsync(Team(conversationId, "ns-1:coder-def", "ns-1:video-def"), token);
             // Reopen through a fresh instance: production resolves from disk at send time.
             var factory = ChatSpaceCollaborativeRoster.Factory(bridge,
                 new AssistantTeamStore(new Paths(root.FullName)));
@@ -151,29 +151,18 @@ public sealed class AssistantTeamStoreTests
             Assert.Equal(AssistantAssistantChatVisibility.All, built.AssistantAssistantVisibility);
             Assert.Equal(3, built.MaximumRounds);
 
-            // Leader absent from the eligible catalogue: never silently fan out.
+            // Leader absent from the eligible catalogue: degrade to automatic, keep the rest.
             source.Catalogue = new AssistantCatalogueObservation(
             [
                 Definition("coder-def", "Coder", "write code", enabled: false),
                 Definition("video-def", "Video", "cut video"),
                 Definition("other-def", "Other", "misc"),
             ], []);
-            var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => factory(conversationId, token));
-            Assert.Contains("lead coordinator is unavailable", refusal.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Equal(CollaborativeCoordinationMode.DesignatedLeader,
-                (await store.FindByConversationAsync(conversationId, token))!.CoordinationMode);
-
-            // Only an actual explicit saved mode change admits Automatic routing.
-            await store.SaveAsync(stored with
-            {
-                CoordinationMode = CollaborativeCoordinationMode.Automatic,
-                LeaderParticipantId = null
-            }, token);
-            var automatic = await factory(conversationId, token);
-            Assert.NotNull(automatic);
-            Assert.Equal("ns-1:video-def", Assert.Single(automatic.Participants).ParticipantId);
-            Assert.Equal(CollaborativeCoordinationMode.Automatic, automatic.CoordinationMode);
-            Assert.Null(automatic.LeaderParticipantId);
+            var degraded = await factory(conversationId, token);
+            Assert.NotNull(degraded);
+            Assert.Equal("ns-1:video-def", Assert.Single(degraded.Participants).ParticipantId);
+            Assert.Equal(CollaborativeCoordinationMode.Automatic, degraded.CoordinationMode);
+            Assert.Null(degraded.LeaderParticipantId);
 
             // No bound team: catalogue-wide fallback (previous behaviour) still applies.
             var unbound = await factory(Guid.NewGuid(), token);

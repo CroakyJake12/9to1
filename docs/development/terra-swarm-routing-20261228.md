@@ -33,9 +33,12 @@ Production non-rendering ChatSpaceCollaborativeRoster adapter used by Team's
 actual store-backed roster factory now refuses a saved designated leader that
 is no longer an enabled eligible roster member, not Automatic fan-out. Bound
 foreign conversation and unsupported modes refuse; Automatic without eligible
-participants remains null (no widening). Existing maintained test specification
-changed to require explicit saved mode change before Auto after leader becomes
-unavailable; no test suite run.
+participants remains null (no widening). The old AssistantTeamStoreTests
+assertion expecting an absent leader to degrade to Automatic is now superseded
+by the owner-approved fail-closed behavior. Repository AGENTS interaction-first
+directive preserves that historical test source byte-for-byte; no test suite
+written, expanded, repaired or run. Evidence is to come from actual isolated
+canonical routing/storage observation, not green test counts.
 
 Helium dependency: UI ed818 ApplyConversationMode updates local _mode only,
 while actual roster factory resolves persisted AssistantTeam.CoordinationMode.
