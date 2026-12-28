@@ -750,11 +750,11 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             var textLayout = ParagraphDescriptor(paragraph, textOrigin, textRect.Width);
             if (_tableCellSelection is { } tableSelection && tableSelection.CellId == cell.Id && tableSelection.Length > 0)
                 context.Add(new HavenTextSelectionCommand(textRect, textLayout, tableSelection.Start, tableSelection.Length, new HavenTokenBrush("Accent"), opacity * .45));
-            context.Add(new HavenTextCommand(textRect, textLayout, DefaultTextBrush(), opacity));
+            context.Add(new HavenTextCommand(textRect, textLayout, cellLayout.Foreground, opacity));
             if (State.HasFlag(HavenElementState.Focused) && selected)
             {
                 var caret = Math.Clamp(_tableCellCaret, 0, cell.Text.Length);
-                context.Add(new HavenCaretCommand(textRect, textLayout, DefaultTextBrush(), opacity)
+                context.Add(new HavenCaretCommand(textRect, textLayout, cellLayout.Foreground, opacity)
                 { FullLayout = textLayout, CaretIndex = caret });
             }
         }
@@ -1151,7 +1151,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         return false;
     }
 
-    private HavenBrush DocumentTextColour(string? value, string? highlight)
+    private HavenBrush DocumentTextColour(string? value, string? highlight, HavenBrush? fallback = null)
     {
         var normalized = value?.Trim();
         if (string.IsNullOrWhiteSpace(normalized)
@@ -1168,7 +1168,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
                 var luminance = .2126 * Linear(fill.R) + .7152 * Linear(fill.G) + .0722 * Linear(fill.B);
                 return luminance > .179 ? new HavenSolidBrush(255, 0, 0, 0) : new HavenSolidBrush(255, 255, 255, 255);
             }
-            return DefaultTextBrush();
+            return fallback ?? DefaultTextBrush();
         }
         return Colour(normalized);
     }

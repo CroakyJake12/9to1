@@ -1,3 +1,4 @@
+using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.HavenUI.Backend;
 using Haven.UI;
@@ -39,7 +40,15 @@ internal sealed partial class WriteDocumentSurface
         var rowCount = Math.Max(table.Rows.Count, table.Rows.SelectMany((row, index) =>
             row.Cells.Select(cell => index + Math.Max(1, cell.RowSpan))).DefaultIfEmpty(table.Rows.Count).Max());
         var heights = Enumerable.Repeat(42 * _zoom, rowCount).ToArray();
-        var prepared = new List<(NotesTableCell Cell, int Row, int Column, int Span, int RowSpan, HavenParagraphLayout Paragraph)>();
+        // Keep the existing dark text on paper and standalone light header fills. In Continuous
+        // there is no paper behind transparent body cells; use the same theme/workspace foreground
+        // as ordinary authored text, resolved once per table rather than once per cell.
+        var paperText = new HavenSolidBrush(255, 35, 42, 52);
+        var headerText = _workspaceForeground ?? paperText;
+        var bodyText = _workspaceForeground ?? (_editor?.View == WriteDocumentView.Continuous
+            ? DefaultTextBrush() : paperText);
+        var prepared = new List<(NotesTableCell Cell, int Row, int Column, int Span, int RowSpan,
+            HavenParagraphLayout Paragraph, HavenBrush Foreground)>();
         for (var row = 0; row < table.Rows.Count; row++)
         {
             var column = 0;
@@ -47,10 +56,15 @@ internal sealed partial class WriteDocumentSurface
             {
                 var span = Math.Clamp(cell.ColumnSpan, 1, columns - Math.Min(column, columns - 1));
                 var rowSpan = Math.Max(1, cell.RowSpan);
-                var weight = row == 0 && table.HeaderRow ? 600 : 400;
+                var isHeader = row == 0 && table.HeaderRow;
+                var weight = isHeader ? 600 : 400;
+                // Cells have a background but no authored foreground. Derive an accessible brush
+                // using the existing document highlight contrast rule, without changing the fill.
+                // Shape, paint and caret all use this same resolved foreground.
+                var foreground = DocumentTextColour(null, cell.Background, isHeader ? headerText : bodyText);
                 var paragraph = HavenSceneControl.ShapeParagraph([new HavenParagraphRun(cell.Text, "Montserrat", 11 * _zoom,
-                    weight, false, _workspaceForeground ?? new HavenSolidBrush(255, 35, 42, 52))], Math.Max(1, unit * span - 12));
-                prepared.Add((cell, row, column, span, rowSpan, paragraph));
+                    weight, false, foreground)], Math.Max(1, unit * span - 12));
+                prepared.Add((cell, row, column, span, rowSpan, paragraph, foreground));
                 // Grow the same row/span allocation used by paint, hit testing and pagination.
                 // Later growth is monotonic, so it cannot invalidate an earlier span's height.
                 var allocated = heights.Skip(row).Take(rowSpan).Sum();
@@ -63,7 +77,7 @@ internal sealed partial class WriteDocumentSurface
         for (var row = 0; row < rowCount; row++) tops[row + 1] = tops[row] + heights[row];
         var cells = prepared.Select(cell => new TableCellLayout(block, cell.Cell, cell.Row, cell.Column,
             new HavenRect(cell.Column * unit, tops[cell.Row], cell.Span * unit,
-                tops[cell.Row + cell.RowSpan] - tops[cell.Row]), cell.Paragraph)).ToArray();
+                tops[cell.Row + cell.RowSpan] - tops[cell.Row]), cell.Paragraph, cell.Foreground)).ToArray();
         return new(Math.Max(50 * _zoom, tops[^1]), cells);
     }
 

@@ -430,5 +430,6 @@ internal sealed partial class WriteDocumentSurface
         return sign * Math.Clamp(Math.Abs(value), .1, 10);
     }
 
-    private sealed record TableCellLayout(NotesBlock Block, NotesTableCell Cell, int Row, int Column, HavenRect Rect, HavenParagraphLayout Paragraph);
+    private sealed record TableCellLayout(NotesBlock Block, NotesTableCell Cell, int Row, int Column, HavenRect Rect,
+        HavenParagraphLayout Paragraph, HavenBrush Foreground);
 }
