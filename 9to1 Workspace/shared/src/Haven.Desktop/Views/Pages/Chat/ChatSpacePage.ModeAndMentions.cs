@@ -123,6 +123,8 @@ public sealed partial class ChatSpacePage
             _modeNotice = null;
             if (_activeRoster is null) _rosterOpen = true;
             ApplyActiveRoster(_activeRoster);
+            if (_activeRoster is null && _rosterConversationId is not null)
+                _ = RefreshActiveRosterAsync(_rosterConversationId);
         });
     }
 

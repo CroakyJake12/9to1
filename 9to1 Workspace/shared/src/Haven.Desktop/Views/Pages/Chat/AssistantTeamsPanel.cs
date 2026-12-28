@@ -26,7 +26,7 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
         Enum.GetNames<AssistantAssistantChatVisibility>();
 
     private readonly IAssistantTeamStore _store;
-    private readonly IAssistantCanonicalBridge? _bridge;
+    private readonly Func<IAssistantCanonicalBridge?> _bridgeProvider;
     private readonly CuiControlLoader _loader;
     private readonly Dictionary<string, Control> _controls = new();
     private readonly CancellationTokenSource _lifetime = new();
@@ -41,9 +41,15 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
 
     public AssistantTeamsPanel(IAssistantTeamStore store, IAssistantCanonicalBridge? bridge = null,
         Guid? conversationId = null)
+        : this(store, () => bridge, conversationId)
+    {
+    }
+
+    public AssistantTeamsPanel(IAssistantTeamStore store, Func<IAssistantCanonicalBridge?> bridgeProvider,
+        Guid? conversationId = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
-        _bridge = bridge;
+        _bridgeProvider = bridgeProvider ?? throw new ArgumentNullException(nameof(bridgeProvider));
         _conversationId = conversationId;
         _loader = new(HomeAppsCuiDocument.CreateControlRegistry());
         Mount("teams", new ComboBox());
@@ -133,14 +139,15 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
 
     private async Task RefreshCatalogueHintAsync(CancellationToken cancellationToken)
     {
-        if (_bridge is null)
+        var bridge = _bridgeProvider();
+        if (bridge is null)
         {
             SetCatalogue("Assistant catalogue unavailable here; enter participant identities exactly as namespace:definition.");
             return;
         }
         try
         {
-            var catalogue = await _bridge.ListAsync(cancellationToken);
+            var catalogue = await bridge.ListAsync(cancellationToken);
             var eligible = catalogue.Definitions
                 .Where(d => d.Kind == ConfiguredIdentityKind.Assistant)
                 .Where(d => d.Configuration.Enabled && !d.Configuration.Archived)

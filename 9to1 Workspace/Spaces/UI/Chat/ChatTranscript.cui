@@ -16,9 +16,9 @@
       <Container id="chat-transcript-column" Type="Vertical Stack" CellGap="18" MaxWidth="{Binding ContentMaxWidth}" HorizontalAlignment="Center">
         <Repeat Source="{Binding Messages}" As="message" Key="{Binding message.Id}">
           <Container id="chat-message-row" Type="Vertical Stack" CellGap="8" HorizontalAlignment="Stretch" AccessibleName="{Binding message.AccessibleLabel}">
-            <Container id="chat-message-identity" Type="Wrap" CellGap="8" HorizontalAlignment="{Binding message.IdentityAlignment}">
+            <Container id="chat-message-identity" Type="Wrap" CellGap="0" HorizontalAlignment="{Binding message.IdentityAlignment}">
               <If Condition="{Binding message.AvatarVisible}">
-                <Container id="chat-message-avatar-clip" Type="Overlay" Width="24" Height="24" CornerRadius="12" ClipToBounds="True" VerticalAlignment="Center">
+                <Container id="chat-message-avatar-clip" Type="Overlay" Width="24" Height="24" Margin="0 0 8 0" CornerRadius="12" ClipToBounds="True" VerticalAlignment="Center">
                   <Image id="chat-message-avatar" Source="{Binding message.AvatarSource}" Width="24" Height="24" Stretch="UniformToFill" AccessibleName="Sender avatar" />
                 </Container>
               </If>
@@ -29,7 +29,7 @@
                 <Text id="chat-message-speaker" Text="{Binding message.SpeakerLabel}" FontSize="14" FontWeight="700" Foreground="{Resource CuiTextBrush}" VerticalAlignment="Center" />
               </If>
               <If Condition="{Binding message.HasModelByline}">
-                <Text id="chat-message-model" Text="{Binding message.ModelByline}" FontSize="12" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                <Text id="chat-message-model" Margin="8 0 0 0" Text="{Binding message.ModelByline}" FontSize="12" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
               </If>
             </Container>
 

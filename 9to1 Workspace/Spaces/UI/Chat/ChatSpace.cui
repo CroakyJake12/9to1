@@ -1,4 +1,11 @@
 <Cui id="spaces.chat" version="1">
+  <Actions>
+    <Action name="OpenRecent" command="chat.open" parameter="{Binding recent.Id}" />
+    <Action name="ModeSingle" command="chat.set-mode" parameter="single" />
+    <Action name="ModeTeam" command="chat.set-mode" parameter="team" />
+    <Action name="ModeSwarm" command="chat.set-mode" parameter="swarm" />
+    <Action name="InsertMention" command="chat.insert-mention" parameter="{Binding mention.Id}" />
+  </Actions>
   <Page id="chat-space" accessible-name="Chat Space">
     <Container id="chat-layout" Type="Grid" ColumnSizes="{Binding Layout.Columns}" RowSizes="{Binding Layout.Rows}" CellGap="12">
       <Container id="recent-chats-slot" Type="Vertical Stack" IsVisible="{Binding Layout.StandaloneNavigation}">
@@ -9,7 +16,7 @@
             <Input id="recent-search" Type="Text" Value="{Binding RecentSearchQuery}" placeholdertext="Search chats" accessible-name="Search recent chats" />
             <Button id="clear-recent-search" action="chat.clear-search" content="Clear search" MinHeight="30" Padding="8 4" CornerRadius="{Resource CuiControlRadius}" Background="{Resource CuiTransparentBrush}" BorderWidth="0" accessible-name="Clear recent chat search" />
             <Repeat Source="{Binding RecentChats}" As="recent" Key="{Binding recent.Id}">
-              <Button id="recent-row" action="chat.open" action-argument="{Binding recent.Id}" content="{Binding recent.Title}" HorizontalContentAlignment="Left" MinHeight="32" Padding="8 5" CornerRadius="{Resource CuiControlRadius}" Background="{Resource CuiTransparentBrush}" BorderWidth="0" accessible-name="Open this conversation" />
+              <Button id="recent-row" action="OpenRecent" content="{Binding recent.Title}" HorizontalContentAlignment="Left" MinHeight="32" Padding="8 5" CornerRadius="{Resource CuiControlRadius}" Background="{Resource CuiTransparentBrush}" BorderWidth="0" accessible-name="Open this conversation" />
               <Text id="recent-row-updated" text="{Binding recent.UpdatedLabel}" FontSize="11" Foreground="{Resource CuiMutedBrush}" text-wrapping="Wrap" accessible-name="Conversation last updated" />
             </Repeat>
           </Container>
@@ -22,17 +29,17 @@
           <Text id="conversation-title" text="{Binding Conversation.Title}" FontSize="17" FontRole="SectionTitle" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxLines="1" VerticalAlignment="Center" Tooltip="{Binding Conversation.Title}" />
 
           <Container id="chat-mode-switcher" Column="{Binding Header.ModeColumn}" Row="{Binding Header.ModeRow}" Type="Horizontal Stack" CellGap="2" Padding="3" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" HorizontalAlignment="Center" VerticalAlignment="Center" AccessibleName="Conversation mode">
-            <Button id="mode-single" action="chat.set-mode" action-argument="single" content="Single Model" Selected="{Binding Mode.IsSingleModel}" SelectionRole="Navigation" MinHeight="28" Padding="11 4" CornerRadius="11" FontSize="12" FontWeight="600" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="Single Model mode" Tooltip="Chat with one model" />
-            <Button id="mode-team" action="chat.set-mode" action-argument="team" content="Team" Selected="{Binding Mode.IsTeam}" SelectionRole="Navigation" MinHeight="28" Padding="11 4" CornerRadius="11" FontSize="12" FontWeight="600" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="Team mode" Tooltip="Collaborate with a peer group of assistants" />
-            <Button id="mode-swarm" action="chat.set-mode" action-argument="swarm" content="Swarm" Selected="{Binding Mode.IsSwarm}" SelectionRole="Navigation" MinHeight="28" Padding="11 4" CornerRadius="11" FontSize="12" FontWeight="600" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="Swarm mode" Tooltip="Coordinate workers under one lead coordinator" />
+            <Button id="mode-single" action="ModeSingle" content="Single Model" Selected="{Binding Mode.IsSingleModel}" SelectionRole="Navigation" MinHeight="28" Padding="11 4" CornerRadius="11" FontSize="12" FontWeight="600" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="Single Model mode" Tooltip="Chat with one model" />
+            <Button id="mode-team" action="ModeTeam" content="Team" Selected="{Binding Mode.IsTeam}" SelectionRole="Navigation" MinHeight="28" Padding="11 4" CornerRadius="11" FontSize="12" FontWeight="600" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="Team mode" Tooltip="Collaborate with a peer group of assistants" />
+            <Button id="mode-swarm" action="ModeSwarm" content="Swarm" Selected="{Binding Mode.IsSwarm}" SelectionRole="Navigation" MinHeight="28" Padding="11 4" CornerRadius="11" FontSize="12" FontWeight="600" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="Swarm mode" Tooltip="Coordinate workers under one lead coordinator" />
           </Container>
 
           <Container id="conversation-header-controls" Column="{Binding Header.ControlsColumn}" Row="{Binding Header.ControlsRow}" Type="Wrap" CellGap="6" HorizontalAlignment="Right" VerticalAlignment="Center">
-            <Input id="model-choice" Type="Select" ItemsSource="{Binding Models}" SelectedIndex="{Binding Composer.SelectedModelIndex}" MinWidth="136" MaxWidth="200" VerticalAlignment="Center" accessible-name="Choose model" />
-            <Input id="branch-choice" Type="Select" ItemsSource="{Binding Conversation.Branches}" SelectedIndex="{Binding SelectedBranchIndex}" MinWidth="104" MaxWidth="180" VerticalAlignment="Center" accessible-name="Choose conversation branch" />
+            <Input id="model-choice" Type="Select" ItemsSource="{Binding Models}" SelectedIndex="{Binding Composer.SelectedModelIndex}" MinWidth="104" MaxWidth="168" VerticalAlignment="Center" accessible-name="Choose model" />
+            <Input id="branch-choice" Type="Select" ItemsSource="{Binding Conversation.Branches}" SelectedIndex="{Binding SelectedBranchIndex}" MinWidth="84" MaxWidth="136" VerticalAlignment="Center" accessible-name="Choose conversation branch" />
             <If Condition="{Binding Mode.IsCollaborative}">
               <Button id="toggle-roster" action="chat.toggle-roster" content="{Binding Roster.ToggleLabel}" Selected="{Binding Roster.IsOpen}" SelectionRole="Navigation" VerticalAlignment="Center" MinHeight="32" Padding="10 5" CornerRadius="{Resource CuiControlRadius}" FontSize="12" FontWeight="600" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Background="{Resource CuiPanelBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="Show or hide team roster and setup" />
-              <Button id="send-to-team" action="chat.send-collaborative" content="{Binding Mode.SendLabel}" Interactive="{Binding Mode.CanSend}" AccentRole="Primary" VerticalAlignment="Center" MinHeight="32" Padding="12 5" CornerRadius="{Resource CuiControlRadius}" FontSize="12" FontWeight="600" accessible-name="{Binding Mode.SendAccessibleName}" />
+              <Button id="send-to-team" action="chat.send-collaborative" content="{Binding Mode.SendLabel}" Interactive="{Binding Mode.CanSend}" AccentRole="Primary" VerticalAlignment="Center" MinHeight="32" Padding="10 5" CornerRadius="{Resource CuiControlRadius}" FontSize="12" FontWeight="600" accessible-name="{Binding Mode.SendAccessibleName}" />
             </If>
           </Container>
         </Container>
@@ -115,7 +122,7 @@
           <If Condition="{Binding Mentions.IsOpen}">
             <Container id="chat-mention-bar" Type="Wrap" CellGap="6" Padding="8 6" CornerRadius="{Resource CuiControlRadius}" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" MaxWidth="820" HorizontalAlignment="Center" accessible-name="Mention a member from this roster">
               <Repeat Source="{Binding Mentions.Suggestions}" As="mention" Key="{Binding mention.Id}">
-                <Button id="chat-mention-suggestion" action="chat.insert-mention" action-argument="{Binding mention.Id}" Selected="{Binding mention.IsSelected}" SelectionRole="Navigation" MinHeight="28" Padding="10 4" CornerRadius="10" FontSize="12" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="{Binding mention.AccessibleName}">
+                <Button id="chat-mention-suggestion" action="InsertMention" Selected="{Binding mention.IsSelected}" SelectionRole="Navigation" MinHeight="28" Padding="10 4" CornerRadius="10" FontSize="12" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="{Binding mention.AccessibleName}">
                   <Container id="chat-mention-suggestion-row" Type="Horizontal Stack" CellGap="5" IsHitTestVisible="False">
                     <Text id="chat-mention-handle" text="{Binding mention.Handle}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextBrush}" />
                     <If Condition="{Binding mention.HasBadge}">

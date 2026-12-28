@@ -94,6 +94,22 @@ public static class ChatSpaceCollaborativeRoster
         return (conversationId, token) => CreateAsync(bridge, teamStore, conversationId, token);
     }
 
+    /// <summary>Late-binding factory for hosts whose Assistants acquisition may initialize after
+    /// the Chat Space page was first constructed. Returns null when no canonical bridge is active.</summary>
+    public static Func<Guid, CancellationToken, Task<CollaborativeConversation?>> Factory(
+        Func<IAssistantCanonicalBridge?> bridgeProvider, IAssistantTeamStore? teamStore = null)
+    {
+        ArgumentNullException.ThrowIfNull(bridgeProvider);
+        return (conversationId, token) =>
+        {
+            var bridge = bridgeProvider();
+            if (bridge is null) return Task.FromResult<CollaborativeConversation?>(null);
+            return teamStore is null
+                ? CreateAsync(bridge, conversationId, token)
+                : CreateAsync(bridge, teamStore, conversationId, token);
+        };
+    }
+
     private static string ParticipantKey(AssistantDefinitionSnapshot definition) =>
         $"{definition.Identity.NamespaceId}:{definition.Identity.DefinitionId}";
 

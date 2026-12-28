@@ -339,7 +339,13 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() => ApplyConversationMode(modeKey))).GetTask()).ConfigureAwait(false);
                 break;
             case "chat.toggle-roster":
-                await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() => { _rosterOpen = !_rosterOpen; _bindings.Refresh(); })).GetTask()).ConfigureAwait(false);
+                await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() =>
+                {
+                    _rosterOpen = !_rosterOpen;
+                    _bindings.Refresh();
+                    if (_rosterOpen && _activeRoster is null && _rosterConversationId is not null)
+                        _ = RefreshActiveRosterAsync(_rosterConversationId);
+                })).GetTask()).ConfigureAwait(false);
                 break;
             case "chat.toggle-advanced-editor":
                 await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() => { _advancedEditorOpen = !_advancedEditorOpen; _bindings.Refresh(); })).GetTask()).ConfigureAwait(false);
