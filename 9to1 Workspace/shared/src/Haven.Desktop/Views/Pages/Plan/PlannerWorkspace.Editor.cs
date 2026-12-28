@@ -20,15 +20,27 @@ internal sealed partial class PlannerWorkspace
     private static InvalidOperationException Changed() =>
         new("This item changed or was removed. Cancel this draft and refresh Planner before editing it again.");
 
-    private async Task OpenAsync(Pick pick, CancellationToken token)
+    private bool IsCurrentDisplayedOccurrence(Pick pick, PlannerEvent series)
+    {
+        if (pick.Occurrence <= 0 || pick.Id != series.Id) return false;
+        var day = DateOf(new DateTimeOffset(pick.Occurrence, TimeSpan.Zero));
+        return _allEvents.Any(projection => PlannerEventOperations.IsProjectionOf(projection, series) &&
+            (projection.IsAllDay ? SourceDate(projection, projection.StartsAt) <= day &&
+                day < SourceDate(projection, projection.EndsAt) : projection.StartsAt.UtcTicks == pick.Occurrence));
+    }
+
+    private async Task OpenAsync(Pick pick, CancellationToken token, bool linkedSource = false)
     {
         switch (pick.Kind)
         {
             case "Task": EditTask(await CurrentTaskAsync(pick, token), false); break;
             case "Event":
                 var item = await _store.GetEventAsync(pick.Id, token);
+                // A calendar tile carries one exact occurrence (or rendered
+                // all-day date). A saved Burrow/Schedule reference addresses
+                // the existing source series even outside the loaded period.
                 if (item is null || item.DeletedAt is not null ||
-                    !_allEvents.Any(projection => PlannerEventOperations.IsProjectionOf(projection, item))) throw Changed();
+                    !linkedSource && !IsCurrentDisplayedOccurrence(pick, item)) throw Changed();
                 if (!_calendars.Any(c => c.Id == item.CalendarId && (c.IsVisible || _selectedCalendar == c.Id)))
                     throw new InvalidOperationException("Show the source calendar to open this event.");
                 if (item.IsReadOnly || !_calendars.Any(c => c.Id == item.CalendarId && CanEdit(c)))
