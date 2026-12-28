@@ -18,6 +18,9 @@ internal sealed partial class IntegrationsCuiView
     private McpExternalTool? _tool;
     private CancellationTokenSource? _request;
     private bool _remove;
+    private string _filter = "";
+    private ConnectorPreset[] MatchingServices => ConnectorCatalogue.All.Where(p =>
+        (p.Name + " " + p.Label + " " + p.Host).Contains(_filter.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
     private string _page = "list", _output = "";
     private readonly TextBox _name = new() { MaxLength = 72, IsUndoEnabled = false };
     private readonly TextBox _target = new() { MaxLength = 256, IsUndoEnabled = false };
@@ -29,7 +32,7 @@ internal sealed partial class IntegrationsCuiView
         _name.Text = _target.Text = _secret.Text = _input.Text = "";
         _secret.RevealPassword = false;
         _selected = null; _preset = null; _snapshot = null; _tool = null; _data = null;
-        _remove = false; _page = "list"; _output = "";
+        _remove = false; _page = "list"; _output = ""; _filter = "";
     }
 
     private void Overview() => _status = _tab == "packages" ? "Installed actions and skills." :
@@ -60,7 +63,9 @@ internal sealed partial class IntegrationsCuiView
         "Links.Browse" => _connectors != null && (_page == "pick" || _page == "list" && _saved.Length == 0),
         "Links.Add" => _connectors != null && _page == "list" && _saved.Length > 0,
         "Links.Saved" => _saved,
-        "Links.Presets" => ConnectorCatalogue.All,
+        "Links.Filter" => _filter,
+        "Links.Empty" => MatchingServices.Length == 0,
+        "Links.Presets" => MatchingServices,
         "Links.Back" => _page != "list",
         "Links.Setup" => _page == "edit",
         "Links.Details" => _page == "details",
@@ -91,7 +96,8 @@ internal sealed partial class IntegrationsCuiView
             _preset?.Destination(Address(_selected)) ?? "",
         "Links.Live" => _selected?.IsEnabled == true && !_remove,
         "Links.Label" => _selected == null ? "" : _selected.State == ExternalConnectionState.Ready
-            ? _selected.Status : Status(_selected) + " · " + _selected.Status,
+            ? _selected.Status : _selected.Status.StartsWith(Status(_selected), StringComparison.Ordinal) ?
+                _selected.Status : Status(_selected) + " · " + _selected.Status,
         "Links.ConnectLabel" => _preset?.Access == ConnectorAccess.OAuth ? "Connect with browser" :
             _selected?.IsEnabled == true ? "Reconnect" : "Connect",
         "Links.Editable" => !_busy,
@@ -159,12 +165,16 @@ internal sealed partial class IntegrationsCuiView
 
     private static string FormatDocumentation(string response)
     {
-        if (!response.StartsWith('{')) return response;
+        var data = response.TrimStart();
+        if (!data.StartsWith('{')) return response;
         try
         {
-            using var body = JsonDocument.Parse(response);
+            // MCP can return several content blocks. The first object is
+            // the result set. Provider guidance following it is not a result.
+            var reader = new Utf8JsonReader(System.Text.Encoding.UTF8.GetBytes(data));
+            using var body = JsonDocument.ParseValue(ref reader);
             if (!body.RootElement.TryGetProperty("results", out var rows) || rows.ValueKind != JsonValueKind.Array)
-                return response;
+                return "No documentation results were supplied.";
             var lines = new List<string>();
             foreach (var row in rows.EnumerateArray().Take(10))
             {

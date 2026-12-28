@@ -80,6 +80,8 @@
               </Repeat>
             </Container>
             <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Links.Browse}">
+              <Input id="connector-filter" Type="Text" Value="{Binding Links.Filter}" PlaceholderText="Find a service" AccessibleName="Find a connector" MinHeight="38" Padding="12 9" CornerRadius="19" />
+              <Text Text="No matching services" IsVisible="{Binding Links.Empty}" TextWrapping="Wrap" FontSize="13" />
               <Repeat Source="{Binding Links.Presets}" As="preset" Key="{Binding preset.Key}">
                 <Button id="connector-preset" Action="pick-connector" AccessibleName="{Binding preset.Name}" HorizontalContentAlignment="Stretch"
                         CornerRadius="16" Padding="14 12" Margin="0 0 0 7" Background="{Resource CuiPanel2Brush}" BorderWidth="0">

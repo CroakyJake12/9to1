@@ -85,7 +85,17 @@ internal sealed partial class IntegrationsCuiView : ContentControl, IBrowseCompa
         new("packages", "Packages", _tab == "packages")
     ];
 
-    public bool TrySetValue(string path, object? value) => false;
+    public bool TrySetValue(string path, object? value)
+    {
+        if (path != "Links.Filter" || value is not string filter || _disposed || _busy) return false;
+        if (_filter != filter)
+        {
+            _filter = filter;
+            PropertyChanged?.Invoke(this, new("Links.Presets"));
+            PropertyChanged?.Invoke(this, new("Links.Empty"));
+        }
+        return true;
+    }
 
     public bool TryGetValue(string path, out object? value)
     {

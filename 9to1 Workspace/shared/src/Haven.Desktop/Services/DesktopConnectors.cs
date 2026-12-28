@@ -122,7 +122,13 @@ internal sealed class DesktopConnectors(IServiceProvider services, HomeNativeWin
             using var output = JsonDocument.Parse(response.Output);
             var value = output.RootElement.GetProperty("text").GetString() ?? "";
             if (DeveloperWorkforceRedaction.ContainsSecret(value)) return "The response may contain credentials. Output hidden.";
-            if (item.PresetKey == "learn" && tool == "microsoft_docs_search") return value;
+            if (item.PresetKey == "learn" && tool == "microsoft_docs_search")
+            {
+                if (output.RootElement.TryGetProperty("structured", out var structured) &&
+                    structured.ValueKind == JsonValueKind.Object && structured.TryGetProperty("results", out _))
+                    return structured.GetRawText();
+                return value;
+            }
             return value.Length == 0 ? "The tool returned no text." : value.Length > 6000 ? value[..6000] + "…" : value;
         }
         catch (OperationCanceledException) { state = HomePermissionRequestState.Cancelled; throw; }
