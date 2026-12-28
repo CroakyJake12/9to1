@@ -24,6 +24,81 @@ public sealed partial class ConversationRepository
         return new BranchInvocation(this, conversationId, branchId);
     }
 
+    public IConversationAdmittedChatInputInvocation BindAdmittedChatInput(PersistedChatInputIntent intent)
+    {
+        ArgumentNullException.ThrowIfNull(intent);
+        return new BranchInvocation(this, intent.Conversation.Id, intent.BranchId, intent);
+    }
+
+    // This deliberately uses the SAME canonical branch-message/turn/attachment insert,
+    // not a second send store or a late attachment upsert. All expected refusals occur
+    // before the first mutation in the one writer transaction.
+    private async Task<PersistedChatInputAdmission> CommitAdmittedChatInputAsync(PersistedChatInputIntent intent,
+        ChatMessage message, CancellationToken cancellationToken)
+    {
+        await ConversationProductionSchema.EnsureAsync(factory, cancellationToken).ConfigureAwait(false);
+        await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
+        // Immediate writer transaction freezes scope, current branch and all pending
+        // ownership until the existing canonical input insert and timestamp commit.
+        await using var transaction = connection.BeginTransaction(deferred: false);
+        Conversation? actual;
+        await using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = "SELECT * FROM conversations WHERE id=$id;";
+            command.Parameters.AddWithValue("$id", intent.Conversation.Id.ToString());
+            actual = (await ReadConversationsAsync(command, cancellationToken).ConfigureAwait(false)).SingleOrDefault();
+        }
+        if (actual is null) return new(null, PersistedChatInputRefusal.ScopeChanged);
+        try { ConversationPresentationReader.DemandSameScope(intent.Conversation, actual); }
+        catch (UnauthorizedAccessException) { return new(null, PersistedChatInputRefusal.ScopeChanged); }
+
+        var current = await GetCurrentBranchIdAsync(connection, transaction, actual.Id, cancellationToken).ConfigureAwait(false);
+        if (current != intent.BranchId) return new(null, PersistedChatInputRefusal.BranchChanged);
+        if (intent.AttachmentIds.Count > 0)
+        {
+            var attachments = await ConversationProductionRepository.ReadConversationAttachmentsAsync(connection, transaction,
+                actual.Id, null, cancellationToken).ConfigureAwait(false);
+            if (intent.AttachmentIds.Any(id => !attachments.Any(attachment => attachment.Id == id &&
+                    attachment.ConversationId == actual.Id && attachment.MessageId is null &&
+                    (attachment.BranchId is null || attachment.BranchId == intent.BranchId))))
+                return new(null, PersistedChatInputRefusal.AttachmentChanged);
+            // A legacy unbound pending source can be referenced by distinct drafts.
+            // Claiming it would otherwise silently strand a different branch's chip.
+            await using var references = connection.CreateCommand();
+            references.Transaction = transaction;
+            references.CommandText = "SELECT attachment_ids_json FROM conversation_drafts WHERE conversation_id=$conversation AND branch_id<>$branch;";
+            references.Parameters.AddWithValue("$conversation", actual.Id.ToString());
+            references.Parameters.AddWithValue("$branch", intent.BranchId.ToString());
+            await using var rows = await references.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await rows.ReadAsync(cancellationToken).ConfigureAwait(false))
+                if ((JsonSerializer.Deserialize<Guid[]>(rows.GetString(0)) ?? []).Any(id => intent.AttachmentIds.Contains(id)))
+                    return new(null, PersistedChatInputRefusal.AttachmentSharedWithAnotherBranch);
+        }
+
+        var written = await AddMessageWithinTransactionAsync(connection, transaction, message, intent.BranchId,
+            requireCurrentBranch: true, cancellationToken, intent.AttachmentIds, createOnly: true).ConfigureAwait(false);
+        if (written.BranchId != intent.BranchId || written.TurnId is not { } turnId || turnId == Guid.Empty)
+            throw new InvalidOperationException("The original persisted input has no exact turn acknowledgement.");
+
+        // Never replay stale title/pin/archive/scope/compaction metadata from a page.
+        var now = DateTimeOffset.UtcNow;
+        var updated = now > actual.UpdatedAt ? now : actual.UpdatedAt;
+        await using (var touch = connection.CreateCommand())
+        {
+            touch.Transaction = transaction;
+            touch.CommandText = "UPDATE conversations SET updated_at=$updated WHERE id=$id;";
+            touch.Parameters.AddWithValue("$updated", updated.ToString("O"));
+            touch.Parameters.AddWithValue("$id", actual.Id.ToString());
+            if (await touch.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
+                throw new InvalidOperationException("The admitted conversation disappeared during input persistence.");
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+        return new(new(actual with { UpdatedAt = updated }, written.BranchId, turnId, message,
+            intent.AttachmentIds), null);
+    }
+
     private static async Task<Guid> AdmitExistingTurnAsync(SqliteConnection connection, SqliteTransaction transaction,
         Guid branchId, ChatMessage message, CancellationToken cancellationToken)
     {
@@ -71,7 +146,8 @@ public sealed partial class ConversationRepository
         return turnId.Value;
     }
 
-    private sealed class BranchInvocation(ConversationRepository owner, Guid conversationId, Guid? requestedBranchId) : IConversationBranchInvocation, IConversationBranchPromptContextSource, ITranslationVariantSink
+    private sealed class BranchInvocation(ConversationRepository owner, Guid conversationId, Guid? requestedBranchId,
+        PersistedChatInputIntent? admittedIntent = null) : IConversationAdmittedChatInputInvocation, IConversationBranchPromptContextSource, ITranslationVariantSink
     {
         private readonly SemaphoreSlim _operations = new(1, 1);
         private int _closed;
@@ -88,7 +164,7 @@ public sealed partial class ConversationRepository
             try
             {
                 ObjectDisposedException.ThrowIf(Volatile.Read(ref _closed) != 0, this);
-                if (_input is not null || requestedBranchId is null || message.ConversationId != ConversationId || message.Role != MessageRole.User)
+                if (admittedIntent is not null || _input is not null || requestedBranchId is null || message.ConversationId != ConversationId || message.Role != MessageRole.User)
                     throw new InvalidOperationException("The original user input cannot be admitted for this invocation.");
                 await ConversationProductionSchema.EnsureAsync(owner.BranchInvocationFactory, cancellationToken).ConfigureAwait(false);
                 await using var connection = await owner.BranchInvocationFactory.OpenAsync(cancellationToken).ConfigureAwait(false);
@@ -108,6 +184,30 @@ public sealed partial class ConversationRepository
             }
             finally { _operations.Release(); }
         }
+
+        public async Task<PersistedChatInputAdmission> CommitInputAsync(ChatMessage message, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(message);
+            await _operations.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                ObjectDisposedException.ThrowIf(Volatile.Read(ref _closed) != 0, this);
+                if (admittedIntent is null || _input is not null || message.Id == Guid.Empty ||
+                    message.ConversationId != ConversationId || message.Role != MessageRole.User)
+                    throw new InvalidOperationException("The exact original normal input cannot be committed by this invocation.");
+                // Single attempt only. A refusal is not permission to retry or retarget.
+                if (_admittedInputAttempted)
+                    throw new InvalidOperationException("The original persisted input invocation was already attempted.");
+                _admittedInputAttempted = true;
+                var result = await owner.CommitAdmittedChatInputAsync(admittedIntent, message, cancellationToken).ConfigureAwait(false);
+                if (result.Receipt is { } accepted)
+                    Volatile.Write(ref _input, new(accepted.BranchId, accepted.Message, accepted.TurnId));
+                return result;
+            }
+            finally { _operations.Release(); }
+        }
+
+        private bool _admittedInputAttempted;
 
         public Task AddMessageAsync(ChatMessage message, CancellationToken cancellationToken) =>
             AddMessageCoreAsync(message, [], cancellationToken);
@@ -129,6 +229,8 @@ public sealed partial class ConversationRepository
             {
                 ObjectDisposedException.ThrowIf(Volatile.Read(ref _closed) != 0, this);
                 if (message.ConversationId != ConversationId) throw new InvalidOperationException("The message belongs to another conversation.");
+                if (_input is null && admittedIntent is not null)
+                    throw new InvalidOperationException("Use the exact admitted input transaction before writing this branch.");
                 if (_input is null && message.Role != MessageRole.User)
                     throw new InvalidOperationException("The original user input must be admitted before response persistence.");
                 if (_input is not null && message.Role == MessageRole.User)

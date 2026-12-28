@@ -23,7 +23,7 @@ public sealed partial class UsageTrackingConversationRepository(
     IModelUsageRepository usageRepository,
     IProviderConfigurationStore configurations,
     IProviderPricingService pricingService,
-    ProviderUsageCaptureBuffer usageCapture) : IConversationRepository, IConversationCreateOnlyRepository, IConversationCurrentBranchBoundRepository, IConversationPresentationSnapshotRepository, ISpaceConversationSearch, ITemporaryChatSaveRepository
+    ProviderUsageCaptureBuffer usageCapture) : IConversationRepository, IConversationCreateOnlyRepository, IConversationCurrentBranchBoundRepository, IConversationPresentationSnapshotRepository, IConversationAdmittedChatInputRepository, ISpaceConversationSearch, ITemporaryChatSaveRepository
 {
     /// <summary>
     /// Stores turn started locally so this component can preserve the dependency, cache, or state between member calls.
@@ -108,7 +108,10 @@ public sealed partial class UsageTrackingConversationRepository(
     public IConversationBranchInvocation BindCurrentInvocation(Guid conversationId) =>
         new TrackedBranchInvocation(this, inner.BindCurrentInvocation(conversationId));
 
-    private sealed partial class TrackedBranchInvocation(UsageTrackingConversationRepository owner, IConversationBranchInvocation original) : IConversationBranchInvocation, ITranslationVariantSink
+    public IConversationAdmittedChatInputInvocation BindAdmittedChatInput(PersistedChatInputIntent intent) =>
+        new TrackedBranchInvocation(this, inner.BindAdmittedChatInput(intent));
+
+    private sealed partial class TrackedBranchInvocation(UsageTrackingConversationRepository owner, IConversationBranchInvocation original) : IConversationAdmittedChatInputInvocation, ITranslationVariantSink
     {
         private readonly SemaphoreSlim _operations = new(1, 1);
         private int _closed;
@@ -121,6 +124,18 @@ public sealed partial class UsageTrackingConversationRepository(
                 owner._turnStarted[message.ConversationId] = Stopwatch.GetTimestamp();
                 return true;
             }, cancellationToken);
+        public Task<PersistedChatInputAdmission> CommitInputAsync(ChatMessage message, CancellationToken cancellationToken) =>
+            WithinLifetimeAsync(async () =>
+            {
+                if (original is not IConversationAdmittedChatInputInvocation exact)
+                    throw new InvalidOperationException("The original branch cannot admit exact normal input.");
+                var started = Stopwatch.GetTimestamp();
+                var result = await exact.CommitInputAsync(message, cancellationToken).ConfigureAwait(false);
+                if (result.Receipt is not null)
+                    owner._turnStarted[message.ConversationId] = started;
+                return result;
+            }, cancellationToken);
+
         public Task AddMessageAsync(ChatMessage message, CancellationToken cancellationToken) =>
             WithinLifetimeAsync(async () =>
             {

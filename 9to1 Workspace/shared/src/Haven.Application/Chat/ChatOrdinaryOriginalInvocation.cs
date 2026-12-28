@@ -57,6 +57,7 @@ public sealed class ChatOrdinaryOriginalInvocation
             return actual;
         }), body: false);
     internal Task Write(Func<Task> source) => Capture(source, Role.DurableWrite, _business);
+    internal Task<T> WriteResult<T>(Func<Task<T>> source) => Capture(source, Role.DurableWrite, _business);
     // Child memory originals include independent owner cleanup. Their role is unknown
     // here, so never normalize cancellation merely because a read wrapper was requested.
     internal void RetainUnknownMemoryOriginal(Task actual)

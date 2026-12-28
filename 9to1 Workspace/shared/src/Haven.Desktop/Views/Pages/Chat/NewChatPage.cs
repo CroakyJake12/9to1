@@ -1953,6 +1953,12 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             }
         }
 
+        if (regeneration is null && _acceptedPersistedContextNeedsRefresh)
+        {
+            await AwaitChatOriginalAsync(RefreshPersistedAttachmentPromptContextAsync());
+            _acceptedPersistedContextNeedsRefresh = false;
+        }
+
         if (_dual is { IsActive: true })
         {
             if (regeneration is not null)
@@ -1995,8 +2001,39 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         // newer draft typed or attached while the response streams is never retired or
         // mis-associated with an older user message.
         var acceptedSend = regeneration is null
-            ? CaptureOriginalAcceptedSend(draftOwner, sendRevision, _composerInput.Text, _pendingAttachmentIds)
+            ? CaptureOriginalAcceptedSend(draftOwner, sendRevision, _composerInput.Text, _pendingAttachmentIds,
+                fencePersistedInput: UsesSharedPersistedChatSnapshot(originalConversation) &&
+                    _conversations is IConversationAdmittedChatInputRepository && _sessions.SupportsPersistedChatInputAdmission)
             : null; // Regeneration reuses persisted input and never consumes the composer draft.
+        PersistedChatInputIntent? admittedPersistedInput = null;
+        string? persistedInputRefusal = null;
+        IReadOnlyList<string>? exactImages = null;
+        string? exactRegisteredContext = null;
+        GenerationOptions? exactGenerationOptions = null;
+        bool exactPayloadChanged = false;
+        async Task OnInputCommittedAsync(ChatMessage committedInput, PersistedChatInputReceipt? exact = null)
+        {
+            if (acceptedSend is null)
+                throw new InvalidOperationException("Regeneration must reuse its original input without committing a new user message.");
+            // This is the actual storage owner's acknowledgement, never the earlier
+            // presentation event. Set the durable identity before any UI/source cleanup.
+            committedUserMessageId = committedInput.Id;
+            var becameDurable = _unpublishedFreshChat.TryRemove(committedInput.ConversationId, out _);
+            _startedTemporaryLifecycle.TryAdd(committedInput.ConversationId, 0);
+            if (exact is not null)
+                await AcknowledgeOriginalPersistedInputAttachmentsAsync(acceptedSend, exact);
+            await RetireCommittedSendDraftAsync(acceptedSend);
+            if (becameDurable)
+            {
+                var owner = RequireChatOriginal();
+                await owner.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
+                    owner.RunAcceptedPublicationCallback(() =>
+                    {
+                        if (_conversation.Id == committedInput.ConversationId)
+                            ConversationStateChanged?.Invoke(this, EventArgs.Empty);
+                    })).GetTask());
+            }
+        }
         if (originalConversation.IsTemporary && (_appReferences.Count != 0 || _attachedImages.Count != 0 || _attachedContext.Count != 0 ||
             _pendingAttachmentIds.Count != 0 || !_taskAttachments.IsEmpty))
             _temporaryAttachmentUse.TryAdd(originalConversation.Id, 0);
@@ -2013,8 +2050,36 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         }
         // The restore reads and writes the live composer control, so it must run on the UI
         // thread even though the send body executes on the original background context.
-        async Task RestoreUnsentOriginalInstructionIfUnchangedUiAsync() =>
-            await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(RestoreUnsentOriginalInstructionIfUnchanged));
+        async Task RestoreUnsentOriginalInstructionIfUnchangedUiAsync()
+        {
+            if (acceptedSend?.InputFence is null)
+            {
+                await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(RestoreUnsentOriginalInstructionIfUnchanged));
+                return;
+            }
+            // Exact unaccepted input must survive an already-requested close even
+            // when the retired TextBox can no longer publish. Update only the
+            // SAME unchanged original's durable-composer mirror; final departure
+            // joins this Send before it captures the mirror. A newer local edit
+            // or another owner/branch is never replaced.
+            var restored = string.IsNullOrEmpty(acceptedSend.Consumed.Content) ? originalInstruction : acceptedSend.Consumed.Content;
+            bool StillOwnsUnchangedInput() =>
+                Volatile.Read(ref _originalComposerRevision) == sendRevision &&
+                OriginalDraftInputOwner.Id == acceptedSend.Target.Id &&
+                _originalDraftBranches.GetValueOrDefault(acceptedSend.Target.Id) ==
+                    (acceptedSend.Consumed.ResolvedBranchId ?? Guid.Empty);
+            lock (_originalDraftGate)
+                if (StillOwnsUnchangedInput() && string.IsNullOrEmpty(_originalComposerText))
+                    _originalComposerText = restored;
+            var original = RequireChatOriginal();
+            await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
+                original.RunAcceptedPublicationCallback(() =>
+                {
+                    bool current;
+                    lock (_originalDraftGate) current = StillOwnsUnchangedInput();
+                    if (current) RestoreUnsentOriginalInstruction(restored);
+                })).GetTask());
+        }
         try
         {
         // A shared-composer action can resume this original after asynchronous safety or
@@ -2025,6 +2090,28 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
         {
             DemandOriginalChatPublication();
+            if (acceptedSend?.InputFence is not null &&
+                !_unpublishedFreshChat.ContainsKey(originalConversation.Id))
+            {
+                // Freeze the actual attachment prompt data and its existing private
+                // source guard at the same admitted UI clear. Never combine the
+                // captured pending IDs with a later composer's extracted content.
+                if (!_pendingAttachmentIds.OrderBy(id => id).SequenceEqual(acceptedSend.Consumed.AttachmentIds))
+                {
+                    exactPayloadChanged = true;
+                    return;
+                }
+                exactImages = _attachedImages.Count == 0 ? null : _attachedImages.ToArray();
+                exactRegisteredContext = BuildRegisteredContext(prompt: instruction, translating: translation);
+                exactGenerationOptions = WithAppReferences(CaptureCompactionGenerationOptions(originalConversation) with
+                {
+                    RequestedOutcome = outcome,
+                    TranslationTargets = translationTargets,
+                    OfferChatSpaceMemory = _activeAgent is null && _activeInstructions.Count == 0 &&
+                        _attachedImages.Count == 0 && _appReferences.Count == 0 && _attachedContext.Count == 0 &&
+                        _persistedAttachments.Count == 0 && originalConversation.SpaceId == SpaceRegistry.ChatSpaceId
+                });
+            }
             ClearResponseFailureOriginalUi();
             if (regeneration is null) _pendingInstruction = null;
             _redoMessages.Clear();
@@ -2048,10 +2135,57 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             RefreshVisualState();
         }));
 
+        if (exactPayloadChanged)
+        {
+            ReleaseOriginalInputDraftFence(acceptedSend);
+            await AwaitChatOriginalAsync(SetStatusAsync("The attached sources changed before submission. Review them and send again; your input was not sent."));
+            return;
+        }
         var originalSendToken = (originalSendCancellation
             ?? throw new InvalidOperationException("The original send cancellation source was not admitted.")).Token;
+        if (acceptedSend is not null && UsesSharedPersistedChatSnapshot(originalConversation) &&
+            _conversations is IConversationAdmittedChatInputRepository && _sessions.SupportsPersistedChatInputAdmission)
+        {
+            // If this exact snapshot had an in-flight draft acknowledgement, join
+            // the SAME captured write before deciding the branch. Never observe a
+            // different latest branch or substitute another tab's draft owner.
+            if ((acceptedSend.InputFence?.PriorDraftWrite ?? acceptedSend.DraftAcknowledgement) is { } pending)
+                await RequireChatOriginal().AwaitAsync(pending);
+            if (acceptedSend.Consumed.Conflict is { } draftConflict)
+            {
+                ReleaseOriginalInputDraftFence(acceptedSend);
+                await RestoreUnsentOriginalInstructionIfUnchangedUiAsync();
+                await AwaitChatOriginalAsync(SetStatusAsync(draftConflict.Message));
+                return;
+            }
+            if (!_unpublishedFreshChat.ContainsKey(originalConversation.Id) &&
+                acceptedSend.Consumed.ResolvedBranchId is { } branch)
+            {
+                if (exactGenerationOptions is null)
+                {
+                    ReleaseOriginalInputDraftFence(acceptedSend);
+                    await RestoreUnsentOriginalInstructionIfUnchangedUiAsync();
+                    if (!_originalWork.IsRetiring)
+                        await AwaitChatOriginalAsync(SetStatusAsync("The saved chat changed while preparing input. Review it and send again."));
+                    return;
+                }
+                ConversationPresentationReader.DemandSameScope(acceptedSend.Target, originalConversation);
+                admittedPersistedInput = new(acceptedSend.Target, branch, acceptedSend.Consumed.AttachmentIds);
+            }
+            else if (!acceptedSend.Consumed.LocallyMinted)
+            {
+                ReleaseOriginalInputDraftFence(acceptedSend);
+                // Existing persisted Chat cannot fall back to ambient branch
+                // admission. Only an explicitly locally minted first-input
+                // lifecycle remains on the older creation path.
+                await RestoreUnsentOriginalInstructionIfUnchangedUiAsync();
+                await AwaitChatOriginalAsync(SetStatusAsync("Reopen the saved chat to verify its original branch before sending. Your input was not sent."));
+                return;
+            }
+        }
+        if (admittedPersistedInput is null) ReleaseOriginalInputDraftFence(acceptedSend);
         var now = DateTimeOffset.UtcNow;
-        if (_messages.Count == 0)
+        if (_messages.Count == 0 && admittedPersistedInput is null)
         {
             var title = instruction.Length > 56 ? instruction[..53] + "…" : instruction;
             _conversation = _conversation with { Title = title, UpdatedAt = now };
@@ -2174,6 +2308,17 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 // admitted Send original. Presentation retains its publication guards.
                 var original = RequireChatOriginal();
                 await original.ReadStreamAsync(_sessions.SendWithCommittedInputFromOriginalAsync(
+                               admittedPersistedInput,
+                               admittedPersistedInput is null ? null : async (admission, _) =>
+                               {
+                                   if (admission.Receipt is { } exact)
+                                       await OnInputCommittedAsync(exact.Message, exact);
+                                   else
+                                   {
+                                       persistedInputRefusal = admission.RefusalMessage;
+                                       ReleaseOriginalInputDraftFence(acceptedSend);
+                                   }
+                               },
                                original.RunAcceptedSourceCallback,
                                originalConversation,
                                instruction,
@@ -2186,11 +2331,16 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                                null,
                                null,
                                null,
-                               regeneration is null ? (_attachedImages.Count == 0 ? null : _attachedImages.ToArray()) : regeneration.Images,
+                               admittedPersistedInput is not null ? exactImages :
+                                   regeneration is null ? (_attachedImages.Count == 0 ? null : _attachedImages.ToArray()) : regeneration.Images,
                                originalSendToken,
                                prompts: _activeInstructions.Select(item => new ActivePrompt(item.Name, item.IconKey, item.Persists, item.Instructions)).ToArray(),
-                               registeredContext: BuildRegisteredContext(regeneration?.AttachmentContext, instruction, translation),
-                               generationOptions: WithAppReferences(CaptureCompactionGenerationOptions(originalConversation) with
+                               registeredContext: admittedPersistedInput is not null ? exactRegisteredContext :
+                                   BuildRegisteredContext(regeneration?.AttachmentContext, instruction, translation),
+                               generationOptions: admittedPersistedInput is not null
+                                   ? (exactGenerationOptions ?? throw new InvalidOperationException("The original accepted input context is unavailable."))
+                                       with { ContextLimit = contextLimit }
+                                   : WithAppReferences(CaptureCompactionGenerationOptions(originalConversation) with
                                {
                                    RequestedOutcome = outcome,
                                    ContextLimit = contextLimit,
@@ -2205,35 +2355,22 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                                browserPermission: _preferences.BrowserPermission,
                                availableCapabilities: ActiveCapabilitiesForCurrentChat(),
                                taskExecutionIntent: TaskRunExecutionIntent.OrdinaryConversation,
-                               userInputCommitted: async (committedInput, commitToken) =>
-                               {
-                                   if (acceptedSend is null)
-                                       throw new InvalidOperationException("Regeneration must reuse its original input without committing a new user message.");
-                                   // Genuine acceptance from the real owner of the actual writes:
-                                   // retire exactly the consumed draft identity (a newer draft
-                                   // typed or attached since is preserved) and record the message.
-                                   committedUserMessageId = committedInput.Id;
-                                   var becameDurable = _unpublishedFreshChat.TryRemove(committedInput.ConversationId, out _);
-                                   _startedTemporaryLifecycle.TryAdd(committedInput.ConversationId, 0);
-                                   await RetireCommittedSendDraftAsync(acceptedSend);
-                                   if (becameDurable)
-                                   {
-                                       // The visible UserMessage is earlier than storage. Publish a
-                                       // restorable route only after this real committed-input receipt.
-                                       var owner = RequireChatOriginal();
-                                       await owner.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
-                                           owner.RunAcceptedPublicationCallback(() =>
-                                           {
-                                               if (_conversation.Id == committedInput.ConversationId)
-                                                   ConversationStateChanged?.Invoke(this, EventArgs.Empty);
-                                           })).GetTask());
-                                   }
-                               }, expectedBranchId: regeneration?.BranchId,
+                               userInputCommitted: (committedInput, _) => OnInputCommittedAsync(committedInput), expectedBranchId: regeneration?.BranchId,
                                existingUserInput: regeneration?.UserInput), PublishOriginalStreamEventAsync).ConfigureAwait(false);
             }
             if (!_originalWork.IsRetiring)
                 await AwaitOriginalStreamPublicationAsync(FlushDeltasAsync());
-            if (!sendReportedFailure && committedUserMessageId is { } userMessageId && acceptedSend is { Consumed.AttachmentIds.Length: > 0 })
+            if (persistedInputRefusal is not null)
+            {
+                // An expected storage admission refusal returned no accepted message,
+                // and performed no provider work. Recover only this original input.
+                await RestoreUnsentOriginalInstructionIfUnchangedUiAsync();
+                if (!_originalWork.IsRetiring)
+                    await AwaitChatOriginalAsync(SetStatusAsync(persistedInputRefusal));
+                return;
+            }
+            if (admittedPersistedInput is null && !sendReportedFailure &&
+                committedUserMessageId is { } userMessageId && acceptedSend is { Consumed.AttachmentIds.Length: > 0 })
                 await AwaitChatOriginalAsync(AssociatePendingAttachmentsWithUserMessageAsync(userMessageId, acceptedSend, RequireChatOriginal().Token));
             // A refused preflight or a FAILED write after the presentation-only event never
             // owned a committed user message: keep the unsent text in the composer and in the
@@ -2259,6 +2396,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         }
         catch (OperationCanceledException originalCaughtCause)
         {
+            ReleaseOriginalInputDraftFence(acceptedSend);
             RetainHandledOriginalChatCause(originalCaughtCause);
             if (committedUserMessageId is null) await RestoreUnsentOriginalInstructionIfUnchangedUiAsync();
             var taskStopOwnsOutcome = IsOriginalTaskStopRequested(initialTaskObservation);
@@ -2267,6 +2405,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException or InvalidOperationException)
         {
+            ReleaseOriginalInputDraftFence(acceptedSend);
             RetainHandledOriginalChatCause(exception);
             if (originalConversation.Mode == HavenMode.Tasks && committedUserMessageId is null)
                 committedUserMessageId = await ResolvePersistedFailedUserMessageIdAsync(originalConversation.Id);
@@ -2276,6 +2415,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         }
         catch (AggregateException exception)
         {
+            ReleaseOriginalInputDraftFence(acceptedSend);
             // Original source and cleanup ledgers join their exact failures. A refusal
             // before input commitment still owns the accepted draft, even when joined.
             // Retain it before restoration/failure presentation so a publication failure cannot erase it.
@@ -2291,6 +2431,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         }
         finally
         {
+            ReleaseOriginalInputDraftFence(acceptedSend);
             var original = RequireChatOriginal();
             if (initialTaskObservation is not null)
             {

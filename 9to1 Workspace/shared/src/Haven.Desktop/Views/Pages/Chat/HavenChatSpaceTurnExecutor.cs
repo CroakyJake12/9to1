@@ -28,11 +28,28 @@ public sealed class HavenChatSpaceTurnExecutor(
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        var branch = request.BranchId ?? throw new InvalidOperationException("The original conversation branch is required before sending.");
+        var admittedInput = request.ExistingUserInput is null && request.Conversation is
+                { Mode: HavenMode.Chat, Kind: ConversationKind.Chat, IsTemporary: false, IsArchived: false } &&
+                _sessions.SupportsPersistedChatInputAdmission
+            ? new PersistedChatInputIntent(request.Conversation, branch, request.AttachmentIds)
+            : null;
+        if (admittedInput is not null) request = request with { AttachmentIds = admittedInput.AttachmentIds };
         var (prompt, images) = await ResolveAttachmentsAsync(request, cancellationToken).ConfigureAwait(false);
         var activeCapabilities = await ResolveActiveCapabilitiesAsync(request, cancellationToken).ConfigureAwait(false);
-
+        string? originalRefusal = null;
         var stream = _sessions.SendOnBranchAsync(
-            request.BranchId ?? throw new InvalidOperationException("The original conversation branch is required before sending."),
+            admittedInput,
+            admittedInput is null ? null : async (admission, token) =>
+            {
+                if (admission.Receipt is { } accepted)
+                {
+                    if (request.InputAccepted is { } acknowledge)
+                        await acknowledge(accepted.Message, token).ConfigureAwait(false);
+                }
+                else originalRefusal = admission.RefusalMessage;
+            },
+            branch,
             request.Conversation,
             prompt,
             request.Model,
@@ -58,6 +75,10 @@ public sealed class HavenChatSpaceTurnExecutor(
         {
             progress?.Report(item);
         }
+        // The controller already recovers a refused unaccepted input. Throw
+        // only after the exact original stream settled its explicit no-write
+        // disposition, rather than inventing capability/provider failure.
+        if (originalRefusal is not null) throw new InvalidOperationException(originalRefusal);
     }
 
     /// <summary>Collaborative turn through the canonical chat service. Participant execution,

@@ -319,7 +319,7 @@ public sealed partial class NewChatPage
         var target = CaptureOriginalConversationTarget();
         var text = _composerInput.Text;
         var revision = Volatile.Read(ref _originalComposerRevision);
-        var acceptedDraft = CaptureOriginalAcceptedSend(_conversation, revision, text, []);
+        var acceptedDraft = CaptureOriginalAcceptedSend(_conversation, revision, text, [], fencePersistedInput: false);
         lock (_originalSendGate)
         {
             if (!_nativeTaskFollowUpAdmissions.Add(target)) throw new InvalidOperationException("A follow-up is already pending for this task.");
