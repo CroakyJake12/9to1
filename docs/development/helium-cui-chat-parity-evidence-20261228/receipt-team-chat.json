@@ -1,0 +1,108 @@
+{
+  "schema": 1,
+  "captureId": "ba3b35ff74bc414a9c057bc1fcacff21",
+  "timestamp": "2026-12-28T23:11:18.1324416+00:00",
+  "platform": "Linux",
+  "build": {
+    "type": "Haven.Desktop.App",
+    "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+    "moduleVersionId": "04189a50-7c88-4c23-8b62-4987cabde10f"
+  },
+  "entryProduct": "haven",
+  "mounted": {
+    "shell": "UnifiedWorkspaceHost",
+    "edition": "Unified",
+    "routeCategory": "Spaces",
+    "appKey": "spaces",
+    "factoryOwner": {
+      "type": "Haven.Desktop.Services.SpacesBrowseAppContentFactory",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "04189a50-7c88-4c23-8b62-4987cabde10f"
+    },
+    "sessionOwner": {
+      "type": "Haven.Desktop.Services.SpacesBrowseAppContentSession",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "04189a50-7c88-4c23-8b62-4987cabde10f"
+    },
+    "status": "mounted",
+    "pageOwner": {
+      "type": "Avalonia.Controls.ContentControl",
+      "assembly": "Avalonia.Controls, Version=12.0.1.0, Culture=neutral, PublicKeyToken=c8d484a7012f9a8b",
+      "moduleVersionId": "ef9ebab0-d1f0-4a48-a08f-c21c8a839d53"
+    },
+    "directChildOwner": {
+      "type": "Haven.Desktop.Views.Pages.Spaces.SpacesHomePage",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "04189a50-7c88-4c23-8b62-4987cabde10f"
+    },
+    "layout": {
+      "truncated": false,
+      "sources": [
+        {
+          "dispatcher": "Haven.Desktop.Views.Pages.Spaces.SpacesHomePage",
+          "resource": {
+            "status": "matched-embedded-text",
+            "match": {
+              "name": "HavenOS.Apps.Spaces.UI.Home.SpacesHome.cui",
+              "assembly": "HavenOS.Spaces, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "moduleVersionId": "065c4150-28fc-4191-a9ff-11baa8c62d51",
+              "sha256": "1588B1A318DAABE54D26A9675DCDCB00D8FACA1EFF6B73003CCEFC754CE596DF",
+              "size": 56544
+            }
+          }
+        },
+        {
+          "dispatcher": "Haven.Desktop.Views.Pages.Chat.ChatSpacePage",
+          "resource": {
+            "status": "matched-embedded-text",
+            "match": {
+              "name": "HavenOS.Apps.Spaces.UI.Chat.ChatSpace.cui",
+              "assembly": "HavenOS.Spaces, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "moduleVersionId": "065c4150-28fc-4191-a9ff-11baa8c62d51",
+              "sha256": "7FB20B43EC1D82F82BD0E81E9A3B970F5FDCFCBA0B004988FBB9E4F14AD4153B",
+              "size": 4543
+            }
+          }
+        },
+        {
+          "dispatcher": null,
+          "resource": {
+            "status": "matched-embedded-text",
+            "match": {
+              "name": "Haven.Desktop.Chat.AssistantTeams.cui",
+              "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "moduleVersionId": "04189a50-7c88-4c23-8b62-4987cabde10f",
+              "sha256": "A81FD85391699429E6216CE1B149D7972CA9E2DE041E1C001A14AE204F2411F4",
+              "size": 4093
+            }
+          }
+        },
+        {
+          "dispatcher": "Haven.Desktop.Views.Pages.Chat.ChatTranscriptBindings",
+          "resource": {
+            "status": "admitted-compiled-embedded-document",
+            "compilerDeclaredSource": "UI/Chat/ChatTranscript.cui",
+            "compilerDeclaredSourceSha256": "340ba6c03bf423dddc01dda8268d137497dc33fe6db64dfc92e7dc190b7f5074",
+            "embeddedBundle": {
+              "Resource": "CUI.Compilation.v1",
+              "Assembly": "HavenOS.Spaces, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "AssemblyName": "HavenOS.Spaces",
+              "ModuleVersionId": "065c4150-28fc-4191-a9ff-11baa8c62d51",
+              "Sha256": "CB929A2F3CA9DB4FAB778C0C27F9A8B92487FBE2AE79B613465A3B4D57F83598",
+              "Size": 9525425
+            }
+          }
+        },
+        {
+          "dispatcher": "Haven.Desktop.Views.Pages.Chat.ChatComposerBindings",
+          "resource": {
+            "status": "unknown",
+            "reason": "no-embedded-provenance"
+          }
+        }
+      ],
+      "status": "observed-cui-roots"
+    },
+    "sharedOverlay": null
+  }
+}

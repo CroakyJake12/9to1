@@ -1,63 +1,60 @@
-# Helium Pass 3 — Shared Chat Transcript Parity Source Checkpoint (2026-12-28)
+# Helium Pass 3 — Shared Chat Transcript Parity (2026-12-28)
 
-- **Branch**: `helium/cui-chat-parity-20261228` (branched from verified Pass 2 commit `87ba26ddaad19c5970c347338ad8dae07e484d21`)
+- **Branch**: `helium/cui-chat-parity-20261228` (parent source checkpoint `c15fcb46ae936c87064c99ef8b339f40f3cffed5`, branched from verified Pass 2 `87ba26ddaad19c5970c347338ad8dae07e484d21`)
 - **Worktree**: `/home/jacob/Documents/GitHub/9to1-worktrees/helium-cui-chat-parity-20261228`
-- **Status**: **SOURCE / STATIC CHECKPOINT ONLY** — NOT yet built or natively executed because `/home/jacob/.local/state/9to1-sdk.lock` was held by Elliot / Terra guarded builds during this slice (PID `2218209` on `d19140827`, then PID `2225748` on `08fa37f92`). No SDK lock was acquired. No merge, push, install, or promote performed.
-- **Branch overlap check**: zero 3-dot merge-base file overlap against `main`, `c3b5ca894955659b832046488a8d874900f6aa94`, `d1914082765f9cd788624e203b752d5f1a1a7f51`, or any `refs/heads/dot/terra-*` branch. `NewChatPage*.cs` and `ChatSpaceController*.cs` were NOT modified (7 active branches overlap `NewChatPage.cs`).
+- **Status**: **BUILT & NATIVELY VERIFIED ON ISOLATED XVFB (`:196`)** under Elliot's granted serial SDK slot. SDK lock released immediately after build/fixture prep; no auto-reacquire. No merge, push, install, or promote performed. No user `:0` interaction, live profile access, provider inference, or fake tool/permission receipts.
+- **Branch overlap check**: zero 3-dot merge-base file overlap against `main`, `c3b5ca894955659b832046488a8d874900f6aa94`, `d1914082765f9cd788624e203b752d5f1a1a7f51`, or any `refs/heads/dot/terra-*` branch. `NewChatPage*.cs` and `ChatSpaceController*.cs` were NOT modified. Terra's closed Pass 2 DB (`/tmp/dot-terra-fourth-chat-review-20261228/profile/haven/haven.db`) remained SHA-256 `OK` throughout.
 
-## Source Changes
+## Serial SDK Slot Timing (UTC)
 
-1. **Shared CUI text selection theme tokens**
-   - `framework/CUI/Themes/CuiThemeResourceApplier.cs`: added `ApplyTextSelectionResources(resources, accent, panel, text, highContrast)` defining `CuiTextSelectionBrush` (`Blend(panel, accent, 0.44 dark / 0.30 light)` or opaque `accent` in high contrast) and contrast-checked `CuiTextSelectionForegroundBrush` (`>= 4.5:1` via `CuiContrast.EnsureForegroundContrast`). Called from both core theme setup and `ApplyProfessionalActions` (with `highContrast: false`, matching its line 769 guard).
-   - `framework/CUI/Themes/CuiCustomThemeResourceApplier.cs`: refreshes `CuiTextSelectionBrush` and `CuiTextSelectionForegroundBrush` after custom primary fills (`SolidColorBrush`, `LinearGradientBrush` midpoint stop, or safe `TryGetValue("CuiAccentPrimaryColor")` fallback).
+- `SDK_ACQUIRE_UTC`: `2026-12-28T23:06:26Z`
+- `APP_BUILD_DONE_UTC`: `2026-12-28T23:09:29Z` (`Haven.Desktop.csproj`, Release, `-f net10.0`, offline pinned `/home/jacob/.nuget/packages`, `-p:NuGetAudit=false`, `--floor-mib 8192`, `183.0s`, exit `0`, `0` errors, `1` pre-existing `WebRtcVadSharp` warning, `min_mem_available_mib: 15963`, `peak_process_tree_rss_mib: 839`)
+- `FIXTURE_BUILD_DONE_UTC`: `2026-12-28T23:09:34Z` (`SyntheticChatParityFixture.csproj`, Release, `--no-dependencies`, `5.1s`, exit `0`, `peak_process_tree_rss_mib: 105`)
+- `SDK_RELEASE_UTC`: `2026-12-28T23:09:34Z` (released before any Xvfb native runs)
+- Built `Haven.dll` SHA-256: `0a9d21715acc7969992ee198f6005b3d7cb528ff3355f253ea48576fd39e74ea`
+- Loaded `Haven.dll` MVID (from both route-owner receipts): `04189a50-7c88-4c23-8b62-4987cabde10f`
 
-2. **Visible selection & context-menu copy in shared `CuiMarkdownView`**
-   - `framework/CUI/Runtime/CuiMarkdownView.cs`:
-     - Added `ApplyTextSelection(SelectableTextBlock)` binding `SelectionBrushProperty` → `CuiTextSelectionBrush`, `SelectionForegroundBrushProperty` → `CuiTextSelectionForegroundBrush`, setting `Ibeam` cursor, and attaching a `ContextMenu` with `Copy` (enabled only when `!string.IsNullOrEmpty(block.SelectedText)`) and `Select all`.
-     - Applied to both `BuildInlineText` and `BuildEquation`.
-     - Bound `TextBox.SelectionBrushProperty` and `TextBox.SelectionForegroundBrushProperty` on read-only code blocks in `BuildCodeBlock`.
-     - Benefits Ordinary Chat, Team Chat, and Assistants simultaneously with no separate editor.
+## Source Changes (`c15fcb46a`)
 
-3. **Citation source tooltip in shared `ChatTranscript.cui`**
-   - `9to1 Workspace/Spaces/UI/Chat/ChatTranscript.cui`: added `Tooltip="{Binding citation.Source}"` to `chat-citation-chip` (verified `Tooltip` is a common property on `Container` in `CuiControlRegistry.cs:390,481`).
+1. **Shared CUI text selection theme tokens** (`framework/CUI/Themes/CuiThemeResourceApplier.cs`, `CuiCustomThemeResourceApplier.cs`): added `CuiTextSelectionBrush` and contrast-checked `CuiTextSelectionForegroundBrush` (`>= 4.5:1`), refreshed after custom fills.
+2. **Visible selection & context-menu copy** (`framework/CUI/Runtime/CuiMarkdownView.cs`): added `ApplyTextSelection(SelectableTextBlock)` (`Ibeam`, `SelectionBrush`/`SelectionForegroundBrush`, `ContextMenu` with `Copy` / `Select all`) on `BuildInlineText` and `BuildEquation`, plus `TextBox.SelectionBrush`/`SelectionForegroundBrush` on read-only code blocks in `BuildCodeBlock`.
+3. **Citation source tooltip** (`9to1 Workspace/Spaces/UI/Chat/ChatTranscript.cui`): added `Tooltip="{Binding citation.Source}"` on `chat-citation-chip`.
+4. **Opaque modal & `Escape` / backdrop / `Cancel` dismissal + opener focus restoration** (`9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Chat/ChatHavenScene.cs`): opaque `ChatModalCard` over translucent `CuiShellBrush` backdrop (`Opacity = 0.72d`), backdrop/outside-card click dismissal, tunnel `Key.Escape` handlers on popup surface and `transcript` in `ShowModal` and `ShowAnchoredChoiceMenu`, idempotent close helpers (`FinishModalClose`, `FinishChoicePopupClose`), and safe `RestoreOpenerFocus`.
 
-4. **Modal & choice popup `Escape` / backdrop / `Cancel` dismissal & focus restoration**
-   - `9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Chat/ChatHavenScene.cs`:
-     - `CreateModalOverlay`: when `TranscriptView is not null`, keeps outer `overlay` transparent (no `Opacity = .82d` dimming the card itself) so `ChatModalCard` renders 100% opaque.
-     - `ShowModal`: layers a theme-bound translucent Avalonia `Border` backdrop (`CuiShellBrush`, `Opacity = 0.72d`) behind `HavenSceneControl`, dismisses on backdrop press or clicks outside `card.Bounds`, attaches tunnel `Key.Escape` handlers on both `sceneControl` and `transcript`, focuses `sceneControl` on `DispatcherPriority.Input`, and uses idempotent `FinishModalClose` to detach handlers, clear logical parentage, and restore focus to the captured `opener` only if still visible/enabled/attached and no other modal/choice popup is open.
-     - `ShowAnchoredChoiceMenu`: adds `Focusable = true` on `border`, tunnel `Key.Escape` handlers on both `border` and `transcript`, focuses the first choice button on `DispatcherPriority.Input`, and uses idempotent `FinishChoicePopupClose` with safe opener focus restoration.
-     - `Dispose()`: closes active choice and modal popups with `restoreFocus: false`.
+## Native Xvfb Verification Results (Isolated `:196`, Disposable Profile `/tmp/helium-cui-chat-parity-profile-20261228`)
 
-## Assistants Transcript Parity Audit (No Premature Migration)
+Fixture seeded via canonical Haven repositories (`SyntheticChatParityFixture.dll`, receipt `docs/development/helium-cui-chat-parity-evidence-20261228/fixture-receipt.json`; conversation `c2316306-a81d-431a-aaea-4d87116b0d44`, `Main` branch `37a7e784-0e56-485a-8a2a-a958b0cbec67`, `SYNTHETIC parity fork` branch `dcbd73b5-fb85-4641-8dcb-2aceb364dc84`). All three process runs exited cleanly (`app-fresh.exit = 0`, `app-parity.exit = 0`, `app-cold.exit = 0`).
 
-- `9to1 Workspace/Assistants/NativeUI/HavenOS.Assistants.NativeUI.csproj` references `HavenOS.Assistants.Core`, `Haven.UI`, `HavenOS.Assistants.Migration.Contracts`, and `CakeOS.Cui.Runtime` — it does **not** reference `Haven.Desktop` or `HavenOS.Spaces` (where `ChatTranscriptCuiView` and `ChatTranscript.cui` currently live).
-- `9to1 Workspace/Assistants/NativeUI/UI/AssistantConversation.cui` interleaves branch search, project selection, draft attachment details, task progress, cold task recovery, and branch controls around `assistant-message-history`, and `AssistantsNativeCuiSurface.Markdown.cs` enforces strict `IsOriginalMarkdownCurrent` driver identity checks (`view.DataContext` binding to `AssistantMessagePresentation` inside `_richConversationScene`).
-- Verified `AssistantConversationPresentation.cs:102-104`: `ThinkingDelta` sets only `Progress = new(null, "🧠", "Thinking")` — raw reasoning deltas are never exposed.
-- Assistants automatically gains the shared `CuiMarkdownView` selection/copy theme treatment (`CuiTextSelectionBrush` / `CuiTextSelectionForegroundBrush` / `ContextMenu`). Converging `assistant-message-history` onto `ChatTranscript.cui` requires lifting the shared transcript package into a lower assembly shared with `HavenOS.Assistants.NativeUI` while preserving `IsOriginalMarkdownCurrent` and all surrounding sections — tracked as an explicit follow-up dependency.
+### Passed Checks
+- **Route-owner receipts** (`receipt-team-chat.json`, `receipt-ordinary-chat.json`): shell `UnifiedWorkspaceHost`, `directChildOwner: SpacesHomePage`, MVID `04189a50-7c88-4c23-8b62-4987cabde10f`, `ChatSpace.cui` SHA-256 prefix `7FB20B43EC1D82F8`, `SpacesHome.cui` SHA-256 prefix `1588B1A318DAABE5`.
+- **Visible selection highlight** (`12-team-select-all.png`, `19-ordinary-code-selection.png`): `CuiTextSelectionBrush` / `CuiTextSelectionForegroundBrush` visibly highlighted both `SelectableTextBlock` (`Select all` context menu) and read-only `csharp` code block (`string` double-click).
+- **Private X11 clipboard readback (`read_x11_clipboard.py` via GTK3 `gi`)**:
+  - Team Chat context-menu `Copy` (`11-team-context-menu.png` -> `12-team-select-all.png`): `'Plain text with bold, italic, inline code, and example link (https://example.invalid/synth).'`
+  - Ordinary Chat fenced code-block `Copy`: `'public static string SyntheticGreeting(string name) => $"Hello, {name}!";'`
+  - Ordinary Chat user message `Copy` button: `'SYNTHETIC user record FIRST (equal timestamp, sequence 1). No model or tool was invoked.'`
+- **Modal & choice menu dismissal + opener focus restoration**:
+  - `Message sources` modal (`20-ordinary-sources-open.png`): opaque card over dimmed backdrop, displaying `ROOT-parity-source.txt` and SHA-256.
+  - `Escape` (`21-ordinary-sources-esc.png`), backdrop click (`22-ordinary-sources-backdrop.png`), and `Cancel` (`27-ordinary-sources-cancel.png`) all dismissed the modal and restored focus ring onto `Sources`.
+  - `Branch` anchored choice menu (`23-ordinary-branch-menu.png`): `Escape` dismissed menu and restored focus ring onto `Branch` (`24-ordinary-branch-esc.png`).
+- **Equal-timestamp ordering, markdown, hidden reasoning, branch isolation, cold reopen**:
+  - Equal-timestamp user record rendered strictly before assistant record on both Team (`09-team-synth-root.png`) and Ordinary Chat (`18-ordinary-root.png`).
+  - Heading, **bold**, *italic*, `inline code`, link, bullets, table, `E = mc²` equation, `csharp` fenced code block, and `"Stopped · partial response"` rendered properly.
+  - `SYNTHETIC-HIDDEN-REASONING-MUST-NOT-RENDER` did **not** appear anywhere.
+  - Cold reopen (`28-cold-start.png`) restored `Main` with `ROOT-parity-pending.txt` + `SYNTHETIC ROOT parity draft - do not send`.
+  - Team Chat branch switch to `SYNTHETIC parity fork` (`29-cold-team-fork.png`) showed only fork assistant record, `FORK-parity-source.txt` + `ROOT-parity-source.txt`, and `SYNTHETIC FORK parity draft - do not send` (zero cross-branch projection).
+- **Evidence bundle**: `docs/development/helium-cui-chat-parity-evidence-20261228/` (all files `0644` + `SHA256SUMS`).
 
-## Static Verification Completed (No Build/Runtime Claim)
-
-- `python3 -B eng/spec-coverage/surface_conformance.py check`: exit `0` (`own .cui 129 (was 73) | mirror .cui 1784 (was 1784) | foreign 76 (was 93, shell 42)`).
-- `git diff --check`: exit `0`.
-- 3-dot merge-base overlap check against `main`, `c3b5ca894`, `d19140827`, and all `refs/heads/dot/terra-*`: zero overlap.
-- Prepared (outside repo, unexecuted) native verification tools in conversation scratch:
-  - `read_x11_clipboard.py` (reads private Xvfb clipboard via installed GTK3 `gi` bindings; `xclip`/`xsel` not installed).
-  - `SyntheticChatParityFixture.cs` (standalone canonical-repository fixture builder for a closed mode-700 `/tmp/helium-*` profile: equal-timestamp branch sequence, synthetic assistant markdown/heading/table/equation/fenced-code-block, recorded `citations`, completed + failed/follow-up `toolActivities`, `responseState: "Stopped"` + `isPartial: true`, dummy `thinking` string verifying hidden-reasoning exclusion, and distinct root/fork attachments & drafts).
-
-## Next SDK Slot Request (for Elliot)
-
-When `/home/jacob/.local/state/9to1-sdk.lock` is free:
-1. Run one guarded offline Release build of `9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj` (`-c Release -m:1 -p:UseSharedCompilation=false -f net10.0 -p:EnableWindowsTargeting=true -p:RestoreSources=/home/jacob/.nuget/packages -p:NuGetAudit=false`, `--floor-mib 8192`).
-2. Seed a fresh closed mode-700 `/tmp/helium-cui-chat-parity-profile` via `SyntheticChatParityFixture.cs` (no provider/tool execution).
-3. Verify on private Xvfb:
-   - Visible `CuiTextSelectionBrush` highlight + `Ctrl+C` + context-menu `Copy` + real X11 clipboard readback via `read_x11_clipboard.py` in Ordinary and Team Chat (plus code-block `Copy`).
-   - `Message sources` modal (`Escape`, backdrop click, `Cancel`, opaque card, focus restored to opener) and `ShowAnchoredChoiceMenu` (`Escape`, outside click, selection, focus restored).
-   - User + assistant messages, headings/tables/equations/code blocks, `[N]` citation chips + source tooltip, completed + failed/follow-up tool-activity disclosures, visible `"Stopped · partial response"` status, absence of `SYNTHETIC-HIDDEN-REASONING-MUST-NOT-RENDER`, equal-timestamp canonical branch order, zero cross-branch projection, wide (`1440x900`) and narrow (`720x760`) layouts, route-owner receipts, and normal close + cold reopen (`exit 0`).
-
-## Open Blockers / Dependencies
-
-- **Blocked on SDK lock**: build & native Xvfb verification pending Elliot releasing `~/.local/state/9to1-sdk.lock`.
-- **Ordinary Chat inline attachment/citation chips**: `NewChatPage.cs:2770` overlaps 7 Terra/combined branches; defer adding `Attachments`/`Citations` to `ChatSceneMessage` until Terra merges.
-- **Team Chat code-block `Ask to run` / `Ask to apply`**: `CuiMarkdownView` displays those buttons; `ChatSpacePage.cs` handles `Copy` only until a Team composer draft-staging adapter exists.
-- **Assistants live transcript convergence**: deferred until shared transcript owner moves below `Haven.Desktop` / `HavenOS.Spaces` and preserves `IsOriginalMarkdownCurrent`.
-- **Remaining legacy deletions**: deferred until common `ChatTranscript.cui` parity is built and natively verified.
+### Real Native Issues Confirmed (Open / Next Slices)
+1. **Team Chat `Copy` button no-op (confirmed live)**: clicking user message `Copy` button at `(1062, 386)` on `12-team-select-all.png` left X11 clipboard stale at `'Plain text with bold, italic, inline code, and example link (https://example.invalid/synth).'` — caused by `PlatformShellService.SetClipboardTextAsync` returning `Task.CompletedTask` (`TeamChatPageFactory.cs:81` passes it to `ChatSpacePage`, so both `ChatSpaceController.CopyMessageAsync` and `OnTranscriptCodeActionRequested` hit the no-op stub).
+2. **Transcript vertical scroll / composer overlap (confirmed live on both surfaces)**:
+   - On `09-team-synth-root.png`, `14-team-scrolled.png`, `15-team-scroll2.png`, `18-ordinary-root.png`, `25-ordinary-scrolled.png`, and `26-ordinary-narrow.png` (`720x760`), the transcript below the `csharp` code block — including `[1]`/`[2]` citation chips and tool-activity disclosure cards — was covered by the bottom composer/status area and did not scroll upward on wheel events at `(900, 500)`, `(1380, 400)`, or `(800, 500)`.
+   - On `18-ordinary-root.png` (`1440x900`) and `26-ordinary-narrow.png` (`720x760`), `"Add a model or connect a provider to start chatting. Manage local models"` visually overlapped the code block / table border.
+   - Because citations `[1]`/`[2]` and tool-activity disclosures sat below the un-scrolled fold, their hover tooltip and auto-expanded failure card were **not** visually proven in this run (source/fixture-verified only until transcript scrolling is fixed).
+3. **Review 14 P1 progress regression**: `ChatTranscript.cui:37-50` + `ChatTranscriptBindings.cs:156-188,289` flatten all stages into one indented bordered panel with duplicate live status (`Show progress` + `StageText`).
+4. **Review 14 Team Chat debug UI** (`07-team.png`, `09-team-synth-root.png`): raw `Assistant teams` GUID/namespace editor, empty toolbar dropdowns, `Send to team` / `Run next assignment` / `Run procedure` buttons — to be replaced per owner direction by top-middle `Single Model | Team | Swarm` switcher with visual setup.
+5. **Unchanged external/follow-up dependencies**:
+   - P0 Review 14 `GeneratedContentSlot` already-has-visual-parent crash (`22:52:11`) is assigned separately to Terra Haven; not modified here.
+   - Ordinary Chat inline attachment/citation chips blocked on `NewChatPage.cs` overlap (7 Terra/combined branches).
+   - Assistants live transcript convergence blocked on moving `ChatTranscript.cui` below `Haven.Desktop` / `HavenOS.Spaces` while preserving `IsOriginalMarkdownCurrent`.
+   - Team Chat code-block `Ask to run` / `Ask to apply` remain unimplemented pending a Team composer draft-staging adapter.
+   - Remaining Pass 1 legacy scene deletions deferred until parity and scrolling are verified.
