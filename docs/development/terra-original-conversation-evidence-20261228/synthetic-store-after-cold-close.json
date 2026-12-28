@@ -1,0 +1,38 @@
+{
+  "observationTimeUtc": "2026-12-28T20:57:54.145061+00:00",
+  "source": "actual owner-only disposable UI-created store after normal cold reopen and close; SQLite immutable read-only, no remaining WAL",
+  "rows": [
+    {
+      "conversationId": "03c7ecf6-a22e-4a96-96e6-4cbafcd12a38",
+      "mode": 0,
+      "kind": 0,
+      "temporary": 0,
+      "archived": 0,
+      "spaceId": "b1000000-0000-0000-0000-000000000005",
+      "branchId": "bf17075a-024f-4e33-a3f3-13842ad72fe3",
+      "branchName": "Main",
+      "currentBranch": 1,
+      "syntheticDraft": "Synthetic command owner draft A",
+      "messageCount": 0
+    },
+    {
+      "conversationId": "86149b2d-30f5-4bd0-9218-aaf4a41456be",
+      "mode": 0,
+      "kind": 0,
+      "temporary": 0,
+      "archived": 0,
+      "spaceId": "b1000000-0000-0000-0000-000000000005",
+      "branchId": "6a5f391c-903f-4593-8d65-5471edf73a45",
+      "branchName": "Main",
+      "currentBranch": 1,
+      "syntheticDraft": "Synthetic command owner draft B",
+      "messageCount": 0
+    }
+  ],
+  "counts": {
+    "conversations": 2,
+    "drafts": 2,
+    "branches": 2,
+    "messages": 0
+  }
+}
