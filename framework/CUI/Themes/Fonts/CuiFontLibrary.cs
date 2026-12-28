@@ -357,8 +357,13 @@ public static partial class CuiFontLibrary
         byName[defaultEntry.Name] = defaultEntry;
         byName[DefaultCodeName] = new(DefaultCodeName, CuiFontOrigin.BuiltIn, false,
             new FontFamily(BundledCodeFamily), [new(FontStyle.Normal, FontWeight.Normal, FontStretch.Normal)], []);
+        // A pre-existing personal import keeps its original identity. Otherwise
+        // use the bundled faces consistently, including on machines with an older system copy.
         if (installed is not null)
         {
+            foreach (var entry in IncludedFamilies())
+                if (!local.Any(item => entry.Name.Equals(item.Name, StringComparison.OrdinalIgnoreCase)))
+                    byName.TryAdd(entry.Name, entry);
             foreach (var entry in installed.Families)
             {
                 if (!byName.ContainsKey(entry.Name)) byName[entry.Name] = entry;

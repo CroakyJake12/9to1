@@ -154,6 +154,12 @@ public sealed class NotesTextRun
     /// Gets or sets whether bold is applied.
     /// </summary>
     public bool Bold { get; set; }
+    /// <summary>Exact authored weight. Older documents only carry the bold bit.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? FontWeight { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int EffectiveFontWeight => FontWeight is >= 1 and <= 1000 && (FontWeight.Value >= 600) == Bold
+        ? FontWeight.Value : Bold ? 700 : 400;
     /// <summary>
     /// Gets or sets whether italic is applied.
     /// </summary>

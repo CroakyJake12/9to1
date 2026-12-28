@@ -216,6 +216,17 @@ public sealed partial class WriteDocumentEditor
     }
 
     public void SetFontFamily(string value) => SetRun(run => run.FontFamily = string.IsNullOrWhiteSpace(value) ? "Montserrat" : value.Trim(), "Changed font");
+    public void SetFontFace(string family, int weight)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(family);
+        if (weight is < 1 or > 1000) throw new ArgumentOutOfRangeException(nameof(weight));
+        SetRun(run =>
+        {
+            run.FontFamily = family.Trim();
+            run.Bold = weight >= 600;
+            run.FontWeight = weight;
+        }, "Changed font weight");
+    }
     public void SetFontSize(double value) => SetRun(run => run.FontSize = Math.Clamp(Finite(value, run.FontSize), 4, 300), "Changed font size");
     public void SetForeground(string value) => SetRun(run => run.Foreground = NormaliseColour(value, run.Foreground), "Changed text colour");
     public void SetBackground(string value) => SetRun(run => run.Background = NormaliseColour(value, run.Background), "Changed highlight");
@@ -872,7 +883,7 @@ public sealed partial class WriteDocumentEditor
     }
     private void ApplyCharacterFormatting(NotesBlock block, NotesTextRun run, WriteCharacterFormat format, bool value) { if (!HasSelection) { SetCharacter(run, format, value); return; } foreach (var selected in SelectedFormattingRuns(block)) SetCharacter(selected, format, value); }
     private static bool CharacterEnabled(NotesTextRun run, WriteCharacterFormat format) => format switch { WriteCharacterFormat.Bold => run.Bold, WriteCharacterFormat.Italic => run.Italic, WriteCharacterFormat.Underline => run.Underline, WriteCharacterFormat.StrikeThrough => run.StrikeThrough, _ => false };
-    private static void SetCharacter(NotesTextRun run, WriteCharacterFormat format, bool value) { switch (format) { case WriteCharacterFormat.Bold: run.Bold = value; break; case WriteCharacterFormat.Italic: run.Italic = value; break; case WriteCharacterFormat.Underline: run.Underline = value; break; case WriteCharacterFormat.StrikeThrough: run.StrikeThrough = value; break; } }
+    private static void SetCharacter(NotesTextRun run, WriteCharacterFormat format, bool value) { switch (format) { case WriteCharacterFormat.Bold: run.FontWeight = null; run.Bold = value; break; case WriteCharacterFormat.Italic: run.Italic = value; break; case WriteCharacterFormat.Underline: run.Underline = value; break; case WriteCharacterFormat.StrikeThrough: run.StrikeThrough = value; break; } }
     private void SetRun(Action<NotesTextRun> apply, string reason)
     {
         if (HasDocumentSelection)
@@ -952,7 +963,7 @@ public sealed partial class WriteDocumentEditor
 
     private static int CommonPrefix(string a, string b) { var n = 0; while (n < Math.Min(a.Length, b.Length) && a[n] == b[n]) n++; return n; }
     private static int CommonSuffix(string a, string b, int prefix) { var n = 0; var limit = Math.Min(a.Length, b.Length) - prefix; while (n < limit && a[^(n + 1)] == b[^(n + 1)]) n++; return n; }
-    private static NotesTextRun CloneRun(NotesTextRun run) => new() { Id = run.Id, Text = run.Text, FontFamily = run.FontFamily, FontSize = run.FontSize, Bold = run.Bold, Italic = run.Italic, Underline = run.Underline, StrikeThrough = run.StrikeThrough, Foreground = run.Foreground, Background = run.Background, Link = run.Link, Language = run.Language };
+    private static NotesTextRun CloneRun(NotesTextRun run) => new() { Id = run.Id, Text = run.Text, FontFamily = run.FontFamily, FontSize = run.FontSize, Bold = run.Bold, FontWeight = run.FontWeight, Italic = run.Italic, Underline = run.Underline, StrikeThrough = run.StrikeThrough, Foreground = run.Foreground, Background = run.Background, Link = run.Link, Language = run.Language };
 
 
     private static NotesDocument Clone(NotesDocument document) => JsonSerializer.Deserialize<NotesDocument>(JsonSerializer.Serialize(document, JsonOptions), JsonOptions) ?? throw new InvalidDataException("Write document state could not be cloned.");

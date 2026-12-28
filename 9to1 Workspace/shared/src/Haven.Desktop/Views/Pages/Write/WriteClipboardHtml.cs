@@ -57,7 +57,7 @@ internal sealed class WriteClipboardHtml
 
     private static NotesTextRun Inherit(NotesTextRun from, string text = "") => new()
     {
-        Text = text, FontFamily = from.FontFamily, FontSize = from.FontSize, Bold = from.Bold, Italic = from.Italic,
+        Text = text, FontFamily = from.FontFamily, FontSize = from.FontSize, Bold = from.Bold, FontWeight = from.FontWeight, Italic = from.Italic,
         Underline = from.Underline, StrikeThrough = from.StrikeThrough, Foreground = from.Foreground,
         Background = from.Background, Link = from.Link, Language = from.Language
     };
@@ -128,7 +128,7 @@ internal sealed class WriteClipboardHtml
             }
             if (tag == "li") _pendingMarker = MarkerFor(element);
         }
-        if (tag is "b" or "strong") run.Bold = true;
+        if (tag is "b" or "strong") { run.Bold = true; run.FontWeight = null; }
         if (tag is "i" or "em") run.Italic = true;
         if (tag == "u") run.Underline = true;
         if (tag is "s" or "strike" or "del") run.StrikeThrough = true;
@@ -179,7 +179,10 @@ internal sealed class WriteClipboardHtml
             var lower = value.ToLowerInvariant();
             switch (pair[..separator].Trim().ToLowerInvariant())
             {
-                case "font-weight": run.Bold = lower is "bold" or "bolder" || int.TryParse(value, out var w) && w >= 600; break;
+                case "font-weight":
+                    run.FontWeight = int.TryParse(value, out var w) && w is >= 1 and <= 1000 ? w : null;
+                    run.Bold = lower is "bold" or "bolder" || run.FontWeight >= 600;
+                    break;
                 case "font-style": run.Italic = lower is "italic" or "oblique"; break;
                 case "text-decoration": case "text-decoration-line":
                     run.Underline |= lower.Contains("underline", StringComparison.Ordinal);
@@ -253,7 +256,8 @@ internal sealed class WriteClipboardHtml
                 html.Append("<span style=\"");
                 if (SafeFamily(run.FontFamily)) html.Append($"font-family:{run.FontFamily};");
                 if (run.FontSize is >= 4 and <= 200) html.Append(FormattableString.Invariant($"font-size:{run.FontSize}px;"));
-                if (run.Bold) html.Append("font-weight:bold;");
+                if (run.FontWeight != null) html.Append($"font-weight:{run.EffectiveFontWeight};");
+                else if (run.Bold) html.Append("font-weight:bold;");
                 if (run.Italic) html.Append("font-style:italic;");
                 if (run.Underline || run.StrikeThrough)
                     html.Append("text-decoration:").Append(run.Underline ? " underline" : "").Append(run.StrikeThrough ? " line-through" : "").Append(';');

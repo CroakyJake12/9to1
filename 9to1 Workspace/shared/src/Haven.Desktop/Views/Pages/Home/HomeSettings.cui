@@ -880,7 +880,7 @@
                         Selected="{Binding face.Active}" Interactive="{Binding face.CanChoose}" HorizontalContentAlignment="Stretch"
                         Background="Transparent" Padding="14 10" MinHeight="48" CornerRadius="12" BorderWidth="0" Margin="0 1">
                   <Container Type="Grid" ColumnSizes="1fr 1fr Auto" CellGap="12" IsHitTestVisible="False">
-                    <Text Text="{Binding face.Name}" FontSize="14" FontWeight="600" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <Text Text="{Binding face.Name}" FontFamily="{Binding face.Name}" FontSize="16" FontWeight="500" VerticalAlignment="Center" TextWrapping="Wrap" />
                     <Text Column="1" Text="Aa Bb Cc  123" FontFamily="{Binding face.Name}" FontSize="17" FontWeight="500" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                     <Text Column="2" Text="{Binding face.Source}" FontSize="12" FontWeight="550" VerticalAlignment="Center" IsVisible="{Binding FontsWide, fallback=true}" />
                   </Container>

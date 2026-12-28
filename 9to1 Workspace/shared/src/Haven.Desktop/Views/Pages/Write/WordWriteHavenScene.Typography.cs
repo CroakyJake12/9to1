@@ -13,7 +13,8 @@ internal sealed partial class WordWriteHavenScene
     internal event Action<HavenElement>? FocusRequested;
     private static string[] DocumentFonts() =>
         new[] { "Montserrat", "Carlito", "Calibri" }
-          .Concat(CuiFontLibrary.GetFamilies().Select(f => f.Name))
+          .Concat(CuiFontLibrary.GetFamilies().OrderBy(f => f.Origin != CuiFontOrigin.BuiltIn)
+              .Select(f => f.Name))
           .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
     private void Searchable(Select field, Typography type)
@@ -34,7 +35,7 @@ internal sealed partial class WordWriteHavenScene
             Typography.Family => "Find a font",
             _ => "Font size"
         };
-        var popup = ToolCard(anchor, "Write.Format." + type, label, type == Typography.Size ? 190 : 266, 432);
+        var popup = ToolCard(anchor, "Write.Format." + type, label, type == Typography.Size ? 190 : type == Typography.Family ? 318 : 266, 440);
         var search = Field("Write.Format.Search." + type, label, type == Typography.Size ? "Size in points" : label);
         var card = popup.Card;
         card.Add(search);
@@ -45,6 +46,34 @@ internal sealed partial class WordWriteHavenScene
             Typography.Family => DocumentFonts(),
             _ => CommonSizes
         };
+        var active = editor.FormattingAtSelection().First;
+        void ShowWeights(string family, int[] weights)
+        {
+            foreach (var child in card.Children.Skip(1).ToArray()) card.Remove(child);
+            card.ScrollY = 0;
+            var back = Btn("Write.Font.Back", "All fonts");
+            back.IconKey = "arrow-left";
+            back.Invoked += (_, _) => OwnOriginalCallback(Rebuild);
+            card.Add(back);
+            foreach (var weight in weights)
+            {
+                var label = weight switch
+                {
+                    100 => "Thin", 200 => "Extra light", 300 => "Light", 400 => "Regular",
+                    500 => "Medium", 600 => "Semi bold", 700 => "Bold", 800 => "Extra bold",
+                    900 => "Black", 1000 => "Extra black", _ => "Weight"
+                };
+                var face = Btn($"Write.Font.Weight.{weight}", $"{family} · {label} {weight}");
+                face.SetValue(HavenProperties.FontFamily, family);
+                face.SetValue(HavenProperties.FontWeight, weight);
+                face.SetValue(HavenProperties.FontSize, 15d);
+                if (active?.FontFamily == family && active.EffectiveFontWeight == weight) face.IconKey = "check";
+                face.Invoked += (_, _) => OwnOriginalCallback(() =>
+                    CommitTool(popup, editor, () => editor.SetFontFace(family, weight)));
+                card.Add(face);
+            }
+        }
+
         void Rebuild()
         {
             foreach (var child in card.Children.Skip(1).ToArray()) card.Remove(child);
@@ -71,14 +100,18 @@ internal sealed partial class WordWriteHavenScene
                 matches = [value.ToString("0.##", CultureInfo.InvariantCulture)];
             }
             int index = 0;
-            foreach (var name in matches.Take(48))
+            // Decorative Rubik families stay searchable but take a single
+            // disclosure when browsing, so the base family stays easy to find.
+            if (type == Typography.Family && term.Length == 0)
+                matches = matches.Where(name => !name.StartsWith("Rubik ", StringComparison.Ordinal));
+            foreach (var name in matches.Take(64))
             {
                 var style = type == Typography.Style ? styles.First(s => s.Name == name) : null;
                 var title = type == Typography.Size ? name + " pt" : name;
                 var row = Btn($"Write.Format.Result.{index++}", title);
                 row.SetValue(HavenProperties.MinHeight, HavenLength.Px(32));
-                row.SetValue(HavenProperties.FontSize, style is null ? 13d : Math.Clamp(style.Character.FontSize * .8, 13, 20));
-                row.SetValue(HavenProperties.FontWeight, style?.Character.Bold == true ? 700 : 500);
+                row.SetValue(HavenProperties.FontSize, style is null ? (type == Typography.Family ? 16d : 13d) : Math.Clamp(style.Character.FontSize * .8, 13, 20));
+                row.SetValue(HavenProperties.FontWeight, style?.Character.EffectiveFontWeight ?? (type == Typography.Family ? 400 : 500));
                 if (type == Typography.Family || style is not null)
                     row.SetValue(HavenProperties.FontFamily, style?.Character.FontFamily ?? name);
                 row.Invoked += (_, _) => OwnOriginalCallback(() => CommitTool(popup, editor, () =>
@@ -87,7 +120,31 @@ internal sealed partial class WordWriteHavenScene
                     else if (type == Typography.Family) editor.SetFontFamily(name);
                     else if (TrySize(name, out var points)) editor.SetFontSize(points);
                 }));
-                card.Add(row);
+                var weights = type == Typography.Family ? CuiFontLibrary.AvailableWeights(name, active?.Italic == true) : [];
+                if (weights.Length > 1)
+                {
+                    var group = new Container { Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
+                    group.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+                    group.Add(row);
+                    var more = Btn($"Write.Font.Faces.{index}", "Weights");
+                    more.Accessibility.AccessibleName = $"Choose a weight for {name}";
+                    more.SetValue(HavenProperties.Column, 1);
+                    more.Invoked += (_, _) => OwnOriginalCallback(() => ShowWeights(name, weights));
+                    group.Add(more);
+                    card.Add(group);
+                }
+                else card.Add(row);
+                if (type == Typography.Family && name == "Rubik" && term.Length == 0)
+                {
+                    var variants = Btn("Write.Font.RubikVariants", "Rubik variants");
+                    variants.IconKey = "chevron-right";
+                    variants.Invoked += (_, _) => OwnOriginalCallback(() =>
+                    {
+                        search.Text = "Rubik";
+                        FocusRequested?.Invoke(search);
+                    });
+                    card.Add(variants);
+                }
             }
             if (index == 0) card.Add(Caption("No match. Try another name."));
         }

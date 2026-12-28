@@ -63,6 +63,8 @@ internal sealed partial class WordWriteHavenScene
             DocumentOmnibar.ConfigureChoice(familyChoice, 136);
             familyChoice.SelectionChanged += (_, _) => OwnOriginalCallback(() =>
             { if (_editor == editor && familyChoice.SelectedItem is { } family) { editor.SetFontFamily(family); FocusDocumentRequested?.Invoke(); } });
+            familyChoice.SetValue(HavenProperties.FontFamily, run?.FontFamily ?? "Montserrat");
+            familyChoice.SetValue(HavenProperties.FontWeight, run?.EffectiveFontWeight ?? 400);
             Searchable(familyChoice, Typography.Family);
             RibbonContent.Add(familyChoice);
         }
