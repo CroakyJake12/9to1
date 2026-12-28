@@ -108,7 +108,7 @@ internal sealed partial class HomeSettingsDestinationPage
         if (command is "Sidebar.Stay" or "Sidebar.Discard" or "Sidebar.SaveAndLeave")
             return new(ResolveSidebarExitAsync(command, token));
         if (command is "Sidebar.Save" or "Sidebar.Reload")
-            return new(RunAuthorizedAsync(inner => SaveSidebarAsync(command == "Sidebar.Save", inner), token));
+            return new(RunSidebarActionAsync(command == "Sidebar.Save", token));
         _sideMessage = "";
         var selected = SelectedSideItem;
         _sideTyping = false;
@@ -252,6 +252,26 @@ internal sealed partial class HomeSettingsDestinationPage
         if (!HomeSidebarItem.IsLabel(label))
         { _sideMessage = "Enter a short name of up to 80 characters."; FocusSideControl(_sideName); return; }
         InsertSide(new(Guid.NewGuid().ToString("N"), label, "globe", Target: address!.Value), PreviewRows().Count);
+    }
+
+    // An owner-admission refusal previously returned without feedback, leaving
+    // a dirty draft that looked as if Save had been ignored. Keep the same
+    // admission and guarded store; only surface the refusal to the user.
+    private async Task RunSidebarActionAsync(bool save, CancellationToken token)
+    {
+        var invoked = false;
+        var generation = _generation;
+        await RunAuthorizedAsync(async inner =>
+        {
+            invoked = true;
+            await SaveSidebarAsync(save, inner);
+        }, token);
+        if (!invoked && !token.IsCancellationRequested && _active && IsAlive &&
+            generation == _generation && _category == "layout")
+        {
+            _sideMessage = "The current profile is unavailable. Reopen Home and try again.";
+            PublishSidebar();
+        }
     }
 
     private async Task SaveSidebarAsync(bool save, CancellationToken token)
