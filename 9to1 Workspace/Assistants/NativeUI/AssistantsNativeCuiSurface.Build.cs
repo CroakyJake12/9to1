@@ -11,7 +11,7 @@ public sealed partial class AssistantsCuiBindings
     private bool _hasProjectOwner;
     private bool _buildBusy;
     private AssistantBuildReview? _buildReview;
-    internal string BuildGoal { get; private set; } = "Check the published build and patch, then suggest a focused follow-up task.";
+    internal string BuildGoal { get; private set; } = "Verify the patch and publish. Suggest one new manual acceptance check for this completed change.";
     internal AssistantBuildReview? BuildReview => _buildReview;
 
     internal void SetBuildOptions(bool available, bool projects)
@@ -31,6 +31,7 @@ public sealed partial class AssistantsCuiBindings
     private void RefreshBuild()
     {
         Set("ShowProjectTasks", _hasProjectOwner);
+        Set("ShowProjectSetupHint", _hasBuildTools && !_hasProjectOwner);
         Set("ShowBuildTools", _hasBuildTools);
         Set("BuildCheckOpen", _buildReview != null);
         Set("CanCheckBuild", IsActionAvailable("assistants.build.inspect") == true);

@@ -27,8 +27,9 @@
         </Container>
         <Container Type="Vertical Stack" CellGap="10" Padding="20" CornerRadius="17" Background="{Resource CuiPanelBrush}" Active="{Binding ShowProjectSelection}" id="assistant-project-selection">
           <Text Text="{Binding ProjectSelectionTitle}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
-          <Text Text="Choose a project to continue working on it or open it in Dev." TextWrapping="Wrap" />
+          <Text Text="Choose a project to continue working on it or open it in Build." TextWrapping="Wrap" />
           <Text Text="{Binding ProjectSelectionStatus}" TextWrapping="Wrap" AccessibleName="Canonical project selection status" />
+          <Button id="project-library" action="assistants.project.library" Active="{Binding ShowProjectLibrary}" Interactive="{Binding CanAdvanceProjectLibrary}" Content="{Binding ProjectLibraryAction}" HorizontalAlignment="Left" AccentRole="Primary" />
           <Input id="project-title-search" Type="Text" PlaceholderText="Search saved project titles" AccessibleName="Search saved project titles" Value="{Binding ProjectSearchText, Mode=TwoWay}" Interactive="{Binding CanSearchProjects}" />
           <Button action="assistants.project.search" Interactive="{Binding CanSearchProjects}">Search saved projects</Button>
           <Repeat Source="{Binding ProjectChoices}" As="project" Key="{Binding project.Id}">

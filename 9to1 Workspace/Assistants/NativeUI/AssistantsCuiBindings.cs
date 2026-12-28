@@ -38,6 +38,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     private string _pendingProjectSubmissionTitle = "";
     private bool _projectOpensDevelopment;
     private string _projectStatus = "";
+    private string? _projectLibraryAction;
     private IReadOnlyList<OriginalProjectRow> _projectRows = [];
     private IReadOnlyList<AssistantCompatibleConversationCheckpoint> _compatiblePending = [];
     private IReadOnlyList<CompatiblePendingRow> _compatiblePendingRows = [];
@@ -89,7 +90,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     public AssistantsWorkspaceSnapshot Snapshot => Current ? _snapshot : AssistantsWorkspaceSnapshot.Empty;
     internal AssistantConfigurationDraft? OriginalDraft => _draft;
     internal string OriginalPrompt => _prompt;
-    internal bool IsProjectSelectionVisible => Current && _projectChooserVisible;
+    public bool IsProjectSelectionVisible => Current && _projectChooserVisible;
     internal string OriginalProjectSearch => _projectSearch;
     internal long ProjectSearchRevision => _projectSearchRevision;
     internal bool IsMemoryVisible => Current && _route == "memory";
@@ -230,9 +231,16 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
             choice.Model.Name.Equals(choice.ProviderId + ":" + name, StringComparison.OrdinalIgnoreCase));
     }
     internal void BeginProjectSelection(bool openDevelopment)
-    { _projectChooserVisible = true; _projectOpensDevelopment = openDevelopment; _projectRows = []; _projectStatus = "Reading saved projects from their genuine source…"; _hasMoreProjects = false; Refresh(); }
+    { _projectChooserVisible = true; _projectOpensDevelopment = openDevelopment; _projectRows = []; _projectLibraryAction = null; _projectStatus = "Reading saved projects…"; SetConversationStatus(""); _hasMoreProjects = false; Refresh(); }
     internal void SetProjectSubmission(bool pending, bool canRetry, string title, bool settledPreEffectRefusal = false)
     { _hasPendingProjectSubmission = pending; _hasSettledProjectRefusal = settledPreEffectRefusal; _canRetryProjectSubmission = canRetry; _pendingProjectSubmissionTitle = title; Refresh(); }
+    internal void RequireProjectLibrary(AssistantLibraryReview state)
+    {
+        _projectRows = [];
+        _projectStatus = state.Message;
+        _projectLibraryAction = state.Action;
+        Refresh();
+    }
     internal void SetProjectBusy(bool busy) { _projectBusy = busy; Refresh(); }
     internal void SetProjectStatus(string message) { _projectStatus = message; Refresh(); }
     internal void SetProjectCatalogue(AssistantOriginalProjectCatalogue actual) => SetProjectCatalogue(actual, _projectSearchRevision);
@@ -241,7 +249,12 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         if (actualSearchRevision != _projectSearchRevision) return;
         _projectRows = actual.Candidates.Select((candidate, index) => new OriginalProjectRow(candidate, index)).ToArray();
         _hasMoreProjects = actual.NextContinuation is not null; _publishedProjectSearchRevision = actualSearchRevision;
-        _projectStatus = actual.Message; Refresh();
+        _projectLibraryAction = null;
+        _projectStatus = _projectRows.Length == 0
+            ? "No matching saved projects. Create a project in Build or try another search."
+            : "Choose a saved project to review access. Creating a task requires a separate decision.";
+        SetConversationStatus("");
+        Refresh();
     }
     internal void CloseProjectSelection() { _projectChooserVisible = false; _projectRows = []; _projectStatus = ""; Refresh(); }
     internal AssistantOriginalProjectCandidate DemandOriginalProjectCandidate(object? parameter)
@@ -358,6 +371,8 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         "assistants.build.save" => _hasBuildTools && CanNewConversation && _buildReview?.Proposal != null,
         "assistants.build.stop" => _buildBusy,
         "assistants.build.close" => !_buildBusy && _buildReview != null,
+        "assistants.project.library" => _hasProjectOwner && _projectChooserVisible && _projectLibraryAction != null &&
+            !_projectBusy && !Busy,
         "assistants.project.newtask" => _hasProjectOwner && CanNewConversation && !_projectBusy,
         "assistants.development.open" => _hasDevelopmentRoute && _snapshot.ConversationBinding is not null && _snapshot.Work?.Controls?.CanonicalTaskContext is not null && !Busy && !_projectBusy,
         "assistants.project.choose" => !_hasPendingProjectSubmission && _projectChooserVisible && _projectRows.Count != 0 &&
@@ -791,6 +806,9 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         Set("CanConfigure", usable && selected is not null && !Busy);
         Set("ShowProjectSelection", _projectChooserVisible); Set("ProjectChoices", _projectChooserVisible && _publishedProjectSearchRevision == _projectSearchRevision ? _projectRows : []); Set("HasProjectChoices", _projectRows.Count != 0);
         Set("ProjectSelectionTitle", _projectOpensDevelopment ? "Open this Task in Dev" : "Start a Task in a saved project");
+        Set("ShowProjectLibrary", _projectChooserVisible && _projectLibraryAction != null);
+        Set("ProjectLibraryAction", _projectLibraryAction ?? "");
+        Set("CanAdvanceProjectLibrary", IsActionAvailable("assistants.project.library") == true);
         Set("ProjectSelectionStatus", _projectStatus); Set("ProjectSelectionMore", _hasMoreProjects ? "Older saved contexts are available." : "");
         Set("CompatiblePendingCreations", _compatiblePendingRows);
         Set("HasCompatiblePendingCreations", _compatiblePendingRows.Count != 0);

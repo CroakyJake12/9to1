@@ -543,6 +543,10 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
             case "assistants.project.retry": await RetryOriginalProjectTaskAsync(token); break;
             case "assistants.project.pending.read": await ReadCompatiblePendingAsync(token); break;
             case "assistants.project.pending.resume": await BeginCompatibleResumeAsync(parameter, token); break;
+            case "assistants.project.library":
+                if (_projectTarget is { } pending && IsProjectTargetCurrent(pending) && _projectLibrary?.Action != null)
+                    await ReadProjectCatalogueAsync(pending, token, advanceLibrary: true);
+                break;
             case "assistants.project.refresh":
                 if (_projectTarget is { } target && IsProjectTargetCurrent(target)) await ReadProjectCatalogueAsync(target, token);
                 break;

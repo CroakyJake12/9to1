@@ -43,10 +43,15 @@ internal sealed partial class NativeAssistantsDesktopPage
         using var lifetime = original.CreateOwnedLinkedScope(caller, _window.Token);
         var token = lifetime.Token;
         await RequireReadyAsync(original, token);
-        if (_surface is not { } active || !active.Bindings.ShowingConfiguration ||
-            active.Bindings.Draft is not { Identity: not null } draft)
+        if (_surface is not { } active) throw new UnauthorizedAccessException("Reopen the assistant.");
+        var draft = active.Bindings.Draft;
+        var revision = draft?.Revision;
+        var project = !active.Bindings.ShowingConfiguration && active.Bindings.IsProjectSelectionVisible;
+        var conversation = active.CurrentConversationBinding;
+        var generation = active.PresentationGeneration;
+        if (project ? conversation == null || !active.IsPresentationCurrent(conversation, generation)
+                    : !active.Bindings.ShowingConfiguration || draft?.Identity == null)
             throw new UnauthorizedAccessException("Open a saved assistant to review its library.");
-        var revision = draft.Revision;
         var source = Acquire(original, () => _provider.GetRequiredService<App.ToolLibrarySource>());
         var imports = source.Session;
         if (source.Home != _home || !imports.IsOriginalSource(source.Store, source.Evidence, _home.Profiles, _home.Ownership))
@@ -56,8 +61,10 @@ internal sealed partial class NativeAssistantsDesktopPage
         void RequireView()
         {
             DemandPublication(active);
-            if (!active.Bindings.ShowingConfiguration || !ReferenceEquals(draft, active.Bindings.Draft) || draft.Revision != revision)
-                throw new UnauthorizedAccessException("The original assistant form changed.");
+            if (project ? !active.Bindings.IsProjectSelectionVisible || active.Bindings.ShowingConfiguration ||
+                          !active.IsPresentationCurrent(conversation!, generation)
+                        : !active.Bindings.ShowingConfiguration || !ReferenceEquals(draft, active.Bindings.Draft) || draft?.Revision != revision)
+                throw new UnauthorizedAccessException("The original assistant view changed.");
         }
         // Home owns, awaits and qualifies the exact original sources, including
         // pending audit recovery. Hold that same cohort until its operation

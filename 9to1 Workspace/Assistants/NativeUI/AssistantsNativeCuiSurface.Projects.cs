@@ -8,6 +8,7 @@ public sealed partial class AssistantsNativeCuiSurface
     private readonly IAssistantsNativeOriginalDevelopmentRoute? _developmentRoute;
     private ProjectSelectionTarget? _projectTarget;
     private long _projectSelectionGeneration;
+    private AssistantLibraryReview? _projectLibrary;
     private long _projectCatalogueRequestGeneration;
     private AssistantOriginalProjectCatalogueContinuation? _projectNextContinuation;
     private long _projectPublishedSearchRevision = -1;
@@ -56,7 +57,8 @@ public sealed partial class AssistantsNativeCuiSurface
         var task = development ? DemandTask() : null;
         var target = new ProjectSelectionTarget(definition.Identity, definition.Revision, binding,
             PresentationGeneration, task, development, checked(++_projectSelectionGeneration), resumeCheckpoint);
-        _projectTarget = target; _projectNextContinuation = null; _projectPublishedSearchRevision = -1;
+        _projectTarget = target; _projectLibrary = null;
+        _projectNextContinuation = null; _projectPublishedSearchRevision = -1;
         PublishSynchronous(() => Bindings.BeginProjectSelection(development));
         if (!IsProjectTargetCurrent(target))
         { PublishSynchronous(() => Bindings.SetProjectStatus("The Assistant changed. Return to its current conversation before choosing a project.")); return; }
@@ -65,7 +67,8 @@ public sealed partial class AssistantsNativeCuiSurface
             Bindings.SetProjectStatus("Resuming saved creation: " + resumeCheckpoint.Title + ". Select the same source project for fresh Home READ and individual WRITE approval. Its original creation IDs are preserved."));
     }
 
-    private async Task ReadProjectCatalogueAsync(ProjectSelectionTarget target, CancellationToken token, bool older = false)
+    private async Task ReadProjectCatalogueAsync(ProjectSelectionTarget target, CancellationToken token,
+        bool older = false, bool advanceLibrary = false)
     {
         var search = Bindings.OriginalProjectSearch; var searchRevision = Bindings.ProjectSearchRevision;
         var continuation = older && _projectPublishedSearchRevision == searchRevision ? _projectNextContinuation : null;
@@ -76,6 +79,19 @@ public sealed partial class AssistantsNativeCuiSurface
         PublishSynchronous(() => Bindings.SetProjectBusy(true));
         try
         {
+            // Reuse the original profile-bound import flow before listing titles.
+            // Opening or refreshing the chooser never completes an import.
+            if (_reviewLibrary != null && target.ConfigurationSubmission == null && Bindings.IsProjectSelectionVisible)
+            {
+                var status = await SourceAsync(() => _reviewLibrary(advanceLibrary ? _projectLibrary : null, token));
+                if (!CanPublish()) return;
+                _projectLibrary = status;
+                if (!status.Ready)
+                {
+                    PublishSynchronous(() => Bindings.RequireProjectLibrary(status));
+                    return;
+                }
+            }
             var actual = await SourceAsync(() => _controller.ReadOriginalProjectCandidatesPageAsync(32, continuation, search, token));
             if (CanPublish()) PublishSynchronous(() =>
             {
