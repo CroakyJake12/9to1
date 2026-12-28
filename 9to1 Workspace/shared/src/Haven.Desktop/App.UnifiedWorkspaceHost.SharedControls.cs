@@ -1847,7 +1847,7 @@ public sealed partial class App
                     {
                         State: HomePermissionRequestState.PendingApproval,
                         Scope: { TargetAppId: HomeModelPickerFeatureProvider.AppId, ActionName: "models.routes.update", IncludesAllObjects: false },
-                        Policy: { Risk: HomePermissionRisk.Routine, IsReversible: true, HasExternalSideEffects: false },
+                        Policy: { Risk: HavenOS.Home.PermissionsTrustNotifications.HomePermissionRisk.Routine, IsReversible: true, HasExternalSideEffects: false },
                         Caller.IsVerified: true
                     } || request.RequestId != id || request.Impact.ResourceBinding?.OriginalActor != _actor ||
                     request.Caller.CallerId != _actor.ActorId || request.Caller.Origin != _profile ||
