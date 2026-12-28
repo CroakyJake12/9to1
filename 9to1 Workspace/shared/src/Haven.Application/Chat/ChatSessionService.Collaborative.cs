@@ -156,7 +156,7 @@ public sealed partial class ChatSessionService
             Guid.NewGuid(), conversation.Id,
             isUser ? MessageRole.User : MessageRole.Assistant,
             message.Content, isUser ? null : author?.DisplayName ?? message.AuthorParticipantId,
-            isUser ? null : model.Name, metadata, DateTimeOffset.UtcNow), token).ConfigureAwait(false);
+            isUser ? null : (string.IsNullOrWhiteSpace(author?.ModelId) ? model.Name : author.ModelId), metadata, DateTimeOffset.UtcNow), token).ConfigureAwait(false);
     }
 
     /// <summary>Runs one participant (text or tool loop). Caller owns serialisation: this
@@ -193,13 +193,14 @@ public sealed partial class ChatSessionService
                 : $"{authorName}: {message.Content}";
             return new OllamaMessage(message.AuthorParticipantId == CollaborativeConversation.UserAuthorId ? "user" : "assistant", content);
         }).ToArray();
+        var effectiveModelName = string.IsNullOrWhiteSpace(participant.ModelId) ? model.Name : participant.ModelId;
         var offered = toolContext.Plan is null ? []
             : toolContext.Plan.Definitions
                 .Where(definition => request.EffectiveToolPermissions.Contains(definition.Name))
                 .ToArray();
         if (offered.Length == 0)
         {
-            var ollamaRequest = new OllamaChatRequest(model.Name, messages, effort,
+            var ollamaRequest = new OllamaChatRequest(effectiveModelName, messages, effort,
                 system.ToString(), EnableTools: false, Options: generationOptions);
             var reply = new StringBuilder();
             await foreach (var chunk in ollama.StreamChatAsync(ollamaRequest, token).ConfigureAwait(false))
@@ -227,7 +228,7 @@ public sealed partial class ChatSessionService
             {
                 turnToken.ThrowIfCancellationRequested();
                 var response = await ollama.ChatWithToolsAsync(
-                    new OllamaToolRequest(model.Name, turns, offeredTools, effort, systemPrompt, generationOptions),
+                    new OllamaToolRequest(effectiveModelName, turns, offeredTools, effort, systemPrompt, generationOptions),
                     turnToken).ConfigureAwait(false);
                 turns.Add(new OllamaToolTurn("assistant", response.Content ?? "", response.ToolCalls));
                 if (response.ToolCalls.Count == 0)
