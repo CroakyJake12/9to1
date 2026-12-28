@@ -67,6 +67,10 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
         Guid tabId, string profileId, AppContentAddress previous) =>
         session is RegisteredSession owner ? owner.ResumeClosedDraft(tabId, profileId, previous) : null;
 
+    internal static (string Document, string Page)? CurrentBoardPage(IBrowseAppContentSession? session,
+        Guid tabId, string profileId) => session is RegisteredSession owner
+            ? owner.CurrentBoardPage(tabId, profileId) : null;
+
     internal static bool PublishedWritableBoard(IBrowseAppContentSession? session,
         Guid tabId, string profileId, AppContentAddress admitted) =>
         session is RegisteredSession owner && owner.PublishedWritableBoard(tabId, profileId, admitted);
@@ -216,6 +220,19 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
                 _close is not { IsCompletedSuccessfully: true } || _inner is not SpacesBrowseAppContentSession spaces ||
                 !ReferenceEquals(_createdOwner, spaces) || !IsOwnedAddress(previous)) return null;
             return spaces.ResumeClosedDraft(tabId, profileId, previous);
+        }
+
+        internal (string Document, string Page)? CurrentBoardPage(Guid tabId, string profileId)
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(this);
+            lock (_gate)
+            {
+                if (!MatchesOriginalProfile(tabId, profileId) || _request.Privacy != BrowserTabPrivacy.Standard ||
+                    _inner is not BoardsWritableRichDocumentBrowseAppContentSession board ||
+                    !IsExactOwnerCurrent(board, WithinOriginal(() => board.Address))) return null;
+                return WithinOriginal(() => board.ActiveChartHost);
+            }
         }
 
         internal bool PublishedWritableBoard(Guid tabId, string profileId, AppContentAddress admitted)

@@ -146,7 +146,15 @@ internal sealed partial class WorkDocumentContextCuiView : ContentControl, IBrow
 
         var refreshChart = ChartKey(_snapshot) != ChartKey(next) || !tryRestoreExisting;
         _snapshot = next;
-        if (refreshChart) StartChartAction("load");
+        if (refreshChart) _ = StartChartAction("load");
+        if (next?.App == "data")
+        {
+            _activeContext = null;
+            _edits = [];
+            _originalText = _proposedText = _inspectionTitle = _inspectionDetail = string.Empty;
+            Status = next.SelectionId.Length == 0 ? "No saved chart selected." : next.SelectionLabel;
+            return;
+        }
         if (next is null)
         {
             _activeContext = null;

@@ -877,15 +877,15 @@ public sealed partial class App
 
             var appLabel = char.ToUpperInvariant(app[0]) + app[1..];
             var session = _chrome.ObserveOriginalAppContent(tab.Id);
-            if (app == "data" && session is DataBrowseAppContentSession { IsPublicationCurrent: true } data &&
+            if (app == "data" && session is IBrowseNativeAppContentSession { IsPublicationCurrent: true } data &&
                 data.OriginalNativeView is Haven.Desktop.Views.Pages.Data.DataPage { Workbook: { } book } page)
             {
                 var chart = page.SavedChartForLink;
                 return new("data", "Data", book.Id.ToString("N"), book.Title, $"v{book.Version}",
                     "workbook", "", "chart", chart?.Id.ToString("N") ?? "", chart?.Title ?? "Save a chart first", "", false);
             }
-            if (app == "boards" && session is BoardsWritableRichDocumentBrowseAppContentSession
-                { ActiveChartHost: { } board })
+            if (app == "data") return null;
+            if (app == "boards" && NativeAppContentRegistry.CurrentBoardPage(session, tab.Id, tab.ProfileId) is { } board)
                 return new("boards", "Boards", board.Document, tab.Title, "current", "board", "",
                     "page", board.Page, "Current page", "", false);
             if (app == "present" && session is IBrowseNativeAppContentSession { IsPublicationCurrent: true } slides &&
