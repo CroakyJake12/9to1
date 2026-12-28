@@ -21,7 +21,7 @@ namespace Haven.Infrastructure;
 /// Represents planner repository and keeps its related state and behavior together.
 /// </summary>
 public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlannerRepository, ICalendarSyncStore,
-    IPlannerStructuredEntityRepository, IPlannerTaskMutationRepository, IPlannerEventMutationRepository
+    IPlannerStructuredEntityRepository, IPlannerTaskMutationRepository, IPlannerEventMutationRepository, IPlannerCollectionMutationRepository
 {
     public bool HasOriginalSqliteFactory(ISqliteConnectionFactory sameActual) => ReferenceEquals(factory, sameActual);
     internal static CalendarConnectionCapabilityMetadata ReadOriginalCapabilityMetadata(SqliteDataReader reader) => new(
@@ -60,10 +60,19 @@ public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlann
     public async Task<IReadOnlyList<PlannerCollection>> GetCollectionsAsync(bool includeArchived, CancellationToken cancellationToken)
     {
         await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
+        return await ReadCollectionsAsync(connection, null, includeArchived, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<IReadOnlyList<PlannerCollection>> ReadCollectionsAsync(SqliteConnection connection,
+        SqliteTransaction? transaction, bool includeArchived, CancellationToken cancellationToken)
+    {
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        // A final stable identity tie-breaker also handles old duplicate ranks
+        // (including duplicate display names), without changing any collection.
         command.CommandText = includeArchived
-            ? "SELECT * FROM planner_collections ORDER BY is_archived,sort_order,name COLLATE NOCASE;"
-            : "SELECT * FROM planner_collections WHERE is_archived=0 ORDER BY sort_order,name COLLATE NOCASE;";
+            ? "SELECT * FROM planner_collections ORDER BY is_archived,sort_order,name COLLATE NOCASE,id;"
+            : "SELECT * FROM planner_collections WHERE is_archived=0 ORDER BY sort_order,name COLLATE NOCASE,id;";
         var result = new List<PlannerCollection>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false)) result.Add(ReadCollection(reader));
@@ -77,14 +86,26 @@ public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlann
     {
         if (string.IsNullOrWhiteSpace(collection.Name)) throw new ArgumentException("Collection name is required.", nameof(collection));
         await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        if (collection.IsArchived &&
+            await ReadCollectionAsync(connection, transaction, collection.Id, cancellationToken).ConfigureAwait(false) is { IsArchived: false })
+            await DemandAnotherActiveListAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
+        await WriteCollectionAsync(connection, transaction, collection with { Name = collection.Name.Trim() }, cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task WriteCollectionAsync(SqliteConnection connection, SqliteTransaction transaction,
+        PlannerCollection collection, CancellationToken cancellationToken)
+    {
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO planner_collections(id,name,sort_order,is_archived,created_at,updated_at)
             VALUES($id,$name,$sortOrder,$isArchived,$createdAt,$updatedAt)
             ON CONFLICT(id) DO UPDATE SET name=excluded.name,sort_order=excluded.sort_order,is_archived=excluded.is_archived,updated_at=excluded.updated_at;
             """;
         command.Parameters.AddWithValue("$id", collection.Id.ToString());
-        command.Parameters.AddWithValue("$name", collection.Name.Trim());
+        command.Parameters.AddWithValue("$name", collection.Name);
         command.Parameters.AddWithValue("$sortOrder", collection.SortOrder);
         command.Parameters.AddWithValue("$isArchived", collection.IsArchived ? 1 : 0);
         command.Parameters.AddWithValue("$createdAt", Timestamp(collection.CreatedAt));
@@ -98,12 +119,141 @@ public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlann
     public async Task ArchiveCollectionAsync(Guid id, bool archived, CancellationToken cancellationToken)
     {
         await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        var current = await ReadCollectionAsync(connection, transaction, id, cancellationToken).ConfigureAwait(false);
+        if (current is not null)
+        {
+            if (archived && !current.IsArchived)
+                await DemandAnotherActiveListAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
+            // Preserve the raw compatibility API's existing rank/identity.
+            await WriteCollectionAsync(connection, transaction, current with
+            { IsArchived = archived, UpdatedAt = DateTimeOffset.UtcNow }, cancellationToken).ConfigureAwait(false);
+        }
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    async Task<PlannerCollection> IPlannerCollectionMutationRepository.CreateListAsync(Guid newId, string name, CancellationToken token)
+    {
+        name = PlannerCollectionOperations.ValidateName(name);
+        if (newId == Guid.Empty) throw new InvalidOperationException("A list identity is required.");
+        await using var connection = await factory.OpenAsync(token).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(token).ConfigureAwait(false);
+        if (await ReadCollectionAsync(connection, transaction, newId, token).ConfigureAwait(false) is not null)
+            throw new InvalidOperationException("This list identity is already in use.");
+        var now = DateTimeOffset.UtcNow;
+        var rank = await AppendActiveRankAsync(connection, transaction, now, token).ConfigureAwait(false);
+        var created = new PlannerCollection(newId, name, rank, false, now, now);
+        await WriteCollectionAsync(connection, transaction, created, token).ConfigureAwait(false);
+        await transaction.CommitAsync(token).ConfigureAwait(false);
+        return created;
+    }
+
+    async Task<PlannerCollection> IPlannerCollectionMutationRepository.RenameListAsync(PlannerCollection expected,
+        string name, CancellationToken token)
+    {
+        name = PlannerCollectionOperations.ValidateName(name);
+        if (expected.IsArchived) throw new InvalidOperationException("Restore this list before renaming it.");
+        await using var connection = await factory.OpenAsync(token).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(token).ConfigureAwait(false);
+        await DemandExactCollectionAsync(connection, transaction, expected, token).ConfigureAwait(false);
+        var edited = expected.Name == name ? expected : expected with { Name = name, UpdatedAt = DateTimeOffset.UtcNow };
+        if (edited != expected) await WriteCollectionAsync(connection, transaction, edited, token).ConfigureAwait(false);
+        await transaction.CommitAsync(token).ConfigureAwait(false);
+        return edited;
+    }
+
+    async Task<PlannerCollection> IPlannerCollectionMutationRepository.SetListArchivedAsync(PlannerCollection expected,
+        bool archive, CancellationToken token)
+    {
+        if (expected.IsArchived == archive) throw new InvalidOperationException("The requested list state is already current.");
+        await using var connection = await factory.OpenAsync(token).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(token).ConfigureAwait(false);
+        await DemandExactCollectionAsync(connection, transaction, expected, token).ConfigureAwait(false);
+        var now = DateTimeOffset.UtcNow;
+        if (archive) await DemandAnotherActiveListAsync(connection, transaction, token).ConfigureAwait(false);
+        // Archived rank/identity survive archival; explicit restore appends to
+        // the actual current active order without replacing any task rows.
+        var rank = archive ? expected.SortOrder : await AppendActiveRankAsync(connection, transaction, now, token).ConfigureAwait(false);
+        var edited = expected with { IsArchived = archive, SortOrder = rank, UpdatedAt = now };
+        await WriteCollectionAsync(connection, transaction, edited, token).ConfigureAwait(false);
+        await transaction.CommitAsync(token).ConfigureAwait(false);
+        return edited;
+    }
+
+    async Task<PlannerCollection> IPlannerCollectionMutationRepository.MoveActiveListAsync(
+        IReadOnlyList<PlannerCollection> expectedOrder, Guid targetId, int direction, CancellationToken token)
+    {
+        var captured = expectedOrder.ToArray();
+        if (direction is not (-1 or 1) || targetId == Guid.Empty ||
+            captured.Any(list => list.Id == Guid.Empty || list.IsArchived) ||
+            captured.Select(list => list.Id).Distinct().Count() != captured.Length)
+            throw new InvalidOperationException("Choose the current active list order.");
+        await using var connection = await factory.OpenAsync(token).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(token).ConfigureAwait(false);
+        var current = await ReadCollectionsAsync(connection, transaction, false, token).ConfigureAwait(false);
+        if (!current.SequenceEqual(captured))
+            throw new InvalidOperationException("The list order changed. Refresh Planner before moving a list.");
+        var index = Array.FindIndex(captured, list => list.Id == targetId);
+        if (index < 0 || index + direction < 0 || index + direction >= captured.Length)
+            throw new InvalidOperationException("Choose an adjacent active list.");
+        (captured[index], captured[index + direction]) = (captured[index + direction], captured[index]);
+        var now = DateTimeOffset.UtcNow;
+        // Normalize actual displayed ordering only in this transaction. Old
+        // equal/gapped ranks cannot cause a no-op or accidentally move a third
+        // list. No task order, list assignment or history is touched.
+        for (var i = 0; i < captured.Length; i++)
+        {
+            if (captured[i].SortOrder == i) continue;
+            captured[i] = captured[i] with { SortOrder = i, UpdatedAt = now };
+            await WriteCollectionAsync(connection, transaction, captured[i], token).ConfigureAwait(false);
+        }
+        await transaction.CommitAsync(token).ConfigureAwait(false);
+        return captured[index + direction];
+    }
+
+    private static async Task<PlannerCollection?> ReadCollectionAsync(SqliteConnection connection, SqliteTransaction transaction,
+        Guid id, CancellationToken token)
+    {
         await using var command = connection.CreateCommand();
-        command.CommandText = "UPDATE planner_collections SET is_archived=$archived,updated_at=$updatedAt WHERE id=$id;";
-        command.Parameters.AddWithValue("$archived", archived ? 1 : 0);
-        command.Parameters.AddWithValue("$updatedAt", Timestamp(DateTimeOffset.UtcNow));
+        command.Transaction = transaction;
+        command.CommandText = "SELECT * FROM planner_collections WHERE id=$id;";
         command.Parameters.AddWithValue("$id", id.ToString());
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+        return await reader.ReadAsync(token).ConfigureAwait(false) ? ReadCollection(reader) : null;
+    }
+
+    private static async Task DemandExactCollectionAsync(SqliteConnection connection, SqliteTransaction transaction,
+        PlannerCollection expected, CancellationToken token)
+    {
+        if (expected.Id == Guid.Empty ||
+            await ReadCollectionAsync(connection, transaction, expected.Id, token).ConfigureAwait(false) != expected)
+            throw new InvalidOperationException("This list changed or is unavailable. Refresh Planner before editing it again.");
+    }
+
+    private static async Task DemandAnotherActiveListAsync(SqliteConnection connection, SqliteTransaction transaction,
+        CancellationToken token)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT COUNT(*) FROM planner_collections WHERE is_archived=0;";
+        if (Convert.ToInt64(await command.ExecuteScalarAsync(token).ConfigureAwait(false), CultureInfo.InvariantCulture) <= 1)
+            throw new InvalidOperationException("At least one active list is required. Create or restore another list first.");
+    }
+
+    private static async Task<int> AppendActiveRankAsync(SqliteConnection connection, SqliteTransaction transaction,
+        DateTimeOffset now, CancellationToken token)
+    {
+        var active = await ReadCollectionsAsync(connection, transaction, false, token).ConfigureAwait(false);
+        if (active.Count == 0) return 0;
+        var max = active.Max(list => list.SortOrder);
+        if (max < int.MaxValue) return max + 1;
+        // A previously imported extreme rank should not make adding a list
+        // impossible. Compact in current displayed order with the same writer.
+        for (var i = 0; i < active.Count; i++)
+            if (active[i].SortOrder != i)
+                await WriteCollectionAsync(connection, transaction, active[i] with
+                { SortOrder = i, UpdatedAt = now }, token).ConfigureAwait(false);
+        return active.Count;
     }
 
     /// <summary>
@@ -266,12 +416,7 @@ public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlann
     private static async Task DemandTaskCollectionAsync(SqliteConnection connection, SqliteTransaction transaction,
         PlannerCollection expected, PlannerTaskListPolicy policy, CancellationToken token)
     {
-        await using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = "SELECT * FROM planner_collections WHERE id=$id;";
-        command.Parameters.AddWithValue("$id", expected.Id.ToString());
-        await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
-        var current = await reader.ReadAsync(token).ConfigureAwait(false) ? ReadCollection(reader) : null;
+        var current = await ReadCollectionAsync(connection, transaction, expected.Id, token).ConfigureAwait(false);
         if (current is null || current != expected || (policy == PlannerTaskListPolicy.ActiveOnly && current.IsArchived))
             throw new InvalidOperationException("The task list changed or is no longer available. Refresh before editing.");
     }

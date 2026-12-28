@@ -30,14 +30,16 @@ public sealed class PlannerDayService(IPlannerRepository repository) : IPlannerD
                 IncludeCompleted: true),
             cancellationToken);
 
-        await Task.WhenAll(eventsTask, tasksTask).ConfigureAwait(false);
+        var activeListsTask = repository.GetCollectionsAsync(false, cancellationToken);
+        await Task.WhenAll(eventsTask, tasksTask, activeListsTask).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
 
         return PlannerDayTimeline.Build(
             dayStart,
             dayEnd,
             now,
-            await tasksTask.ConfigureAwait(false),
+            PlannerCollectionOperations.ActiveTasks(await tasksTask.ConfigureAwait(false),
+                await activeListsTask.ConfigureAwait(false)),
             await eventsTask.ConfigureAwait(false));
     }
 }
