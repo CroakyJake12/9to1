@@ -1628,11 +1628,11 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             });
             if (parts[1].Length != 0)
             {
-                var mark = NineToOne.Web.BrowserCanonicalIcons.DrawCatalogIcon(parts[1], Avalonia.Media.Brushes.White, stroke: 2);
+                var colorMark = NineToOne.Web.BrowserCanonicalIcons.DrawCatalogIcon(parts[1], Avalonia.Media.Brushes.White, stroke: 2);
                 drawing.Children.Add(new Avalonia.Media.DrawingGroup
                 {
                     Transform = new Avalonia.Media.MatrixTransform(new Avalonia.Matrix(.42, 0, 0, .42, 6.96, 7.56)),
-                    Children = { new Avalonia.Media.ImageDrawing { ImageSource = mark, Rect = new Avalonia.Rect(0, 0, 24, 24) } }
+                    Children = { new Avalonia.Media.ImageDrawing { ImageSource = colorMark, Rect = new Avalonia.Rect(0, 0, 24, 24) } }
                 });
             }
             return _markedFolders[source] = new Avalonia.Media.DrawingImage(drawing) { Viewbox = new Avalonia.Rect(0, 0, 24, 24) };
