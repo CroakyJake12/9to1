@@ -12,7 +12,10 @@ public sealed partial class MainView
     private NativeSpacesPage? _spacesPage;
     private SpaceRegistry? _spaceRegistry;
 
-    private SpaceRegistry SpacesRegistry => _spaceRegistry ??= new SpaceRegistry(_versionedSettings);
+    // The original shell retains the same registry supplied to its native sidebar.
+    // Never construct a second registry (and independent mutation gate) over the same settings.
+    private SpaceRegistry SpacesRegistry => _spaceRegistry
+        ?? throw new InvalidOperationException("The original Spaces registry is unavailable.");
 
     private async Task OpenSpacesAsync()
     {
@@ -78,47 +81,13 @@ public sealed partial class MainView
             return;
         }
 
-        if (_nativeChatSidebar is not null)
-        {
-            _nativeChatSidebar.SetMode(HavenMode.Chat);
-            await _nativeChatSidebar.SelectSpaceFromShellAsync(space.Id);
-            ApplyShellVisualState();
-            return;
-        }
-
-        await SpacesRegistry.SetCurrentSpaceIdAsync(space.Id, CancellationToken.None);
-        await OpenNewChatAsync();
-        if (_newChatPage is null) return;
-
-        var existing = (await _conversations.GetRecentAsync(HavenMode.Chat, int.MaxValue, CancellationToken.None))
-            .Where(item => !item.IsArchived && item.Kind != ConversationKind.Call && item.SpaceId == space.Id)
-            .OrderByDescending(item => item.UpdatedAt)
-            .FirstOrDefault();
-        if (existing is not null)
-        {
-            await _newChatPage.LoadConversationAsync(existing);
-        }
-        else
-        {
-            await StartNewChatWithScopeAsync(_newChatPage, HavenMode.Chat, null, null, space.Id);
-            _newChatPage.ConfigureRegisteredContext(plan.RegisteredContext, plan.EffortOverride);
-            if (plan.Files.Count > 0)
-                await _newChatPage.AddFilesAsync(plan.Files.Select(file => file.Path));
-        }
-
-        if (!string.IsNullOrWhiteSpace(plan.ModelName))
-        {
-            try
-            {
-                var models = await _ollama.GetModelsAsync(CancellationToken.None);
-                var selected = models.FirstOrDefault(model => model.Name.Equals(plan.ModelName, StringComparison.OrdinalIgnoreCase));
-                if (selected is not null) _newChatPage.SelectModel(selected);
-            }
-            catch (Exception exception) when (exception is HttpRequestException or IOException or InvalidOperationException)
-            {
-                // Keep Chat's normal model fallback when the preferred model is unavailable.
-            }
-        }
+        // MainView construction always creates the original native sidebar. It owns
+        // Space selection, history admission and navigation; an unavailable original
+        // cannot be replaced with a second unguarded history/model-selection path.
+        var sidebar = _nativeChatSidebar
+            ?? throw new InvalidOperationException("The original Chat sidebar is unavailable.");
+        sidebar.SetMode(HavenMode.Chat);
+        await sidebar.SelectSpaceFromShellAsync(space.Id);
         ApplyShellVisualState();
     }
 
