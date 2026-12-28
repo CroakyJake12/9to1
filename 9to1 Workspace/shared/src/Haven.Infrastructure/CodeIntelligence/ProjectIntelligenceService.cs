@@ -200,13 +200,14 @@ public sealed partial class ProjectIntelligenceService(IWorkspaceToolService pro
     /// </summary>
     public Task<ProcessResult> RunTestsAsync(string root, CancellationToken cancellationToken)
     {
+        var isWindows = OperatingSystem.IsWindows();
         if (File.Exists(Path.Combine(root, "package.json")))
-            return processes.RunProcessAsync(new ProcessRequest("npm.cmd", "test", root, TimeSpan.FromMinutes(15)), cancellationToken);
+            return processes.RunProcessAsync(new ProcessRequest(isWindows ? "npm.cmd" : "npm", "test", root, TimeSpan.FromMinutes(15)), cancellationToken);
         if (File.Exists(Path.Combine(root, "Cargo.toml")))
-            return processes.RunProcessAsync(new ProcessRequest("cargo.exe", "test", root, TimeSpan.FromMinutes(20)), cancellationToken);
+            return processes.RunProcessAsync(new ProcessRequest(isWindows ? "cargo.exe" : "cargo", "test", root, TimeSpan.FromMinutes(20)), cancellationToken);
         if (File.Exists(Path.Combine(root, "pyproject.toml")) || File.Exists(Path.Combine(root, "pytest.ini")))
-            return processes.RunProcessAsync(new ProcessRequest("python.exe", "-m pytest", root, TimeSpan.FromMinutes(20)), cancellationToken);
-        return processes.RunProcessAsync(new ProcessRequest("dotnet.exe", "test", root, TimeSpan.FromMinutes(20)), cancellationToken);
+            return processes.RunProcessAsync(new ProcessRequest(isWindows ? "python.exe" : "python3", "-m pytest", root, TimeSpan.FromMinutes(20)), cancellationToken);
+        return processes.RunProcessAsync(new ProcessRequest(isWindows ? "dotnet.exe" : "dotnet", "test", root, TimeSpan.FromMinutes(20)), cancellationToken);
     }
 
     /// <summary>
@@ -346,11 +347,10 @@ public sealed partial class ProjectIntelligenceService(IWorkspaceToolService pro
     /// <summary>
     /// Runs run power shell async while preserving the surrounding cancellation and error-handling contract.
     /// </summary>
-    private Task<ProcessResult> RunPowerShellAsync(string root, string command, TimeSpan timeout, CancellationToken cancellationToken)
-    {
-        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(command));
-        return processes.RunProcessAsync(new ProcessRequest("powershell.exe", $"-NoProfile -NonInteractive -EncodedCommand {encoded}", root, timeout), cancellationToken);
-    }
+    private Task<ProcessResult> RunPowerShellAsync(string root, string command, TimeSpan timeout, CancellationToken cancellationToken) =>
+        processes.RunProcessAsync(
+            WorkspaceToolProcessRequestFactory.CreateOriginal(root, command, Math.Max(1, (int)Math.Ceiling(timeout.TotalSeconds))),
+            cancellationToken);
 
     /// <summary>
     /// Performs the enumerate text files step owned by this component.

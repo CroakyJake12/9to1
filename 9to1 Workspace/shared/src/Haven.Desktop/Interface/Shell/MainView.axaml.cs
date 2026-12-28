@@ -830,6 +830,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
     {
         await CurrentChat.InitializeAsync(cancellationToken);
         await RefreshRecentsAsync(cancellationToken);
+        if (_nativeChatSidebar is not null) await _nativeChatSidebar.ReloadSpaceScopeAsync();
         await PollPlannerRemindersAsync();
         _reminderTimer.Start();
         StartAutomationScheduler();
@@ -844,6 +845,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
     {
         await CurrentChat.InitializeAsync(cancellationToken);
         await RefreshRecentsAsync(cancellationToken);
+        if (_nativeChatSidebar is not null) await _nativeChatSidebar.ReloadSpaceScopeAsync();
         _companionDockVm.Start();
         StartupStatus = "Local-only · secondary window";
     }

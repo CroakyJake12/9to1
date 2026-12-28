@@ -55,7 +55,8 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
         Func<ContainerDefinition, Task> openGroup,
         NativeChatUiStateStore? stateStore = null,
         IConversationProductionRepository? production = null,
-        SpaceRegistry? spaces = null)
+        SpaceRegistry? spaces = null,
+        bool loadOnConstruct = true)
     {
         _conversations = conversations ?? throw new ArgumentNullException(nameof(conversations));
         _containers = containers ?? throw new ArgumentNullException(nameof(containers));
@@ -81,7 +82,7 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
         _scene.ConversationActionRequested += OnConversationActionRequested;
         _scene.GroupActionRequested += OnGroupActionRequested;
         _scene.FileRequested += OnFileRequested;
-        _ = ReloadSpaceScopeAsync();
+        if (loadOnConstruct) _ = ReloadSpaceScopeAsync();
     }
 
     internal HavenSceneControl SceneHost { get; }
@@ -114,7 +115,7 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
                 _scene.SetStatus("The saved Space is unavailable. Select a Space to load its history.");
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException or System.Data.Common.DbException)
         {
             if (!_disposed && revision == _scopeRevision)
                 _scene.SetStatus("Spaces could not be loaded: " + exception.Message);
@@ -140,7 +141,7 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
             if (_disposed || _currentMode != HavenMode.Chat) return;
             _spaceRows = spaces;
         }
-        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException or System.Data.Common.DbException)
         {
             if (!_disposed) _scene.SetStatus("Spaces could not be loaded: " + exception.Message);
             return;
@@ -224,7 +225,7 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
             await StartChatAsync(null);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException or KeyNotFoundException)
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException or KeyNotFoundException or System.Data.Common.DbException)
         {
             if (!_disposed && revision == _scopeRevision) _scene.SetStatus("Space could not be selected: " + exception.Message);
         }
@@ -307,7 +308,7 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
                     });
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-                catch (Exception exception) when (exception is IOException or InvalidOperationException or UnauthorizedAccessException)
+                catch (Exception exception) when (exception is IOException or InvalidOperationException or UnauthorizedAccessException or System.Data.Common.DbException)
                 {
                     await Dispatcher.UIThread.InvokeAsync(() =>
                     {
@@ -493,7 +494,7 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
             await _openConversation(chat);
             await RefreshAsync();
         }
-        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException or System.Data.Common.DbException)
         {
             _scene.SetStatus(exception.Message);
         }
@@ -546,7 +547,7 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
                     break;
             }
         }
-        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException or System.Data.Common.DbException)
         {
             _scene.SetStatus(exception.Message);
         }
@@ -597,7 +598,7 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
                     break;
             }
         }
-        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException or System.Data.Common.DbException)
         {
             _scene.SetStatus(exception.Message);
         }
@@ -698,7 +699,7 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
     private async Task DeleteConversationConfirmedAsync(Conversation chat)
     {
         try { await DeleteConversationAsync(chat); }
-        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException or System.Data.Common.DbException)
         {
             if (!_disposed) _scene.SetStatus(exception.Message);
         }
@@ -707,7 +708,7 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
     private async Task DeleteGroupConfirmedAsync(ContainerDefinition group)
     {
         try { await DeleteGroupAsync(group); }
-        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException or System.Data.Common.DbException)
         {
             if (!_disposed) _scene.SetStatus(exception.Message);
         }

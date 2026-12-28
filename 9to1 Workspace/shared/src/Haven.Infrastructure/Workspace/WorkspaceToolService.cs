@@ -198,6 +198,7 @@ public sealed partial class WorkspaceToolService(IWorkspaceToolFinalFenceAuthori
         }
         if (request.Environment is not null)
             foreach (var pair in request.Environment) process.StartInfo.Environment[pair.Key] = pair.Value;
+        EnsureUserDotnetToolchainOnPosixPath(process.StartInfo.Environment);
 
             if (invocation is not null)
             {
@@ -409,6 +410,23 @@ public sealed partial class WorkspaceToolService(IWorkspaceToolFinalFenceAuthori
         if (original?.Exception is { } compound)
             foreach (var cause in compound.InnerExceptions) errors.Add(cause);
         else errors.Add(observed);
+    }
+
+    /// <summary>When Haven Desktop launches from a GUI shortcut on Linux/macOS, ~/.dotnet may
+    /// not be in PATH even though global.json requires the user-installed .NET SDK.</summary>
+    internal static void EnsureUserDotnetToolchainOnPosixPath(IDictionary<string, string?> environment)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (string.IsNullOrWhiteSpace(home)) return;
+        var dotnetDir = Path.Combine(home, ".dotnet");
+        if (!File.Exists(Path.Combine(dotnetDir, "dotnet"))) return;
+        if (!environment.TryGetValue("DOTNET_ROOT", out var dotnetRoot) || string.IsNullOrWhiteSpace(dotnetRoot))
+            environment["DOTNET_ROOT"] = dotnetDir;
+        environment.TryGetValue("PATH", out var currentPath);
+        var entries = (currentPath ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        if (!entries.Any(entry => string.Equals(entry.TrimEnd('/'), dotnetDir.TrimEnd('/'), StringComparison.Ordinal)))
+            environment["PATH"] = string.IsNullOrEmpty(currentPath) ? dotnetDir : dotnetDir + Path.PathSeparator + currentPath;
     }
 
     private static void ThrowOriginalErrors(List<Exception> errors, bool knownCancellation = false)

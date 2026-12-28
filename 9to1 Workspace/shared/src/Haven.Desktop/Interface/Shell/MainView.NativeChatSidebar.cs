@@ -19,7 +19,10 @@ public sealed partial class MainView
             StartNativeConversationAsync,
             OpenNativeContainerAsync,
             production: services.GetRequiredService<IConversationProductionRepository>(),
-            spaces: services.GetService<SpaceRegistry>());
+            spaces: services.GetService<SpaceRegistry>(),
+            // MainView is constructed before lifecycle.StartupAsync migrates SQLite on Android and desktop.
+            // MainView.InitializeAsync triggers the initial sidebar load once the database is ready.
+            loadOnConstruct: false);
         _nativeChatSidebar.ManageSpacesRequested += (_, _) => _ = OpenSpacesAsync();
 
         _studyAssignmentsSidebar = new StudyAssignmentsSidebarCoordinator(

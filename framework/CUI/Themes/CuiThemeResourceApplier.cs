@@ -326,11 +326,17 @@ public static class CuiThemeResourceApplier
         resources["CuiShellMaterial"] = resources["CuiBackgroundBrush"];
         resources["CuiSurfaceMaterial"] = resources["CuiPanelBrush"];
         resources["CuiFloatingSurfaceMaterial"] = resources["CuiPanel2Brush"];
-        resources["CuiPopupSurfaceBrush"] = new SolidColorBrush(WithAlpha(palette.Panel2, 255));
+        // Popup surfaces stay layered without reading washed-out. Dark themes move the popup toward
+        // the stage/panel tone; light themes use a slightly deeper neutral. Preset themes may override
+        // this later with their own material/gradient contract.
+        var popupTone = settings.HighContrast ? palette.Panel2
+            : dark ? Blend(palette.Panel, palette.TideBase, professional ? .30 : .45)
+            : Blend(palette.Panel2, palette.Text, professional ? .035 : .02);
+        resources["CuiPopupSurfaceBrush"] = new SolidColorBrush(WithAlpha(popupTone, 255));
         // Distinct guaranteed-opaque semantic fallback for transparency negotiation. This is a plain
         // opaque solid brush, never the material surface (whose ISolidColorBrush.Color is Transparent);
         // TopLevel paints it only when per-pixel alpha cannot be negotiated.
-        resources["CuiPopupOpaqueFallbackBrush"] = new SolidColorBrush(WithAlpha(palette.Panel2, 255));
+        resources["CuiPopupOpaqueFallbackBrush"] = new SolidColorBrush(WithAlpha(popupTone, 255));
         var touchMenu = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
         resources["CuiPopupPadding"] = new Thickness((touchMenu ? professional ? 9 : 8 : 6) * spacing);
         resources["CuiMenuRadius"] = professional ? new CornerRadius((touchMenu ? 20 : 14) * settings.DisplayScale) : resources["CuiPopupRadius"];
@@ -355,6 +361,17 @@ public static class CuiThemeResourceApplier
             ? new Thickness((professional ? 14 : 12) * spacing, 8 * spacing)
             : new Thickness(10 * spacing, 5 * spacing);
         resources["CuiMenuSelectionBrush"] = new SolidColorBrush(professional && !settings.HighContrast ? palette.PanelHover : palette.AccentSoft);
+        // Canonical hover policy tokens. Interactive rows use a restrained neutral fill; buttons use
+        // a neutral outline (Glow uses an accent-tinted outline) and Professional text-only buttons use
+        // a pointer-radial reveal. HoverTint="Outline" always uses the theme focus/accent outline.
+        resources["CuiHoverFillAlpha"] = settings.HighContrast ? .14 : .08;
+        resources["CuiHoverOutlineAlpha"] = 86;
+        resources["CuiHoverOutlineBrush"] = settings.HighContrast ? resources["CuiFocusBrush"]
+            : palette.Theme == CuiTheme.Glow ? new SolidColorBrush(WithAlpha(palette.Accent, (byte)0x66))
+            : new SolidColorBrush(Color.FromArgb(86, palette.Text.R, palette.Text.G, palette.Text.B));
+        resources["CuiHoverAccentOutlineBrush"] = resources["CuiFocusBrush"];
+        resources["CuiHoverTextRevealBrush"] = new SolidColorBrush(
+            CuiContrast.EnsureForegroundContrast(palette.AccentSecondary, palette.Panel, 4.5));
         resources["CuiChoiceRadius"] = new CornerRadius(5 * settings.DisplayScale);
         var shadowAlpha = (byte)Math.Clamp(Math.Round((Luminance(palette.Text) > Luminance(palette.Panel) ? 110 : 42) * expression.ShadowOpacityScale), 0, 255);
         var comic = palette.Theme == CuiTheme.Cinematic;
@@ -373,7 +390,11 @@ public static class CuiThemeResourceApplier
         // Tooltips are transient, non-interactive reading surfaces. Keep the
         // whole shadow in the popup and the label legible over both appearances.
         var scale = settings.DisplayScale;
-        var hintSurface = settings.HighContrast ? palette.Panel : Blend(palette.Panel2, palette.Text, dark ? .08 : .015);
+        // Tooltips are transient reading surfaces, not raised cards. In dark appearances they are a
+        // slightly deeper neutral than the panel; light appearances retain the existing quiet tint.
+        var hintSurface = settings.HighContrast ? palette.Panel
+            : dark ? Blend(palette.Panel, Colors.Black, .12)
+            : Blend(palette.Panel2, palette.Text, .015);
         resources["CuiTooltipBrush"] = new SolidColorBrush(WithAlpha(hintSurface, 255));
         resources["CuiTooltipTextBrush"] = new SolidColorBrush(CuiContrast.EnsureForegroundContrast(palette.Text, hintSurface, 7));
         resources["CuiTooltipMaxWidth"] = 332d * scale;

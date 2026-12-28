@@ -228,7 +228,8 @@ public sealed partial class MainView
             collaborativeRoster: collaborativeBridge is null ? null
                 : collaborativeTeams is null ? ChatSpaceCollaborativeRoster.Factory(collaborativeBridge)
                 : ChatSpaceCollaborativeRoster.Factory(collaborativeBridge, collaborativeTeams),
-            teamEditor: teamEditor);
+            teamEditor: teamEditor,
+            remediations: services?.GetService<RemediationCoordinator>());
         // A fresh page per open is not reachable from a shell field, so it must join the retained
         // cohort or its retirement would never be joined and the native CUI host would leak.
         RetainOriginalCanonicalPage(page);

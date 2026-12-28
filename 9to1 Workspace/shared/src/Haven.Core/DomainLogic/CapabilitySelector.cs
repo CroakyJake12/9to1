@@ -59,7 +59,15 @@ public static class ChatCapabilityIntentClassifier
         if (string.IsNullOrWhiteSpace(prompt)) return result;
         var value = prompt.ToLowerInvariant();
 
-        if (ContainsAny(value, "search the web", "look online", "browse for", "find online"))
+        // Current-information, web-search and page-retrieval requests must request the shared
+        // browser/web tool runtime automatically. The existing phrases alone missed ordinary
+        // questions such as "what is the latest news" or "read this URL", so the model received no
+        // tools even when the host had a permitted web runtime.
+        if (ContainsAny(value,
+            "search the web", "web search", "search online", "search the internet", "look online",
+            "browse for", "find online", "browse the web", "current information", "current events",
+            "latest news", "news", "weather", "internet", "web page", "webpage", "website",
+            "read this url", "read this page", "fetch url", "fetch this page", "open this link"))
         {
             result.Add(ToolCapability.WebSearch);
             result.Add(ToolCapability.Browser);

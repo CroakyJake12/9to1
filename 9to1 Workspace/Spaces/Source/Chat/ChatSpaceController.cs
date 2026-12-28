@@ -11,6 +11,7 @@ public sealed partial class ChatSpaceController
     private readonly IChatSpaceBackend _backend;
     private readonly IPlatformShellService? _clipboard;
     private readonly Func<MessageRole, (bool Visible, string? Source)>? _avatarResolver;
+    private readonly RemediationCoordinator? _remediations;
     private readonly object _gate = new();
     private ChatSpaceViewState _state = ChatSpaceViewState.Empty;
     private IReadOnlyList<ModelDescriptor> _modelDescriptors = [];
@@ -22,9 +23,10 @@ public sealed partial class ChatSpaceController
     private readonly record struct View(long Version, Guid? ConversationId, Guid? BranchId);
 
     public ChatSpaceController(IChatSpaceBackend backend, IPlatformShellService? clipboard = null,
-        Func<MessageRole, (bool Visible, string? Source)>? avatarResolver = null)
+        Func<MessageRole, (bool Visible, string? Source)>? avatarResolver = null,
+        RemediationCoordinator? remediations = null)
     { _backend = backend ?? throw new ArgumentNullException(nameof(backend)); _clipboard = clipboard;
-        _avatarResolver = avatarResolver; }
+        _avatarResolver = avatarResolver; _remediations = remediations; }
     public ChatSpaceViewState State => Volatile.Read(ref _state);
     public event Action<ChatSpaceViewState>? StateChanged;
     private View CurrentView() { lock (_gate) return new(_navigationVersion, _state.Conversation?.Id, _state.Conversation?.CurrentBranchId); }

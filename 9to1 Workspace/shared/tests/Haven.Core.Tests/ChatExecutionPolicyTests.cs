@@ -72,6 +72,30 @@ public sealed class ChatExecutionPolicyTests
         Assert.False(ChatEtaFormatter.TryParseClearEstimate(value, out _));
     }
 
+    [Theory]
+    [InlineData("What is the latest news today?")]
+    [InlineData("Search the web for current information")]
+    [InlineData("Read this URL and summarize the page")]
+    [InlineData("Fetch this webpage and cite the sources")]
+    public void Current_information_and_web_retrieval_requests_require_the_shared_web_runtime(string prompt)
+    {
+        var selection = ChatCapabilitySelection.Create(prompt);
+
+        Assert.Contains(ToolCapability.WebSearch, selection.Required);
+        Assert.Contains(ToolCapability.Browser, selection.Required);
+    }
+
+    [Fact]
+    public void Ordinary_file_and_greeting_requests_do_not_gain_web_tools()
+    {
+        foreach (var prompt in new[] { "hello", "search my files for the board", "edit code in this workspace" })
+        {
+            var selection = ChatCapabilitySelection.Create(prompt);
+            Assert.DoesNotContain(ToolCapability.WebSearch, selection.Required);
+            Assert.DoesNotContain(ToolCapability.Browser, selection.Required);
+        }
+    }
+
     private static ModelDescriptor Model(
         string name,
         long size,

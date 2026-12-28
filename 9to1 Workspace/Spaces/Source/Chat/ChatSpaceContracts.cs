@@ -121,6 +121,14 @@ public enum ChatSpaceStatusTone
 
 public sealed record ChatSpaceStatus(string Message, ChatSpaceStatusTone Tone, bool Announce);
 
+/// <summary>Non-terminal inline permission request presented in Chat while the original tool call waits.</summary>
+public sealed record ChatSpacePermissionCard(
+    Guid RequestId,
+    string Title,
+    string Explanation,
+    IReadOnlyList<string> Actions,
+    bool CanRespond);
+
 public sealed record ChatSpaceViewState(
     IReadOnlyList<ChatSpaceRecentChat> RecentChats,
     ChatSpaceConversation? Conversation,
@@ -133,7 +141,8 @@ public sealed record ChatSpaceViewState(
     bool IsSafetyLocked = false,
     ChatSpaceThreadSettings? ThreadSettings = null,
     ChatSpaceDualModelState? DualModel = null,
-    int SelectedBranchIndex = -1)
+    int SelectedBranchIndex = -1,
+    ChatSpacePermissionCard? PermissionCard = null)
 {
     public static ChatSpaceViewState Empty { get; } = new(
         [],

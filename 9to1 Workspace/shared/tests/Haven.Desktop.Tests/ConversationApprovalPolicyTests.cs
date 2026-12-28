@@ -215,7 +215,7 @@ public sealed class ConversationApprovalPolicyTests
     }
 
     [Fact]
-    public async Task Automatic_chat_cannot_override_the_existing_browser_permission_boundary()
+    public async Task Always_allow_conversation_policy_permits_the_browser_call_without_creating_a_remediation()
     {
         using var database = await CompactionTestDatabase.CreateAsync(_token);
         using var rig = new PolicyRig(new SqliteConversationApprovalPolicyStore(database.Database));
@@ -229,8 +229,37 @@ public sealed class ConversationApprovalPolicyTests
             browserTools: new BrowserToolRuntime(browser, browser));
         session.BindConversationApprovalPolicies(rig.Owner);
         await ConsumeAsync(session, chat, model, PermissionMode.Ask, _token).WaitAsync(TimeSpan.FromSeconds(10), _token);
-        Assert.Equal(0, browser.Reads);
+        Assert.Equal(1, browser.Reads);
         Assert.Empty(rig.Rows.Items);
+    }
+
+    [Fact]
+    public async Task Ask_browser_permission_emits_a_visible_request_and_waits_for_approval()
+    {
+        using var database = await CompactionTestDatabase.CreateAsync(_token);
+        using var rig = new PolicyRig(new SqliteConversationApprovalPolicyStore(database.Database));
+        var browser = new BrowserFixture(); var chat = Chat(temporary: true);
+        var model = new ModelDescriptor("controlled-provider", 1, "fixture", "fixture", "fixture",
+            new HashSet<ToolCapability> { ToolCapability.Text, ToolCapability.Tools }, DateTimeOffset.UtcNow);
+        var unavailable = new UnavailableTools();
+        var session = new ChatSessionService(database.Conversations, new ModelFixture(model, Call()), new CapabilityPreflightService(),
+            new Safety(), new WorkspaceToolRuntime(unavailable), new ComputerToolRuntime(unavailable),
+            browserTools: new BrowserToolRuntime(browser, browser), executionEvents: rig.Events, remediations: rig.Coordinator);
+        session.BindConversationApprovalPolicies(rig.Owner);
+
+        var stream = ConsumeAsync(session, chat, model, PermissionMode.Ask, _token);
+        var request = await rig.Rows.Created.Task.WaitAsync(TimeSpan.FromSeconds(5), _token);
+        Assert.Equal(0, browser.Reads);
+        Assert.Contains("Allow for this conversation", request.AllowedActions);
+        Assert.Contains("Always allow", request.AllowedActions);
+
+        var approved = rig.Coordinator.ResolveActionAsync(request.Id, "Approve once", _token);
+        var events = await stream.WaitAsync(TimeSpan.FromSeconds(10), _token);
+        await approved.WaitAsync(TimeSpan.FromSeconds(5), _token);
+
+        Assert.Equal(1, browser.Reads);
+        Assert.Contains(events, item => item.Kind == ChatStreamEventKind.PermissionRequired && item.PermissionRequest?.Id == request.Id);
+        Assert.Contains(events, item => item.Kind == ChatStreamEventKind.ToolActivity && item.ToolActivity?.Succeeded == true);
     }
 
 

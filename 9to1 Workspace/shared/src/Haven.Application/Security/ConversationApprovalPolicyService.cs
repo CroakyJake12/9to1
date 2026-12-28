@@ -147,8 +147,9 @@ public sealed class ConversationApprovalPolicyService(
     {
         (ToolRuntimeKind.Workspace, "list_files" or "read_file" or "search_files" or "preview_change_set") => CapabilityRiskClass.ReadOnly,
         (ToolRuntimeKind.Computer, "computer_snapshot" or "computer_list_windows") => CapabilityRiskClass.ReadOnly,
-        (ToolRuntimeKind.Browser, "browser_snapshot" or "browser_read_page") => CapabilityRiskClass.ReadOnly,
+        (ToolRuntimeKind.Browser, "browser_snapshot" or "browser_read_page" or "web_search" or "web_fetch") => CapabilityRiskClass.ReadOnly,
         (ToolRuntimeKind.NativeClock, NativeClock.ToolName) => CapabilityRiskClass.ReadOnly,
+        (ToolRuntimeKind.Boards, BoardsToolRuntime.ListNotebooksTool or BoardsToolRuntime.ReadNotebookTool) => CapabilityRiskClass.ReadOnly,
         _ => CapabilityRiskClass.Consequential
     };
 
@@ -161,7 +162,8 @@ public sealed class ConversationApprovalPolicyService(
     }
 
     public async Task<ConversationToolApproval> AcquireAsync(Conversation conversation, OllamaToolCall call,
-        ToolRuntimeKind runtime, Guid executionId, Guid actionId, string description, CancellationToken cancellationToken)
+        ToolRuntimeKind runtime, Guid executionId, Guid actionId, string description, CancellationToken cancellationToken,
+        Action<RemediationRequest>? requestObserved = null)
     {
         Validate(conversation);
         var entry = _entries.GetOrAdd(conversation.Id, static _ => new());
@@ -190,12 +192,12 @@ public sealed class ConversationApprovalPolicyService(
             var request = new RemediationRequest(id, executionId, actionId, RemediationType.PermissionRequest,
                 "Approve " + call.Name.Replace('_', ' ') + "?",
                 SensitiveTextRedactor.Redact(description, 1200) +
-                    "\nThis approves one pending tool call in this conversation. Source, device, model and sandbox restrictions still apply.",
+                    "\nApprove once allows only this call. Allow for this conversation changes this chat's approval policy. Always allow sets this chat to Run automatically. Source, device, model and sandbox restrictions still apply.",
                 "conversation-approval:" + conversation.Id.ToString("N"), "Conversation approval", null,
-                [], ["Approve once", "Cancel"], RemediationSensitivity.Normal,
+                [], ["Approve once", "Allow for this conversation", "Always allow", "Cancel"], RemediationSensitivity.Normal,
                 CanRetry: false, CanResume: true, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60),
                 RemediationState.Waiting, now, now);
-            await remediations.RequestAsync(request, async (resolution, token) =>
+            var waiting = await remediations.RequestAsync(request, async (resolution, token) =>
             {
                 if (!resolution.Approved)
                 {
@@ -206,9 +208,22 @@ public sealed class ConversationApprovalPolicyService(
                     return new(false, "The original pending action is no longer available.");
                 // The continuation never dispatches a tool. The retained original tool
                 // producer resumes and acknowledges its actual result through this permit.
-                return await permit.Completion.WaitAsync(token).ConfigureAwait(false);
+                var result = await permit.Completion.WaitAsync(token).ConfigureAwait(false);
+                if (resolution.Action is "Allow for this conversation" or "Always allow")
+                {
+                    // Apply the broader policy only after the exact pending action has completed,
+                    // so changing the snapshot cannot withdraw the call that was just approved.
+                    var level = resolution.Action == "Always allow"
+                        ? ConversationApprovalLevel.RunAutomatically
+                        : ConversationApprovalLevel.ApproveForMe;
+                    var current = await ReadAsync(conversation, token).ConfigureAwait(false);
+                    if (current == permit.Snapshot)
+                        await SetAsync(conversation, current, level, token).ConfigureAwait(false);
+                }
+                return result;
             }, () => permit.Refuse("The pending tool approval was cancelled. The tool was not dispatched."),
                 permit.Token).ConfigureAwait(false);
+            requestObserved?.Invoke(waiting);
             try
             {
                 await permit.Approved.WaitAsync(TimeSpan.FromSeconds(60), permit.Token).ConfigureAwait(false);

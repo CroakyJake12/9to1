@@ -46,12 +46,13 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     public ChatSpacePage(IChatSpaceBackend backend, ICuiSceneReadiness readiness, Guid? conversationId = null, IPlatformShellService? clipboard = null,
         Func<MessageRole, (bool Visible, string? Source)>? avatarResolver = null,
         Func<Guid, CancellationToken, Task<CollaborativeConversation?>>? collaborativeRoster = null,
-        AssistantTeamsPanel? teamEditor = null)
+        AssistantTeamsPanel? teamEditor = null,
+        RemediationCoordinator? remediations = null)
     {
         _collaborativeRoster = collaborativeRoster;
         _teamEditor = teamEditor;
         _teamEditor?.SetConversationId(conversationId);
-        _controller = new ChatSpaceController(backend ?? throw new ArgumentNullException(nameof(backend)), clipboard, avatarResolver);
+        _controller = new ChatSpaceController(backend ?? throw new ArgumentNullException(nameof(backend)), clipboard, avatarResolver, remediations);
         _readiness = readiness ?? throw new ArgumentNullException(nameof(readiness));
         _work = new(StopOriginalPresentationAsync, DetachOriginalPresentationAsync);
         _bindings = new ChatSpaceCuiBindings(
@@ -324,6 +325,18 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 break;
             case "chat.select-dual-mode" when parameter is string dualMode && Enum.TryParse<DuoMode>(dualMode, true, out var parsedDuo):
                 InvokeOriginalSource(() => _controller.SelectDualMode(parsedDuo));
+                break;
+            case "permission.approve-once":
+                await original.AwaitAsync(InvokeOriginalSource(() => _controller.ResolvePermissionAsync("Approve once", token))).ConfigureAwait(false);
+                break;
+            case "permission.allow-conversation":
+                await original.AwaitAsync(InvokeOriginalSource(() => _controller.ResolvePermissionAsync("Allow for this conversation", token))).ConfigureAwait(false);
+                break;
+            case "permission.always-allow":
+                await original.AwaitAsync(InvokeOriginalSource(() => _controller.ResolvePermissionAsync("Always allow", token))).ConfigureAwait(false);
+                break;
+            case "permission.cancel":
+                await original.AwaitAsync(InvokeOriginalSource(() => _controller.ResolvePermissionAsync("Cancel", token))).ConfigureAwait(false);
                 break;
             default:
                 throw new InvalidOperationException($"Chat Space command '{command}' is not owned by this host.");

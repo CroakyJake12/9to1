@@ -27,15 +27,17 @@ public sealed class BrowserToolRuntime
     /// Stores automation locally so this component can preserve the dependency, cache, or state between member calls.
     /// </summary>
     private readonly IBrowserAutomationService _automation;
+    private readonly WebToolRuntime? _web;
 
-    public BrowserToolRuntime(IBrowserToolService browser, IBrowserAutomationService automation)
+    public BrowserToolRuntime(IBrowserToolService browser, IBrowserAutomationService automation, IWebToolService? web = null)
     {
         _browser = browser;
         _automation = automation;
+        _web = web is null ? null : new WebToolRuntime(web);
     }
 
-    public BrowserToolRuntime(IBrowserToolService browser)
-        : this(browser, BrowserAutomationRegistry.Resolve(browser))
+    public BrowserToolRuntime(IBrowserToolService browser, IWebToolService? web = null)
+        : this(browser, BrowserAutomationRegistry.Resolve(browser), web)
     {
     }
 
@@ -80,7 +82,8 @@ public sealed class BrowserToolRuntime
     /// <summary>
     /// Gets or updates background definitions, the bindable or domain state represented by this property.
     /// </summary>
-    public IReadOnlyList<OllamaToolDefinition> BackgroundDefinitions => BackgroundToolDefinitions;
+    public IReadOnlyList<OllamaToolDefinition> BackgroundDefinitions =>
+        _web is null ? BackgroundToolDefinitions : [.. BackgroundToolDefinitions, .. WebToolRuntime.Definitions];
     /// <summary>
     /// Gets or updates interactive definitions, the bindable or domain state represented by this property.
     /// </summary>
@@ -88,7 +91,7 @@ public sealed class BrowserToolRuntime
     /// <summary>
     /// Gets or updates definitions, the bindable or domain state represented by this property.
     /// </summary>
-    public IReadOnlyList<OllamaToolDefinition> Definitions => [.. BackgroundToolDefinitions, .. InteractiveToolDefinitions];
+    public IReadOnlyList<OllamaToolDefinition> Definitions => [.. BackgroundDefinitions, .. InteractiveToolDefinitions];
     /// <summary>
     /// Reports whether interactive available applies to the current state.
     /// </summary>
@@ -102,6 +105,8 @@ public sealed class BrowserToolRuntime
         var started = Stopwatch.GetTimestamp();
         try
         {
+            if ((call.Name is "web_search" or "web_fetch") && _web is not null)
+                return await _web.ExecuteAsync(call, cancellationToken).ConfigureAwait(false);
             var output = call.Name switch
             {
                 "browser_navigate" => await _automation.NavigateAsync(RequiredText(call, "address"), cancellationToken).ConfigureAwait(false),

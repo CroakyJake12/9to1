@@ -167,4 +167,58 @@ public sealed class GenUiChatDirectiveParserTests
         Assert.False(handled);
         Assert.Empty(response);
     }
+
+    [Fact]
+    public void Raw_haven_ui_custom_markup_uses_the_same_validated_custom_template_contract()
+    {
+        var result = GenUiChatDirectiveParser.Parse("""
+            Here is an interactive counter.
+            <haven-ui type="custom">{"components":[{"id":"root","type":"HavenStack","props":{},"children":[{"id":"label","type":"HavenText","props":{"text":"Count"}}]}]}</haven-ui>
+            """);
+
+        Assert.True(result.HasDirective);
+        Assert.Null(result.Error);
+        Assert.Equal("Here is an interactive counter.", result.DisplayContent);
+        Assert.Equal("custom", result.Request?.TemplateKey);
+        Assert.Single(result.Request!.Inputs["components"].EnumerateArray());
+    }
+
+    [Fact]
+    public void Raw_haven_ui_full_payload_and_component_array_are_normalized()
+    {
+        var full = GenUiChatDirectiveParser.Parse("""
+            <haven-ui type="custom">{"version":1,"template":"custom","title":"Counter","components":[{"id":"root","type":"HavenStack","props":{},"children":[]}]}</haven-ui>
+            """);
+        Assert.Null(full.Error);
+        Assert.Equal("custom", full.Request?.TemplateKey);
+        Assert.Equal("Counter", full.Request!.Inputs["title"].GetString());
+
+        var array = GenUiChatDirectiveParser.Parse("<haven-ui type=\"custom\">[{\"id\":\"root\",\"type\":\"HavenStack\",\"props\":{},\"children\":[]}]</haven-ui>");
+        Assert.Null(array.Error);
+        Assert.Equal("custom", array.Request?.TemplateKey);
+        Assert.Single(array.Request!.Inputs["components"].EnumerateArray());
+    }
+
+    [Fact]
+    public void Raw_haven_ui_rejects_unsupported_fields_and_invalid_json()
+    {
+        var unsupported = GenUiChatDirectiveParser.Parse("<haven-ui type=\"custom\">{\"components\":[],\"xaml\":\"<Button/>\"}</haven-ui>");
+        Assert.Null(unsupported.Request);
+        Assert.Contains("unsupported field", unsupported.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("haven-ui", unsupported.DisplayContent, StringComparison.OrdinalIgnoreCase);
+
+        var invalid = GenUiChatDirectiveParser.Parse("<haven-ui type=\"custom\">{not json}</haven-ui>");
+        Assert.Null(invalid.Request);
+        Assert.Contains("invalid JSON", invalid.Error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Incomplete_raw_haven_ui_stream_remains_visible_until_the_closing_tag_arrives()
+    {
+        const string partial = "Before <haven-ui type=\"custom\">{\"components\":[]}";
+        var result = GenUiChatDirectiveParser.Parse(partial);
+
+        Assert.False(result.HasDirective);
+        Assert.Equal(partial, result.DisplayContent);
+    }
 }

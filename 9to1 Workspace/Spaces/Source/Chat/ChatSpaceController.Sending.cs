@@ -408,8 +408,8 @@ public sealed partial class ChatSpaceController
                 {
                     if (value.Kind == ChatStreamEventKind.PreflightFailed)
                         terminalRefusal = "Capability check failed. " + string.Join("; ", value.PreflightResult?.Missing.Select(requirement => requirement.Reason) ?? []);
-                    else if (value.Kind == ChatStreamEventKind.PermissionRequired)
-                        terminalRefusal = "Permission is required before this request can continue.";
+                    // PermissionRequired is a non-terminal inline card. Stream publishes it while
+                    // the original tool call remains pending for the user's approval action.
                     Stream(queue, item, value);
                 }), operationToken).ConfigureAwait(false);
                 if (terminalRefusal is not null) throw new InvalidOperationException(terminalRefusal);
@@ -581,7 +581,16 @@ public sealed partial class ChatSpaceController
             merged.AddRange(overlay.Values.Where(message => !conversation.Messages.Any(existing => existing.Id == message.Id)));
             var status = value.Kind == ChatStreamEventKind.PermissionRequired ? "Permission required for the next action."
                 : value.Kind == ChatStreamEventKind.PreflightFailed ? "The request could not pass capability checks." : "Receiving response";
-            return state with { Conversation = conversation with { Messages = merged }, Status = new(status, ChatSpaceStatusTone.Progress, false) };
+            var permissionCard = value.Kind == ChatStreamEventKind.PermissionRequired && value.PermissionRequest is { } request
+                ? new ChatSpacePermissionCard(request.Id, request.Title, request.Explanation, request.AllowedActions,
+                    request.State is RemediationState.Waiting or RemediationState.InProgress or RemediationState.Suspended)
+                : value.Kind == ChatStreamEventKind.AssistantCompleted ? null : state.PermissionCard;
+            return state with
+            {
+                Conversation = conversation with { Messages = merged },
+                Status = new(status, ChatSpaceStatusTone.Progress, false),
+                PermissionCard = permissionCard
+            };
         }, submission.View);
     }
 }

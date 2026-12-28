@@ -39,7 +39,7 @@ internal sealed class CuiButtonFeedback
         _owner.PointerEntered += ObserveEntry;
         _store.Changed += EffectiveChanged;
         foreach (var key in new[] { "CuiTheme", "CuiReduceMotion", "CuiHighContrast", "CuiButtonMotionDuration",
-            "CuiAccentTextForegroundBrush", "CuiAccentPrimaryHoverEffect", "CuiAccentSecondaryHoverEffect", "CuiAccentTertiaryHoverEffect",
+            "CuiHoverTextRevealBrush", "CuiAccentTextForegroundBrush", "CuiAccentPrimaryHoverEffect", "CuiAccentSecondaryHoverEffect", "CuiAccentTertiaryHoverEffect",
             "CuiAccentNegativeHoverEffect", "CuiComicPrimaryShadow", "CuiComicPrimaryHoverShadow", "CuiComicPrimaryPressedShadow" })
             _subscriptions.Add(_owner.GetResourceObservable(key).Subscribe(new Observer(_ => Refresh())));
         Refresh();
@@ -102,9 +102,13 @@ internal sealed class CuiButtonFeedback
         var motion = normal && Resource("CuiReduceMotion") is not true;
         var enabled = motion && (theme is CuiTheme.Glow && decorated || professional && (decorated || role == CuiAccentRole.Text));
         var duration = enabled && Resource("CuiButtonMotionDuration") is TimeSpan time ? time : TimeSpan.Zero;
-        var reveal = professional && normal && role == CuiAccentRole.Text &&
+        // Professional text-only buttons reveal from the pointer, including authored chromeless
+        // toolbar buttons. High contrast uses the ordinary focus treatment instead of a radial wash.
+        var reveal = professional && role == CuiAccentRole.Text && Resource("CuiHighContrast") is not true &&
             _owner.IsPointerOver && _owner.IsEffectivelyEnabled;
-        _frame.SetTextReveal(reveal ? Resource("CuiAccentTextForegroundBrush") as IBrush : null, duration);
+        _frame.SetTextReveal(reveal
+            ? Resource("CuiHoverTextRevealBrush") as IBrush ?? Resource("CuiAccentTextForegroundBrush") as IBrush
+            : null, duration);
         if (duration != _duration)
         {
             // These native transitions run on the internal frame's bindings,
@@ -311,44 +315,55 @@ internal sealed class CuiHoverFeedback : IDisposable
         var highContrast = Resource("CuiHighContrast") is true;
         var optedIn = _requiredClass is null || _owner.Classes.Contains(_requiredClass);
         var selectedMenuItem = _owner is MenuItem { IsSelected: true };
+        // Chromeless interactive buttons (including Files sidebar items) still need a hover outline;
+        // Chromeless removes rest chrome, not interaction feedback. Their authored background stays
+        // transparent because buttons never receive the fill wash.
+        var chromelessButton = chromeless && _owner is Button;
         var active = optedIn && _owner.IsEffectivelyEnabled && (_owner.IsPointerOver || selectedMenuItem)
             && _owner is not Button { IsPressed: true }
             && !(_owner is MenuItem && _owner.Classes.Contains(":pressed"))
             && !_dragging
             && !CuiPropertyPresentation.SuppressesTemplateHover(_owner)
-            && !chromeless;
+            && (!chromeless || chromelessButton);
         var background = _store.Contains("Background") ? _store.Resolve("Background").Value as IBrush : null;
+        var fillAlpha = Resource("CuiHoverFillAlpha") is double authoredAlpha
+            ? authoredAlpha : (highContrast ? .14 : .08);
         // A translucent tab is already composited over its parent. Do not
         // multiply the feedback alpha by the opacity of that filter again.
         var tint = _requiredClass is not null && Representative(background) is { A: < 96 }
-            ? DeriveTint(Resource("CuiPanelBrush") as IBrush, highContrast)
-            : DeriveTint(background, highContrast);
+            ? DeriveTint(Resource("CuiPanelBrush") as IBrush, fillAlpha)
+            : DeriveTint(background, fillAlpha);
         if (active && tint is null)
-            tint = DeriveTint(Resource("CuiPanelBrush") as IBrush, highContrast);
+            tint = DeriveTint(Resource("CuiPanelBrush") as IBrush, fillAlpha);
         // Keep authored button and card colours stable. Only the inner edge
         // responds to hover. Menu rows and input feedback remain independent.
         var outline = active && CuiHoverTintPolicy.WantsOutline(_owner);
         var normal = active && CuiHoverTintPolicy.PaintsFill(_owner);
         var button = _owner is Button || _requiredClass is not null;
         _frame.SetHoverTint(normal && !button ? tint : null);
-        _frame.SetHoverOutline(outline || normal && button && highContrast
-            ? Resource("CuiFocusBrush") as IBrush
-            : normal && button && tint is { } ink
-                ? new SolidColorBrush(Color.FromArgb(86, ink.R, ink.G, ink.B))
-                : null);
+        var outlineBrush = outline
+            ? Resource("CuiHoverAccentOutlineBrush") as IBrush ?? Resource("CuiFocusBrush") as IBrush
+            : normal && button && highContrast
+                ? Resource("CuiFocusBrush") as IBrush
+                : normal && button
+                    ? Resource("CuiHoverOutlineBrush") as IBrush
+                        ?? (tint is { } ink ? new SolidColorBrush(Color.FromArgb(86, ink.R, ink.G, ink.B)) : null)
+                    : null;
+        _frame.SetHoverOutline(outlineBrush);
     }
 
     private object? Resource(string key) => _owner.TryFindResource(key, out var value) ? value : null;
 
-    private static Color? DeriveTint(IBrush? brush, bool highContrast)
+    private static Color? DeriveTint(IBrush? brush, double fillAlpha)
     {
         var colour = Representative(brush);
         if (colour is null || colour.Value.A == 0) return null;
         var value = colour.Value;
         var luminance = .2126 * Linear(value.R / 255d) + .7152 * Linear(value.G / 255d) + .0722 * Linear(value.B / 255d);
         var tint = luminance > .5 ? Colors.Black : Colors.White;
-        // This low-opacity neutral wash preserves the source hue while changing lightness.
-        var alpha = (byte)Math.Clamp(Math.Round(value.A * (highContrast ? .14 : .08)), 0, highContrast ? 36 : 20);
+        // This low-opacity neutral wash preserves the source hue while changing lightness. The alpha
+        // comes from the active theme's canonical hover token, with the same normal/high-contrast defaults.
+        var alpha = (byte)Math.Clamp(Math.Round(value.A * fillAlpha), 0, (int)Math.Round(255 * fillAlpha));
         return Color.FromArgb(alpha, tint.R, tint.G, tint.B);
     }
 

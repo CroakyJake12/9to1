@@ -140,7 +140,29 @@ public sealed class RemediationCoordinator(
         return completed;
     }
 
-    public async Task<RemediationRequest> ApproveAndResolveAsync(Guid remediationId, CancellationToken cancellationToken)
+    public Task<RemediationRequest> ApproveAndResolveAsync(Guid remediationId, CancellationToken cancellationToken) =>
+        CompletePermissionAsync(remediationId, null, cancellationToken);
+
+    /// <summary>Resolves a declared permission action without inventing a second approval store.
+    /// The continuation receives the exact action so the conversation policy owner can apply
+    /// conversation-scoped or always-allow semantics after the current action completes.</summary>
+    public async Task<RemediationRequest> ResolveActionAsync(
+        Guid remediationId, string action, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(action);
+        var request = await RequireAsync(remediationId, cancellationToken).ConfigureAwait(false);
+        if (request.Type is not (RemediationType.PermissionRequest or RemediationType.Confirmation) ||
+            !request.AllowedActions.Any(candidate => candidate.Equals(action, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("This remediation does not expose the requested permission action.");
+        if (action.Equals("Cancel", StringComparison.OrdinalIgnoreCase))
+            return await CancelAsync(remediationId, cancellationToken).ConfigureAwait(false);
+        return await CompletePermissionAsync(remediationId,
+            action.Equals("Approve once", StringComparison.OrdinalIgnoreCase) ? null : action,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<RemediationRequest> CompletePermissionAsync(
+        Guid remediationId, string? action, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
         var gate = RequestLock(remediationId);
@@ -160,15 +182,18 @@ public sealed class RemediationCoordinator(
                 newlyApproved = true;
                 EnsureResolvable(request);
                 if (request.Type is not (RemediationType.PermissionRequest or RemediationType.Confirmation))
-                    throw new InvalidOperationException("This remediation does not support one-action approval.");
+                    throw new InvalidOperationException("This remediation does not support permission approval.");
                 var now = _time.GetUtcNow();
                 completed = request with { State = RemediationState.Completed, LastActivityAt = now, ExpiresAt = null };
                 await repository.UpsertAsync(completed, cancellationToken).ConfigureAwait(false);
                 StopWaiter(remediationId);
                 events.TryPublish(new ExecutionEvent(
                     Guid.NewGuid(), request.ExecutionId, Guid.NewGuid(), request.ActionId, ExecutionOrigin.Haven,
-                    ExecutionActionType.UserActionRequired, ExecutionActionStatus.Completed, "Action approved once",
-                    "The user approved only this blocked action; global permissions were not changed.", null,
+                    ExecutionActionType.UserActionRequired, ExecutionActionStatus.Completed,
+                    action is null ? "Action approved once" : "Permission action recorded",
+                    action is null
+                        ? "The user approved only this blocked action; global permissions were not changed."
+                        : $"The user chose '{action}' for this permission request.", null,
                     request.RequestingComponentId, now, now, now, RecoveryOfActionId: request.ActionId, RemediationId: request.Id));
             }
         }
@@ -176,7 +201,7 @@ public sealed class RemediationCoordinator(
         // Approval has linearized against cancellation. Do not retain the request lock
         // while the original action reports completion or calls another owner.
         if (newlyApproved || CanResume(completed.Id))
-            await ResumeContinuationAsync(completed, new RemediationResolution(Approved: true), cancellationToken).ConfigureAwait(false);
+            await ResumeContinuationAsync(completed, new RemediationResolution(Approved: true, Action: action), cancellationToken).ConfigureAwait(false);
         return completed;
     }
 

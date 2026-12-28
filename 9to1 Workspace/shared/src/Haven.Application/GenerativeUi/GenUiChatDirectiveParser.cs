@@ -34,6 +34,8 @@ public sealed record GenUiChatDirectiveParseResult(
 public static class GenUiChatDirectiveParser
 {
     private const string OpeningFence = "```haven-ui";
+    private const string RawUiOpening = "<haven-ui";
+    private const string RawUiClosing = "</haven-ui>";
     private const string QuestionOpening = "<haven-question>";
     private const string QuestionClosing = "</haven-question>";
     private const int MaximumPayloadLength = 8_192;
@@ -152,13 +154,30 @@ public static class GenUiChatDirectiveParser
         {
             var fenceOpening = remaining.IndexOf(OpeningFence, StringComparison.OrdinalIgnoreCase);
             var questionOpening = remaining.IndexOf(QuestionOpening, StringComparison.OrdinalIgnoreCase);
-            if (fenceOpening < 0 && questionOpening < 0) break;
+            var rawOpening = remaining.IndexOf(RawUiOpening, StringComparison.OrdinalIgnoreCase);
+            if (fenceOpening < 0 && questionOpening < 0 && rawOpening < 0) break;
+
+            GenUiChatDirectiveParseResult parsed;
+            if (rawOpening >= 0 && (fenceOpening < 0 || rawOpening < fenceOpening) &&
+                (questionOpening < 0 || rawOpening < questionOpening))
+            {
+                // Some providers emit the same declaration as raw <haven-ui ...> markup rather than a
+                // fenced block. An incomplete tag is ordinary streamed prose and must remain visible
+                // until its closing tag arrives; a complete tag is normalized into the canonical fence
+                // transport so exactly the same validation and template routing apply.
+                var raw = ParseRawUiBlock(remaining, rawOpening);
+                if (raw is null) break;
+                parsed = raw;
+            }
+            else
+            {
+                var parseQuestion = questionOpening >= 0 && (fenceOpening < 0 || questionOpening < fenceOpening);
+                parsed = parseQuestion
+                    ? ParseQuestion(remaining, questionOpening)
+                    : ParseTemplateBlock(remaining, fenceOpening);
+            }
 
             hasDirective = true;
-            var parseQuestion = questionOpening >= 0 && (fenceOpening < 0 || questionOpening < fenceOpening);
-            var parsed = parseQuestion
-                ? ParseQuestion(remaining, questionOpening)
-                : ParseTemplateBlock(remaining, fenceOpening);
             remaining = parsed.DisplayContent;
             requests.AddRange(parsed.Requests);
             if (!string.IsNullOrWhiteSpace(parsed.Error)) errors.Add(parsed.Error);
@@ -169,6 +188,87 @@ public static class GenUiChatDirectiveParser
             requests,
             errors.Count == 0 ? null : string.Join(" ", errors),
             hasDirective);
+    }
+
+    /// <summary>
+    /// Normalizes a complete raw <haven-ui ...>...</haven-ui> declaration into the canonical fenced
+    /// transport and reuses ParseTemplateBlock. Null means the tag is incomplete or is not an explicit
+    /// UI declaration, so the caller leaves the streamed text untouched instead of hiding prose.
+    /// </summary>
+    private static GenUiChatDirectiveParseResult? ParseRawUiBlock(string content, int opening)
+    {
+        var attributeEnd = content.IndexOf('>', opening + RawUiOpening.Length);
+        if (attributeEnd < 0) return null;
+        var closing = content.IndexOf(RawUiClosing, attributeEnd + 1, StringComparison.OrdinalIgnoreCase);
+        if (closing < 0) return null;
+
+        var attributes = content[(opening + RawUiOpening.Length)..attributeEnd];
+        var payload = content[(attributeEnd + 1)..closing].Trim();
+        var explicitDeclaration = attributes.Contains("type=", StringComparison.OrdinalIgnoreCase)
+            || attributes.Contains("template=", StringComparison.OrdinalIgnoreCase)
+            || payload.Contains("\"template\"", StringComparison.OrdinalIgnoreCase);
+        if (!explicitDeclaration) return null;
+
+        var visible = content[..opening].Trim();
+        if (payload.Length == 0 || payload.Length > MaximumPayloadLength)
+            return Invalid(visible, "The generated UI request is empty or exceeds the safe size limit.");
+
+        string normalized;
+        try
+        {
+            using var json = JsonDocument.Parse(payload, new JsonDocumentOptions
+            {
+                AllowTrailingCommas = false,
+                CommentHandling = JsonCommentHandling.Disallow,
+                MaxDepth = GenerativeUiContractValidator.MaximumDepth * 4
+            });
+            var root = json.RootElement;
+            if (root.ValueKind == JsonValueKind.Array)
+            {
+                normalized = JsonSerializer.Serialize(new Dictionary<string, object?>(StringComparer.Ordinal)
+                {
+                    ["version"] = 1,
+                    ["template"] = "custom",
+                    ["components"] = root.Clone()
+                });
+            }
+            else if (root.ValueKind == JsonValueKind.Object)
+            {
+                if (root.TryGetProperty("template", out _))
+                {
+                    normalized = payload;
+                }
+                else if (root.TryGetProperty("components", out var components) && components.ValueKind == JsonValueKind.Array)
+                {
+                    // Preserve every authored top-level field so the canonical allowed-field and
+                    // version validation still rejects unsupported or executable payload fields.
+                    var custom = root.EnumerateObject().ToDictionary(
+                        property => property.Name, property => (object?)property.Value.Clone(), StringComparer.Ordinal);
+                    if (!custom.ContainsKey("version")) custom["version"] = 1;
+                    custom["template"] = "custom";
+                    if (!custom.ContainsKey("title")) custom["title"] = "Custom UI";
+                    normalized = JsonSerializer.Serialize(custom);
+                }
+                else
+                {
+                    return Invalid(visible, "The generated UI request must contain a template or a components array.");
+                }
+            }
+            else
+            {
+                return Invalid(visible, "The generated UI request must be a JSON object or component array.");
+            }
+        }
+        catch (JsonException)
+        {
+            return Invalid(visible, "The generated UI request contains invalid JSON.");
+        }
+
+        // Reuse the exact fenced-block validation, including unsupported-field, version, template and
+        // custom-component checks, then remove the raw block from the visible prose.
+        var reconstructed = content[..opening] + OpeningFence + "\n" + normalized + "\n```"
+            + content[(closing + RawUiClosing.Length)..];
+        return ParseTemplateBlock(reconstructed, opening);
     }
 
     private static GenUiChatDirectiveParseResult ParseTemplateBlock(string content, int opening)
@@ -656,6 +756,17 @@ public static class GenUiChatDirectiveParser
             result = questionClosing >= 0
                 ? RemoveQuestionBlock(result, questionOpening, questionClosing)
                 : result[..questionOpening].Trim();
+        }
+        var rawOpening = result.IndexOf(RawUiOpening, StringComparison.OrdinalIgnoreCase);
+        if (rawOpening >= 0)
+        {
+            var attributeEnd = result.IndexOf('>', rawOpening + RawUiOpening.Length);
+            var rawClosing = attributeEnd >= 0
+                ? result.IndexOf(RawUiClosing, attributeEnd + 1, StringComparison.OrdinalIgnoreCase)
+                : -1;
+            result = rawClosing >= 0
+                ? (result[..rawOpening] + result[(rawClosing + RawUiClosing.Length)..]).Trim()
+                : result[..rawOpening].Trim();
         }
         var fenceOpening = result.IndexOf(OpeningFence, StringComparison.OrdinalIgnoreCase);
         if (fenceOpening < 0) return result.Trim();

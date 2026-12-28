@@ -15,7 +15,7 @@
         <Container id="team-editor-mount" Type="Vertical Stack" accessible-name="Assistant teams" />
       </Container>
 
-      <Container id="conversation" Type="Grid" RowSizes="Auto 1fr Auto Auto" Column="{Binding Layout.ConversationColumn}" Row="{Binding Layout.ConversationRow}" CellGap="12" accessible-name="Conversation">
+      <Container id="conversation" Type="Grid" RowSizes="Auto 1fr Auto Auto Auto" Column="{Binding Layout.ConversationColumn}" Row="{Binding Layout.ConversationRow}" CellGap="12" accessible-name="Conversation">
         <Container id="conversation-toolbar" Type="Wrap" CellGap="8" accessible-name="Conversation controls">
           <Text id="conversation-title" text="{Binding Conversation.Title}" font-size="24" text-wrapping="Wrap" />
           <Input id="model-choice" Type="Select" ItemsSource="{Binding Models}" SelectedIndex="{Binding Composer.SelectedModelIndex}" accessible-name="Choose model" />
@@ -91,7 +91,20 @@
              This slot carries only the authored mount identity; no composer children are authored. -->
         <Container id="composer-mount" Row="2" Type="Vertical Stack" accessible-name="Message composer" />
 
-        <Text id="chat-status" Row="3" text="{Binding Status.Message}" accessible-name="Chat status" />
+        <Container id="permission-card" Row="3" Type="Vertical Stack" CellGap="8" Padding="12" CornerRadius="12"
+                   Background="{Resource CuiPanelBrush}" IsVisible="{Binding PermissionCardVisible}"
+                   accessible-name="Permission required for the next tool action">
+          <Text text="{Binding PermissionCard.Title}" font-weight="650" text-wrapping="Wrap" />
+          <Text text="{Binding PermissionCard.Explanation}" font-size="12" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
+          <Container Type="Wrap" CellGap="8">
+            <Button action="permission.approve-once" content="Approve once" Interactive="{Binding PermissionCard.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
+            <Button action="permission.allow-conversation" content="Allow for this conversation" Interactive="{Binding PermissionCard.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
+            <Button action="permission.always-allow" content="Always allow" Interactive="{Binding PermissionCard.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
+            <Button action="permission.cancel" content="Cancel" Interactive="{Binding PermissionCard.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
+          </Container>
+        </Container>
+
+        <Text id="chat-status" Row="4" text="{Binding Status.Message}" accessible-name="Chat status" />
       </Container>
     </Container>
   </Page>

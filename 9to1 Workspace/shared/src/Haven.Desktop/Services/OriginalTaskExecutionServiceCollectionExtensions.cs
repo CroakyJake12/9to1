@@ -82,7 +82,9 @@ public static class OriginalTaskExecutionServiceCollectionExtensions
         services.AddSingleton<IBrowserNativeDownloadService>(provider => provider.GetRequiredService<BrowserNativeDownloadAutomationService>());
         services.AddSingleton<IBrowserToolService>(provider => provider.GetRequiredService<BrowserSessionService>());
         services.AddSingleton<BrowserCompletionService>();
+        services.AddSingleton<IWebToolService>(_ => new Haven.Infrastructure.WebHttpToolService());
         services.AddSingleton<BrowserToolRuntime>();
+        services.AddSingleton<BoardsToolRuntime>();
         services.AddSingleton<AutomationToolRuntime>();
         services.AddSingleton<CapabilityPreflightService>();
         services.AddSingleton<TerminalCommandActivityHub>();
@@ -126,6 +128,7 @@ public static class OriginalTaskExecutionServiceCollectionExtensions
             reasoningSelection: provider.GetService<IChatReasoningSelectionReader>());
             actualChat.BindOriginalSpacePolicySource(provider.GetRequiredService<IOriginalSpaceRequestPolicySource>());
             actualChat.BindConversationApprovalPolicies(provider.GetRequiredService<ConversationApprovalPolicyService>());
+            actualChat.BindBoardsToolRuntime(provider.GetRequiredService<BoardsToolRuntime>());
             return actualChat;
         });
         services.AddSingleton<AgentTaskRuntimeService>();

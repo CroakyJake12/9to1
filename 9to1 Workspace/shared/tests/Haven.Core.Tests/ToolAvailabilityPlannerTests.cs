@@ -39,17 +39,17 @@ public sealed class ToolAvailabilityPlannerTests : IDisposable
         var plan = Create(mode, file: PermissionMode.FullAccess, command: PermissionMode.FullAccess);
 
         Assert.DoesNotContain(plan.Definitions, definition => WorkspaceNames.Contains(definition.Name));
-        Assert.Contains("only in Haven Tasks or Haven Studio", plan.GetUnavailableReason("read_file"));
+        Assert.Contains("only in 9to1 Tasks or 9to1 Studio", plan.GetUnavailableReason("read_file"));
     }
 
     /// <summary>
     /// Performs the workspace permission matrix exposes only approved operations step owned by this component.
     /// </summary>
     [Theory]
-    [InlineData(PermissionMode.Ask, PermissionMode.Ask, "list_files,read_file,search_files")]
-    [InlineData(PermissionMode.AutoSafe, PermissionMode.AutoSafe, "list_files,read_file,replace_in_file,run_tests,search_files,write_file")]
+    [InlineData(PermissionMode.Ask, PermissionMode.Ask, "list_files,read_file,replace_in_file,run_command,run_tests,search_files,write_file")]
+    [InlineData(PermissionMode.AutoSafe, PermissionMode.AutoSafe, "list_files,read_file,replace_in_file,run_command,run_tests,search_files,write_file")]
     [InlineData(PermissionMode.FullAccess, PermissionMode.FullAccess, "list_files,read_file,replace_in_file,run_command,run_tests,search_files,write_file")]
-    public void WorkspacePermissionMatrixExposesOnlyApprovedOperations(
+    public void WorkspacePermissionMatrixAdvertisesAskGatedOperationsForApproval(
         PermissionMode file,
         PermissionMode command,
         string expected)
@@ -83,7 +83,7 @@ public sealed class ToolAvailabilityPlannerTests : IDisposable
     [InlineData("BrowserUse", PermissionMode.AutoSafe, true, true, "browser_navigate,browser_read_page")]
     [InlineData("BrowserUse", PermissionMode.FullAccess, true, true, "browser_click,browser_fill,browser_navigate,browser_read_page")]
     [InlineData("BrowserUse", PermissionMode.FullAccess, true, false, "")]
-    [InlineData("BrowserUse", PermissionMode.Ask, true, true, "")]
+    [InlineData("BrowserUse", PermissionMode.Ask, true, true, "browser_click,browser_fill,browser_navigate,browser_read_page")]
     [InlineData("BrowserUse", PermissionMode.FullAccess, false, false, "")]
     public void BrowserMatrixSeparatesBackgroundAndInteractiveTools(
         string plugin,
@@ -182,13 +182,17 @@ public sealed class ToolAvailabilityPlannerTests : IDisposable
     [Fact]
     public void RoutesAreExactAndUnavailableErrorsExplainTheBoundary()
     {
-        var plan = Create(HavenMode.Studio, file: PermissionMode.Ask, command: PermissionMode.Ask);
+        var plan = Create(HavenMode.Studio, file: PermissionMode.Ask, command: PermissionMode.AutoSafe);
 
         Assert.True(plan.TryGetRuntime("read_file", out var runtime));
         Assert.Equal(ToolRuntimeKind.Workspace, runtime);
+        Assert.True(plan.TryGetRuntime("write_file", out _)); // Ask is advertised for approval, not silently executed.
         Assert.False(plan.TryGetRuntime("read_file_extra", out _));
         Assert.Contains("not registered", plan.GetUnavailableReason("read_file_extra"));
-        Assert.Contains("requires Auto Safe or Full Access", plan.GetUnavailableReason("write_file"));
+        Assert.True(plan.TryGetRuntime("run_command", out var cmdRuntime)); // AutoSafe advertises run_command for approval, not silent execution.
+        Assert.Equal(ToolRuntimeKind.Workspace, cmdRuntime);
+        Assert.False(plan.TryGetRuntime("browser_navigate", out _));
+        Assert.Contains("Browser", plan.GetUnavailableReason("browser_navigate"));
     }
 
     /// <summary>

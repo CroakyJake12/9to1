@@ -1583,6 +1583,8 @@ public sealed partial class ChatSessionService(
                 }
                 if (runtime == ToolRuntimeKind.Calendar && calendarTools is not null)
                     return await calendarTools.ExecuteAsync(call, selectedRegisteredCapabilities, permission, token).ConfigureAwait(false);
+                if (runtime == ToolRuntimeKind.Boards && _boardsTools is not null)
+                    return await _boardsTools.ExecuteAsync(call, token).ConfigureAwait(false);
                 if (runtime == ToolRuntimeKind.Workspace && workspaceRoot is not null)
                 {
                     // A checkpoint is recorded before the first applicable mutation of this execution.
@@ -1607,7 +1609,8 @@ public sealed partial class ChatSessionService(
             }
 
             async Task<WorkspaceToolResult> ExecuteToolAsync(OllamaToolCall call,
-                TaskRunOriginalResponseOperation? sourceResponse = null)
+                TaskRunOriginalResponseOperation? sourceResponse = null,
+                TaskCompletionSource<RemediationRequest>? permissionSignal = null)
             {
                 if (originalSpacePolicy is not null) await originalSpacePolicy.ValidateAsync(cancellationToken).ConfigureAwait(false);
                 // A constrained request offers only its fresh maintained intersection.
@@ -1633,7 +1636,8 @@ public sealed partial class ChatSessionService(
                 var invocationEvidence = new System.Collections.Concurrent.ConcurrentQueue<ToolInvocationEvidence>();
 
                 async Task<WorkspaceToolResult> ObserveRuntimeAsync(ToolRuntimeKind selectedRuntime, PermissionMode permission,
-                    CancellationToken token, Guid invocationId, Guid? retryOf = null)
+                    CancellationToken token, Guid invocationId, Guid? retryOf = null,
+                    TaskCompletionSource<RemediationRequest>? permissionSignal = null)
                 {
                     var available = selectedRuntime switch
                     {
@@ -1645,6 +1649,7 @@ public sealed partial class ChatSessionService(
                         ToolRuntimeKind.Mcp => mcpTools is not null,
                         ToolRuntimeKind.Plugin => pluginTools is not null && pluginBindings.Any(item => item.Definition.Name.Equals(call.Name, StringComparison.Ordinal)),
                         ToolRuntimeKind.Calendar => calendarTools is not null,
+                        ToolRuntimeKind.Boards => _boardsTools is not null && !RuntimeSafetyState.IsSafeMode,
                         ToolRuntimeKind.Workspace => workspaceRoot is not null,
                         _ => false
                     };
@@ -1653,9 +1658,38 @@ public sealed partial class ChatSessionService(
                     var startedAt = DateTimeOffset.UtcNow;
                     var approvalOwner = conversation.Mode == HavenMode.Chat && conversation.Kind == ConversationKind.Chat
                         ? _conversationApprovalPolicies : null;
+                    // Availability advertises Ask-gated tools; dispatch still requires the matching
+                    // permission owner. Never let Ask silently execute when no approval owner exists.
+                    var requiredPermission = selectedRuntime == ToolRuntimeKind.Workspace
+                        ? ModelToolPermissionMap.Map(call.Name) switch
+                        {
+                            RestrictedModelCapability.EditFiles => filePermission,
+                            RestrictedModelCapability.RunCommands => commandPermission,
+                            _ => PermissionMode.FullAccess
+                        }
+                        : selectedRuntime == ToolRuntimeKind.Browser ? browserPermission : permission;
+                    var requiresApprovalOwner = requiredPermission == PermissionMode.Ask ||
+                        (requiredPermission == PermissionMode.AutoSafe && selectedRuntime == ToolRuntimeKind.Workspace && call.Name == "run_command");
+                    if (available && requiresApprovalOwner &&
+                        selectedRuntime is ToolRuntimeKind.Workspace or ToolRuntimeKind.Browser or ToolRuntimeKind.Boards &&
+                        approvalOwner is null && canonicalTask?.OwnerBinding is null)
+                    {
+                        var detail = $"Tool '{call.Name}' requires permission before it can run.";
+                        invocationEvidence.Enqueue(new(invocationId, call.Name, selectedRuntime.ToString(),
+                            ToolInvocationObservationStatus.DeniedBeforeDispatch, null, startedAt, DateTimeOffset.UtcNow,
+                            retryOf, "PERMISSION_OWNER_REQUIRED"));
+                        return new WorkspaceToolResult(
+                            new ToolActivity(Guid.NewGuid(), call.Name.Replace('_', ' '), detail, false, TimeSpan.Zero, DateTimeOffset.UtcNow),
+                            "Tool not dispatched: " + detail,
+                            new ToolFailureDescriptor("PERMISSION_OWNER_REQUIRED", ToolFailureKind.PermissionRequired,
+                                detail, "tool-permission", "Tool permission",
+                                new RecoveryRiskAssessment(false, false, false, false, true, false, false, 1.0),
+                                Retryable: false));
+                    }
                     using var approval = available && approvalOwner is not null
                         ? await approvalOwner.AcquireAsync(conversation, call, selectedRuntime, execution.OperationId,
-                            invocationId, DescribeTool(call), token).ConfigureAwait(false) : null;
+                            invocationId, DescribeTool(call), token,
+                            request => permissionSignal?.TrySetResult(request)).ConfigureAwait(false) : null;
                     if (approval is { Allowed: false })
                     {
                         var detail = approval.Refusal!;
@@ -2115,7 +2149,12 @@ public sealed partial class ChatSessionService(
                         {
                             callsUsed++;
                             lastToolCall = bridged;
-                            lastToolResult = await ExecuteToolAsync(bridged).ConfigureAwait(false);
+                            var permissionSignal = new TaskCompletionSource<RemediationRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+                            var executionTask = ExecuteToolAsync(bridged, permissionSignal: permissionSignal);
+                            var completed = await Task.WhenAny(executionTask, permissionSignal.Task).ConfigureAwait(false);
+                            if (completed == permissionSignal.Task)
+                                yield return ChatStreamEvent.PermissionRequired(assistantId, permissionSignal.Task.Result);
+                            lastToolResult = await executionTask.ConfigureAwait(false);
                             toolActivities.Add(lastToolResult.Activity);
                             yield return ChatStreamEvent.Activity(assistantId, lastToolResult.Activity);
                             turns.Add(new OllamaToolTurn("assistant", string.Empty, [bridged]));
@@ -2144,7 +2183,12 @@ public sealed partial class ChatSessionService(
                     if (callsUsed >= toolCallLimit) break;
                     callsUsed++;
                     lastToolCall = call;
-                    var result = await ExecuteToolAsync(call, originalResponse).ConfigureAwait(false);
+                    var permissionSignal = new TaskCompletionSource<RemediationRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var executionTask = ExecuteToolAsync(call, originalResponse, permissionSignal);
+                    var completed = await Task.WhenAny(executionTask, permissionSignal.Task).ConfigureAwait(false);
+                    if (completed == permissionSignal.Task)
+                        yield return ChatStreamEvent.PermissionRequired(assistantId, permissionSignal.Task.Result);
+                    var result = await executionTask.ConfigureAwait(false);
                     if (HasOriginalWriteWithdrawal(call, result)) yield break;
                     lastToolResult = result;
                     toolActivities.Add(result.Activity);
@@ -2930,7 +2974,8 @@ public sealed partial class ChatSessionService(
                 automationTools is not null)
             {
                 OriginalWorkspaceWriteReviewAvailable = originalWorkspaceWriteReviewAvailable,
-                NativeClockAvailable = nativeClockAvailable
+                NativeClockAvailable = nativeClockAvailable,
+                BoardsAvailable = _boardsTools is not null
             },
             new ToolDefinitionSources(
                 workspaceTools.Definitions,

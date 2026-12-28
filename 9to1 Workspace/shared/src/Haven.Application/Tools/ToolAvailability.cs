@@ -14,7 +14,7 @@ namespace Haven.Application;
 /// <summary>
 /// Lists the supported tool runtime kind values used to make state explicit and type-safe.
 /// </summary>
-public enum ToolRuntimeKind { Workspace, Computer, Browser, Automation, Mcp, Calendar, Plugin, NativeClock }
+public enum ToolRuntimeKind { Workspace, Computer, Browser, Automation, Mcp, Calendar, Plugin, NativeClock, Boards }
 
 /// <summary>
 /// Represents tool availability context and keeps its related state and behavior together.
@@ -39,6 +39,9 @@ public sealed record ToolAvailabilityContext(
     // The actual host must opt in only when it has the native clock execution owner.
     public bool NativeClockAvailable { get; init; }
 
+    // The actual host opts in when native Boards tools are registered.
+    public bool BoardsAvailable { get; init; }
+
     /// <summary>
     /// Reports whether existing workspace applies to the current state.
     /// </summary>
@@ -62,7 +65,8 @@ public sealed record ToolDefinitionSources(
     IReadOnlyList<OllamaToolDefinition> ReusableTasks,
     IReadOnlyList<OllamaToolDefinition>? Mcp = null,
     IReadOnlyList<OllamaToolDefinition>? Calendar = null,
-    IReadOnlyList<PluginToolBinding>? Plugins = null);
+    IReadOnlyList<PluginToolBinding>? Plugins = null,
+    IReadOnlyList<OllamaToolDefinition>? Boards = null);
 
 /// <summary>
 /// Represents tool availability plan and keeps its related state and behavior together.
@@ -145,12 +149,14 @@ public sealed class ToolAvailabilityPlan
         foreach (var definition in Definitions)
         {
             var runtime = _routes[definition.Name];
-            var supported = runtime switch
-            {
-                ToolRuntimeKind.Computer => model.Supports(ToolCapability.ComputerUse),
-                ToolRuntimeKind.Browser => model.Supports(ToolCapability.Browser),
-                _ => false
-            };
+            var supported = definition.Name is "web_search" or "web_fetch"
+                ? model.Supports(ToolCapability.Tools)
+                : runtime switch
+                {
+                    ToolRuntimeKind.Computer => model.Supports(ToolCapability.ComputerUse),
+                    ToolRuntimeKind.Browser => model.Supports(ToolCapability.Browser),
+                    _ => false
+                };
             if (supported)
             {
                 definitions.Add(definition);
@@ -231,6 +237,9 @@ public sealed class ToolAvailabilityPlanner
         PlanAutomations(context, sources.Automation, sources.ReusableTasks, definitions, routes, reasons, capabilities);
         if (context.NativeClockAvailable && !RuntimeSafetyState.IsSafeMode)
             Add(NativeClock.Definition(), ToolRuntimeKind.NativeClock, definitions, routes);
+        if (context.BoardsAvailable && !RuntimeSafetyState.IsSafeMode)
+            foreach (var definition in sources.Boards ?? BoardsToolRuntime.Definitions)
+                Add(definition, ToolRuntimeKind.Boards, definitions, routes);
         PlanMcp(sources.Mcp ?? [], definitions, routes);
         PlanCalendar(sources.Calendar ?? [], definitions, routes);
         PlanPlugins(sources.Plugins ?? [], definitions, routes);
@@ -254,12 +263,15 @@ public sealed class ToolAvailabilityPlanner
                 reasons[definition.Name] = SafeModeReason(definition.Name);
                 continue;
             }
+            // Ask-gated mutations and commands remain advertised so the model can request them and
+            // the execution-time approval owner can admit or refuse the exact call. They are never
+            // silently executed without that owner.
             var allowed = WorkspaceReadTools.Contains(definition.Name)
                 || WorkspaceMutationTools.Contains(definition.Name) &&
-                    (context.FilePermission is PermissionMode.AutoSafe or PermissionMode.FullAccess ||
-                        context.FilePermission == PermissionMode.Ask && context.OriginalWorkspaceWriteReviewAvailable)
-                || definition.Name == "run_tests" && context.CommandPermission is PermissionMode.AutoSafe or PermissionMode.FullAccess
-                || definition.Name == "run_command" && context.CommandPermission == PermissionMode.FullAccess;
+                    (context.FilePermission is PermissionMode.Ask or PermissionMode.AutoSafe or PermissionMode.FullAccess ||
+                        context.OriginalWorkspaceWriteReviewAvailable)
+                || definition.Name == "run_tests" && context.CommandPermission is PermissionMode.Ask or PermissionMode.AutoSafe or PermissionMode.FullAccess
+                || definition.Name == "run_command" && context.CommandPermission is PermissionMode.Ask or PermissionMode.AutoSafe or PermissionMode.FullAccess;
             if (allowed)
             {
                 Add(definition, ToolRuntimeKind.Workspace, definitions, routes);
@@ -319,12 +331,23 @@ public sealed class ToolAvailabilityPlanner
         var browserUse = context.IsCapabilityActive("browser-use");
         var webSearch = context.IsCapabilityActive("web-search");
         var any = browserUse || webSearch;
-        var backgroundAllowed = (webSearch || browserUse && context.BrowserInteractiveHostAvailable) && context.BrowserHostAvailable && context.BrowserPermission != PermissionMode.Ask;
-        var interactiveAllowed = browserUse && context.BrowserHostAvailable && context.BrowserInteractiveHostAvailable && context.BrowserPermission == PermissionMode.FullAccess;
+        // Browser commands stay advertised under Ask; the execution-time approval owner decides the
+        // exact call. Host and interactive-availability requirements remain independent boundaries.
+        var backgroundAllowed = (webSearch || browserUse && context.BrowserInteractiveHostAvailable) && context.BrowserHostAvailable;
+        var interactiveAllowed = browserUse && context.BrowserHostAvailable && context.BrowserInteractiveHostAvailable &&
+            context.BrowserPermission is PermissionMode.Ask or PermissionMode.FullAccess;
+        // Public web search/fetch are read-only and do not require an attached interactive browser.
+        // They remain advertised under Ask so the conversation approval gate can decide each call;
+        // authenticated/interactive browser commands retain their existing host and permission boundaries.
+        var publicWebAllowed = webSearch;
         foreach (var definition in background)
         {
-            if (backgroundAllowed) Add(definition, ToolRuntimeKind.Browser, definitions, routes);
-            else reasons[definition.Name] = BrowserReason(definition.Name, any, context);
+            var isPublicWeb = definition.Name is "web_search" or "web_fetch";
+            var allowed = isPublicWeb ? publicWebAllowed : backgroundAllowed;
+            if (allowed) Add(definition, ToolRuntimeKind.Browser, definitions, routes);
+            else reasons[definition.Name] = isPublicWeb
+                ? $"Tool '{definition.Name}' requires the Web Search capability for this message."
+                : BrowserReason(definition.Name, any, context);
         }
         foreach (var definition in interactive)
         {
@@ -335,7 +358,8 @@ public sealed class ToolAvailabilityPlanner
             else reasons[definition.Name] = $"Tool '{definition.Name}' requires Full Access browser permission or approval for this message.";
         }
         if (backgroundAllowed && browserUse && context.BrowserInteractiveHostAvailable) capabilities.Add("browser-use");
-        if (backgroundAllowed && webSearch) capabilities.Add("web-search");
+        if ((backgroundAllowed && webSearch) || (publicWebAllowed && background.Any(definition => definition.Name is "web_search" or "web_fetch")))
+            capabilities.Add("web-search");
     }
 
     /// <summary>

@@ -296,7 +296,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         }
         switch (path)
         {
-            case "Composer.ResponseLabel": value = ResponsePresentationLabel + "  ▾"; return true;
+            case "Composer.ResponseLabel": value = ResponsePresentationLabel; return true;
             case "Composer.ResponseAccessibleLabel": value = "Response presentation: " + ResponsePresentationLabel; return true;
             case "Composer.CanRefreshTaskControls": value = _source.CanRefreshTaskControls; return true;
             case "Composer.ActionShelf": value = EligibleShelfActions(); return true;

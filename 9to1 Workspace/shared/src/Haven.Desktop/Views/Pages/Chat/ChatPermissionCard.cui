@@ -1,0 +1,16 @@
+<Cui id="chat.permission-card" version="1">
+  <Page id="permission-card-root" AccessibleName="Permission required for the next tool action">
+    <Container Type="Vertical Stack" CellGap="8" Padding="12" CornerRadius="12"
+               Background="{Resource CuiPanelBrush}" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+               IsVisible="{Binding PermissionCardVisible}" accessible-name="Inline permission card">
+      <Text Text="{Binding PermissionCard.Title}" FontWeight="650" TextWrapping="Wrap" />
+      <Text Text="{Binding PermissionCard.Explanation}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+      <Container Type="Wrap" CellGap="8">
+        <Button Action="permission.approve-once" Content="Approve once" Interactive="{Binding PermissionCard.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
+        <Button Action="permission.allow-conversation" Content="Allow for this conversation" Interactive="{Binding PermissionCard.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
+        <Button Action="permission.always-allow" Content="Always allow" Interactive="{Binding PermissionCard.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
+        <Button Action="permission.cancel" Content="Cancel" Interactive="{Binding PermissionCard.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
+      </Container>
+    </Container>
+  </Page>
+</Cui>

@@ -69,6 +69,9 @@ public sealed record CollaborativeProcedureOutcome(
 /// when a step does not complete.</summary>
 public sealed partial class ChatSessionService
 {
+    /// <summary>Maximum number of collaborative team participants executed concurrently in a single turn
+    /// (matches dual-GPU 16+16 local swarm capacity).</summary>
+    public const int DefaultMaxConcurrentCollaborativeParticipants = 32;
     private sealed class CollaborativeToolContext : IDisposable
     {
         public required ToolAvailabilityPlan? Plan { get; init; }
@@ -295,6 +298,7 @@ public sealed partial class ChatSessionService
                     ToolRuntimeKind.Automation when automationTools is not null => await automationTools.ExecuteAsync(call, conversation.Mode, conversation.Id, conversation.ContainerId, execToken).ConfigureAwait(false),
                     ToolRuntimeKind.Mcp when mcpTools is not null => await mcpTools.ExecuteAsync(call, toolContext.Capabilities, Approvable(toolContext.CommandPermission), execToken).ConfigureAwait(false),
                     ToolRuntimeKind.Calendar when calendarTools is not null => await calendarTools.ExecuteAsync(call, toolContext.Capabilities, Approvable(toolContext.CommandPermission), execToken).ConfigureAwait(false),
+                    ToolRuntimeKind.Boards when _boardsTools is not null => await _boardsTools.ExecuteAsync(call, execToken).ConfigureAwait(false),
                     ToolRuntimeKind.Plugin when pluginTools is not null => await ExecutePluginAsync(),
                     _ => Fail(toolContext.Plan?.GetUnavailableReason(call.Name) ?? "Tool unavailable."),
                 };
@@ -354,7 +358,7 @@ public sealed partial class ChatSessionService
         using var toolContext = await BuildCollaborativeToolContextAsync(
             conversation, model, conversationToolGrant, workspaceRoot, capabilities,
             filePermission, commandPermission, browserPermission, cancellationToken).ConfigureAwait(false);
-        var sendGate = new SemaphoreSlim(1, 1);
+        var sendGate = new SemaphoreSlim(DefaultMaxConcurrentCollaborativeParticipants, DefaultMaxConcurrentCollaborativeParticipants);
         var activitiesByParticipant = new Dictionary<string, IReadOnlyList<ToolActivity>>(StringComparer.Ordinal);
         var activitiesGate = new object();
         try

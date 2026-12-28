@@ -41,7 +41,7 @@ public sealed class StrataLoopbackModelProvider(
 
     public static SocketsHttpHandler CreateTransportHandler() => new()
     {
-        AllowAutoRedirect = false, UseProxy = false, UseCookies = false,
+        AllowAutoRedirect = false, UseProxy = false, UseCookies = false, MaxConnectionsPerServer = 64,
         ConnectCallback = async (context, token) =>
         {
             if (!IPAddress.TryParse(context.DnsEndPoint.Host, out var address) || !IPAddress.IsLoopback(address))
@@ -141,7 +141,10 @@ public sealed class StrataLoopbackModelProvider(
     private static object Bounded(object payload)
     {
         var value = JsonSerializer.SerializeToElement(payload, ProviderHttp.Json).EnumerateObject().ToDictionary(x => x.Name, x => (object?)x.Value.Clone());
-        value["max_tokens"] = 2048; value["reasoning_effort"] = "none"; value["reasoning_budget_tokens"] = 0;
+        if (!value.TryGetValue("max_tokens", out var existing) || existing is not JsonElement el || el.ValueKind != JsonValueKind.Number || !el.TryGetInt32(out var n) || n <= 0)
+            value["max_tokens"] = 8192;
+        if (!value.ContainsKey("reasoning_effort"))
+            value["reasoning_effort"] = "none";
         return value;
     }
 

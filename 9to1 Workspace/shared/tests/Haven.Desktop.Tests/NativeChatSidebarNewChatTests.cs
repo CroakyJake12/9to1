@@ -163,6 +163,59 @@ public sealed class NativeChatSidebarNewChatTests
         Assert.True(condition());
     }
 
+    [AvaloniaFact]
+    public async Task Deferred_sidebar_construction_does_not_query_conversations_until_reloaded()
+    {
+        var repo = new CountingConversationRepository();
+        using var sidebar = new NativeChatSidebar(
+            repo,
+            new EmptyContainerRepository(),
+            _ => Task.CompletedTask,
+            (_, _) => Task.CompletedTask,
+            _ => Task.CompletedTask,
+            loadOnConstruct: false);
+
+        await Task.Delay(50);
+        Assert.Equal(0, repo.GetRecentCalls);
+
+        await sidebar.ReloadSpaceScopeAsync();
+        Assert.Equal(1, repo.GetRecentCalls);
+    }
+
+    [AvaloniaFact]
+    public async Task Database_failure_during_refresh_surfaces_status_without_faulting_task()
+    {
+        var repo = new FailingDbConversationRepository();
+        using var sidebar = new NativeChatSidebar(
+            repo,
+            new EmptyContainerRepository(),
+            _ => Task.CompletedTask,
+            (_, _) => Task.CompletedTask,
+            _ => Task.CompletedTask,
+            loadOnConstruct: false);
+
+        await sidebar.ReloadSpaceScopeAsync();
+        Assert.Contains("no such table: conversations", sidebar.Scene.Status.Content, StringComparison.Ordinal);
+    }
+
+    private sealed class CountingConversationRepository : EmptyConversationRepository
+    {
+        public int GetRecentCalls;
+        public override Task<IReadOnlyList<Conversation>> GetRecentAsync(HavenMode? mode, int limit, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref GetRecentCalls);
+            return Task.FromResult<IReadOnlyList<Conversation>>([]);
+        }
+    }
+
+    private sealed class TestDbException(string message) : System.Data.Common.DbException(message);
+
+    private sealed class FailingDbConversationRepository : EmptyConversationRepository
+    {
+        public override Task<IReadOnlyList<Conversation>> GetRecentAsync(HavenMode? mode, int limit, CancellationToken cancellationToken) =>
+            Task.FromException<IReadOnlyList<Conversation>>(new TestDbException("SQLite Error 1: 'no such table: conversations'."));
+    }
+
     private class EmptyConversationRepository : IConversationRepository
     {
         public virtual Task<IReadOnlyList<Conversation>> GetRecentAsync(HavenMode? mode, int limit, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<Conversation>>([]);

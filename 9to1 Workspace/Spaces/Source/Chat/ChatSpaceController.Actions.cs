@@ -199,6 +199,22 @@ public sealed partial class ChatSpaceController
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
         Change(state => { _threadSettings = _threadSettings with { ActionMode = mode }; return state with { ThreadSettings = _threadSettings }; });
     }
+
+    /// <summary>Resolves the current inline permission card through the shared remediation owner.
+    /// The original tool call remains pending until the selected action is recorded.</summary>
+    public async Task ResolvePermissionAsync(string action, CancellationToken cancellationToken = default)
+    {
+        var card = State.PermissionCard;
+        if (card is null) return;
+        if (_remediations is null)
+            throw new InvalidOperationException("Permission resolution is unavailable for this Chat surface.");
+        await _remediations.ResolveActionAsync(card.RequestId, action, cancellationToken).ConfigureAwait(false);
+        Change(state => state with
+        {
+            PermissionCard = null,
+            Status = new("Permission response recorded", ChatSpaceStatusTone.Neutral, false)
+        });
+    }
     public void SetThreadResponseMode(GenerativeUiResponseMode mode)
     {
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));

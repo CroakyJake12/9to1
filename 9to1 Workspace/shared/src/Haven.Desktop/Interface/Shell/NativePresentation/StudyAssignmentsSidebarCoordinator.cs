@@ -94,7 +94,7 @@ internal sealed class StudyAssignmentsSidebarCoordinator : IDisposable
             _lessons = lessonsTask.Result;
             await Dispatcher.UIThread.InvokeAsync(Render);
         }
-        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException or System.Data.Common.DbException)
         {
             if (_disposed || version != Volatile.Read(ref _refreshVersion)) return;
             await Dispatcher.UIThread.InvokeAsync(() => _sidebar.Scene.SetStatus(exception.Message));

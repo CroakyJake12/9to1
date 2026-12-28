@@ -3,7 +3,10 @@ using Haven.Core;
 
 namespace Haven.Application;
 
-public sealed record RemediationResolution(bool Approved = false, string? CredentialReference = null);
+public sealed record RemediationResolution(
+    bool Approved = false,
+    string? CredentialReference = null,
+    string? Action = null);
 
 public sealed record RemediationContinuationResult(bool Succeeded, string SafeSummary, string? SafeError = null);
 
