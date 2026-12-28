@@ -142,7 +142,7 @@ internal sealed partial class HomeSettingsDestinationPage
             if (!moving || slot is not null) InsertSide(shortcut, slot ?? PreviewRows().Count);
         }
         else if (slot is { } index) PlaceRow(gesture.Item, index);
-        else if (!moving) SelectSide(gesture.Item.Key);
+        else if (!moving) ToggleSideSelection(gesture.Item.Key);
         PublishSidebar();
     }
 

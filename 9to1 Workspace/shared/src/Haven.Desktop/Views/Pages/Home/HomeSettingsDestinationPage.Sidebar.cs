@@ -121,7 +121,7 @@ internal sealed partial class HomeSettingsDestinationPage
                 CategoryChanged?.Invoke(this, EventArgs.Empty);
                 return ValueTask.CompletedTask;
             case "Sidebar.Select" when parameter is string id:
-                SelectSide(id);
+                ToggleSideSelection(id);
                 break;
             case "Sidebar.Choose" when parameter is string key && _sideChoices.TryGetValue(key, out var choice):
                 InsertSide(choice, PreviewRows().Count);
@@ -188,6 +188,11 @@ internal sealed partial class HomeSettingsDestinationPage
         if (SelectedSideItem is { } previous)
             SetSideDraft(new(_sideDraft.Items.Replace(previous, item)), typing);
     }
+
+    // A direct second activation closes the details panel. Internal calls that
+    // follow a move or restore a selection continue to use SelectSide instead.
+    private void ToggleSideSelection(string key) =>
+        SelectSide(string.Equals(_sideSelected, key, StringComparison.Ordinal) ? null : key);
 
     private void SelectSide(string? key, bool follow = false)
     {
