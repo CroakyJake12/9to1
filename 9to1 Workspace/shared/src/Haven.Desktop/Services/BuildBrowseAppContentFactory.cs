@@ -249,6 +249,9 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
             // per-actor caller capture at first use per session; durable approval
             // decisions still go through HomePermissionTrustService as that caller.
             session.CloudModels = new DesktopCloudModels(_services, request.ProfileId);
+            if (OperatingSystem.IsLinux() && approvals != null && _approvalHost != null)
+                session.LinkedTeam = new DeveloperWorkforceSession.Worktree(request.ProfileId, _home, session.CloudModels,
+                    session.ResolveAiFactoryAsync, PresentOriginalReviewAsync);
             session.AttachSharedAiBarFactoryProvider(async ct =>
             {
                 try

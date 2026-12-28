@@ -34,6 +34,12 @@
               <Text Text="Open project" FontSize="14" FontWeight="750" IsVisible="{Binding StartSidebarLabels}" />
             </Container>
           </Button>
+          <Button id="dev-workforce" Action="dev.workforce.open" IsVisible="{Binding TeamAvailable}" SelectionRole="Navigation" Selected="{Binding TeamOpen}" IsEnabled="{Binding StartCanNavigate}" AccessibleName="Workforce" Tooltip="Workforce" MinHeight="43" Padding="13 10" BorderWidth="0" Background="{Resource CuiTransparentBrush}" HorizontalContentAlignment="Left" CornerRadius="14" FontWeight="750">
+            <Container Type="Horizontal Stack" CellGap="12">
+              <Image Source="icon:code" Width="17" Height="17" id="dev-workforce-icon" />
+              <Text Text="Workforce" FontSize="14" FontWeight="750" IsVisible="{Binding StartSidebarLabels}" />
+            </Container>
+          </Button>
         </Container>
         <Container id="dev-start-stacks-card" Type="Vertical Stack" CellGap="7" Padding="13" CornerRadius="14" Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" IsVisible="{Binding StartSidebarLabels}">
           <Container Type="Horizontal Stack" CellGap="8">
@@ -51,7 +57,74 @@
             <Text Text="{Binding StartDescription}" FontSize="14" FontWeight="550" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Container id="dev-landing-heading-actions" Type="Wrap" CellGap="9" Column="{Binding StartHeadingActionColumn}" Row="{Binding StartHeadingActionRow}" VerticalAlignment="Center" HorizontalAlignment="{Binding StartHeadingActionAlignment}">
+            <Button Content="Workforce" Action="dev.workforce.open" id="dev-workforce-compact" IsVisible="{Binding TeamCompactEntry}" />
             <Button Content="Back to projects" Action="dev.start.projects" id="dev-start-back" IsVisible="{Binding StartShowsBack}" IsEnabled="{Binding StartCanNavigate}" MinHeight="38" Padding="15 8" CornerRadius="19" Chromeless="True" />
+          </Container>
+        </Container>
+        <Container id="dev-source-team" Type="Vertical Stack" CellGap="16" Background="{Resource CuiTransparentBrush}" IsVisible="{Binding TeamOpen}">
+          <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="18">
+            <Text Text="{Binding TeamNotice}" IsVisible="{Binding TeamShowNotice}" Role="status" TextWrapping="Wrap" FontSize="13" FontWeight="600" VerticalAlignment="Center" />
+            <Button Column="1" Content="Refresh" Action="dev.workforce.refresh" IsVisible="{Binding TeamIdle}" CornerRadius="18" MinHeight="34" />
+          </Container>
+          <Container Type="Vertical Stack" CellGap="13" IsVisible="{Binding TeamSetup}" Padding="22" CornerRadius="20" Background="{Resource CuiPanelBrush}">
+            <Text Text="New task" FontSize="19" FontWeight="750" />
+            <Text Text="Linked Git worktree" FontWeight="700" FontSize="13" />
+            <Input id="team-tree" Type="Text" MinHeight="40" Padding="12 9" CornerRadius="11" Value="{Binding TeamPath}" IsEnabled="{Binding TeamIdle}" AccessibleName="Linked Git worktree path" PlaceholderText="Absolute path to a clean checkout on a feature branch" />
+            <Text Text="Source files" FontSize="13" FontWeight="700" />
+            <Text Text="One relative C# or CUI path per line. For a large file, add a range such as Main.cui:12-34." Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" FontSize="12" />
+            <Input id="team-scope" Type="Text" Multiline="True" MinHeight="72" Padding="12 9" CornerRadius="11" IsEnabled="{Binding TeamIdle}" Value="{Binding TeamFiles}" AccessibleName="Source files and line ranges" PlaceholderText="Choose up to five files" />
+            <Text Text="Task" FontWeight="700" FontSize="13" />
+            <Input id="team-objective" Type="Text" Multiline="True" MinHeight="76" Padding="12 9" CornerRadius="11" IsEnabled="{Binding TeamIdle}" Value="{Binding TeamBrief}" AccessibleName="Workforce brief" PlaceholderText="What should change and how will you check it?" />
+            <Text Text="Team model" FontWeight="700" FontSize="13" />
+            <Input id="team-route" Type="Select" ItemsSource="{Binding TeamModels}" SelectedIndex="{Binding TeamModel, mode=TwoWay, type=int}" IsEnabled="{Binding TeamIdle}" AccessibleName="Model for the coordinator, developer and reviewer" MinHeight="38" />
+            <Container Type="Wrap" CellGap="14">
+              <Button Content="Review scope" Action="dev.workforce.inspect" IsEnabled="{Binding TeamCanInspect}" MinHeight="40" CornerRadius="20" Padding="18 8" AccentRole="Primary" />
+              <Text Text="Review the selected lines before anything is sent." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            </Container>
+          </Container>
+          <Container Type="Vertical Stack" CellGap="16" IsVisible="{Binding TeamRunning}">
+            <Container Type="Vertical Stack" CellGap="11" Padding="20" CornerRadius="18" Background="{Resource CuiPanelBrush}">
+              <Text Text="{Binding TeamPhase}" FontWeight="750" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="{Binding TeamTitle}" FontWeight="750" FontSize="18" TextWrapping="Wrap" />
+              <Text Text="{Binding TeamRepository}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="{Binding TeamDestination}" FontSize="13" TextWrapping="Wrap" FontWeight="650" />
+              <Text Text="{Binding TeamDisclosure}" IsVisible="{Binding TeamShowDisclosure}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Container Type="Wrap" CellGap="10">
+                <Button Content="{Binding TeamStartLabel}" Action="dev.workforce.start" IsVisible="{Binding TeamCanStart}" AccentRole="Primary" />
+                <Button Content="Review and apply" Action="dev.workforce.apply" IsVisible="{Binding TeamCanApply}" AccentRole="Primary" />
+                <Button Content="Run guarded build" Action="dev.workforce.publish" IsVisible="{Binding TeamCanBuild}" AccentRole="Primary" />
+                <Button Content="Save checkpoint" Action="dev.workforce.checkpoint" IsVisible="{Binding TeamCanCheckpoint}" AccentRole="Primary" />
+                <Button Content="Pause after turn" Action="dev.workforce.pause" IsVisible="{Binding TeamCanPause}" />
+                <Button Content="Stop" Action="dev.workforce.stop" IsVisible="{Binding TeamCanStop}" />
+                <Button Content="{Binding TeamExpandLabel}" Action="dev.workforce.excerpts" />
+                <Button Content="Archive task" Action="dev.workforce.archive" IsVisible="{Binding TeamCanArchive}" Chromeless="True" />
+              </Container>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding TeamHasPatch}">
+              <Text Text="Reviewed patch" FontWeight="750" FontSize="16" />
+              <Text Text="{Binding TeamPatch}" TextWrapping="Wrap" />
+            </Container>
+            <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding TeamHasReview}">
+              <Text Text="Reviewer" FontWeight="750" FontSize="16" />
+              <Text Text="{Binding TeamReview}" TextWrapping="Wrap" />
+            </Container>
+            <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding TeamHasBuild}">
+              <Text Text="Build output" FontWeight="750" FontSize="16" />
+              <Text Text="{Binding TeamBuild}" TextWrapping="Wrap" FontSize="13" />
+            </Container>
+            <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding TeamHasChanges}" Background="{Resource CuiPanelBrush}" Padding="18" CornerRadius="16">
+              <Text Text="{Binding TeamChangeHeading}" FontWeight="750" FontSize="16" />
+              <Text Text="{Binding TeamMethod}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="{Binding TeamDiff}" TextWrapping="Wrap" FontSize="13" />
+            </Container>
+            <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding TeamHasPlan}">
+              <Text Text="Coordinator plan" FontWeight="750" FontSize="16" />
+              <Text Text="{Binding TeamPlan}" TextWrapping="Wrap" FontSize="13" />
+            </Container>
+            <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding TeamShowExcerpts}" Background="{Resource CuiPanelBrush}" Padding="18" CornerRadius="16">
+              <Text Text="Selected source" FontWeight="750" FontSize="16" />
+              <Text Text="{Binding TeamExcerpts}" TextWrapping="Wrap" FontSize="13" />
+            </Container>
           </Container>
         </Container>
         <Container id="dev-start-cards" Type="Grid" ColumnSizes="{Binding StartActionColumns}" RowSizes="{Binding StartActionRows}" CellGap="14" IsVisible="{Binding StartIsProjects}">
@@ -116,6 +189,7 @@
             <Input id="dev-manual-folder" placeholdertext="Absolute path to an existing project folder" accessible-name="Existing project folder" Type="Text" Value="{Binding ManualFolderPath}" IsEnabled="{Binding StartInputsEnabled}" MinHeight="42" MinWidth="0" Padding="13 11" CornerRadius="10" FontSize="14" />
             <Container Type="Wrap" CellGap="8">
               <Button Content="Choose folder" Action="dev.start.browse-folder" id="dev-browse-project-folder" IsEnabled="{Binding StartCanBrowseFolder}" />
+              <Button id="dev-linked-worktree" Action="dev.workforce.open" Content="Open in Workforce" IsVisible="{Binding TeamAvailable}" />
               <Button id="dev-create-manual" action="dev.references.create-manual-project" content="Open project" Interactive="{Binding CanCreateManual}" HorizontalAlignment="Left" IsVisible="{Binding StartIsOpen}" AccentRole="Primary" />
             </Container>
             <Text text="{Binding ManualStatus}" text-wrapping="Wrap" accessible-name="Manual project operation status" font-weight="600" />

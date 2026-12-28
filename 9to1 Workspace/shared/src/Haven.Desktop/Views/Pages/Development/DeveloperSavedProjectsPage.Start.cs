@@ -107,11 +107,12 @@ public sealed partial class DeveloperSavedProjectsPage
             "StartHeadingActionColumn" => compactCards ? 0 : 1,
             "StartHeadingActionRow" => compactCards ? 1 : 0,
             "StartHeadingActionAlignment" => compactCards ? "Left" : "Right",
-            "StartTitle" => _startSurface switch { "new" => _editingSetupDraftWasSaved ? SetupDraftTitle() : "New project", "open" => "Open project", "extension" => "9to1 Extension", _ => "Build" },
+            "StartTitle" => _startSurface switch { "workforce" => "Workforce", "new" => _editingSetupDraftWasSaved ? SetupDraftTitle() : "New project", "open" => "Open project", "extension" => "9to1 Extension", _ => "Build" },
             "StartDescription" => _startSurface switch
             {
                 "new" => _editingSetupDraftWasSaved ? SetupDraftDescription() : "Name the project, choose the location that will contain it and pick a starting point.",
                 "open" => "Choose a saved project or open existing source.",
+                "workforce" => "Plan, edit and review a linked Git worktree without changing your main checkout.",
                 "extension" => "An extension needs a target SDK and a compatible contribution.",
                 _ => "Create a project or return to your work."
             },
@@ -161,7 +162,7 @@ public sealed partial class DeveloperSavedProjectsPage
             "AdvancedTemplates" => FilteredTemplateItems(),
             "StartTemplateFiltersLabel" => ShowAdvancedTemplates ? "Hide advanced templates" : "Advanced templates",
             "StartInputsEnabled" => !_manualBusy && !_templateBusy && !_startFolderPicking,
-            "StartCanNavigate" => !_manualBusy && !_templateBusy && !_startFolderPicking,
+            "StartCanNavigate" => WorktreeTeam?.Busy != true && !_manualBusy && !_templateBusy && !_startFolderPicking,
             "StartCanBrowseFolder" => IsStartActionAvailable("dev.start.browse-folder"),
             "StartFolderTitle" => editing ? "Project details" : "Open an existing folder or repository",
             "StartFolderHelp" => editing
@@ -235,7 +236,7 @@ public sealed partial class DeveloperSavedProjectsPage
         "dev.start.open" or "dev.start.extension" or "dev.start.details" or "dev.start.diagnostics" or
         "dev.start.template-filters" or "dev.start.browse-folder" or "dev.start.open-stacks" or "dev.references.open-stacks";
 
-    private bool IsStartActionAvailable(string command) => !_manualBusy && !_templateBusy && !_startFolderPicking &&
+    private bool IsStartActionAvailable(string command) => WorktreeTeam?.Busy != true && !_manualBusy && !_templateBusy && !_startFolderPicking &&
         (_operationLiveTestRoot is null || command is "dev.start.projects" or "dev.start.new" or "dev.start.open" or "dev.start.extension") &&
         (command switch
     {

@@ -412,6 +412,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
     {
         lock (_gate)
         {
+            if (TryReadTeam(path, out value)) return true;
             if (TryGetStartValue(path, out value)) return true;
             if (TryGetSetupValue(path, out value)) return true;
             value = path switch
@@ -478,6 +479,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
     /// Home admission. Filter writeback changes the visible page and withdraws hidden row keys.</summary>
     public bool TrySetValue(string path, object? value)
     {
+        if (path is "TeamPath" or "TeamFiles" or "TeamBrief" or "TeamModel") return SetTeamField(path, value);
         if (TrySetSetupValue(path, value)) return true;
         var indexCount = path switch
         {
@@ -619,6 +621,8 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
             if (!_active || _work.IsRetiring || _catalog is null || !IsCurrent(_generation)) return false;
             if (_operationLiveTestRoot is not null)
                 return IsStartCommand(command) && IsStartActionAvailable(command);
+            if (command.StartsWith(TeamPrefix, StringComparison.Ordinal))
+                return TeamAllowed(command[TeamPrefix.Length..]);
             if (IsStartCommand(command)) return IsStartActionAvailable(command);
             if (IsSetupCommand(command)) return IsSetupActionAvailable(command);
             if (_startFolderPicking) return false;
@@ -649,6 +653,8 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
         if (IsActionAvailable(command) != true) throw new InvalidOperationException("This saved-project action is unavailable.");
+        if (command.StartsWith(TeamPrefix, StringComparison.Ordinal))
+            return DispatchTeamAsync(command[TeamPrefix.Length..], cancellationToken);
         if (IsStartCommand(command)) return DispatchStartActionAsync(command, parameter, cancellationToken);
         if (IsSetupCommand(command)) return DispatchSetupActionAsync(command, parameter, cancellationToken);
         if (command.StartsWith("dev.templates.", StringComparison.Ordinal))

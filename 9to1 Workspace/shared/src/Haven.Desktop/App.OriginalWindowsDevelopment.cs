@@ -89,8 +89,8 @@ public sealed partial class App
         ? [_windowsDeveloperReadResolver!, _windowsDeveloperDestinationResolver!, _windowsDeveloperEditResolver!, _windowsManualRunResolver!, _windowsColdProjectResolver!, _windowsExecutionResolver!, .. _desktopLinuxRootChannels, .. _desktopLinuxLargeSourceWriteChannels, .. _desktopLinuxGitEnrollmentChannels]
         : [_windowsDeveloperReadResolver!, _windowsDeveloperDestinationResolver!, _windowsDeveloperEditResolver!, _windowsManualRunResolver!, .. _desktopLinuxRootChannels, .. _desktopLinuxLargeSourceWriteChannels, .. _desktopLinuxGitEnrollmentChannels];
     private IHomeActionPolicySource[] OriginalWindowsDeveloperPolicies() => WindowsColdProjectRequested
-        ? [_windowsDeveloperReadPolicy!, _windowsDeveloperSetupPolicy!, _windowsDeveloperEditPolicy!, _windowsManualRunPolicy!, _windowsColdProjectPolicy!, _windowsExecutionPolicy!, .. _desktopLinuxRootChannels, .. _desktopLinuxLargeSourceWriteChannels, .. _desktopLinuxGitEnrollmentChannels]
-        : [_windowsDeveloperReadPolicy!, _windowsDeveloperSetupPolicy!, _windowsDeveloperEditPolicy!, _windowsManualRunPolicy!, .. _desktopLinuxRootChannels, .. _desktopLinuxLargeSourceWriteChannels, .. _desktopLinuxGitEnrollmentChannels];
+        ? [new DeveloperWorkforceSession.WorktreePolicies(), _windowsDeveloperReadPolicy!, _windowsDeveloperSetupPolicy!, _windowsDeveloperEditPolicy!, _windowsManualRunPolicy!, _windowsColdProjectPolicy!, _windowsExecutionPolicy!, .. _desktopLinuxRootChannels, .. _desktopLinuxLargeSourceWriteChannels, .. _desktopLinuxGitEnrollmentChannels]
+        : [new DeveloperWorkforceSession.WorktreePolicies(), _windowsDeveloperReadPolicy!, _windowsDeveloperSetupPolicy!, _windowsDeveloperEditPolicy!, _windowsManualRunPolicy!, .. _desktopLinuxRootChannels, .. _desktopLinuxLargeSourceWriteChannels, .. _desktopLinuxGitEnrollmentChannels];
 
     private void ConfigureOriginalWindowsDeveloperRegistrations(IServiceCollection services)
     {

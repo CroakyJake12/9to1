@@ -159,13 +159,14 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
     }
 
     internal DesktopCloudModels? CloudModels { get; set; }
+    internal DeveloperWorkforceSession.Worktree? LinkedTeam { get; set; }
 
     internal void AttachSharedAiBarFactoryProvider(Func<CancellationToken, Task<IAppAiCoordinatorFactory?>>? provider)
     {
         lock (_gate) _aiBarFactoryProvider = provider;
     }
 
-    private async Task BindSharedAiBarIfAvailableAsync(DeveloperProjectWorkbenchPage page, CancellationToken token)
+    internal async Task<IAppAiCoordinatorFactory?> ResolveAiFactoryAsync(CancellationToken token)
     {
         IAppAiCoordinatorFactory? factory;
         lock (_gate) factory = _aiBarFactory;
@@ -182,6 +183,12 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
             }
             if (factory is not null) lock (_gate) _aiBarFactory = factory;
         }
+        return factory;
+    }
+
+    private async Task BindSharedAiBarIfAvailableAsync(DeveloperProjectWorkbenchPage page, CancellationToken token)
+    {
+        var factory = await ResolveAiFactoryAsync(token).ConfigureAwait(false);
         if (factory is null) return;
         try
         {
@@ -383,6 +390,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
             _view.Child = landing;
             landing.BindInterfaceTheme(_interfaceTheme);
             landing.BindStacksNavigator(StacksOpener());
+            landing.WorktreeTeam = LinkedTeam;
             if (_startPreferences is { } preferences) landing.ConfigureStartPreferences(preferences);
             await landing.ActivateAsync(token);
             phase = BuildRouteTiming.Log.Mark(_routeTimingId, "landing-activation", phase);

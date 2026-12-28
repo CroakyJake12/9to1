@@ -8,7 +8,7 @@ namespace Haven.Desktop.Services;
 
 /// <summary>One workbench, one explicit dispatch. Every participant uses a fresh, read-only
 /// Home turn and the same live project authorisation. There is no on-disk dispatch queue.</summary>
-internal sealed class DeveloperWorkforceSession(
+internal sealed partial class DeveloperWorkforceSession(
     FloatingAiBarState bar, IAppAiCoordinatorFactory factory, IAppAiContext context,
     Func<DeveloperWorkforceSession.Target?> capture, Func<DeveloperWorkforceSession.Target, Proposal, CancellationToken, Task<(bool Changed, string Message)>> apply,
     Func<Func<CancellationToken, Task>, CancellationToken, Task> run, Action changed, DesktopCloudModels? cloud)
