@@ -280,6 +280,15 @@ public sealed partial class ChatSpaceController
         };
     });
     public Task SaveDraftAsync(CancellationToken cancellationToken = default) => SaveCurrentDraftAsync(CurrentView(), cancellationToken);
+
+    /// <summary>Hosted reversible departure needs the exact typed draft refusal as
+    /// a disposition, not a failed lifecycle original. All other failures propagate.</summary>
+    public async Task<ConversationDraftConflictException?> TrySaveDraftForDepartureAsync(CancellationToken cancellationToken = default)
+    {
+        try { await SaveDraftAsync(cancellationToken).ConfigureAwait(false); return null; }
+        catch (ConversationDraftConflictException conflict) { return conflict; }
+    }
+
     public async Task AddAttachmentAsync(string path, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);

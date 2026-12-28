@@ -1,4 +1,5 @@
 using Avalonia.Threading;
+using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.Services;
 using HavenOS.Apps.Spaces.Chat;
@@ -65,11 +66,16 @@ public sealed partial class ChatSpacePage
             if (before.IsLoading) throw new InvalidOperationException("Wait for Team chat to finish opening.");
             if (HasUnboundDraft)
                 throw new InvalidOperationException("Start a Team chat or clear the unsent draft before leaving this view.");
+            ConversationDraftConflictException? refusal = null;
             await owner.RunHostedNavigationAsync(this, async (original, linked) =>
             {
-                await original.AwaitAsync(owner._controller.SaveDraftAsync(linked)).ConfigureAwait(false);
+                refusal = await original.AwaitAsync(owner._controller.TrySaveDraftForDepartureAsync(linked)).ConfigureAwait(false);
                 original.DemandPublication();
             }, token).ConfigureAwait(false);
+            // The original hosted operation settled an expected local CAS refusal,
+            // not an actual I/O/authority/lifecycle failure. Refuse the external
+            // departure before its irreversible seal without poisoning that owner.
+            if (refusal is not null) throw refusal;
             await owner.DemandHostedActionsSettledAsync(this, token).ConfigureAwait(false);
             if (Observe() != navigation || owner._controller.State.Composer != before.Composer)
                 throw new InvalidOperationException("The Team draft changed during save. Try again.");
