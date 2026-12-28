@@ -1,0 +1,115 @@
+<Cui id="frame.workspace" version="1">
+  <Actions>
+    <Action name="Install" command="frame.install"/>
+    <Action name="Cancel" command="frame.cancel"/>
+    <Action name="Generate" command="frame.generate"/>
+    <Action name="Gallery" command="frame.gallery"/>
+    <Action name="Open" command="frame.open" parameter="{Binding recent.id}"/>
+    <Action name="New" command="frame.new"/>
+    <Action name="Export" command="frame.export"/>
+    <Action name="Previous" command="frame.undo"/>
+    <Action name="Next" command="frame.redo"/>
+    <Action name="Compose" command="frame.compose"/>
+    <Action name="Edit" command="frame.edit"/>
+    <Action name="AddText" command="frame.caption"/>
+    <Action name="Rotate" command="frame.rotate"/>
+    <Action name="SelectLayer" command="frame.select" parameter="{Binding layer.id}"/>
+    <Action name="Visibility" command="frame.visibility" parameter="{Binding layer.id}"/>
+    <Action name="Seed" command="frame.random"/>
+    <Action name="Fit" command="frame.fit"/>
+    <Action name="Zoom" command="frame.zoom"/>
+    <Action name="Colour" command="frame.colour"/>
+  </Actions>
+  <Theme Name="user_preference">
+    <Page id="frame-page" Role="main" AccessibleName="Frame" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
+      <Container Type="Grid" RowSizes="Auto 1fr" Margin="18 14 18 18" CellGap="13">
+        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" VerticalAlignment="Center">
+          <Container Type="Wrap" CellGap="12">
+            <Text Text="Frame" FontRole="PageTitle" FontSize="22" VerticalAlignment="Center"/>
+            <Text Text="{Binding title}" Foreground="{Resource CuiTextSoftBrush}" FontSize="14" TextWrapping="Wrap" VerticalAlignment="Center"/>
+          </Container>
+          <Container Column="1" Type="Horizontal Stack" CellGap="7" VerticalAlignment="Center" IsEnabled="{Binding idle}">
+            <Button Action="Gallery" Content="Recent" Selected="{Binding gallery}" Padding="15 8" CornerRadius="18" MinHeight="36"/>
+            <Button Action="New" Content="+ New" Padding="15 8" CornerRadius="18" MinHeight="36"/>
+            <Button Action="Export" Content="Export PNG" IsVisible="{Binding hasImage}" AccentRole="Primary" Padding="16 8" CornerRadius="18" MinHeight="36"/>
+          </Container>
+        </Container>
+        <Container Row="1" Type="Grid" ColumnSizes="{Binding bodyColumns}" RowSizes="{Binding bodyRows}" CellGap="15">
+          <Container Type="Grid" RowSizes="1fr Auto" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="21">
+            <Container Type="Overlay">
+              <Container Type="Vertical Stack" IsVisible="{Binding empty}" MaxWidth="430" HorizontalAlignment="Center" VerticalAlignment="Center" CellGap="12" Padding="8">
+                <Image Source="icon:image" Width="42" Height="42" HorizontalAlignment="Center"/>
+                <Text Text="Create an image" FontSize="22" FontRole="SectionTitle" TextAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap"/>
+                <Text Text="Describe a scene to generate a new 512 × 512 image. Every result is saved as a separate project." Foreground="{Resource CuiTextSoftBrush}" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+              </Container>
+              <Image id="frame-artwork" Stretch="Uniform" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" AccessibleName="Frame canvas" IsVisible="{Binding hasImage}"/>
+            </Container>
+            <Container Row="1" Type="Wrap" CellGap="7" VerticalAlignment="Center" IsVisible="{Binding hasImage}">
+              <Button Action="Fit" Content="Fit" Selected="{Binding fit}" Background="Transparent" BorderWidth="0" FontSize="13" CornerRadius="16" Padding="12 6"/>
+              <Button Action="Zoom" Content="100%" Selected="{Binding actual}" Background="Transparent" BorderWidth="0" FontSize="13" CornerRadius="16" Padding="12 6"/>
+              <Text Text="512 × 512   ·   RGB" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" VerticalAlignment="Center" Margin="8 0"/>
+              <Text Text="{Binding origin}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" FontSize="12" VerticalAlignment="Center"/>
+            </Container>
+          </Container>
+          <Container Row="{Binding sideRow}" Column="{Binding sideColumn}" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="16" Padding="8 7">
+            <Container Type="Wrap" CellGap="4" Padding="3" CornerRadius="21" Background="{Resource CuiPanelBrush}" HorizontalAlignment="Left" IsEnabled="{Binding idle}">
+              <Button Action="Compose" Content="Generate" Selected="{Binding composing}" Background="Transparent" BorderWidth="0" FontSize="13" FontWeight="650" MinHeight="34" CornerRadius="17" Padding="15 7"/>
+              <Button Action="Edit" Content="Layers" Selected="{Binding editing}" IsEnabled="{Binding hasImage}" Background="Transparent" BorderWidth="0" FontSize="13" FontWeight="650" MinHeight="34" CornerRadius="17" Padding="15 7"/>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding composing}">
+              <Text Text="Image prompt" FontSize="16" FontRole="SectionTitle"/>
+              <Input Type="Text" Value="{Binding prompt, mode=TwoWay}" IsEnabled="{Binding idle}" PlaceholderText="A green lighthouse at golden hour, cut paper illustration…" AccessibleName="Image prompt" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="130" MaxHeight="240" Padding="15 14"/>
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsEnabled="{Binding idle}">
+                <Input Type="Text" Value="{Binding seed, mode=TwoWay}" AccessibleName="Seed, leave empty to randomise" PlaceholderText="Seed · random" MinHeight="37" Padding="14 9"/>
+                <Button Column="1" Action="Seed" Content="Randomise" FontSize="13" Padding="14 7" CornerRadius="18"/>
+              </Container>
+              <Container Type="Vertical Stack" CellGap="7" Background="{Resource CuiPanelBrush}" CornerRadius="17" Padding="16">
+                <Text Text="SDXS DreamShaper" FontSize="15" FontWeight="700"/>
+                <Text Text="{Binding availability}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" FontSize="13"/>
+                <Text Text="The prompt and seed stay in the local project. Image data is generated on CPU." Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" FontSize="13"/>
+                <Text Text="Optional model · 981 MB from Hugging Face, creador/sdxs-512-dreamshaper-onnx. CreativeML Open RAIL++-M use restrictions apply." IsVisible="{Binding needsFiles}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" FontSize="12"/>
+              </Container>
+              <Button Action="Install" Content="Download model" IsVisible="{Binding needsFiles}" IsEnabled="{Binding idle}" AccentRole="Primary" FontWeight="700" Padding="18 10" MinHeight="43" CornerRadius="21" HorizontalAlignment="Stretch"/>
+              <Button Action="Generate" Content="Generate image" IsVisible="{Binding ready}" IsEnabled="{Binding idle}" AccentRole="Primary" FontWeight="700" Padding="18 10" MinHeight="43" CornerRadius="21" HorizontalAlignment="Stretch"/>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="11" IsVisible="{Binding editing}" IsEnabled="{Binding idle}">
+              <Text Text="Layers" FontSize="17" FontRole="SectionTitle"/>
+              <Repeat Source="{Binding layers}" As="layer" Key="{Binding layer.id}">
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="7">
+                  <Button Action="SelectLayer" Selected="{Binding layer.selected}" Content="{Binding layer.title}" AccessibleName="{Binding layer.title}" CornerRadius="14" Padding="13 9" HorizontalContentAlignment="Left"/>
+                  <Button Column="1" Action="Visibility" Content="{Binding layer.visibility}" CornerRadius="15" Padding="13 8" FontSize="13"/>
+                </Container>
+              </Repeat>
+              <Container Type="Wrap" CellGap="6">
+                <Button Action="Rotate" Content="Rotate 90°" CornerRadius="16" Padding="12 7" FontSize="13"/>
+                <Button Action="Previous" Content="Undo" IsEnabled="{Binding canUndo}" CornerRadius="16" Padding="12 7" FontSize="13"/>
+                <Button Action="Next" Content="Redo" IsEnabled="{Binding canRedo}" CornerRadius="16" Padding="12 7" FontSize="13"/>
+              </Container>
+              <Text Text="Caption" FontWeight="650" FontSize="14" Margin="0 8 0 0"/>
+              <Input Type="Text" Value="{Binding caption, mode=TwoWay}" PlaceholderText="Add a short line of text" AccessibleName="Caption" MinHeight="38" Padding="13 9"/>
+              <Container Type="Wrap" CellGap="7">
+                <Button Action="Colour" Content="{Binding ink}" CornerRadius="17" Padding="14 7"/>
+                <Button Action="AddText" Content="Add text" AccentRole="Primary" CornerRadius="17" Padding="14 7"/>
+              </Container>
+              <Text Text="Each change is saved to this project. The generated source stays intact." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}"/>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding gallery}" IsEnabled="{Binding idle}">
+              <Text Text="Recent projects" FontSize="17" FontRole="SectionTitle"/>
+              <Text Text="No images saved yet." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding noRecent}"/>
+              <Repeat Source="{Binding recentImages}" As="recent" Key="{Binding recent.id}">
+                <Button Action="Open" Selected="{Binding recent.selected}" AccessibleName="{Binding recent.title}" Padding="15 12" CornerRadius="16" HorizontalContentAlignment="Stretch">
+                  <Container Type="Vertical Stack" CellGap="4" IsHitTestVisible="False">
+                    <Text Text="{Binding recent.title}" FontWeight="650" TextWrapping="Wrap" FontSize="14"/>
+                    <Text Text="{Binding recent.detail}" TextWrapping="Wrap" FontSize="12"/>
+                  </Container>
+                </Button>
+              </Repeat>
+            </Container>
+            <Text Text="{Binding status}" IsVisible="{Binding hasStatus}" AccessibleName="Frame status" Role="status" FontSize="14" TextWrapping="Wrap"/>
+            <Button Action="Cancel" Content="Cancel" IsVisible="{Binding cancellable}" HorizontalAlignment="Left" Padding="17 9" CornerRadius="19"/>
+          </Container>
+        </Container>
+      </Container>
+    </Page>
+  </Theme>
+</Cui>

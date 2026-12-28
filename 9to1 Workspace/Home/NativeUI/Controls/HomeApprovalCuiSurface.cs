@@ -547,6 +547,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             : saveStacksBranch ? "Save branch edit?"
             : request?.Scope is { TargetAppId: "train", ActionName: "train.workflow.register" } ? "Register this workflow?"
             : request?.Scope is { TargetAppId: "train", ActionName: "train.workflow.start" or "train.workflow.resume" } ? "Allow local training?"
+            : request?.Scope is { TargetAppId: "home", ActionName: "home.media.acquire" } ? "Download this model?"
             : request?.Scope is { TargetAppId: "home", ActionName: "home.connector.invoke" } ? "Allow this connector request?"
             : connectGit ? "Connect Git to this Build project?"
             : request is null && FocusedReviewOnly ? "Review complete"
@@ -570,6 +571,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             "dev.workforce.apply" => "Apply the reviewed Workforce edits",
             "dev.workforce.publish" => "Run a guarded desktop build",
             "home.connector.invoke" => "Run this connector tool once",
+            "home.media.acquire" => "Install verified model files on this device",
             "train.workflow.register" => "Verify and register the selected workflow",
             "train.workflow.start" => "Run the reviewed local worker once",
             "train.workflow.resume" => "Resume from the verified checkpoint",

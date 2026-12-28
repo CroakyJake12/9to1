@@ -254,6 +254,14 @@ public sealed partial class HuggingFaceModelService : IHuggingFaceModelService, 
     private static async Task DownloadAsync(HttpResponseMessage response, string target, HuggingFaceModelFile file,
         IProgress<HuggingFaceInstallProgress>? progress, CancellationToken ct)
     {
+        var header = await DownloadVerifiedAsync(response, target, file, progress, ct);
+        if (!header.AsSpan(0, 4).SequenceEqual("GGUF"u8) || BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(4)) is not (2 or 3))
+            throw Error(HuggingFaceModelError.IntegrityFailure);
+    }
+
+    private static async Task<byte[]> DownloadVerifiedAsync(HttpResponseMessage response, string target, HuggingFaceModelFile file,
+        IProgress<HuggingFaceInstallProgress>? progress, CancellationToken ct)
+    {
         var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None,
             Options = FileOptions.Asynchronous | FileOptions.SequentialScan };
         if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
@@ -279,10 +287,72 @@ public sealed partial class HuggingFaceModelService : IHuggingFaceModelService, 
             await output.FlushAsync(ct);
         }
         progress?.Report(new(HuggingFaceInstallPhase.Validating, received, file.Size));
-        if (received != file.Size || headerCount != 8 || !header.AsSpan(0, 4).SequenceEqual("GGUF"u8) ||
-            BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(4)) is not (2 or 3) ||
+        if (received != file.Size || headerCount != 8 ||
             !Convert.ToHexStringLower(hash.GetHashAndReset()).Equals(file.Sha256, StringComparison.OrdinalIgnoreCase))
             throw Error(HuggingFaceModelError.IntegrityFailure);
+        return header;
+    }
+
+    private sealed class PackageProgress(long prior, long total, IProgress<HuggingFaceInstallProgress> observer)
+        : IProgress<HuggingFaceInstallProgress>
+    {
+        private long _published = -1;
+        public void Report(HuggingFaceInstallProgress value)
+        {
+            var received = prior + value.ReceivedBytes;
+            if (value.ReceivedBytes != value.TotalBytes && received / 1_048_576 == _published) return;
+            _published = received / 1_048_576;
+            observer.Report(new(value.Phase, received, total));
+        }
+    }
+
+    public Task<string> InstallPackageAsync(string profileId, PinnedModelPackage package,
+        IProgress<HuggingFaceInstallProgress>? progress, CancellationToken token)
+    {
+        Profile(profileId);
+        ArgumentNullException.ThrowIfNull(package);
+        return Guard(async () =>
+        {
+            var root = package.Root(_paths);
+            var drive = DriveInfo.GetDrives().Where(d => root.StartsWith(d.RootDirectory.FullName, StringComparison.Ordinal))
+                .OrderByDescending(d => d.RootDirectory.FullName.Length).FirstOrDefault();
+            if (drive is null || drive.AvailableFreeSpace < package.Bytes + 2147483648L)
+                throw Error(HuggingFaceModelError.DownloadRejected);
+            var staging = CreateStaging();
+            try
+            {
+                PrivateDirectory(Path.Combine(_paths.DataDirectory, "Dulche"), true);
+                PrivateDirectory(Path.GetDirectoryName(root)!, true);
+                // Never overwrite a pre-existing installation. The registry
+                // verifies it before the host reports it as usable.
+                if (Directory.Exists(root)) { PrivateDirectory(root, false); return root; }
+                long prior = 0;
+                foreach (var file in package.Files)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (file.Path != Path.GetFileName(file.Path) || file.Path is "." or "..")
+                        throw Error(HuggingFaceModelError.InvalidMetadata);
+                    var url = "https://huggingface.co/" + RepoRoute(package.Repository) + "/resolve/" +
+                        package.Revision + "/" + Uri.EscapeDataString(file.Path);
+                    // Pinned public packages never read the profile's Hub token.
+                    using var response = await SendAsync(new Uri(url), null, token);
+                    if (response.Content.Headers.ContentEncoding.Count != 0 ||
+                        response.Content.Headers.ContentLength is long size && size != file.Size)
+                        throw Error(HuggingFaceModelError.IntegrityFailure);
+                    await DownloadVerifiedAsync(response, Path.Combine(staging, file.Path), file,
+                        progress is null ? null : new PackageProgress(prior, package.Bytes, progress), token);
+                    prior += file.Size;
+                }
+                token.ThrowIfCancellationRequested();
+                Directory.Move(staging, root);
+                return root;
+            }
+            finally
+            {
+                if (Directory.Exists(staging))
+                    try { _deleteStaging(staging); } catch (IOException) { RetainCleanupReason(staging, false); }
+            }
+        });
     }
 
     public async Task<bool> HasTokenAsync(string profileId, CancellationToken cancellationToken)

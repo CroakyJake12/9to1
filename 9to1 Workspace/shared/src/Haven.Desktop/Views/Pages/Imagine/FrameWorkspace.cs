@@ -1,0 +1,384 @@
+#if !ANDROID
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
+using CakeOS.Cui;
+using CakeOS.Cui.Language;
+using CakeOS.Cui.Runtime;
+using CakeOS.Cui.Themes;
+using Haven.Application;
+using Haven.Core;
+using Haven.Desktop.Services;
+using Haven.Desktop.Views.Pages.Home;
+using HavenOS.Home.Core;
+using HavenOS.Home.NativeUI;
+using Microsoft.Extensions.DependencyInjection;
+using Row = System.Collections.Generic.Dictionary<string, object?>;
+
+namespace Haven.Desktop.Views.Pages.Imagine;
+
+internal sealed class FrameWorkspace : UserControl, ILocalWorkspaceContent, ICuiActionDispatcher
+{
+    private readonly HomeNativeWindowsComposition _home;
+    private readonly AuthenticatedResourceActor _actor;
+    private readonly WorkspaceAction _run;
+    private readonly IImagineProjectRepository _projects;
+    private readonly IAppPaths _paths;
+    private readonly HomeNativeApprovalWindowOwner _approvals;
+    private readonly DulcheMediaPackages _packages;
+    private readonly ImagineGenerationCommand _generate;
+    private readonly CuiControlLoader _loader = new(HomeAppsCuiDocument.CreateControlRegistry());
+    private readonly CuiViewModel _vm = new();
+    private readonly Image _art = new();
+    private Bitmap? _bitmap;
+    private byte[]? _png;
+    private CancellationTokenSource? _operation;
+    private bool _ready, _active, _disposed, _busy, _white = true, _fit = true;
+    private string _panel = "compose", _origin = "";
+    private ImagineProjectSession? _session;
+    private IReadOnlyList<ImagineProject> _recent = [];
+    private DateTimeOffset _saved;
+    private static PinnedModelPackage Model => DulcheSdxs.Package;
+    private ImagineProject? Project => _session?.Project;
+    private string Field(string name) => _vm.Get(name)?.ToString()?.Trim() ?? "";
+    private void Set(string name, object value) => _vm.Set(name, value);
+    private void Status(string text)
+    {
+        if (_disposed) return;
+        Set("status", text); Set("hasStatus", text.Length != 0);
+    }
+
+    internal FrameWorkspace(IServiceProvider services, HomeNativeWindowsComposition home, AuthenticatedResourceActor actor,
+        WorkspaceAction run)
+    {
+        _home = home; _actor = actor; _run = run;
+        _approvals = services.GetRequiredService<HomeNativeApprovalWindowOwner>();
+        _projects = services.GetRequiredService<IImagineProjectRepository>();
+        _paths = services.GetRequiredService<IAppPaths>();
+        _packages = services.GetRequiredService<DulcheMediaPackages>();
+        _generate = new(_projects, services.GetRequiredService<DulcheSdxs>());
+        _loader.SetSurface("Frame");
+        _loader.SetAppearance(CuiThemeScopeApplier.DetectAppearance());
+        _loader.SetBindingContext(_vm); _loader.SetActionDispatcher(this);
+        _loader.BindAuthoredControl("frame-artwork", _ => _art);
+        _art.ClipToBounds = true;
+        Set("prompt", ""); Set("seed", ""); Set("caption", ""); Status("");
+        Adapt(); Present();
+        using var resource = GetType().Assembly.GetManifestResourceStream("Haven.Desktop.Frame.cui")
+            ?? throw new InvalidDataException("The Frame view is missing.");
+        using var reader = new StreamReader(resource);
+        var parser = new CuiRichParser();
+        var view = _loader.TryLoad(parser.Parse(reader.ReadToEnd(), "Frame.cui"));
+        var errors = parser.Diagnostics.Diagnostics.Concat(view.Diagnostics)
+            .Where(x => x.Severity == CuiDiagnosticSeverity.Error).ToArray();
+        if (view.Root is null || errors.Length != 0)
+        {
+            foreach (var error in errors.Take(5)) Console.Error.WriteLine("[Frame CUI] " + error);
+            _loader.Dispose();
+            throw new InvalidDataException("Could not open Frame.");
+        }
+        _loader.WireBindings(view.Root);
+        Content = view.Root;
+        SizeChanged += (_, _) => Adapt();
+    }
+
+    private void Adapt()
+    {
+        if (_disposed) return;
+        var narrow = Bounds.Width is > 0 and < 750;
+        Set("bodyColumns", narrow ? "1fr" : "1fr 367");
+        Set("bodyRows", narrow ? "2fr 3fr" : "1fr");
+        Set("sideRow", narrow ? 1 : 0);
+        Set("sideColumn", narrow ? 0 : 1);
+    }
+
+    private void Present()
+    {
+        if (_disposed) return;
+        Set("title", Project?.Name ?? "New image");
+        Set("idle", !_busy);
+        Set("ready", _ready); Set("needsFiles", !_ready);
+        Set("cancellable", _operation is not null && !_operation.IsCancellationRequested);
+        Set("availability", _ready ? "Installed · 512 × 512 · Local" : "Local image model · Download required");
+        Set("composing", _panel == "compose"); Set("editing", _panel == "edit");
+        Set("gallery", _panel == "gallery"); Set("noRecent", _recent.Count == 0);
+        Set("canUndo", _session?.CanUndo == true); Set("canRedo", _session?.CanRedo == true);
+        Set("empty", _bitmap is null); Set("hasImage", _bitmap is not null);
+        Set("fit", _fit); Set("actual", !_fit); Set("origin", _origin);
+        _art.Stretch = _fit ? Stretch.Uniform : Stretch.None;
+        Set("ink", _white ? "White text" : "Black text");
+        Set("recentImages", _recent.Select(item => new Row
+        {
+            ["id"] = item.Id, ["title"] = item.Name, ["selected"] = Project?.Id == item.Id,
+            ["detail"] = item.UpdatedAt.ToLocalTime().ToString("d MMM yyyy · HH:mm:ss")
+        }).ToArray());
+        Set("layers", Project?.Objects.OrderByDescending(o => o.ZIndex).Select(layer => new Row
+        {
+            ["id"] = layer.Id, ["title"] = layer.Kind == ImagineObjectKind.Image ? "Generated image" :
+                layer.Name.Length <= 23 ? layer.Name : layer.Name[..22] + "…",
+            ["selected"] = Project.Selection.TargetId == layer.Id, ["visibility"] = layer.IsVisible ? "Hide" : "Show"
+        }).ToArray() ?? []);
+    }
+
+    public async Task ActivateAsync(CancellationToken token)
+    {
+        _active = true;
+        await ObserveAsync(async () =>
+        {
+            await LoadRecentAsync(token);
+            if (_session is null && _recent.FirstOrDefault() is { } latest) await OpenAsync(latest, token);
+            if (_packages.Present(Model))
+            {
+                Status("Verifying local model…");
+                _ready = await Task.Run(() => _packages.VerifyAsync(Model, token), token);
+                Status(_ready ? "" : "The stored files could not be verified. Review the model before generating.");
+            }
+        });
+    }
+
+    private async Task DemandAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!_active || await _home.Profiles.GetCurrentAsync(token) != _actor) throw new UnauthorizedAccessException();
+    }
+
+    private async Task ObserveAsync(Func<Task> action)
+    {
+        if (_busy || !_active) return;
+        _busy = true;
+        try { Present(); await action(); }
+        catch (OperationCanceledException) { Status("Cancelled. Your saved projects are unchanged."); }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            Status(error switch
+            {
+                UnauthorizedAccessException => "Check this profile’s permissions and reopen Frame.",
+                HuggingFaceModelException or InvalidDataException or ArgumentException or InvalidOperationException => error.Message,
+                Microsoft.ML.OnnxRuntime.OnnxRuntimeException => "Dulche couldn’t run the image model on this CPU.",
+                IOException => "Couldn’t read or write the project. Check storage and permissions.",
+                _ => "Frame couldn’t complete this action. Your previous image is still available."
+            });
+            Console.Error.WriteLine("[Frame action] " + error.GetType().Name);
+        }
+        finally { _busy = false; Present(); }
+    }
+
+    public ValueTask DispatchAsync(string command, object? parameter, CancellationToken token = default)
+    {
+        if (!_active) return ValueTask.CompletedTask;
+        if (command == "frame.cancel")
+        {
+            if (_operation is { } running) { Status("Stopping…"); running.Cancel(); Present(); }
+            return ValueTask.CompletedTask;
+        }
+        if (_busy) return ValueTask.CompletedTask;
+        return new(_run(() => ObserveAsync(async () =>
+        {
+            await DemandAsync(token);
+            Status("");
+            switch (command)
+            {
+                case "frame.install" or "frame.generate": await GenerateOrInstallAsync(command == "frame.install", token); break;
+                case "frame.new":
+                    _session = null; _origin = ""; Set("prompt", ""); Set("seed", ""); Set("caption", "");
+                    ReplaceArtwork(null, null); _panel = "compose"; break;
+                case "frame.compose": _panel = "compose"; break;
+                case "frame.edit" when _session is not null: _panel = "edit"; break;
+                case "frame.gallery": await LoadRecentAsync(token); _panel = "gallery"; break;
+                case "frame.open" when parameter is Guid id && _recent.Any(p => p.Id == id):
+                    await OpenAsync(await _projects.GetAsync(id, token) ?? throw new InvalidDataException("This project is missing."), token);
+                    break;
+                case "frame.export": await ExportAsync(token); break;
+                case "frame.random": Set("seed", RandomNumberGenerator.GetInt32(int.MaxValue).ToString(CultureInfo.InvariantCulture)); break;
+                case "frame.fit" or "frame.zoom": _fit = command == "frame.fit"; break;
+                case "frame.colour": _white = !_white; break;
+                default: await ChangeLayerAsync(command, parameter, token); break;
+            }
+        })));
+    }
+
+    private async Task GenerateOrInstallAsync(bool install, CancellationToken token)
+    {
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(token);
+        _operation = operation;
+        Present();
+        void Update(string text)
+        {
+            if (_active && ReferenceEquals(_operation, operation) && !operation.IsCancellationRequested) Status(text);
+        }
+        try
+        {
+            var ct = operation.Token;
+            if (install)
+            {
+                if (_ready || TopLevel.GetTopLevel(this) is not Window window) return;
+                var progress = new Progress<HuggingFaceInstallProgress>(x =>
+                    Update(x.Phase == HuggingFaceInstallPhase.Importing ? "Verifying the model in Dulche…" :
+                        $"Downloading   {x.ReceivedBytes / 1_000_000d:N0} of {x.TotalBytes / 1_000_000d:N0} MB"));
+                await _packages.InstallAsync(Model, window, _actor, _home, _approvals, progress, ct);
+                _ready = true;
+                Status("Model verified. Ready to generate offline.");
+                return;
+            }
+            if (!_ready) throw new InvalidOperationException("Download the local image model first.");
+            var prompt = Field("prompt");
+            if (prompt.Length == 0) throw new ArgumentException("Describe the image you want.");
+            var seed = RandomNumberGenerator.GetInt32(int.MaxValue);
+            if (Field("seed") != "" && !int.TryParse(Field("seed"), NumberStyles.None, CultureInfo.InvariantCulture, out seed))
+                throw new ArgumentException("Choose a seed between 0 and 2147483647 or leave it blank.");
+            var title = string.Join(' ', prompt.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            if (title.Length > 51) title = title[..50].TrimEnd() + "…";
+            Update("Waiting for Dulche…");
+            var request = new ImagineGenerationRequest(prompt, Size: "512x512", Quality: "standard")
+                { Seed = seed, Progress = new Progress<string>(Update) };
+            var result = await Task.Run(() => _generate.ExecuteAsync(request, title, ct), ct);
+            if (!result.Succeeded || result.Project is not { } saved) throw new InvalidOperationException(result.Generation.Status);
+            // Commit has finished. Do not turn a late cancel into a claim that
+            // an already durable result was lost.
+            await DemandAsync(token);
+            await OpenAsync(saved, token);
+            Set("seed", "");
+            await LoadRecentAsync(token);
+            Status("Saved on this device. Open Layers to edit the image.");
+        }
+        finally { _operation = null; }
+    }
+
+    private async Task LoadRecentAsync(CancellationToken token)
+    {
+        var all = await Task.Run(() => _projects.GetRecentAsync(200, token), token);
+        _recent = all.Where(Generated).ToArray();
+    }
+
+    private static bool Generated(ImagineProject project)
+    {
+        if (project.Assets is not [{ Kind: ImagineMediaKind.Image } asset] || project.CanvasWidth != 512 ||
+            project.CanvasHeight != 512 || project.Objects is null) return false;
+        try
+        {
+            using var meta = JsonDocument.Parse(asset.MetadataJson);
+            return meta.RootElement.ValueKind == JsonValueKind.Object &&
+                meta.RootElement.TryGetProperty("source", out var source) && source.ValueEquals("generated-image");
+        }
+        catch (JsonException) { return false; }
+    }
+
+    private async Task OpenAsync(ImagineProject project, CancellationToken token)
+    {
+        if (!Generated(project)) throw new InvalidDataException("Select a generated Frame project.");
+        var asset = project.Assets.Single();
+        using var json = JsonDocument.Parse(asset.MetadataJson);
+        var prompt = json.RootElement.GetProperty("prompt").GetString() ?? "";
+        var seed = json.RootElement.GetProperty("seed").GetInt32();
+        await DisplayAsync(project, token);
+        _session = new ImagineProjectSession(project);
+        _panel = "compose"; _fit = true; _saved = project.UpdatedAt;
+        _origin = "Seed " + seed + " · Local";
+        Set("prompt", prompt); Set("seed", seed.ToString(CultureInfo.InvariantCulture)); Set("caption", "");
+    }
+
+    private async Task DisplayAsync(ImagineProject project, CancellationToken token)
+    {
+        var png = await Task.Run(async () =>
+        {
+            var asset = project.Assets.Single();
+            var path = Path.Combine(_paths.DataDirectory, "Imagine", "Assets", project.Id.ToString("N"), asset.Id.ToString("N") + ".png");
+            if (path != asset.ManagedPath || new FileInfo(path) is not { Exists: true, LinkTarget: null, Length: > 0 and < 16777216 })
+                throw new InvalidDataException("The saved image is missing or its location changed.");
+            await using var file = File.OpenRead(path);
+            if (!Convert.ToHexString(await SHA256.HashDataAsync(file, token)).Equals(asset.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The saved image failed verification.");
+            return ImagineRasterExporter.Png(project, token);
+        }, token);
+        await DemandAsync(token);
+        using var stream = new MemoryStream(png, false);
+        ReplaceArtwork(png, new Bitmap(stream));
+    }
+
+    private void ReplaceArtwork(byte[]? png, Bitmap? next)
+    {
+        var prior = _bitmap;
+        _png = png; _bitmap = next; _art.Source = next;
+        prior?.Dispose();
+    }
+
+    private async Task ChangeLayerAsync(string command, object? parameter, CancellationToken token)
+    {
+        if (_session is not { } session) return;
+        var prior = session.Project;
+        if (command == "frame.select" && parameter is Guid select) { session.SelectObject(select); return; }
+        if ((await _projects.GetAsync(prior.Id, token))?.UpdatedAt != _saved)
+            throw new InvalidOperationException("This project changed. Reopen it from Recent before editing.");
+        try
+        {
+            switch (command)
+            {
+                case "frame.visibility" when parameter is Guid id: session.ToggleObjectVisibility(id); break;
+                case "frame.caption":
+                    if (Field("caption").Length is < 1 or > 28) throw new ArgumentException("Use a caption of 1 to 28 characters.");
+                    session.AddText(Field("caption"), 25, 452, _white ? "#FFFFFF" : "#111111"); break;
+                case "frame.rotate": session.RotateSelected(90); break;
+                case "frame.undo": session.Undo(); break;
+                case "frame.redo": session.Redo(); break;
+                default: return;
+            }
+            if (session.Project == prior) return;
+            await DisplayAsync(session.Project, token);
+            await _projects.SaveAsync(session.Project, token);
+            _saved = session.Project.UpdatedAt;
+            Status("Layer change saved.");
+        }
+        catch
+        {
+            _session = new ImagineProjectSession(prior);
+            await DisplayAsync(prior, CancellationToken.None);
+            throw;
+        }
+    }
+
+    private async Task ExportAsync(CancellationToken token)
+    {
+        if (_png is not { } image || Project is not { } project) return;
+        var picker = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (picker?.CanSave != true) throw new InvalidOperationException("No save picker is available on this device.");
+        using var file = await picker.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export Frame image", SuggestedFileName = "Frame-" + project.Id.ToString("N")[..8] + ".png",
+            DefaultExtension = "png", FileTypeChoices = [new FilePickerFileType("PNG image") { Patterns = ["*.png"] }]
+        });
+        if (file is null) return;
+        var path = file.TryGetLocalPath();
+        if (path is null || !path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Select a local .png destination.");
+        await DemandAsync(token);
+        if (File.Exists(path)) throw new InvalidOperationException("Choose a new filename. The existing file was kept.");
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".partial";
+        try
+        {
+            await using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
+                await output.WriteAsync(image.AsMemory(), token);
+            token.ThrowIfCancellationRequested();
+            File.Move(temp, path, overwrite: false);
+            Status("Exported " + Path.GetFileName(path));
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+
+    bool ILocalWorkspaceContent.CanLeave => !_busy && _loader.WhenActionsIdleAsync().IsCompletedSuccessfully;
+    Task ILocalWorkspaceContent.FinishAsync() => _loader.WhenActionsIdleAsync();
+    public void Deactivate() { _active = false; _operation?.Cancel(); }
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        Deactivate();
+        ReplaceArtwork(null, null);
+        _loader.Dispose();
+        Content = null;
+    }
+}
+#endif

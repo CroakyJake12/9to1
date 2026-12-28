@@ -13,6 +13,8 @@ public interface IHuggingFaceModelService
             HuggingFaceModelError.Unavailable, "This provider cannot verify recommended releases.");
     Task<HuggingFaceInstallResult> InstallAsync(string profileId, HuggingFaceModelDetails model, HuggingFaceModelFile file,
         IProgress<HuggingFaceInstallProgress>? progress, CancellationToken cancellationToken);
+    Task<string> InstallPackageAsync(string profileId, PinnedModelPackage package, IProgress<HuggingFaceInstallProgress>? progress,
+        CancellationToken cancellationToken) => throw new NotSupportedException("This host cannot install media models.");
     Task<bool> HasTokenAsync(string profileId, CancellationToken cancellationToken);
     Task SaveTokenAsync(string profileId, string token, CancellationToken cancellationToken);
     Task RemoveTokenAsync(string profileId, CancellationToken cancellationToken);

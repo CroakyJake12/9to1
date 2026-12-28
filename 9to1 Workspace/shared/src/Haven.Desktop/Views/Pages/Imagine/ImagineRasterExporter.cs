@@ -14,13 +14,29 @@ internal static class ImagineRasterExporter
     {
         ArgumentNullException.ThrowIfNull(project);
         if (string.IsNullOrWhiteSpace(destinationPath)) throw new ArgumentException("An image export path is required.", nameof(destinationPath));
+        var destination = NormalizeDestination(destinationPath, out var format, out var quality);
+        using var data = Render(project, format, quality, cancellationToken);
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        await using var stream = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.Asynchronous | FileOptions.WriteThrough);
+        data.SaveTo(stream);
+        await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+        stream.Flush(flushToDisk: true);
+        return destination;
+    }
+
+    internal static byte[] Png(ImagineProject project, CancellationToken token)
+    {
+        using var data = Render(project, SKEncodedImageFormat.Png, 100, token);
+        return data.ToArray();
+    }
+
+    private static SKData Render(ImagineProject project, SKEncodedImageFormat format, int quality, CancellationToken cancellationToken)
+    {
         var width = checked((int)Math.Round(project.CanvasWidth));
         var height = checked((int)Math.Round(project.CanvasHeight));
         if (width <= 0 || height <= 0 || width > MaxDimension || height > MaxDimension || (long)width * height > MaxPixels)
             throw new InvalidOperationException($"This {width}×{height} canvas is too large for the current raster exporter.");
 
-        var destination = NormalizeDestination(destinationPath, out var format, out var quality);
-        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         cancellationToken.ThrowIfCancellationRequested();
         using var surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul))
             ?? throw new InvalidOperationException("Imagine could not allocate the raster export surface.");
@@ -33,12 +49,7 @@ internal static class ImagineRasterExporter
         }
         canvas.Flush();
         using var image = surface.Snapshot();
-        using var data = image.Encode(format, quality) ?? throw new InvalidOperationException("Imagine could not encode the raster export.");
-        await using var stream = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.Asynchronous | FileOptions.WriteThrough);
-        data.SaveTo(stream);
-        await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
-        stream.Flush(flushToDisk: true);
-        return destination;
+        return image.Encode(format, quality) ?? throw new InvalidOperationException("Imagine could not encode the raster export.");
     }
 
     private static void DrawObject(SKCanvas canvas, ImagineProject project, ImagineEditableObject item)

@@ -534,6 +534,9 @@ public sealed partial class App
                                 new HavenLayoutPreferences<Views.Pages.Plan.PlannerGroups>(
                                     _services.GetRequiredService<IVersionedSettingsStore>(), actor.ProfileId, "planner-groups",
                                     ObserveAppearanceAuthorityAsync, EnsureLayoutStoreAsync, new([]), groups => groups.Valid))))
+                    .Append(ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
+                        "imagine", "Frame", HavenAppRouteKind.Imagine, (actor, run) =>
+                            new Views.Pages.Imagine.FrameWorkspace(_services, _home, actor, run)))
                     .Append(ModelWorkspaceAppContentFactory.Voice(_services, _home, _appLifetime, _windowLifetime))
                     .Append(ModelWorkspaceAppContentFactory.Train(_services, _home, _appLifetime, _windowLifetime)), () => IsCurrent);
             var catalogue = _app.RetainOriginalModelCatalogueRegistry(_services.GetRequiredService<IServiceProvider>());

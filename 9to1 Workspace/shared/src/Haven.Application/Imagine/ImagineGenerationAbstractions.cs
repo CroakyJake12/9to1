@@ -13,7 +13,11 @@ public sealed record ImagineGenerationRequest(
     string Prompt,
     string? ReferenceImagePath = null,
     string Size = "1024x1024",
-    string Quality = "medium");
+    string Quality = "medium")
+{
+    public int? Seed { get; init; }
+    public IProgress<string>? Progress { get; init; }
+}
 
 public sealed record ImagineGenerationResult(
     bool Succeeded,
@@ -21,7 +25,13 @@ public sealed record ImagineGenerationResult(
     string? Provider,
     string? Model,
     byte[]? ImageBytes,
-    ImagineGenerationFailureKind FailureKind = ImagineGenerationFailureKind.None);
+    ImagineGenerationFailureKind FailureKind = ImagineGenerationFailureKind.None)
+{
+    public int? Width { get; init; }
+    public int? Height { get; init; }
+    public int? Seed { get; init; }
+    public string? Revision { get; init; }
+}
 
 public interface IImagineGenerationService
 {
@@ -66,12 +76,30 @@ public sealed class ImagineGenerationCommand(
         Guid? projectId = null;
         try
         {
-            await File.WriteAllBytesAsync(stagingPath, generated.ImageBytes, cancellationToken).ConfigureAwait(false);
-            var project = await projects.CreateAsync(projectName, 1600, 1000, cancellationToken).ConfigureAwait(false);
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write,
+                Share = FileShare.None, Options = FileOptions.Asynchronous };
+            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            await using (var file = new FileStream(stagingPath, options))
+                await file.WriteAsync(generated.ImageBytes, cancellationToken).ConfigureAwait(false);
+            var project = await projects.CreateAsync(projectName, generated.Width ?? 1600, generated.Height ?? 1000,
+                cancellationToken).ConfigureAwait(false);
             projectId = project.Id;
             var asset = await projects.ImportAssetAsync(project.Id, stagingPath, ImagineMediaKind.Image, cancellationToken).ConfigureAwait(false);
             var session = new ImagineProjectSession(project);
-            session.AddImportedAsset(asset);
+            if (generated.Width is > 0 && generated.Height is > 0)
+            {
+                var metadata = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    source = "generated-image", extension = ".png", prompt = request.Prompt, seed = generated.Seed,
+                    model = generated.Model, provider = generated.Provider, revision = generated.Revision,
+                    width = generated.Width, height = generated.Height
+                });
+                session.AddGeneratedImage(asset with
+                {
+                    Name = project.Name + ".png", OriginalSourcePath = "", MetadataJson = metadata
+                }, generated.Model);
+            }
+            else session.AddImportedAsset(asset);
             await projects.SaveAsync(session.Project, cancellationToken).ConfigureAwait(false);
             var objectId = session.Project.Selection.Kind == ImagineSelectionKind.Object
                 ? session.Project.Selection.TargetId

@@ -41,22 +41,26 @@ public sealed partial class ImagineProjectSession
             now);
     }
 
-    public void AddImportedAsset(ImagineMediaAsset asset)
+    public void AddImportedAsset(ImagineMediaAsset asset) => AddAsset(asset, false, null);
+
+    internal void AddGeneratedImage(ImagineMediaAsset asset, string? model) => AddAsset(asset, true, model);
+
+    private void AddAsset(ImagineMediaAsset asset, bool generated, string? model)
     {
         ArgumentNullException.ThrowIfNull(asset);
         Apply(
-            "import-asset",
+            generated ? "generate-image" : "import-asset",
             new ImagineSelectionScope(ImagineSelectionKind.Media, asset.Id),
-            "user-import",
-            null,
+            generated ? "generation" : "user-import",
+            model,
             project =>
             {
                 if (project.Assets.Any(item => item.Id == asset.Id)) return project;
                 var assets = project.Assets.Append(asset).ToArray();
                 if (asset.Kind == ImagineMediaKind.Image)
                 {
-                    var width = Math.Min(720, project.CanvasWidth * .68);
-                    var height = Math.Min(540, project.CanvasHeight * .68);
+                    var width = generated ? project.CanvasWidth : Math.Min(720, project.CanvasWidth * .68);
+                    var height = generated ? project.CanvasHeight : Math.Min(540, project.CanvasHeight * .68);
                     var image = new ImagineEditableObject(
                         Guid.NewGuid(),
                         ImagineObjectKind.Image,
@@ -171,8 +175,12 @@ public sealed partial class ImagineProjectSession
         return true;
     }
 
-    public Guid AddText(string text, double x = 140, double y = 140)
+    public Guid AddText(string text, double x = 140, double y = 140) => AddText(text, x, y, "#111111");
+
+    public Guid AddText(string text, double x, double y, string fill)
     {
+        if (fill is not { Length: 7 } || fill[0] != '#' || !fill.Skip(1).All(Uri.IsHexDigit))
+            throw new ArgumentException("Choose a six-digit RGB colour.", nameof(fill));
         var value = string.IsNullOrWhiteSpace(text) ? "Text" : text.Trim();
         var id = Guid.NewGuid();
         var item = new ImagineEditableObject(
@@ -183,7 +191,7 @@ public sealed partial class ImagineProjectSession
             new ImagineTransform(x, y, 360, 72),
             NextZ(Project),
             value,
-            "#111111",
+            fill,
             true,
             false);
         Apply(
