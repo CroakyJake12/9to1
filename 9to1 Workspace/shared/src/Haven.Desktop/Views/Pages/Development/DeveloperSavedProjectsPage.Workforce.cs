@@ -56,6 +56,8 @@ public sealed partial class DeveloperSavedProjectsPage
             "TeamIdle" => idle && _lineRow == null,
             "TeamFolderLabel" => folder.Length == 0 ? "Choose folder…" : "Change folder…",
             "TeamFolderHint" => folder.Length == 0 ? "Choose a clean, linked Git worktree on a feature branch." : folder,
+            "TeamFileLimit" => $"Add up to {DeveloperWorkforceWorktree.FileLimit} C# or CUI files. Use Lines for files over {DeveloperWorkforceWorktree.LineLimit} lines.",
+            "TeamNeedsFiles" => folder.Length != 0 && string.IsNullOrWhiteSpace(team?.Files),
             "TeamCanPickFolder" => TeamAllowed("folder"),
             "TeamCanAddFiles" => TeamAllowed("add"),
             "TeamPathAction" => _editPaths ? "Done" : "Edit paths",
@@ -196,7 +198,16 @@ public sealed partial class DeveloperSavedProjectsPage
             if (action == "inspect") _showExcerpts = true;
             else if (action is "start" or "archive" or "revise") { _showExcerpts = false; _editPaths = false; }
             await original.AwaitAsync(InvokeOriginalSource(() => team.DispatchAsync(entering ? "refresh" : action,
-                () => PublishAsync(original, () => { }), linked.Token, selectedFolder)));
+                () => PublishAsync(original, () =>
+                {
+                    if (team.Busy || !(entering || action == "refresh")) return;
+                    if (team.TaskState is { Phase: Phase.Scope, Attempts: 0 }) _showExcerpts = true;
+                    if (team.TaskState == null && DeveloperWorkforceWorktree.SourceRows(team.Files).Length > DeveloperWorkforceWorktree.FileLimit)
+                    {
+                        _editPaths = true;
+                        team.DraftFeedback($"Keep up to {DeveloperWorkforceWorktree.FileLimit} files, one per line.");
+                    }
+                }), linked.Token, selectedFolder)));
         }));
     }
 }

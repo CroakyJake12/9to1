@@ -64,9 +64,9 @@
           </Container>
         </Container>
         <Container id="dev-source-team" Type="Vertical Stack" CellGap="16" Background="{Resource CuiTransparentBrush}" IsVisible="{Binding TeamOpen}">
-          <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="18">
+          <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="18" MinHeight="34">
             <Text Text="{Binding TeamNotice}" IsVisible="{Binding TeamShowNotice}" Role="status" TextWrapping="Wrap" FontSize="13" FontWeight="600" VerticalAlignment="Center" />
-            <Button Column="1" Content="Refresh" Action="dev.workforce.refresh" IsVisible="{Binding TeamIdle}" CornerRadius="18" MinHeight="34" />
+            <Button Column="1" Content="Refresh" Action="dev.workforce.refresh" IsEnabled="{Binding TeamIdle}" CornerRadius="18" MinHeight="34" />
           </Container>
           <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding TeamHasSuggestion}" Padding="18" CornerRadius="18" Background="{Resource CuiPanelBrush}">
             <Text Text="{Binding TeamSuggestionTitle}" FontSize="16" FontWeight="750" />
@@ -82,10 +82,11 @@
               <Container Type="Wrap" CellGap="8">
                 <Button Content="{Binding TeamFolderLabel}" Action="dev.workforce.folder" IsEnabled="{Binding TeamCanPickFolder}" CornerRadius="18" MinHeight="36" />
                 <Button Content="Add files…" Action="dev.workforce.add" IsEnabled="{Binding TeamCanAddFiles}" CornerRadius="18" MinHeight="36" />
-                <Button Content="{Binding TeamPathAction}" Action="dev.workforce.paths" Chromeless="True" MinHeight="36" />
+                <Button Content="{Binding TeamPathAction}" Action="dev.workforce.paths" IsEnabled="{Binding TeamIdle}" Chromeless="True" MinHeight="36" />
               </Container>
               <Container id="team-file-list" Type="Vertical Stack" CellGap="6" IsVisible="{Binding TeamShowList}">
                 <Text Text="{Binding TeamFolderHint}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text Text="{Binding TeamFileLimit}" IsVisible="{Binding TeamNeedsFiles}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 <Repeat id="team-files" Source="{Binding TeamSources}" As="item" Key="{Binding item.Key}">
                   <Container id="team-file-row" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="6" Padding="0 4">
                     <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
