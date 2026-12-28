@@ -259,20 +259,7 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
                     var actor = await _home.Profiles.GetCurrentAsync(ct).ConfigureAwait(false);
                     if (actor is null || actor.ProfileId != request.ProfileId) return null;
                     session.BindAiMetadata(_home, _home.Services.GetRequiredService<BuildBrowseAppContentSession.MetadataResolver>(), actor);
-                    if (_services.GetService<IAppAiCoordinatorFactory>() is { } registered) return registered;
-                    var providers = _services.GetService<IModelProviderRegistry>();
-                    var graph = _services.GetService<IExecutionEventRepository>();
-                    var modes = _services.GetService<IModeRegistry>();
-                    var extensions = _services.GetService<IExtensionRepository>();
-                    if (providers is null || graph is null || modes is null || extensions is null) return null;
-                    var caller = new HomePermissionCallerIdentity(
-                        actor.ActorId, actor.ActorId, actor.ProfileId, actor.AuthenticationRevision, true).Validate();
-                    var routes = new HomePersonalModelRoutes(
-                        _home.Profiles, new HomeVersionedModelRouteRepository(_home.StateStore), _home.Resources);
-                    return new HomeAppAiServices(providers, _home.StateStore, caller, graph,
-                        new HomeInvocationCatalogue(modes, extensions),
-                        personalRoutes: routes,
-                        modelSelectionSource: _services.GetService<HomeModelSelectionSource>());
+                    return EditorCoordinator(actor);
                 }
                 catch (OperationCanceledException) { throw; }
                 catch { return null; }
@@ -302,6 +289,41 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
                 }, DispatcherPriority.Normal, token).GetTask().Unwrap();
         }
         catch { lifetime.Dispose(); throw; }
+    }
+
+    private IAppAiCoordinatorFactory? EditorCoordinator(AuthenticatedResourceActor actor)
+    {
+        if (_services.GetService<IAppAiCoordinatorFactory>() is { } registered) return registered;
+        var providers = _services.GetService<IModelProviderRegistry>();
+        var graph = _services.GetService<IExecutionEventRepository>();
+        var modes = _services.GetService<IModeRegistry>();
+        var extensions = _services.GetService<IExtensionRepository>();
+        if (providers is null || graph is null || modes is null || extensions is null) return null;
+        var caller = new HomePermissionCallerIdentity(
+            actor.ActorId, actor.ActorId, actor.ProfileId, actor.AuthenticationRevision, true).Validate();
+        var routes = new HomePersonalModelRoutes(
+            _home.Profiles, new HomeVersionedModelRouteRepository(_home.StateStore), _home.Resources);
+        return new HomeAppAiServices(providers, _home.StateStore, caller, graph,
+            new HomeInvocationCatalogue(modes, extensions),
+            personalRoutes: routes,
+            modelSelectionSource: _services.GetService<HomeModelSelectionSource>());
+    }
+
+    internal async Task<GamesLevelAssistantOwner?> CreateLevelAssistantAsync(string profile, CancellationToken token)
+    {
+        if (_approvalHost is not { } host || _services.GetService<HomeNativeApprovalWindowOwner>() is not { } approvals ||
+            !approvals.IsBoundToOriginalComposition(_home)) return null;
+        var actor = await _home.Profiles.GetCurrentAsync(token);
+        if (actor == null || actor.ProfileId != profile || actor.AccountId != null || actor.OrganisationId != null ||
+            EditorCoordinator(actor) is not { } factory) return null;
+        return new GamesLevelAssistantOwner(factory, new DesktopCloudModels(_services, profile), _home, actor,
+            (id, ct) => Dispatcher.UIThread.InvokeAsync<Task>(() =>
+            {
+                _hostLifetime.ThrowIfCancellationRequested();
+                _appLifetime.ThrowIfCancellationRequested();
+                if (!approvals.IsBoundToOriginalComposition(_home)) throw new UnauthorizedAccessException();
+                return approvals.PresentInlineOriginalAsync(host, id, ct);
+            }, DispatcherPriority.Normal, ct).GetTask().Unwrap());
     }
 
     // Canonical Build-to-Stacks navigation. The registered Build project is located through

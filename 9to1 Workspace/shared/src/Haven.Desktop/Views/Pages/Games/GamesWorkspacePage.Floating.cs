@@ -52,6 +52,7 @@ internal sealed partial class GamesWorkspacePage
 
     private void OpenLevelPanels()
     {
+        ResetLevelAssistant();
         _pinnedPanels.Clear();
         foreach (var key in _preferences.LevelPanels ?? [])
             if (key is "tree" or "content" or "log" or "properties") _pinnedPanels.Add(key);
@@ -174,7 +175,8 @@ internal sealed partial class GamesWorkspacePage
         _bindings.Set("Games.ContentHeight", drawer);
         _bindings.Set("Games.LogHeight", log);
         _bindings.Set("Games.MenuHeight", Math.Max(128, h - 110));
-        _bindings.Set("Games.StatusWidth", Math.Max(130, Math.Min(445, w * .43)));
+        _bindings.Set("Games.StatusWidth", Math.Clamp(w * .5 - 86, 60, 445));
+        PlaceLevelAssistant();
         _bindings.Set("Games.ContentMargin", "14 0 14 72");
         _bindings.Set("Games.LogMargin", $"14 0 14 {72 + (_contentDrawer ? drawer + 7 : 0)}");
         _bindings.Set("Games.TreeHeight", Math.Clamp(102 + 38 * _treeRows.Count + 40, 196, Math.Max(196, h - 196 - offset)));

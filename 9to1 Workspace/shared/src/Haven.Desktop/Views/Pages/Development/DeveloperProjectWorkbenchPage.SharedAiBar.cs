@@ -52,7 +52,10 @@ public sealed partial class DeveloperProjectWorkbenchPage
             _aiBarBridge = new DeveloperSharedAiBarBinding(state, team);
             _aiBarBridge.Attach();
             var controls = DeveloperBuildCuiControls.Create();
-            _aiComposer = ChatComposerCuiView.CreateDeferred(new WorkbenchComposer(this, state), "dev", _interfaceTheme);
+            _aiComposer = ChatComposerCuiView.CreateDeferred(new EditorAssistantComposer(state, team,
+                () => (_generation, CurrentSourceTab()?.Id),
+                () => _work.IsRetiring || _businessToken.IsCancellationRequested || !_active || !ReferenceEquals(state, _aiBarState),
+                CheckEditorRequest, () => _inspectorDraft = null, _businessToken, "file"), "dev", _interfaceTheme);
             controls.BindAuthoredControl("ai-shared-composer", _ => _aiComposer);
             _aiBarBridge.PropertyChanged += RefreshAiBar;
             _aiBarHost = new CuiSceneHost(controls);
@@ -119,65 +122,12 @@ public sealed partial class DeveloperProjectWorkbenchPage
             () => _active && !_work.IsRetiring && !_businessToken.IsCancellationRequested, token);
     }
 
-    private sealed class WorkbenchComposer(DeveloperProjectWorkbenchPage page, FloatingAiBarState state)
-        : IChatComposerSource
+    private bool CheckEditorRequest()
     {
-        private DeveloperWorkforceSession? Team => page._aiBarBridge?.Team is { Active: true } team ? team : null;
-        public object? ActionIdentity => (Team?.Version, page._generation, page.CurrentSourceTab()?.Id, state.ModelSelection, state.AccessMode);
-        public string Draft
-        {
-            get => state.Prompt;
-            set
-            {
-                if (IsSafetyLocked || Team?.Locked == true || state.Prompt == value) return;
-                if (value.Length == 0) page._inspectorDraft = null;
-                state.Prompt = value;
-            }
-        }
-        public string Placeholder => Team?.QuickEdit == true ? "Describe a change to this file" : Team != null ? "Describe the work for your team" : HasModel ? "Ask about this project" : "Choose a model first";
-        private bool HasModel => state.ModelSelection is { } selected &&
-            state.Models.Any(item => item.IsAvailable && item.Id == selected.ModelId);
-        public bool IsSending => Team?.Busy == true || state.RequestState is AppAiRequestState.CapturingContext or AppAiRequestState.Generating
-            or AppAiRequestState.WaitingForApproval or AppAiRequestState.ExecutingAction;
-        public bool IsSafetyLocked => page._work.IsRetiring || page._businessToken.IsCancellationRequested ||
-            !page._active || !ReferenceEquals(state, page._aiBarState);
-        public bool CanSend => !IsSafetyLocked && !IsSending && (Team?.CanReview ?? HasModel) && !string.IsNullOrWhiteSpace(Draft);
-        public bool HasAdd => false;
-        public bool HasSettings => false;
-        public bool HasFormatting => false;
-        public bool HasQueueAction => false;
-        public bool IsEditing => false;
-        public IReadOnlyList<ChatComposerChip> Chips => [];
-        public async ValueTask Send()
-        {
-            if (!CanSend) return;
-            if (!page.InspectorDraftIsCurrent())
-            {
-                lock (page._gate) page._status = "The preview changed. Clear the old request and annotate the current preview.";
-                page._work.RunSynchronous(original => page.NotifyOriginal(original));
-                return;
-            }
-            if (Team is { } team)
-            {
-                await team.DispatchAsync("TeamReview", null, page._businessToken);
-                return;
-            }
-            var snapshot = Draft;
-            await state.SubmitAsync(page._businessToken);
-            if (!IsSafetyLocked && state.RequestState == AppAiRequestState.Completed && Draft == snapshot &&
-                state.Turns.LastOrDefault()?.Prompt == snapshot) Draft = "";
-        }
-        public ValueTask Stop() { if (Team is { } team) team.Stop(); else state.Cancel(); return ValueTask.CompletedTask; }
-        public ValueTask Add() => ValueTask.CompletedTask;
-        public ValueTask OpenSettings() => ValueTask.CompletedTask;
-        public ValueTask CloseSettings() => ValueTask.CompletedTask;
-        public ValueTask SetActionMode(string mode) => ValueTask.CompletedTask;
-        public ValueTask SetResponseMode(string mode) => ValueTask.CompletedTask;
-        public ValueTask InvokeChip(string id) => ValueTask.CompletedTask;
-        public ValueTask RemoveChip(string id) => ValueTask.CompletedTask;
-        public ValueTask FormatSelection(string command) => ValueTask.CompletedTask;
-        public ValueTask InsertEmoji(string emoji) => ValueTask.CompletedTask;
-        public ValueTask CancelEdit() => ValueTask.CompletedTask;
+        if (InspectorDraftIsCurrent()) return true;
+        lock (_gate) _status = "The preview changed. Clear the old request and annotate the current preview.";
+        _work.RunSynchronous(original => NotifyOriginal(original));
+        return false;
     }
 
     private void RefreshAiBar(object? sender, System.ComponentModel.PropertyChangedEventArgs args)

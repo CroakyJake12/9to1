@@ -17,6 +17,8 @@ internal sealed partial class DeveloperWorkforceSession
     internal sealed class WorktreePolicies : IHomeActionPolicySource
     {
         public HomePermissionActionPolicy? TryGet(string appId, string actionId) =>
+            appId == "games" && actionId == GamesLevelAssistantOwner.Action
+                ? new(Risk.High, true, false, RequiresPerActionApproval: true) :
             appId == "dev" && actionId is "dev.workforce.apply" or "dev.workforce.publish" or "dev.workforce.suggest"
                 ? new(Risk.High, actionId == "dev.workforce.apply", false, RequiresPerActionApproval: true) : null;
     }

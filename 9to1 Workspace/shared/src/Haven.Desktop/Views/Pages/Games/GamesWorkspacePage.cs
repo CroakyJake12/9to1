@@ -81,7 +81,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     internal bool IsEmbeddedSurfaceOccluded => _embeddedHost.IsSurfaceOccluded;
     internal bool IsEmbeddedSurfaceInputTransparent => _embeddedHost.IsSurfaceInputTransparent;
     internal bool IsRetiring => _retiring;
-    internal bool HasActiveWork => _busy || _loadingProject || _runner.IsRunning || _action is { IsCompleted: false }
+    internal bool HasActiveWork => AssistantWorking || _busy || _loadingProject || _runner.IsRunning || _action is { IsCompleted: false }
         || _authoringStop is { IsCompleted: false } || _projectTaskStop is { IsCompleted: false };
 
     private readonly Func<string, GodotSourceSnapshot, Guid, CancellationToken, Task<HomeCompletedGamesHudReview>>? _qualifyCompletedHud;
@@ -177,6 +177,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         MountAuthoringStudioControls();
         MountGraphControls();
         MountProjectTaskControls();
+        Mount("level-assistant", _levelAssistantAnchor);
         _loader.SetBindingContext(_bindings);
         var result = _loader.TryLoad(document);
         if (result.Root is null || parser.Diagnostics.Diagnostics.Concat(result.Diagnostics).Any(d => d.Severity == CuiDiagnosticSeverity.Error))

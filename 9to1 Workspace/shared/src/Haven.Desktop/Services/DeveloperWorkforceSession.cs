@@ -174,7 +174,7 @@ internal sealed partial class DeveloperWorkforceSession(
         "WorkforceCanReset" => !Busy && (_target != null || _finished),
         "WorkforceResetLabel" => _finished ? "New brief" : "Edit brief",
         "WorkforceReports" => _reports.ToArray(),
-        "WorkforceHasReports" => _reports.Count > 0 && !(QuickEdit && _proposal != null),
+        "WorkforceHasReports" => _reports.Count > 0 && !(QuickEdit && _reviewedChanges != null),
         "WorkforceDetails" => _selected == null ? "" :
             $"Model report  ·  {_selected.Step.Member} · {_seats[(int)_selected.Step.Member].Model?.DisplayName} · Attempt {_selected.Attempt} · {(long)_selected.Elapsed.TotalSeconds}s\n" +
             (_selected.Step.Member == Role.Developer && _reviewedChanges != null
@@ -189,7 +189,7 @@ internal sealed partial class DeveloperWorkforceSession(
     private string Summary()
     {
         var scope = _source ? " and the " + Subject + " below" : _draft != null ? " and the listed 9UI values" : "";
-        var detail = QuickEdit ? "the brief" : "the brief, earlier reports";
+        var detail = QuickEdit ? "the brief" : "the brief and earlier reports";
         var count = _steps.Length == 1 ? "1 turn" : _steps.Length + " turns";
         return UsesCloud ? $"{count} · Cloud models receive {detail}{scope}. Charges may apply." :
             $"{count} on device · Share {detail}{scope} with the selected models.";
@@ -266,6 +266,15 @@ internal sealed partial class DeveloperWorkforceSession(
             case "TeamStop": Stop(); break;
             default: await RunCommandAsync(command, token); break;
         }
+    }
+
+    internal void ResetDocument()
+    {
+        if (Busy) { Stop(); return; }
+        _choice = null;
+        Active = QuickEdit = false;
+        ResetReview();
+        Publish("");
     }
 
     private void ResetReview()

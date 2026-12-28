@@ -340,6 +340,12 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
                 attachExistingHud: _existingHud is null ? null : PublishExistingGamesHudAsync);
             await _page.InitializeAsync(linked.Token);
             await AuthorizeAsync(linked.Token);
+            if (_build != null && _code == null && _picture == null && _level == null &&
+                await _build.CreateLevelAssistantAsync(_request.ProfileId, linked.Token) is { } editor)
+            {
+                await _page.BindLevelAssistantAsync(editor, Borrowed.BorrowOriginalHomeReadiness(), _theme, linked.Token);
+                await AuthorizeAsync(linked.Token);
+            }
             _published = true;
             CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { StateChanged?.Invoke(this, EventArgs.Empty); return true; });
         }).GetTask().Unwrap().ConfigureAwait(false);
@@ -433,6 +439,8 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
                 // leaving the shell with a blank retained tab (Astra G-01).
                 try { await retiring.StopEngineAuthoringAsync(); }
                 catch (OperationCanceledException) { }
+                catch (Exception cause) { failures.Add(cause); }
+                try { await retiring.CloseLevelAssistantAsync(); }
                 catch (Exception cause) { failures.Add(cause); }
                 try { retiring.Dispose(); }
                 catch (OperationCanceledException) { }
