@@ -566,6 +566,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             "dev.project.source.read" or "dev.project.registered.source.read" => "Read project files",
             "dev.workforce.apply" => "Apply the reviewed Workforce edits",
             "dev.workforce.publish" => "Run a guarded desktop build",
+            "home.connector.invoke" => "Run this connector tool once",
             "games.workforce.scene" => "Apply the reviewed scene changes",
             "dev.workforce.suggest" => "Save the assistant’s brief for review",
             "dev.project.selected-file.read" => "Open this source file",

@@ -40,7 +40,7 @@ public sealed partial class App
     private IEnumerable<ICanonicalResourceAccessResolver> OriginalInstalledHomeAppsResolvers() =>
         _actualInstalledHomeAppsResolver is { } same ? [same] : [];
     private IEnumerable<IHomeActionPolicySource> OriginalInstalledHomeAppsPolicies() =>
-        _actualInstalledHomeAppsPolicy is { } same ? [same] : [];
+        _actualInstalledHomeAppsPolicy is { } same ? [same, new DesktopConnectors.Policy()] : [];
 
     private void RetainOriginalInstalledHomeApps(HomeNativeWindowsOwnerComponents owners,
         NativeWindowsHomeRootClient sameClient)

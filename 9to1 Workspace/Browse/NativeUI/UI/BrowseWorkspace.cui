@@ -782,8 +782,13 @@
           <Button id="BrowseDevAgentToolItem" action="9to1.Browse.ToggleDevAgent" IsVisible="{Binding Haven.DevAgentAvailable}" Selected="{Binding Haven.DevAgentOpen}" Interactive="{Binding Can.ToggleDevAgent}" HorizontalContentAlignment="Left" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">Development agent</Button>
           <Button id="BrowseExperimentsToolItem" action="9to1.Browse.ToggleExperiments" IsVisible="{Binding Haven.ExperimentsAvailable}" Selected="{Binding Haven.ExperimentsOpen}" Interactive="{Binding Can.ToggleExperiments}" HorizontalContentAlignment="Left" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">Experiments</Button>
           <Button id="BrowseBlitzToolItem" action="9to1.Browse.ToggleBlitz" IsVisible="{Binding Haven.BlitzAvailable}" Selected="{Binding Haven.BlitzOpen}" Interactive="{Binding Can.ToggleBlitz}" HorizontalContentAlignment="Left" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">Computer use</Button>
-          <Button id="BrowseIntegrationsToolItem" action="9to1.Browse.ToggleIntegrations" IsVisible="{Binding Haven.IntegrationsAvailable}" Selected="{Binding Haven.IntegrationsOpen}" Interactive="{Binding Can.ToggleIntegrations}" HorizontalContentAlignment="Left" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">Integrations</Button>
         </Container>
+        <Button id="BrowseIntegrationsToolItem" Action="9to1.Browse.ToggleIntegrations" IsVisible="{Binding Haven.IntegrationsAvailable}" Selected="{Binding Haven.IntegrationsOpen}" Interactive="{Binding Can.ToggleIntegrations}" HorizontalContentAlignment="Stretch" MinHeight="38" Padding="10 0" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+          <Container Type="Grid" ColumnSizes="24 1fr" VerticalAlignment="Center">
+            <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/menu-tools.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
+            <Text Column="1" Text="Integrations" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
+          </Container>
+        </Button>
         <Button id="BrowseResourceMonitorButton" action="9to1.Browse.ToggleResourceMonitor" IsVisible="{Binding MonitorAvailable}" Interactive="{Binding Can.ToggleResourceMonitor}" Selected="{Binding MonitorOpen}" AccessibleName="Resource monitor" HorizontalContentAlignment="Stretch" Height="38" MinHeight="38" Padding="10 0" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
           <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
             <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/menu-monitor.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />

@@ -17,7 +17,7 @@ internal sealed record IntegrationServerRow(string ServerId, string Name, string
 
 /// <summary>Customer-facing Integrations &amp; Connectors drawer (R-0025 / V10-REQ-00534..00555).
 /// Backed exclusively by canonical <see cref="V10IntegrationService"/>.</summary>
-internal sealed class IntegrationsCuiView : ContentControl, IBrowseCompanionDrawer,
+internal sealed partial class IntegrationsCuiView : ContentControl, IBrowseCompanionDrawer,
     ICuiWritableBindingContext, ICuiActionDispatcher, ICuiActionAvailability,
     ICuiRepeatItemBindingContext, INotifyPropertyChanged, IDisposable
 {
@@ -25,15 +25,21 @@ internal sealed class IntegrationsCuiView : ContentControl, IBrowseCompanionDraw
     private readonly CuiSceneHost _host;
     private IntegrationPackageRow[] _packages = [];
     private IntegrationServerRow[] _servers = [];
-    private string _tab = "packages";
+    private string _tab = "connectors";
     private string _status = "Manage Actions, Skills and external connectors.";
     private bool _busy;
     private bool _disposed;
 
-    public IntegrationsCuiView(V10IntegrationService? service)
+    public IntegrationsCuiView(V10IntegrationService? service, DesktopConnectors? connectors = null)
     {
         _service = service;
+        _connectors = connectors;
+        if (_connectors == null) _tab = "packages";
         var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
+        registry.BindAuthoredControl("connection-name", _ => _name);
+        registry.BindAuthoredControl("connection-target", _ => _target);
+        registry.BindAuthoredControl("connection-token", _ => _secret);
+        registry.BindAuthoredControl("connection-input", _ => _input);
         _host = new CuiSceneHost(registry);
         Content = _host;
         InitializeAsync();
@@ -42,7 +48,11 @@ internal sealed class IntegrationsCuiView : ContentControl, IBrowseCompanionDraw
     public event EventHandler? CloseRequested;
     public new event PropertyChangedEventHandler? PropertyChanged;
 
-    public void OnDrawerOpened() => _ = RefreshAsync();
+    public void OnDrawerOpened()
+    {
+        if (!_busy) ClearForm();
+        _ = RefreshAsync();
+    }
     public void OnActiveContextChanged() { }
 
     private async void InitializeAsync()
@@ -70,8 +80,8 @@ internal sealed class IntegrationsCuiView : ContentControl, IBrowseCompanionDraw
 
     private IntegrationTabChip[] Tabs =>
     [
-        new("packages", $"Packages ({_packages.Length})", _tab == "packages"),
-        new("connectors", $"Connectors ({_servers.Length})", _tab == "connectors")
+        new("connectors", "Connectors", _tab == "connectors"),
+        new("packages", "Packages", _tab == "packages")
     ];
 
     public bool TrySetValue(string path, object? value) => false;
@@ -87,15 +97,16 @@ internal sealed class IntegrationsCuiView : ContentControl, IBrowseCompanionDraw
             "Integrations.Packages" => _packages,
             "Integrations.NoPackages" => _packages.Length == 0,
             "Integrations.Servers" => _servers,
-            "Integrations.NoServers" => _servers.Length == 0,
-            "Integrations.CanRefresh" => !_busy && _service is not null,
-            _ => null
+            "Integrations.NoServers" => _servers.Length == 0 && _connectors == null,
+            "Integrations.CanRefresh" => !_busy && _service is not null && _page == "list",
+            _ => ConnectorValue(path)
         };
         return value is not null;
     }
 
     public bool TryGetItemValue(object item, string path, out object? value)
     {
+        if (ConnectorItem(item, path, out value)) return true;
         if (item is IntegrationTabChip tab)
         {
             value = path switch { "Key" => tab.Key, "Label" => tab.Label, "Selected" => tab.Selected, _ => null };
@@ -119,15 +130,21 @@ internal sealed class IntegrationsCuiView : ContentControl, IBrowseCompanionDraw
 
     public bool? IsActionAvailable(string command) => command switch
     {
-        "int.close" or "int.tab" => true,
+        "int.close" or "int.tab" => !_busy,
+        "connector.cancel" => _request is { IsCancellationRequested: false },
+        _ when command.StartsWith("connector.", StringComparison.Ordinal) => _connectors != null && !_busy && !_disposed,
         "int.refresh" or "int.toggle-pkg" or "int.stop-server" => !_busy && _service is not null,
         _ => false
     };
 
     public async ValueTask DispatchAsync(string command, object? parameter, CancellationToken token = default)
     {
-        if (command == "int.close") { CloseRequested?.Invoke(this, EventArgs.Empty); return; }
-        if (command == "int.tab" && parameter is string tab) { _tab = tab; Notify(); return; }
+        if (IsActionAvailable(command) != true) return;
+        if (command == "connector.cancel") { _request?.Cancel(); return; }
+        if (command.StartsWith("connector.", StringComparison.Ordinal))
+        { await DoConnectorAsync(command, parameter, token); return; }
+        if (command == "int.close") { ClearForm(); CloseRequested?.Invoke(this, EventArgs.Empty); return; }
+        if (command == "int.tab" && parameter is string tab) { ClearForm(); _tab = tab; Overview(); Notify(); return; }
         if (command == "int.refresh") { await RefreshAsync(token); return; }
         if (_service is null) return;
 
@@ -156,7 +173,7 @@ internal sealed class IntegrationsCuiView : ContentControl, IBrowseCompanionDraw
 
     private async Task RefreshAsync(CancellationToken token = default)
     {
-        if (_service is null || _disposed) return;
+        if (_service is null || _disposed || _busy) return;
         _busy = true;
         Notify();
         try { await RefreshCoreAsync(token); }
@@ -167,6 +184,7 @@ internal sealed class IntegrationsCuiView : ContentControl, IBrowseCompanionDraw
     private async Task RefreshCoreAsync(CancellationToken token)
     {
         if (_service is null) return;
+        if (_connectors != null) _saved = await _connectors.Registry.ListForProfileAsync(_connectors.Owner, token);
         var pkgs = await _service.ListPackagesAsync(null, token);
         _packages = pkgs.Packages.Select(p =>
         {
@@ -179,11 +197,18 @@ internal sealed class IntegrationsCuiView : ContentControl, IBrowseCompanionDraw
         _servers = srvs.Servers.Select(s =>
             new IntegrationServerRow(s.ServerId, s.Name, s.ConnectionState,
                 $"{s.RoleLabel} · {s.Transport} · {s.AuthorisedScopes.Count} scope(s)",
-                string.Equals(s.ConnectionState, "connected", StringComparison.OrdinalIgnoreCase)))
+                s.ConnectionState.ToLowerInvariant() is "connected" or "ready" or "degraded"))
             .ToArray();
-        _status = $"{_packages.Length} package(s), {_servers.Length} connector(s).";
+        Overview();
     }
 
     private void Notify() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
-    public void Dispose() { if (_disposed) return; _disposed = true; _host.Dispose(); }
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _request?.Cancel();
+        ClearForm();
+        _host.Dispose();
+    }
 }

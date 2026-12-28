@@ -756,7 +756,8 @@ public sealed partial class App
                 actionsView: new Haven.Desktop.Views.Pages.ActionsReview.ActionsReviewCuiView(
                     _services.GetService<V10OrganisationActionService>()),
                 integrationsView: new Haven.Desktop.Views.Pages.Integrations.IntegrationsCuiView(
-                    _services.GetService<V10IntegrationService>()));
+                    _services.GetService<V10IntegrationService>(),
+                    new DesktopConnectors(_services, _home, _actor, _actualWindow, _windowLifetime)));
             if (toolbar.Current is { } loaded) _workspace.ApplyToolbar(loaded.Value);
             toolbar.Committed += saved => { if (IsCurrent) _workspace?.ApplyToolbar(saved.Value); };
             var theme = _homeTheme?.Context

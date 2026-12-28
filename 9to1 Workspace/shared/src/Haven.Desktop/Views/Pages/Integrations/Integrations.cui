@@ -5,6 +5,10 @@
     <Action name="int.refresh" command="int.refresh" />
     <Action name="int.toggle-pkg" command="int.toggle-pkg" parameter="{Binding pkg.PackageId}" />
     <Action name="int.stop-server" command="int.stop-server" parameter="{Binding srv.ServerId}" />
+    <Action name="pick-connector" command="connector.preset" parameter="{Binding preset.Key}" />
+    <Action name="open-connector" command="connector.open" parameter="{Binding link.Id}" />
+    <Action name="toggle-connector-tool" command="connector.toggle" parameter="{Binding tool.Name}" />
+    <Action name="inspect-connector-tool" command="connector.inspect" parameter="{Binding tool.Name}" />
   </Actions>
   <Theme Name="user_preference">
     <Page id="integrations-page" OwnsBackdrop="False">
@@ -13,16 +17,19 @@
                  AccessibleName="Integrations">
         <Container Row="0" Type="Grid" ColumnSizes="1fr Auto" CellGap="6" Padding="14 12 12 10"
                    BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
-          <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
-            <Text Text="Integrations" FontSize="15" FontWeight="750" />
-            <Text Text="Actions, Skills, Controls &amp; Connectors" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+          <Container Type="Grid" ColumnSizes="Auto 1fr" VerticalAlignment="Center" CellGap="8">
+            <Button id="connector-back" Action="connector.back" IsVisible="{Binding Links.Back}" AccessibleName="Back to connections"
+                    Tooltip="Back" MinWidth="32" MinHeight="32" Width="32" Height="32" Padding="0" CornerRadius="16">
+              <Image Source="icon:arrow-left" Width="17" Height="17" IsHitTestVisible="False" />
+            </Button>
+            <Text Column="1" Text="{Binding Links.Heading}" TextTrimming="CharacterEllipsis" FontSize="17" FontWeight="750" VerticalAlignment="Center" />
           </Container>
           <Button Column="1" Action="int.close" AccessibleName="Close integrations" Tooltip="Close"
                   Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent"
                   Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="10" FontSize="16">×</Button>
         </Container>
 
-        <Container Row="1" Type="Wrap" CellGap="6" Padding="12 10" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+        <Container Row="1" IsVisible="{Binding Links.Home}" Type="Wrap" CellGap="6" Padding="12 10" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
           <Repeat Source="{Binding Integrations.Tabs}" As="tab" Key="{Binding tab.Key}">
             <Button Action="int.tab" Content="{Binding tab.Label}" Selected="{Binding tab.Selected}"
                     MinHeight="28" Padding="11 4" CornerRadius="14" FontSize="12" FontWeight="650" />
@@ -52,12 +59,112 @@
             </Repeat>
           </Container>
 
-          <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Integrations.ShowConnectors}">
+          <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Integrations.ShowConnectors}">
+            <Container Type="Grid" ColumnSizes="1fr Auto" IsVisible="{Binding Links.Home}">
+              <Text Text="{Binding Links.ListLabel}" FontSize="14" FontWeight="700" VerticalAlignment="Center" />
+              <Button id="connector-add" Action="connector.add" Content="+ Add connector" IsVisible="{Binding Links.Add}"
+                      Column="1" MinHeight="34" Padding="12 6" CornerRadius="17" AccentRole="Primary" />
+            </Container>
+            <Container Type="Vertical Stack" IsVisible="{Binding Links.Catalogue}">
+              <Repeat Source="{Binding Links.Saved}" As="link" Key="{Binding link.Id}">
+                <Button id="connector-saved" Action="open-connector" AccessibleName="{Binding link.Name}" HorizontalContentAlignment="Stretch"
+                        CornerRadius="15" Padding="14 12" Margin="0 0 0 8" Background="{Resource CuiPanel2Brush}" BorderWidth="0">
+                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsHitTestVisible="False">
+                    <Container Type="Vertical Stack" CellGap="5">
+                      <Text Text="{Binding link.Name}" FontWeight="700" FontSize="14" TextTrimming="CharacterEllipsis" />
+                      <Text Text="{Binding link.Detail}" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+                    </Container>
+                    <Text Column="1" Text="{Binding link.Badge}" FontSize="12" FontWeight="600" VerticalAlignment="Center" />
+                  </Container>
+                </Button>
+              </Repeat>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Links.Browse}">
+              <Repeat Source="{Binding Links.Presets}" As="preset" Key="{Binding preset.Key}">
+                <Button id="connector-preset" Action="pick-connector" AccessibleName="{Binding preset.Name}" HorizontalContentAlignment="Stretch"
+                        CornerRadius="16" Padding="14 12" Margin="0 0 0 7" Background="{Resource CuiPanel2Brush}" BorderWidth="0">
+                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsHitTestVisible="False">
+                    <Container Type="Vertical Stack" CellGap="4">
+                      <Text Text="{Binding preset.Name}" FontSize="14" FontWeight="750" />
+                      <Text Text="{Binding preset.Label}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+                    </Container>
+                    <Text Column="1" Text="{Binding preset.Detail}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                  </Container>
+                </Button>
+              </Repeat>
+            </Container>
+
+            <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding Links.Setup}">
+              <Text Text="{Binding Links.Help}" FontSize="13" TextWrapping="Wrap" />
+              <Text Text="{Binding Links.Host}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Display name" FontWeight="700" Margin="0 6 0 0" />
+              <Input id="connection-name" Type="Text" MinHeight="40" Padding="12 9" CornerRadius="14" AccessibleName="Connector display name" />
+              <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding Links.HasTarget}">
+                <Text Text="{Binding Links.Target}" FontWeight="700" />
+                <Input id="connection-target" Type="Text" MinHeight="40" Padding="12 9" CornerRadius="14" PlaceholderText="{Binding Links.Hint}" AccessibleName="Service target" />
+              </Container>
+              <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding Links.Token}">
+                <Text Text="{Binding Links.TokenLabel}" FontWeight="700" />
+                <Input id="connection-token" Type="Text" PasswordChar="•" MinHeight="40" Padding="12 9" CornerRadius="14" PlaceholderText="{Binding Links.TokenHint}" AccessibleName="Private service token" />
+              </Container>
+              <Button id="connection-save" Content="{Binding Links.SaveLabel}" Action="connector.save" HorizontalAlignment="Left" MinHeight="38"
+                      Padding="16 8" CornerRadius="19" AccentRole="Primary" Margin="0 6 0 0" />
+            </Container>
+
+            <Container Type="Vertical Stack" CellGap="11" IsVisible="{Binding Links.Details}">
+              <Text Text="{Binding Links.Label}" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
+              <Text Text="{Binding Links.Metadata}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="{Binding Links.Help}" FontSize="13" TextWrapping="Wrap" />
+              <Text Text="{Binding Links.Address}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              <Container Type="Wrap" CellGap="6" IsVisible="{Binding Links.Normal}">
+                <Button id="connection-check" Content="{Binding Links.ConnectLabel}" Action="connector.connect" AccentRole="Primary" MinHeight="36" Padding="14 7" CornerRadius="18" />
+                <Button id="connection-edit" Content="Edit" Action="connector.edit" MinHeight="36" Padding="12 7" CornerRadius="18" />
+                <Button id="connection-stop" Content="Stop" Action="connector.stop" IsVisible="{Binding Links.Live}" MinHeight="36" Padding="12 7" CornerRadius="18" />
+                <Button id="connection-remove" Content="Remove" Action="connector.remove" MinHeight="36" Padding="11 7" CornerRadius="18" BorderWidth="0" Background="Transparent" />
+              </Container>
+              <Container Type="Vertical Stack" CellGap="9" Padding="12" Background="{Resource CuiPanel2Brush}" CornerRadius="14" IsVisible="{Binding Links.Remove}">
+                <Text Text="Remove this connector and its saved sign-in from this device? Access granted on the service itself stays in place." TextWrapping="Wrap" />
+                <Container Type="Wrap" CellGap="7">
+                  <Button Action="connector.keep" Content="Keep" CornerRadius="17" MinHeight="34" />
+                  <Button Action="connector.confirm" Content="Remove from device" AccentRole="Primary" MinHeight="34" CornerRadius="17" />
+                </Container>
+              </Container>
+              <Container Type="Vertical Stack" CellGap="12" Padding="14" Background="{Resource CuiPanel2Brush}" CornerRadius="16" IsVisible="{Binding Links.HasResults}">
+                <Text Text="{Binding Links.Title}" FontSize="15" FontWeight="750" TextWrapping="Wrap" />
+                <Text Text="{Binding Links.Results}" FontSize="13" TextWrapping="Wrap" />
+              </Container>
+              <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding Links.Ready}">
+                <Text Text="{Binding Links.Server}" FontSize="13" FontWeight="700" TextWrapping="Wrap" />
+                <Text Text="Review tools before enabling them. Server descriptions and results come from the provider." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+                <Repeat Source="{Binding Links.Tools}" As="tool" Key="{Binding tool.Name}">
+                  <Container Type="Vertical Stack" CellGap="8" Padding="12" Margin="0 0 0 7" Background="{Resource CuiPanel2Brush}" CornerRadius="15">
+                    <Text Text="{Binding tool.Name}" FontWeight="700" FontSize="13" TextWrapping="Wrap" />
+                    <Text Text="{Binding tool.Description}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Container Type="Wrap" CellGap="7">
+                      <Button Action="inspect-connector-tool" Content="Inspect" MinHeight="32" Padding="12 6" CornerRadius="16" />
+                      <Button Action="toggle-connector-tool" Content="{Binding tool.Label}" Selected="{Binding tool.Enabled}" MinHeight="32" Padding="12 6" CornerRadius="16" />
+                    </Container>
+                  </Container>
+                </Repeat>
+                <Text Text="{Binding Links.Resources}" IsVisible="{Binding Links.HasExtras}" TextWrapping="Wrap" FontSize="13" />
+              </Container>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Links.Tool}">
+              <Text Text="{Binding Links.ToolDescription}" TextWrapping="Wrap" FontSize="13" />
+              <Text Text="Input schema" FontSize="13" FontWeight="700" />
+              <Object Type="ReadOnlyText" Text="{Binding Links.Schema}" FontFamily="monospace" FontSize="12" TextWrapping="Wrap" MinHeight="70" MaxHeight="158" AccessibleName="Tool input schema" />
+              <Text Text="Enable the tool in the connector first." TextWrapping="Wrap" IsVisible="{Binding Links.Inspect}" />
+              <Text Text="Arguments" FontWeight="700" FontSize="13" />
+              <Input id="connection-input" Type="Text" Multiline="True" MinHeight="86" MaxHeight="160" TextWrapping="Wrap" Padding="10" CornerRadius="14" AccessibleName="JSON arguments for the selected tool" />
+              <Button id="connector-run" Content="Review request" Action="connector.invoke" Interactive="{Binding Links.CanCall}" HorizontalAlignment="Left" Padding="14 7" MinHeight="36" CornerRadius="18" AccentRole="Primary" />
+              <Object Type="ReadOnlyText" Text="{Binding Links.Output}" TextWrapping="Wrap" MinHeight="54" MaxHeight="280" IsVisible="{Binding Links.HasOutput}" AccessibleName="Result supplied by the server" />
+            </Container>
             <Container Type="Vertical Stack" CellGap="6" Padding="18 24" Background="{Resource CuiSurfaceMaterial}"
                        BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14" IsVisible="{Binding Integrations.NoServers}" Role="status">
               <Text Text="No connectors configured" FontSize="14" FontWeight="700" />
               <Text Text="Configured MCP and external app connectors show connection health, capabilities and disconnect controls here." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             </Container>
+            <Container Type="Vertical Stack" IsVisible="{Binding Links.Home}">
             <Repeat Source="{Binding Integrations.Servers}" As="srv" Key="{Binding srv.ServerId}" Panel="Vertical Stack">
               <Container Type="Vertical Stack" CellGap="6" Padding="12" Margin="0 0 0 8" Background="{Resource CuiSurfaceMaterial}"
                          BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
@@ -72,13 +179,15 @@
                         HorizontalAlignment="Left" MinHeight="28" Padding="10 4" CornerRadius="10" FontSize="12" />
               </Container>
             </Repeat>
+            </Container>
           </Container>
         </Container>
 
         <Container Row="3" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Padding="12 10"
                    Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 1 0 0">
           <Text Text="{Binding Integrations.Status}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
-          <Button Column="1" Action="int.refresh" Content="Refresh" Interactive="{Binding Integrations.CanRefresh}"
+          <Button Column="1" Action="connector.cancel" IsVisible="{Binding Links.Running}" Content="Cancel" MinHeight="32" Padding="10 6" CornerRadius="16" />
+          <Button Column="1" Action="int.refresh" Content="Refresh" IsVisible="{Binding Integrations.CanRefresh}" Interactive="{Binding Integrations.CanRefresh}"
                   MinHeight="30" Padding="10 4" CornerRadius="10" FontSize="12" />
         </Container>
       </Container>
