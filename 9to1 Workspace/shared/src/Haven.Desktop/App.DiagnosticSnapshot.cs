@@ -22,8 +22,9 @@ public sealed partial class App
 
     private void TryRunDiagnosticSnapshot()
     {
-        if (!string.Equals(Environment.GetEnvironmentVariable("HAVEN_DIAGNOSTIC_SNAPSHOT"), "1", StringComparison.Ordinal))
-            return;
+        var fullSnapshot = string.Equals(Environment.GetEnvironmentVariable("HAVEN_DIAGNOSTIC_SNAPSHOT"), "1", StringComparison.Ordinal);
+        var routeReceipt = string.Equals(Environment.GetEnvironmentVariable("HAVEN_ROUTE_OWNER_RECEIPT"), "1", StringComparison.Ordinal);
+        if (!fullSnapshot && !routeReceipt) return;
         var outputDir = Environment.GetEnvironmentVariable("HAVEN_DIAGNOSTIC_OUTPUT");
         if (string.IsNullOrWhiteSpace(outputDir)) return;
 
@@ -33,24 +34,35 @@ public sealed partial class App
         _diagnosticPollerTick = (_, _) =>
         {
             if (token.IsCancellationRequested) { StopDiagnosticPoller(); return; }
-            var triggerPath = Path.Combine(outputDir, "trigger.snapshot");
+            // Independent opt-in: a route-only request never walks the detailed property/value dump.
+            if (_diagnosticCaptureTask is { IsCompleted: false }) return;
+            var routeTrigger = Path.Combine(outputDir, "trigger.route-owner.snapshot");
+            var routeOnly = routeReceipt && File.Exists(routeTrigger);
+            if (!routeOnly && !fullSnapshot) return;
+            var triggerPath = routeOnly ? routeTrigger : Path.Combine(outputDir, "trigger.snapshot");
             if (!File.Exists(triggerPath)) return;
             try { File.Delete(triggerPath); }
             catch (Exception ex)
             {
                 Directory.CreateDirectory(outputDir);
-                File.AppendAllText(Path.Combine(outputDir, "diagnostic-trigger-error.txt"), ex.ToString() + "\n");
+                File.AppendAllText(Path.Combine(outputDir, routeOnly ? "route-owner-trigger-error.txt" : "diagnostic-trigger-error.txt"),
+                    (routeOnly ? ex.GetType().Name : ex.ToString()) + "\n");
                 return;
             }
             _diagnosticCaptureTask = _originalAppWork.RunAsync(async original =>
             {
                 await original.AwaitAsync(Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
                 {
-                    try { await WriteSnapshotAsync(outputDir, token); }
+                    try
+                    {
+                        if (routeOnly) await WriteRouteOwnerReceiptAsync(outputDir, token);
+                        else await WriteSnapshotAsync(outputDir, token);
+                    }
                     catch (Exception ex)
                     {
                         Directory.CreateDirectory(outputDir);
-                        await File.WriteAllTextAsync(Path.Combine(outputDir, "diagnostic-error.txt"), ex.ToString());
+                        await File.WriteAllTextAsync(Path.Combine(outputDir, routeOnly ? "route-owner-error.txt" : "diagnostic-error.txt"),
+                            routeOnly ? ex.GetType().Name : ex.ToString());
                     }
                 })).ConfigureAwait(false);
             });

@@ -64,6 +64,14 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
 
     // Browse publishes the registered owner. Prove the request (including its one-use
     // read token) and the resulting durable location without exposing the inner session.
+    // Metadata-only observation of the registered owner; this is never a new app registry,
+    // a navigation action, or a reusable admission token. The caller must still prove mounting.
+    internal sealed record MountedOwnerObservation(string AppKey, string RouteKind, string Factory,
+        string Session, Control View);
+    internal static MountedOwnerObservation? ObserveMountedOwner(IBrowseAppContentSession? session,
+        Guid tabId, string profileId) => session is RegisteredSession owner
+            ? owner.ObserveMountedOwner(tabId, profileId) : null;
+
     internal static string? ResumeClosedDraft(IBrowseAppContentSession session,
         Guid tabId, string profileId, AppContentAddress previous) =>
         session is RegisteredSession owner ? owner.ResumeClosedDraft(tabId, profileId, previous) : null;
@@ -209,6 +217,23 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
                 if (!IsPublicationCurrent || _initialization is not { IsCompletedSuccessfully: true } || _inner is null)
                     throw new InvalidOperationException("The original native app view is not ready for publication.");
                 return _inner.OriginalNativeView;
+            }
+        }
+
+        internal MountedOwnerObservation? ObserveMountedOwner(Guid tabId, string profileId)
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(this);
+            lock (_gate)
+            {
+                if (_request.Privacy != BrowserTabPrivacy.Standard || !MatchesOriginalProfile(tabId, profileId) ||
+                    _inner is not { } inner) return null;
+                var address = WithinOriginal(() => inner.Address);
+                if (!IsExactOwnerCurrent(inner, address)) return null;
+                var view = WithinOriginal(() => inner.OriginalNativeView);
+                return IsExactOwnerCurrent(inner, address)
+                    ? new(_binding.AppKey, _binding.RouteKind.ToString(), _binding.Factory.GetType().FullName!,
+                        inner.GetType().FullName!, view) : null;
             }
         }
 
