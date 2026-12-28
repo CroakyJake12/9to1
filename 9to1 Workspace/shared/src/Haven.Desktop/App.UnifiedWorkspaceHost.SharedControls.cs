@@ -430,8 +430,18 @@ public sealed partial class App
                     return;
                 }
                 sceneHost.AddChild(_scene!);
-                _workWidget = new WorkChatWidget(this);
-                sceneHost.AddChild(_workWidget);
+                try
+                {
+                    _workWidget = new WorkChatWidget(this);
+                    sceneHost.AddChild(_workWidget);
+                }
+                catch (InvalidDataException error)
+                {
+                    // This optional tool must never prevent the workspace from opening.
+                    _workWidget = null;
+                    WriteStartupStageDiagnostic("workspace/work-chat: " + error.Message);
+                    Console.Error.WriteLine(error.Message);
+                }
                 _shellLoader = shellLoader;
                 _shellBindings = shellBindings;
                 _sharedPanelHost = FindNamedContainer(loaded.Root, SharedPanelHostId);

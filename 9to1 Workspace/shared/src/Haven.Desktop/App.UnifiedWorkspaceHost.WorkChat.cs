@@ -60,8 +60,9 @@ public sealed partial class App
                 VerticalContentAlignment = VerticalAlignment.Bottom;
                 var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
                 NineToOne.Web.BrowserCanonicalIcons.Register(registry, HavenUI.Backend.HavenPackagedSvgResolver.Resolve);
-                registry.RegisterObjectRenderer("work.chat-page", _ => _slot);
+                registry.RegisterObjectRenderer("work.chatpage", _ => _slot);
                 _loader = new CuiControlLoader(registry);
+                _loader.SetSurface("Work");
                 _loader.SetThemePreferenceContext(owner._homeTheme!.Context);
                 _loader.SetBindingContext(this);
                 _loader.SetActionDispatcher(this);
@@ -71,7 +72,12 @@ public sealed partial class App
                 var document = new CuiRichParser().Parse(reader.ReadToEnd(), "WorkChat.cui");
                 var loaded = _loader.TryLoad(document);
                 if (loaded.Root == null || loaded.Diagnostics.Any(d => d.Severity == CuiDiagnosticSeverity.Error))
-                    throw new InvalidDataException("Work chat markup could not be opened.");
+                {
+                    var diagnostics = string.Join(" ", loaded.Diagnostics.Where(d => d.Severity == CuiDiagnosticSeverity.Error)
+                        .Select(d => $"{d.Code} {d.Message}"));
+                    _loader.Dispose();
+                    throw new InvalidDataException("Work chat could not be opened. " + diagnostics);
+                }
                 _loader.WireBindings(loaded.Root);
                 Content = loaded.Root;
                 _owner.SizeChanged += Resize;

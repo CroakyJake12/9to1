@@ -30,7 +30,7 @@
             <Button Content="Minimise" Action="hide" CornerRadius="16" />
           </Container>
           <Text Text="{Binding Notice}" IsVisible="{Binding HasNotice}" TextWrapping="Wrap" FontSize="13" Margin="14 6" Role="status" />
-          <Object Type="work.chat-page" id="work-chat-original" Height="{Binding ChatHeight}" HorizontalAlignment="Stretch" IsVisible="{Binding Ready}" />
+          <Object Type="work.chatpage" id="work-chat-original" Height="{Binding ChatHeight}" HorizontalAlignment="Stretch" IsVisible="{Binding Ready}" />
         </Container>
       </Container>
     </Page>
