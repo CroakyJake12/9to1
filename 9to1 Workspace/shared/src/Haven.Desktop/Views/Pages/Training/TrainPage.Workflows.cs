@@ -17,7 +17,7 @@ public sealed partial class TrainPage
         _bindings.Set("Train.Review", workflow is not null);
         _bindings.Set("Train.CanRegister", workflow?.Source is not null);
         _bindings.Set("Train.CanLaunch", workflow is { Source: null });
-        Label("workflow-title", workflow is null ? "" : $"{workflow.Model} · {workflow.Device}");
+        Label("workflow-title", workflow is null ? "" : $"{workflow.Model} · {(workflow.Device == "cpu" ? "CPU" : workflow.Device)}");
         Label("workflow-review", workflow?.Details ?? "");
         UpdateActions();
     }
@@ -106,8 +106,8 @@ public sealed partial class TrainPage
         ShowWorkflow(null);
         ShowPage("run");
         Label("status", "Request accepted. Waiting for the worker to report progress.");
-        await ReadSelectedAsync(token);
         await ReadCatalogueAsync(token);
+        await ReadSelectedAsync(token);
     }
 
     private async Task SubmitWorkflowAsync(bool register, CancellationToken token)
@@ -131,7 +131,8 @@ public sealed partial class TrainPage
         }
     }
 
-    private static string Deadline(TrainWorkflow review) => DateTimeOffset.UtcNow.AddSeconds(review.Seconds).ToString("O");
+    private static string Deadline(TrainWorkflow review) =>
+        DateTimeOffset.UtcNow.AddSeconds(review.Seconds).ToString("O", System.Globalization.CultureInfo.InvariantCulture);
 
     private async Task ResumeJobAsync(string id, CancellationToken token, TrainPendingCommand? retry = null)
     {

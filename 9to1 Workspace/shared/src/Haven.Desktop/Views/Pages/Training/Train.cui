@@ -69,8 +69,8 @@
           </Container>
           <Container Type="Wrap" CellGap="6" AccessibleName="Run pages" IsVisible="{Binding Train.ShowRunPages}">
           <Button id="train-run" Content="Run" Selected="{Binding Train.Nav.run}" Padding="13 6" CornerRadius="17" MinHeight="34" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
-          <Button id="train-episodes" Content="Episodes" Selected="{Binding Train.Nav.episodes}" Padding="13 6" CornerRadius="17" MinHeight="34" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
-          <Button id="train-candidate" Content="Candidate" Selected="{Binding Train.Nav.candidate}" Padding="13 6" CornerRadius="17" MinHeight="34" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
+          <Button id="train-episodes" Content="{Binding Train.HistoryLabel}" Selected="{Binding Train.Nav.episodes}" Padding="13 6" CornerRadius="17" MinHeight="34" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
+          <Button id="train-candidate" IsVisible="{Binding Train.Mentored}" Content="Candidate" Selected="{Binding Train.Nav.candidate}" Padding="13 6" CornerRadius="17" MinHeight="34" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
           <Button id="train-checkpoints" Content="Checkpoints" Selected="{Binding Train.Nav.checkpoints}" Padding="13 6" CornerRadius="17" MinHeight="34" BorderWidth="0" Background="Transparent" FontSize="13" FontWeight="650" />
           <Button id="train-more" Content="{Binding Train.MoreLabel}" Selected="{Binding Train.More}" AccessibleName="More training options" MinHeight="34" Padding="13 6" CornerRadius="17" BorderWidth="0" />
         </Container>
@@ -190,12 +190,12 @@
         <Container Type="Vertical Stack" CellGap="16" IsVisible="{Binding Train.Run}">
           <Container id="train-run-columns" Type="Grid" ColumnSizes="{Binding Train.Columns}" RowSizes="{Binding Train.Rows}" CellGap="16">
             <Container Type="Vertical Stack" CellGap="12" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
-              <Text Text="Run progress" FontSize="20" FontRole="SectionTitle" />
+              <Text Text="Progress" FontSize="20" FontRole="SectionTitle" />
               <Text id="train-progress" AccessibleName="Training run progress" TextWrapping="Wrap" />
               <Button id="train-admit" IsVisible="{Binding Train.Mentored}" Content="Admit verified candidate" AccessibleName="Admit exact verified training candidate" />
             </Container>
             <Container Type="Vertical Stack" Column="{Binding Train.RightColumn}" Row="{Binding Train.RightRow}" CellGap="12" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
-              <Text Text="Captured configuration" FontSize="20" FontRole="SectionTitle" />
+              <Text Text="Run settings" FontSize="20" FontRole="SectionTitle" />
               <Text id="train-captured" AccessibleName="Captured training configuration" TextWrapping="Wrap" />
             </Container>
           </Container>

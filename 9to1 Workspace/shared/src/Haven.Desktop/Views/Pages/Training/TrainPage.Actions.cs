@@ -57,7 +57,7 @@ public sealed partial class TrainPage
         if (Pages.ContainsKey(action))
         {
             ShowPage(action);
-            await RefreshObservedAsync(catalogue: false);
+            await RefreshObservedAsync(catalogue: action is "overview" or "workflows");
             return;
         }
         if (action == "refresh") { await RefreshObservedAsync(catalogue: true); return; }
@@ -151,6 +151,7 @@ public sealed partial class TrainPage
     private void ShowPage(string page)
     {
         if (_disposed) return;
+        if (_page != page && !_busy) Label("status", "");
         if (_page == "workflows" && page != "workflows") ShowWorkflow(null);
         _page = page;
         if (page is "overview" or "setup" or "workflows") _more = false;
@@ -382,6 +383,24 @@ public sealed partial class TrainPage
             }
         }
         var direct = _selectedKind == "jobs" && _linkedCycle is null;
+        if (direct && actualRun is not null)
+        {
+            lines.Clear();
+            if (phase == "running") lines.Add("Dulche is updating the model.");
+            else if (phase == "paused" && reason == "operator-pause")
+                lines.Add(TrainJson.True(actualRun["cancellation"], "requested") ? "Cancelled at a checkpoint." : "Paused at your request.");
+            else if (phase == "completed") lines.Add("Dulche verified the final update and checkpoint.");
+            else if (reason.Length != 0) lines.Add(TrainJson.Pretty(reason));
+            if (actualRun["last_progress_epoch"] is JsonValue time && time.TryGetValue<double>(out var epoch) &&
+                epoch is > 0 and < 253402300799)
+                lines.Add("Last update   " + DateTimeOffset.FromUnixTimeSeconds((long)epoch).ToLocalTime().ToString("G"));
+            if (actualRun["mean_compute_pct"] is JsonValue reading && reading.TryGetValue<double>(out var usage))
+                lines.Add($"Average compute   {usage:N1}%");
+            if (actualRun["checkpoint"] is { } saved)
+                lines.Add("Saved checkpoint   update " + TrainJson.Text(saved, "steps", "–"));
+            if (TrainJson.True(actualRun, "worker_stop_verified")) lines.Add("Worker exit confirmed");
+            else if (phase is "paused" or "failed" or "completed") lines.Add("Worker exit unconfirmed");
+        }
         var activeJob = direct && HasObservedSelection && phase is not ("paused" or "completed" or "failed" or "cancelled");
         var interval = TimeSpan.FromSeconds(activeJob && _page == "run" ? 1 : 5);
         if (_timer.Interval != interval) _timer.Interval = interval;
@@ -393,13 +412,19 @@ public sealed partial class TrainPage
             Label("status", phase switch
             {
                 "completed" => "Training finished. Review the checkpoint before using it.",
-                "paused" when TrainJson.True(_observed, "worker_stop_verified") => "Paused. The worker stopped and released its resources.",
+                "paused" when TrainJson.True(_observed, "worker_stop_verified") => "Paused. Dulche confirmed the worker has stopped.",
                 "running" => "Training in Dulche. You can close Train while the worker runs.",
                 "admission-wait" => "Waiting for resources.",
                 _ => ""
             });
         }
-        Label("current", TrainJson.Pretty(phase));
+        Label("current", direct && phase.Length > 0 ? char.ToUpperInvariant(phase[0]) + TrainJson.Pretty(phase)[1..] : TrainJson.Pretty(phase));
+        _bindings.Set("Train.HistoryLabel", _selectedKind == "jobs" ? "Worker log" : "Episodes");
+        if (_page == "episodes" && _selectedKind == "jobs")
+        {
+            Label("heading", "Worker log");
+            Label("subtitle", "Output from the selected training attempt.");
+        }
         Label("serving", direct ? TrainJson.Text(actualRun, "steps", "–") :
             TrainJson.Text(actualRun, "serving_checkpoint", "No serving checkpoint reported for this selection."));
         Label("dreaming", direct ? TrainJson.True(actualRun, "worker_stop_verified") ? "Stopped" :
@@ -410,7 +435,7 @@ public sealed partial class TrainPage
         if (_observed?["history"] is { } history) _retainedHistory = FormatHistory(history);
         else if (_observed?["events"] is { } events) _retainedHistory = FormatHistory(events);
         Label("history", _retainedHistory.Length == 0 ? "No retained events reported." : _retainedHistory);
-        Label("detail-heading", Pages[_page].Title);
+        Label("detail-heading", _page == "episodes" && _selectedKind == "jobs" ? "Worker output" : Pages[_page].Title);
         Label("detail-body", DetailText());
         UpdateActions();
     }
@@ -419,6 +444,17 @@ public sealed partial class TrainPage
     {
         if (_observed is null) return "Select a saved objective or training run to inspect its captured configuration.";
         var lines = new List<string>();
+        if (_selectedKind == "jobs" && _linkedCycle is null)
+        {
+            lines.Add(TrainJson.Text(_observed, "model", "Local model"));
+            lines.Add("Workflow   " + TrainJson.Text(_observed, "workflow"));
+            var device = TrainJson.Text(_observed, "device");
+            lines.Add("Device   " + (device == "cpu" ? "CPU" : device));
+            if (TrainJson.Text(_observed, "resume_of") is { Length: > 0 } prior)
+                lines.Add("Resumed from   " + prior);
+            lines.Add("Workflow SHA-256\n" + TrainJson.Text(_observed, "workflow_digest"));
+            return string.Join("\n\n", lines);
+        }
         foreach (var key in new[] { "model", "objective", "mentor_model", "target_model", "workflow", "workflow_sha256", "workflow_digest", "device", "parent", "resume_of", "cycle", "cutoff" })
             if (TrainJson.Text(_observed, key) is { Length: > 0 } value)
                 lines.Add(TrainJson.Pretty(key) + ": " + value);

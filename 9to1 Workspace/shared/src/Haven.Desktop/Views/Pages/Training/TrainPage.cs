@@ -340,18 +340,20 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
             Selected("device-two")?.Id ?? setup?.DeviceIds.Skip(1).FirstOrDefault() ?? "");
         var runs = new List<Choice>();
         foreach (var (kind, result) in new[] { ("objectives", await objectiveTask), ("cycles", await cycleTask), ("jobs", await jobTask) })
-            runs.AddRange(TrainJson.Rows(result["items"]).Select(row =>
-            {
-                var id = TrainJson.Text(row, "id");
-                var state = TrainJson.Text(row, "state", TrainJson.Text(row, "phase", "unknown"));
-                var title = kind == "objectives" ? TrainJson.Text(row, "objective") : TrainJson.Text(row, "workflow", id);
-                if (title.Length > 90) title = title[..90] + "…";
-                if (kind == "jobs" && id.Length >= 8) title += " · " + id[..8];
-                return new Choice(kind + ":" + id, title + "  ·  " + TrainJson.Pretty(state));
-            }));
+            runs.AddRange(TrainJson.Rows(result["items"]).Select(row => RunChoice(kind, row)));
         Choices("runs", runs, _selectedKind + ":" + _selectedId);
         Label("recent", runs.Count == 1 ? "1 saved" : $"{runs.Count:N0} saved");
         PresentReadiness();
+    }
+
+    private static Choice RunChoice(string kind, JsonNode row)
+    {
+        var id = TrainJson.Text(row, "id");
+        var state = TrainJson.Text(row, "state", TrainJson.Text(row, "phase", "unknown"));
+        var title = kind == "objectives" ? TrainJson.Text(row, "objective") : TrainJson.Text(row, "workflow", id);
+        if (title.Length > 90) title = title[..90] + "…";
+        if (kind == "jobs" && id.Length >= 8) title += " · " + id[..8];
+        return new Choice(kind + ":" + id, title + "  ·  " + TrainJson.Pretty(state));
     }
 
     private async Task ReadSelectedAsync(CancellationToken token)
@@ -420,6 +422,12 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
         if (cycleId.Length != 0 && (_page is "candidate" or "evaluation" or "recovery"))
             gate = await _session.GetAsync("cycles/" + Uri.EscapeDataString(cycleId) + "/gate", token);
         if (!Current(generation) || kind != _selectedKind || id != _selectedId) return;
+        // Labels are snapshots from the last catalogue read. Advance the
+        // selection with its own observation even when polling a single job.
+        var choice = RunChoice(kind, observed);
+        if (Selected("runs") is { } entry && entry.Id == choice.Id && entry.Label != choice.Label &&
+            Select("runs").ItemsSource is Choice[] choices)
+            Choices("runs", choices.Select(x => x.Id == choice.Id ? choice : x), choice.Id);
         _observedKind = kind; _observedId = id;
         _observed = observed; _admission = admission; _checkpoint = checkpoint; _gate = gate; _linkedCycle = linkedCycle;
         _admissionKey = admissionKey; _checkpointKey = checkpointKey; _forceEvidence = false;
