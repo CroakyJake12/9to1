@@ -302,6 +302,9 @@ public sealed record MeshHandoffReceipt(
     DateTimeOffset UpdatedAt,
     string Message);
 
+/// <summary>Local presentation only. Never substitute this label for pairing or transport evidence.</summary>
+public sealed record MeshDeviceLabel(Guid DeviceId, string Fingerprint, string Name, MeshDeviceClass Icon);
+
 public sealed record MeshPersistentState(
     int Version,
     MeshLocalIdentity? LocalIdentity,
@@ -315,6 +318,7 @@ public sealed record MeshPersistentState(
     IReadOnlyList<MeshSyncIntent>? SyncIntents = null)
 {
     public const int CurrentVersion = 3;
+    public IReadOnlyList<MeshDeviceLabel>? DeviceLabels { get; init; }
 
     public static MeshPersistentState Empty { get; } = new(
         CurrentVersion,

@@ -6,8 +6,6 @@ namespace Haven.Desktop.Views.Pages.Mesh;
 
 internal sealed partial class MeshHavenScene
 {
-    internal event Action<Guid>? ClipboardSendRequested;
-    internal event Action<Guid>? FileSendRequested;
     internal event Action<string>? ClipboardApplyRequested;
 
     internal void RenderCurrent() => Render();

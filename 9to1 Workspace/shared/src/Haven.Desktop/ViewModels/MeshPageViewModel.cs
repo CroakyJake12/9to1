@@ -56,10 +56,11 @@ public sealed class MeshPageViewModel : ObservableObject, IDisposable
     public string ErrorMessage { get => _errorMessage; private set => SetProperty(ref _errorMessage, value); }
     public bool HasError { get => _hasError; private set => SetProperty(ref _hasError, value); }
     public MeshLocalIdentity? LocalDevice => _localDevice;
+    internal IReadOnlyList<MeshDeviceLabel> DeviceLabels { get; private set; } = [];
     public bool HasLocalDevice => _localDevice is not null;
     public bool TransportRunning => _transportRunning;
     public MeshPairingOffer? ActivePairingOffer => _activePairingOffer;
-    public bool HasPairingOffer => _activePairingOffer is not null && !string.IsNullOrWhiteSpace(PairingOffer);
+    public bool HasPairingOffer => _activePairingOffer is { } offer && offer.ExpiresAt > DateTimeOffset.UtcNow && !string.IsNullOrWhiteSpace(PairingOffer);
     public string PairingOffer { get => _pairingOffer; private set => SetProperty(ref _pairingOffer, value); }
     public string IncomingPairingOffer { get => _incomingPairingOffer; set => SetProperty(ref _incomingPairingOffer, value); }
     public string WorkerName { get => _workerName; set => SetProperty(ref _workerName, value); }
@@ -112,6 +113,7 @@ public sealed class MeshPageViewModel : ObservableObject, IDisposable
             if (sequence < Interlocked.Read(ref _appliedRefreshSequence)) return;
             Interlocked.Exchange(ref _appliedRefreshSequence, sequence);
             _localDevice = dashboard.LocalDevice;
+            DeviceLabels = dashboard.DeviceLabels;
             _transportRunning = dashboard.TransportRunning;
             Replace(Devices, dashboard.TrustedPeers);
             Replace(NearbyDevices, dashboard.NearbyDevices ?? []);
@@ -208,7 +210,7 @@ public sealed class MeshPageViewModel : ObservableObject, IDisposable
         {
             ErrorMessage = string.Empty;
             HasError = false;
-            Status = $"Pairing code {offer.VerificationCode} is valid until {offer.ExpiresAt.LocalDateTime:g}. Share the full offer with the other device.";
+            Status = $"Offer ready until {offer.ExpiresAt.LocalDateTime:t}.";
         }
         NotifyPresentationChanged();
     }
@@ -316,6 +318,13 @@ public sealed class MeshPageViewModel : ObservableObject, IDisposable
         MeshCoordinator.SyncOutboundCapability => "Share my changes with this device",
         _ => capability
     };
+
+    internal async Task SaveOptionsAsync(MeshDeviceLabel label, MeshDeviceLabel? previous,
+        MeshPeerRecord? peer, IReadOnlyDictionary<string, bool> access, CancellationToken token)
+    {
+        await _mesh.SaveDeviceOptionsAsync(label, previous, peer, access, token);
+        await RefreshCoreAsync(token, "Device options saved.", false);
+    }
 
     public async Task SetRemoteGrantAsync(Guid deviceId, string capability, bool allowed, CancellationToken cancellationToken)
     {

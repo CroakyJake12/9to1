@@ -114,6 +114,7 @@
     <EmbeddedResource Include="Prefabs\**\*.hui" />
     <EmbeddedResource Include="DynamicUI\**\*.hui" />
     <EmbeddedResource Include="Views/Pages/Automations/UI/OriginalAutomationLibrary.cui" LogicalName="Haven.Desktop.OriginalAutomationLibrary.cui" />
+    <EmbeddedResource Include="Views/Pages/Mesh/DeviceOptions.cui" LogicalName="Haven.Desktop.Mesh.Options.cui" />
     <EmbeddedResource Include="Views/Pages/Home/Dashboard.cui" LogicalName="Haven.Desktop.Home.Dashboard.cui" />
     <EmbeddedResource Include="Views/Pages/Home/Settings/SettingsShell.cui" LogicalName="Haven.Desktop.Home.SettingsShell.cui" />
     <EmbeddedResource Include="Views/Pages/Home/Settings/DulcheProvider.cui" LogicalName="Haven.Desktop.Home.DulcheProvider.cui" />

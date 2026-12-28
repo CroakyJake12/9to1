@@ -10,7 +10,7 @@ using Haven.Desktop.ViewModels;
 namespace Haven.Desktop.Views.Pages.Mesh;
 
 /// <summary>Thin Avalonia host for the Haven-native Mesh devices and Work Mode scene.</summary>
-public sealed class MeshPage : UserControl, IDisposable, IAsyncDisposable, IDesktopOriginalRetirementParticipant, IDesktopOriginalRetirementJoinGuard
+public sealed partial class MeshPage : UserControl, IDisposable, IAsyncDisposable, IDesktopOriginalRetirementParticipant, IDesktopOriginalRetirementJoinGuard
 {
     private readonly MeshHavenScene _scene;
     private readonly MeshPageViewModel _viewModel;
@@ -35,17 +35,14 @@ public sealed class MeshPage : UserControl, IDisposable, IAsyncDisposable, IDesk
         _work.DemandAdmission();
         _viewModel.BindOriginalPresentation(RunOriginalAsync, () => CanAdmit);
         _scene = new MeshHavenScene(viewModel, RunOriginalAsync);
-        _scene.ClipboardSendRequested += OnClipboardSendRequested;
-        _scene.FileSendRequested += OnFileSendRequested;
         _scene.ClipboardApplyRequested += OnClipboardApplyRequested;
-        _scene.CopyPairingOfferRequested += OnCopyPairingOfferRequested;
-        _scene.PastePairingOfferRequested += OnPastePairingOfferRequested;
         Scene = new HavenSceneControl { Root = _scene.Root };
         AutomationProperties.SetAutomationId(this, "HavenNativeMeshPage");
         AutomationProperties.SetName(this, "9to1 Mesh");
         AutomationProperties.SetAutomationId(Scene, "HavenNativeMeshScene");
         AutomationProperties.SetName(Scene, "Mesh trusted devices, pairing and sharing");
-        Content = Scene;
+        MountOptions();
+        _scene.OpenOptions += OpenOptions;
         Loaded += OnLoaded;
         _work.DemandAdmission();
         }
@@ -56,7 +53,7 @@ public sealed class MeshPage : UserControl, IDisposable, IAsyncDisposable, IDesk
     public HavenSceneControl Scene { get; }
     internal MeshHavenScene HavenScene => _scene;
 
-    private void OnClipboardSendRequested(Guid deviceId) => Observe(RunOriginalAsync(async token =>
+    private async Task ClipboardSendAsync(Guid deviceId, CancellationToken token)
     {
         try
         {
@@ -66,9 +63,9 @@ public sealed class MeshPage : UserControl, IDisposable, IAsyncDisposable, IDesk
             await _viewModel.SendClipboardAsync(deviceId, text, token);
         }
         catch (Exception ex) { SetStatus("Could not send clipboard: " + ex.Message, isError: true); }
-    }));
+    }
 
-    private void OnFileSendRequested(Guid deviceId) => Observe(RunOriginalAsync(async token =>
+    private async Task FileSendAsync(Guid deviceId, CancellationToken token)
     {
         try
         {
@@ -111,7 +108,7 @@ public sealed class MeshPage : UserControl, IDisposable, IAsyncDisposable, IDesk
             }
         }
         catch (Exception ex) { SetStatus("Could not send file: " + ex.Message, isError: true); }
-    }));
+    }
 
     private void OnClipboardApplyRequested(string text) => Observe(RunOriginalAsync(async token =>
     {
@@ -125,7 +122,7 @@ public sealed class MeshPage : UserControl, IDisposable, IAsyncDisposable, IDesk
         catch (Exception ex) { SetStatus("Could not update the clipboard: " + ex.Message, isError: true); }
     }));
 
-    private void OnCopyPairingOfferRequested() => Observe(RunOriginalAsync(async token =>
+    private async Task CopyPairingOfferAsync(CancellationToken token)
     {
         try
         {
@@ -133,12 +130,12 @@ public sealed class MeshPage : UserControl, IDisposable, IAsyncDisposable, IDesk
             if (clipboard is null) { SetStatus("The platform clipboard is unavailable.", isError: true); return; }
             if (!_viewModel.HasPairingOffer) { SetStatus("Create a pairing offer first.", isError: true); return; }
             await clipboard.SetTextAsync(_viewModel.PairingOffer);
-            SetStatus("Pairing offer copied. Share it with the other device before the code expires.");
+            SetStatus("Pairing offer copied. Share it only with the other device.");
         }
         catch (Exception ex) { SetStatus("Could not copy the pairing offer: " + ex.Message, isError: true); }
-    }));
+    }
 
-    private void OnPastePairingOfferRequested() => Observe(RunOriginalAsync(async token =>
+    private async Task PastePairingOfferAsync(CancellationToken token)
     {
         try
         {
@@ -146,11 +143,12 @@ public sealed class MeshPage : UserControl, IDisposable, IAsyncDisposable, IDesk
             if (clipboard is null) { SetStatus("The platform clipboard is unavailable.", isError: true); return; }
             var text = await Avalonia.Input.Platform.ClipboardExtensions.TryGetTextAsync(clipboard);
             if (string.IsNullOrWhiteSpace(text)) { SetStatus("The clipboard does not contain a pairing offer.", isError: true); return; }
+            if (text.Length > 8192) { SetStatus("This offer is too long.", isError: true); return; }
+            _offer.Text = text;
             _viewModel.IncomingPairingOffer = text;
-            SetStatus("Pasted the pairing offer. Review it, then choose Pair this device.");
         }
         catch (Exception ex) { SetStatus("Could not paste the pairing offer: " + ex.Message, isError: true); }
-    }));
+    }
 
     private void SetStatus(string status, bool isError = false)
     {
@@ -269,11 +267,8 @@ public sealed class MeshPage : UserControl, IDisposable, IAsyncDisposable, IDesk
             Loaded -= OnLoaded;
             if (_scene is not null)
             {
-                _scene.ClipboardSendRequested -= OnClipboardSendRequested;
-                _scene.FileSendRequested -= OnFileSendRequested;
+                _scene.OpenOptions -= OpenOptions;
                 _scene.ClipboardApplyRequested -= OnClipboardApplyRequested;
-                _scene.CopyPairingOfferRequested -= OnCopyPairingOfferRequested;
-                _scene.PastePairingOfferRequested -= OnPastePairingOfferRequested;
             }
             _viewModel.Dispose(); // Unsubscribe only; the shared MeshCoordinator stays alive.
         }).GetTask();
@@ -285,6 +280,8 @@ public sealed class MeshPage : UserControl, IDisposable, IAsyncDisposable, IDesk
             _disposed = true;
             if (Scene is not null) Scene.Root = null;
             _scene?.Dispose(); Content = null;
+            _overlay.Dispose();
         }).GetTask();
+        await _overlay.WhenActionsIdleAsync();
     }
 }

@@ -247,7 +247,10 @@ public sealed partial class MeshCoordinator : IAsyncDisposable
             .OrderByDescending(item => item.Presence.Presence == MeshPresenceState.Available)
             .ThenBy(item => item.Peer.DisplayName, StringComparer.CurrentCultureIgnoreCase)
             .ToArray();
-        return new(_state.LocalIdentity!, peers, _state.RemoteTasks.OrderByDescending(task => task.UpdatedAt).Take(100).ToArray(), _state.Conflicts.OrderByDescending(conflict => conflict.DetectedAt).Take(100).ToArray(), _transport.IsRunning, GetNearbyCandidates());
+        return new(_state.LocalIdentity!, peers, _state.RemoteTasks.OrderByDescending(task => task.UpdatedAt).Take(100).ToArray(), _state.Conflicts.OrderByDescending(conflict => conflict.DetectedAt).Take(100).ToArray(), _transport.IsRunning, GetNearbyCandidates())
+        {
+            DeviceLabels = _state.DeviceLabels ?? []
+        };
     }
 
     private async Task EnsureInitialisedAsync(CancellationToken cancellationToken)

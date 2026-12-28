@@ -13,6 +13,7 @@ namespace Haven.Desktop.Views.Pages.Mesh;
 internal sealed partial class MeshHavenScene : IDisposable
 {
     private readonly MeshPageViewModel _viewModel;
+    internal event Action<Guid?>? OpenOptions;
     private bool _disposed;
     private readonly Func<Func<CancellationToken, Task>, Task>? _runOriginal;
 
@@ -32,7 +33,7 @@ internal sealed partial class MeshHavenScene : IDisposable
         Set(header, HavenProperties.MaxWidth, HavenLength.Px(1120));
         Set(header, HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Center);
         var titleStack = new Container { Layout = HavenLayout.Vertical };
-        titleStack.Add(Caption("YOUR DEVICES"));
+        titleStack.Add(Caption("PERSONAL MESH"));
         Set(titleStack, HavenProperties.Gap, HavenLength.Px(2));
         var title = Heading("Mesh & devices", TextLevel.H1);
         title.Name = "Mesh.Title";
@@ -45,16 +46,7 @@ internal sealed partial class MeshHavenScene : IDisposable
         var pair = Button("Mesh.Pairing.Toggle", "Pair device", ButtonVariant.Primary, "plus");
         Set(pair, HavenProperties.Column, 2);
         Set(pair, HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
-        pair.Invoked += (_, _) =>
-        {
-            _pairing = !_pairing;
-            _details = null;
-            _pendingRevokeDeviceId = null;
-            pair.Content = _pairing ? "Close" : "Pair device";
-            pair.IconKey = _pairing ? "close" : "plus";
-            pair.Accessibility.AccessibleName = _pairing ? "Close pairing" : "Pair device";
-            Render();
-        };
+        pair.Invoked += (_, _) => OpenOptions?.Invoke(null);
         header.Add(pair);
         RefreshButton.Accessibility.AccessibleName = "Refresh Mesh";
         Set(RefreshButton, HavenProperties.Column, 1);

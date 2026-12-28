@@ -98,4 +98,7 @@ public sealed record MeshDashboardSnapshot(
     IReadOnlyList<MeshTaskReceipt> RemoteTasks,
     IReadOnlyList<MeshConflict> Conflicts,
     bool TransportRunning,
-    IReadOnlyList<MeshDiscoveryCandidate>? NearbyDevices = null);
+    IReadOnlyList<MeshDiscoveryCandidate>? NearbyDevices = null)
+{
+    public IReadOnlyList<MeshDeviceLabel> DeviceLabels { get; init; } = [];
+}
