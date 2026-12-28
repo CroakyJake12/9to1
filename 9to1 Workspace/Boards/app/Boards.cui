@@ -487,7 +487,7 @@
                  means something different in the other list. -->
             <Container Type="Horizontal Stack" Row="1" CellGap="6" VerticalAlignment="Center">
               <Repeat ID="IconPickerTabs" Source="{Binding IconPickerTabs}" As="tab" Key="{Binding tab.Key}" Panel="Wrap">
-                <Button ID="IconPickerTabButton" Action="SelectIconPickerTab" Content="{Binding tab.Label}" Selected="{Binding tab.IsSelected}" IsEnabled="{Binding tab.IsEnabled}" AccessibleName="{Binding tab.Label} icon choices" Tooltip="{Binding tab.Label} choices" />
+                <Button ID="IconPickerTabButton" Action="SelectIconPickerTab" Content="{Binding tab.Label}" Selected="{Binding tab.IsSelected}" IsEnabled="{Binding tab.IsEnabled}" AccessibleName="{Binding tab.ChoiceLabel}" Tooltip="{Binding tab.ChoiceLabel}" />
               </Repeat>
               <Button ID="RemoveIconButton" Content="Remove" Action="RemoveIconPickerIcon" IsEnabled="{Binding CanRemoveIcon}" AccessibleName="Remove this icon" Tooltip="Removes the icon and returns to the default mark. The section or page itself is not deleted." />
             </Container>

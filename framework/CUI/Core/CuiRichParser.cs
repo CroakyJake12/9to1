@@ -1022,7 +1022,9 @@ public sealed class CuiRichParser
                  expression[keyword.Length] is '}' or ','))
             {
                 if (expression[^1] != '}')
-                    return new CuiInvalidValue(raw, "CUI033", "A Binding expression must end with '}'.", span);
+                    return new CuiInvalidValue(raw, "CUI033", expression.Contains('}')
+                        ? "A binding must occupy the entire attribute value. Bind the complete label."
+                        : "A Binding expression must end with '}'.", span);
                 var body = expression[..^1].TrimEnd();
                 if (body.Length <= keyword.Length || body[keyword.Length] == ',')
                     return new CuiInvalidValue(raw, "CUI033", "A Binding value requires a non-empty path.", span);

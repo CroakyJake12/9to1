@@ -369,6 +369,13 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiAc
             {
                 "Key" => tab.Key, "Label" => tab.Label, "IsSelected" => tab.IsSelected,
                 "IsEnabled" => tab.IsEnabled,
+                "ChoiceLabel" => tab.Key switch
+                {
+                    "emoji" => "Browse emoji",
+                    "icon" => "Browse icons",
+                    "suggest" => "Suggest icons",
+                    _ => tab.Label
+                },
                 _ => null,
             };
             return value is not null;
