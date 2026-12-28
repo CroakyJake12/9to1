@@ -446,9 +446,21 @@
         <Container id="BrowseEngineChoice" Type="Vertical Stack" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16" MaxWidth="464" CellGap="18" Padding="28" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}" CornerRadius="20" AccessibleName="{Binding EngineCardTitle}" IsVisible="{Binding ShowEngineChoice}">
           <Text Text="{Binding EngineCardTitle}" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
           <Text Text="{Binding EngineCardMessage}" FontSize="14" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-          <Container Type="Wrap" CellGap="8">
-            <Button id="BrowseInlineFirefoxTabButton" action="9to1.Browse.ChooseFirefox" Content="{Binding EngineCardFirefox}" Interactive="{Binding Can.ChooseFirefox}" Padding="14 8" />
-            <Button id="BrowseInlineChromiumTabButton" action="9to1.Browse.ChooseChromium" Content="{Binding EngineCardChromium}" Interactive="{Binding Can.ChooseChromium}" Padding="14 8" />
+          <Container Type="Vertical Stack" CellGap="8">
+            <Button id="BrowseInlineFirefoxTabButton" action="9to1.Browse.ChooseFirefox" Interactive="{Binding Can.ChooseFirefox}" AccessibleName="{Binding EngineCardFirefox}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="14 12" CornerRadius="12" Background="{Resource CuiPanel2Brush}" BorderWidth="0">
+              <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="12">
+                <Container Type="Grid" Width="38" Height="38" CornerRadius="12" Background="{Resource CuiAccentSoftBrush}"><Text Text="F" FontSize="19" FontWeight="750" HorizontalAlignment="Center" VerticalAlignment="Center" /></Container>
+                <Container Column="1" Type="Vertical Stack" CellGap="2" VerticalAlignment="Center"><Text Text="{Binding EngineCardFirefox}" FontWeight="700" /><Text Text="Firefox engine" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" /></Container>
+                <Image Column="2" Source="icon:chevron-right" Width="16" Height="16" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Button id="BrowseInlineChromiumTabButton" action="9to1.Browse.ChooseChromium" Interactive="{Binding Can.ChooseChromium}" AccessibleName="{Binding EngineCardChromium}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="14 12" CornerRadius="12" Background="{Resource CuiPanel2Brush}" BorderWidth="0">
+              <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="12">
+                <Container Type="Grid" Width="38" Height="38" CornerRadius="12" Background="{Resource CuiAccentSoftBrush}"><Text Text="C" FontSize="19" FontWeight="750" HorizontalAlignment="Center" VerticalAlignment="Center" /></Container>
+                <Container Column="1" Type="Vertical Stack" CellGap="2" VerticalAlignment="Center"><Text Text="{Binding EngineCardChromium}" FontWeight="700" /><Text Text="Chromium engine" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" /></Container>
+                <Image Column="2" Source="icon:chevron-right" Width="16" Height="16" VerticalAlignment="Center" />
+              </Container>
+            </Button>
           </Container>
           <Button action="9to1.Browse.OpenSettingsPage" Interactive="{Binding Can.OpenSettingsPage}" HorizontalAlignment="Left" Padding="0 4" Background="{Resource CuiTransparentBrush}" BorderWidth="0">Browser settings</Button>
         </Container>

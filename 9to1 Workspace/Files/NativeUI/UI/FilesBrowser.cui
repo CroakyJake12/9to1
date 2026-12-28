@@ -134,8 +134,8 @@
           </Button>
         </Container>
         <Container id="files-main-shell" Column="{Binding MainColumn}" Type="Grid" RowSizes="Auto 1fr" MinWidth="0">
-          <Container id="files-command-bar" Type="Grid" ColumnSizes="1fr Auto" Padding="10 6 12 6" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1" AccessibleName="File actions">
-            <Container id="files-action-group" Type="Horizontal Stack" CellGap="3" VerticalAlignment="Center">
+          <Container id="files-command-bar" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Padding="10 6 12 6" AccessibleName="File actions">
+            <Container id="files-action-group" Type="Horizontal Stack" CellGap="3" Padding="4" CornerRadius="11" Background="{Resource CuiPanel2Brush}" HorizontalAlignment="Left" VerticalAlignment="Center">
               <Button id="files-restore-item" Action="9to1.Files.Restore" Interactive="{Binding CanRestore}" IsVisible="{Binding InTrash}" AccessibleName="Restore" ToolTip="Restore to the original folder" Height="32" MinHeight="32" Padding="8 0" CornerRadius="7" Chromeless="True" Background="{Resource CuiTransparentBrush}">
                 <Container ID="files-restore-item-content" Type="Horizontal Stack" CellGap="8">
                   <Image ID="files-restore-item-icon" Source="icon:undo" Width="18" Height="18" VerticalAlignment="Center" />
@@ -198,7 +198,7 @@
               </Container>
             </Button>
             </Container>
-            <Container id="files-view-group" Column="1" Type="Horizontal Stack" CellGap="5" VerticalAlignment="Center">
+            <Container id="files-view-group" Column="1" Type="Horizontal Stack" CellGap="5" Padding="4" CornerRadius="11" Background="{Resource CuiPanel2Brush}" VerticalAlignment="Center">
               <Input id="files-displayed-sort" Type="Select" IsVisible="{Binding ShowSortControl}" Width="146" Height="34" MinHeight="34" Padding="9 4" FontSize="13" CornerRadius="8" AccessibleName="Sort this page" ToolTip="Sort this page" />
               <Button id="files-view-list" Action="9to1.Files.View.List" AccessibleName="List view" ToolTip="List view" Interactive="{Binding CanChangeView}" Selected="{Binding ListView}" IsVisible="{Binding ShowViewControls}" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" CornerRadius="7" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
               <Image id="files-view-list-artwork" Source="icon:view-list" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -324,6 +324,17 @@
               <Text id="files-selected-availability" Text="{Binding SelectedAvailability}" TextWrapping="Wrap" />
               <Text id="files-selected-location" Text="{Binding SelectedLocation}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               <Text id="files-selected-details" TextWrapping="Wrap" text="{Binding SelectedDetails}" accessible-name="Selected item displayed details" />
+              <Button id="files-details-rename" Content="Rename…" Action="9to1.Files.Name.Rename" IsVisible="{Binding CanBeginRename}" Interactive="{Binding CanBeginRename}" IconSource="icon:rename" HorizontalAlignment="Left" AccessibleName="Rename the selected item" />
+              <Container id="files-folder-colors" Type="Vertical Stack" CellGap="6" IsVisible="{Binding CanColorFolder}" AccessibleName="Folder colour">
+                <Text Text="Folder colour" FontWeight="SemiBold" />
+                <Container Type="Wrap" CellGap="5">
+                  <Button Content="Blue" Action="9to1.Files.FolderColor.Blue" Interactive="{Binding CanColorFolder}" />
+                  <Button Content="Green" Action="9to1.Files.FolderColor.Green" Interactive="{Binding CanColorFolder}" />
+                  <Button Content="Purple" Action="9to1.Files.FolderColor.Purple" Interactive="{Binding CanColorFolder}" />
+                  <Button Content="Red" Action="9to1.Files.FolderColor.Red" Interactive="{Binding CanColorFolder}" />
+                  <Button Content="Default" Action="9to1.Files.FolderColor.Default" Interactive="{Binding CanColorFolder}" />
+                </Container>
+              </Container>
               <Button id="files-technical-details" Content="{Binding TechnicalDetailsLabel}" Action="9to1.Files.TechnicalDetails" Interactive="{Binding CanShowDetails}" HorizontalAlignment="Left" Chromeless="True" Background="{Resource CuiTransparentBrush}" />
             <Button id="files-review-access" content="Manage access" action="9to1.Files.Share.Get" accessible-name="Review direct access grants on the selected owned item" Interactive="{Binding CanReviewAccess}" />
               <Container id="files-sharing" Type="Vertical Stack" IsVisible="{Binding SharingVisible}" BringIntoView="{Binding AccessPanelVisible}" CellGap="6" accessible-name="Direct access grants">

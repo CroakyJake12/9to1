@@ -27,6 +27,24 @@ public sealed class FilesFolderPresentationStore
 		return state.Presentations.TryGetValue(folderId.ToString(), out FilesFolderPresentation? presentation) ? presentation : null;
 	}
 
+	/// <summary>Read personal colours for the already-authorized displayed folders in one snapshot.</summary>
+	public async Task<IReadOnlyDictionary<Guid, string>> GetColorsAsync(IEnumerable<HostedItemId> folderIds,
+		CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(folderIds);
+		var ids = folderIds.Select(id => id.Value).Where(id => id != Guid.Empty).ToHashSet();
+		var state = await _store.ReadAsync(cancellationToken).ConfigureAwait(false);
+		var colors = new Dictionary<Guid, string>();
+		foreach (var entry in state.Presentations)
+		{
+			if (!Guid.TryParse(entry.Key, out var id) || !ids.Contains(id) ||
+				entry.Value is not { ColorHex: { } hex } presentation || presentation.FolderId.Value != id) continue;
+			try { colors[id] = FilesFolderPresentation.ValidateColor(hex); }
+			catch (ArgumentException) { /* A corrupt individual preference never breaks folder navigation. */ }
+		}
+		return colors;
+	}
+
 	public async Task<FilesFolderPresentation?> SetAsync(
 		HostedItemId folderId,
 		string? colorHex,

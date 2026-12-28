@@ -447,6 +447,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             "CanDuplicate" => IsActionAvailable("9to1.Files.Duplicate"),
             "CanPurge" => IsActionAvailable("9to1.Files.Purge"),
             "CanFavourite" => IsActionAvailable("9to1.Files.ToggleFavourite"),
+            "CanColorFolder" => IsActionAvailable("9to1.Files.FolderColor.Blue"),
             "FavouriteLabel" => _items.SelectedItem is HostedItemMetadata favouriteRow
                 && _page?.FavouriteIds?.Contains(favouriteRow.Id.Value) == true
                 ? "Remove from favourites" : "Add to favourites",
@@ -463,7 +464,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             _ => null
         };
         return path is "SidebarHeading" or "SidebarFolders" or "ShowLibraryFolders" or "Trail" or "SelectedDetails" or "FolderTitle" or "ShowRootLink" or "Status" or "CanonicalSearchVisible" or "CanonicalSearchSummary" or "AccessPanelVisible" or "CanonicalSharingVisible" or "CanonicalGrantSummary" or "CanonicalGrantLatest" or "CanGrantV10Share" or "CanRevokeV10Share" or "CanonicalSearchResults" or "CanonicalSearchPrimary" or "HasDocumentResult" or "CanonicalSearchPrimaryAvailable" or "CanonicalSearchPrimaryTitle" or "CanonicalSearchPrimaryAnchor" or "CanonicalSearchPrimaryOpenName" or "CanNavigate" or "CanUp" or "CanBack" or "CanForward" or "CanMore" or "CanOpen"
-            or "CanEditItemName" or "CanCreateFolder" or "CanCreateProject" or "CanCreateTree" or "CanCreateSmart" or "CanCreateTimeline" or "CanCreatePipeline" or "CanCreateCatalogue" or "CanCreateStash" or "CanCreateMatrix" or "CanCreateSheet" or "CanRename" or "CanDelete" or "CanRestore" or "CanDuplicate" or "CanPurge" or "CanFavourite" or "FavouriteLabel" or "CanApply" or "CanCancelReview" or "CanRetryAudit" or "PendingChange"
+            or "CanEditItemName" or "CanCreateFolder" or "CanCreateProject" or "CanCreateTree" or "CanCreateSmart" or "CanCreateTimeline" or "CanCreatePipeline" or "CanCreateCatalogue" or "CanCreateStash" or "CanCreateMatrix" or "CanCreateSheet" or "CanRename" or "CanDelete" or "CanRestore" or "CanDuplicate" or "CanPurge" or "CanFavourite" or "CanColorFolder" or "FavouriteLabel" or "CanApply" or "CanCancelReview" or "CanRetryAudit" or "PendingChange"
             or "CanChooseMove" or "CanMove" or "CanCancelMove" or "MoveSelection" or "CanShowDetails" or "TechnicalDetailsLabel";
     }
     private string SelectedDetails
@@ -523,6 +524,10 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         "OpenCanonicalSearchResult" => Available && _pendingMutation is null && _canonicalSearchResults.Count > 0,
         "V10ShareGrantViewer" or "V10ShareGrantEditor" => Available && _pendingMutation is null && CanonicalSharingVisible && !string.IsNullOrWhiteSpace(_v10ShareRecipient.Text),
         "V10ShareRevokeLatest" => Available && _pendingMutation is null && CanonicalSharingVisible && _latestCanonicalGrantId is not null && _canonicalGrantItemId == SelectedShareableId,
+        "9to1.Files.FolderColor.Blue" or "9to1.Files.FolderColor.Green" or "9to1.Files.FolderColor.Purple" or
+        "9to1.Files.FolderColor.Red" or "9to1.Files.FolderColor.Default" => Available && _pendingMutation is null &&
+            _page is { IsTrash: false } colorPage && _items.SelectedItem is HostedItemMetadata { Kind: HostedItemKind.Folder } colorRow
+            && colorPage.Items.Any(item => ReferenceEquals(item, colorRow)),
         "9to1.Files.ToggleFavourite" => Available && _pendingMutation is null && _page is { IsTrash: false }
             && _items.SelectedItem is HostedItemMetadata favouriteRow && _page.Items.Any(item => ReferenceEquals(item, favouriteRow)),
         "9to1.Files.StashToggleReviewed" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
@@ -1024,6 +1029,20 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 completedMessage = favourite
                     ? $"Added ‘{selection.Name}’ to favourites."
                     : $"Removed ‘{selection.Name}’ from favourites.";
+            }
+            if (command is "9to1.Files.FolderColor.Blue" or "9to1.Files.FolderColor.Green" or
+                "9to1.Files.FolderColor.Purple" or "9to1.Files.FolderColor.Red" or "9to1.Files.FolderColor.Default")
+            {
+                var selection = originalSelection!;
+                var color = command switch
+                {
+                    "9to1.Files.FolderColor.Blue" => "#3978D4", "9to1.Files.FolderColor.Green" => "#258B57",
+                    "9to1.Files.FolderColor.Purple" => "#8652C8", "9to1.Files.FolderColor.Red" => "#C74747", _ => null
+                };
+                await _browser.SetNativeFolderColorAsync(originalPage!, selection, _originalActor, color, linked.Token);
+                RequireRetainedPage();
+                stashReorderCommitted = true; // retain the same selected identity after reading the new presentation
+                completedMessage = color is null ? "Folder colour reset." : "Folder colour updated.";
             }
             if (command == "9to1.Files.StashToggleReviewed")
             {
@@ -1584,6 +1603,28 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     private Avalonia.Media.Imaging.Bitmap? _folderIcon;
     private Avalonia.Media.IImage? ResolveFilesImage(string source, Control target)
     {
+        if (source.StartsWith("files:folder-color:", StringComparison.Ordinal))
+        {
+            var parts = source["files:folder-color:".Length..].Split(':', 2);
+            if (parts.Length != 2 || !Avalonia.Media.Color.TryParse(parts[0], out var color)) return null;
+            if (_markedFolders.TryGetValue(source, out var cached)) return cached;
+            var drawing = new Avalonia.Media.DrawingGroup();
+            drawing.Children.Add(new Avalonia.Media.GeometryDrawing
+            {
+                Geometry = Avalonia.Media.Geometry.Parse("M 2,5 L 9,5 11,7 22,7 22,19 2,19 Z"),
+                Brush = new Avalonia.Media.SolidColorBrush(color)
+            });
+            if (parts[1].Length != 0)
+            {
+                var mark = NineToOne.Web.BrowserCanonicalIcons.DrawCatalogIcon(parts[1], Avalonia.Media.Brushes.White, stroke: 2);
+                drawing.Children.Add(new Avalonia.Media.DrawingGroup
+                {
+                    Transform = new Avalonia.Media.MatrixTransform(new Avalonia.Matrix(.42, 0, 0, .42, 6.96, 7.56)),
+                    Children = { new Avalonia.Media.ImageDrawing { ImageSource = mark, Rect = new Avalonia.Rect(0, 0, 24, 24) } }
+                });
+            }
+            return _markedFolders[source] = new Avalonia.Media.DrawingImage(drawing) { Viewbox = new Avalonia.Rect(0, 0, 24, 24) };
+        }
         if (source.StartsWith("files:document-", StringComparison.Ordinal))
         {
             var kind = source["files:document-".Length..];
