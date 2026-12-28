@@ -14,6 +14,9 @@ public sealed record BrowseAppContentRequest(Guid TabId, AppContentAddress Addre
 /// </summary>
 public interface IBrowseAppContentFactory
 {
+    /// <summary>Pure address-bar preflight. No session or permission is acquired.
+    /// Factories without a static catalogue still decide at session creation.</summary>
+    bool HasNativeBinding(string authority) => true;
     IBrowseAppContentSession CreateSession(BrowseAppContentRequest request);
 }
 

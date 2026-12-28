@@ -676,6 +676,18 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         return OpenContentAsync(AppContentAddress.Parse(web.AbsoluteUri), openInNewTab: false, cancellationToken: cancellationToken);
     }
 
+    /// <summary>Do not admit a typed, unbound native name to the transition
+    /// ledger. Internal handoffs still have their own original admission.</summary>
+    public bool RecognizesTypedLocation(AppContentAddress address)
+    {
+        var target = AppContentRouteMigration.Canonicalize(address);
+        if (target.Namespace == AppContentNamespace.NativeApp)
+            return _appContentFactory?.HasNativeBinding(target.Authority) == true;
+        if (target.Namespace == AppContentNamespace.Browse && IsOwnedCanvas(target) &&
+            RequireTab(_selectedTabId).Privacy != BrowserTabPrivacy.Standard) return false;
+        return RecognizesLocation(target);
+    }
+
     /// <summary>Pure destination check, before creating a navigation or any
     /// app owner. Native app factories still perform their own admission.</summary>
     public bool RecognizesLocation(AppContentAddress address)

@@ -43,6 +43,8 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
         _bindings = registered;
     }
 
+    public bool HasNativeBinding(string authority) => _bindings.ContainsKey(authority);
+
     internal bool HasImplementation(ModeDefinition app) => app.IsEnabled
         && _bindings.TryGetValue(app.Key.ToLowerInvariant(), out var binding)
         && IsCurrentApp(app, binding);

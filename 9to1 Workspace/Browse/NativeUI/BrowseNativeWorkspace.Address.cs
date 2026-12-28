@@ -143,7 +143,7 @@ public sealed partial class BrowseNativeWorkspace
         if (text.Any(char.IsControl)) return "Use a single line without control characters.";
         if (IsAsking) return null;
         if (AppContentAddress.IsReserved(text))
-            return AppContentAddress.TryParse(text, out var route) && _chrome.RecognizesLocation(route!)
+            return AppContentAddress.TryParse(text, out var route) && _chrome.RecognizesTypedLocation(route!)
                 ? null : "This 9to1 address is invalid or cannot be opened here.";
         if (BrowserAddressIntent.HasWebPrefix(text))
             return AppContentAddress.TryParse(text, out var web) && web!.IsWeb

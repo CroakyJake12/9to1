@@ -54,6 +54,8 @@ internal sealed partial class IntegrationsCuiView
     }
 
     private bool SearchLearn => _preset?.Key == "learn" && _tool?.Name == "microsoft_docs_search";
+    private bool SearchCloudflare => _preset?.Key == "cloudflare-docs" && _tool?.Name == "search_cloudflare_documentation";
+    private bool Documentation => SearchLearn || SearchCloudflare;
     private bool Enabled(string name) => _selected != null && _snapshot != null &&
         ConnectorCatalogue.ToolSelected(_selected, name, _snapshot.SnapshotVersion);
 
@@ -74,6 +76,7 @@ internal sealed partial class IntegrationsCuiView
         {
             "edit" => _preset?.Name ?? "", "details" => _selected?.Name ?? "",
             "tool" when SearchLearn => "Search Microsoft Learn",
+            "tool" when SearchCloudflare => "Search Cloudflare Docs",
             "tool" => _tool?.Name ?? "", "pick" => "Add connector", _ => "Integrations"
         },
         "Links.Host" => _preset?.Host ?? "",
@@ -127,11 +130,12 @@ internal sealed partial class IntegrationsCuiView
             " · " + (_selected.ProtocolVersion ?? (_preset?.IsMcp == true ? "MCP" : "HTTPS")),
         "Links.Schema" => _tool == null ? "" : JsonSerializer.Serialize(_tool.InputSchema,
             new JsonSerializerOptions { WriteIndented = true }),
+        "Links.ToolDescription" when SearchCloudflare => "Search Cloudflare documentation. Only your search phrase goes to the documentation service.",
         "Links.ToolDescription" when SearchLearn => "Find official Microsoft documentation. Only your search phrase goes to Microsoft Learn.",
         "Links.ToolDescription" => _tool == null ? "" : _tool.Description.Length > 260
             ? _tool.Description[..260] + "…" : _tool.Description,
-        "Links.InputLabel" => SearchLearn ? "Search phrase" : "Arguments (JSON)",
-        "Links.ShowSchema" => !SearchLearn,
+        "Links.InputLabel" => Documentation ? "Search phrase" : "Arguments (JSON)",
+        "Links.ShowSchema" => !Documentation,
         "Links.HasOutput" => _output.Length != 0,
         "Links.Output" => _output,
         _ => null
@@ -165,6 +169,34 @@ internal sealed partial class IntegrationsCuiView
             _ => null
         };
         return value != null;
+    }
+
+    private static string FormatCloudflare(string response)
+    {
+        if (!response.Contains("<result>", StringComparison.Ordinal)) return response;
+        var sections = new List<string>();
+        foreach (var part in response.Split("<result>").Skip(1).Take(10))
+        {
+            static string Read(string entry, string tag)
+            {
+                var at = entry.IndexOf("<" + tag + ">", StringComparison.Ordinal);
+                if (at < 0) return "";
+                at += tag.Length + 2;
+                var end = entry.IndexOf("</" + tag + ">", at, StringComparison.Ordinal);
+                return entry[at..(end >= at ? end : entry.Length)].Trim();
+            }
+            var name = Read(part, "title");
+            if (name.Length is 0 or > 220) continue;
+            var text = Read(part, "text");
+            var summary = text.Split('\n', StringSplitOptions.TrimEntries)
+                .FirstOrDefault(s => s.Length >= 40 && char.IsLetter(s[0]) && !s.Contains("]("));
+            if (summary?.Length > 240) summary = summary[..240] + "…";
+            var link = Uri.TryCreate(Read(part, "url"), UriKind.Absolute, out var url) &&
+                url is { Scheme: "https", Host: "developers.cloudflare.com", UserInfo.Length: 0 }
+                ? "\n" + url.GetLeftPart(UriPartial.Path) : "";
+            sections.Add(name + (summary == null ? "" : "\n" + summary) + link);
+        }
+        return sections.Count > 0 ? string.Join("\n\n", sections) : "No matching documentation.";
     }
 
     private static string FormatDocumentation(string response)
@@ -267,17 +299,18 @@ internal sealed partial class IntegrationsCuiView
                     break;
                 case "connector.inspect" when selected != null && _snapshot != null && arg != null:
                     _tool = _snapshot.Tools.Single(t => t.Name == arg);
-                    _input.Text = SearchLearn ? "" : "{}"; _output = ""; _page = "tool"; _status = "Arguments are sent only after approval.";
+                    _input.Text = Documentation ? "" : "{}"; _output = ""; _page = "tool"; _status = "Arguments are sent only after approval.";
                     return;
                 case "connector.invoke" when selected != null && _tool != null && Enabled(_tool.Name):
-                    if (SearchLearn && string.IsNullOrWhiteSpace(_input.Text))
+                    if (Documentation && string.IsNullOrWhiteSpace(_input.Text))
                     { _status = "Enter a search phrase first."; return; }
-                    var reviewed = SearchLearn ? JsonSerializer.Serialize(new { query = _input.Text }) : _input.Text ?? "";
+                    var reviewed = Documentation ? JsonSerializer.Serialize(new { query = _input.Text }) : _input.Text ?? "";
                     _request = request; _status = "Checking permission…"; _output = "";
                     _input.IsReadOnly = true;
                     Notify();
                     _output = await host.RunAsync(selected, _tool.Name, reviewed, ct);
                     if (SearchLearn) _output = FormatDocumentation(_output);
+                    if (SearchCloudflare) _output = FormatCloudflare(_output);
                     _status = "Review the result below.";
                     return;
                 default: return;

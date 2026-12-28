@@ -7,9 +7,11 @@ public static class AppContentRouteMigration
     public static AppContentAddress Canonicalize(AppContentAddress address)
     {
         ArgumentNullException.ThrowIfNull(address);
-        if (address.Namespace != AppContentNamespace.NativeApp || address.Authority != "assistants")
+        if (address.Namespace != AppContentNamespace.NativeApp || address.Authority is not ("assistants" or "home"))
             return address;
         var suffix = address.ResourceSegments.Count == 0 ? string.Empty : "/" + string.Join("/", address.ResourceSegments);
-        return AppContentAddress.Parse("9to1://spaces/assistants" + suffix);
+        // The Home canvas belongs to Browse. The canonical destination still
+        // passes through the registered route and current profile checks.
+        return AppContentAddress.Parse((address.Authority == "home" ? "browse://home" : "9to1://spaces/assistants") + suffix);
     }
 }
