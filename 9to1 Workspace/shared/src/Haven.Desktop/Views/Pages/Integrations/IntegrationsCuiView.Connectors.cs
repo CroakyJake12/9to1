@@ -68,6 +68,7 @@ internal sealed partial class IntegrationsCuiView
         "Links.Heading" => _page switch
         {
             "edit" => _preset?.Name ?? "", "details" => _selected?.Name ?? "",
+            "tool" when SearchLearn => "Search Microsoft Learn",
             "tool" => _tool?.Name ?? "", "pick" => "Add connector", _ => "Integrations"
         },
         "Links.Host" => _preset?.Host ?? "",
@@ -81,7 +82,8 @@ internal sealed partial class IntegrationsCuiView
             _ => "http://127.0.0.1:8000/mcp"
         },
         "Links.Token" => _preset?.AcceptsToken == true,
-        "Links.TokenLabel" => _preset?.Access == ConnectorAccess.OptionalToken ? "Access token (optional)" : "API token",
+        "Links.TokenLabel" => _preset?.Access == ConnectorAccess.OptionalToken ? "Access token (optional)" :
+            _preset?.Access == ConnectorAccess.LocalKey ? "Connector key" : "API token",
         "Links.TokenHint" => _selected != null && ConnectorCatalogue.Access(_selected)?.TokenSlot != null
             ? "Leave blank to keep the saved token" : "Stored privately on this device",
         "Links.SaveLabel" => _selected == null ? "Save setup" : "Save changes",
@@ -115,9 +117,10 @@ internal sealed partial class IntegrationsCuiView
             " · " + (_selected.ProtocolVersion ?? (_preset?.IsMcp == true ? "MCP" : "HTTPS")),
         "Links.Schema" => _tool == null ? "" : JsonSerializer.Serialize(_tool.InputSchema,
             new JsonSerializerOptions { WriteIndented = true }),
+        "Links.ToolDescription" when SearchLearn => "Find official Microsoft documentation. Only your search phrase goes to Microsoft Learn.",
         "Links.ToolDescription" => _tool == null ? "" : _tool.Description.Length > 260
             ? _tool.Description[..260] + "…" : _tool.Description,
-        "Links.InputLabel" => SearchLearn ? "Search Microsoft Learn" : "Arguments (JSON)",
+        "Links.InputLabel" => SearchLearn ? "Search phrase" : "Arguments (JSON)",
         "Links.ShowSchema" => !SearchLearn,
         "Links.HasOutput" => _output.Length != 0,
         "Links.Output" => _output,
@@ -133,7 +136,7 @@ internal sealed partial class IntegrationsCuiView
                 "Key" => preset.Key, "Name" => preset.Name, "Label" => preset.Label,
                 "Detail" => preset.Access switch
                 {
-                    ConnectorAccess.Local => "Local", ConnectorAccess.Public => "Public",
+                    ConnectorAccess.Local => "Local", ConnectorAccess.LocalKey => "Local key", ConnectorAccess.Public => "Public",
                     ConnectorAccess.Token => "Token", ConnectorAccess.OAuth => "Sign in", _ => "Public or token"
                 }, _ => null
             },
@@ -152,6 +155,33 @@ internal sealed partial class IntegrationsCuiView
             _ => null
         };
         return value != null;
+    }
+
+    private static string FormatDocumentation(string response)
+    {
+        if (!response.StartsWith('{')) return response;
+        try
+        {
+            using var body = JsonDocument.Parse(response);
+            if (!body.RootElement.TryGetProperty("results", out var rows) || rows.ValueKind != JsonValueKind.Array)
+                return response;
+            var lines = new List<string>();
+            foreach (var row in rows.EnumerateArray().Take(10))
+            {
+                if (!row.TryGetProperty("title", out var title) || title.ValueKind != JsonValueKind.String) continue;
+                var name = title.GetString()!;
+                var address = row.TryGetProperty("contentUrl", out var url) && url.ValueKind == JsonValueKind.String &&
+                    Uri.TryCreate(url.GetString(), UriKind.Absolute, out var href) && href is { Scheme: "https", Host: "learn.microsoft.com" }
+                    ? "\n" + href.GetLeftPart(UriPartial.Path) : "";
+                var summary = row.TryGetProperty("content", out var bodyText) && bodyText.ValueKind == JsonValueKind.String
+                    ? bodyText.GetString()!.Split('\n', StringSplitOptions.TrimEntries)
+                        .FirstOrDefault(s => s.Length >= 45 && char.IsLetter(s[0]) && !s.Contains("](") && !s.Contains('|')) : null;
+                if (summary?.Length > 210) summary = summary[..210] + "…";
+                lines.Add(name + (summary == null ? "" : "\n" + summary) + address);
+            }
+            return lines.Count == 0 ? "No matching documentation." : string.Join("\n\n", lines);
+        }
+        catch (JsonException) { return "The service returned an unreadable search result."; }
     }
 
     private async Task DoConnectorAsync(string command, object? parameter, CancellationToken token)
@@ -232,6 +262,7 @@ internal sealed partial class IntegrationsCuiView
                     _input.IsReadOnly = true;
                     Notify();
                     _output = await host.RunAsync(selected, _tool.Name, reviewed, ct);
+                    if (SearchLearn) _output = FormatDocumentation(_output);
                     _status = "Review the result below.";
                     return;
                 default: return;

@@ -158,7 +158,7 @@ public sealed partial class McpConnectionClient(IProviderSecretStore secrets,
             await connections.GetAsync(connection.Id, token).ConfigureAwait(false) != connection)
             throw new UnauthorizedAccessException();
         var preset = ConnectorCatalogue.Check(connection, actor.ProfileId);
-        if (!preset.IsMcp || privacy.Current.LocalOnlyMode && preset.Access != ConnectorAccess.Local)
+        if (!preset.IsMcp || privacy.Current.LocalOnlyMode && !preset.IsLocal)
             throw new UnauthorizedAccessException();
         return preset;
     }
@@ -205,12 +205,17 @@ public sealed partial class McpConnectionClient(IProviderSecretStore secrets,
                 {
                     if (configuration.Access?.TokenSlot is { } slot)
                     {
-                        if (preset.Key != "github-tools") throw new UnauthorizedAccessException();
                         var secret = await secrets.GetAsync(ExternalConnectionNaming.SecretProviderId(connection.Id),
                             ConnectorCatalogue.SecretName(slot), cancellationToken).ConfigureAwait(false)
                             ?? throw new UnauthorizedAccessException();
-                        http.DefaultRequestHeaders.Authorization = new("Bearer", secret);
-                        http.DefaultRequestHeaders.Add("X-MCP-Readonly", "true");
+                        if (preset.Key == "github-tools")
+                        {
+                            http.DefaultRequestHeaders.Authorization = new("Bearer", secret);
+                            http.DefaultRequestHeaders.Add("X-MCP-Readonly", "true");
+                        }
+                        else if (preset.Key == "haven" && configuration.LocalOnly)
+                            http.DefaultRequestHeaders.Add("X-Haven-Connector-Key", secret);
+                        else throw new UnauthorizedAccessException();
                     }
                     await DemandOwnerAsync(connection, cancellationToken).ConfigureAwait(false);
                     transport = new HttpClientTransport(options, http, ownsHttpClient: true);

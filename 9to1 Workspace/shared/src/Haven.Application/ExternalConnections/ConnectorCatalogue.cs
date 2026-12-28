@@ -3,15 +3,17 @@ using Haven.Core;
 
 namespace Haven.Application;
 
-public enum ConnectorAccess { Public, OptionalToken, Token, OAuth, Local }
+public enum ConnectorAccess { Public, OptionalToken, Token, OAuth, Local, LocalKey }
 
 public sealed record ConnectorPreset(string Key, string Name, string Label, string Host,
     ConnectorAccess Access, string Guidance, string? Endpoint = null)
 {
     public bool IsMcp => Endpoint != null;
     public bool HasTarget => !IsMcp && Key != "cloudflare";
-    public bool HasEndpoint => Key is "uefn" or "local";
-    public bool AcceptsToken => Access is ConnectorAccess.Token or ConnectorAccess.OptionalToken;
+    public bool HasEndpoint => Key is "uefn" or "local" or "haven";
+    public bool IsLocal => Access is ConnectorAccess.Local or ConnectorAccess.LocalKey;
+    public bool RequiresToken => Access is ConnectorAccess.Token or ConnectorAccess.LocalKey;
+    public bool AcceptsToken => RequiresToken || Access == ConnectorAccess.OptionalToken;
     public string Destination(string target) => Key switch
     {
         "github" => $"https://api.github.com/repos/{target}",
@@ -48,6 +50,9 @@ public static class ConnectorCatalogue
         new("cloudflare-tools", "Cloudflare MCP", "Browser sign-in", "mcp.cloudflare.com", ConnectorAccess.OAuth,
             "Authorise Cloudflare in your browser. Review the account and scopes there. Tools require separate approval.",
             "https://mcp.cloudflare.com/mcp"),
+        new("haven", "9to1 Connector", "Local workspaces", "This device", ConnectorAccess.LocalKey,
+            "Use the address and key of your local 9to1 Connector. Only workspaces configured on that server are available.",
+            "http://127.0.0.1:7148/mcp"),
         new("local", "Local MCP", "On this device", "Loopback only", ConnectorAccess.Local,
             "Enter the HTTP address of a running MCP server on this device. Discovery never starts an executable.",
             "http://127.0.0.1:8000/mcp")
@@ -82,8 +87,10 @@ public static class ConnectorCatalogue
     public static McpConnectionConfiguration Server(ConnectorPreset preset, string? endpoint, ConnectorScope access)
     {
         if (!preset.IsMcp) throw new InvalidDataException();
+        if (preset.Access == ConnectorAccess.LocalKey && new Uri(LocalEndpoint(endpoint)).Host is not ("127.0.0.1" or "[::1]"))
+            throw new InvalidDataException("Use the loopback IP address for a private connector key.");
         return new(McpTransportKind.StreamableHttp, preset.HasEndpoint ? LocalEndpoint(endpoint) : preset.Endpoint,
-            LocalOnly: preset.Access == ConnectorAccess.Local, SerializeInvocations: true,
+            LocalOnly: preset.IsLocal, SerializeInvocations: true,
             TimeoutSeconds: preset.HasEndpoint ? 10 : 30, UseOAuth: preset.Access == ConnectorAccess.OAuth)
             { Access = access };
     }
@@ -112,7 +119,7 @@ public static class ConnectorCatalogue
         if (item.ProviderKey != ProviderKey(preset.Key) || string.IsNullOrWhiteSpace(profile) ||
             access == null || access.Profile != profile || access.EnabledTools == null ||
             access.TokenSlot == Guid.Empty || access.TokenSlot != null && !preset.AcceptsToken ||
-            access.TokenSlot == null && preset.Access == ConnectorAccess.Token ||
+            access.TokenSlot == null && preset.RequiresToken ||
             item.Kind != (preset.IsMcp ? ExternalConnectionKind.Mcp : ExternalConnectionKind.ReadOnlyService))
             throw new UnauthorizedAccessException();
         if (preset.IsMcp)

@@ -20,7 +20,7 @@ public sealed partial class ExternalConnectionRegistryService
             throw new UnauthorizedAccessException();
         if (current == null) return;
         var preset = ConnectorCatalogue.Check(current, owner.ProfileId);
-        if (request && preset.Access != ConnectorAccess.Local && privacy?.Current.LocalOnlyMode != false)
+        if (request && !preset.IsLocal && privacy?.Current.LocalOnlyMode != false)
             throw new InvalidDataException("Local-only mode is on. Use a local connector or review Privacy settings.");
         if (await repository.GetAsync(current.Id, token).ConfigureAwait(false) != current)
             throw new InvalidDataException("This connection changed. Refresh and review the current settings.");
@@ -56,7 +56,10 @@ public sealed partial class ExternalConnectionRegistryService
                 throw new InvalidDataException("Use the private token field only. Check the token and remove spaces.");
             slot = Guid.NewGuid();
         }
-        if (preset.Access == ConnectorAccess.Token && slot == null)
+        if (previous != null && preset.Access == ConnectorAccess.LocalKey && old == slot &&
+            JsonSerializer.Deserialize<McpConnectionConfiguration>(previous.ConfigurationJson)?.Endpoint != ConnectorCatalogue.LocalEndpoint(target))
+            throw new InvalidDataException("Enter the connector key again for a different local address.");
+        if (preset.RequiresToken && slot == null)
             throw new InvalidDataException("Enter a personal token for this service.");
         var access = new ConnectorScope(owner.ProfileId, slot, []);
         var json = preset.IsMcp ? JsonSerializer.Serialize(ConnectorCatalogue.Server(preset, target, access)) :
@@ -174,7 +177,7 @@ public sealed partial class ExternalConnectionRegistryService
         var stopped = item with
         {
             IsEnabled = false, State = ExternalConnectionState.Stopped,
-            UpdatedAt = DateTimeOffset.UtcNow, Status = "Stopped. Reconnect to use this service."
+            UpdatedAt = DateTimeOffset.UtcNow, Status = "Reconnect to use this service."
         };
         if (!await repository.CompareExchangeAsync(item, stopped, token).ConfigureAwait(false))
             throw new InvalidDataException("The connection changed before stopping.");

@@ -35,7 +35,7 @@ internal sealed class DesktopConnectors(IServiceProvider services, HomeNativeWin
         lifetime.ThrowIfCancellationRequested();
         if (await home.Profiles.GetCurrentAsync(token) != owner || !item.IsEnabled ||
             item.State != ExternalConnectionState.Ready || await Repository.GetAsync(item.Id, token) != item ||
-            ConnectorCatalogue.Check(item, owner.ProfileId).Access != ConnectorAccess.Local &&
+            !ConnectorCatalogue.Check(item, owner.ProfileId).IsLocal &&
             services.GetRequiredService<IPrivacyPreferenceStore>().Current.LocalOnlyMode)
             throw new UnauthorizedAccessException();
     }
@@ -122,6 +122,7 @@ internal sealed class DesktopConnectors(IServiceProvider services, HomeNativeWin
             using var output = JsonDocument.Parse(response.Output);
             var value = output.RootElement.GetProperty("text").GetString() ?? "";
             if (DeveloperWorkforceRedaction.ContainsSecret(value)) return "The response may contain credentials. Output hidden.";
+            if (item.PresetKey == "learn" && tool == "microsoft_docs_search") return value;
             return value.Length == 0 ? "The tool returned no text." : value.Length > 6000 ? value[..6000] + "…" : value;
         }
         catch (OperationCanceledException) { state = HomePermissionRequestState.Cancelled; throw; }

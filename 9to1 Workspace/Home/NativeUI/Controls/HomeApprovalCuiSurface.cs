@@ -545,6 +545,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             : modelRoute ? "Update model settings?" : localTitle is not null ? localTitle : registeredRead ? "Allow Build to read this folder?"
             : readStacksFile ? "Allow Build to read this Stacks file?"
             : saveStacksBranch ? "Save branch edit?"
+            : request?.Scope is { TargetAppId: "home", ActionName: "home.connector.invoke" } ? "Allow this connector request?"
             : connectGit ? "Connect Git to this Build project?"
             : request is null && FocusedReviewOnly ? "Review complete"
             : canvasCreate ? "Create this canvas?"
