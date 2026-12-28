@@ -177,7 +177,8 @@ public sealed partial class WriteDocumentEditor
         {
             var from = block.Id == start.BlockId ? start.Offset : 0;
             var to = block.Id == end.BlockId ? end.Offset : EditableText(block).Length;
-            var clipped = new NotesBlock { Kind = block.Kind, StyleId = block.StyleId };
+            var clipped = new NotesBlock { Kind = block.Kind, StyleId = block.StyleId,
+                ListMarker = from == 0 && to > 0 ? block.ListMarker : null };
             WriteNamedStyleOperations.CopyParagraph(block.Paragraph, clipped.Paragraph);
             var at = 0;
             foreach (var run in block.Runs)
@@ -236,7 +237,22 @@ public sealed partial class WriteDocumentEditor
             var page = PageFor(target);
             var at = page.Blocks.IndexOf(target) + 1;
             var empty = EditableText(target).Length == 0;
+            var original = target;
+            var separate = source[0].ListMarker != null || source[0].StyleId != "normal";
+            // A list or heading starts on its own line. At the beginning of an occupied
+            // paragraph keep that paragraph and its anchors with the untouched text.
+            if (separate && !empty && caret.Offset == 0)
+            {
+                page.Blocks.Insert(at - 1, target = new NotesBlock());
+                empty = true;
+            }
             var tail = DetachTail(target, caret.Offset);
+            if (separate && caret.Offset > 0)
+            {
+                FinishRuns(target, new NotesTextRun());
+                page.Blocks.Insert(at++, target = new NotesBlock());
+                empty = true;
+            }
             for (var i = 0; i < source.Count; i++)
             {
                 var block = source[i];
@@ -255,13 +271,24 @@ public sealed partial class WriteDocumentEditor
                         target.Runs.Clear();
                     }
                     WriteNamedStyleOperations.CopyParagraph(block.Paragraph, target.Paragraph);
+                    target.ListMarker = block.ListMarker;
                 }
                 foreach (var run in block.Runs) target.Runs.Add(WithText(run, run.Text));
                 FinishRuns(target, block.Runs.FirstOrDefault() ?? new NotesTextRun());
             }
             var end = target.PlainText.Length;
-            target.Runs.AddRange(tail);
-            FinishRuns(target, target.Runs[0]);
+            if ((source[^1].ListMarker != null || source[^1].StyleId != "normal") && tail.Any(run => run.Text.Length > 0))
+            {
+                var after = new NotesBlock { Kind = original.Kind, StyleId = original.StyleId, Runs = tail };
+                WriteNamedStyleOperations.CopyParagraph(original.Paragraph, after.Paragraph);
+                FinishRuns(after, new NotesTextRun());
+                page.Blocks.Insert(at, after);
+            }
+            else
+            {
+                target.Runs.AddRange(tail);
+                FinishRuns(target, target.Runs[0]);
+            }
             Renumber(page);
             _typingFormat = null;
             SetCaretState(new(target.Id, end));

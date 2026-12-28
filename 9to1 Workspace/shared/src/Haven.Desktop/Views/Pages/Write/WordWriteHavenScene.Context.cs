@@ -18,10 +18,12 @@ public sealed partial class WritePage
 
 internal sealed partial class WriteDocumentSurface
 {
-    internal bool ContextAt(HavenPoint? pointer, out HavenPoint point, out WriteProofMark? mark)
+    internal bool ContextAt(HavenPoint? pointer, out HavenPoint point, out WriteProofMark? mark,
+        out WriteLinkRange? link)
     {
         point = default;
         mark = null;
+        link = null;
         if (_editor is null || _retiring) return false;
         BuildLayout();
         var position = _editor.DocumentCaret;
@@ -43,13 +45,14 @@ internal sealed partial class WriteDocumentSurface
 
         var block = _editor.TextBlocks().FirstOrDefault(b => b.Id == position.BlockId);
         if (block is null) return false;
+        link = _editor.LinkAt(position);
         mark = ProofMarks(block, TextOf(block)).FirstOrDefault(m => position.Offset >= m.Start && position.Offset <= m.End);
         if (_editor.SelectionForBlock(block.Id) is not { } range || position.Offset < range.Start || position.Offset > range.End)
         {
             _activeTableCellId = null;
             _tableCellSelection = null;
             _editor.SetDocumentCaret(block.Id, position.Offset);
-            if (mark is { } issue)
+            if (link == null && mark is { } issue)
             {
                 _editor.SetDocumentCaret(block.Id, issue.Start);
                 _editor.SetDocumentCaret(block.Id, issue.End, true);
@@ -72,7 +75,7 @@ internal sealed partial class WordWriteHavenScene
         OwnOriginalCallback(() =>
         {
             DismissPopup();
-            if (!DocumentSurface.ContextAt(pointer, out var at, out var mark)) return;
+            if (!DocumentSurface.ContextAt(pointer, out var at, out var mark, out var link)) return;
             focus();
             var target = DocumentSurface.GetTarget();
             if (target is null) return;
@@ -83,6 +86,27 @@ internal sealed partial class WordWriteHavenScene
                     if (target == DocumentSurface.GetTarget()) invoke();
                     else SetStatus("The selection changed. Open the menu again.");
                 }), IconKey: icon));
+            if (link != null)
+            {
+                if (WriteDocumentEditor.SafeLink(link.Destination) is { } address)
+                    Add("Copy link address", () => ClipboardTextRequested?.Invoke(address), "copy");
+                if (target.Formatted && !_hostReadOnly)
+                {
+                    Add("Edit link", () =>
+                    {
+                        if (target.Editor.SelectLink(link)) OpenLinkForm();
+                    }, "link");
+                    Add("Remove link", () =>
+                    {
+                        if (!target.Editor.SelectLink(link)) return;
+                        target.Editor.SetLink(null);
+                        DocumentSurface.RefreshAfterEdit();
+                        SetStatus("Link removed.");
+                    });
+                }
+            }
+            else if (target.Formatted && !_hostReadOnly && DocumentSurface.SelectedText.Length > 0)
+                Add("Insert link", OpenLinkForm, "link");
             if (mark is not null && !target.Frozen)
             {
                 foreach (var replacement in mark.Choices(_spellChecker))

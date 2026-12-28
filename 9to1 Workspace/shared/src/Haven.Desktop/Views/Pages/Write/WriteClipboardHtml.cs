@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
 using Avalonia.Media;
+using Haven.Application;
 using Haven.Core;
 
 namespace Haven.Desktop.Views.Pages.Write;
@@ -19,6 +20,7 @@ internal sealed class WriteClipboardHtml
     private bool _space;
     private int _nodes;
     private readonly Dictionary<IElement, int> _ordinals = new();
+    private NotesListMarker? _pendingMarker;
 
     public static IReadOnlyList<NotesBlock> Parse(byte[] bytes)
     {
@@ -43,6 +45,10 @@ internal sealed class WriteClipboardHtml
         {
             if (_blocks.Count >= 4096) throw new InvalidDataException("That fragment has too many paragraphs.");
             _block.PlainText = string.Concat(_block.Runs.Select(run => run.Text));
+            // An item may wrap its text in a paragraph. Consume its marker
+            // only when the first actual line is committed, not at <p>.
+            _block.ListMarker = _pendingMarker;
+            _pendingMarker = null;
             _blocks.Add(_block);
         }
         _block = new();
@@ -70,7 +76,9 @@ internal sealed class WriteClipboardHtml
             {
                 // Spaces between marks should not inherit the next word's link or underline.
                 var previous = _block.Runs[^1];
-                if (previous.Underline || previous.Link is not null || previous.Background != "#00000000")
+                if (previous.Link != null && previous.Link == style.Link)
+                    previous.Text += " ";
+                else if (previous.Underline || previous.Link is not null || previous.Background != "#00000000")
                     _block.Runs.Add(new NotesTextRun { Text = " ", FontSize = style.FontSize });
                 else previous.Text += " ";
             }
@@ -110,6 +118,7 @@ internal sealed class WriteClipboardHtml
             if (name != "normal")
             {
                 run = Inherit(style.Character);
+                run.Link = inherited.Link;
                 _block.Paragraph = new NotesParagraphFormat
                 {
                     IndentLeft = style.Paragraph.IndentLeft, IndentRight = style.Paragraph.IndentRight,
@@ -117,17 +126,7 @@ internal sealed class WriteClipboardHtml
                     KeepWithNext = style.Paragraph.KeepWithNext
                 };
             }
-            if (tag == "li")
-            {
-                var label = "•";
-                if (element.ParentElement is { LocalName: "ol" } list)
-                {
-                    var index = _ordinals.GetValueOrDefault(list) + 1;
-                    _ordinals[list] = index;
-                    label = $"{index}.";
-                }
-                AddText(label + " ", run, false);
-            }
+            if (tag == "li") _pendingMarker = MarkerFor(element);
         }
         if (tag is "b" or "strong") run.Bold = true;
         if (tag is "i" or "em") run.Italic = true;
@@ -135,16 +134,32 @@ internal sealed class WriteClipboardHtml
         if (tag is "s" or "strike" or "del") run.StrikeThrough = true;
         if (tag == "mark") run.Background = "#FFF3BF";
         if (tag == "code") run.FontFamily = "Cascadia Mono";
-        if (tag == "a" && SafeLink(element.GetAttribute("href")) is { } url) { run.Link = url; run.Underline = true; }
+        if (tag == "a") run.Link = WriteDocumentEditor.SafeLink(element.GetAttribute("href"));
         if (element.GetAttribute("color") is { } ink) run.Foreground = Colour(ink, run.Foreground);
         if (element.GetAttribute("style") is { Length: <= 4096 } css) ApplyStyle(run, css);
         foreach (var child in element.ChildNodes) Visit(child, run, depth + 1, pre || tag == "pre");
-        if (name is not null) Flush();
+        if (name is not null) Flush(force: tag == "li" && _pendingMarker != null);
     }
 
-    private static string? SafeLink(string? value) =>
-        value is { Length: <= 2048 } && Uri.TryCreate(value, UriKind.Absolute, out var uri)
-        && uri.Scheme is "http" or "https" or "mailto" && !value.Any(char.IsControl) ? value : null;
+    private NotesListMarker MarkerFor(IElement item)
+    {
+        static int Number(string? text, int fallback) =>
+            int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n)
+                ? Math.Clamp(n, 1, 999999) : fallback;
+        int level = -1;
+        for (var ancestor = item.ParentElement; ancestor != null; ancestor = ancestor.ParentElement)
+            if (ancestor.LocalName is "ol" or "ul") level++;
+        level = Math.Clamp(level, 0, 8);
+        if (item.ParentElement is not { LocalName: "ol" } list)
+            return new(NotesListKind.Bulleted, level, 1);
+
+        var reverse = list.HasAttribute("reversed");
+        if (!_ordinals.TryGetValue(list, out var next))
+            next = Number(list.GetAttribute("start"), reverse ? list.Children.Count(c => c.LocalName == "li") : 1);
+        var value = Number(item.GetAttribute("value"), next);
+        _ordinals[list] = Math.Clamp(value + (reverse ? -1 : 1), 1, 999999);
+        return new(NotesListKind.Numbered, level, value);
+    }
 
     private static string Colour(string value, string fallback)
     {
@@ -196,8 +211,34 @@ internal sealed class WriteClipboardHtml
     public static byte[] Encode(IReadOnlyList<NotesBlock> selection)
     {
         var html = new StringBuilder("<meta charset=\"utf-8\">");
+        var lists = new Stack<string>();
+        void CloseLists(int keep)
+        {
+            while (lists.Count > keep)
+                html.Append("</li></").Append(lists.Pop()).Append('>');
+        }
         foreach (var block in selection)
         {
+            if (block.ListMarker is { } marker)
+            {
+                var type = marker.Kind == NotesListKind.Numbered ? "ol" : "ul";
+                // A selection may start halfway down a nested list.
+                var depth = Math.Clamp(marker.Level, 0, Math.Min(8, lists.Count));
+                CloseLists(depth + 1);
+                if (lists.Count > depth && lists.Peek() != type) CloseLists(depth);
+                if (lists.Count == depth)
+                {
+                    html.Append('<').Append(type);
+                    if (type == "ol") html.Append(" start=\"").Append(marker.Number).Append('"');
+                    html.Append('>');
+                    lists.Push(type);
+                }
+                else html.Append("</li>");
+                html.Append("<li");
+                if (type == "ol") html.Append(" value=\"").Append(marker.Number).Append('"');
+                html.Append('>');
+            }
+            else CloseLists(0);
             var tag = block.Kind switch
             {
                 NotesBlockKind.Heading => "h" + NotesNamedStyle.HeadingLevel(block.StyleId),
@@ -207,7 +248,7 @@ internal sealed class WriteClipboardHtml
             if (block.Runs.Count == 0) html.Append("<br>");
             foreach (var run in block.Runs)
             {
-                var link = SafeLink(run.Link);
+                var link = WriteDocumentEditor.SafeLink(run.Link);
                 if (link is not null) html.Append("<a href=\"").Append(WebUtility.HtmlEncode(link)).Append("\">");
                 html.Append("<span style=\"");
                 if (SafeFamily(run.FontFamily)) html.Append($"font-family:{run.FontFamily};");
@@ -223,6 +264,7 @@ internal sealed class WriteClipboardHtml
             }
             html.Append($"</{tag}>");
         }
+        CloseLists(0);
         return Encoding.UTF8.GetBytes(html.ToString());
     }
 }

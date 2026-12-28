@@ -30,6 +30,16 @@ internal static class NotesDocxFormatService
         var section = document.Sections[0];
         var page = section.Pages[0];
         page.Blocks.Clear();
+        // Plain catalogue lists keep their existing block representation.
+        // A numbered paragraph carrying styles or links must keep its runs,
+        // including when other items in that sequence happen to be plain.
+        var richLists = body.Elements(W + "p")
+            .Where(p => p.Element(W + "hyperlink") != null || p.Element(W + "pPr")?.Element(W + "pStyle") != null ||
+                p.Elements(W + "r").Elements(W + "rPr").Any(props => props.Element(W + "b") != null ||
+                    props.Element(W + "i") != null || props.Element(W + "u") != null))
+            .Select(p => Val(p.Element(W + "pPr")?.Element(W + "numPr")?.Element(W + "numId")))
+            .OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var counters = new Dictionary<(string List, int Level), int>();
         NotesBlock? activeList = null;
         string? activeNumId = null;
         NotesBlock? activeChecklist = null;
@@ -78,6 +88,18 @@ internal static class NotesDocxFormatService
                 {
                     activeChecklist = null;
                     var definition = numbering.Resolve(numId, level);
+                    if (richLists.Contains(numId))
+                    {
+                        activeList = null;
+                        activeNumId = null;
+                        var richItem = ReadParagraph(element, relationships, page.Blocks.Count);
+                        var number = counters.GetValueOrDefault((numId, level), definition.Start);
+                        richItem.ListMarker = new(definition.Kind, level, number);
+                        page.Blocks.Add(richItem);
+                        counters[(numId, level)] = (int)Math.Min(int.MaxValue, number + 1L);
+                        for (var child = level + 1; child <= 8; child++) counters.Remove((numId, child));
+                        continue;
+                    }
                     if (activeList is null || !string.Equals(activeNumId, numId, StringComparison.Ordinal))
                     {
                         activeList = new NotesBlock
@@ -202,7 +224,8 @@ internal static class NotesDocxFormatService
                 var link = relationshipId is not null && relationships.TryGetValue(relationshipId, out var relationship) && relationship.Type.EndsWith("/hyperlink", StringComparison.OrdinalIgnoreCase)
                     ? relationship.Target
                     : null;
-                foreach (var run in child.Elements(W + "r")) AddRun(block.Runs, run, link);
+                var address = Haven.Application.WriteDocumentEditor.SafeLink(link);
+                foreach (var run in child.Elements(W + "r")) AddRun(block.Runs, run, address);
             }
         }
         block.PlainText = string.Concat(block.Runs.Select(run => run.Text));
@@ -408,7 +431,10 @@ internal static class NotesDocxFormatService
     private static XElement WriteRichParagraph(NotesBlock block, WriteContext context)
     {
         var style = block.Metadata.TryGetValue("docxParagraphStyle", out var importedStyle) ? importedStyle : WordStyle(block);
-        var paragraph = new XElement(W + "p", WriteParagraphProperties(block.Paragraph, style));
+        var level = Math.Clamp(block.ListMarker?.Level ?? 0, 0, 8);
+        int? numbering = block.ListMarker is { } marker
+            ? context.RegisterList(marker.Kind, marker.Number, level) : null;
+        var paragraph = new XElement(W + "p", WriteParagraphProperties(block.Paragraph, style, numbering, level));
         var runs = block.Runs.Count > 0 ? block.Runs : [new NotesTextRun { Text = block.PlainText, Bold = block.Kind == NotesBlockKind.Heading, Italic = block.Kind == NotesBlockKind.Quote, FontFamily = block.Kind == NotesBlockKind.Code ? "Cascadia Mono" : "Montserrat", FontSize = block.Kind == NotesBlockKind.Heading ? 24 : 14 }];
         foreach (var run in runs) paragraph.Add(WriteRunOrHyperlink(run, context));
         return paragraph;
@@ -439,8 +465,8 @@ internal static class NotesDocxFormatService
     private static object WriteRunOrHyperlink(NotesTextRun run, WriteContext context)
     {
         var element = WriteRun(run);
-        if (string.IsNullOrWhiteSpace(run.Link)) return element;
-        var relationshipId = context.Hyperlink(run.Link);
+        if (Haven.Application.WriteDocumentEditor.SafeLink(run.Link) is not { } link) return element;
+        var relationshipId = context.Hyperlink(link);
         return new XElement(W + "hyperlink", new XAttribute(R + "id", relationshipId), A("history", 1), element);
     }
 
@@ -533,7 +559,7 @@ internal static class NotesDocxFormatService
 
     private static XDocument NumberingDocument(IReadOnlyList<ListSpec> lists)
     {
-        var root = new XElement(W + "numbering", new XAttribute(XNamespace.Xmlns + "w", W)); foreach (var kind in lists.Select(value => value.Kind).Distinct()) { var abstractId = kind == NotesListKind.Numbered ? 2 : 1; var abstractElement = new XElement(W + "abstractNum", A("abstractNumId", abstractId), new XElement(W + "multiLevelType", A("val", "multilevel"))); for (var level = 0; level < 9; level++) { var bullet = kind == NotesListKind.Bulleted; abstractElement.Add(new XElement(W + "lvl", A("ilvl", level), new XElement(W + "start", A("val", 1)), new XElement(W + "numFmt", A("val", bullet ? "bullet" : "decimal")), new XElement(W + "lvlText", A("val", bullet ? (level % 2 == 0 ? "•" : "◦") : "%" + (level + 1).ToString(CultureInfo.InvariantCulture) + ".")), new XElement(W + "suff", A("val", "tab")), new XElement(W + "pPr", new XElement(W + "tabs", new XElement(W + "tab", A("val", "num"), A("pos", 720 + level * 360))), new XElement(W + "ind", A("left", 720 + level * 360), A("hanging", 360))))); } root.Add(abstractElement); } foreach (var list in lists) { var abstractId = list.Kind == NotesListKind.Numbered ? 2 : 1; var num = new XElement(W + "num", A("numId", list.NumId), new XElement(W + "abstractNumId", A("val", abstractId))); if (list.Start != 1) num.Add(new XElement(W + "lvlOverride", A("ilvl", 0), new XElement(W + "startOverride", A("val", list.Start)))); root.Add(num); } return new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), root);
+        var root = new XElement(W + "numbering", new XAttribute(XNamespace.Xmlns + "w", W)); foreach (var kind in lists.Select(value => value.Kind).Distinct()) { var abstractId = kind == NotesListKind.Numbered ? 2 : 1; var abstractElement = new XElement(W + "abstractNum", A("abstractNumId", abstractId), new XElement(W + "multiLevelType", A("val", "multilevel"))); for (var level = 0; level < 9; level++) { var bullet = kind == NotesListKind.Bulleted; abstractElement.Add(new XElement(W + "lvl", A("ilvl", level), new XElement(W + "start", A("val", 1)), new XElement(W + "numFmt", A("val", bullet ? "bullet" : "decimal")), new XElement(W + "lvlText", A("val", bullet ? (level % 2 == 0 ? "•" : "◦") : "%" + (level + 1).ToString(CultureInfo.InvariantCulture) + ".")), new XElement(W + "suff", A("val", "tab")), new XElement(W + "pPr", new XElement(W + "tabs", new XElement(W + "tab", A("val", "num"), A("pos", 720 + level * 360))), new XElement(W + "ind", A("left", 720 + level * 360), A("hanging", 360))))); } root.Add(abstractElement); } foreach (var list in lists) { var abstractId = list.Kind == NotesListKind.Numbered ? 2 : 1; var num = new XElement(W + "num", A("numId", list.NumId), new XElement(W + "abstractNumId", A("val", abstractId))); if (list.Start != 1) num.Add(new XElement(W + "lvlOverride", A("ilvl", list.StartLevel), new XElement(W + "startOverride", A("val", list.Start)))); root.Add(num); } return new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), root);
     }
 
     private static XDocument RelationshipsDocument(WriteContext context)
@@ -620,7 +646,7 @@ internal static class NotesDocxFormatService
     private sealed record RelationshipInfo(string Type, string Target);
     private sealed record NumberingDefinition(NotesListKind Kind, int Start);
     private sealed class NumberingMap(Dictionary<string, Dictionary<int, NumberingDefinition>> map) { public static NumberingMap Empty { get; } = new(new Dictionary<string, Dictionary<int, NumberingDefinition>>(StringComparer.Ordinal)); public NumberingDefinition Resolve(string numId, int level) { if (map.TryGetValue(numId, out var levels)) { if (levels.TryGetValue(level, out var exact)) return exact; if (levels.TryGetValue(0, out var root)) return root; } return new NumberingDefinition(NotesListKind.Numbered, 1); } }
-    private sealed record ListSpec(int NumId, NotesListKind Kind, int Start);
+    private sealed record ListSpec(int NumId, NotesListKind Kind, int Start, int StartLevel);
     private sealed record PagePart(string Kind, string Id, string File, XDocument Xml);
-    private sealed class WriteContext { private int _nextNumId = 10; private int _nextHyperlinkId = 100; public List<ListSpec> Lists { get; } = []; public Dictionary<string, string> Hyperlinks { get; } = new(StringComparer.Ordinal); public List<PagePart> Furniture { get; } = []; public int RegisterList(NotesListKind kind, int start) { var id = _nextNumId++; Lists.Add(new ListSpec(id, kind, Math.Max(1, start))); return id; } public string Hyperlink(string url) { if (Hyperlinks.TryGetValue(url, out var id)) return id; id = "rIdHyperlink" + _nextHyperlinkId++.ToString(CultureInfo.InvariantCulture); Hyperlinks[url] = id; return id; } }
+    private sealed class WriteContext { private int _nextNumId = 10; private int _nextHyperlinkId = 100; public List<ListSpec> Lists { get; } = []; public Dictionary<string, string> Hyperlinks { get; } = new(StringComparer.Ordinal); public List<PagePart> Furniture { get; } = []; public int RegisterList(NotesListKind kind, int start, int level = 0) { var id = _nextNumId++; Lists.Add(new ListSpec(id, kind, Math.Max(1, start), level)); return id; } public string Hyperlink(string url) { if (Hyperlinks.TryGetValue(url, out var id)) return id; id = "rIdHyperlink" + _nextHyperlinkId++.ToString(CultureInfo.InvariantCulture); Hyperlinks[url] = id; return id; } }
 }

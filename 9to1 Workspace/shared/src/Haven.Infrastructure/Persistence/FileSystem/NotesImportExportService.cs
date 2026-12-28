@@ -474,6 +474,9 @@ public sealed partial class NotesImportExportService(
             {
                 switch (block.Kind)
                 {
+                    case NotesBlockKind.Paragraph when block.ListMarker is { } prefix:
+                        builder.Append(prefix.Prefix(markdown: true)).AppendLine(block.PlainText);
+                        break;
                     case NotesBlockKind.Heading: builder.Append('#', NotesNamedStyle.HeadingLevel(block.StyleId)).Append(' ').AppendLine(block.PlainText).AppendLine(); break;
                     case NotesBlockKind.Quote: builder.Append("> ").AppendLine(block.PlainText.ReplaceLineEndings("\n> ")).AppendLine(); break;
                     case NotesBlockKind.Code: builder.AppendLine("```").AppendLine(block.PlainText).AppendLine("```").AppendLine(); break;
@@ -718,7 +721,7 @@ public sealed partial class NotesImportExportService(
                 yield return "----------------";
                 break;
             default:
-                yield return block.PlainText;
+                yield return block.ListMarker?.Prefix() + block.PlainText;
                 break;
         }
     }
@@ -767,6 +770,11 @@ public sealed partial class NotesImportExportService(
                 builder.Append("<div class=\"media-fallback\"><strong>").Append(block.Kind).Append(":</strong> ").Append(WebUtility.HtmlEncode(block.Media.AltText)).Append(" ").Append(WebUtility.HtmlEncode(block.Media.Caption)).AppendLine("</div>");
                 break;
             case NotesBlockKind.Divider: builder.AppendLine("<hr>"); break;
+            case NotesBlockKind.Paragraph when block.ListMarker is { } marker:
+                var tag = marker.Kind == NotesListKind.Numbered ? "ol" : "ul";
+                builder.Append('<').Append(tag).Append("><li value=\"").Append(marker.Number).Append("\">")
+                    .Append(WebUtility.HtmlEncode(block.PlainText)).Append("</li></").Append(tag).AppendLine(">");
+                break;
             default: builder.Append("<p>").Append(WebUtility.HtmlEncode(block.PlainText).Replace("\n", "<br>", StringComparison.Ordinal)).AppendLine("</p>"); break;
         }
     }
@@ -1001,7 +1009,7 @@ internal static class SimpleNotesPdfWriter
         if (block.Canvas is not null) return [$"Canvas: {block.Canvas.Objects.Count} objects, {block.Canvas.Strokes.Count} strokes. Editable data preserved in native Notes file."];
         if (block.Flashcard is not null) return ["Flashcard question: " + block.Flashcard.Front, "Flashcard answer: " + block.Flashcard.Back];
         if (block.Media is not null) return [$"{block.Kind}: {block.Media.AltText}. {block.Media.Caption}"];
-        return [block.PlainText];
+        return [block.ListMarker?.Prefix() + block.PlainText];
     }
 
     /// <summary>

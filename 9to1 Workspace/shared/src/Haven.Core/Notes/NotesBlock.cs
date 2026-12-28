@@ -37,6 +37,10 @@ public sealed class NotesBlock
     /// Gets or sets the list data.
     /// </summary>
     public NotesListData? List { get; set; }
+    /// <summary>A marker on an editable rich paragraph. Unlike the existing plain List object,
+    /// this keeps the item's inline runs, links and document selection offsets intact.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public NotesListMarker? ListMarker { get; set; }
     /// <summary>
     /// Gets or sets the table data.
     /// </summary>
@@ -235,9 +239,18 @@ public sealed class NotesParagraphFormat
     public bool WidowOrphanControl { get; set; } = true;
 }
 
-/// <summary>
-/// List configuration for a block.
-/// </summary>
+/// <summary>Source list position, independent of inline character formatting.</summary>
+public sealed record NotesListMarker(NotesListKind Kind, int Level, int Number)
+{
+    public string Label() => Kind == NotesListKind.Numbered
+        ? Math.Clamp(Number, 1, 999999).ToString(System.Globalization.CultureInfo.InvariantCulture) + "."
+        : "•";
+
+    public string Prefix(bool markdown = false) =>
+        new string(' ', 2 * Math.Clamp(Level, 0, 8)) + (markdown && Kind == NotesListKind.Bulleted ? "-" : Label()) + " ";
+}
+
+/// <summary>List configuration for a block.</summary>
 public sealed class NotesListData
 {
     /// <summary>

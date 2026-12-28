@@ -620,6 +620,8 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             context.Add(new HavenEllipseCommand(new HavenRect(Absolute(layout.Rect).Right + 6, Absolute(layout.Rect).Y + 4, 8, 8), new HavenSolidBrush(255, 255, 166, 0), null, opacity));
     }
 
+    private static double MarkerWidth(NotesListMarker marker) => Math.Max(24, 11 + marker.Label().Length * 9);
+
     private void DrawTextBlock(HavenDrawingContext context, BlockLayout layout, double opacity)
     {
         if (_editor is null) return;
@@ -629,6 +631,13 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         var paragraph = layout.Paragraph!;
         var origin = new HavenPoint(rect.X, rect.Y);
         var fullLayout = ParagraphDescriptor(paragraph, origin, rect.Width);
+        if (block.ListMarker is { } item)
+        {
+            var width = MarkerWidth(item) * _zoom;
+            var bounds = new HavenRect(rect.X - width, rect.Y, width, 24 * _zoom);
+            context.Add(new HavenTextCommand(bounds, new HavenTextLayout(item.Label(), "Montserrat",
+                13 * _zoom, 600, width), DefaultTextBrush(), opacity));
+        }
         if (_editor.SelectionForBlock(block.Id) is { } selected && selected.End > selected.Start)
             context.Add(new HavenTextSelectionCommand(rect, fullLayout, selected.Start, selected.End - selected.Start, new HavenTokenBrush("Accent"), opacity * .45));
 
@@ -989,7 +998,8 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
 
     private MeasureResult Measure(NotesBlock block, double width)
     {
-        var indent = Math.Clamp(block.Paragraph.IndentLeft * _zoom, 0, width * .65);
+        var listInset = block.ListMarker is { } item ? MarkerWidth(item) + Math.Clamp(item.Level, 0, 8) * 20 : 0;
+        var indent = Math.Clamp((block.Paragraph.IndentLeft + listInset) * _zoom, 0, width * .65);
         var available = Math.Max(1, width - indent);
         var paragraph = IsTextBlock(block) ? ShapeTextBlock(block, available) : null;
         var table = block.Kind == NotesBlockKind.Table ? MeasureTable(block, available) : null;

@@ -695,30 +695,40 @@ internal sealed partial class WordWriteHavenScene
 
     internal void OpenLinkForm()
     {
-        if (_editor is null) return;
-        BeginForm("Link", "Text is the retained selection; Destination accepts an external address or link.", "Write.LinkForm.");
-        var text = Field("Write.Form.LinkText", "Link text", "Selected text");
-        text.Text = _editor.SelectedText;
-        _formPanel!.Add(text);
-        var destination = Field("Write.Form.LinkDestination", "Destination", "https://");
-        _formPanel.Add(destination);
-        AddFormErrorAndButtons("Insert link", () =>
+        if (_hostReadOnly || _editor is not { AllowsDirectEdit: true } editor ||
+            DocumentSurface.GetTarget() is not { Formatted: true }) return;
+        if (!editor.HasDocumentSelection &&
+            (editor.LinkAt(editor.DocumentCaret) is not { } link || !editor.SelectLink(link)))
         {
-            var target = destination.Text?.Trim() ?? string.Empty;
-            if (target.Length == 0)
+            SetStatus("Select the text to link first.");
+            return;
+        }
+        var target = DocumentSurface.GetTarget();
+        var existing = editor.SelectedLink;
+        var selected = editor.SelectedDocumentText.ReplaceLineEndings(" ");
+        if (selected.Length > 100) selected = selected[..100] + "…";
+        BeginForm(existing == null ? "Insert link" : "Edit link", selected, "Write.LinkForm.");
+        _formPanel!.Add(Caption("Destination"));
+        var destination = Field("Write.Form.LinkDestination", "Destination", "https://");
+        destination.Text = existing ?? "";
+        _formPanel.Add(destination);
+        AddFormErrorAndButtons(existing == null ? "Insert link" : "Save link", () =>
+        {
+            if (_hostReadOnly || !ReferenceEquals(editor, _editor) || target != DocumentSurface.GetTarget())
             {
-                ShowFormError("Enter a destination. No link was inserted.");
+                ShowFormError("The selection changed. Reopen the link editor.");
                 return;
             }
-            if (!_editor!.HasDocumentSelection)
+            if (WriteDocumentEditor.SafeLink(destination.Text?.Trim()) is not { } address)
             {
-                ShowFormError("Select the text first, then insert the link.");
+                ShowFormError("Enter a complete http, https or mailto address.");
                 return;
             }
-            _editor.SetLink(target);
+            editor.SetLink(address);
             CloseForm();
+            DocumentSurface.RefreshAfterEdit();
             RebuildAll();
-            SetStatus("Link inserted for the selected text.");
+            SetStatus("Link saved.");
         }, CloseForm);
     }
 

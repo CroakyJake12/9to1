@@ -219,7 +219,12 @@ public sealed partial class WriteDocumentEditor
     public void SetFontSize(double value) => SetRun(run => run.FontSize = Math.Clamp(Finite(value, run.FontSize), 4, 300), "Changed font size");
     public void SetForeground(string value) => SetRun(run => run.Foreground = NormaliseColour(value, run.Foreground), "Changed text colour");
     public void SetBackground(string value) => SetRun(run => run.Background = NormaliseColour(value, run.Background), "Changed highlight");
-    public void SetLink(string? value) => SetRun(run => run.Link = string.IsNullOrWhiteSpace(value) ? null : value.Trim(), "Changed link");
+    public void SetLink(string? value)
+    {
+        var destination = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        if (destination != null && SafeLink(destination) == null) return;
+        SetRun(run => run.Link = destination, "Changed link");
+    }
 
     public bool SplitRunAtCaret()
     {

@@ -61,12 +61,13 @@ public sealed partial class WritePage
         if (command is WriteClipboardCommand.Copy or WriteClipboardCommand.Cut)
         {
             if (surface.Copy() is not { Length: > 0 } text) return;
+            IReadOnlyList<NotesBlock> blocks = target.Cell is null && text.Length <= 500_000 ? target.Editor.CopySelectionBlocks() : [];
+            if (blocks.Any(block => block.ListMarker != null))
+                text = string.Join(Environment.NewLine, blocks.Select(block => block.ListMarker is { } marker
+                    ? marker.Prefix() + block.PlainText
+                    : block.PlainText));
             var item = DataTransferItem.CreateText(text);
-            if (target.Cell is null && text.Length <= 500_000)
-            {
-                var blocks = target.Editor.CopySelectionBlocks();
-                if (blocks.Count > 0) item.Set(HtmlFormat, WriteClipboardHtml.Encode(blocks));
-            }
+            if (blocks.Count > 0) item.Set(HtmlFormat, WriteClipboardHtml.Encode(blocks));
             var copy = new DataTransfer();
             copy.Add(item);
             await ObserveOriginalAsync(() => clipboard.SetDataAsync(copy));
