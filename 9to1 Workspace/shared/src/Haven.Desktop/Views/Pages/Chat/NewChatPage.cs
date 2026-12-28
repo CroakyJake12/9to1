@@ -2605,6 +2605,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             {
                 // The canonical action continuation remains the same. This presentation
                 // never declares a grant before the actual owner accepts the decision.
+                original.DemandPublication();
+                scope.Token.ThrowIfCancellationRequested();
                 await AwaitChatOriginalAsync(remediations.ResolveActionAsync(receipt.Request.Id, intent.Action, scope.Token));
                 await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
                 {
