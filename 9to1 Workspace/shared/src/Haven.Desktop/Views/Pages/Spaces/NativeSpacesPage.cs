@@ -164,15 +164,32 @@ public sealed class NativeSpacesPage : UserControl, IActivatablePage, IDisposabl
 
     private async Task RefreshConversationsAsync(CancellationToken cancellationToken = default)
     {
-        if (_conversations is null || _selectedId is not { } spaceId)
+        SpaceNavigationRequest? request = null;
+        long rowsEpoch = 0;
+        await PublishAsync(() =>
         {
-            await PublishAsync(() => { if (!cancellationToken.IsCancellationRequested) _scene.SetConversations([]); });
+            request = _scene.CaptureNavigation();
+            rowsEpoch = _scene.BeginConversationRefresh();
+        });
+        if (request is null || cancellationToken.IsCancellationRequested) return;
+        var selected = request;
+        if (_conversations is null)
+        {
+            await PublishAsync(() =>
+            {
+                if (!cancellationToken.IsCancellationRequested && _scene.IsConversationRefreshCurrent(selected, rowsEpoch))
+                    _scene.SetConversations([]);
+            });
             return;
         }
 
-        var conversations = await ObserveAsync(() => _conversations.GetBySpaceAsync(spaceId, 500, cancellationToken)).ConfigureAwait(false);
+        var conversations = await ObserveAsync(() => _conversations.GetBySpaceAsync(selected.SpaceId, 500, cancellationToken)).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        await PublishAsync(() => { if (!cancellationToken.IsCancellationRequested && _selectedId == spaceId) _scene.SetConversations(conversations); });
+        await PublishAsync(() =>
+        {
+            if (!cancellationToken.IsCancellationRequested && _scene.IsConversationRefreshCurrent(selected, rowsEpoch))
+                _scene.SetConversations(conversations);
+        });
     }
     private void ApplySpaces(IReadOnlyList<SpaceDefinition> spaces)
     {
@@ -221,25 +238,40 @@ public sealed class NativeSpacesPage : UserControl, IActivatablePage, IDisposabl
         }, "refresh Space chats");
     }
 
-    private async void OnConversationSelected(object? sender, Guid id)
+    private async void OnConversationSelected(object? sender, SpaceConversationOpenRequest request)
     {
         if (_conversations is null || _openConversation is null) return;
         await RunMutationAsync(async () =>
         {
-            var conversation = await ObserveAsync(() => _conversations.GetAsync(id, CancellationToken.None));
-            if (conversation is null) { await RefreshConversationsAsync(); return; }
-            await ObserveAsync(() => _openConversation(conversation));
+            if (!await IsObservedConversationAsync(request) ||
+                await ReadObservedNavigationAsync(request.Space) is null) return;
+            // Read only the existing exact scoped catalogue, never look up an
+            // arbitrary or moved GUID in the global conversation repository.
+            var scoped = await ObserveAsync(() => _conversations.GetBySpaceAsync(request.Space.SpaceId, 500, CancellationToken.None));
+            var conversation = scoped.SingleOrDefault(row => row.Id == request.Row.Id);
+            if (conversation is null || conversation != request.Row || conversation.SpaceId != request.Space.SpaceId ||
+                conversation.IsTemporary || conversation.IsArchived)
+            {
+                await PublishAsync(() =>
+                {
+                    if (_scene.IsConversationCurrent(request)) _scene.SetStatus("This chat changed. Refresh Spaces before opening it.");
+                });
+                return;
+            }
+            if (await ReadObservedNavigationAsync(request.Space) is null) return;
+            await DispatchObservedNavigationAsync(request.Space, () => _openConversation(conversation), request);
         }, "open Space chat");
     }
 
-    private async void OnNewConversationRequested(object? sender, Guid id)
+    private async void OnNewConversationRequested(object? sender, SpaceNavigationRequest request)
     {
-        var space = _spaces.FirstOrDefault(candidate => candidate.Id == id);
-        if (space is null || _launchSpace is null || space.IsArchived) return;
+        if (_launchSpace is null) return;
         await RunMutationAsync(async () =>
         {
-            await ObserveAsync(() => _launchSpace(space));
-            await RefreshConversationsAsync();
+            var space = await ReadObservedNavigationAsync(request, requireActive: true);
+            if (space is null) return;
+            if (await DispatchObservedNavigationAsync(request, () => _launchSpace(space)))
+                await RefreshConversationsAsync();
         }, "start Space chat");
     }
 
@@ -275,12 +307,14 @@ public sealed class NativeSpacesPage : UserControl, IActivatablePage, IDisposabl
         }, "save Space");
     }
 
-    private async void OnLaunchRequested(object? sender, Guid id)
+    private async void OnLaunchRequested(object? sender, SpaceNavigationRequest request)
     {
         if (_launchSpace is null) return;
-        var space = _spaces.FirstOrDefault(item => item.Id == id);
-        if (space is null) return;
-        await RunActionAsync(() => ObserveAsync(() => _launchSpace(space)), "open Space");
+        await RunActionAsync(async () =>
+        {
+            var space = await ReadObservedNavigationAsync(request, requireActive: true);
+            if (space is not null) await DispatchObservedNavigationAsync(request, () => _launchSpace(space));
+        }, "open Space");
     }
 
     private async void OnForkRequested(object? sender, Guid id)
@@ -450,12 +484,56 @@ public sealed class NativeSpacesPage : UserControl, IActivatablePage, IDisposabl
         }
     }
 
-    private async void OnManageLayoutRequested(object? sender, Guid id)
+    private async void OnManageLayoutRequested(object? sender, SpaceNavigationRequest request)
     {
         if (_manageLayout is null) return;
-        var space = _spaces.FirstOrDefault(item => item.Id == id);
-        if (space is null) return;
-        await RunActionAsync(() => ObserveAsync(() => _manageLayout(space)), "open layout editor");
+        await RunActionAsync(async () =>
+        {
+            var space = await ReadObservedNavigationAsync(request);
+            if (space is not null) await DispatchObservedNavigationAsync(request, () => _manageLayout(space));
+        }, "open layout editor");
+    }
+
+    private async Task<bool> IsObservedConversationAsync(SpaceConversationOpenRequest request)
+    {
+        bool admitted = false;
+        await PublishAsync(() => admitted = _scene.IsConversationCurrent(request));
+        return admitted;
+    }
+
+    private async Task<SpaceDefinition?> ReadObservedNavigationAsync(SpaceNavigationRequest request, bool requireActive = false)
+    {
+        if (!await IsObservedSelectionAsync(request.SpaceId, request.Revision, request.SelectionEpoch)) return null;
+        var observed = await ObserveAsync(() => _registry.ReadExistingAsync(request.SpaceId, CancellationToken.None));
+        if (observed is null || observed.Revision != request.Revision || requireActive && observed.IsArchived)
+        {
+            await PublishAsync(() =>
+            {
+                if (_scene.IsNavigationCurrent(request))
+                    _scene.SetStatus(observed?.IsArchived == true && requireActive
+                        ? "Restore this Space before launching it." : "This Space changed. Refresh Spaces before opening it.");
+            });
+            return null;
+        }
+        return await IsObservedSelectionAsync(request.SpaceId, request.Revision, request.SelectionEpoch) ? observed : null;
+    }
+
+    // Dispatch exactly the admitted destination at the real UI publication boundary.
+    // The preexisting host still owns its own activation, tab and policy checks;
+    // this ensures a delayed manager event cannot substitute a different target.
+    private async Task<bool> DispatchObservedNavigationAsync(SpaceNavigationRequest request, Func<Task> destination,
+        SpaceConversationOpenRequest? conversation = null)
+    {
+        Task? actual = null;
+        await PublishAsync(() =>
+        {
+            if (_scene.IsNavigationCurrent(request) && _selectedId == request.SpaceId &&
+                (conversation is null || _scene.IsConversationCurrent(conversation)))
+                actual = ObserveAsync(destination);
+        });
+        if (actual is null) return false;
+        await actual.ConfigureAwait(false);
+        return true;
     }
 
     private void RefreshGeneratedPreview(SpaceDefinition? space)
@@ -555,7 +633,7 @@ public sealed class NativeSpacesPage : UserControl, IActivatablePage, IDisposabl
         var actual = InvokePhysicalSource(() => Dispatcher.UIThread.InvokeAsync(() =>
             InvokePhysicalSource(() =>
             {
-                if (original.IsPublicationCurrent) callback();
+                original.RunAcceptedPublicationCallback(callback);
                 return true;
             })).GetTask());
         return original.AwaitAsync(actual);

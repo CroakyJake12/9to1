@@ -59,3 +59,42 @@ selection redirection after a newer selection, and no unrelated layout/preview
 regression. Verify alternate native route on a supported isolated host if available.
 Source inspection and `git diff --check` only at this checkpoint; no compilation,
 functional or UI verification claimed and no code-test suite added/run.
+
+## Exact native manager navigation (second source increment)
+
+The preceding legacy conversation row opened an unscoped `GetAsync(Guid)` result,
+and split selection only by ID on async refresh. The actual manager route remains
+`MainView.OpenSpacesAsync` → `NativeSpacesPage`/`SpacesHavenScene` → retained
+`MainView.LaunchSpaceAsync`, `OpenSpaceConversationAsync`, `OpenSpaceLayoutAsync`.
+Those destination callbacks, their existing host activation and ownership, and the
+public `NativeSpacesPage` constructor ABI remain intact.
+
+- New typed, internal scene navigation identities carry registered Space ID,
+  published registry revision and selection epoch. A rendered conversation action
+  additionally carries the exact original immutable conversation metadata record
+  and conversation-list render epoch. Source selection refresh immediately clears
+  old rows, and older/superseded read publications and row callbacks are refused.
+- The native page checks the original epoch and re-reads the exact real registry record;
+  no built-in/other-Space substitution. Existing conversation open queries the same
+  scoped bounded repository catalogue as the rendered list, not a global GUID lookup:
+  exact original full metadata and persisted membership, non-temporary/non-archived
+  conversation. A moved/changed/absent row refuses without opening another target.
+- New/launch require an active registered Space. Archive and Restore remain; archived
+  manager history can be viewed/restored under its existing scope, and the former
+  unavailable launch is disabled rather than advertised as an action. The retained
+  layout callback stays available exactly as its host configured it.
+- Dispatch occurs within the same live original's accepted UI callback after final
+  selection/row identity validation, and its exact async task is owned/awaited. The
+  original destination continues to own its real tab/route and policy effects. This
+  is admission, not a cross-process atomic lock over the registry and conversation
+  database or a new authorization grant. Work on the destructive deletion cohort
+  remains separate and uncomposed.
+
+Actual acceptance required later: disposable legacy manager with two distinct real
+Space memberships and saved chats, rapidly select A→B→A while list loads, inspect
+that no old row is exposed in B, open exact rendered A/B rows, stale row refusal
+when synthetic membership changes, archive/restore and launch/new/layout actual
+route receipts. No model/provider calls or live data. This is source-only, not
+runtime/compile verified. An old standalone synthetic scene test assumes rows can
+render before a selected Space and therefore is not an acceptance model for the
+new exact-scoped behavior; no code-test suite was edited or run.

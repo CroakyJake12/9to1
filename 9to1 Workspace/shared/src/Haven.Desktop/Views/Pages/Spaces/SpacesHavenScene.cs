@@ -18,6 +18,8 @@ internal sealed record SpaceEditorDraft(
     SpaceGeneratedSurface? GeneratedSurface);
 
 internal sealed record SpaceFileRemovalRequest(Guid SpaceId, long Revision, long SelectionEpoch, string Path);
+internal sealed record SpaceNavigationRequest(Guid SpaceId, long Revision, long SelectionEpoch);
+internal sealed record SpaceConversationOpenRequest(SpaceNavigationRequest Space, long RowsEpoch, Conversation Row);
 
 internal sealed class SpacesHavenScene : IDisposable
 {
@@ -28,11 +30,13 @@ internal sealed class SpacesHavenScene : IDisposable
     private readonly List<SpaceExamplePair> _examples = [];
     private SpaceDefinition? _selected;
     private bool _editWithHavenAvailable;
+    private bool _launchAvailable;
     private bool _disposed;
     private long _draftRevision;
     internal long DraftRevision => _draftRevision;
     private long _selectionEpoch;
     internal long SelectionEpoch => _selectionEpoch;
+    private long _conversationRowsEpoch;
     private readonly Action<Action>? _originalCallbackOwner;
     private readonly Action? _demandOriginalPublication;
 
@@ -163,9 +167,9 @@ internal sealed class SpacesHavenScene : IDisposable
     public event EventHandler<bool>? ArchivedVisibilityChanged;
     public event EventHandler<Guid>? SpaceSelected;
     public event EventHandler<SpaceEditorDraft>? SaveRequested;
-    public event EventHandler<Guid>? LaunchRequested;
-    public event EventHandler<Guid>? ConversationSelected;
-    public event EventHandler<Guid>? NewConversationRequested;
+    public event EventHandler<SpaceNavigationRequest>? LaunchRequested;
+    public event EventHandler<SpaceConversationOpenRequest>? ConversationSelected;
+    public event EventHandler<SpaceNavigationRequest>? NewConversationRequested;
     public event EventHandler<Guid>? ForkRequested;
     public event EventHandler<Guid>? ArchiveRequested;
     // Source compatibility for prior internal consumers only. This retired
@@ -174,7 +178,7 @@ internal sealed class SpacesHavenScene : IDisposable
     public event EventHandler<Guid>? DeleteRequested;
     public event EventHandler<SpaceFilePermission>? AddFileRequested;
     public event EventHandler<SpaceFileRemovalRequest>? RemoveFileRequested;
-    public event EventHandler<Guid>? ManageLayoutRequested;
+    public event EventHandler<SpaceNavigationRequest>? ManageLayoutRequested;
     public event EventHandler<string>? EditWithHavenRequested;
 
     public bool IncludeArchived { get; private set; }
@@ -259,19 +263,63 @@ internal sealed class SpacesHavenScene : IDisposable
         }
     }
 
+    internal SpaceNavigationRequest? CaptureNavigation() => _selected is { } space
+        ? new SpaceNavigationRequest(space.Id, space.Revision, SelectionEpoch) : null;
+
+    internal bool IsNavigationCurrent(SpaceNavigationRequest request) => CaptureNavigation() == request;
+
+    internal bool IsConversationCurrent(SpaceConversationOpenRequest request) =>
+        IsNavigationCurrent(request.Space) && _conversationRowsEpoch == request.RowsEpoch;
+
+    internal long BeginConversationRefresh()
+    {
+        var selection = CaptureNavigation();
+        long rowsEpoch = 0;
+        Write(() => rowsEpoch = ++_conversationRowsEpoch);
+        bool IsCurrent() => CaptureNavigation() == selection && _conversationRowsEpoch == rowsEpoch;
+        foreach (var child in Conversations.Children.ToArray())
+        {
+            if (!IsCurrent()) return rowsEpoch;
+            Write(() => Conversations.Remove(child));
+        }
+        if (selection is not null && IsCurrent()) Write(() => Conversations.Add(Muted("Loading chats…")));
+        return rowsEpoch;
+    }
+
+    internal bool IsConversationRefreshCurrent(SpaceNavigationRequest selection, long rowsEpoch) =>
+        IsNavigationCurrent(selection) && _conversationRowsEpoch == rowsEpoch;
+
     public void SetConversations(IReadOnlyList<Conversation> rows)
     {
-        foreach (var child in Conversations.Children.ToArray()) Write(() => Conversations.Remove(child));
-        if (rows.Count == 0) { Write(() => Conversations.Add(Muted("No chats in this Space yet."))); return; }
-        foreach (var row in rows)
+        var selection = CaptureNavigation();
+        long rowsEpoch = 0;
+        Write(() => rowsEpoch = ++_conversationRowsEpoch);
+        bool IsCurrent() => CaptureNavigation() == selection && _conversationRowsEpoch == rowsEpoch;
+        foreach (var child in Conversations.Children.ToArray())
         {
-            var id = row.Id;
+            if (!IsCurrent()) return;
+            Write(() => Conversations.Remove(child));
+        }
+        if (selection is null || !IsCurrent()) return;
+        var ownedRows = rows.Where(row => row.SpaceId == selection.SpaceId && !row.IsTemporary && !row.IsArchived).ToArray();
+        if (ownedRows.Length == 0)
+        {
+            if (IsCurrent()) Write(() => Conversations.Add(Muted("No chats in this Space yet.")));
+            return;
+        }
+        foreach (var row in ownedRows)
+        {
+            if (!IsCurrent()) return;
+            var request = new SpaceConversationOpenRequest(selection, rowsEpoch, row);
             var open = new HavenButton { Content = row.Title, IconKey = "chat", Variant = ButtonVariant.Navigation };
             open.SetValue(HavenProperties.Width, HavenLength.Percent(100));
             open.SetValue(HavenProperties.MinHeight, HavenLength.Px(38));
             open.Accessibility.AccessibleName = $"Open chat {row.Title}";
-            open.Invoked += (_, _) => OwnOriginalCallback(() => ConversationSelected?.Invoke(this, id));
-            Write(() => Conversations.Add(open));
+            open.Invoked += (_, _) => OwnOriginalCallback(() =>
+            {
+                if (IsConversationCurrent(request)) ConversationSelected?.Invoke(this, request);
+            });
+            if (IsCurrent()) Write(() => Conversations.Add(open));
         }
     }
 
@@ -279,11 +327,13 @@ internal sealed class SpacesHavenScene : IDisposable
     {
         Write(() => { ++_draftRevision; ++_selectionEpoch; });
         Write(() => _selected = space);
+        // A previous Space's rows are never shown as the new selection's history.
+        BeginConversationRefresh();
         if (space is null)
         {
             Write(() => EmptyState.SetValue(HavenProperties.Visibility, HavenVisibility.Visible));
             Write(() => Editor.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed));
-            Write(() => NewConversation.SetValue(HavenProperties.Enabled, false));
+            SetLaunchAvailable(_launchAvailable);
             SetDeletionUnavailable(null);
             SetConversations([]);
             return;
@@ -304,10 +354,9 @@ internal sealed class SpacesHavenScene : IDisposable
         Write(() => SurfaceTemplate.SelectedIndex = SurfaceIndex(space.GeneratedSurface?.TemplateKey));
         Write(() => SurfaceInputs.Text = space.GeneratedSurface?.InputsJson ?? "{}");
         RenderFiles(space);
-        Write(() => Launch.Content = space.Kind == SpaceKind.Study ? "Open Study" : "Open Space");
+        SetLaunchAvailable(_launchAvailable);
         Write(() => Archive.Content = space.IsArchived ? "Restore" : "Archive");
         SetDeletionUnavailable(space);
-        Write(() => NewConversation.SetValue(HavenProperties.Enabled, !space.IsArchived));
         SetEditWithHavenAvailable(_editWithHavenAvailable);
     }
 
@@ -345,8 +394,13 @@ internal sealed class SpacesHavenScene : IDisposable
 
     public void SetLaunchAvailable(bool available)
     {
-        Write(() => Launch.SetValue(HavenProperties.Enabled, available));
-        if (!available) Write(() => Launch.Content = "Opening will be available when Spaces is connected to the shell");
+        Write(() => _launchAvailable = available);
+        var canLaunch = available && _selected is { IsArchived: false };
+        Write(() => Launch.SetValue(HavenProperties.Enabled, canLaunch));
+        Write(() => NewConversation.SetValue(HavenProperties.Enabled, canLaunch));
+        Write(() => Launch.Content = !available ? "Opening will be available when Spaces is connected to the shell"
+            : _selected?.IsArchived == true ? "Restore to open"
+            : _selected?.Kind == SpaceKind.Study ? "Open Study" : "Open Space");
     }
 
     public void SetLayoutEditorAvailable(bool available)
@@ -486,12 +540,14 @@ internal sealed class SpacesHavenScene : IDisposable
 
     private void OnNewConversation(object? sender, EventArgs e)
     {
-        if (_selected is { } space) OwnOriginalCallback(() => NewConversationRequested?.Invoke(this, space.Id));
+        if (CaptureNavigation() is { } request) OwnOriginalCallback(() =>
+        { if (IsNavigationCurrent(request)) NewConversationRequested?.Invoke(this, request); });
     }
 
     private void OnLaunch(object? sender, EventArgs e)
     {
-        if (_selected is not null) OwnOriginalCallback(() => LaunchRequested?.Invoke(this, _selected.Id));
+        if (CaptureNavigation() is { } request) OwnOriginalCallback(() =>
+        { if (IsNavigationCurrent(request)) LaunchRequested?.Invoke(this, request); });
     }
 
     private void OnFork(object? sender, EventArgs e)
@@ -558,7 +614,8 @@ internal sealed class SpacesHavenScene : IDisposable
 
     private void OnManageLayout(object? sender, EventArgs e)
     {
-        if (_selected is not null && ManageLayout.GetValue(HavenProperties.Enabled)) OwnOriginalCallback(() => ManageLayoutRequested?.Invoke(this, _selected.Id));
+        if (CaptureNavigation() is { } request && ManageLayout.GetValue(HavenProperties.Enabled)) OwnOriginalCallback(() =>
+        { if (IsNavigationCurrent(request)) ManageLayoutRequested?.Invoke(this, request); });
     }
 
     private void Write(Action effect)
