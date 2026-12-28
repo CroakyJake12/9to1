@@ -42,6 +42,10 @@ internal sealed partial class DeveloperWorkforceSession(
     private IEnumerable<Seat> Participants => QuickEdit ? [Developer] : _seats.Where(s => s.Enabled);
     private bool _source;
     private bool Writing => scene?.IsDocument == true;
+    // Only the local, user-requested single passage can skip the external
+    // disclosure confirmation. The body stays unchanged pending acceptance.
+    internal bool CanSuggestOnDevice => Writing && QuickEdit && Active && _source && _target != null &&
+        !Busy && !_finished && Developer.Model is { IsLocal: true } model && Admitted(model);
     private string AppId => Writing ? "write" : scene == null ? "dev" : "games";
     private string Product => Writing ? "Write" : scene == null ? "Build" : "Games";
     private string Subject => Writing ? "selected text" : scene == null ? "current file" : "scene graph";
@@ -430,6 +434,17 @@ internal sealed partial class DeveloperWorkforceSession(
                         { message = $"Paused after {step.Title}. {_reports.Count} of {_steps.Length} turns complete."; return; }
                     }
                     _finished = true;
+                    if (Writing && QuickEdit && _proposal is { } passage)
+                    {
+                        await CheckAsync(expected, ct);
+                        ct.ThrowIfCancellationRequested();
+                        // The Write callback can only stage a proposal in the
+                        // native review queue. It has no accept/apply tool.
+                        var result = await apply(expected, passage, ct);
+                        if (result.Changed) ResetReview();
+                        message = result.Message;
+                        return;
+                    }
                     message = _proposal != null ? scene == null ? "Awaiting your review. The draft is unchanged." :
                         Writing ? "Send the proposal to Review to accept or dismiss it. Your text is unchanged." :
                         "Review the changes below. The scene is unchanged." :

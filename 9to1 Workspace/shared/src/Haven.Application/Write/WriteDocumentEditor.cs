@@ -918,7 +918,33 @@ public sealed partial class WriteDocumentEditor
     private static void EnsureRuns(NotesBlock block) => WriteNamedStyleOperations.EnsureRuns(block);
     private static NotesTextRun RunAt(NotesBlock block, int index) { EnsureRuns(block); return block.Runs[Math.Clamp(index, 0, block.Runs.Count - 1)]; }
     private static int RunIndexAtCaret(NotesBlock block, int caret) { EnsureRuns(block); var offset = 0; for (var index = 0; index < block.Runs.Count; index++) { offset += block.Runs[index].Text.Length; if (caret <= offset) return index; } return block.Runs.Count - 1; }
-    private static void ReplaceTextPreservingRuns(NotesBlock block, string newText) { EnsureRuns(block); var oldText = string.Concat(block.Runs.Select(run => run.Text)); if (oldText == newText) return; var prefix = CommonPrefix(oldText, newText); var suffix = CommonSuffix(oldText, newText, prefix); var oldEnd = oldText.Length - suffix; var inserted = newText.Substring(prefix, newText.Length - prefix - suffix); var starts = new int[block.Runs.Count]; var lengths = new int[block.Runs.Count]; var offset = 0; for (var i = 0; i < block.Runs.Count; i++) { starts[i] = offset; lengths[i] = block.Runs[i].Text.Length; offset += lengths[i]; } var targetIndex = block.Runs.Count - 1; for (var i = 0; i < block.Runs.Count; i++) if (prefix <= starts[i] + lengths[i]) { targetIndex = i; break; } var insertion = Math.Clamp(prefix - starts[targetIndex], 0, lengths[targetIndex]); for (var i = 0; i < block.Runs.Count; i++) { var start = starts[i]; var end = start + lengths[i]; var deleteStart = Math.Max(prefix, start); var deleteEnd = Math.Min(oldEnd, end); if (deleteEnd > deleteStart) block.Runs[i].Text = block.Runs[i].Text.Remove(deleteStart - start, deleteEnd - deleteStart); } if (inserted.Length > 0) block.Runs[targetIndex].Text = block.Runs[targetIndex].Text.Insert(Math.Min(insertion, block.Runs[targetIndex].Text.Length), inserted); block.PlainText = string.Concat(block.Runs.Select(run => run.Text)); }
+    private static void ReplaceTextPreservingRuns(NotesBlock block, string newText)
+    {
+        EnsureRuns(block);
+        var oldText = EditableText(block);
+        if (oldText == newText) return;
+        var prefix = CommonPrefix(oldText, newText);
+        var suffix = CommonSuffix(oldText, newText, prefix);
+        var oldEnd = oldText.Length - suffix;
+        var inserted = newText[prefix..(newText.Length - suffix)];
+        // At a run boundary an insertion continues the preceding run.
+        // A replacement inherits the first changed character instead.
+        var target = RunIndexAtCaret(block, oldEnd > prefix ? prefix + 1 : prefix);
+        int offset = 0;
+        for (int i = 0; i < block.Runs.Count; i++)
+        {
+            var run = block.Runs[i];
+            var end = offset + run.Text.Length;
+            var left = Math.Max(prefix, offset);
+            var right = Math.Min(oldEnd, end);
+            if (right > left) run.Text = run.Text.Remove(left - offset, right - left);
+            if (i == target && inserted.Length > 0)
+                run.Text = run.Text.Insert(Math.Clamp(prefix - offset, 0, run.Text.Length), inserted);
+            offset = end;
+        }
+        block.PlainText = EditableText(block);
+    }
+
     private static int CommonPrefix(string a, string b) { var n = 0; while (n < Math.Min(a.Length, b.Length) && a[n] == b[n]) n++; return n; }
     private static int CommonSuffix(string a, string b, int prefix) { var n = 0; var limit = Math.Min(a.Length, b.Length) - prefix; while (n < limit && a[^(n + 1)] == b[^(n + 1)]) n++; return n; }
     private static NotesTextRun CloneRun(NotesTextRun run) => new() { Id = run.Id, Text = run.Text, FontFamily = run.FontFamily, FontSize = run.FontSize, Bold = run.Bold, Italic = run.Italic, Underline = run.Underline, StrikeThrough = run.StrikeThrough, Foreground = run.Foreground, Background = run.Background, Link = run.Link, Language = run.Language };

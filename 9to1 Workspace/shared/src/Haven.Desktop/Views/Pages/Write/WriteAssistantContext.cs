@@ -20,7 +20,8 @@ public sealed partial class WritePage
     private Target? CapturePassage()
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (!DocumentAssistantAvailable || _route.SharedInkEditor is not { } editor || !IsEffectivelyVisible) return null;
+        if (!DocumentAssistantAvailable || _route.SharedInkEditor is not { } editor || !IsEffectivelyVisible ||
+            editor.Mode == WriteEditingMode.View && _documentBridge?.Team.Active == true) return null;
         var id = editor.Document.Id;
         var caret = editor.DocumentCaret;
         var anchor = editor.DocumentAnchor;
@@ -98,8 +99,9 @@ public sealed partial class WritePage
         _route.SetEditMode(WriteEditMode.Suggest);
         if (!editor.ProposeDocumentRangeText(anchor, caret, proposal.Text, "Write assistant"))
             return Task.FromResult((false, "The proposal could not be anchored. The draft is unchanged."));
+        _documentAi?.Minimise();
         _route.OpenReview("Suggestions");
-        _route.SetStatus("Review the suggestion. The selected text is unchanged.");
-        return Task.FromResult((true, "Sent to Review. Accept or dismiss the suggested change there."));
+        _route.SetStatus("Accept or dismiss the suggestion in Review.");
+        return Task.FromResult((true, "Suggestion added to Review."));
     }
 }

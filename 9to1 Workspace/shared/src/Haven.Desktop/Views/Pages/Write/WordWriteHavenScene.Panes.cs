@@ -42,7 +42,8 @@ internal sealed partial class WordWriteHavenScene
     internal void ToggleReviewPane()
     {
         if (_rightPaneMode == WriteRightPaneMode.Review) CloseRightPane();
-        else OpenReview(_editMode == WriteEditMode.Suggest ? "Suggestions" : "Comments");
+        else OpenReview(_editMode == WriteEditMode.Suggest || _editor?.PendingSuggestions.Count > 0
+            ? "Suggestions" : "Comments");
     }
 
     internal void OpenReview(string view)

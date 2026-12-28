@@ -51,6 +51,8 @@ internal sealed class EditorAssistantComposer(FloatingAiBarState state, Develope
         if (Team is { } team)
         {
             await team.DispatchAsync("TeamReview", null, lifetime);
+            if (team.CanSuggestOnDevice && !IsSafetyLocked && validate())
+                await team.DispatchAsync("TeamStart", null, lifetime);
             return;
         }
         var snapshot = Draft;
