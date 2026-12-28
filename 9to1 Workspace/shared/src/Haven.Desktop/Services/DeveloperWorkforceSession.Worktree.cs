@@ -49,6 +49,7 @@ internal sealed partial class DeveloperWorkforceSession
         private Binding? Model => _selected > 0 && _selected <= _models.Length ? _models[_selected - 1] : null;
         private bool RouteCurrent => TaskState != null && Model?.Stamp == TaskState.RouteStamp && Model.Model.Id == TaskState.Model;
         internal Run? TaskState { get; private set; }
+        private DeveloperWorkforceJournal.Setup? _draft;
         internal DeveloperWorkforceJournal.Suggestion? Suggestion { get; private set; }
         internal string Folder { get; set; } = "";
         internal string Files { get; set; } = "";
@@ -81,7 +82,9 @@ internal sealed partial class DeveloperWorkforceSession
             return command switch
             {
                 "refresh" => true,
-                "adopt" => TaskState == null && Suggestion != null,
+                "adopt" => TaskState == null && Suggestion != null && string.IsNullOrWhiteSpace(Brief),
+                "draft" => Loaded && TaskState == null &&
+                    (_draft != null || !string.IsNullOrWhiteSpace(Brief + Folder + Files)),
                 "inspect" => Loaded && TaskState == null && Model != null && !string.IsNullOrWhiteSpace(Brief) &&
                     !string.IsNullOrWhiteSpace(Folder) && !string.IsNullOrWhiteSpace(Files),
                 "start" => TaskState is { Phase: Phase.Scope or Phase.Plan or Phase.Built, Attempts: < 10 } && RouteCurrent,
@@ -123,10 +126,26 @@ internal sealed partial class DeveloperWorkforceSession
             var local = await _factory.GetModelsAsync(token);
             var remote = await cloud.ListAsync(token);
             await ActorAsync(token);
+            var firstOpen = _journal == null;
             _journal ??= new DeveloperWorkforceJournal(profile);
             TaskState = _journal.Read();
             Suggestion = _journal.ReadSuggestion();
             var stamp = TaskState?.RouteStamp ?? Model?.Stamp;
+            if (TaskState == null)
+            {
+                var latest = _journal.ReadDraft();
+                if (firstOpen || latest != _draft)
+                {
+                    _draft = latest;
+                    if (latest != null)
+                    {
+                        Folder = latest.Folder;
+                        Files = latest.Paths;
+                        Brief = latest.Brief;
+                        stamp = latest.RouteStamp;
+                    }
+                }
+            }
             _models = local.Where(m => m.IsLocal && m.IsAvailable).Select(m => new Binding(m, null))
                 .Concat(remote.Select(r => new Binding(r.Option, r)))
                 .GroupBy(binding => binding.Model.Id).Where(group => group.Count() == 1)
@@ -134,7 +153,8 @@ internal sealed partial class DeveloperWorkforceSession
             Labels = ["Choose a model", .. _models.Select(m => m.Display)];
             _selected = 1 + Array.FindIndex(_models, item => item.Stamp == stamp);
             Status = TaskState != null ? (RouteCurrent || TaskState.Phase == Phase.Checkpoint ? TaskState.Note : Destination) :
-                _models.Length == 0 ? "Add an available model in Home → Models first." : "";
+                _models.Length == 0 ? "Add an available model in Home → Models first." :
+                firstOpen && _draft != null ? "Draft restored. Review the scope before starting." : "";
         }
 
         private void Save(Run next, string notice)
@@ -165,10 +185,16 @@ internal sealed partial class DeveloperWorkforceSession
                 var journal = _journal!;
                 if (command == "adopt" && Suggestion is { } suggested && TaskState == null)
                 {
-                    journal.AcceptSuggestion(suggested);
+                    _draft = journal.SaveDraft(_draft, Folder, Files, suggested.Brief, Model?.Stamp, suggested);
                     Brief = suggested.Brief;
                     Suggestion = null;
                     Status = "Review the proposed task and choose its source before sending.";
+                    return;
+                }
+                if (command == "draft")
+                {
+                    _draft = journal.SaveDraft(_draft, Folder, Files, Brief, Model?.Stamp);
+                    Status = "Draft saved on this device.";
                     return;
                 }
                 using var lease = journal.Acquire();
@@ -183,8 +209,11 @@ internal sealed partial class DeveloperWorkforceSession
                         throw new InvalidDataException("Use a brief of up to 3,000 characters without credentials.");
                     var tree = await Task.Run(() => DeveloperWorkforceWorktree.InspectAsync(root, files, token), token);
                     await ActorAsync(token);
+                    if (journal.ReadDraft() != _draft) throw new InvalidOperationException("The draft changed. Refresh Workforce first.");
                     Save(new(Guid.NewGuid(), 0, tree, brief, selected.Model.Id, selected.Stamp),
                         "Review exactly what the team will receive. No requests have been sent.");
+                    journal.FinishDraft(_draft);
+                    _draft = null;
                     return;
                 }
                 if (TaskState is not { } task) return;

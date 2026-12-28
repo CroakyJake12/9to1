@@ -70,6 +70,7 @@
             <Text Text="{Binding TeamSuggestionTitle}" FontSize="16" FontWeight="750" />
             <Text Text="{Binding TeamSuggestion}" TextWrapping="Wrap" />
             <Text Text="Archive the current task before using this brief." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding TeamSuggestionPending}" />
+            <Text Text="Clear the task field to use this suggestion." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding TeamOccupied}" />
             <Button Action="dev.workforce.adopt" Content="Use as brief" IsVisible="{Binding TeamCanAdopt}" HorizontalAlignment="Left" />
           </Container>
           <Container Type="Vertical Stack" CellGap="13" IsVisible="{Binding TeamSetup}" Padding="22" CornerRadius="20" Background="{Resource CuiPanelBrush}">
@@ -85,6 +86,7 @@
             <Input id="team-route" Type="Select" ItemsSource="{Binding TeamModels}" SelectedIndex="{Binding TeamModel, mode=TwoWay, type=int}" IsEnabled="{Binding TeamIdle}" AccessibleName="Model for the coordinator, developer and reviewer" MinHeight="38" />
             <Container Type="Wrap" CellGap="14">
               <Button Content="Review scope" Action="dev.workforce.inspect" IsEnabled="{Binding TeamCanInspect}" MinHeight="40" CornerRadius="20" Padding="18 8" AccentRole="Primary" />
+              <Button Content="Save draft" Action="dev.workforce.draft" IsEnabled="{Binding TeamCanSaveDraft}" MinHeight="40" CornerRadius="20" Padding="18 8" />
               <Text Text="Review the selected lines before anything is sent." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
             </Container>
           </Container>

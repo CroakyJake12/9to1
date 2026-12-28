@@ -49,6 +49,8 @@ public sealed partial class DeveloperSavedProjectsPage
             "TeamNotice" => team?.Status ?? "",
             "TeamShowNotice" => !string.IsNullOrWhiteSpace(team?.Status),
             "TeamCanInspect" => TeamAllowed("inspect"),
+            "TeamCanSaveDraft" => TeamAllowed("draft"),
+            "TeamOccupied" => idle && task == null && team?.Suggestion != null && !string.IsNullOrWhiteSpace(team.Brief),
             "TeamCanStart" => TeamAllowed("start"),
             "TeamCanApply" => TeamAllowed("apply"),
             "TeamCanDiagnose" => TeamAllowed("diagnose"),

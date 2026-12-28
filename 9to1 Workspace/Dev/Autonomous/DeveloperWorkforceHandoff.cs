@@ -28,12 +28,36 @@ public sealed partial class DeveloperWorkforceJournal
         return result;
     }
 
-    public void AcceptSuggestion(Suggestion suggestion)
+    public sealed record Setup(Guid Id, string Folder, string Paths, string Brief, string? RouteStamp);
+    private string Draft => Path.Combine(_root, "draft.json");
+
+    public Setup? ReadDraft()
+    {
+        if (!File.Exists(Draft)) return null;
+        if (new FileInfo(Draft) is { Length: > 131072 } or { LinkTarget: not null })
+            throw new InvalidDataException("Review the saved Workforce draft.");
+        return JsonSerializer.Deserialize<Setup>(File.ReadAllBytes(Draft), Format)
+            ?? throw new InvalidDataException("The draft is incomplete.");
+    }
+
+    public Setup SaveDraft(Setup? current, string folder, string paths, string brief, string? route, Suggestion? suggestion = null)
     {
         using var lease = Acquire();
-        if (Read() != null || ReadSuggestion() != suggestion)
-            throw new InvalidOperationException("Archive the previous task and refresh the proposed brief.");
-        File.Move(Inbox, Path.Combine(_root, "opened-" + Guid.NewGuid().ToString("N") + ".json"));
+        if (Read() != null || ReadDraft() != current || suggestion != null && ReadSuggestion() != suggestion)
+            throw new InvalidOperationException("The saved task changed. Refresh Workforce before saving.");
+        if (folder.Length > 2048 || paths.Length > 3000 || brief.Length > 3000 ||
+            DeveloperWorkforceRedaction.ContainsSecret(folder + "\n" + paths + "\n" + brief))
+            throw new InvalidDataException("Use a shorter draft without credentials.");
+        var draft = new Setup(Guid.NewGuid(), folder, paths, brief, route);
+        Atomic(Draft, JsonSerializer.SerializeToUtf8Bytes(draft, Format));
+        if (suggestion != null) File.Move(Inbox, Path.Combine(_root, "opened-" + draft.Id.ToString("N") + ".json"));
+        return draft;
+    }
+
+    public void FinishDraft(Setup? current)
+    {
+        if (current != null && ReadDraft() == current)
+            File.Move(Draft, Path.Combine(_root, "used-" + current.Id.ToString("N") + ".json"));
     }
 
     public void SaveSuggestion(DeveloperWorkforceRun run, Suggestion suggestion)
