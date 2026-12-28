@@ -26,14 +26,18 @@ public static class ChatSpaceCollaborativeRoster
 
     /// <summary>Builds the effective roster for a persistent <see cref="AssistantTeam"/>:
     /// only team members who are still eligible catalogue Assistants participate, in team
-    /// order. A designated leader who is no longer eligible degrades to automatic
-    /// coordination rather than failing the send; a team with no eligible member returns
-    /// null instead of silently widening to every Assistant.</summary>
+    /// order. A designated leader who is no longer eligible refuses Swarm
+    /// admission; it never becomes Automatic fan-out. An Automatic team with
+    /// no eligible member returns null rather than widening to every Assistant.</summary>
     public static CollaborativeConversation? Build(Guid conversationId, AssistantCatalogueObservation catalogue,
         AssistantTeam team)
     {
         ArgumentNullException.ThrowIfNull(catalogue);
         ArgumentNullException.ThrowIfNull(team);
+        if (team.ConversationId is { } bound && bound != conversationId)
+            throw new UnauthorizedAccessException("The saved team belongs to another conversation.");
+        if (team.CoordinationMode is not (CollaborativeCoordinationMode.Automatic or CollaborativeCoordinationMode.DesignatedLeader))
+            throw new InvalidOperationException("The saved collaborative coordination mode is unavailable.");
         var eligible = catalogue.Definitions
             .Where(definition => definition.Kind == ConfiguredIdentityKind.Assistant)
             .Where(definition => definition.Configuration.Enabled && !definition.Configuration.Archived)
@@ -44,13 +48,14 @@ public static class ChatSpaceCollaborativeRoster
             .Where(eligible.ContainsKey)
             .Select(id => Map(eligible[id]))
             .ToArray();
+        var designated = team.CoordinationMode == CollaborativeCoordinationMode.DesignatedLeader;
+        if (designated && (string.IsNullOrWhiteSpace(team.LeaderParticipantId) ||
+            !participants.Any(participant => participant.ParticipantId == team.LeaderParticipantId)))
+            throw new InvalidOperationException("The saved lead coordinator is unavailable. Choose an eligible lead or explicitly switch to Team mode before sending.");
         if (participants.Length == 0) return null;
-        var leaderEligible = team.CoordinationMode == CollaborativeCoordinationMode.DesignatedLeader
-            && team.LeaderParticipantId is { } leader && eligible.ContainsKey(leader);
         return new CollaborativeConversation(
-            conversationId.ToString("D"), participants,
-            leaderEligible ? CollaborativeCoordinationMode.DesignatedLeader : CollaborativeCoordinationMode.Automatic,
-            leaderEligible ? team.LeaderParticipantId : null,
+            conversationId.ToString("D"), participants, team.CoordinationMode,
+            designated ? team.LeaderParticipantId : null,
             team.AssistantAssistantVisibility, team.MaximumRounds);
     }
 

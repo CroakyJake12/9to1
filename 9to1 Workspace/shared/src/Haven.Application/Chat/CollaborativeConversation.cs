@@ -340,9 +340,66 @@ public sealed class CollaborativeConversation
         lock (_gate)
         {
             var directed = ValidateDirected(directedParticipantIds, allowSelf: false);
-            return AppendLocked(new CollaborativeMessage(
-                NextId(), ConversationId, UserAuthorId, CollaborativeMessageKind.User, content,
-                directed, directedToAllAgents, true, ++_sequence, TaskId: taskId));
+            // Low-level historical/post-only API keeps its existing requested
+            // delivery shape. Actual executable user turns are admitted by
+            // PostTurnUserMessage with canonical current coordination mode.
+            return AppendUserMessageLocked(content, directed, directedToAllAgents, taskId);
+        }
+    }
+
+    private CollaborativeMessage AppendUserMessageLocked(string content, IReadOnlyList<string> directed,
+        bool directedToAllAgents, string? taskId) =>
+        AppendLocked(new CollaborativeMessage(
+            NextId(), ConversationId, UserAuthorId, CollaborativeMessageKind.User, content,
+            Array.AsReadOnly(directed.ToArray()), directedToAllAgents, true, ++_sequence, TaskId: taskId));
+
+    /// <summary>
+    /// Resolve the executable turn once, atomically with the actual user message.
+    /// Never trust a UI mode hint to widen the admitted recipients, and never
+    /// reinterpret the same committed message if the roster presentation changes.
+    /// </summary>
+    private CollaborativeMessage PostTurnUserMessage(string content, IEnumerable<string>? directedParticipantIds,
+        bool directedToAllAgents, string? taskId, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(content)) throw new ArgumentException("Message content is required.", nameof(content));
+        cancellationToken.ThrowIfCancellationRequested();
+        // Freeze external enumerables before the coordinator lock so no caller
+        // callback can change this turn's recipient identity during admission.
+        var requested = directedParticipantIds?.ToArray() ?? [];
+        if (requested.Any(string.IsNullOrWhiteSpace))
+            throw new ArgumentException("Every explicit participant identity must be non-empty.", nameof(directedParticipantIds));
+
+        lock (_gate)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (CoordinationMode is not (CollaborativeCoordinationMode.Automatic or CollaborativeCoordinationMode.DesignatedLeader))
+                throw new InvalidOperationException("The saved collaborative coordination mode is unavailable.");
+
+            var directed = ValidateDirected(requested, allowSelf: false);
+            if (CoordinationMode == CollaborativeCoordinationMode.DesignatedLeader)
+            {
+                // A disabled/removed/invalid saved coordinator cannot quietly
+                // degrade a Swarm turn to Automatic fan-out, including on
+                // legacy restored snapshots. Explicit workers still require a
+                // valid roster and coordinator selection.
+                var lead = LeaderParticipantId;
+                if (string.IsNullOrWhiteSpace(lead) || !_participants.ContainsKey(lead))
+                    throw new InvalidOperationException("The saved lead coordinator is unavailable. Choose an eligible lead or explicitly switch to Team mode before sending.");
+
+                if (directed.Count == 0 && directedToAllAgents)
+                    directed = [lead];
+            }
+
+            // Non-empty explicit directed IDs are exact, even if a legacy
+            // caller left its optional broadcast flag at true. Automatic's
+            // ordinary undirected default remains all eligible participants.
+            // An explicitly no-recipient executable request must not produce
+            // a user message or a model side effect.
+            var broadcast = directed.Count == 0 && directedToAllAgents;
+            if (directed.Count == 0 && !broadcast)
+                throw new InvalidOperationException("The collaborative turn has no admitted recipient.");
+            cancellationToken.ThrowIfCancellationRequested();
+            return AppendUserMessageLocked(content, directed, broadcast, taskId);
         }
     }
 
@@ -605,7 +662,7 @@ public sealed class CollaborativeConversation
         Func<CollaborativeMessage, CancellationToken, Task>? onMessageCommitted = null)
     {
         ArgumentNullException.ThrowIfNull(executor);
-        var trigger = PostUserMessage(userContent, directedParticipantIds, directedToAllAgents, taskId);
+        var trigger = PostTurnUserMessage(userContent, directedParticipantIds, directedToAllAgents, taskId, cancellationToken);
         // Canonical owners (e.g. ChatSessionService) persist each committed message in order
         // through this callback; the coordinator itself never writes storage directly.
         if (onMessageCommitted is not null) await onMessageCommitted(trigger, cancellationToken).ConfigureAwait(false);
@@ -618,6 +675,7 @@ public sealed class CollaborativeConversation
 
         for (var round = 1; round <= MaximumRounds; round++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var recipients = EligibleRecipients(trigger);
             if (recipients.Count == 0) break;
             using (var roundCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
@@ -625,7 +683,11 @@ public sealed class CollaborativeConversation
                 var tasks = recipients.Select(async participantId =>
                 {
                     var request = BuildRequest(participantId, trigger, round, grant);
-                    try { return (participantId, await executor(request, roundCts.Token).ConfigureAwait(false), false); }
+                    try
+                    {
+                        roundCts.Token.ThrowIfCancellationRequested();
+                        return (participantId, await executor(request, roundCts.Token).ConfigureAwait(false), false);
+                    }
                     catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                     { return (participantId, (CollaborativeReply?)null, true); }
                 }).ToArray();
