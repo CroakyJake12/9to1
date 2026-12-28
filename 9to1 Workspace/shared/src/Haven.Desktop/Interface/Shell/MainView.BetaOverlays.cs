@@ -76,45 +76,74 @@ public sealed partial class MainView
     private async Task OpenVoiceSessionFromActionAsync()
     {
         AttachBetaOverlays();
-        if (_globalCallViewModel is null)
+        if (_globalCallViewModel is not { } owner)
+            return;
+
+        // Do not retarget an active call, or discover a model merely to close its widget.
+        if (owner.IsActive)
         {
+            OpenVoiceSession();
+            return;
+        }
+        if (owner.IsOpen)
+        {
+            owner.Close();
             return;
         }
 
-        Guid? conversationId = null;
+        var targetPage = CurrentPage;
+        var targetTab = SelectedTab;
+        var targetEdition = _edition;
+        var targetChat = targetPage as NewChatPage;
+        Guid? conversationId = targetChat?.ConversationId;
         ModelDescriptor? selectedModel = null;
-        if (CurrentPage is NewChatPage chat)
+        if (targetChat is not null)
         {
-            conversationId = chat.ConversationId;
-            selectedModel = chat.SelectedModel;
+            // Borrow the actual selected conversation's admitted model and safety
+            // boundary. An unavailable/locked Chat cannot attach an unrelated model
+            // from the old hidden ChatPage to this conversation.
+            if (targetChat.SelectedModel is { } selected &&
+                targetChat.IsOriginalVoiceTarget(targetChat.ConversationId, selected))
+                selectedModel = selected;
+        }
+        else
+        {
+            var classic = GetShellLegacyModelOwner();
+            selectedModel = classic?.SelectedModel;
+            if (selectedModel is null)
+            {
+                // For the New non-conversation shell, the existing preferences are
+                // the actual configured default; resolve its exact provider/name
+                // against the real routed catalogue. Only an unconfigured default
+                // may use the established catalogue suggestion.
+                var configured = classic is null ? _preferences.DefaultModel : null;
+                try
+                {
+                    var models = await _ollama.GetModelsAsync(CancellationToken.None);
+                    selectedModel = string.IsNullOrWhiteSpace(configured)
+                        ? models.FirstOrDefault(model => model.Supports(ToolCapability.Text)) ?? models.FirstOrDefault()
+                        : models.FirstOrDefault(model => model.Name.Equals(configured, StringComparison.OrdinalIgnoreCase));
+                }
+                catch
+                {
+                    // An unavailable catalogue keeps Start disabled, without a
+                    // replacement identity or a persisted default mutation.
+                }
+                if (classic is null && !string.Equals(configured, _preferences.DefaultModel, StringComparison.Ordinal))
+                    return;
+            }
         }
 
-        selectedModel ??= CurrentChat.SelectedModel;
-        if (selectedModel is null)
-        {
-            try
-            {
-                var models = await _ollama.GetModelsAsync(CancellationToken.None);
-                selectedModel = models.FirstOrDefault(model => model.Supports(ToolCapability.Text))
-                    ?? models.FirstOrDefault();
-            }
-            catch
-            {
-                // The model card and disabled Start button expose the unavailable
-                // state without navigating away or fabricating a default model.
-            }
-        }
-
-        // Voice is an application action, not a navigation destination. It can
-        // float over Home, Projects, Study, Research, or any other current page.
-        _globalCallViewModel.AttachConversation(conversationId, selectedModel);
-
-        if (_globalCallViewModel.IsOpen && !_globalCallViewModel.IsActive)
-        {
-            _globalCallViewModel.Close();
+        if (IsDisposed || !ReferenceEquals(_globalCallViewModel, owner) || owner.IsActive || owner.IsOpen ||
+            !ReferenceEquals(CurrentPage, targetPage) || !ReferenceEquals(SelectedTab, targetTab) ||
+            _edition != targetEdition || (targetChat is not null && targetChat.ConversationId != conversationId))
             return;
-        }
-
+        if (targetChat is not null && selectedModel is not null &&
+            !targetChat.IsOriginalVoiceTarget(targetChat.ConversationId, selectedModel))
+            selectedModel = null;
+        // Voice remains an application action. The real owner controls opening
+        // and the separately admitted Start command; no inference/capture here.
+        owner.AttachConversation(conversationId, selectedModel);
         OpenVoiceSession();
     }
 
