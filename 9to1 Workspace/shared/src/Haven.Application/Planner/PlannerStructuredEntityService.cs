@@ -143,6 +143,10 @@ public sealed class PlannerStructuredEntityService(IPlannerStructuredEntityRepos
         var payload = JsonNode.Parse(JsonSerializer.Serialize(aggregate, JsonOptions)) as JsonObject
             ?? throw new InvalidOperationException("Planner aggregate must serialize as a JSON object.");
         payload["revision"] = resultingRevision;
+        // The schedule and its items share an envelope. Its typed reader
+        // verifies the nested schedule revision against the committed row.
+        if (kind == PlannerStructuredEntityKind.Schedule)
+            payload["schedule"]!["revision"] = resultingRevision;
         var envelope = new PlannerStructuredEntityEnvelope(id, kind, 1, name.Trim(), status, dueAt, Math.Max(1, revision),
             payload.ToJsonString(JsonOptions), createdAt, modifiedAt);
         var eventPayload = JsonSerializer.Serialize(new { entityId = id, entityKind = kind, name = name.Trim() }, JsonOptions);

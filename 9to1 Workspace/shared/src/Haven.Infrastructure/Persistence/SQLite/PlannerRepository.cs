@@ -772,6 +772,7 @@ public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlann
         var payload = JsonNode.Parse(payloadJson) as JsonObject
             ?? throw new InvalidDataException("Structured Planner payload must be a JSON object.");
         payload["revision"] = revision;
+        if (payload["schedule"] is JsonObject schedule) schedule["revision"] = revision;
         payload["deletedAt"] = deletedAt?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
         return payload.ToJsonString();
     }

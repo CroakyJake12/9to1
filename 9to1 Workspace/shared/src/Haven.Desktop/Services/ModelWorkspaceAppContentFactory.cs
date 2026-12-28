@@ -20,6 +20,16 @@ internal sealed class ModelWorkspaceAppContentFactory : IBrowseAppContentFactory
     private readonly HomeNativeWindowsComposition _home;
     private readonly CancellationToken _app, _host;
     private readonly ModeDefinition _mode;
+    private Func<AuthenticatedResourceActor, WorkspaceAction, ILocalWorkspaceContent>? LocalPage { get; init; }
+
+    internal static NativeAppContentRegistration Local(IServiceProvider services, HomeNativeWindowsComposition home,
+        CancellationToken app, CancellationToken host, string key, string title, HavenAppRouteKind kind,
+        Func<AuthenticatedResourceActor, WorkspaceAction, ILocalWorkspaceContent> open)
+    {
+        var mode = BuiltInModeSeed.Modes.Single(item => item.Key == key);
+        return new(mode.Id, mode.Key, kind,
+            new ModelWorkspaceAppContentFactory(services, home, app, host, mode with { Name = title }) { LocalPage = open });
+    }
 
     private ModelWorkspaceAppContentFactory(IServiceProvider services, HomeNativeWindowsComposition home,
         CancellationToken app, CancellationToken host, ModeDefinition mode)
@@ -63,7 +73,7 @@ internal sealed class ModelWorkspaceAppContentFactory : IBrowseAppContentFactory
         return new OriginalWorkspaceTab(request, _services, _home, _app, _host, _mode.Name, _mode.IconKey,
             (ledger, actor, retain) => ledger.Invoke(() =>
             {
-                var host = new LocalWorkspaceContent(_home.Profiles, actor, run => _mode.Key switch
+                var host = new LocalWorkspaceContent(_home.Profiles, actor, run => LocalPage?.Invoke(actor, run) ?? _mode.Key switch
                 {
                     "vision" => new VoiceWorkspace(_services.GetRequiredService<IProviderModelClient>(),
                         _services.GetRequiredService<ICallCoordinator>(), _services.GetRequiredService<ISpeechModelManager>(), run),

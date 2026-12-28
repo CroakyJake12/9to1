@@ -1,0 +1,324 @@
+<Cui id="planner.workspace" version="1">
+  <Actions>
+    <Action name="Calendar" command="planner.Calendar"/>
+    <Action name="Tasks" command="planner.Tasks"/>
+    <Action name="Schedules" command="planner.Schedules"/>
+    <Action name="Burrows" command="planner.Burrows"/>
+    <Action name="New" command="planner.New"/>
+    <Action name="NewTask" command="planner.NewTask"/>
+    <Action name="Day" command="planner.Day"/>
+    <Action name="Week" command="planner.Week"/>
+    <Action name="Month" command="planner.Month"/>
+    <Action name="Agenda" command="planner.Agenda"/>
+    <Action name="Today" command="planner.Today"/>
+    <Action name="Previous" command="planner.Previous"/>
+    <Action name="Next" command="planner.Next"/>
+    <Action name="Jump" command="planner.Jump"/>
+    <Action name="Go" command="planner.Go"/>
+    <Action name="Hours" command="planner.Hours"/>
+    <Action name="ToggleCalendar" command="planner.ToggleCalendar" parameter="{Binding calendar.id}"/>
+    <Action name="Refresh" command="planner.Refresh"/>
+    <Action name="Select" command="planner.Select" parameter="{Binding cell.pick}"/>
+    <Action name="Slot" command="planner.Slot" parameter="{Binding cell.pick}"/>
+    <Action name="Tile" command="planner.Tile" parameter="{Binding tile.pick}"/>
+    <Action name="Open" command="planner.Open" parameter="{Binding row.pick}"/>
+    <Action name="Toggle" command="planner.Toggle" parameter="{Binding row.pick}"/>
+    <Action name="Schedule" command="planner.Schedule" parameter="{Binding row.pick}"/>
+    <Action name="All" command="planner.All"/>
+    <Action name="Active" command="planner.Active"/>
+    <Action name="Completed" command="planner.Completed"/>
+    <Action name="Cancel" command="planner.Cancel"/>
+    <Action name="Save" command="planner.Save"/>
+    <Action name="Remove" command="planner.Remove"/>
+    <Action name="Confirm" command="planner.Confirm"/>
+    <Action name="Keep" command="planner.Keep"/>
+    <Action name="AllDay" command="planner.AllDay"/>
+    <Action name="Allocate" command="planner.Allocate"/>
+    <Action name="Add" command="planner.Add"/>
+    <Action name="Detach" command="planner.Detach" parameter="{Binding link.pick}"/>
+    <Action name="Visit" command="planner.Visit" parameter="{Binding link.pick}"/>
+    <Action name="Earlier" command="planner.Earlier" parameter="{Binding link.pick}"/>
+    <Action name="Later" command="planner.Later" parameter="{Binding link.pick}"/>
+    <Action name="MoveUp" command="planner.MoveUp" parameter="{Binding row.pick}"/>
+    <Action name="MoveDown" command="planner.MoveDown" parameter="{Binding row.pick}"/>
+    <Action name="NudgeLater" command="planner.NudgeLater"/>
+    <Action name="NudgeEarlier" command="planner.NudgeEarlier"/>
+    <Action name="Filter" command="planner.Filter"/>
+    <Action name="Clear" command="planner.Clear"/>
+  </Actions>
+  <Theme Name="user_preference">
+    <Page id="planner-page" Role="main" AccessibleName="Planner" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
+      <Container Type="Grid" ColumnSizes="Auto 1fr" Margin="{Binding pageMargin}" CellGap="{Binding outerGap}">
+        <Container Type="Vertical Stack" IsVisible="{Binding sidebar}" Width="206" Padding="12 18" CellGap="5" Background="{Resource CuiPanelBrush}" CornerRadius="22" VerticalScrolling="True" HorizontalScrolling="False">
+          <Text Text="Planner" FontRole="PageTitle" FontSize="22" Margin="12 0 0 13"/>
+          <Button Action="Calendar" Selected="{Binding isCalendar}" AccessibleName="Calendar" HorizontalContentAlignment="Stretch" BorderWidth="0" Background="Transparent" Padding="13 10" CornerRadius="15">
+            <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="11" IsHitTestVisible="False">
+              <Image Source="icon:calendar" Height="18" Width="18" VerticalAlignment="Center"/>
+              <Text Column="1" Text="Calendar" FontSize="14" FontWeight="650" VerticalAlignment="Center"/>
+            </Container>
+          </Button>
+          <Button Action="Tasks" Selected="{Binding isTasks}" AccessibleName="Tasks" HorizontalContentAlignment="Stretch" BorderWidth="0" Background="Transparent" Padding="13 10" CornerRadius="15">
+            <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="11" IsHitTestVisible="False">
+              <Image Source="icon:tasks" Height="18" Width="18" VerticalAlignment="Center"/>
+              <Text Column="1" Text="Tasks" FontSize="14" FontWeight="650" VerticalAlignment="Center"/>
+            </Container>
+          </Button>
+          <Button Action="Schedules" Selected="{Binding isSchedules}" AccessibleName="Schedules" HorizontalContentAlignment="Stretch" BorderWidth="0" Background="Transparent" Padding="13 10" CornerRadius="15">
+            <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="11" IsHitTestVisible="False">
+              <Image Source="icon:clock" Height="18" Width="18" VerticalAlignment="Center"/>
+              <Text Column="1" Text="Schedules" FontSize="14" FontWeight="650" VerticalAlignment="Center"/>
+            </Container>
+          </Button>
+          <Button Action="Burrows" Selected="{Binding isBurrows}" AccessibleName="Burrows" HorizontalContentAlignment="Stretch" BorderWidth="0" Background="Transparent" Padding="13 10" CornerRadius="15">
+            <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="11" IsHitTestVisible="False">
+              <Image Source="icon:folder" Height="18" Width="18" VerticalAlignment="Center"/>
+              <Text Column="1" Text="Burrows" FontSize="14" FontWeight="650" VerticalAlignment="Center"/>
+            </Container>
+          </Button>
+          <Text Text="Calendars" FontWeight="650" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" Margin="12 20 0 3"/>
+          <Repeat Source="{Binding calendars}" As="calendar" Key="{Binding calendar.id}">
+            <Button Action="ToggleCalendar" AccessibleName="{Binding calendar.access}" HorizontalContentAlignment="Stretch" Background="Transparent" BorderWidth="0" Padding="12 7" CornerRadius="13">
+              <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="10" IsHitTestVisible="False">
+                <Image Source="{Binding calendar.icon}" Width="16" Height="16" VerticalAlignment="Center"/>
+                <Container Type="Vertical Stack" Column="1" CellGap="2">
+                  <Text Text="{Binding calendar.title}" FontSize="14" FontWeight="650" TextWrapping="Wrap"/>
+                  <Text Text="{Binding calendar.meta}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap"/>
+                </Container>
+              </Container>
+            </Button>
+          </Repeat>
+          <Text Text="{Binding summary}" Foreground="{Resource CuiTextSoftBrush}" FontSize="13" Margin="12 21 6 5" TextWrapping="Wrap"/>
+          <Button Action="NewTask" Background="Transparent" BorderWidth="0" HorizontalContentAlignment="Left" Content="+   Add task" FontSize="13" Padding="12 9" CornerRadius="16"/>
+        </Container>
+        <Container Type="Grid" Column="1" RowSizes="Auto 1fr" IsVisible="{Binding browsing}" CellGap="12">
+          <Container Type="Vertical Stack" CellGap="13">
+            <Container Type="Wrap" CellGap="3" IsVisible="{Binding narrow}">
+            <Button Action="Calendar" Content="Calendar" Selected="{Binding isCalendar}" Padding="10 8" FontSize="13" Background="Transparent" BorderWidth="0" CornerRadius="16"/>
+            <Button Action="Tasks" Content="Tasks" Selected="{Binding isTasks}" Padding="10 8" FontSize="13" Background="Transparent" BorderWidth="0" CornerRadius="16"/>
+            <Button Action="Schedules" Content="Schedules" Selected="{Binding isSchedules}" Padding="10 8" FontSize="13" Background="Transparent" BorderWidth="0" CornerRadius="16"/>
+            <Button Action="Burrows" Content="Burrows" Selected="{Binding isBurrows}" Padding="10 8" FontSize="13" Background="Transparent" BorderWidth="0" CornerRadius="16"/>
+            </Container>
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Margin="0 6 0 0">
+              <Container Type="Vertical Stack" CellGap="4" VerticalAlignment="Center">
+                <Text Text="{Binding title}" FontRole="PageTitle" FontSize="{Binding titleSize}" TextWrapping="Wrap" Role="status"/>
+                <Text Text="{Binding subtitle}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap"/>
+              </Container>
+              <Container Column="1" Type="Horizontal Stack" CellGap="8" VerticalAlignment="Center">
+                <Button Action="Refresh" AccessibleName="Refresh Planner" Tooltip="Refresh" Width="35" Height="35" Padding="9" Background="Transparent" BorderWidth="0" CornerRadius="17">
+                  <Image Source="icon:refresh" Width="17" Height="17" IsHitTestVisible="False"/>
+                </Button>
+                <Button Action="New" Content="{Binding newLabel}" FontSize="14" FontWeight="650" Padding="18 9" MinHeight="39" CornerRadius="20" AccentRole="Primary"/>
+              </Container>
+            </Container>
+            <Container Type="Wrap" CellGap="10" IsVisible="{Binding isCalendar}">
+              <Container Type="Horizontal Stack" CellGap="4" VerticalAlignment="Center">
+                <Button Action="Previous" AccessibleName="Previous period" Tooltip="Previous period" Width="34" Height="34" CornerRadius="17" Padding="9">
+                  <Image Source="icon:chevron-left" Width="16" Height="16" IsHitTestVisible="False"/>
+                </Button>
+                <Button Action="Today" Content="Today" FontSize="13" CornerRadius="17" MinHeight="34" Padding="15 7"/>
+                <Button Action="Next" AccessibleName="Next period" Tooltip="Next period" Width="34" Height="34" CornerRadius="17" Padding="9">
+                  <Image Source="icon:chevron-right" Width="16" Height="16" IsHitTestVisible="False"/>
+                </Button>
+              </Container>
+              <Container Type="Horizontal Stack" CellGap="2" Padding="3" Background="{Resource CuiPanelBrush}" CornerRadius="20" VerticalAlignment="Center">
+                <Button Action="Day" Content="Day" Selected="{Binding isDay}" BorderWidth="0" FontSize="13" FontWeight="650" MinHeight="32" Background="Transparent" CornerRadius="16" Padding="12 6"/>
+                <Button Action="Week" Content="Week" Selected="{Binding isWeek}" BorderWidth="0" FontSize="13" FontWeight="650" MinHeight="32" Background="Transparent" CornerRadius="16" Padding="12 6"/>
+                <Button Action="Month" Content="Month" Selected="{Binding isMonth}" BorderWidth="0" FontSize="13" FontWeight="650" MinHeight="32" Background="Transparent" CornerRadius="16" Padding="12 6"/>
+                <Button Action="Agenda" Content="Agenda" Selected="{Binding isAgenda}" BorderWidth="0" FontSize="13" FontWeight="650" MinHeight="32" Background="Transparent" CornerRadius="16" Padding="12 6"/>
+              </Container>
+              <Button Action="Jump" Content="Go to date" Padding="12 7" FontSize="13" CornerRadius="17" VerticalAlignment="Center" Selected="{Binding jumping}"/>
+              <Button Action="Hours" IsVisible="{Binding timedGrid}" Content="{Binding hoursLabel}" Padding="12 7" FontSize="13" CornerRadius="17" VerticalAlignment="Center"/>
+            </Container>
+            <Container Type="Wrap" CellGap="7" IsVisible="{Binding jumping}">
+              <Input Type="Text" Value="{Binding jumpDate, mode=TwoWay}" AccessibleName="Go to date, year-month-day" PlaceholderText="YYYY-MM-DD" Width="156" MinHeight="36" Padding="14 8"/>
+              <Button Action="Go" Content="Go" AccentRole="Primary" MinHeight="36" CornerRadius="18" Padding="16 7"/>
+            </Container>
+            <Container Type="Wrap" CellGap="9" IsVisible="{Binding isTasks}">
+              <Container Type="Horizontal Stack" CellGap="2" Background="{Resource CuiPanelBrush}" Padding="3" CornerRadius="20">
+                <Button Action="All" Content="All" Selected="{Binding isAll}" BorderWidth="0" FontSize="13" FontWeight="650" MinHeight="32" Background="Transparent" CornerRadius="16" Padding="12 6"/>
+                <Button Action="Active" Content="Active" Selected="{Binding isActive}" BorderWidth="0" FontSize="13" FontWeight="650" MinHeight="32" Background="Transparent" CornerRadius="16" Padding="12 6"/>
+                <Button Action="Completed" Content="Completed" Selected="{Binding isCompleted}" BorderWidth="0" FontSize="13" FontWeight="650" MinHeight="32" Background="Transparent" CornerRadius="16" Padding="12 6"/>
+              </Container>
+              <Input Type="Text" Value="{Binding query, mode=TwoWay}" PlaceholderText="Find a task" AccessibleName="Search tasks" Width="204" Padding="13 8" MinHeight="36"/>
+              <Button Action="Filter" Content="Search" CornerRadius="18" Padding="13 7" MinHeight="36"/>
+              <Button Action="Clear" Content="Clear" Background="Transparent" BorderWidth="0" MinHeight="36" CornerRadius="18" IsVisible="{Binding filtered}"/>
+            </Container>
+            <Text Text="{Binding notice}" IsVisible="{Binding hasNotice}" Role="status" FontSize="14" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}"/>
+          </Container>
+          <Container Row="1" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="12">
+            <If Condition="{Binding hasGrid}">
+              <Container Type="Grid" ColumnSizes="{Binding columns}" RowSizes="{Binding rowsizes}" CellGap="4" AccessibleName="Calendar dates">
+                <Repeat Source="{Binding dates}" As="cell" Key="{Binding cell.id}" ItemRow="{Binding cell.row}" ItemColumn="{Binding cell.col}">
+                  <Container Type="Vertical Stack" Background="{Resource CuiPanelBrush}" CornerRadius="12" CellGap="3" MinHeight="{Binding cell.height}" Padding="3">
+                    <Text Text="{Binding cell.label}" IsVisible="{Binding cell.labelOnly}" FontSize="12" FontWeight="650" TextAlignment="Center" HorizontalAlignment="Center" Margin="0 7" Foreground="{Resource CuiTextSoftBrush}"/>
+                    <Button Action="Select" IsVisible="{Binding cell.dateButton}" Content="{Binding cell.label}" Selected="{Binding cell.today}" AccessibleName="{Binding cell.access}" CornerRadius="14" HorizontalAlignment="Stretch" MinHeight="29" Background="Transparent" BorderWidth="0" Padding="5 5" FontSize="13" FontWeight="650"/>
+                    <Button Action="Slot" IsVisible="{Binding cell.free}" Content="" AccessibleName="{Binding cell.access}" Tooltip="{Binding cell.access}" Background="Transparent" BorderWidth="0" Padding="0" MinHeight="32" CornerRadius="9" HorizontalAlignment="Stretch"/>
+                    <Repeat Source="{Binding cell.tiles}" As="tile" Key="{Binding tile.id}">
+                      <Button Action="Tile" AccessibleName="{Binding tile.access}" Tooltip="{Binding tile.access}" Padding="5 5" MinHeight="26" CornerRadius="8" HorizontalContentAlignment="Stretch" BorderWidth="0">
+                        <Container Type="Grid" ColumnSizes="3 1fr" CellGap="6" IsHitTestVisible="False">
+                          <Container Type="Overlay" Width="3" MinHeight="14" Background="{Binding tile.color}" CornerRadius="2"/>
+                          <Container Type="Vertical Stack" Column="1" CellGap="2">
+                            <Text Text="{Binding tile.title}" FontWeight="650" TextWrapping="Wrap" FontSize="12"/>
+                            <Text Text="{Binding tile.time}" FontSize="11" IsVisible="{Binding tile.showTime}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap"/>
+                          </Container>
+                        </Container>
+                      </Button>
+                    </Repeat>
+                  </Container>
+                </Repeat>
+              </Container>
+            </If>
+            <Text Text="{Binding listHeading}" IsVisible="{Binding hasListHeading}" FontRole="SectionTitle" FontSize="16" Margin="0 9 0 0"/>
+            <Repeat Source="{Binding items}" As="row" Key="{Binding row.id}">
+              <Container Type="Vertical Stack" CellGap="6">
+                <Text Text="{Binding row.group}" IsVisible="{Binding row.first}" FontSize="14" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" Margin="4 9 0 0"/>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" CornerRadius="17" Padding="6" Background="{Resource CuiPanelBrush}">
+                  <Button Action="Open" BorderWidth="0" Background="Transparent" HorizontalContentAlignment="Stretch" Padding="11 9" CornerRadius="13" AccessibleName="{Binding row.access}">
+                    <Container Type="Grid" ColumnSizes="4 1fr" CellGap="12" IsHitTestVisible="False">
+                      <Container Type="Overlay" Background="{Binding row.color}" CornerRadius="2" Width="4" MinHeight="32"/>
+                      <Container Type="Vertical Stack" Column="1" CellGap="4">
+                        <Text Text="{Binding row.title}" FontSize="15" FontWeight="650" TextWrapping="Wrap"/>
+                        <Text Text="{Binding row.meta}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap"/>
+                      </Container>
+                    </Container>
+                  </Button>
+                  <Container Column="1" Type="Horizontal Stack" CellGap="6" VerticalAlignment="Center" Margin="0 0 8 0">
+                    <Button Action="Schedule" Content="Schedule" IsVisible="{Binding row.offer}" FontSize="13" Padding="12 7" CornerRadius="17"/>
+                    <Button Action="Toggle" Content="{Binding row.completion}" IsVisible="{Binding row.task}" FontSize="13" Padding="12 7" CornerRadius="17"/>
+                    <Button Action="MoveUp" Content="↑" AccessibleName="Move Burrow up" IsVisible="{Binding row.up}" Padding="10 7" CornerRadius="17"/>
+                    <Button Action="MoveDown" Content="↓" AccessibleName="Move Burrow down" IsVisible="{Binding row.down}" Padding="10 7" CornerRadius="17"/>
+                  </Container>
+                </Container>
+              </Container>
+            </Repeat>
+            <Text Text="{Binding empty}" IsVisible="{Binding noItems}" Margin="5 22" FontSize="15" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap"/>
+          </Container>
+        </Container>
+        <Container Column="1" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding editing}">
+          <Container Type="Vertical Stack" MaxWidth="690" HorizontalAlignment="Stretch" CellGap="15" Padding="12 14 12 32">
+            <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="12">
+              <Button Action="Cancel" AccessibleName="Cancel and return to Planner" Tooltip="Cancel" CornerRadius="18" Padding="9" Width="36" Height="36">
+                <Image Source="icon:arrow-left" Width="17" Height="17" IsHitTestVisible="False"/>
+              </Button>
+              <Text Column="1" Text="{Binding editTitle}" FontRole="PageTitle" FontSize="23" VerticalAlignment="Center" TextWrapping="Wrap"/>
+            </Container>
+            <Text Text="{Binding context}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}"/>
+            <Container Type="Vertical Stack" CellGap="7">
+              <Text Text="Title" FontSize="14" FontWeight="650"/>
+              <Input id="planner-title" Type="Text" Value="{Binding name, mode=TwoWay}" AccessibleName="Title" PlaceholderText="Give it a title" MinHeight="43" Padding="15 11" FontSize="16"/>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="13" IsVisible="{Binding taskDraft}">
+              <Container Type="Wrap" CellGap="14">
+                <Container Type="Vertical Stack" CellGap="6">
+                  <Text Text="List" FontWeight="650" FontSize="14"/>
+                  <Input Type="Select" ItemsSource="{Binding lists}" SelectedIndex="{Binding listIndex, mode=TwoWay}" AccessibleName="Task list" MinHeight="37" Width="194" Padding="12 8"/>
+                </Container>
+                <Container Type="Vertical Stack" CellGap="6">
+                  <Text Text="Priority" FontWeight="650" FontSize="14"/>
+                  <Input Type="Select" ItemsSource="{Binding priorities}" SelectedIndex="{Binding priority, mode=TwoWay}" AccessibleName="Task priority" MinHeight="37" Width="153" Padding="12 8"/>
+                </Container>
+                <Container Type="Vertical Stack" CellGap="6">
+                  <Text Text="Estimated minutes" FontWeight="650" FontSize="14"/>
+                  <Input Type="Text" Value="{Binding minutes, mode=TwoWay}" AccessibleName="Estimated minutes" Width="160" MinHeight="37" Padding="13 9"/>
+                </Container>
+              </Container>
+              <Container Type="Wrap" CellGap="12">
+                <Container Type="Vertical Stack" CellGap="6">
+                  <Text Text="Due date" FontWeight="650" FontSize="14"/>
+                  <Input Type="Text" Value="{Binding due, mode=TwoWay}" AccessibleName="Due date" PlaceholderText="YYYY-MM-DD" MinHeight="37" Width="166" Padding="13 9"/>
+                </Container>
+                <Container Type="Vertical Stack" CellGap="6">
+                  <Text Text="Due time" FontWeight="650" FontSize="14"/>
+                  <Input Type="Text" Value="{Binding dueTime, mode=TwoWay}" AccessibleName="Due time" PlaceholderText="23:59" MinHeight="37" Width="108" Padding="13 9"/>
+                </Container>
+                <Button Action="Allocate" Content="{Binding scheduleLabel}" Selected="{Binding scheduled}" VerticalAlignment="Bottom" CornerRadius="19" MinHeight="37" Padding="16 8"/>
+              </Container>
+            </Container>
+            <Container Type="Wrap" CellGap="14" IsVisible="{Binding eventDraft}">
+              <Container Type="Vertical Stack" CellGap="6">
+                <Text Text="Calendar" FontWeight="650" FontSize="14"/>
+                <Input Type="Select" ItemsSource="{Binding writable}" SelectedIndex="{Binding calendarIndex, mode=TwoWay}" AccessibleName="Select calendar" MinHeight="37" Width="204" Padding="12 8"/>
+              </Container>
+              <Container Type="Vertical Stack" CellGap="6">
+                <Text Text="Repeat" FontWeight="650" FontSize="14"/>
+                <Input Type="Select" ItemsSource="{Binding repeats}" SelectedIndex="{Binding repeatIndex, mode=TwoWay}" AccessibleName="Repeat event" MinHeight="37" Width="167" Padding="12 8"/>
+              </Container>
+              <Button Action="AllDay" Content="All day" Selected="{Binding allDay}" VerticalAlignment="Bottom" MinHeight="37" Padding="16 8" CornerRadius="19"/>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding showTimes}" Padding="16" Background="{Resource CuiPanelBrush}" CornerRadius="18">
+              <Container Type="Wrap" CellGap="12">
+                <Container Type="Vertical Stack" CellGap="6">
+                  <Text Text="Start date" FontSize="14" FontWeight="650"/>
+                  <Input Type="Text" Value="{Binding date, mode=TwoWay}" AccessibleName="Start date" PlaceholderText="YYYY-MM-DD" MinHeight="37" Width="154" Padding="12 8"/>
+                </Container>
+                <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding showClock}">
+                  <Text Text="Starts" FontWeight="650" FontSize="14"/>
+                  <Input Type="Text" Value="{Binding start, mode=TwoWay}" AccessibleName="Start time" PlaceholderText="HH:MM" Width="94" MinHeight="37" Padding="12 8"/>
+                </Container>
+                <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding eventDraft}">
+                  <Text Text="End date" FontSize="14" FontWeight="650"/>
+                  <Input Type="Text" Value="{Binding endDate, mode=TwoWay}" AccessibleName="End date" PlaceholderText="YYYY-MM-DD" MinHeight="37" Width="154" Padding="12 8"/>
+                </Container>
+                <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding showEnd}">
+                  <Text Text="Ends" FontWeight="650" FontSize="14"/>
+                  <Input Type="Text" Value="{Binding end, mode=TwoWay}" AccessibleName="End time" PlaceholderText="HH:MM" Width="94" MinHeight="37" Padding="12 8"/>
+                </Container>
+              </Container>
+              <Container Type="Wrap" CellGap="8">
+                <Button Action="NudgeEarlier" IsVisible="{Binding showClock}" Content="−15 min" AccessibleName="Move 15 minutes earlier" CornerRadius="15" FontSize="12" Padding="11 6"/>
+                <Button Action="NudgeLater" IsVisible="{Binding showClock}" Content="+15 min" AccessibleName="Move 15 minutes later" CornerRadius="15" FontSize="12" Padding="11 6"/>
+                <Text Text="{Binding preview}" Role="status" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}"/>
+              </Container>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding eventDraft}">
+              <Text Text="Location" FontSize="14" FontWeight="650"/>
+              <Input Type="Text" Value="{Binding location, mode=TwoWay}" AccessibleName="Location" PlaceholderText="Add a location" MinHeight="38" Padding="14 9"/>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding hasNotes}">
+              <Text Text="Notes" FontSize="14" FontWeight="650"/>
+              <Input Type="Text" Value="{Binding notes, mode=TwoWay}" AccessibleName="Notes" PlaceholderText="Add details" MinHeight="74" MaxHeight="180" AcceptsReturn="True" TextWrapping="Wrap" Padding="15 12"/>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding grouping}">
+              <Text Text="{Binding membersLabel}" FontSize="15" FontWeight="650" TextWrapping="Wrap"/>
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsVisible="{Binding hasOptions}">
+                <Input Type="Select" ItemsSource="{Binding options}" SelectedIndex="{Binding optionIndex, mode=TwoWay}" AccessibleName="Choose a planning item" HorizontalAlignment="Stretch" MinHeight="38" Padding="12 8"/>
+                <Button Column="1" Action="Add" Content="Add" AccessibleName="Add chosen reference" CornerRadius="19" MinHeight="38" Padding="18 8"/>
+              </Container>
+              <Repeat Source="{Binding links}" As="link" Key="{Binding link.id}">
+                <Container Type="Grid" ColumnSizes="1fr Auto" Background="{Resource CuiPanelBrush}" CornerRadius="16" Padding="11" CellGap="8">
+                  <Button Action="Visit" IsEnabled="{Binding link.canVisit}" AccessibleName="{Binding link.access}" HorizontalContentAlignment="Stretch" Background="Transparent" Padding="6" CornerRadius="12" BorderWidth="0">
+                    <Container Type="Vertical Stack" CellGap="5" IsHitTestVisible="False">
+                      <Text Text="{Binding link.title}" TextWrapping="Wrap" FontSize="14" FontWeight="650"/>
+                      <Text Text="{Binding link.meta}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}"/>
+                    </Container>
+                  </Button>
+                  <Container Column="1" Type="Horizontal Stack" CellGap="4" VerticalAlignment="Center">
+                    <Button Action="Earlier" Content="↑" IsVisible="{Binding link.up}" AccessibleName="Move earlier" CornerRadius="16" Padding="9 6"/>
+                    <Button Action="Later" Content="↓" IsVisible="{Binding link.down}" AccessibleName="Move later" CornerRadius="16" Padding="9 6"/>
+                    <Button Action="Detach" Content="Remove" AccessibleName="Remove reference only" CornerRadius="16" Padding="11 7" FontSize="13"/>
+                  </Container>
+                </Container>
+              </Repeat>
+              <Text Text="{Binding activity}" Foreground="{Resource CuiTextSoftBrush}" FontSize="13" TextWrapping="Wrap"/>
+            </Container>
+            <Text Text="{Binding notice}" IsVisible="{Binding hasNotice}" Role="status" FontSize="14" TextWrapping="Wrap" Foreground="{Resource CuiErrorBrush}"/>
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="9" IsVisible="{Binding ordinary}">
+              <Button Action="Remove" IsVisible="{Binding existing}" Content="Delete" AccessibleName="Review deletion" Background="Transparent" BorderWidth="0" Foreground="{Resource CuiErrorBrush}" HorizontalAlignment="Left" Padding="12 8" MinHeight="38" CornerRadius="19"/>
+              <Container Type="Horizontal Stack" Column="1" CellGap="8">
+                <Button Action="Cancel" Content="Cancel" MinHeight="38" CornerRadius="19" Padding="17 9"/>
+                <Button Action="Save" Content="{Binding saveLabel}" AccentRole="Primary" MinHeight="38" CornerRadius="19" Padding="18 9"/>
+              </Container>
+            </Container>
+            <Container Type="Vertical Stack" IsVisible="{Binding confirming}" Background="{Resource CuiPanelBrush}" Padding="16" CornerRadius="18" CellGap="12">
+              <Text Text="{Binding question}" FontSize="15" TextWrapping="Wrap"/>
+              <Container Type="Wrap" CellGap="8">
+                <Button Action="Keep" Content="Keep" Padding="15 8" CornerRadius="17"/>
+                <Button Action="Confirm" Content="Delete" AccentRole="Negative" Padding="15 8" CornerRadius="17"/>
+              </Container>
+            </Container>
+          </Container>
+        </Container>
+      </Container>
+    </Page>
+  </Theme>
+</Cui>

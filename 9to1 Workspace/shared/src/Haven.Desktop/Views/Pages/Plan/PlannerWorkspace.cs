@@ -1,0 +1,322 @@
+using System.ComponentModel;
+using System.Globalization;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Threading;
+using CakeOS.Cui;
+using CakeOS.Cui.Language;
+using CakeOS.Cui.Runtime;
+using CakeOS.Cui.Themes;
+using Haven.Application;
+using Haven.Core;
+using Haven.Desktop.Services;
+using Haven.Desktop.Views.Pages.Home;
+using Row = System.Collections.Generic.Dictionary<string, object?>;
+
+namespace Haven.Desktop.Views.Pages.Plan;
+
+/// <summary>Haven provides the profile and operation lifetime. Planner owns every dated record.</summary>
+internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceContent, ICuiActionDispatcher
+{
+    private readonly IPlannerRepository _store;
+    private readonly PlannerStructuredEntityService _entities;
+    private readonly HavenLayoutPreferences<PlannerGroups> _groups;
+    private readonly WorkspaceAction _run;
+    private readonly CuiViewModel _vm = new();
+    private readonly CuiControlLoader _loader = new(HomeAppsCuiDocument.CreateControlRegistry());
+    private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(30) };
+    private readonly CancellationTokenSource _lifetime = new();
+    private static readonly TimeZoneInfo Zone = TimeZoneInfo.Local;
+    private static readonly CultureInfo Format = CultureInfo.InvariantCulture;
+    private DateOnly _day = Today;
+    private string _section = "Calendar", _view = "Month", _filter = "All", _search = "";
+    private bool _narrow, _hours, _busy, _active, _jump, _setting, _changed, _confirm, _disposed;
+    private IReadOnlyList<PlannerCalendar> _calendars = [];
+    private IReadOnlyList<PlannerCollection> _collections = [];
+    private IReadOnlyList<PlannerEvent> _events = [];
+    private IReadOnlyList<PlannerTask> _tasks = [];
+    private IReadOnlyList<PlannerStructuredEntityEnvelope> _schedules = [];
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
+    private static bool CanEdit(PlannerCalendar item) => item.Provider == CalendarProviderKind.Local &&
+        item.AccountId is null && item.Permission is CalendarPermission.Owner or CalendarPermission.Writer;
+    private PlannerCalendar[] Writable => _calendars.Where(CanEdit).ToArray();
+    private bool Editing => _editor.Length != 0;
+    private bool Grouping => _editor is "Schedule" or "Burrow";
+    private void Set(string key, object value) => _vm.Set(key, value);
+    private string Field(string key) => _vm.Get(key)?.ToString()?.Trim() ?? "";
+    private int Index(string key) => _vm.Get(key) is int n ? n : -1;
+    private void Notice(string text)
+    {
+        Set("notice", text);
+        Set("hasNotice", text.Length != 0);
+    }
+
+    internal PlannerWorkspace(IPlannerRepository store, PlannerStructuredEntityService entities, WorkspaceAction run,
+        HavenLayoutPreferences<PlannerGroups> groups)
+    {
+        _store = store;
+        _entities = entities;
+        _run = run;
+        _groups = groups;
+        _loader.SetSurface("Planner");
+        _loader.SetAppearance(CuiThemeScopeApplier.DetectAppearance());
+        _loader.SetBindingContext(_vm);
+        _loader.SetActionDispatcher(this);
+        foreach (var key in ("name location notes date start endDate end minutes due dueTime preview activity membersLabel " +
+            "question editTitle saveLabel context query scheduleLabel").Split(' ')) Set(key, "");
+        foreach (var key in "lists writable options".Split(' ')) Set(key, Array.Empty<string>());
+        foreach (var key in "listIndex calendarIndex optionIndex priority repeatIndex".Split(' ')) Set(key, -1);
+        foreach (var key in ("taskDraft eventDraft hasNotes grouping allDay scheduled existing confirming " +
+            "hasOptions ordinary showClock showEnd showTimes").Split(' ')) Set(key, false);
+        Set("links", Array.Empty<Row>());
+        Set("priorities", Enum.GetNames<PlannerPriority>());
+        Set("repeats", new[] { "Never", "Daily", "Weekly", "Monthly", "Yearly" });
+        Set("jumpDate", Iso(_day));
+        Notice("");
+        Present();
+        using var resource = GetType().Assembly.GetManifestResourceStream("Haven.Desktop.Planner.cui")
+            ?? throw new InvalidDataException("The Planner view is missing.");
+        using var reader = new StreamReader(resource);
+        var parser = new CuiRichParser();
+        var document = parser.Parse(reader.ReadToEnd(), "Planner.cui");
+        var view = _loader.TryLoad(document);
+        var errors = parser.Diagnostics.Diagnostics.Concat(view.Diagnostics)
+            .Where(x => x.Severity == CuiDiagnosticSeverity.Error).ToArray();
+        if (view.Root is null || errors.Length != 0)
+        {
+            foreach (var error in errors.Take(5)) Console.Error.WriteLine("[Planner CUI] " + error);
+            _loader.Dispose();
+            throw new InvalidDataException("Could not load Planner.");
+        }
+        _loader.WireBindings(view.Root);
+        Content = view.Root;
+        _vm.PropertyChanged += FieldChanged;
+        _clock.Tick += Tick;
+        SizeChanged += (_, _) =>
+        {
+            var narrow = Bounds.Width is > 0 and < 940;
+            if (narrow == _narrow || _disposed) return;
+            _narrow = narrow;
+            if (narrow && _view == "Week") _view = "Agenda";
+            Present();
+        };
+        KeyDown += OnPlannerKey;
+    }
+
+    bool ILocalWorkspaceContent.CanLeave => !_busy && !_changed && _loader.WhenActionsIdleAsync().IsCompletedSuccessfully;
+    Task ILocalWorkspaceContent.FinishAsync() => _loader.WhenActionsIdleAsync();
+
+    public async Task ActivateAsync(CancellationToken token)
+    {
+        _active = true;
+        _clock.Start();
+        await ObserveAsync(async ct =>
+        {
+            await Task.Run(() => _store.EnsureDefaultsAsync(ct), ct);
+            await RefreshAsync(ct);
+        }, token);
+    }
+
+    public void Deactivate()
+    {
+        _active = false;
+        _clock.Stop();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        Deactivate();
+        _lifetime.Cancel();
+        _clock.Tick -= Tick;
+        _vm.PropertyChanged -= FieldChanged;
+        _loader.Dispose();
+        _lifetime.Dispose();
+        Content = null;
+    }
+
+    private async void Tick(object? sender, EventArgs e)
+    {
+        if (_busy || !_active || !IsEffectivelyVisible) return;
+        if (Editing)
+        {
+            if (_editor == "Schedule") ScheduleProgress();
+            return;
+        }
+        await _run(() => ObserveAsync(RefreshAsync, _lifetime.Token));
+    }
+
+    private async void OnPlannerKey(object? sender, KeyEventArgs e)
+    {
+        if (!_active || e.Handled || _busy) return;
+        var command = (e.Key, e.KeyModifiers) switch
+        {
+            (Key.S, KeyModifiers.Control) when Editing && !_confirm => "Save",
+            (Key.Escape, KeyModifiers.None) when _confirm => "Keep",
+            (Key.Escape, KeyModifiers.None) when Editing && !_changed => "Cancel",
+            (Key.Enter, KeyModifiers.None) when !Editing && _jump => "Go",
+            (Key.Enter, KeyModifiers.None) when !Editing && _section == "Tasks" => "Filter",
+            (Key.Left, KeyModifiers.Alt) when !Editing && _section == "Calendar" => "Previous",
+            (Key.Right, KeyModifiers.Alt) when !Editing && _section == "Calendar" => "Next",
+            _ => null
+        };
+        if (command is null) return;
+        e.Handled = true;
+        await DispatchAsync("planner." + command, null);
+    }
+
+    private async Task ObserveAsync(Func<CancellationToken, Task> action, CancellationToken token)
+    {
+        if (_busy || !_active) return;
+        _busy = true;
+        try { await action(token); }
+        catch (OperationCanceledException) when (!_active || token.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            if (_active)
+                Notice(ex is ArgumentException or InvalidOperationException or FormatException or InvalidDataException ?
+                    ex.Message : "Planner could not complete that change. Refresh to check the saved records.");
+        }
+        finally { _busy = false; }
+    }
+
+    public async ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
+    {
+        if (!_active || _busy || !command.StartsWith("planner.", StringComparison.Ordinal)) return;
+        await _run(() => ObserveAsync(async token =>
+        {
+            Notice("");
+            var action = command[8..];
+            if (Editing)
+            {
+                await EditActionAsync(action, parameter, token);
+                return;
+            }
+            switch (action)
+            {
+                case "Calendar" or "Tasks" or "Schedules" or "Burrows":
+                    _section = action;
+                    _jump = false;
+                    break;
+                case "Day" or "Week" or "Month" or "Agenda": _view = action; break;
+                case "Today": _day = Today; break;
+                case "Previous" or "Next":
+                    var step = action == "Next" ? 1 : -1;
+                    _day = _view switch
+                    {
+                        "Month" => _day.AddMonths(step),
+                        "Day" => _day.AddDays(step),
+                        _ => _day.AddDays(step * 7)
+                    };
+                    break;
+                case "Jump": _jump = !_jump; Set("jumpDate", Iso(_day)); Present(); return;
+                case "Go": _day = ParseDate(Field("jumpDate")); _jump = false; break;
+                case "Hours": _hours = !_hours; Present(); return;
+                case "New":
+                    if (_section is "Burrows" or "Schedules") await OpenGroupAsync(_section == "Burrows", null, token);
+                    else if (_section == "Tasks") EditTask(null, false);
+                    else EditEvent(null, _day, 9);
+                    return;
+                case "NewTask": _section = "Tasks"; EditTask(null, false); return;
+                case "All" or "Active" or "Completed": _filter = action; Present(); return;
+                case "Filter": _search = Field("query"); Present(); return;
+                case "Clear": _search = ""; _filter = "All"; Set("query", ""); Present(); return;
+                case "ToggleCalendar" when parameter is Guid id:
+                    var shown = _calendars.Single(x => x.Id == id);
+                    var current = (await _store.GetCalendarsAsync(false, token)).SingleOrDefault(x => x.Id == id);
+                    if (current != shown) throw Changed();
+                    await _store.UpsertCalendarAsync(shown with
+                        { IsVisible = !shown.IsVisible, UpdatedAt = DateTimeOffset.UtcNow }, token);
+                    break;
+                case "Select" when parameter is Cell date: _day = date.Date; _view = "Day"; break;
+                case "Slot" when parameter is Cell slot: EditEvent(null, slot.Date, slot.Hour); return;
+                case "Open" or "Tile" when parameter is Pick item: await OpenAsync(item, token); return;
+                case "Schedule" when parameter is Pick item: EditTask(await CurrentTaskAsync(item, token), true); return;
+                case "Toggle" when parameter is Pick item: await ToggleAsync(item, token); break;
+                case "MoveUp" or "MoveDown" when parameter is Pick item:
+                    await MoveBurrowAsync(item.Id, action == "MoveUp" ? -1 : 1, token);
+                    break;
+                case "Refresh": break;
+                default: throw new InvalidOperationException("Choose a current Planner item.");
+            }
+            await RefreshAsync(token);
+        }, cancellationToken));
+    }
+
+    private async Task RefreshAsync(CancellationToken token)
+    {
+        var (first, count) = Period();
+        // All-day events use their original calendar dates. Include enough
+        // margin for provider offsets before projecting into the visible days.
+        var from = StartOfDay(first.AddDays(-2));
+        var to = StartOfDay(first.AddDays(count + 2));
+        var loaded = await Task.Run(async () =>
+        {
+            var calendars = await _store.GetCalendarsAsync(false, token);
+            var collections = await _store.GetCollectionsAsync(false, token);
+            var tasks = await _store.GetTasksAsync(new(IncludeCompleted: true), token);
+            var events = await _store.GetEventsAsync(from, to, null, token);
+            var schedules = new List<PlannerStructuredEntityEnvelope>();
+            string? cursor = null;
+            do
+            {
+                var page = await _entities.ListAsync(new(PlannerStructuredEntityKind.Schedule,
+                    PageSize: 100, ContinuationToken: cursor), token);
+                schedules.AddRange(page.Items);
+                cursor = page.ContinuationToken;
+            } while (cursor is not null);
+            return (calendars, collections, tasks, events, schedules);
+        }, token);
+        if (!_active) return;
+        _calendars = loaded.calendars;
+        _collections = loaded.collections;
+        _tasks = loaded.tasks.Where(x => x.Status != PlannerTaskStatus.Cancelled).ToArray();
+        _events = loaded.events.Where(x => _calendars.Any(c => c.Id == x.CalendarId && c.IsVisible)).ToArray();
+        _schedules = loaded.schedules;
+        if (_groups.Current is null || _section == "Burrows") await _groups.RestoreAsync(token);
+        Present();
+    }
+
+    private void Present()
+    {
+        if (_disposed) return;
+        Set("narrow", _narrow);
+        Set("sidebar", !_narrow && !Editing);
+        Set("outerGap", _narrow || Editing ? 0 : 23);
+        Set("pageMargin", _narrow ? "13" : "19 16 25 19");
+        Set("titleSize", _narrow ? 20 : 25);
+        Set("editing", Editing);
+        Set("browsing", !Editing);
+        if (Editing) return;
+        var now = DateTimeOffset.Now;
+        var unscheduled = _tasks.Where(x => x.StartsAt is null && x.Status != PlannerTaskStatus.Completed).ToArray();
+        Set("summary", $"{unscheduled.Length} unscheduled · {_tasks.Count(t => t.DueAt < now && t.Status != PlannerTaskStatus.Completed)} overdue");
+        Set("calendars", _calendars.Select(c => new Row
+        {
+            ["id"] = c.Id, ["title"] = c.Name,
+            ["meta"] = $"{c.Provider} · {(CanEdit(c) ? "Editable" : "View only")} · {(c.IsVisible ? "On" : "Off")}",
+            ["access"] = (c.IsVisible ? "Hide " : "Show ") + c.Name,
+            ["icon"] = c.IsVisible ? "icon:check-circle" : "icon:calendar"
+        }).ToArray());
+        foreach (var key in new[] { "Calendar", "Tasks", "Schedules", "Burrows" }) Set("is" + key, _section == key);
+        foreach (var key in new[] { "Month", "Week", "Day", "Agenda" }) Set("is" + key, _view == key);
+        foreach (var key in new[] { "All", "Active", "Completed" }) Set("is" + key, _filter == key);
+        Set("jumping", _jump && _section == "Calendar");
+        Set("filtered", _filter != "All" || _search.Length > 0 || Field("query").Length > 0);
+        Set("newLabel", _section switch
+        {
+            "Calendar" => "+  New event", "Tasks" => "+  Add task", "Schedules" => "+  New schedule", _ => "+  New Burrow"
+        });
+        Set("title", _section == "Calendar" ? PeriodLabel() : _section);
+        Set("subtitle", _section switch
+        {
+            "Calendar" => Zone.Id + "  ·  " + (_view == "Month" ? "Choose a day to see its times" :
+                _view == "Agenda" ? "Next seven days" : "Choose a free time to add an event"),
+            "Tasks" => "Ordered by due date" + (_search.Length == 0 ? "" : "  ·  Matching “" + _search + "”"),
+            "Schedules" => "Timetables built from your events and scheduled tasks",
+            _ => "Keep related tasks, events and schedules together"
+        });
+        PresentRows(unscheduled);
+    }
+}

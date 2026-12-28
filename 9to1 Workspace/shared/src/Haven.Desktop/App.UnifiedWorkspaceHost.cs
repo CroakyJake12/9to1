@@ -527,6 +527,13 @@ public sealed partial class App
                 NativeAppContentRegistry.NativeAppContentRegistrations.Build(files, spaces, stacks.Alongside(build), boards, canvas, present, write, mesh, games)
                     .Append(DataBrowseAppContentFactory.Registration(data))
                     .Append(AutomationsBrowseAppContentFactory.Registration(automations))
+                    .Append(ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
+                        "plan", "Planner", HavenAppRouteKind.Plan, (actor, run) =>
+                            new Views.Pages.Plan.PlannerWorkspace(_services.GetRequiredService<IPlannerRepository>(),
+                                _services.GetRequiredService<PlannerStructuredEntityService>(), run,
+                                new HavenLayoutPreferences<Views.Pages.Plan.PlannerGroups>(
+                                    _services.GetRequiredService<IVersionedSettingsStore>(), actor.ProfileId, "planner-groups",
+                                    ObserveAppearanceAuthorityAsync, EnsureLayoutStoreAsync, new([]), groups => groups.Valid))))
                     .Append(ModelWorkspaceAppContentFactory.Voice(_services, _home, _appLifetime, _windowLifetime))
                     .Append(ModelWorkspaceAppContentFactory.Train(_services, _home, _appLifetime, _windowLifetime)), () => IsCurrent);
             var catalogue = _app.RetainOriginalModelCatalogueRegistry(_services.GetRequiredService<IServiceProvider>());
