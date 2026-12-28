@@ -13,7 +13,6 @@ namespace Haven.Desktop.Views.Pages.Home;
 internal sealed partial class HomeSettingsDestinationPage
 {
     private sealed record SideDrag(IPointer Pointer, Button Handle, SideRow Item, bool Insert, Point Start);
-    private CuiContainerControl? _sideLine;
     private readonly TranslateTransform _sideLineOffset = new();
     private SideDrag? _sideGesture;
     private bool _sideDragging;
@@ -59,12 +58,16 @@ internal sealed partial class HomeSettingsDestinationPage
             new Rect(p, element.Bounds.Size).Contains(point);
         var zone = this.GetVisualDescendants().OfType<Control>()
             .FirstOrDefault(control => control.Name == "side-rows" && Contains(control));
-        if (paint && _sideLine is { } line) line.IsVisible = false;
-        if (zone is null || _layoutDragPlane is not { } overlay) return null;
+        int? Clear()
+        {
+            if (paint) _bindings.Set("SideLine", false);
+            return null;
+        }
+        if (zone is null || _layoutDragPlane is not { } overlay) return Clear();
 
         var rows = PreviewRows();
         var from = gesture.Insert ? -1 : rows.IndexOf(gesture.Item);
-        if (!gesture.Insert && from < 0) return null;
+        if (!gesture.Insert && from < 0) return Clear();
         var slot = rows.Count;
         Button? target = null;
         var bottom = true;
@@ -84,16 +87,18 @@ internal sealed partial class HomeSettingsDestinationPage
             rows.RemoveAt(from);
             if (slot > from) slot--;
         }
-        if (target is null || gesture.Item.Divider && !DividerFits(rows, slot)) return null;
+        if (target is null || gesture.Item.Divider && !DividerFits(rows, slot)) return Clear();
 
         // Position one straight line in the drag layer. Changing the border
         // of the button under the pointer used to move the hit boundary.
-        if (paint && _sideLine is { } marker && target.TranslatePoint(default, overlay) is { } anchor)
+        if (paint)
         {
+            if (target.TranslatePoint(default, overlay) is not { } anchor) return Clear();
+            var scale = CuiInterfaceScale.For(this);
             _sideLineOffset.X = anchor.X;
-            _sideLineOffset.Y = anchor.Y + (bottom ? target.Bounds.Height : 0) - marker.Height / 2;
-            marker.Width = target.Bounds.Width;
-            marker.IsVisible = true;
+            _sideLineOffset.Y = anchor.Y + (bottom ? target.Bounds.Height : 0) - 1.5 * scale;
+            _bindings.Set("SideLineWidth", CuiInterfaceScale.LogicalWidth(target.Bounds.Width, scale));
+            _bindings.Set("SideLine", true);
         }
         return slot;
     }
@@ -193,7 +198,7 @@ internal sealed partial class HomeSettingsDestinationPage
     private void EndSidebarDrag()
     {
         if (_sideGesture is not { } gesture) return;
-        if (_sideLine is { } marker) marker.IsVisible = false;
+        _bindings.Set("SideLine", false);
         _sideGesture = null;
         if (_sideDragging) HideLayoutDrag(gesture.Handle);
         _sideDragging = false;

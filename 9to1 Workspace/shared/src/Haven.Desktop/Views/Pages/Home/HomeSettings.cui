@@ -1348,7 +1348,7 @@
             </Container>
           </Container>
           <Container ID="settings-drag-plane" Type="Overlay" Layer="12" IsHitTestVisible="False">
-            <Container ID="sidebar-drop-line" Type="Overlay" HorizontalAlignment="Left" VerticalAlignment="Top" IsVisible="False" Height="3" CornerRadius="0" Background="{Resource CuiAccentBrush}" />
+            <Container ID="sidebar-drop-line" Type="Overlay" HorizontalAlignment="Left" VerticalAlignment="Top" IsVisible="{Binding SideLine}" Width="{Binding SideLineWidth}" Height="3" CornerRadius="0" Background="{Resource CuiAccentTextForegroundBrush}" />
             <Container ID="settings-drag-copy" IsVisible="{Binding LayoutDragging}" Type="Horizontal Stack" HorizontalAlignment="Left" VerticalAlignment="Top" CellGap="9" Padding="13 9" CornerRadius="20" Background="{Resource CuiPanel2Brush}">
               <Image ID="settings-drag-marker" Source="{Binding LayoutDragIcon}" Width="19" Height="19" VerticalAlignment="Center" />
               <Text ID="settings-drag-name" Text="{Binding LayoutDragName}" FontSize="13" FontWeight="SemiBold" MaxWidth="180" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />

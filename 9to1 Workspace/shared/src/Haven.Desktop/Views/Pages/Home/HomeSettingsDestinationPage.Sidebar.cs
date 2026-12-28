@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using CakeOS.Cui.Runtime;
 using Haven.Desktop.Services;
 
 namespace Haven.Desktop.Views.Pages.Home;
@@ -28,7 +29,12 @@ internal sealed partial class HomeSettingsDestinationPage
 
     private void RegisterSidebarEditor()
     {
-        _loader.BindAuthoredControl("sidebar-drop-line", _ => _sideLine = new("Overlay") { RenderTransform = _sideLineOffset });
+        _bindings.Set("SideLine", false);
+        _bindings.Set("SideLineWidth", 200d);
+        _loader.BindAuthoredControl("sidebar-drop-line", _ => new CuiContainerControl("Overlay")
+        {
+            RenderTransform = _sideLineOffset
+        });
         _loader.BindAuthoredControl("side-name", _ => _sideName);
         _loader.BindAuthoredControl("side-url", _ => _sideUrl);
         _loader.BindAuthoredControl("side-filter", _ => _sideFilter);
