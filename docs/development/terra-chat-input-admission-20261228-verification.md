@@ -90,3 +90,33 @@ preserve the Task follow-up path; no Task send permission, behavior or source
 ledger is changed. Both helper call sites audited. Guard released; no fixture
 compile, local app or provider execution yet. Corrected source requires a new
 serial guarded build.
+
+### Corrected exact build and local actual verification (2026-12-28 23:02 UTC)
+
+Corrected source 609738e2cf07a9e185fb3ad8da2ce66316d2d718: serial guarded generic
+desktop Release exit0 172.7s min available16520MiB floor8192; fixture compile exit0.
+Actual repository-only fixture pass exit0: 13 exact before/after canonical storage
+hash-equal refusals/cancellation; genuine user/turn/version/pending attachment
+claim, canonical rename/pin/compaction retained, frozen IDs, no row recreation,
+original branch context pinned and competing fork claim one actual receipt/one
+typed refusal. No assistant ID/model/provider/tool/grant. First fixture's result
+serialization issue (success tried to read refusal message getter) preserved
+and a new independently hash-matched synthetic profile re-run with evidence-only
+fix. Both fixture compiles guarded, no app code changed after successful build.
+
+Actual native no-send representative regression passed: separate synthetic profile
+55 SHA checked, ordinary root unsent draft edit/autosave/normal close/cold restore;
+exact Team URI same root, branch selector fork, independent local edit/normal
+departure and cold fork restore, Team Main returns ordinary root draft, final
+normal close. Three exit0; all original 3 user messages, 4 unanswered turns,
+4 attachments and original/derived file hashes maintained. Team fork edit was
+local until departure; instant autosave not claimed. All private virtual displays
+stopped. Evidence:
+`~/.local/state/9to1-operations/terra-chat-input-admission-20261228-evidence/609738e2c/`
+contains AUDIT.md, SHA256SUMS, artifact hashes, exact build guards, actual
+storage receipt, fixture source and screenshots/checkpoints.
+
+This admits the exact compiled storage prerequisite and native no-send regression
+only. Live model-powered send/accepted callback, response/stop/queue/approval/
+usage, close during an actual send, Android and whole product visual acceptance
+remain unverified. No user profile or provider was touched.
