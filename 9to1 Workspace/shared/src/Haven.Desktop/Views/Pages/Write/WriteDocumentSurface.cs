@@ -527,9 +527,10 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             }
             if (!string.IsNullOrWhiteSpace(section.Footer))
             {
-                var rect = new HavenRect(absolute.X + marginLeft, absolute.Bottom - marginBottom / 2 - 16 * _zoom, textWidth, 16 * _zoom);
+                var footerWidth = Math.Max(1, textWidth - (setup.ShowPageNumbers ? 68 * _zoom : 0));
+                var rect = new HavenRect(absolute.X + marginLeft, absolute.Bottom - marginBottom / 2 - 16 * _zoom, footerWidth, 16 * _zoom);
                 context.Add(new HavenTextCommand(rect,
-                    new HavenTextLayout(section.Footer, "Montserrat", 10 * _zoom, 500, textWidth), brush, opacity));
+                    new HavenTextLayout(section.Footer, "Montserrat", 10 * _zoom, 500, footerWidth), brush, opacity));
             }
             if (lastPageBySection.TryGetValue(section.Id, out var lastPage) && lastPage == pageIndex)
             {
@@ -547,9 +548,12 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             }
             if (setup.ShowPageNumbers)
             {
-                var rect = new HavenRect(absolute.X + marginLeft, absolute.Bottom - marginBottom / 2 - 16 * _zoom, textWidth, 16 * _zoom);
+                var number = FormatPageNumber(PageNumberValueFor(section, page, pageIndex), setup.PageNumberFormat);
+                var numberWidth = Math.Min(textWidth, Math.Max(14, 8 * number.Length) * _zoom);
+                var rect = new HavenRect(absolute.Right - marginRight - numberWidth,
+                    absolute.Bottom - marginBottom / 2 - 16 * _zoom, numberWidth, 16 * _zoom);
                 context.Add(new HavenTextCommand(rect,
-                    new HavenTextLayout(FormatPageNumber(PageNumberValueFor(section, page, pageIndex), setup.PageNumberFormat), "Montserrat", 10 * _zoom, 500, textWidth, CenterVertically: true), brush, opacity));
+                    new HavenTextLayout(number, "Montserrat", 10 * _zoom, 500, numberWidth, CenterVertically: true), brush, opacity));
             }
         }
     }
@@ -848,7 +852,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         void AdvancePage(SectionGeometry geom)
         {
             columnIndex = 0;
-            if (twoUp && slot == 0 && currentGeom?.PageWidth == geom.PageWidth)
+            if (twoUp && slot == 0)
             {
                 slot = 1;
             }
@@ -1046,6 +1050,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     private int PageNumberValueFor(NotesSection section, HavenRect page, int pageIndex)
     {
         var setup = _editor!.EffectivePageSetup(section);
+        if (section.PageSetup is null) return Math.Max(1, setup.PageNumberStart) + pageIndex;
         var sectionPageIndex = 0;
         for (var index = 0; index < pageIndex; index++)
         {

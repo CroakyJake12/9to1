@@ -34,11 +34,43 @@ internal static class NotesDocxFormatService
         string? activeNumId = null;
         NotesBlock? activeChecklist = null;
 
+        async Task CompleteSectionAsync(XElement? properties)
+        {
+            if (page.Blocks.Count == 0) page.Blocks.Add(NotesBlock.CreateParagraph());
+            var setup = section.PageSetup ?? document.PageSetup;
+            ReadSectionProperties(properties, setup);
+            section.StartOnNewPage = document.Sections.Count > 1 && Val(properties?.Element(W + "type")) != "continuous";
+            await ReadHeaderFooterAsync(archive, properties, relationships, section, setup, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Intermediate section properties belong to the final paragraph of
+        // that section. The final section uses the body-level element.
+        XElement? boundary = null;
         foreach (var element in body.Elements())
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (boundary is not null)
+            {
+                await CompleteSectionAsync(boundary).ConfigureAwait(false);
+                section = new NotesSection { Title = $"Section {document.Sections.Count + 1}", PageSetup = new NotesPageSetup() };
+                document.Sections.Add(section);
+                page = section.Pages[0];
+                page.Blocks.Clear();
+                activeList = activeChecklist = null;
+                activeNumId = null;
+                boundary = null;
+            }
             if (element.Name == W + "p")
             {
+                var paragraphProperties = element.Element(W + "pPr");
+                boundary = paragraphProperties?.Element(W + "sectPr");
+                var paragraphStyle = Val(paragraphProperties?.Element(W + "pStyle"));
+                if (paragraphStyle == "WriteSectionTitle" && page.Blocks.Count == 0 && ParagraphText(element) is { Length: > 0 } title)
+                {
+                    section.Title = title;
+                    continue;
+                }
+                if (paragraphStyle == "WriteSectionBreak" && boundary is not null && ParagraphText(element).Length == 0) continue;
                 var numPr = element.Element(W + "pPr")?.Element(W + "numPr");
                 var numId = Val(numPr?.Element(W + "numId"));
                 var level = ParseInt(Val(numPr?.Element(W + "ilvl")), 0, 0, 8);
@@ -94,9 +126,7 @@ internal static class NotesDocxFormatService
             }
         }
 
-        if (page.Blocks.Count == 0) page.Blocks.Add(NotesBlock.CreateParagraph());
-        ReadSectionProperties(body.Element(W + "sectPr"), document.PageSetup);
-        await ReadHeaderFooterAsync(archive, body.Element(W + "sectPr"), relationships, section, document.PageSetup, cancellationToken).ConfigureAwait(false);
+        await CompleteSectionAsync(boundary ?? body.Element(W + "sectPr")).ConfigureAwait(false);
         return document;
     }
 
@@ -108,31 +138,42 @@ internal static class NotesDocxFormatService
         {
             var context = new WriteContext();
             var body = new XElement(W + "body");
-            foreach (var section in document.Sections)
+            for (int index = 0; index < document.Sections.Count; index++)
             {
-                if (!string.IsNullOrWhiteSpace(section.Title) && !section.Title.Equals("Section 1", StringComparison.OrdinalIgnoreCase))
-                    body.Add(WritePlainParagraph(section.Title, "Heading1", new NotesParagraphFormat(), context));
-
+                cancellationToken.ThrowIfCancellationRequested();
+                var section = document.Sections[index];
+                var before = body.LastNode;
+                if (!string.IsNullOrWhiteSpace(section.Title) && !section.Title.Equals($"Section {index + 1}", StringComparison.OrdinalIgnoreCase))
+                    body.Add(WritePlainParagraph(section.Title, "WriteSectionTitle", new NotesParagraphFormat(), context));
                 foreach (var page in section.Pages)
-                foreach (var block in page.Blocks.OrderBy(value => value.Order))
-                    WriteBlock(body, block, context);
-            }
+                    foreach (var block in page.Blocks.OrderBy(value => value.Order))
+                        WriteBlock(body, block, context);
 
-            var primarySection = document.Sections.FirstOrDefault();
-            var sectionProperties = WriteSectionProperties(document.PageSetup, context, primarySection);
-            body.Add(sectionProperties);
+                var properties = WriteSectionProperties(section.PageSetup ?? document.PageSetup, context, section, index + 1);
+                if (index == document.Sections.Count - 1)
+                {
+                    body.Add(properties);
+                    continue;
+                }
+                if (ReferenceEquals(body.LastNode, before) || body.LastNode is not XElement last || last.Name != W + "p")
+                    body.Add(WritePlainParagraph("", "WriteSectionBreak", new NotesParagraphFormat(), context));
+                var paragraph = (XElement)body.LastNode!;
+                var pPr = paragraph.Element(W + "pPr");
+                if (pPr is null) paragraph.AddFirst(pPr = new XElement(W + "pPr"));
+                pPr.Add(properties);
+            }
+            if (document.Sections.Count == 0)
+                body.Add(WriteSectionProperties(document.PageSetup, context, new NotesSection(), 1));
             var root = new XElement(W + "document", new XAttribute(XNamespace.Xmlns + "w", W), new XAttribute(XNamespace.Xmlns + "r", R), body);
             await WriteEntryAsync(archive, "word/document.xml", new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), root), cancellationToken).ConfigureAwait(false);
             await WriteEntryAsync(archive, "word/styles.xml", StylesDocument(), cancellationToken).ConfigureAwait(false);
             if (context.Lists.Count > 0)
                 await WriteEntryAsync(archive, "word/numbering.xml", NumberingDocument(context.Lists), cancellationToken).ConfigureAwait(false);
-            if (context.Header is not null)
-                await WriteEntryAsync(archive, "word/header1.xml", HeaderDocument(context.Header), cancellationToken).ConfigureAwait(false);
-            if (context.Footer is not null || document.PageSetup.ShowPageNumbers)
-                await WriteEntryAsync(archive, "word/footer1.xml", FooterDocument(context.Footer ?? string.Empty, document.PageSetup.ShowPageNumbers), cancellationToken).ConfigureAwait(false);
-            await WriteEntryAsync(archive, "word/_rels/document.xml.rels", RelationshipsDocument(context, document.PageSetup.ShowPageNumbers), cancellationToken).ConfigureAwait(false);
+            foreach (var part in context.Furniture)
+                await WriteEntryAsync(archive, "word/" + part.File, part.Xml, cancellationToken).ConfigureAwait(false);
+            await WriteEntryAsync(archive, "word/_rels/document.xml.rels", RelationshipsDocument(context), cancellationToken).ConfigureAwait(false);
             await WriteEntryAsync(archive, "_rels/.rels", PackageRelationshipsDocument(), cancellationToken).ConfigureAwait(false);
-            await WriteEntryAsync(archive, "[Content_Types].xml", ContentTypesDocument(context, document.PageSetup.ShowPageNumbers), cancellationToken).ConfigureAwait(false);
+            await WriteEntryAsync(archive, "[Content_Types].xml", ContentTypesDocument(context), cancellationToken).ConfigureAwait(false);
         }
         await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
         stream.Flush(true);
@@ -260,6 +301,15 @@ internal static class NotesDocxFormatService
         setup.MarginRightPoints = Math.Clamp(ParseDouble(Attr(margins, "right"), setup.MarginRightPoints * 20) / 20d, 0, 1000);
         setup.MarginBottomPoints = Math.Clamp(ParseDouble(Attr(margins, "bottom"), setup.MarginBottomPoints * 20) / 20d, 0, 1000);
         setup.MarginLeftPoints = Math.Clamp(ParseDouble(Attr(margins, "left"), setup.MarginLeftPoints * 20) / 20d, 0, 1000);
+        if (section.Element(W + "pgNumType") is { } numbering)
+        {
+            setup.PageNumberStart = ParseInt(Attr(numbering, "start"), 1, 1, 100000);
+            setup.PageNumberFormat = Attr(numbering, "fmt") switch
+            {
+                "lowerRoman" => "LowerRoman", "upperRoman" => "UpperRoman",
+                "lowerLetter" => "LowerAlpha", "upperLetter" => "UpperAlpha", _ => "Decimal"
+            };
+        }
         if (section.Element(W + "cols") is { } columns)
         {
             var count = ParseInt(Attr(columns, "num"), 1, 1, 6);
@@ -398,7 +448,7 @@ internal static class NotesDocxFormatService
     {
         var properties = new XElement(W + "rPr", new XElement(W + "rFonts", A("ascii", SafeFont(run.FontFamily)), A("hAnsi", SafeFont(run.FontFamily)), A("cs", SafeFont(run.FontFamily))), new XElement(W + "sz", A("val", Math.Clamp((int)Math.Round(run.FontSize * 2), 8, 600))), new XElement(W + "szCs", A("val", Math.Clamp((int)Math.Round(run.FontSize * 2), 8, 600))));
         if (run.Bold) properties.Add(new XElement(W + "b")); if (run.Italic) properties.Add(new XElement(W + "i")); if (run.Underline) properties.Add(new XElement(W + "u", A("val", "single"))); if (run.StrikeThrough) properties.Add(new XElement(W + "strike"));
-        var foreground = Rgb(run.Foreground); if (foreground is not null) properties.Add(new XElement(W + "color", A("val", foreground)));
+        var foreground = Rgb(run.Foreground); if (foreground is not null && !foreground.Equals("EEEEEE", StringComparison.OrdinalIgnoreCase)) properties.Add(new XElement(W + "color", A("val", foreground)));
         var background = Rgb(run.Background); if (background is not null && !background.Equals("000000", StringComparison.OrdinalIgnoreCase)) properties.Add(new XElement(W + "shd", A("val", "clear"), A("color", "auto"), A("fill", background)));
         if (!string.IsNullOrWhiteSpace(run.Language)) properties.Add(new XElement(W + "lang", A("val", run.Language)));
         var element = new XElement(W + "r", properties); AppendRunContent(element, run.Text); return element;
@@ -425,9 +475,39 @@ internal static class NotesDocxFormatService
         return element;
     }
 
-    private static XElement WriteSectionProperties(NotesPageSetup setup, WriteContext context, NotesSection? section)
+    private static XElement WriteSectionProperties(NotesPageSetup setup, WriteContext context, NotesSection section, int index)
     {
-        context.Header = string.IsNullOrWhiteSpace(section?.Header) ? null : section!.Header; context.Footer = string.IsNullOrWhiteSpace(section?.Footer) ? null : section!.Footer; var properties = new XElement(W + "sectPr"); if (context.Header is not null) properties.Add(new XElement(W + "headerReference", A("type", "default"), new XAttribute(R + "id", "rIdHeader"))); if (context.Footer is not null || setup.ShowPageNumbers) properties.Add(new XElement(W + "footerReference", A("type", "default"), new XAttribute(R + "id", "rIdFooter"))); var size = new XElement(W + "pgSz", A("w", Twips(setup.WidthPoints)), A("h", Twips(setup.HeightPoints))); if (setup.Orientation.Equals("Landscape", StringComparison.OrdinalIgnoreCase)) size.Add(A("orient", "landscape")); properties.Add(size); properties.Add(new XElement(W + "pgMar", A("top", Twips(setup.MarginTopPoints)), A("right", Twips(setup.MarginRightPoints)), A("bottom", Twips(setup.MarginBottomPoints)), A("left", Twips(setup.MarginLeftPoints)), A("header", 720), A("footer", 720), A("gutter", 0)));
+        var properties = new XElement(W + "sectPr");
+        void Reference(string kind, XDocument xml)
+        {
+            var id = $"rId{kind}{index}";
+            context.Furniture.Add(new(kind, id, $"{kind}{index}.xml", xml));
+            properties.Add(new XElement(W + (kind + "Reference"), A("type", "default"), new XAttribute(R + "id", id)));
+        }
+        // Explicit empty parts prevent the previous section's text or number
+        // field leaking into a section whose header or footer was cleared.
+        if (index > 1 || !string.IsNullOrWhiteSpace(section.Header))
+            Reference("header", HeaderDocument(section.Header ?? ""));
+        if (index > 1 || !string.IsNullOrWhiteSpace(section.Footer) || setup.ShowPageNumbers)
+            Reference("footer", FooterDocument(section.Footer ?? "", setup.ShowPageNumbers));
+        if (index > 1) properties.Add(new XElement(W + "type", A("val", section.StartOnNewPage || section.PageSetup is not null ? "nextPage" : "continuous")));
+        var size = new XElement(W + "pgSz", A("w", Twips(setup.WidthPoints)), A("h", Twips(setup.HeightPoints)));
+        if (setup.Orientation.Equals("Landscape", StringComparison.OrdinalIgnoreCase)) size.Add(A("orient", "landscape"));
+        properties.Add(size);
+        properties.Add(new XElement(W + "pgMar", A("top", Twips(setup.MarginTopPoints)),
+            A("right", Twips(setup.MarginRightPoints)), A("bottom", Twips(setup.MarginBottomPoints)),
+            A("left", Twips(setup.MarginLeftPoints)), A("header", 720), A("footer", 720), A("gutter", 0)));
+        if (setup.ShowPageNumbers)
+        {
+            var format = setup.PageNumberFormat switch
+            {
+                "LowerRoman" => "lowerRoman", "UpperRoman" => "upperRoman",
+                "LowerAlpha" => "lowerLetter", "UpperAlpha" => "upperLetter", _ => "decimal"
+            };
+            var numbers = new XElement(W + "pgNumType", A("fmt", format));
+            if (index == 1 || section.PageSetup is not null) numbers.Add(A("start", Math.Max(1, setup.PageNumberStart)));
+            properties.Add(numbers);
+        }
         var layout = Haven.Application.WritePageLayout.From(setup);
         if (layout.Weights.Length > 1 && layout.Error() is null)
         {
@@ -446,6 +526,8 @@ internal static class NotesDocxFormatService
         return new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), new XElement(W + "styles", new XAttribute(XNamespace.Xmlns + "w", W), Style("Normal", "Normal", font: "Montserrat", size: 14), Style("Heading1", "heading 1", "Normal", 26, true), Style("Heading2", "heading 2", "Normal", 22, true),
             Style("Heading3", "heading 3", "Normal", 20, true), Style("Heading4", "heading 4", "Normal", 18, true),
             Style("Heading5", "heading 5", "Normal", 16, true), Style("Heading6", "heading 6", "Normal", 14, true),
+            Style("WriteSectionTitle", "Section title", "Heading1", 22, true),
+            Style("WriteSectionBreak", "Section break", "Normal"),
             Style("Quote", "Quote", "Normal", italic: true), Style("Code", "Code", "Normal", 13, font: "Cascadia Mono")));
     }
 
@@ -454,13 +536,40 @@ internal static class NotesDocxFormatService
         var root = new XElement(W + "numbering", new XAttribute(XNamespace.Xmlns + "w", W)); foreach (var kind in lists.Select(value => value.Kind).Distinct()) { var abstractId = kind == NotesListKind.Numbered ? 2 : 1; var abstractElement = new XElement(W + "abstractNum", A("abstractNumId", abstractId), new XElement(W + "multiLevelType", A("val", "multilevel"))); for (var level = 0; level < 9; level++) { var bullet = kind == NotesListKind.Bulleted; abstractElement.Add(new XElement(W + "lvl", A("ilvl", level), new XElement(W + "start", A("val", 1)), new XElement(W + "numFmt", A("val", bullet ? "bullet" : "decimal")), new XElement(W + "lvlText", A("val", bullet ? (level % 2 == 0 ? "•" : "◦") : "%" + (level + 1).ToString(CultureInfo.InvariantCulture) + ".")), new XElement(W + "suff", A("val", "tab")), new XElement(W + "pPr", new XElement(W + "tabs", new XElement(W + "tab", A("val", "num"), A("pos", 720 + level * 360))), new XElement(W + "ind", A("left", 720 + level * 360), A("hanging", 360))))); } root.Add(abstractElement); } foreach (var list in lists) { var abstractId = list.Kind == NotesListKind.Numbered ? 2 : 1; var num = new XElement(W + "num", A("numId", list.NumId), new XElement(W + "abstractNumId", A("val", abstractId))); if (list.Start != 1) num.Add(new XElement(W + "lvlOverride", A("ilvl", 0), new XElement(W + "startOverride", A("val", list.Start)))); root.Add(num); } return new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), root);
     }
 
-    private static XDocument RelationshipsDocument(WriteContext context, bool pageNumbers)
+    private static XDocument RelationshipsDocument(WriteContext context)
     {
-        var root = new XElement(PackageRels + "Relationships"); root.Add(new XElement(PackageRels + "Relationship", new XAttribute("Id", "rIdStyles"), new XAttribute("Type", OfficeRelationshipBase + "styles"), new XAttribute("Target", "styles.xml"))); if (context.Lists.Count > 0) root.Add(new XElement(PackageRels + "Relationship", new XAttribute("Id", "rIdNumbering"), new XAttribute("Type", OfficeRelationshipBase + "numbering"), new XAttribute("Target", "numbering.xml"))); if (context.Header is not null) root.Add(new XElement(PackageRels + "Relationship", new XAttribute("Id", "rIdHeader"), new XAttribute("Type", OfficeRelationshipBase + "header"), new XAttribute("Target", "header1.xml"))); if (context.Footer is not null || pageNumbers) root.Add(new XElement(PackageRels + "Relationship", new XAttribute("Id", "rIdFooter"), new XAttribute("Type", OfficeRelationshipBase + "footer"), new XAttribute("Target", "footer1.xml"))); foreach (var pair in context.Hyperlinks) root.Add(new XElement(PackageRels + "Relationship", new XAttribute("Id", pair.Value), new XAttribute("Type", OfficeRelationshipBase + "hyperlink"), new XAttribute("Target", pair.Key), new XAttribute("TargetMode", "External"))); return new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), root);
+        var root = new XElement(PackageRels + "Relationships");
+        XElement Link(string id, string kind, string target) => new(PackageRels + "Relationship",
+            new XAttribute("Id", id), new XAttribute("Type", OfficeRelationshipBase + kind), new XAttribute("Target", target));
+        root.Add(Link("rIdStyles", "styles", "styles.xml"));
+        if (context.Lists.Count > 0) root.Add(Link("rIdNumbering", "numbering", "numbering.xml"));
+        foreach (var part in context.Furniture) root.Add(Link(part.Id, part.Kind, part.File));
+        foreach (var pair in context.Hyperlinks)
+        {
+            var relationship = Link(pair.Value, "hyperlink", pair.Key);
+            relationship.Add(new XAttribute("TargetMode", "External"));
+            root.Add(relationship);
+        }
+        return new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), root);
     }
 
     private static XDocument PackageRelationshipsDocument() => new(new XDeclaration("1.0", "UTF-8", "yes"), new XElement(PackageRels + "Relationships", new XElement(PackageRels + "Relationship", new XAttribute("Id", "rId1"), new XAttribute("Type", OfficeRelationshipBase + "officeDocument"), new XAttribute("Target", "word/document.xml"))));
-    private static XDocument ContentTypesDocument(WriteContext context, bool pageNumbers) { var root = new XElement(ContentTypes + "Types", new XElement(ContentTypes + "Default", new XAttribute("Extension", "rels"), new XAttribute("ContentType", "application/vnd.openxmlformats-package.relationships+xml")), new XElement(ContentTypes + "Default", new XAttribute("Extension", "xml"), new XAttribute("ContentType", "application/xml")), new XElement(ContentTypes + "Override", new XAttribute("PartName", "/word/document.xml"), new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml")), new XElement(ContentTypes + "Override", new XAttribute("PartName", "/word/styles.xml"), new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"))); if (context.Lists.Count > 0) root.Add(new XElement(ContentTypes + "Override", new XAttribute("PartName", "/word/numbering.xml"), new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"))); if (context.Header is not null) root.Add(new XElement(ContentTypes + "Override", new XAttribute("PartName", "/word/header1.xml"), new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"))); if (context.Footer is not null || pageNumbers) root.Add(new XElement(ContentTypes + "Override", new XAttribute("PartName", "/word/footer1.xml"), new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"))); return new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), root); }
+    private static XDocument ContentTypesDocument(WriteContext context)
+    {
+        var root = new XElement(ContentTypes + "Types",
+            new XElement(ContentTypes + "Default", new XAttribute("Extension", "rels"),
+                new XAttribute("ContentType", "application/vnd.openxmlformats-package.relationships+xml")),
+            new XElement(ContentTypes + "Default", new XAttribute("Extension", "xml"), new XAttribute("ContentType", "application/xml")));
+        void Add(string file, string kind) => root.Add(new XElement(ContentTypes + "Override",
+            new XAttribute("PartName", "/word/" + file),
+            new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.wordprocessingml." + kind + "+xml")));
+        Add("document.xml", "document.main");
+        Add("styles.xml", "styles");
+        if (context.Lists.Count > 0) Add("numbering.xml", "numbering");
+        foreach (var part in context.Furniture) Add(part.File, part.Kind);
+        return new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), root);
+    }
+
     private static XDocument HeaderDocument(string text) => new(new XDeclaration("1.0", "UTF-8", "yes"), new XElement(W + "hdr", new XAttribute(XNamespace.Xmlns + "w", W), WritePlainParagraph(text, null, new NotesParagraphFormat(), new WriteContext())));
     private static XDocument FooterDocument(string text, bool pageNumbers) { var paragraph = new XElement(W + "p", WriteParagraphProperties(new NotesParagraphFormat { Alignment = NotesTextAlignment.Center }, null)); if (!string.IsNullOrWhiteSpace(text)) paragraph.Add(WriteRun(new NotesTextRun { Text = text + (pageNumbers ? " · " : string.Empty) })); if (pageNumbers) paragraph.Add(new XElement(W + "fldSimple", A("instr", " PAGE \\* MERGEFORMAT "), WriteRun(new NotesTextRun { Text = "1" }))); return new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), new XElement(W + "ftr", new XAttribute(XNamespace.Xmlns + "w", W), paragraph)); }
 
@@ -512,5 +621,6 @@ internal static class NotesDocxFormatService
     private sealed record NumberingDefinition(NotesListKind Kind, int Start);
     private sealed class NumberingMap(Dictionary<string, Dictionary<int, NumberingDefinition>> map) { public static NumberingMap Empty { get; } = new(new Dictionary<string, Dictionary<int, NumberingDefinition>>(StringComparer.Ordinal)); public NumberingDefinition Resolve(string numId, int level) { if (map.TryGetValue(numId, out var levels)) { if (levels.TryGetValue(level, out var exact)) return exact; if (levels.TryGetValue(0, out var root)) return root; } return new NumberingDefinition(NotesListKind.Numbered, 1); } }
     private sealed record ListSpec(int NumId, NotesListKind Kind, int Start);
-    private sealed class WriteContext { private int _nextNumId = 10; private int _nextHyperlinkId = 100; public List<ListSpec> Lists { get; } = []; public Dictionary<string, string> Hyperlinks { get; } = new(StringComparer.Ordinal); public string? Header { get; set; } public string? Footer { get; set; } public int RegisterList(NotesListKind kind, int start) { var id = _nextNumId++; Lists.Add(new ListSpec(id, kind, Math.Max(1, start))); return id; } public string Hyperlink(string url) { if (Hyperlinks.TryGetValue(url, out var id)) return id; id = "rIdHyperlink" + _nextHyperlinkId++.ToString(CultureInfo.InvariantCulture); Hyperlinks[url] = id; return id; } }
+    private sealed record PagePart(string Kind, string Id, string File, XDocument Xml);
+    private sealed class WriteContext { private int _nextNumId = 10; private int _nextHyperlinkId = 100; public List<ListSpec> Lists { get; } = []; public Dictionary<string, string> Hyperlinks { get; } = new(StringComparer.Ordinal); public List<PagePart> Furniture { get; } = []; public int RegisterList(NotesListKind kind, int start) { var id = _nextNumId++; Lists.Add(new ListSpec(id, kind, Math.Max(1, start))); return id; } public string Hyperlink(string url) { if (Hyperlinks.TryGetValue(url, out var id)) return id; id = "rIdHyperlink" + _nextHyperlinkId++.ToString(CultureInfo.InvariantCulture); Hyperlinks[url] = id; return id; } }
 }

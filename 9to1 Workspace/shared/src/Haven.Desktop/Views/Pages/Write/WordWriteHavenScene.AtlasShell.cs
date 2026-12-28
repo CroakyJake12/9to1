@@ -165,8 +165,10 @@ internal sealed partial class WordWriteHavenScene
     {
         if (_editor is null || _editor.View == view)
             return;
+        var readingAnchor = _editor.SelectedBlockId;
         _editor.SetView(view);
         RebuildAll();
+        if (readingAnchor is { } anchor) RevealBlock(anchor);
     }
 
     private IReadOnlyList<(Guid Id, string Title)> _recoverableDrafts = [];
@@ -458,19 +460,12 @@ internal sealed partial class WordWriteHavenScene
             return;
         }
 
-        var selectedId = _editor.SelectedBlockId;
-        var pages = _editor.Document.Sections.SelectMany(section => section.Pages).ToList();
-        var currentPage = pages.FindIndex(page =>
-            selectedId is { } id && page.Blocks.Any(block => block.Id == id));
-        if (currentPage < 0)
-            currentPage = 0;
-        var section = _editor.Document.Sections.FirstOrDefault(value =>
-                selectedId is { } id && value.Pages.Any(page => page.Blocks.Any(block => block.Id == id)))
-            ?? _editor.Document.Sections.FirstOrDefault();
-        var sectionTitle = string.IsNullOrWhiteSpace(section?.Title) ? "Section 1" : section!.Title;
-        PagePositionText.Content = _editor.View is WriteDocumentView.Pages or WriteDocumentView.Book
-            ? $"Page {currentPage + 1} of {Math.Max(1, pages.Count)}"
-            : $"Continuous · {sectionTitle}";
+        if (_editor.View is WriteDocumentView.Pages or WriteDocumentView.Book)
+        {
+            var (page, count) = DocumentSurface.PageOf(_editor.SelectedBlockId);
+            PagePositionText.Content = $"Page {page} of {count}";
+        }
+        else PagePositionText.Content = $"Continuous · {_editor.SelectedSection?.Title ?? "Section 1"}";
     }
 
     private static string HeadingLabel(NotesBlock block)

@@ -898,7 +898,9 @@ public sealed partial class WriteDocumentEditor
     private static NotesDocument Clone(NotesDocument document) => JsonSerializer.Deserialize<NotesDocument>(JsonSerializer.Serialize(document, JsonOptions), JsonOptions) ?? throw new InvalidDataException("Write document state could not be cloned.");
     private void RestoreEntry(HistoryEntry entry)
     {
+        var readingView = View;
         Restore(entry.Content);
+        WriteDocumentViewMapping.Apply(Document, readingView);
         _typingFormat = null;
         _documentAnchor = entry.Anchor;
         if (entry.Caret.BlockId != Guid.Empty) SetCaretState(entry.Caret);

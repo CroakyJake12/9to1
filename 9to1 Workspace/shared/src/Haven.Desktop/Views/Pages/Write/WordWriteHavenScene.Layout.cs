@@ -82,7 +82,14 @@ internal sealed partial class WordWriteHavenScene
         ShowTab(_layoutPage);
 
         var unit = PaperUnits[_layoutUnits];
-        string Display(double value) => (value / unit.Points).ToString("0.##", CultureInfo.InvariantCulture);
+        string Display(double value)
+        {
+            var length = value / unit.Points;
+            // A-series presets in legacy Notes files use whole points, e.g.
+            // 595 × 842 for A4. Display their nominal metric paper size.
+            if (unit.Name == "mm" && value is 420 or 595 or 842 or 1191) length = Math.Round(length);
+            return length.ToString("0.##", CultureInfo.InvariantCulture);
+        }
         bool syncing = false;
         var fields = new List<Input>();
         var values = new[] { original.Width, original.Height, original.Top, original.Bottom, original.Left, original.Right, original.Gap };

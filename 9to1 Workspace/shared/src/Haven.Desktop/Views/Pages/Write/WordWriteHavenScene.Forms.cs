@@ -499,7 +499,7 @@ internal sealed partial class WordWriteHavenScene
     internal void OpenGoToPageForm()
     {
         if (_editor is null) return;
-        var pages = _editor.Document.Sections.SelectMany(section => section.Pages).ToList();
+        var pages = DocumentSurface.PageStarts();
         BeginForm("Go to page", $"Page 1 to {Math.Max(1, pages.Count)}.", "Write.GoToPage.");
         var number = Field("Write.Form.GoToPageNumber", "Page number", "1");
         _formPanel!.Add(number);
@@ -511,8 +511,9 @@ internal sealed partial class WordWriteHavenScene
                 return;
             }
             CloseForm();
-            var firstBlock = pages[pageNumber - 1].Blocks.FirstOrDefault();
-            if (firstBlock is not null) RevealSectionBlock(firstBlock.Id);
+            if (pages[pageNumber - 1] is { } firstBlock) RevealSectionBlock(firstBlock);
+            else if (DocumentSurface.LaidOutPages.ElementAtOrDefault(pageNumber - 1) is { Height: > 0 } page)
+                RevealRect(page, alignTop: true);
         }, CloseForm);
     }
 
