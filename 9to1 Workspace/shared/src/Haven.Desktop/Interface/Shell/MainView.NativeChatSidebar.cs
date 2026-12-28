@@ -1,4 +1,5 @@
 using Haven.Application;
+using Haven.Desktop.Services;
 using Haven.Desktop.Views.Shell.NativePresentation;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -16,6 +17,8 @@ public sealed partial class MainView
         if (!registry.HasOriginalSettingsStore(_versionedSettings))
             throw new UnauthorizedAccessException("The native Chat sidebar requires the same original Spaces settings owner.");
         _spaceRegistry = registry;
+        _nativeOrganisationSessions = services.GetRequiredService<WorkspaceSessionCoordinator>();
+        _nativeOrganisationSessions.ObserveOriginalConversationHost(this);
         _nativeChatSidebar = new NativeChatSidebar(
             _conversations,
             _containers,
@@ -27,6 +30,7 @@ public sealed partial class MainView
             // MainView is constructed before lifecycle.StartupAsync migrates SQLite on Android and desktop.
             // MainView.InitializeAsync triggers the initial sidebar load once the database is ready.
             loadOnConstruct: false);
+        _nativeChatSidebar.BindOrganisationOwner(OrganiseNativeSidebarConversationAsync);
         _nativeChatSidebar.ManageSpacesRequested += (_, _) => _ = OpenSpacesAsync();
         _nativeChatSidebar.TeamChatRequested += (_, _) => _ = OpenChatSpacePageAsync();
 

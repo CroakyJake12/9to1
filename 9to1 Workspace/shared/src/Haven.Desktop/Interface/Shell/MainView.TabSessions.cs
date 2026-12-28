@@ -396,6 +396,11 @@ public sealed partial class MainView
     {
         original.BindPublicationGuard(() => !IsDisposed);
         if (tab is null || !tab.IsCloseable || tab.IsPinned || tab.IsProtected) return false;
+        if (tab.CaptureOriginalPageCohort().OfType<NewChatPage>().Any(page => page.SavedOrganisationPending))
+        {
+            _notifications.Show("Chat action in progress", "Wait for the saved chat action to finish before closing this tab.", ToastKind.Warning, TimeSpan.FromSeconds(5));
+            return false;
+        }
         var documentPreflight = CaptureOriginalDocumentTabClosePreflight(tab);
         if (documentPreflight.HasDocuments)
         {
@@ -411,12 +416,14 @@ public sealed partial class MainView
             Dispatcher.UIThread.VerifyAccess();
             original.DemandPublication();
             if (!OpenTabs.Contains(tab) || !tab.IsCloseable || tab.IsPinned || tab.IsProtected ||
+                tab.CaptureOriginalPageCohort().OfType<NewChatPage>().Any(page => page.SavedOrganisationPending) ||
                 (documentPreflight.HasDocuments && !documentPreflight.IsCurrentAndPrepared)) return false;
             if (ReferenceEquals(_secondaryTab, tab)) RemoveSplitView();
             // Detachment callbacks can begin accepted work or change a retained draft.
             // Revalidate after that real callback, before the permanent tab seal.
             original.DemandPublication();
-            if (documentPreflight.HasDocuments && !documentPreflight.IsCurrentAndPrepared) return false;
+            if (tab.CaptureOriginalPageCohort().OfType<NewChatPage>().Any(page => page.SavedOrganisationPending) ||
+                (documentPreflight.HasDocuments && !documentPreflight.IsCurrentAndPrepared)) return false;
             actualClose = tab.CloseAndDrainAsync(); // SAME owner seals and publishes its actual full close.
             return true;
         });

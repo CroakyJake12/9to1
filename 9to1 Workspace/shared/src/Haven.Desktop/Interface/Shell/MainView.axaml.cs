@@ -1058,6 +1058,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
             enableFreshChatTemporaryLifecycle: true);
         if (_canonicalSpaceRoutes?.BindOriginalFrame is not null)
             page.ConfigureTaskWorkspaceNavigation(OpenOriginalTaskWorkspaceAsync);
+        page.BindOriginalSavedOrganisationHost(OrganiseMountedOriginalConversationAsync);
         page.ModelChanged += OnNewChatModelChanged;
         page.ConversationStateChanged += OnNewChatConversationStateChanged;
         page.AddCatalogItemSelected += OnNewChatCatalogItemSelected;
@@ -1083,6 +1084,12 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         Conversation? conversation = null,
         string? prompt = null)
     {
+        // The existing original New page acquisition also owns a persisted-row
+        // open reservation. No alternate native route may acquire that row
+        // while its exact saved organisation is in flight.
+        using var opening = conversation is null ? null :
+            (_nativeOrganisationSessions?.TryBeginOriginalConversationOpening(conversation.Id)
+                ?? throw new InvalidOperationException("Wait for the current saved chat action before reopening it."));
         var page = CreateNewChatPage();
         if (mode == HavenMode.Tasks)
             page.ConfigureTaskMode();
@@ -2999,6 +3006,11 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
     private void NavigateBack()
     {
         if (SelectedTab is null) return;
+        if (SelectedTab.Page is NewChatPage { SavedOrganisationPending: true })
+        {
+            _notifications.Show("Chat action in progress", "Wait before changing this chat's navigation history.", ToastKind.Warning, TimeSpan.FromSeconds(5));
+            return;
+        }
         if (SelectedTab.TryGoBack())
         {
             ApplySelectedTab(SelectedTab);
@@ -3009,7 +3021,13 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
 
     private void NavigateForward()
     {
-        if (SelectedTab is null || !SelectedTab.TryGoForward()) return;
+        if (SelectedTab is null) return;
+        if (SelectedTab.Page is NewChatPage { SavedOrganisationPending: true })
+        {
+            _notifications.Show("Chat action in progress", "Wait before changing this chat's navigation history.", ToastKind.Warning, TimeSpan.FromSeconds(5));
+            return;
+        }
+        if (!SelectedTab.TryGoForward()) return;
         ApplySelectedTab(SelectedTab);
     }
 

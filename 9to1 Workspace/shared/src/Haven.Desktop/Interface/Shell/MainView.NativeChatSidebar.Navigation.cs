@@ -6,6 +6,8 @@ public sealed partial class MainView
 {
     private async Task OpenNativeConversationAsync(Conversation conversation)
     {
+        using var opening = _nativeOrganisationSessions?.TryBeginOriginalConversationOpening(conversation.Id)
+            ?? throw new InvalidOperationException("Wait for this saved chat action to finish before opening it.");
         if (_edition == HavenShellEdition.New)
         {
             await OpenScopedNewChatPageAsync(

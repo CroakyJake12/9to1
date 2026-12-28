@@ -1,0 +1,96 @@
+{
+  "schema": 1,
+  "captureId": "6b107df6ec0646e084f3094e5906dffd",
+  "timestamp": "2026-12-28T21:29:12.8060869+00:00",
+  "platform": "Linux",
+  "build": {
+    "type": "Haven.Desktop.App",
+    "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+    "moduleVersionId": "a325c01c-e8d1-4596-8abe-52330a58ac4d"
+  },
+  "entryProduct": "haven",
+  "mounted": {
+    "shell": "UnifiedWorkspaceHost",
+    "edition": "Unified",
+    "routeCategory": "Spaces",
+    "appKey": "spaces",
+    "factoryOwner": {
+      "type": "Haven.Desktop.Services.SpacesBrowseAppContentFactory",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "a325c01c-e8d1-4596-8abe-52330a58ac4d"
+    },
+    "sessionOwner": {
+      "type": "Haven.Desktop.Services.SpacesBrowseAppContentSession",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "a325c01c-e8d1-4596-8abe-52330a58ac4d"
+    },
+    "status": "mounted",
+    "pageOwner": {
+      "type": "Avalonia.Controls.ContentControl",
+      "assembly": "Avalonia.Controls, Version=12.0.1.0, Culture=neutral, PublicKeyToken=c8d484a7012f9a8b",
+      "moduleVersionId": "5b9eeff9-1497-4faf-81fe-94c6a3f1068c"
+    },
+    "directChildOwner": {
+      "type": "Haven.Desktop.Views.Pages.Spaces.SpacesHomePage",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "a325c01c-e8d1-4596-8abe-52330a58ac4d"
+    },
+    "layout": {
+      "truncated": false,
+      "sources": [
+        {
+          "dispatcher": "Haven.Desktop.Views.Pages.Spaces.SpacesHomePage",
+          "resource": {
+            "status": "matched-embedded-text",
+            "match": {
+              "name": "HavenOS.Apps.Spaces.UI.Home.SpacesHome.cui",
+              "assembly": "HavenOS.Spaces, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "moduleVersionId": "10cc9145-4da0-4186-8cf5-5d17dfd86fc5",
+              "sha256": "1588B1A318DAABE54D26A9675DCDCB00D8FACA1EFF6B73003CCEFC754CE596DF",
+              "size": 56544
+            }
+          }
+        },
+        {
+          "dispatcher": "Haven.Desktop.Views.Pages.Chat.ChatConversationHeaderBindings",
+          "resource": {
+            "status": "unknown",
+            "reason": "no-exact-embedded-match"
+          }
+        },
+        {
+          "dispatcher": "Haven.Desktop.Views.Pages.Chat.ChatConversationHeaderBindings",
+          "resource": {
+            "status": "admitted-compiled-embedded-document",
+            "compilerDeclaredSource": "UI/Chat/ChatConversationTools.cui",
+            "compilerDeclaredSourceSha256": "12220d803f16f41d4c50e96b962eab36f2de4bbac1443f15affb2bf720560945",
+            "embeddedBundle": {
+              "Resource": "CUI.Compilation.v2",
+              "Assembly": "HavenOS.Spaces, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "AssemblyName": "HavenOS.Spaces",
+              "ModuleVersionId": "10cc9145-4da0-4186-8cf5-5d17dfd86fc5",
+              "Sha256": "A90A445C339185CB6DDD6E647D92241A85A077499367281C2914779981179736",
+              "Size": 3738850
+            }
+          }
+        },
+        {
+          "dispatcher": "Haven.Desktop.Views.Pages.Chat.ChatRecoveryBindings",
+          "resource": {
+            "status": "unknown",
+            "reason": "no-exact-embedded-match"
+          }
+        },
+        {
+          "dispatcher": "Haven.Desktop.Views.Pages.Chat.ChatComposerBindings",
+          "resource": {
+            "status": "unknown",
+            "reason": "no-embedded-provenance"
+          }
+        }
+      ],
+      "status": "observed-cui-roots"
+    },
+    "sharedOverlay": null
+  }
+}

@@ -15,6 +15,7 @@ internal class DesktopOriginalWorkLifetime : IAsyncDisposable
     private readonly Func<Task> _stop;
     private readonly Func<Task> _cleanup;
     private bool _retiring;
+    private Original? _exclusiveMutation;
     private Task? _close;
     private sealed record RetirementObservation(Task Close, bool ResourceCleanupSucceeded,
         IReadOnlyList<Task> FailedOriginals);
@@ -29,6 +30,41 @@ internal class DesktopOriginalWorkLifetime : IAsyncDisposable
     { _stop = stop ?? throw new ArgumentNullException(nameof(stop)); _cleanup = cleanup ?? throw new ArgumentNullException(nameof(cleanup)); }
 
     internal bool IsRetiring { get { lock (_gate) return _retiring; } }
+    // Non-mutating preflight over the actual original ledger: an irreversible
+    // conversation organisation may not assume idle from a visible Send flag.
+    private static bool BelongsToExclusiveOriginal(Original? actual, Original exclusive)
+    {
+        for (var current = actual; current is not null; current = current.Parent)
+            if (ReferenceEquals(current, exclusive)) return true;
+        return false;
+    }
+
+    private bool ExclusiveOriginalIsLiveUnderGate()
+    {
+        if (_exclusiveMutation is not { } exclusive) return false;
+        if (exclusive.HasLiveWork || _originals.Any(original =>
+                BelongsToExclusiveOriginal(original, exclusive) && original.HasLiveWork)) return true;
+        _exclusiveMutation = null;
+        return false;
+    }
+
+    private void DemandCompatibleExclusiveAdmissionUnderGate()
+    {
+        if (ExclusiveOriginalIsLiveUnderGate() && _exclusiveMutation is { } exclusive &&
+            !BelongsToExclusiveOriginal(FindLiveExecutingOriginal(), exclusive))
+            // Expected transient refusal, not a capacity/protocol failure that
+            // poisons ordinary retirement or manufactures another owner.
+            throw new InvalidOperationException("Wait for the exact conversation organisation operation to finish.");
+    }
+
+    internal bool HasQuiescentOriginalLedger
+    {
+        get
+        {
+            lock (_gate) return !_retiring && !ExclusiveOriginalIsLiveUnderGate() &&
+                _admissionFailures.Count == 0 && _originals.All(original => original.CanPruneSuccessful);
+        }
+    }
     internal Original? Executing => FindLiveExecutingOriginal();
     private Original? FindLiveExecutingOriginal()
     {
@@ -67,6 +103,7 @@ internal class DesktopOriginalWorkLifetime : IAsyncDisposable
         {
             if (_retiring) throw new ObjectDisposedException("NewChatOriginalWorkLifetime");
             if (_capacityRefusal is { } recordedRefusal) throw recordedRefusal;
+            DemandCompatibleExclusiveAdmissionUnderGate();
             _originals.RemoveAll(static item => item.CanPruneSuccessful);
             if (_originals.Count >= 128)
             {
@@ -84,7 +121,17 @@ internal class DesktopOriginalWorkLifetime : IAsyncDisposable
         return original.Task;
     }
 
-    internal Task<T> RunAsync<T>(Func<Original, Task<T>> actualBody)
+    internal Task<T> RunAsync<T>(Func<Original, Task<T>> actualBody) =>
+        AdmitOriginalAsync(actualBody, exclusive: false)!;
+
+    /// <summary>Opt-in, actual page-owner mutation fence. Atomically admits
+    /// only when the existing ledger is quiescent. Other origins cannot admit
+    /// work until this exact original and its real descendants have settled;
+    /// its nested owner work uses the ordinary APIs and retains their failures.</summary>
+    internal Task<T>? TryRunQuiescentExclusiveAsync<T>(Func<Original, Task<T>> actualBody) =>
+        AdmitOriginalAsync(actualBody, exclusive: true);
+
+    private Task<T>? AdmitOriginalAsync<T>(Func<Original, Task<T>> actualBody, bool exclusive)
     {
         ArgumentNullException.ThrowIfNull(actualBody);
         var start = new TaskCompletionSource();
@@ -93,6 +140,13 @@ internal class DesktopOriginalWorkLifetime : IAsyncDisposable
         {
             if (_retiring) throw new ObjectDisposedException("NewChatOriginalWorkLifetime");
             if (_capacityRefusal is { } recordedRefusal) throw recordedRefusal;
+            if (exclusive)
+            {
+                if (ExclusiveOriginalIsLiveUnderGate() || FindLiveExecutingOriginal() is not null ||
+                    _admissionFailures.Count != 0 || _originals.Any(item => !item.CanPruneSuccessful))
+                    return null;
+            }
+            else DemandCompatibleExclusiveAdmissionUnderGate();
             _originals.RemoveAll(static item => item.CanPruneSuccessful);
             if (_originals.Count >= 128)
             {
@@ -104,6 +158,7 @@ internal class DesktopOriginalWorkLifetime : IAsyncDisposable
             returned = RunCoreAsync(start.Task, original, actualBody);
             original.Task = returned;
             _originals.Add(original);
+            if (exclusive) _exclusiveMutation = original; // SAME actual owner published before body gate.
         }
         start.SetResult();
         return returned;
@@ -118,6 +173,7 @@ internal class DesktopOriginalWorkLifetime : IAsyncDisposable
         {
             if (_retiring) throw new ObjectDisposedException("NewChatOriginalWorkLifetime");
             if (_capacityRefusal is { } recordedRefusal) throw recordedRefusal;
+            DemandCompatibleExclusiveAdmissionUnderGate();
             _originals.RemoveAll(static item => item.CanPruneSuccessful);
             if (_originals.Count >= 128)
             {

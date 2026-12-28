@@ -1,3 +1,5 @@
+using Haven.Application;
+
 namespace Haven.Desktop.Views.Pages.Chat;
 
 public sealed partial class NewChatPage
@@ -15,9 +17,13 @@ public sealed partial class NewChatPage
     private Task RenameOriginalConversationAsync(OriginalConversationTarget target, string title)
     {
         if (!IsOriginalPromptTarget(target)) return Task.CompletedTask;
+        if (HasSavedConversationRoute)
+            return OrganiseCurrentSavedConversationAsync(target, SavedConversationOrganisationAction.Rename, title);
+        // Unpublished fresh-chat naming remains its distinct existing lifecycle;
+        // a refused saved-row CAS must never fall back to a blind Upsert.
         return RunChatOriginalAsync(async () =>
         {
-            if (!IsOriginalPromptTarget(target) || !MayOrganizeSavedChat("rename it")) return;
+            if (!IsOriginalPromptTarget(target) || !MayOrganizeSavedChat("rename it") || HasSavedConversationRoute) return;
             _conversation = _conversation with { Title = title.Trim(), UpdatedAt = DateTimeOffset.UtcNow };
             await AwaitChatOriginalAsync(_conversations.UpsertConversationAsync(_conversation, RequireChatOriginal().Token));
             ConversationStateChanged?.Invoke(this, EventArgs.Empty);

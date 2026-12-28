@@ -613,6 +613,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     public void SetDraft(string instruction)
     {
         DemandOriginalChatCurrent();
+        if (SavedOrganisationPending)
+            throw new InvalidOperationException("Wait for this saved conversation action to finish before changing its draft.");
         _composerInput.Text = instruction ?? string.Empty;
         _composerInput.PlaceCaretAtEnd();
         FocusComposer();
@@ -1258,26 +1260,46 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         SetProjectionStatus(_conversation.IsPinned ? "Chat pinned." : "Chat unpinned.");
     }
 
-    public Task ArchiveAsync() => RunChatOriginalAsync(() => ArchiveOriginalBodyAsync());
-
-    private async Task ArchiveOriginalBodyAsync()
+    public Task ArchiveAsync()
     {
-        if (!MayOrganizeSavedChat("archive it")) return;
-        if (_messages.Count > 0)
+        if (HasSavedConversationRoute && HasStarted)
+            return OrganiseCurrentSavedConversationAsync(CaptureOriginalConversationTarget(), SavedConversationOrganisationAction.Archive);
+        return RunChatOriginalAsync(() =>
         {
-            _conversation = _conversation with { IsArchived = true, UpdatedAt = DateTimeOffset.UtcNow };
-            await AwaitChatOriginalAsync(_conversations.UpsertConversationAsync(_conversation, RequireChatOriginal().Token));
-        }
-        StartFreshConversation();
+            if (!MayOrganizeSavedChat("archive it")) return Task.CompletedTask;
+            if (_messages.Count > 0)
+            {
+                SetProjectionStatus("The saved conversation operation owner is unavailable.");
+                return Task.CompletedTask;
+            }
+            StartFreshConversation(); // Existing distinct fresh/draft-only behavior.
+            return Task.CompletedTask;
+        });
     }
 
-    public Task DeleteConversationAsync() => RunChatOriginalAsync(() => DeleteConversationOriginalBodyAsync());
+    public Task DeleteConversationAsync() =>
+        DeleteOriginalConversationAsync(CaptureOriginalConversationTarget(), _conversation.IsTemporary);
+
+    private Task DeleteOriginalConversationAsync(OriginalConversationTarget target, bool temporary)
+    {
+        if (!IsOriginalPromptTarget(target) || _conversation.IsTemporary != temporary) return Task.CompletedTask;
+        if (HasSavedConversationRoute && HasStarted)
+            return OrganiseCurrentSavedConversationAsync(target, SavedConversationOrganisationAction.Delete);
+        return RunChatOriginalAsync(async () =>
+        {
+            if (!IsOriginalPromptTarget(target) || _conversation.IsTemporary != temporary) return;
+            await DeleteConversationOriginalBodyAsync();
+        });
+    }
 
     private async Task DeleteConversationOriginalBodyAsync()
     {
         var id = _conversation.Id;
         if (!_conversation.IsTemporary && _messages.Count > 0)
-            await AwaitChatOriginalAsync(_conversations.DeleteConversationAsync(id, RequireChatOriginal().Token));
+        {
+            SetProjectionStatus("The saved conversation operation owner is unavailable.");
+            return;
+        }
         await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
         {
             if (_conversation.Id != id) return;
@@ -1315,11 +1337,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             [("Delete chat", () =>
             {
                 if (!IsOriginalPromptTarget(target) || _conversation.IsTemporary != temporary) return;
-                _ = RunChatOriginalAsync(async () =>
-                {
-                    if (!IsOriginalPromptTarget(target) || _conversation.IsTemporary != temporary) return;
-                    await DeleteConversationOriginalBodyAsync();
-                });
+                _ = DeleteOriginalConversationAsync(target, temporary);
             })]);
     }
 
