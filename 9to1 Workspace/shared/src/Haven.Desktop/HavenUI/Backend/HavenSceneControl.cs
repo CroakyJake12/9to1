@@ -40,7 +40,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
     private bool _processingMotion;
     private bool _reconcilingScene;
     private HavenInvalidationKinds _pendingReconcileKinds;
-    private int _reconcilePasses;
+    private bool _deferredReconcileQueued;
     private const int MaxSynchronousReconcilePasses = 4;
     private int _updateDepth;
     private HavenInvalidationKinds _pendingChanges;
@@ -162,6 +162,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
             _input?.CancelPointer();
             _input?.PointerExited();
             ClearSubscriptions();
+            _pendingReconcileKinds = HavenInvalidationKinds.None;
             _root = value;
             _lastLayoutViewport = new Size(double.NaN, double.NaN);
             _input = value is null ? null : new HavenInputRouter(value);
@@ -1454,8 +1455,8 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
             return;
         }
         _reconcilingScene = true;
-        _reconcilePasses = 0;
-        _pendingReconcileKinds = kinds | _pendingReconcileKinds;
+        var passes = 0;
+        _pendingReconcileKinds |= kinds;
         try
         {
             while (_pendingReconcileKinds != HavenInvalidationKinds.None)
@@ -1465,11 +1466,9 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
                 ReconcileScene(passKinds);
                 // Budget synchronous follow-up passes so a feedback loop between a
                 // handler and reconciliation cannot stall the UI thread indefinitely.
-                if (++_reconcilePasses >= MaxSynchronousReconcilePasses && _pendingReconcileKinds != HavenInvalidationKinds.None)
+                if (++passes >= MaxSynchronousReconcilePasses && _pendingReconcileKinds != HavenInvalidationKinds.None)
                 {
-                    var deferred = _pendingReconcileKinds;
-                    _pendingReconcileKinds = HavenInvalidationKinds.None;
-                    ScheduleDeferredReconcile(deferred);
+                    ScheduleDeferredReconcile();
                     break;
                 }
             }
@@ -1512,12 +1511,17 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         InvalidateScene();
     }
 
-    private void ScheduleDeferredReconcile(HavenInvalidationKinds kinds)
+    private void ScheduleDeferredReconcile()
     {
+        if (_deferredReconcileQueued) return;
+        _deferredReconcileQueued = true;
         Dispatcher.UIThread.Post(() =>
         {
-            if (_root is null || _reconcilingScene) return;
-            ApplyInvalidation(_root, kinds);
+            _deferredReconcileQueued = false;
+            if (_root is null || _reconcilingScene || _pendingReconcileKinds == HavenInvalidationKinds.None) return;
+            var pending = _pendingReconcileKinds;
+            _pendingReconcileKinds = HavenInvalidationKinds.None;
+            ApplyInvalidation(_root, pending);
         }, DispatcherPriority.Background);
     }
 
@@ -1602,7 +1606,8 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
 
         foreach (var element in elements)
         {
-            if (!currentElements.Contains(element)) continue;
+            if (!ReferenceEquals(root, _root)) break;
+            if (!ReferenceEquals(element, root) && element.Parent is null) continue;
             var next = (Transition: element.GetValue(HavenProperties.Transition), Animation: element.GetValue(HavenProperties.Animation));
             var known = _motionTokens.TryGetValue(element, out var previous);
             _motionTokens[element] = next;

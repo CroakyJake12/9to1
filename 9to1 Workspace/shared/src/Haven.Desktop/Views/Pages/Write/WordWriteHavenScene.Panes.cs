@@ -125,9 +125,21 @@ internal sealed partial class WordWriteHavenScene
         PropertiesButton.Variant = _rightPaneMode == WriteRightPaneMode.Properties ? ButtonVariant.Primary : ButtonVariant.Ghost;
     }
 
+    private bool _applyingPaneField;
+
+    private void ApplyPaneField(Action apply)
+    {
+        // The editor publishes its change synchronously. Keep the originating
+        // text control, caret and selection alive through that notification.
+        if (_applyingPaneField || _suppress) return;
+        _applyingPaneField = true;
+        try { apply(); }
+        finally { _applyingPaneField = false; }
+    }
+
     private void RebuildRightPane()
     {
-        if (_rightPaneMode == WriteRightPaneMode.None) return;
+        if (_applyingPaneField || _rightPaneMode == WriteRightPaneMode.None) return;
         foreach (var child in RightPaneBody.Children.ToList()) child.Parent?.Remove(child);
         foreach (var child in RightPaneHeader.Children.ToList())
         {
@@ -296,24 +308,20 @@ internal sealed partial class WordWriteHavenScene
         RightPaneBody.Add(Caption(label));
         var field = Field(name, label, "0");
         field.Text = value.ToString("0.##", CultureInfo.InvariantCulture);
-        field.Invalidated += (_, _) => OwnOriginalCallback(() =>
+        var error = Caption("Enter a number from 0 to 1,000.");
+        error.Name = name + ".Error";
+        error.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+        // Hover, motion and keyboard focus are not document edits.
+        field.TextChanged += (_, _) => OwnOriginalCallback(() =>
         {
-            if (double.TryParse(field.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
-                && parsed >= 0 && parsed <= 1000)
-            {
-                _paneError = null;
-                apply(parsed);
-                RebuildAll();
-            }
-            else
-            {
-                // Invalid values remain in their field with a local error (s8.B.b.iii.3).
-                _paneError = $"{label}: enter a number between 0 and 1000.";
-                field.Text = field.Text;
-                RebuildRightPane();
-            }
+            var valid = double.TryParse(field.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+                && parsed is >= 0 and <= 1000;
+            error.SetValue(HavenProperties.Visibility, valid ? HavenVisibility.Collapsed : HavenVisibility.Visible);
+            if (!valid || parsed == value) return;
+            ApplyPaneField(() => { apply(parsed); value = parsed; });
         });
         RightPaneBody.Add(field);
+        RightPaneBody.Add(error);
     }
 
     private void AddPropertiesToggle(string name, string label, bool isChecked, Action<bool> apply)
@@ -458,7 +466,7 @@ internal sealed partial class WordWriteHavenScene
         RightPaneBody.Add(aiModel);
         var aiInstruction = Field("Write.Review.AiInstruction", "AI edit instruction", "Describe the edit");
         aiInstruction.Text = _aiInstruction;
-        aiInstruction.Invalidated += (_, _) => OwnOriginalCallback(() => { _aiInstruction = aiInstruction.Text; });
+        aiInstruction.TextChanged += (_, _) => OwnOriginalCallback(() => { _aiInstruction = aiInstruction.Text; });
         RightPaneBody.Add(aiInstruction);
         var aiContextRow = new Container { Name = "Write.Review.AiContextRow", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
         aiContextRow.Add(Caption("Allow full document context"));
@@ -509,7 +517,7 @@ internal sealed partial class WordWriteHavenScene
         RightPaneBody.Add(Caption("New comment on the selected passage"));
         var comment = Field("Write.Review.Comment", "Comment", "Comment on the selected passage");
         comment.Text = _comment;
-        comment.Invalidated += (_, _) => OwnOriginalCallback(() => { _comment = comment.Text; });
+        comment.TextChanged += (_, _) => OwnOriginalCallback(() => { _comment = comment.Text; });
         RightPaneBody.Add(comment);
         var addComment = Btn("Write.Review.AddComment", "Add comment", ButtonVariant.Primary);
         addComment.Invoked += (_, _) => OwnOriginalCallback(() =>
@@ -532,15 +540,15 @@ internal sealed partial class WordWriteHavenScene
         RightPaneBody.Add(Caption($"Sources ({editor.Document.Citations.Count})"));
         var sourceTitle = Field("Write.Review.SourceTitle", "Source title", "Source title");
         sourceTitle.Text = _citationTitle;
-        sourceTitle.Invalidated += (_, _) => OwnOriginalCallback(() => { _citationTitle = sourceTitle.Text; });
+        sourceTitle.TextChanged += (_, _) => OwnOriginalCallback(() => { _citationTitle = sourceTitle.Text; });
         RightPaneBody.Add(sourceTitle);
         var authors = Field("Write.Review.Authors", "Source authors", "Authors");
         authors.Text = _citationAuthors;
-        authors.Invalidated += (_, _) => OwnOriginalCallback(() => { _citationAuthors = authors.Text; });
+        authors.TextChanged += (_, _) => OwnOriginalCallback(() => { _citationAuthors = authors.Text; });
         RightPaneBody.Add(authors);
         var url = Field("Write.Review.Url", "Source URL", "https://");
         url.Text = _citationUrl;
-        url.Invalidated += (_, _) => OwnOriginalCallback(() => { _citationUrl = url.Text; });
+        url.TextChanged += (_, _) => OwnOriginalCallback(() => { _citationUrl = url.Text; });
         RightPaneBody.Add(url);
         var cite = Btn("Write.Review.AddSource", "Add source and cite selection");
         cite.Invoked += (_, _) => OwnOriginalCallback(() =>
@@ -1023,16 +1031,16 @@ internal sealed partial class WordWriteHavenScene
         RightPaneBody.Add(Caption($"Header and footer apply to section '{(string.IsNullOrWhiteSpace(selectedSection?.Title) ? "Section 1" : selectedSection!.Title)}'. Page-number fields stay fields; hiding decoration in Continuous does not delete them."));
         var headerField = Field("Write.LayoutPane.SectionHeader", "Section header text", "Header text");
         headerField.Text = selectedSection?.Header ?? string.Empty;
-        headerField.Invalidated += (_, _) => OwnOriginalCallback(() =>
+        headerField.TextChanged += (_, _) => OwnOriginalCallback(() =>
         {
-            if (editor.SetSectionHeaderFooter(header: true, headerField.Text)) RebuildAll();
+            ApplyPaneField(() => editor.SetSectionHeaderFooter(header: true, headerField.Text));
         });
         RightPaneBody.Add(headerField);
         var footerField = Field("Write.LayoutPane.SectionFooter", "Section footer text", "Footer text");
         footerField.Text = selectedSection?.Footer ?? string.Empty;
-        footerField.Invalidated += (_, _) => OwnOriginalCallback(() =>
+        footerField.TextChanged += (_, _) => OwnOriginalCallback(() =>
         {
-            if (editor.SetSectionHeaderFooter(header: false, footerField.Text)) RebuildAll();
+            ApplyPaneField(() => editor.SetSectionHeaderFooter(header: false, footerField.Text));
         });
         RightPaneBody.Add(footerField);
 
