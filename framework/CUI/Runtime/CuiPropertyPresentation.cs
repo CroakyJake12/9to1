@@ -121,6 +121,8 @@ public static class CuiPropertyPresentation
         private CuiCustomFonts? _customFonts;
         private double _customFontScale = 1;
         private double _interfaceScale = 1;
+        private bool _followWidth, _observingWidth;
+        private double _columnFactor = 1;
         private HashSet<string>? _interfaceMetrics;
         private double? _roundnessPercent;
         private TemplatePart? _part;
@@ -149,6 +151,18 @@ public static class CuiPropertyPresentation
             Store.Changed += (_, property) => Apply(property);
             control.PropertyChanged += NativeChanged;
             Register("Selected", typeof(bool), false, value => { _selected = value is true; UpdateState(); });
+            if (control is CuiContainerControl)
+                Register("FollowContentWidth", typeof(bool), false, value =>
+                {
+                    if (_followWidth == (value is true)) return;
+                    _followWidth = value is true;
+                    if (_followWidth && !_observingWidth)
+                    {
+                        _observingWidth = true;
+                        WatchCustom(CuiContentWidth.ResourceKey, UpdateColumnWidth);
+                    }
+                    else UpdateColumnWidth(_resources.GetValueOrDefault(CuiContentWidth.ResourceKey));
+                });
             if(!ownsTemplate)return; // Specialised renderer owns its content; CUI supplies its declared outer chrome separately.
             if (control is TextBox or NumericUpDown or ToggleButton or Slider or CuiResizeInput or ComboBox or ListBox)
             {
@@ -673,6 +687,15 @@ public static class CuiPropertyPresentation
             if (_control is TemplatedControl templated) _focusRing.CornerRadius = templated.CornerRadius;
         }
 
+        private void UpdateColumnWidth(object? value)
+        {
+            var factor = _followWidth && value is CuiContentWidth { ColumnFactor: >= .5 and <= 2 } width
+                ? width.ColumnFactor : 1d;
+            if (_columnFactor == factor) return;
+            _columnFactor = factor;
+            if (Store.Contains("MaxWidth")) Apply(Store.Resolve("MaxWidth"));
+        }
+
         private void RefreshInterfaceMetrics(object? value)
         {
             var scale = CuiInterfaceScale.ValidScale(value);
@@ -688,6 +711,11 @@ public static class CuiPropertyPresentation
         {
             var value = CuiInterfaceScale.IsAuthored(resolved.Source)
                 ? CuiInterfaceScale.Apply(resolved.Value, _interfaceScale) : resolved.Value;
+            // Recompute from the winning unscaled value on both changes. The
+            // preference is scoped to authored content columns, never modals.
+            if (_columnFactor != 1 && value is double maximum &&
+                resolved.Name.Equals("MaxWidth", StringComparison.OrdinalIgnoreCase))
+                value = maximum * _columnFactor;
             if (_control is Button and not (CheckBox or RadioButton or ToggleSwitch) &&
                 resolved.Name == "MinHeight" && resolved.Level == CuiPropertyLevel.Theme && value is double floor)
             {

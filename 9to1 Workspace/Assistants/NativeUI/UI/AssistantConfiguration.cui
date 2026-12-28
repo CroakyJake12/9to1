@@ -9,7 +9,7 @@
     <Action name="ChooseEffort" command="assistants.configuration.effort.choose" parameter="{Binding effort}" />
   </Actions>
   <Page id="assistant-configuration-page" AccessibleName="Configure assistant">
-    <Container id="setup-form" Type="Grid" RowSizes="Auto 1fr Auto" MaxWidth="868" HorizontalAlignment="Stretch" Padding="18 14" CellGap="12">
+    <Container id="setup-form" Type="Grid" RowSizes="Auto 1fr Auto" MaxWidth="868" FollowContentWidth="True" HorizontalAlignment="Stretch" Padding="18 14" CellGap="12">
       <Container id="setup-navigation" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="10">
         <Button id="configuration-back" action="assistants.configuration.back" Interactive="{Binding CanLeaveConfiguration}" AccessibleName="Back to assistants" Tooltip="Back to assistants" CornerRadius="18" Width="36" Height="36" MinHeight="36" BorderWidth="0" Background="Transparent" Padding="0">
           <Object id="assistant-back-mark" Type="AssistantChromeIcon" Text="arrow-left" Width="17" Height="17" />

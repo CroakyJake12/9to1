@@ -6,7 +6,7 @@
     <Page id="home-explore-page" Role="main" AccessibleName="Explore" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
       <Container id="home-explore-layout" Type="Grid" RowSizes="1fr Auto" Padding="{Binding explore.padding}" CellGap="12">
         <Container id="home-explore-scroll" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False">
-          <Container id="home-explore-thread" Type="Vertical Stack" MaxWidth="820" HorizontalAlignment="Stretch" CellGap="24" Margin="0 72 0 0">
+          <Container id="home-explore-thread" Type="Vertical Stack" MaxWidth="820" FollowContentWidth="True" HorizontalAlignment="Stretch" CellGap="24" Margin="0 72 0 0">
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
               <Container Type="Vertical Stack" CellGap="6">
                 <Text id="home-explore-heading" Text="{Binding explore.heading}" FontSize="{Binding explore.titleSize}" FontRole="PageTitle" TextWrapping="Wrap" />
@@ -41,7 +41,7 @@
             </Container>
           </Container>
         </Container>
-        <Container id="home-explore-footer" Row="1" Type="Vertical Stack" MaxWidth="820" HorizontalAlignment="Stretch" CellGap="8" Margin="0 0 0 12">
+        <Container id="home-explore-footer" Row="1" Type="Vertical Stack" MaxWidth="820" FollowContentWidth="True" HorizontalAlignment="Stretch" CellGap="8" Margin="0 0 0 12">
           <Container Type="Vertical Stack" CellGap="14" Padding="18 16 18 13" Background="{Resource CuiPanelBrush}" CornerRadius="24">
             <Input id="home-explore-composer" Type="Text" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56" MaxHeight="160" Background="{Resource CuiTransparentBrush}" BorderThickness="0" CornerRadius="0" Padding="2 0 2 10" Interactive="{Binding explore.canEdit}" PlaceholderText="Describe what you want to make…" AccessibleName="Your Explore brief" />
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">

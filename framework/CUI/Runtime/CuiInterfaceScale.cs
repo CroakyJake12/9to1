@@ -3,6 +3,20 @@ using Avalonia.Controls;
 
 namespace CakeOS.Cui.Runtime;
 
+/// <summary>Host preference for the width of native workspaces and content columns.
+/// Layout only. Does not zoom fonts, canvas coordinates or document paper sizes.</summary>
+public sealed record CuiContentWidth(double ColumnFactor, double WorkspaceLimit)
+{
+    public const string ResourceKey = "CuiContentWidth";
+
+    public static void BindWorkspace(Control host)
+    {
+        host.Bind(Control.MaxWidthProperty, host.GetResourceObservable(ResourceKey, value =>
+            value is CuiContentWidth { WorkspaceLimit: > 0 } width
+                ? width.WorkspaceLimit * CuiInterfaceScale.For(host) : double.PositiveInfinity));
+    }
+}
+
 /// <summary>Converts authored interface measurements and responsive viewport widths using the active theme scale.</summary>
 public static class CuiInterfaceScale
 {

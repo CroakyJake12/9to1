@@ -398,7 +398,7 @@ public sealed class CuiControlRegistry
         var container = common.Concat(new[]
         {
             "Type", "Padding", "MinPadding", "MaxPadding", "Background", "Foreground", "BorderColor", "BorderWidth", "BorderBrush", "BorderThickness",
-            "CornerRadius", "Orientation", "OverflowHost", "GroupLabel", "HorizontalScrolling", "VerticalScrolling", "HorizontalOverflowArrows", "ScrollBarThickness", "FollowAtEnd", "BringIntoView", "ColumnSizes", "RowSizes", "Rows", "Columns", "CellGap", "CellMargin", "Border", "XInherited", "YInherited", "CompoundFocus", "OwnsBackdrop", "Target", "Placement", "Selected"
+            "CornerRadius", "Orientation", "OverflowHost", "GroupLabel", "FollowContentWidth", "HorizontalScrolling", "VerticalScrolling", "HorizontalOverflowArrows", "ScrollBarThickness", "FollowAtEnd", "BringIntoView", "ColumnSizes", "RowSizes", "Rows", "Columns", "CellGap", "CellMargin", "Border", "XInherited", "YInherited", "CompoundFocus", "OwnsBackdrop", "Target", "Placement", "Selected"
         }).ToFrozenSet(StringComparer.OrdinalIgnoreCase);
         var text = common.Concat(new[]
         {
@@ -544,6 +544,7 @@ public sealed class CuiControlRegistry
             ("BringIntoView", "boolean", typeof(bool), true),
             ("ScrollBarThickness", "length", typeof(double), true),
             ("FollowAtEnd", "boolean", typeof(bool), true),
+            ("FollowContentWidth", "boolean", typeof(bool), true),
             ("CompoundFocus", "boolean", typeof(bool), false),
             ("OwnsBackdrop", "boolean", typeof(bool), false),
             ("EmbeddedInput", "boolean", typeof(bool), false)
@@ -604,6 +605,7 @@ public sealed class CuiControlRegistry
             ("textdecorations", "TextDecoration"), ("x-px", "XPixel"), ("y-px", "YPixel"), ("x-%", "XPercent"), ("y-%", "YPercent"),
             ("x-inherited", "XInherited"), ("y-inherited", "YInherited"), ("spacing", "CellGap"),
             ("automation-id", "AutomationId"), ("icon-size", "IconSize"), ("ischecked", "IsChecked"),
+            ("follow-content-width", "FollowContentWidth"),
             ("min-width", "MinWidth"), ("min-height", "MinHeight"), ("max-width", "MaxWidth"),
             ("max-height", "MaxHeight"), ("font-size", "FontSize"), ("font-family", "FontFamily"),
             ("font-weight", "FontWeight"), ("font-style", "FontStyle"),

@@ -272,7 +272,7 @@
             </Button>
           </Container>
           <Container id="BrowseUtilityContent" Column="1" Type="Overlay" Background="{Resource CuiWorkspaceMaterial}">
-            <Container id="BrowseUtilityBody" Type="Vertical Stack" CellGap="28" VerticalScrolling="True" HorizontalScrolling="False" MaxWidth="1040" Padding="{Binding UtilityPadding}">
+            <Container id="BrowseUtilityBody" Type="Vertical Stack" CellGap="28" VerticalScrolling="True" HorizontalScrolling="False" MaxWidth="1040" FollowContentWidth="True" Padding="{Binding UtilityPadding}">
               <Text id="BrowseUtilityTitle" Text="{Binding NativeTitle}" FontSize="24" FontRole="PageTitle" TextWrapping="Wrap" />
               <Container id="BrowsePrivateNewTabPage" Type="Vertical Stack" CellGap="10" IsVisible="{Binding IsPrivateNewTab}">
                 <Text Text="You are browsing privately" FontRole="SectionTitle" FontWeight="Bold" FontSize="18" />

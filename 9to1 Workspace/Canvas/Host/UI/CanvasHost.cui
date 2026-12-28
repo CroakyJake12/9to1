@@ -26,7 +26,7 @@
   <Page>
     <Container id="canvas-native-host" accessible-name="Canvas" Type="Grid" RowSizes="1fr Auto" ColumnSizes="1fr Auto" background="{Resource CuiBackgroundBrush}">
       <Container id="canvas-launch" accessible-name="Canvas start" Type="Overlay" Row="0" Column="0" Active="{Binding ShowStart}" VerticalScrolling="True">
-        <Container id="canvas-library-page" Type="Vertical Stack" max-width="1020" margin="30,30" horizontal-alignment="Stretch" CellGap="28">
+        <Container id="canvas-library-page" Type="Vertical Stack" max-width="1020" FollowContentWidth="True" margin="30,30" horizontal-alignment="Stretch" CellGap="28">
           <Container Type="Vertical Stack" CellGap="6">
             <Container Type="Horizontal Stack" CellGap="10">
               <Image Source="icon:pen" Width="25" Height="25" VerticalAlignment="Center" />

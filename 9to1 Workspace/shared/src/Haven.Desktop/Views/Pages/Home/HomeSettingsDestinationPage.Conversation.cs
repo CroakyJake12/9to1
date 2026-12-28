@@ -19,7 +19,7 @@ internal sealed partial class HomeSettingsDestinationPage
             _bindings.Set("ContentWidth" + option, selected == option);
         _bindings.Set("ContentWidthHint", _widthMessage.Length != 0 ? _widthMessage :
             ConversationPreferences?.Current is null ? "Reopen Settings to read this preference." :
-            "Message and composer width in Spaces.");
+            "Adjust the width of pages, editors and conversations across 9to1.");
     }
 
     private void PublishWidth()

@@ -86,7 +86,7 @@
         </Container>
         <Container Type="Overlay" Row="{Binding SettingsContentRow}" Column="{Binding SettingsContentColumn}" Background="{Resource CuiWorkspaceMaterial}">
           <Container id="home-settings-catalog-page" Type="Vertical Stack" IsVisible="{Binding SettingsCatalogSelected}"
-                     MaxWidth="1040" Padding="{Binding SettingsOptionsPadding}" VerticalScrolling="True" HorizontalScrolling="False" CellGap="30">
+                     MaxWidth="1040" FollowContentWidth="True" Padding="{Binding SettingsOptionsPadding}" VerticalScrolling="True" HorizontalScrolling="False" CellGap="30">
             <Container Type="Vertical Stack" CellGap="8">
               <Text id="home-settings-catalog-scope" IsVisible="{Binding SettingsShowScope}" Text="{Binding SettingsCatalogScope}" FontSize="13" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
               <Text id="home-settings-haven-page-title" Text="{Binding SettingsCatalogTitle}" FontSize="24" FontRole="PageTitle" TextWrapping="Wrap" />
@@ -773,7 +773,7 @@
             </Container>
           </Container>
           <Container id="home-settings-appearance-overview" Type="Vertical Stack" IsVisible="{Binding SettingsAppearanceSelected}" VerticalScrolling="True" HorizontalScrolling="False"
-                     MaxWidth="1040" Padding="{Binding SettingsOptionsPadding}" CellGap="30">
+                     MaxWidth="1040" FollowContentWidth="True" Padding="{Binding SettingsOptionsPadding}" CellGap="30">
             <Container Type="Vertical Stack" CellGap="4">
               <Text id="home-settings-overview-title" Text="Appearance" FontSize="24" FontRole="PageTitle" />
             </Container>
@@ -831,7 +831,7 @@
             </Container>
           </Container>
           <Container id="home-settings-fonts" Type="Vertical Stack" IsVisible="{Binding SettingsFontsSelected, fallback=false}"
-                     VerticalScrolling="True" HorizontalScrolling="False" MaxWidth="1040" Padding="{Binding SettingsOptionsPadding}" CellGap="26">
+                     VerticalScrolling="True" HorizontalScrolling="False" MaxWidth="1040" FollowContentWidth="True" Padding="{Binding SettingsOptionsPadding}" CellGap="26">
             <Container Type="Vertical Stack" CellGap="9">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
                 <Text Text="Fonts" FontSize="24" FontRole="PageTitle" VerticalAlignment="Center" />
@@ -904,7 +904,7 @@
             </Container>
           </Container>
           <Container id="home-settings-theme-options-page" Type="Vertical Stack" IsVisible="{Binding SettingsThemeOptionsSelected}"
-                     MaxWidth="1040" Padding="{Binding SettingsOptionsPadding}" VerticalScrolling="True" HorizontalScrolling="False" CellGap="30">
+                     MaxWidth="1040" FollowContentWidth="True" Padding="{Binding SettingsOptionsPadding}" VerticalScrolling="True" HorizontalScrolling="False" CellGap="30">
             <Container Type="Vertical Stack" CellGap="6" Margin="0 0 0 10">
               <Text id="home-settings-theme-options-title" Text="Theme options" FontSize="24" FontRole="PageTitle" />
             </Container>
@@ -984,7 +984,7 @@
             </Container>
           </Container>
           <Container id="home-settings-accessibility-page" Type="Vertical Stack" IsVisible="{Binding SettingsAccessibilitySelected}"
-                     MaxWidth="1040" Padding="{Binding SettingsAccessibilityPadding}" VerticalScrolling="True" HorizontalScrolling="False" CellGap="30">
+                     MaxWidth="1040" FollowContentWidth="True" Padding="{Binding SettingsAccessibilityPadding}" VerticalScrolling="True" HorizontalScrolling="False" CellGap="30">
             <Container id="home-accessibility-heading" Type="Vertical Stack" CellGap="6" Margin="0 0 0 16">
               <Text id="home-accessibility-title" Text="Accessibility" FontSize="24" FontRole="PageTitle" TextWrapping="Wrap" />
             </Container>
@@ -1072,7 +1072,7 @@
           </Container>
           <Container id="home-settings-appearance-host" Type="Overlay" IsVisible="{Binding SettingsShowsAppearance}" />
           <Container id="home-settings-layout-page" Type="Vertical Stack" IsVisible="{Binding SettingsLayoutSelected}"
-                     VerticalScrolling="True" HorizontalScrolling="False" MaxWidth="1040" Padding="{Binding SettingsLayoutPadding}" CellGap="30">
+                     VerticalScrolling="True" HorizontalScrolling="False" MaxWidth="1040" FollowContentWidth="True" Padding="{Binding SettingsLayoutPadding}" CellGap="30">
             <Container id="home-settings-layout-heading" Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
               <Text id="home-settings-layout-title" Text="Layout" FontSize="24" FontRole="PageTitle" VerticalAlignment="Center" />
               <Container ID="settings-layout-switcher" Column="1" Type="Horizontal Stack" Class="cui-segmented" CellGap="2" Padding="4" Background="{Resource CuiInputSurfaceBrush}" CornerRadius="21" IsVisible="{Binding SideSwitcher, fallback=false}">

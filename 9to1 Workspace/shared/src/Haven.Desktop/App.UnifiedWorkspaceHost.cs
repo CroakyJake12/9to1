@@ -148,6 +148,19 @@ public sealed partial class App
         private Task<BrowseChrome>? _chromeCreation;
         private BrowseChrome? _chrome;
         private BrowseNativeWorkspace? _workspace;
+        private HavenLayoutPreferences<ConversationLayout>? _contentLayout;
+
+        private void ApplyContentWidth(HavenLayoutPreferences<ConversationLayout>.Snapshot snapshot)
+        {
+            if (IsCurrent) Resources[CuiContentWidth.ResourceKey] = snapshot.Value.ContentWidth;
+        }
+
+        private void DetachContentWidth()
+        {
+            if (_contentLayout is { } layout) layout.Committed -= ApplyContentWidth;
+            _contentLayout = null;
+        }
+
         private BrowserContextualAgentHost? _contextualAgentHost;
         private UnifiedWorkspaceSession? _session;
         private AuthenticatedResourceActor? _actor;
@@ -558,6 +571,9 @@ public sealed partial class App
                 ObserveAppearanceAuthorityAsync, EnsureLayoutStoreAsync, ConversationLayout.Default, layout => Enum.IsDefined(layout.Width));
             await conversationLayout.RestoreAsync(currentToken);
             DemandCurrent();
+            _contentLayout = conversationLayout;
+            Resources[CuiContentWidth.ResourceKey] = (conversationLayout.Current?.Value ?? ConversationLayout.Default).ContentWidth;
+            conversationLayout.Committed += ApplyContentWidth;
             _services.GetRequiredService<ConversationLayoutService>().Attach(_actor, conversationLayout);
             var outcomes = _services.GetRequiredService<HomeModelOutcomes>();
             await outcomes.RestoreAsync(_actor, OutcomePreferences(_actor), currentToken);
@@ -2153,6 +2169,7 @@ public sealed partial class App
                     // run. App/window authority remains alive for late acquisitions.
                     _startupRetirement = true; _close = _pendingClose;
                     lock (_gate) AcceptPreparation(_activePreparation ?? new ClosePreparation(this, captureOwners: false));
+                    DetachContentWidth();
                     KeyDown -= OnWorkspaceKeyDown;
                     _actualWindow.RemoveHandler(KeyDownEvent, OnSharedPanelKeyDown);
                     try { await Join(RetireDocumentInspector()); }
@@ -2196,6 +2213,7 @@ public sealed partial class App
                 lock (_gate) AcceptPreparation(_activePreparation ?? new ClosePreparation(this, captureOwners: false));
                 foreach (var cause in _acceptedPreparationFailures) AddAppCause(failures, cause);
                 foreach (var actual in _acceptedChromeSources.Distinct()) await Join(actual);
+                DetachContentWidth();
                 KeyDown -= OnWorkspaceKeyDown;
                 _actualWindow.RemoveHandler(KeyDownEvent, OnSharedPanelKeyDown);
                 try { await Join(RetireDocumentInspector()); }

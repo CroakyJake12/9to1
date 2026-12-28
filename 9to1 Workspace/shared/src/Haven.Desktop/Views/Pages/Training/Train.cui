@@ -2,7 +2,7 @@
   <Theme Name="user_preference">
     <Page id="train-page" Role="main" AccessibleName="Train" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
       <Container Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False">
-        <Container Type="Vertical Stack" MaxWidth="1000" HorizontalAlignment="Stretch" CellGap="16" Padding="{Binding Train.Padding}">
+        <Container Type="Vertical Stack" MaxWidth="1000" FollowContentWidth="True" HorizontalAlignment="Stretch" CellGap="16" Padding="{Binding Train.Padding}">
           <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="12">
             <Button id="train-overview" IsVisible="{Binding Train.ShowBack}" Tooltip="Back to Train" AccessibleName="Back to Train"
                     Width="36" Height="36" Padding="8" BorderWidth="0" CornerRadius="18" Background="Transparent" VerticalAlignment="Center">

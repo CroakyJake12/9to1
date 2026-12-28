@@ -294,7 +294,7 @@
           -->
           <Container id="space-app-content" Row="0" RowSpan="2" accessible-name="Space workspace" Type="Overlay" Column="2" IsVisible="{Binding spaces.showWorkspace}" Background="{Resource CuiWorkspaceBrush}" CornerRadius="12" />
           <Container id="space-details" Row="0" RowSpan="2" accessible-name="Selected Space" Column="2" Type="Vertical Stack" Padding="32 28 32 30" Background="{Resource CuiWorkspaceBrush}" CornerRadius="30" VerticalScrolling="True" HorizontalScrolling="False" CellGap="14" IsVisible="{Binding spaces.showSummary}">
-            <Container Type="Vertical Stack" MaxWidth="980" HorizontalAlignment="Stretch" CellGap="14">
+            <Container Type="Vertical Stack" MaxWidth="980" FollowContentWidth="True" HorizontalAlignment="Stretch" CellGap="14">
               <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="12" IsVisible="{Binding spaces.isManaging}">
                 <Button id="manage-return" action="spaces.manage" AccessibleName="Return to Space" Tooltip="Return to Space" Width="36" Height="36" Padding="8" Background="Transparent" BorderWidth="0" CornerRadius="18">
                   <Image Source="icon:arrow-left" Width="17" Height="17" IsHitTestVisible="False" />

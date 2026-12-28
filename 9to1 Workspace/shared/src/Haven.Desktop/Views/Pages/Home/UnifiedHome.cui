@@ -92,12 +92,12 @@
                      RowSpan="{Binding newTab.editorSpan, fallback=5}" Type="Overlay" IsVisible="False" />
           <Container id="home-search-row" Row="2" Type="Vertical Stack" CellGap="0" IsVisible="False" VerticalAlignment="Stretch"
                      VerticalScrolling="True" HorizontalScrolling="False">
-            <Container id="explore-content" Type="Vertical Stack" MaxWidth="1060" Padding="{Binding newTab.contentPadding, fallback=20 12 24 32}">
+            <Container id="explore-content" Type="Vertical Stack" MaxWidth="1060" FollowContentWidth="True" Padding="{Binding newTab.contentPadding, fallback=20 12 24 32}">
               <Container id="home-preview-guide" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsVisible="{Binding newTab.editing}" Margin="0 0 0 12">
                 <Text id="home-preview-label" Text="Explore preview" FontSize="14" FontWeight="700" VerticalAlignment="Center" />
                 <Button id="home-preview-reset" Column="1" Action="home.newtab-customise-reset" Content="Reset layout" Background="Transparent" BorderWidth="0" FontSize="12" Padding="10 6" />
               </Container>
-              <Container id="home-newtab-hero" Type="Grid" RowSizes="Auto Auto Auto Auto" MaxWidth="740" CellGap="0" Margin="{Binding newTab.heroMargin, fallback=0 52 0 36}">
+              <Container id="home-newtab-hero" Type="Grid" RowSizes="Auto Auto Auto Auto" MaxWidth="740" FollowContentWidth="True" CellGap="0" Margin="{Binding newTab.heroMargin, fallback=0 52 0 36}">
                 <Container id="home-newtab-clock" Row="{Binding newTab.clockRow, fallback=0}" Type="Vertical Stack" CellGap="9" Margin="{Binding newTab.blockSpacing, fallback=0 0 0 24}">
                   <Container id="explore-clock-face" Type="Grid" ColumnSizes="{Binding newTab.clockTracks, fallback=0 Auto 0}" HorizontalAlignment="Center">
                     <Text id="home-newtab-time" Column="1" FontSize="68" FontWeight="750" TextAlignment="Center" Foreground="{Resource CuiTextBrush}" />
@@ -293,7 +293,7 @@
               </Container>
             </Container>
           </Container>
-          <Container id="home-briefing" Row="2" Type="Vertical Stack" MaxWidth="980" Padding="{Binding newTab.contentPadding}" CellGap="30"
+          <Container id="home-briefing" Row="2" Type="Vertical Stack" MaxWidth="980" FollowContentWidth="True" Padding="{Binding newTab.contentPadding}" CellGap="30"
                      IsVisible="{Binding rail.briefing}" VerticalScrolling="True" HorizontalScrolling="False">
             <Container id="briefing-header" Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
               <Container id="briefing-heading" Type="Vertical Stack" CellGap="6">

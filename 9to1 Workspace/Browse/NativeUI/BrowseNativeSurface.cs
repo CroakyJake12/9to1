@@ -1032,6 +1032,9 @@ internal sealed partial class BrowseEngineViewport : ContentControl
                         // The app owns its authored visibility and bindings. The
                         // host owns only this stable tab presentation boundary.
                         mountedApp = new Border { Child = view };
+                        // The host owns native tab bounds. Never resize an engine
+                        // surface or set a local width on the app's root control.
+                        CuiContentWidth.BindWorkspace(mountedApp);
                         if (view is IBrowseDocumentAssistantEntry entry)
                             entry.AssistantRequested += OnDocumentAssistantRequested;
                         _originalAppViews.Add(app, mountedApp); _surfaces.Children.Add(mountedApp);

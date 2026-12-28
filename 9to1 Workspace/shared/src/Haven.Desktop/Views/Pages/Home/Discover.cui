@@ -404,7 +404,7 @@
             <Text Text="Model Hub is not connected to a Train artifact owner here, so it does not invent an artifact, a completed run or a successful export. Train keeps its own run and attempt records; a created model will be listed only once its real artifact, evaluation and export evidence is available." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
         </Container>
-        <Container id="discover-model-profile" Type="Vertical Stack" CellGap="16" MaxWidth="820" HorizontalAlignment="Stretch" IsVisible="{Binding models.profileVisible, fallback=false}" AccessibleName="Model profile editor">
+        <Container id="discover-model-profile" Type="Vertical Stack" CellGap="16" MaxWidth="820" FollowContentWidth="True" HorizontalAlignment="Stretch" IsVisible="{Binding models.profileVisible, fallback=false}" AccessibleName="Model profile editor">
           <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="12">
             <Button id="profile-close" Action="CloseModelProfile" AccessibleName="Back" Tooltip="Back" CornerRadius="18" Width="36" Height="36" MinWidth="0" Padding="0" Chromeless="True" VerticalAlignment="Center">
               <Image id="profile-back-icon" Source="icon:arrow-left" Width="18" Height="18" IsHitTestVisible="False" />

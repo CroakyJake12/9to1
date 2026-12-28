@@ -13,7 +13,7 @@
           <Button id="voice-end" Column="1" IsVisible="{Binding Voice.Live}" Content="End session" AccentRole="Negative" MinHeight="40" CornerRadius="20" Padding="16 8" VerticalAlignment="Center" />
         </Container>
         <Container id="voice-setup" Type="Vertical Stack" Row="1" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Voice.Setup}">
-          <Container id="voice-setup-inner" Type="Vertical Stack" MaxWidth="926" HorizontalAlignment="Stretch" CellGap="18" Margin="0 26 0 0">
+          <Container id="voice-setup-inner" Type="Vertical Stack" MaxWidth="926" FollowContentWidth="True" HorizontalAlignment="Stretch" CellGap="18" Margin="0 26 0 0">
             <Container id="voice-setup-intro" Type="Vertical Stack" CellGap="9" Margin="0 8 0 16">
               <Text id="voice-setup-title" Text="Start a session" FontRole="SectionTitle" FontSize="23" HorizontalAlignment="Center" />
               <Text id="voice-setup-copy" Text="Type or speak to a local model. Add an image when you want it to take a look." HorizontalAlignment="Center" TextAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
@@ -60,7 +60,7 @@
             </Container>
           </Container>
         </Container>
-        <Container id="voice-live" Type="Grid" Row="1" RowSizes="Auto 1fr Auto" CellGap="12" IsVisible="{Binding Voice.Live}" MaxWidth="900" HorizontalAlignment="Stretch">
+        <Container id="voice-live" Type="Grid" Row="1" RowSizes="Auto 1fr Auto" CellGap="12" IsVisible="{Binding Voice.Live}" MaxWidth="900" FollowContentWidth="True" HorizontalAlignment="Stretch">
           <Container id="voice-stage" Type="Vertical Stack" CellGap="10" Background="{Resource CuiPanelBrush}" Padding="22" CornerRadius="22">
             <Container id="voice-level" Type="Overlay" Width="68" Height="68" CornerRadius="34" HorizontalAlignment="Center" Background="{Resource CuiAccentSoftBrush}">
               <Container id="voice-signal" Type="Horizontal Stack" CellGap="4" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -99,7 +99,7 @@
             <Button id="voice-remove-image" Column="2" Content="Remove" Padding="14 8" MinHeight="36" CornerRadius="18" VerticalAlignment="Center" />
           </Container>
         </Container>
-        <Container id="voice-footer" Type="Vertical Stack" Row="2" CellGap="10" MaxWidth="900" HorizontalAlignment="Stretch">
+        <Container id="voice-footer" Type="Vertical Stack" Row="2" CellGap="10" MaxWidth="900" FollowContentWidth="True" HorizontalAlignment="Stretch">
           <Text id="voice-status" Text="{Binding Voice.Status}" Role="status" FontSize="13" TextWrapping="Wrap" HorizontalAlignment="Center" IsVisible="{Binding Voice.HasStatus}" />
           <Container id="voice-composer" Type="Vertical Stack" IsVisible="{Binding Voice.Live}" AccessibleName="Session message" />
         </Container>

@@ -122,7 +122,7 @@
                   </Container>
                 </If>
                 <If Condition="{Binding IsLibrary}">
-                  <Container id="library-page" Type="Vertical Stack" MaxWidth="{Binding LibraryWidth, fallback=1040}" Padding="{Binding LibraryPadding, fallback=0}" VerticalScrolling="{Binding LibraryScroll, fallback=true}" HorizontalScrolling="False" CellGap="{Binding LibrarySectionGap, fallback=16}">
+                  <Container id="library-page" Type="Vertical Stack" MaxWidth="{Binding LibraryWidth, fallback=1040}" FollowContentWidth="True" Padding="{Binding LibraryPadding, fallback=0}" VerticalScrolling="{Binding LibraryScroll, fallback=true}" HorizontalScrolling="False" CellGap="{Binding LibrarySectionGap, fallback=16}">
                     <If Condition="{Binding IsLibraryBrowseMode}">
                       <Container id="library-title" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="12" Margin="0 0 0 6">
                         <Text id="library-name" Text="Library" FontSize="24" FontRole="PageTitle" VerticalAlignment="Center" />
@@ -335,7 +335,7 @@
                   </Container>
                 </If>
                 <If Condition="{Binding IsEvents}">
-                  <Container id="events-page" Type="Vertical Stack" MaxWidth="1040" HorizontalAlignment="Left" CellGap="8">
+                  <Container id="events-page" Type="Vertical Stack" MaxWidth="1040" FollowContentWidth="True" HorizontalAlignment="Left" CellGap="8">
                     <Text text="Events" font-size="28" font-weight="Bold" foreground="{Resource CuiTextBrush}" />
                     <Text text="Activity from your authorised apps and services." foreground="{Resource CuiTextSoftBrush}" margin="0 6 0 14" />
                     <Container Type="Wrap" CellGap="8">
@@ -365,7 +365,7 @@
                 </If>
                 <If Condition="{Binding IsSettings}">
                   <Container id="home-settings-page" Type="Vertical Stack">
-                    <Container id="home-appearance-settings" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" MaxWidth="{Binding HomeAppearanceMaxWidth, fallback=1040}" CellGap="32" Padding="{Binding HomeAppearancePadding, fallback=28 28 36 48}">
+                    <Container id="home-appearance-settings" FollowContentWidth="True" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" MaxWidth="{Binding HomeAppearanceMaxWidth, fallback=1040}" CellGap="32" Padding="{Binding HomeAppearancePadding, fallback=28 28 36 48}">
                       <Container id="home-palette-header" Type="Grid" ColumnSizes="1fr Auto" CellGap="12" IsVisible="{Binding HomePaletteVisible, fallback=false}">
                         <Text id="home-palette-title" Text="Accent palette" FontRole="PageTitle" FontSize="24" FontWeight="800" TextWrapping="Wrap" VerticalAlignment="Center" />
                         <Button id="home-palette-back" Column="1" Action="SettingsPaletteBack" Content="Back to appearance" AccessibleName="Back to appearance" FontWeight="700" Padding="14 8" CornerRadius="20" VerticalAlignment="Center" />

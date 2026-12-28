@@ -6,7 +6,7 @@
   </Actions>
   <Page id="assistants-home-page" AccessibleName="Your Assistants" Background="{Resource CuiWorkspaceBrush}">
     <Container id="assistants-home-scroll" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" Padding="32,24,32,18" CellGap="24">
-      <Container id="assistants-home-content" Type="Vertical Stack" MaxWidth="928" HorizontalAlignment="Stretch" CellGap="24">
+      <Container id="assistants-home-content" Type="Vertical Stack" MaxWidth="928" FollowContentWidth="True" HorizontalAlignment="Stretch" CellGap="24">
         <Container Type="Vertical Stack" CellGap="10">
           <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
             <Text FontSize="24" FontWeight="800" TextWrapping="Wrap" VerticalAlignment="Center">Assistants</Text>

@@ -26,7 +26,7 @@
             <Button id="assistant-workspace-toggle" action="ToggleAssistantWorkspace" Interactive="{Binding CanToggleAssistantWorkspace}" Text="{Binding AssistantWorkspaceToggleLabel}" Background="Transparent" BorderWidth="0" Padding="12,7" />
             <Button id="profile-edit" action="assistants.configuration.open" Interactive="{Binding CanConfigure}" AccentRole="Primary" CornerRadius="18" Padding="15,8">Edit assistant</Button>
           </Container>
-          <Container id="profile-column" Type="Vertical Stack" MaxWidth="840" CellGap="22" HorizontalAlignment="Stretch" Margin="0,12,8,0">
+          <Container id="profile-column" Type="Vertical Stack" MaxWidth="840" FollowContentWidth="True" CellGap="22" HorizontalAlignment="Stretch" Margin="0,12,8,0">
             <Container id="profile-summary" Type="Vertical Stack" CellGap="9">
               <Object id="profile-portrait" Type="AssistantAvatar" Text="{Binding SelectedAssistantAvatarKey}" Width="64" Height="64" HorizontalAlignment="Left" AccessibleName="{Binding SelectedAssistantAvatarLabel}" />
               <Text id="profile-name" Text="{Binding SelectedAssistantName}" FontSize="25" FontWeight="750" TextWrapping="Wrap" />
@@ -95,7 +95,7 @@
             </Container>
           </Container>
           </Container>
-          <Container id="profile-compose-dock" Row="1" Type="Vertical Stack" MaxWidth="840" HorizontalAlignment="Stretch" Margin="0,0,16,0">
+          <Container id="profile-compose-dock" Row="1" Type="Vertical Stack" MaxWidth="840" FollowContentWidth="True" HorizontalAlignment="Stretch" Margin="0,0,16,0">
             <Container id="assistant-profile-composer" MinHeight="46" Type="Vertical Stack" AccessibleName="Start a new chat or task" />
           </Container>
         </Container>
