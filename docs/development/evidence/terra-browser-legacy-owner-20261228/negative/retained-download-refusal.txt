@@ -1,0 +1,7 @@
+Download blocked: The host resolved to non-public address 127.0.0.1.
+   at Haven.Browser.BrowserDownloadTransport.PrepareNativeDownloadAsync(Guid actionId, Uri sourceAddress, Uri initiatorAddress, String suggestedFileName, String contentDisposition, CancellationToken cancellationToken) in /home/jacob/Documents/GitHub/9to1-worktrees/dot-terra-browser-legacy-owner-20261228/9to1 Workspace/shared/src/Haven.Browser/Security/BrowserDownloadTransport.cs:line 59
+   at HavenOS.Apps.Browse.ChromiumResponseDownloadBridge.Transfer.AdmitAsync() in /home/jacob/Documents/GitHub/9to1-worktrees/dot-terra-browser-legacy-owner-20261228/9to1 Workspace/Browse/NativeLinux/ChromiumEngineTab.Downloads.cs:line 199
+   at HavenOS.Apps.Browse.ChromiumResponseDownloadBridge.Transfer.AdmitAsync() in /home/jacob/Documents/GitHub/9to1-worktrees/dot-terra-browser-legacy-owner-20261228/9to1 Workspace/Browse/NativeLinux/ChromiumEngineTab.Downloads.cs:line 215
+   at HavenOS.Apps.Browse.ChromiumResponseDownloadBridge.CloseAsync() in /home/jacob/Documents/GitHub/9to1-worktrees/dot-terra-browser-legacy-owner-20261228/9to1 Workspace/Browse/NativeLinux/ChromiumEngineTab.Downloads.cs:line 147
+surface detached
+surface detached

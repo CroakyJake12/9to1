@@ -1,0 +1,1 @@
+PASS scoped tab/restore, retained no-new-tab popup outcome, actual denial-close negative, independent exact cold identity/permission/preferences, two normal exits.

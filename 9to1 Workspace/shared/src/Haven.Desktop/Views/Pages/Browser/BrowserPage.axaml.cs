@@ -17,8 +17,8 @@ using Haven.Desktop.ViewModels;
 namespace Haven.Desktop.Views.Pages.Browser;
 
 /// <summary>
-/// Browser page shell. Owns all browser state, commands, and the BrowserView,
-/// and wires pointer events through the HavenEventBus.
+/// Alternate Browser page shell. Owns browser state, commands, canonical native resolver
+/// and Haven scene; wires pointer events through the HavenEventBus.
 /// </summary>
 public sealed partial class BrowserPage : UserControl, IDisposable
 {
@@ -73,6 +73,7 @@ public sealed partial class BrowserPage : UserControl, IDisposable
     private string _loginUsername = string.Empty;
     private string _loginPassword = string.Empty;
     private bool _disposed;
+    internal bool IsDisposedForCompatibilityHost => _disposed;
 
     public BrowserPage(
         HavenEventBus bus,

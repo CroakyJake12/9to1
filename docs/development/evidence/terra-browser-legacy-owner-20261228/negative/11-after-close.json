@@ -1,0 +1,92 @@
+{
+  "files": {
+    "startup-recovery.json": {
+      "sha256": "977bded1f9d6ad2f08f99b6c638849447f5db4e4977879f8080827a9c2abf438",
+      "value": {
+        "version": 1,
+        "currentRun": {
+          "id": "f91c2ba4f8214dc8ba7eea00500d624b",
+          "startedAt": "2026-12-28T23:38:02.2042982+00:00",
+          "startupCompleted": true,
+          "cleanShutdown": false
+        },
+        "recentUncleanStarts": []
+      }
+    },
+    "browse-engine-preferences.json": {
+      "sha256": "a08c77fa2856d1249c6a3563fea91c7bc0fb6a8171029fe7299aec0bf24242b6",
+      "value": {
+        "Version": 1,
+        "DefaultEngine": "Chromium",
+        "SiteOverrides": {},
+        "TabOverrides": {},
+        "DefaultChosen": true
+      }
+    }
+  },
+  "workspace": {
+    "sha256": "e809584c68d6fabb6020c59521a7a9733cccb579d2cbe6b0f7d3e261f4c08add",
+    "savedAt": "2026-12-28T23:38:59.3202827+00:00",
+    "tabs": [
+      {
+        "id": "96878b99-c877-4241-a142-470c415e9a7d",
+        "appKey": "home",
+        "title": "Explore",
+        "state": {
+          "9to1.AppContent": {
+            "Version": 1,
+            "Address": "browse://home",
+            "ProfileId": "1ac9bccc-cd78-4303-81ea-a41d0bbe1e5c",
+            "TitleOverride": null,
+            "RestoreOnRequest": false
+          }
+        },
+        "navigation": null
+      },
+      {
+        "id": "42b9f8a6-7b69-4e8c-8ae8-f24052af8711",
+        "appKey": "browse",
+        "title": "Terra local B",
+        "state": {
+          "9to1.AppContent": {
+            "Version": 1,
+            "Address": "http://127.0.0.1:29349/b",
+            "ProfileId": "1ac9bccc-cd78-4303-81ea-a41d0bbe1e5c",
+            "TitleOverride": null,
+            "RestoreOnRequest": false
+          }
+        },
+        "navigation": null
+      }
+    ],
+    "windows": [
+      {
+        "orderedTabIds": [
+          "96878b99-c877-4241-a142-470c415e9a7d",
+          "42b9f8a6-7b69-4e8c-8ae8-f24052af8711"
+        ],
+        "selectedTabId": "42b9f8a6-7b69-4e8c-8ae8-f24052af8711",
+        "recentlyClosedTabs": [
+          {
+            "id": "1f017ff2-0a9a-40da-b5b4-778d75e5e8f4",
+            "title": "Terra local A",
+            "address": "http://127.0.0.1:29349/a",
+            "profileId": "1ac9bccc-cd78-4303-81ea-a41d0bbe1e5c",
+            "groupId": null,
+            "index": 1,
+            "engineOverride": null,
+            "isPinned": false,
+            "closedAt": "2026-12-28T23:38:59.318735+00:00",
+            "titleOverride": null
+          }
+        ]
+      }
+    ]
+  },
+  "runs": {
+    "surface_runs": 0,
+    "agent_runs": 0,
+    "automation_runs": 0,
+    "training_runs": 0
+  }
+}
