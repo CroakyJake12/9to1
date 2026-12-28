@@ -111,7 +111,7 @@ internal sealed partial class WordWriteHavenScene
             return;
         }
 
-        foreach (var element in RibbonContent.DescendantsAndSelf())
+        foreach (var element in RibbonContent.DescendantsAndSelf().Concat(_createTools.DescendantsAndSelf()))
         {
             if (element is not (HavenButton or Input or Select or Toggle))
                 continue;

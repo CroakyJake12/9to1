@@ -430,9 +430,16 @@ public sealed class HavenInputRouter(HavenElement root)
             Focus(root.DescendantsAndSelf().Contains(menu.Anchor) ? menu.Anchor : null);
             return true;
         }
-        var choices = menu.Card.Children.OfType<Button>().Where(IsInteractive).ToArray();
+        if (_focused is Input field && field.Parent == menu.Card && key is (HavenKey.Space or HavenKey.Home or HavenKey.End))
+            return false;
+        var choices = menu.Card.Children.Where(item => (item is Button or Input) && IsInteractive(item)).ToArray();
         if (choices.Length == 0) return true;
         var current = Array.FindIndex(choices, item => ReferenceEquals(item, _focused));
+        if (key == HavenKey.Enter && current >= 0 && choices[current] is Input)
+        {
+            if (choices.OfType<Button>().FirstOrDefault() is { } match) Activate(match);
+            return true;
+        }
         if (key is HavenKey.Enter or HavenKey.Space)
         {
             if (current >= 0) return false; // The focussed Button owns press and release.

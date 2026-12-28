@@ -58,13 +58,17 @@ public static class DocumentOmnibar
         title.SetValue(HavenProperties.BorderWidth, HavenLength.Px(0));
     }
 
-    public static void Compose(Container parent, Container document, Container editing, Container actions)
+    public static void Compose(Container parent, Container document, Container editing, Container actions) =>
+        Compose(parent, document, editing, actions, null);
+
+    public static void Compose(Container parent, Container document, Container editing, Container actions, Container? create)
     {
         parent.Layout = HavenLayout.Grid;
         parent.Rows = "Auto";
         parent.SetValue(HavenProperties.Responsive, true);
         var index = 0;
-        foreach (var group in new[] { document, editing, actions })
+        var groups = create is null ? new[] { document, editing, actions } : new[] { document, create, editing, actions };
+        foreach (var group in groups)
         {
             group.SetValue(HavenProperties.Column, index++);
             group.SetValue(HavenProperties.Row, 0);
@@ -83,16 +87,31 @@ public static class DocumentOmnibar
     /// <summary>Bound each group independently. The centre has a known
     /// command budget so no secondary action can displace the Save button.</summary>
     public static double Arrange(Container parent, Container document, Container editing, Container actions,
-        double width, int titleWidth, int actionWidth)
+        double width, int titleWidth, int actionWidth) =>
+        Arrange(parent, document, editing, actions, width, titleWidth, actionWidth, null);
+
+    public static double Arrange(Container parent, Container document, Container editing, Container actions,
+        double width, int titleWidth, int actionWidth, Container? create)
     {
         var narrow = width < 760;
-        var middle = Math.Max(0, width - titleWidth - actionWidth - (narrow ? 20 : 48));
-        parent.Columns = $"{titleWidth}px 1fr {actionWidth}px";
+        var gap = narrow ? 5 : 10;
+        var available = width - actionWidth - (narrow ? 20 : 48);
+        if (create != null)
+        {
+            // Two 34px commands, 2px between them and 6px inset on either side.
+            const int createWidth = 82;
+            create.SetValue(HavenProperties.Width, HavenLength.Px(createWidth));
+            available -= createWidth + gap;
+            titleWidth = Math.Clamp((int)available - 48, 46, titleWidth);
+            parent.Columns = $"{titleWidth}px {createWidth}px 1fr {actionWidth}px";
+        }
+        else parent.Columns = $"{titleWidth}px 1fr {actionWidth}px";
+        var middle = Math.Max(0, available - titleWidth);
         document.SetValue(HavenProperties.Width, HavenLength.Px(titleWidth));
         editing.SetValue(HavenProperties.Width, HavenLength.Px(middle));
         actions.SetValue(HavenProperties.Width, HavenLength.Px(actionWidth));
         parent.SetValue(HavenProperties.Padding, HavenThickness.Parse(narrow ? "6px 5px" : "8px 14px 10px 14px"));
-        parent.SetValue(HavenProperties.Gap, HavenLength.Px(narrow ? 5 : 10));
+        parent.SetValue(HavenProperties.Gap, HavenLength.Px(gap));
         return middle;
     }
 

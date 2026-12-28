@@ -32,7 +32,7 @@ internal sealed partial class WordWriteHavenScene
         // A whole group is admitted only when it fits. Object-specific commands
         // keep the horizontal viewport, with formatting available from More.
         var room = block is not null && IsObjectSelection(block) ? 0 : _commandSpace;
-        if (room >= 445)
+        if (room >= 336)
         {
             var styles = editor.Document.Styles;
             var index = block is null ? -1 : styles.FindIndex(value => value.Id.Equals(block.StyleId, StringComparison.OrdinalIgnoreCase));
@@ -45,7 +45,7 @@ internal sealed partial class WordWriteHavenScene
             });
             RibbonContent.Add(style);
         }
-        if (room >= 575)
+        if (room >= 482)
         {
             var families = CommonFonts;
             var fontIndex = Array.FindIndex(families, family => family.Equals(run?.FontFamily, StringComparison.OrdinalIgnoreCase));
@@ -60,7 +60,7 @@ internal sealed partial class WordWriteHavenScene
             { if (_editor == editor && familyChoice.SelectedItem is { } family) editor.SetFontFamily(family); });
             RibbonContent.Add(familyChoice);
         }
-        if (room >= 270)
+        if (room >= 202)
         {
             var currentSize = (run?.FontSize ?? 14).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
             var sizes = CommonSizes.Contains(currentSize) ? CommonSizes : [currentSize, .. CommonSizes];
@@ -73,17 +73,17 @@ internal sealed partial class WordWriteHavenScene
             });
             RibbonContent.Add(fontSize);
         }
-        if (room >= 194)
+        if (room >= 116)
         {
             AddEmphasis("bold", "Bold", formatting.Bold, WriteCharacterFormat.Bold);
             AddEmphasis("italic", "Italic", formatting.Italic, WriteCharacterFormat.Italic);
             AddEmphasis("underline", "Underline", formatting.Underline, WriteCharacterFormat.Underline);
         }
-        if (room >= 665)
+        if (room >= 511)
             AddEmphasis("strikethrough", "Strikethrough", formatting.StrikeThrough, WriteCharacterFormat.StrikeThrough);
 
-        var spent = (room >= 535 ? 120 : 74) + (room >= 445 ? 113 : 0) + (room >= 575 ? 139 : 0)
-            + (room >= 270 ? 65 : 0) + (room >= 194 ? 111 : 0) + (room >= 665 ? 37 : 0);
+        var spent = (room >= 336 ? 113 : 0) + (room >= 482 ? 139 : 0)
+            + (room >= 202 ? 65 : 0) + (room >= 116 ? 111 : 0) + (room >= 511 ? 37 : 0);
         void AddIfRoom(string id, string icon, string label, Action<HavenButton> command)
         {
             if (room - spent < 39) return;

@@ -557,32 +557,53 @@ internal sealed partial class WordWriteHavenScene
 
     // ---- Insert catalogue, Find & replace, Link, Shortcuts (s8.B.b.iii.1/iii.4/iii.10/iii.11) ----
 
-    internal void OpenInsertCatalogue()
+    private void OpenInsertCatalogue(HavenButton anchor)
     {
-        if (_editor is null) return;
-        BeginForm("Insert", "Choose what to insert at the current selection. Closing the catalogue inserts nothing.", "Write.InsertCatalogue.");
-        var search = Field("Write.Insert.Search", "Search insert options", "Search insert\u2026");
-        search.Text = _insertFilter;
-        _formPanel!.Add(search);
-        var entries = new Container { Name = "Write.InsertCatalogue.Entries", Layout = HavenLayout.Vertical };
-        entries.SetValue(HavenProperties.Gap, HavenLength.Px(4));
-        entries.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
-        _formPanel.Add(entries);
+        if (_editor is null || _hostReadOnly || _editMode != WriteEditMode.Edit) return;
+        DismissPopup();
+        var popup = new PopupMenu(anchor, Root, [], menuWidth: 274, accessibleName: "Insert")
+            { Name = "Write.InsertCatalogue" };
+        _openPopup = popup;
+        popup.Dismissed += (_, _) => { if (ReferenceEquals(_openPopup, popup)) _openPopup = null; };
+        var card = popup.Card;
+        card.SetValue(HavenProperties.Left, HavenLength.Px(Math.Clamp(
+            anchor.Bounds.X - Root.Bounds.X, 8, Math.Max(8, Root.Bounds.Width - 282))));
+        var top = anchor.Bounds.Bottom - Root.Bounds.Y + 6;
+        card.SetValue(HavenProperties.Top, HavenLength.Px(top));
+        card.SetValue(HavenProperties.MaxHeight, HavenLength.Px(Math.Clamp(Root.Bounds.Height - top - 10, 84, 492)));
+        _insertFilter = string.Empty;
+        var search = Field("Write.Insert.Search", "Search insert options", "Search insert…");
+        card.Add(search);
         void RebuildEntries()
         {
-            foreach (var child in entries.Children.ToList()) child.Parent?.Remove(child);
+            foreach (var child in card.Children.Skip(1).ToArray()) card.Remove(child);
+            string? group = null;
             void Entry(string label, Action action)
             {
                 if (!InsertMatches(label)) return;
-                var button = Btn("Write.InsertCatalogue." + label.Replace(" ", string.Empty, StringComparison.Ordinal), label);
-                button.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Start);
+                if (group is not null)
+                {
+                    var heading = Caption(group);
+                    heading.SetValue(HavenProperties.Margin, HavenThickness.Parse("10px 10px 4px 10px"));
+                    heading.SetValue(HavenProperties.FontWeight, 650);
+                    card.Add(heading);
+                    group = null;
+                }
+                var button = Btn("Write.InsertCatalogue." + label.Replace(" ", string.Empty, StringComparison.Ordinal),
+                    label, ButtonVariant.Navigation);
+                button.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+                button.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
+                button.SetValue(HavenProperties.Padding, HavenThickness.Parse("7px 10px"));
+                button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(12)));
                 button.Invoked += (_, _) => OwnOriginalCallback(() =>
                 {
-                    CloseForm();
-                    action();
+                    if (!ReferenceEquals(_openPopup, popup)) return;
+                    popup.Dismiss();
+                    if (_editor != null && !_hostReadOnly && _editMode == WriteEditMode.Edit) action();
                 });
-                entries.Add(button);
+                card.Add(button);
             }
+            group = "Text and structure";
             Entry("Paragraph", () => InsertCatalogueBlock(NotesBlockKind.Paragraph));
             Entry("Heading 1", () => InsertCatalogueBlock(NotesBlockKind.Heading, style: "heading-1"));
             Entry("Heading 2", () => InsertCatalogueBlock(NotesBlockKind.Heading, style: "heading-2"));
@@ -590,10 +611,13 @@ internal sealed partial class WordWriteHavenScene
             Entry("Bullets", () => InsertCatalogueBlock(NotesBlockKind.List, NotesListKind.Bulleted));
             Entry("Numbering", () => InsertCatalogueBlock(NotesBlockKind.List, NotesListKind.Numbered));
             Entry("Checklist", () => InsertCatalogueBlock(NotesBlockKind.List, NotesListKind.Checklist));
+            group = "Tables";
             Entry("Table 2x2", () => InsertSizedTable(2, 2));
             Entry("Table 3x3", () => InsertSizedTable(3, 3));
             Entry("Table 4x4", () => InsertSizedTable(4, 4));
+            group = "Media";
             Entry("Image", () => ImageRequested?.Invoke(this, EventArgs.Empty));
+            group = "Drawing";
             Entry("Shape", () =>
             {
                 _editor?.InsertCustomShape(DocumentVectorShapes.CreateEditableStarter());
@@ -605,28 +629,30 @@ internal sealed partial class WordWriteHavenScene
                 if (_sharedInkConfigured) DrawingRequested?.Invoke(this, EventArgs.Empty);
                 else SetStatus("Shared drawing is unavailable because a compatible Home drawing engine is not connected.");
             });
+            group = "Mathematics";
             Entry("Equation", () => InsertCatalogueBlock(NotesBlockKind.Equation));
+            group = "Structure";
             Entry("Divider", () => InsertCatalogueBlock(NotesBlockKind.Divider));
             Entry("Page break", () =>
             {
                 _editor?.InsertPageBreak();
                 RebuildAll();
             });
+            group = "References";
             Entry("Footnote", () => OpenFootnoteForm(isEndnote: false));
             Entry("Endnote", () => OpenFootnoteForm(isEndnote: true));
+            group = "Links";
             Entry("Hyperlink", OpenLinkForm);
-            if (entries.Children.Count == 0)
-                entries.Add(Caption("No insert options match your search."));
+            if (card.Children.Count == 1)
+                card.Add(Caption("No matching items."));
         }
-        search.Invalidated += (_, _) => OwnOriginalCallback(() =>
+        search.TextChanged += (_, _) => OwnOriginalCallback(() =>
         {
-            _insertFilter = search.Text ?? string.Empty;
-            RebuildEntries();
+            _insertFilter = search.Text;
+            if (ReferenceEquals(_openPopup, popup)) RebuildEntries();
         });
         RebuildEntries();
-        var close = Btn("Write.InsertCatalogue.Close", "Close");
-        close.Invoked += (_, _) => OwnOriginalCallback(CloseForm);
-        _formPanel.Add(close);
+        Root.Add(popup);
     }
 
     private void InsertCatalogueBlock(NotesBlockKind kind, NotesListKind listKind = NotesListKind.Bulleted, string? style = null)

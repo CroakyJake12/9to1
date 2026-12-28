@@ -94,19 +94,20 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         PropertiesButton.Accessibility.AccessibleName = "Toggle Properties pane";
         PropertiesButton.Invoked += (_, _) => OwnOriginalCallback(TogglePropertiesPane);
         DocumentOmnibar.ConfigureCommand(PropertiesButton, "sliders", "Document properties");
-        _workspaceActions.Add(PropertiesButton);
+        PropertiesButton.SetValue(HavenProperties.Column, 1);
+        Ribbon.Add(PropertiesButton);
         MoreButton = Btn("Write.Toolbar.More", "More");
         MoreButton.Accessibility.AccessibleName = "More commands";
         MoreButton.Invoked += (_, _) => OwnOriginalCallback(OpenMoreMenu);
         DocumentOmnibar.ConfigureCommand(MoreButton, "more", "More commands");
-        MoreButton.SetValue(HavenProperties.Column, 1);
+        MoreButton.SetValue(HavenProperties.Column, 2);
         Ribbon.Add(MoreButton);
         ViewsButton = Btn("Write.Views", "Views");
         ViewsButton.Accessibility.AccessibleName = "Document views";
         ViewsButton.Invoked += (_, _) => OwnOriginalCallback(OpenViewsMenu);
         DocumentOmnibar.ConfigureCommand(ViewsButton, "layout", "Document views");
         _workspaceActions.Add(ViewsButton);
-        DocumentOmnibar.Compose(Chrome, Header, Ribbon, _workspaceActions);
+        DocumentOmnibar.Compose(Chrome, Header, Ribbon, _workspaceActions, _createTools);
         Root.Add(Chrome);
         _inkCommands.SetValue(HavenProperties.Row, 1);
         _inkCommands.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
@@ -341,17 +342,18 @@ RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationC
     private void RebuildRibbon()
     {
         foreach (var child in RibbonContent.Children.ToArray()) RibbonContent.Remove(child);
+        foreach (var child in _createTools.Children.ToArray()) _createTools.Remove(child);
         if (_editor is null)
         {
             _inkCommands.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
             return;
         }
         var insert = Btn("Write.Toolbar.Insert", "Insert", ButtonVariant.Ghost);
-        DocumentOmnibar.ConfigureCommand(insert, "plus", "Insert", _commandSpace >= 535 ? "Insert" : "");
-        insert.Invoked += (_, _) => OwnOriginalCallback(OpenInsertCatalogue);
-        RibbonContent.Add(insert);
+        DocumentOmnibar.ConfigureCommand(insert, "plus", "Insert");
+        insert.Invoked += (_, _) => OwnOriginalCallback(() => OpenInsertCatalogue(insert));
+        _createTools.Add(insert);
         var pen = Btn("Write.Toolbar.Pen", "Pen");
-        DocumentOmnibar.ConfigureCommand(pen, "pen", "Insert a drawing");
+        DocumentOmnibar.ConfigureCommand(pen, "pen", "Draw");
         pen.Accessibility.Description = _sharedInkConfigured
             ? "Insert a shared drawing"
             : "Shared drawing is unavailable because a compatible Home drawing engine is not connected";
@@ -361,7 +363,7 @@ RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationC
             if (_sharedInkConfigured) DrawingRequested?.Invoke(this, EventArgs.Empty);
             else SetStatus("Shared drawing is unavailable because a compatible Home drawing engine is not connected.");
         });
-        RibbonContent.Add(pen);
+        _createTools.Add(pen);
         PenButton = pen;
         if (_editor.SelectedBlock is { } block && IsObjectSelection(block)) AddContextualAuthoringControls(block);
         HomeModern();

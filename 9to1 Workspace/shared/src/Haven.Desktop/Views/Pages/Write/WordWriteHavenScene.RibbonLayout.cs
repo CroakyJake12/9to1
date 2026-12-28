@@ -10,6 +10,7 @@ namespace Haven.Desktop.Views.Pages.Write;
 internal sealed partial class WordWriteHavenScene
 {
     private readonly Container _saveGroup, _saveDot, _workspaceActions;
+    private readonly Container _createTools = new() { Name = "Write.Toolbar.Create", Layout = HavenLayout.Horizontal };
     private double _windowWidth, _commandSpace;
     private bool _compactModes;
 
@@ -28,14 +29,19 @@ internal sealed partial class WordWriteHavenScene
             < 1260 => (261, 298),
             _ => (344, 298)
         };
-        var middle = DocumentOmnibar.Arrange(Chrome, Header, Ribbon, _workspaceActions, width, left, right);
-        _commandSpace = Math.Max(0, middle - 50);
+        // Properties belongs to the selected element. Its 36px travel with it.
+        var propertiesShown = width >= 610;
+        if (propertiesShown) right -= 36;
+        if (width < 420) right = 46;
+        var middle = DocumentOmnibar.Arrange(Chrome, Header, Ribbon, _workspaceActions, width, left, right, _createTools);
+        Ribbon.Columns = propertiesShown ? "1fr Auto Auto" : "1fr 0px Auto";
+        _commandSpace = Math.Max(0, middle - (propertiesShown ? 86 : 50));
         RibbonContent.SetValue(HavenProperties.MaxWidth, HavenLength.Px(_commandSpace));
         ConfigureCommand(HeaderFileButton, "document", "File menu", width < 1040 ? "" : "File");
         Show(UndoButton, width >= 760);
         Show(RedoButton, width >= 760);
         Show(ViewsButton, width >= 910);
-        Show(PropertiesButton, width >= 610);
+        Show(PropertiesButton, propertiesShown);
         Show(ModeSegment, width >= 420);
         StyleModeSegment();
         StatusBar.SetValue(HavenProperties.Padding, HavenThickness.Parse("2px 10px"));
