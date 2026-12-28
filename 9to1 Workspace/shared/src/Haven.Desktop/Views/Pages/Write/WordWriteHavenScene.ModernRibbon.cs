@@ -154,23 +154,22 @@ internal sealed partial class WordWriteHavenScene
         ShowPopup(anchor, items, "Write.Toolbar.ParagraphMenu", "Line spacing and indentation");
     }
 
+    // One descriptor set covers both insertion affordances. Properties changes the
+    // selected list's kind and deliberately is not an insertion menu.
+    private static readonly (NotesListKind Kind, string CatalogueLabel, string MenuLabel, string IconKey)[] ListInsertOptions =
+    [
+        (NotesListKind.Bulleted, "Bullets", "Bulleted list", "bulleted-list"),
+        (NotesListKind.Numbered, "Numbering", "Numbered list", "numbered-list"),
+        (NotesListKind.Checklist, "Checklist", "Checklist", "tasks")
+    ];
+
     private void OpenListsMenu(HavenElement anchor)
     {
         DismissPopup();
-        var items = new[]
-        {
-            new PopupMenuItem("Bulleted list", () => OwnOriginalCallback(() => InsertListBlock(NotesListKind.Bulleted)), IconKey: "bulleted-list"),
-            new PopupMenuItem("Numbered list", () => OwnOriginalCallback(() => InsertListBlock(NotesListKind.Numbered)), IconKey: "numbered-list"),
-            new PopupMenuItem("Checklist", () => OwnOriginalCallback(() => InsertListBlock(NotesListKind.Checklist)), IconKey: "tasks")
-        };
+        var items = ListInsertOptions.Select(option => new PopupMenuItem(option.MenuLabel,
+            () => OwnOriginalCallback(() => InsertDocumentBlock(NotesBlockKind.List, option.Kind)),
+            IconKey: option.IconKey)).ToArray();
         ShowPopup(anchor, items, "Write.Toolbar.ListsMenu", "Lists");
-    }
-
-    private void InsertListBlock(NotesListKind kind)
-    {
-        if (_editor is null) return;
-        _editor.InsertBlock(NotesBlockKind.List, kind);
-        RebuildAll();
     }
 
     /// <summary>More menu at the toolbar's right (s8.B.b.iii.1): secondary workflows that continue in panes/forms.</summary>

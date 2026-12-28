@@ -74,17 +74,6 @@ internal sealed partial class WordWriteHavenScene
         return true;
     }
 
-    private void AddSharedInkInsertion()
-    {
-        var drawing = Btn("Write.Insert.Drawing", "Drawing");
-        drawing.Accessibility.Description = _sharedInkConfigured
-            ? "Insert a shared drawing when the native drawing engine is available."
-            : "Shared drawing is unavailable because a compatible Home drawing engine is not connected.";
-        drawing.SetValue(HavenProperties.Enabled, _sharedInkConfigured);
-        drawing.Invoked += (_, _) => OwnOriginalCallback(() => DrawingRequested?.Invoke(this, EventArgs.Empty));
-        RibbonContent.Add(drawing);
-    }
-
     private bool AddSharedInkControls()
     {
         if (_drawingEditor != null && (!CanDraw || !ReferenceEquals(_editor, _drawingEditor)))
