@@ -17,6 +17,9 @@ public sealed partial class ChatSpaceController
     private IReadOnlyList<ModelDescriptor> _modelDescriptors = [];
     private readonly Dictionary<Guid, Conversation> _conversations = [];
     private long _navigationVersion, _composerVersion;
+    // A duplicate observation of an already submitted request must not reissue its
+    // action controls while the real remediation continuation is still running.
+    private readonly HashSet<Guid> _submittedPermissionRequests = [];
     private Task<View?>? _composerCreation;
     private ChatSpaceThreadSettings _threadSettings = new(ChatActionMode.AllowBasicActions, GenerativeUiResponseMode.Auto);
     private ChatSpaceDualModelState _dualModel = new(false, null, false, DuoMode.Solo);

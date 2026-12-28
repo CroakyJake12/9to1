@@ -200,20 +200,52 @@ public sealed partial class ChatSpaceController
         Change(state => { _threadSettings = _threadSettings with { ActionMode = mode }; return state with { ThreadSettings = _threadSettings }; });
     }
 
-    /// <summary>Resolves the current inline permission card through the shared remediation owner.
-    /// The original tool call remains pending until the selected action is recorded.</summary>
-    public async Task ResolvePermissionAsync(string action, CancellationToken cancellationToken = default)
+    /// <summary>Resolves the exact current inline permission observation through the shared
+    /// canonical remediation owner. A stale view, request or undeclared action is not authority.</summary>
+    public async Task ResolvePermissionAsync(ChatSpacePermissionCard expected, NavigationReceipt navigation,
+        string action, CancellationToken cancellationToken = default)
     {
-        var card = State.PermissionCard;
-        if (card is null) return;
-        if (_remediations is null)
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(navigation);
+        ArgumentException.ThrowIfNullOrWhiteSpace(action);
+        cancellationToken.ThrowIfCancellationRequested();
+        var remediations = _remediations ??
             throw new InvalidOperationException("Permission resolution is unavailable for this Chat surface.");
-        await _remediations.ResolveActionAsync(card.RequestId, action, cancellationToken).ConfigureAwait(false);
-        Change(state => state with
+        View originalView;
+        ChatSpaceViewState submitted;
+        lock (_gate)
         {
-            PermissionCard = null,
-            Status = new("Permission response recorded", ChatSpaceStatusTone.Neutral, false)
-        });
+            if (_state.IsLoading || !ReferenceEquals(_state.PermissionCard, expected) ||
+                !expected.CanRespond || ObserveNavigation() != navigation ||
+                !expected.Actions.Any(candidate => candidate.Equals(action, StringComparison.OrdinalIgnoreCase)) ||
+                !_submittedPermissionRequests.Add(expected.RequestId))
+                throw new InvalidOperationException("The original Team permission request is no longer current or does not offer that action.");
+            originalView = CurrentView();
+            submitted = _state with
+            {
+                PermissionCard = null,
+                Status = new("Submitting permission response…", ChatSpaceStatusTone.Progress, false),
+                Revision = _state.Revision + 1
+            };
+            Volatile.Write(ref _state, submitted);
+        }
+        StateChanged?.Invoke(submitted);
+        try
+        {
+            await remediations.ResolveActionAsync(expected.RequestId, action, cancellationToken).ConfigureAwait(false);
+            Change(state => state.PermissionCard is null
+                ? state with { Status = new("Permission response recorded", ChatSpaceStatusTone.Neutral, false) }
+                : state, originalView);
+        }
+        catch
+        {
+            // A failure may occur after a canonical decision was recorded; do not reissue
+            // the stale card or automatically retry. The actual failure remains observable.
+            Change(state => state.PermissionCard is null
+                ? state with { Status = new("Could not apply the permission response. Review the current action.", ChatSpaceStatusTone.Error, true) }
+                : state, originalView);
+            throw;
+        }
     }
     public void SetThreadResponseMode(GenerativeUiResponseMode mode)
     {

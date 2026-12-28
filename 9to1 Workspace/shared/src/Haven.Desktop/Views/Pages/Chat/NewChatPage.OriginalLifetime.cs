@@ -356,6 +356,9 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
             // and close the scene host); the parent joins this exact task during cleanup.
             Attempt(() => _scene.StartRecoveryClose());
             Attempt(() => _scene.StartHeaderClose());
+            // Retire the single shared permission card's original action pipeline
+            // before joining page work; it does not implicitly resolve a remediation.
+            Attempt(() => _inlinePermissionCard.CloseAsync());
             Attempt(() => _scene.StopRequested -= OnStopRequested);
             Attempt(() => _composerInput.Invalidated -= OnComposerEditCompleted);
             Attempt(() => _scene.AttachmentRemoveRequested -= OnAttachmentRemoveRequested);
@@ -403,6 +406,12 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
         try { await _scene.JoinRecoveryCloseAndReleaseAsync(); }
         catch (Exception cause) { CaptureOriginalGeneratedCauses(failures, null, cause); }
         try { await _scene.JoinHeaderCloseAndReleaseAsync(); }
+        catch (Exception cause) { CaptureOriginalGeneratedCauses(failures, null, cause); }
+        try
+        {
+            await _inlinePermissionCard.CloseAsync();
+            await Dispatcher.UIThread.InvokeAsync(_inlinePermissionCard.Release).GetTask();
+        }
         catch (Exception cause) { CaptureOriginalGeneratedCauses(failures, null, cause); }
         var actualDispatcher = Dispatcher.UIThread.InvokeAsync(() => _originalWork.RunCloseCallback(() =>
         {

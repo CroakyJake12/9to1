@@ -93,18 +93,9 @@
              This slot carries only the authored mount identity; no composer children are authored. -->
         <Container id="composer-mount" Row="2" Type="Vertical Stack" accessible-name="Message composer" />
 
-        <Container id="permission-card" Row="3" Type="Vertical Stack" CellGap="8" Padding="12" CornerRadius="12"
-                   Background="{Resource CuiPanelBrush}" IsVisible="{Binding PermissionCardVisible}"
-                   accessible-name="Permission required for the next tool action">
-          <Text text="{Binding PermissionCard.Title}" font-weight="650" text-wrapping="Wrap" />
-          <Text text="{Binding PermissionCard.Explanation}" font-size="12" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
-          <Container Type="Wrap" CellGap="8">
-            <Button action="permission.approve-once" content="Approve once" Interactive="{Binding PermissionCard.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
-            <Button action="permission.allow-conversation" content="Allow for this conversation" Interactive="{Binding PermissionCard.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
-            <Button action="permission.always-allow" content="Always allow" Interactive="{Binding PermissionCard.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
-            <Button action="permission.cancel" content="Cancel" Interactive="{Binding PermissionCard.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
-          </Container>
-        </Container>
+        <!-- The native shared ChatPermissionCardCuiView owns the one CUI permission card
+             and its request-bound actions, just as the shared composer owns its own scene. -->
+        <Container id="permission-card-mount" Row="3" Type="Vertical Stack" accessible-name="Inline Chat permission" />
 
         <Text id="chat-status" Row="4" text="{Binding Status.Message}" accessible-name="Chat status" />
       </Container>

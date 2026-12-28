@@ -35,6 +35,8 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     private readonly DesktopOriginalWorkLifetime _work;
     private readonly ChatSpaceCuiBindings _bindings;
     private readonly ChatComposerCuiView _composerView;
+    private readonly ChatPermissionCardCuiView _permissionCard;
+    private Task? _permissionClose;
     private readonly object _gate = new();
     [ThreadStatic] private static List<ChatSpacePage>? _sourceCallbacks;
     private bool _active;
@@ -77,8 +79,10 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             () => _controller.CanStopActiveResponse));
         _composerView = composerView;
         _composerView.BindFileDrop(files => DispatchAsync("chat.attach", new DroppedFiles(files)));
+        _permissionCard = new(new ChatPermissionCardBindings(CurrentTeamPermission, ResolveTeamPermissionAsync));
         var controlRegistry = new CuiControlRegistry();
         controlRegistry.BindAuthoredControl("composer-mount", _ => _composerView);
+        controlRegistry.BindAuthoredControl("permission-card-mount", _ => _permissionCard);
         if (_teamEditor is not null)
             controlRegistry.BindAuthoredControl("team-editor-mount", _ => _teamEditor);
         _host = new CuiSceneHost(controlRegistry);
@@ -147,6 +151,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     {
         lock (_gate) { _active = false; _generation++; }
         if (_hostedNavigation is not null) _teamEditor?.SetConversationId(null);
+        if (Dispatcher.UIThread.CheckAccess()) RefreshTeamPermission();
     }
 
     private async Task RefreshOriginalAsync(DesktopOriginalWorkLifetime.Original original, long generation, CancellationToken token)
@@ -164,6 +169,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         // host publishes/restores the conversation so no empty mount or late input race is
         // presented as a ready composer.
         await original.AwaitAsync(_composerView.InitializeAsync(token)).ConfigureAwait(false);
+        await original.AwaitAsync(_permissionCard.InitializeAsync(token)).ConfigureAwait(false);
         // A tab reactivation republishes this same controller, including navigation, draft and
         // any response completed while hidden. It does not reopen the construction-time chat.
         await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
@@ -172,6 +178,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             _bindings.Refresh();
             _composerView.RefreshSurface();
             RefreshCurrentNavigation();
+            RefreshTeamPermission();
         }).GetTask()).ConfigureAwait(false);
     }
 
@@ -194,6 +201,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                     _bindings.Refresh();
                     _composerView.RefreshSurface();
                     RefreshCurrentNavigation();
+                    RefreshTeamPermission();
                 }).GetTask()).ConfigureAwait(false);
             }
             catch (InvalidOperationException)
@@ -355,18 +363,6 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             case "chat.select-dual-mode" when parameter is string dualMode && Enum.TryParse<DuoMode>(dualMode, true, out var parsedDuo):
                 InvokeOriginalSource(() => _controller.SelectDualMode(parsedDuo));
                 break;
-            case "permission.approve-once":
-                await original.AwaitAsync(InvokeOriginalSource(() => _controller.ResolvePermissionAsync("Approve once", token))).ConfigureAwait(false);
-                break;
-            case "permission.allow-conversation":
-                await original.AwaitAsync(InvokeOriginalSource(() => _controller.ResolvePermissionAsync("Allow for this conversation", token))).ConfigureAwait(false);
-                break;
-            case "permission.always-allow":
-                await original.AwaitAsync(InvokeOriginalSource(() => _controller.ResolvePermissionAsync("Always allow", token))).ConfigureAwait(false);
-                break;
-            case "permission.cancel":
-                await original.AwaitAsync(InvokeOriginalSource(() => _controller.ResolvePermissionAsync("Cancel", token))).ConfigureAwait(false);
-                break;
             default:
                 throw new InvalidOperationException($"Chat Space command '{command}' is not owned by this host.");
         }
@@ -460,6 +456,8 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         // Start the shared composer's child close now (withdraw its producers and detach its
         // watchers); the parent joins this exact task during detach.
         try { _composerClose = _composerView.CloseAsync(); } catch { /* Retained by work */ }
+        try { _permissionClose = _permissionCard.CloseAsync(); }
+        catch (Exception error) { _permissionClose = Task.FromException(error); }
         Task? hostClose = null;
         try { hostClose = _hostClose ??= _host.CloseOriginalAsync(); } catch { /* Retained by work */ }
         return hostClose ?? Task.CompletedTask;
@@ -472,8 +470,16 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         if (hostClose is not null) await hostClose.ConfigureAwait(false);
         if (_hostClose is not { IsCompletedSuccessfully: true })
             throw new InvalidOperationException("The actual Chat Space host close did not acknowledge retirement.");
+        // The shared permission card owns an independent original loader. Join its exact
+        // close before removing the parent mapping; a failed close is not a detach ACK.
+        var permissionClose = _permissionClose ?? throw new InvalidOperationException("No original permission card close was acquired.");
+        await permissionClose.ConfigureAwait(false);
         var actual = InvokeOriginalSource(() => Dispatcher.UIThread.InvokeAsync(() =>
-            OwnNestedOriginalSource(() => { if (ReferenceEquals(Content, _host)) Content = null; })).GetTask());
+            OwnNestedOriginalSource(() =>
+            {
+                _permissionCard.Release();
+                if (ReferenceEquals(Content, _host)) Content = null;
+            })).GetTask());
         await actual.ConfigureAwait(false);
         // Join the exact shared-composer child close published during Stop. Only after the child
         // acknowledged is the physical view released; a failed close preserves physical ownership

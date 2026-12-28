@@ -124,11 +124,10 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private Exception? _modelAvailabilityCause;
     private ChatCanonicalPermissionWaitingObservation? _canonicalPermissionWaiting;
     private long _canonicalPermissionWaitingGeneration;
-    private RemediationRequest? _inlinePermissionRequest;
-    private long _inlinePermissionRequestGeneration;
-    private ChatPermissionCardBindings? _inlinePermissionCardBindings;
-    private readonly CuiSceneHost? _inlinePermissionCardHost;
-    private Task<CuiSceneAvailability>? _inlinePermissionCardShow;
+    private sealed record OrdinaryPermissionOwner(RemediationRequest Request, OriginalConversationTarget Target, Guid AssistantMessageId);
+    private ChatPermissionPresentation? _inlinePermissionPresentation;
+    private readonly HashSet<Guid> _submittedInlinePermissionRequests = [];
+    private readonly ChatPermissionCardCuiView _inlinePermissionCard;
 
     // Source-returned observation only. Neither this metadata nor its recorded
     // response state supplies a permission, continuation, retry or new-task grant.
@@ -209,16 +208,12 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         AutomationProperties.SetName(Scene, "9to1-native Chat");
         _composerInput = _scene.Input;
         _originalWork = new NewChatOriginalWorkLifetime(StopOriginalPageAsync, CleanupOriginalPageAsync);
-        var cardRegistry = new CuiControlRegistry();
-        _inlinePermissionCardBindings = new ChatPermissionCardBindings(
-            () => _inlinePermissionRequest, ResolveInlinePermissionAsync);
-        _inlinePermissionCardHost = new CuiSceneHost(cardRegistry)
+        _inlinePermissionCard = new(new ChatPermissionCardBindings(CurrentInlinePermission, ResolveInlinePermissionAsync), interfaceTheme)
         {
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom,
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-            IsVisible = false
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center
         };
-        Content = new Grid { Children = { Scene, _inlinePermissionCardHost } };
+        Content = new Grid { Children = { Scene, _inlinePermissionCard } };
         WireScene();
         _scene.ComposerView.BindFileDrop(AttachDroppedFiles);
 
@@ -1624,6 +1619,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         // ready empty mount before its real input is wired.
         await AwaitChatOriginalAsync(_scene.ComposerInitialization);
         await AwaitChatOriginalAsync(_scene.HeaderInitialization);
+        await AwaitChatOriginalAsync(_inlinePermissionCard.InitializeAsync(RequireChatOriginal().Token));
         await AwaitChatOriginalAsync(SetStatusAsync("Connecting to local models…"));
         await AwaitChatOriginalAsync(RefreshModelsAsync());
     }
@@ -2495,6 +2491,12 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 if (_thinkingStartTick.ContainsKey(streamEvent.Message.Id) && !_thinkingEndTick.ContainsKey(streamEvent.Message.Id))
                     _thinkingEndTick[streamEvent.Message.Id] = Environment.TickCount64;
                 UpsertMessage(streamEvent.Message);
+                if (CurrentInlinePermission()?.OwnerReceipt is OrdinaryPermissionOwner permission &&
+                    permission.AssistantMessageId == streamEvent.Message.Id)
+                {
+                    _inlinePermissionPresentation = null;
+                    _inlinePermissionCard.Refresh();
+                }
                 RefreshMessage(streamEvent.Message);
                 ScrollToEndIfFollowing(followLatest);
                 break;
@@ -2547,63 +2549,82 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         DemandOriginalChatPublication();
     }
 
-    private void PresentInlinePermissionObservation(ChatStreamEvent actualEvent)
+    private ChatPermissionPresentation? CurrentInlinePermission()
     {
-        var request = actualEvent.PermissionRequest;
-        if (request is null) return;
-        _inlinePermissionRequest = request;
-        _inlinePermissionRequestGeneration = _originalPresentationGeneration;
-        if (_inlinePermissionCardHost is not null) _inlinePermissionCardHost.IsVisible = true;
-        _inlinePermissionCardBindings?.Refresh();
-        if (_inlinePermissionCardShow is null && _inlinePermissionCardHost is not null && _inlinePermissionCardBindings is not null)
-        {
-            _inlinePermissionCardShow = _inlinePermissionCardHost.ShowAsync(new CuiNativeScene(
-                "chat.permission-card", "Permission", "Chat",
-                ChatPermissionCardCuiDocument.Load(), _inlinePermissionCardBindings, _inlinePermissionCardBindings,
-                ChatSpacePage.ImmediateReadinessInstance));
-            _ = _inlinePermissionCardShow.ContinueWith(task =>
-            {
-                if (task.IsFaulted)
-                    Dispatcher.UIThread.Post(() =>
-                    {
-                        if (!_disposed && !_originalWork.IsRetiring)
-                            SetProjectionStatus("The inline permission card could not be displayed.");
-                    });
-            }, TaskContinuationOptions.OnlyOnFaulted);
-        }
-        SetProjectionStatus("Permission required for the next tool action. Choose Approve once, Allow for this conversation, Always allow, or Cancel.");
+        var presentation = _inlinePermissionPresentation;
+        return !_disposed && !_originalWork.IsRetiring &&
+            presentation?.OwnerReceipt is OrdinaryPermissionOwner receipt &&
+            receipt.Target == CaptureOriginalConversationTarget()
+            ? presentation : null;
     }
 
-    private async Task ResolveInlinePermissionAsync(string action, CancellationToken cancellationToken)
+    private void PresentInlinePermissionObservation(ChatStreamEvent actualEvent)
     {
-        var request = _inlinePermissionRequest;
-        if (request is null) return;
-        var remediations = _sessions.Remediations
-            ?? throw new InvalidOperationException("Permission resolution is unavailable for this Chat surface.");
-        var generation = _inlinePermissionRequestGeneration;
-        // Hide the card immediately on the UI thread before awaiting ResolveActionAsync, because
-        // ResolveActionAsync waits for the approved tool invocation to finish executing.
-        _inlinePermissionRequest = null;
-        if (_inlinePermissionCardHost is not null) _inlinePermissionCardHost.IsVisible = false;
-        _inlinePermissionCardBindings?.Refresh();
-        SetProjectionStatus(action == "Cancel" ? "Cancelling tool action..." : "Permission granted; running tool...");
-        try
+        DemandOriginalChatPublication();
+        if (actualEvent.CanonicalTaskContext is not null ||
+            actualEvent.MessageId is not { } assistantId || assistantId == Guid.Empty ||
+            actualEvent.PermissionRequest is not { } request ||
+            !ChatPermissionPresentation.IsInlinePermission(request) ||
+            _submittedInlinePermissionRequests.Contains(request.Id)) return;
+        var owner = new OrdinaryPermissionOwner(request, CaptureOriginalConversationTarget(), assistantId);
+        _inlinePermissionPresentation = new(request.Id, request.Title, request.Explanation,
+            Array.AsReadOnly(request.AllowedActions.ToArray()),
+            _sessions.Remediations is not null && ChatPermissionPresentation.IsWaiting(request), owner);
+        _inlinePermissionCard.Refresh();
+        SetProjectionStatus("Permission required for the next tool action. Review the available actions.");
+    }
+
+    private Task ResolveInlinePermissionAsync(ChatPermissionIntent intent, CancellationToken cancellationToken)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (intent.Presentation.OwnerReceipt is not OrdinaryPermissionOwner receipt ||
+            !ReferenceEquals(CurrentInlinePermission(), intent.Presentation))
+            throw new InvalidOperationException("The original Chat permission request is no longer current.");
+        var remediations = _sessions.Remediations ??
+            throw new InvalidOperationException("Permission resolution is unavailable for this Chat surface.");
+        return RunChatOriginalAsync(async () =>
         {
-            await remediations.ResolveActionAsync(request.Id, action, cancellationToken).ConfigureAwait(false);
-            Dispatcher.UIThread.Post(() =>
+            var original = RequireChatOriginal();
+            using var scope = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, original.Token);
+            scope.Token.ThrowIfCancellationRequested();
+            await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
             {
-                if (!_disposed && !_originalWork.IsRetiring && _originalPresentationGeneration == generation)
-                    SetProjectionStatus("Permission response recorded");
-            });
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            Dispatcher.UIThread.Post(() =>
+                // Revalidate on the exact current original and UI owner immediately before
+                // claiming the decision. A stale control, string or other conversation
+                // cannot select whichever request happened to arrive most recently.
+                if (!ReferenceEquals(CurrentInlinePermission(), intent.Presentation) ||
+                    !intent.Presentation.CanRespond ||
+                    !receipt.Request.AllowedActions.Any(choice => choice.Equals(intent.Action, StringComparison.OrdinalIgnoreCase)) ||
+                    !_submittedInlinePermissionRequests.Add(receipt.Request.Id))
+                    throw new InvalidOperationException("The original Chat permission request changed or does not offer that action.");
+                _inlinePermissionPresentation = null;
+                _inlinePermissionCard.Refresh();
+                SetProjectionStatus("Submitting permission response…");
+            }));
+            try
             {
-                if (!_disposed && !_originalWork.IsRetiring && _originalPresentationGeneration == generation)
-                    SetProjectionStatus("Could not apply permission response: " + ex.Message);
-            });
-        }
+                // The canonical action continuation remains the same. This presentation
+                // never declares a grant before the actual owner accepts the decision.
+                await AwaitChatOriginalAsync(remediations.ResolveActionAsync(receipt.Request.Id, intent.Action, scope.Token));
+                await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
+                {
+                    if (CurrentInlinePermission() is null)
+                        SetProjectionStatus("Permission response recorded");
+                }));
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                // The actual failure may have happened after the durable decision. Do not
+                // automatically retry or reissue a previous permission card.
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (!_disposed && !_originalWork.IsRetiring && receipt.Target == CaptureOriginalConversationTarget() &&
+                        CurrentInlinePermission() is null)
+                        SetProjectionStatus("Could not apply permission response: " + error.Message);
+                }).GetTask().ConfigureAwait(false);
+                throw;
+            }
+        });
     }
 
     internal static ChatCanonicalPermissionWaitingObservation CaptureCanonicalPermissionObservation(
@@ -3624,6 +3645,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private void RefreshResponseControls()
     {
         DemandOriginalChatCurrent();
+        // A newly admitted conversation target withdraws the prior presentation.
+        // The original remediation remains owned by its canonical continuation.
+        _inlinePermissionCard.Refresh();
         _scene.SetResponseState(
             ActiveAgentName,
             EffectiveChatActionMode,

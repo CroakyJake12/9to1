@@ -107,7 +107,8 @@ public sealed partial class ChatSpacePage
                 _hostedOriginalShow is not { IsCompletedSuccessfully: true } show ||
                 show.Result.State != CakeOS.Cui.Runtime.CuiSceneAvailabilityState.Ready)
                 throw new InvalidOperationException("The original Team chat scene is unavailable.");
-            return new[] { _host.CaptureOriginalActionSettlement(show), _composerView.CaptureOriginalActionSettlement() };
+            return new[] { _host.CaptureOriginalActionSettlement(show), _composerView.CaptureOriginalActionSettlement(),
+                _permissionCard.CaptureOriginalActionSettlement() };
         }).GetTask().ConfigureAwait(false);
         if (actions.Any(action => !action.IsCompleted))
             throw new InvalidOperationException("Wait for the current Team chat action to finish before leaving.");

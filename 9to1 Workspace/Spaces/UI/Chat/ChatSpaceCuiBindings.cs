@@ -36,8 +36,7 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
         "chat.copy", "chat.delete", "chat.forget", "chat.edit", "chat.cancel-edit",
         "chat.set-action-mode", "chat.set-response-mode",
         "chat.toggle-dual", "chat.select-second-model", "chat.select-dual-mode", "chat.send-collaborative",
-        "chat.execute-assignment", "chat.execute-procedure",
-        "permission.approve-once", "permission.allow-conversation", "permission.always-allow", "permission.cancel"
+        "chat.execute-assignment", "chat.execute-procedure"
     };
 
     private readonly Func<string, object?, CancellationToken, ValueTask> _dispatch;
@@ -171,11 +170,6 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
             case "RecentSearchQuery": value = _recentSearchQuery; return true;
             case "Models": value = snapshot.Models; return true;
             case "Status.Message": value = snapshot.Status.Message; return true;
-            case "PermissionCardVisible": value = snapshot.PermissionCard is not null; return true;
-            case "PermissionCard.RequestId": value = snapshot.PermissionCard?.RequestId; return true;
-            case "PermissionCard.Title": value = snapshot.PermissionCard?.Title ?? string.Empty; return true;
-            case "PermissionCard.Explanation": value = snapshot.PermissionCard?.Explanation ?? string.Empty; return true;
-            case "PermissionCard.CanRespond": value = snapshot.PermissionCard?.CanRespond ?? false; return true;
             case "Conversation.Title": value = snapshot.Conversation?.Title ?? string.Empty; return true;
             case "Conversation.Messages": value = snapshot.Conversation?.Messages ?? []; return true;
             case "Conversation.Branches": value = snapshot.Conversation?.Branches ?? []; return true;
@@ -261,8 +255,6 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
             "chat.cancel-edit" => snapshot.Composer.IsEditing,
             "chat.toggle-dual" => !snapshot.Composer.IsSending && snapshot.Models.Count >= 2,
             "chat.select-second-model" => snapshot.DualModel?.IsActive == true,
-            "permission.approve-once" or "permission.allow-conversation" or "permission.always-allow" or "permission.cancel"
-                => snapshot.PermissionCard?.CanRespond == true,
             _ => true
         };
     }
