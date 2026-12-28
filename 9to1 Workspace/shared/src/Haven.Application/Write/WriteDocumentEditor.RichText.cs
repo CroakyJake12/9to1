@@ -64,8 +64,8 @@ public sealed partial class WriteDocumentEditor
             old.FontSize = size;
             old.Bold = bold;
             old.Italic = italic;
-            if (underline is { } underlineValue) old.Underline = underlineValue;
-            if (strikeThrough is { } strikeValue) old.StrikeThrough = strikeValue;
+            if (underline is { } finalUnderline) old.Underline = finalUnderline;
+            if (strikeThrough is { } finalStrike) old.StrikeThrough = finalStrike;
             style.Paragraph.LineSpacing = spacing;
         }, "Updated " + style.Name);
         return true;
