@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-25T12:57:22.318316+00:00",
+  "generated_at": "2026-12-28T14:08:21+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,9 +11,9 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 1060,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1838,
-      "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 80
+      "NOT_STARTED": 1059,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1837,
+      "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 82
     },
     "work_package_statuses": {
       "NOT_STARTED": 143,
@@ -27,7 +27,7 @@
       "F-PLAT": 112,
       "F-DEV": 655,
       "F-IFACE": 93,
-      "GOVERNANCE": 33
+      "GOVERNANCE": 32
     },
     "product_host_ui_workflow_verified_requirements": [
       "V10-ADD-002",
@@ -36,6 +36,8 @@
       "V10-ADD-019",
       "V10-ADD-020",
       "V10-ADD-038",
+      "V10-ADD-051",
+      "V10-ADD-052",
       "V10-REQ-00603",
       "V10-REQ-00604",
       "V10-REQ-00605",
@@ -45252,9 +45254,11 @@
       "owning_capability": "CAP-GOV-ARCHITECTURE",
       "disposition": "ACTIONABLE_GOVERNANCE_GATE",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
+      "evidence_checks": [
+        "product.haven-work.chart-reference-linux-20261228"
+      ],
+      "note": "Linked saved Data charts to the Work drawer of Write, Present and Boards. Live and pinned references, duplication, removal and link disable survived reopening. Inline placements, original moves, actual grant revocation, Spaces proposals and other workflows remain unverified."
     },
     {
       "requirement_id": "V10-ADD-052",
@@ -45263,11 +45267,12 @@
       "owning_capability": "CAP-GOV-ARCHITECTURE",
       "disposition": "ACTIONABLE_GOVERNANCE_GATE",
       "actionable": true,
-      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "info.transfer-payload-copy-move-cancel"
+        "info.transfer-payload-copy-move-cancel",
+        "product.haven-work.chart-reference-linux-20261228"
       ],
-      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+      "note": "Explicit Work copy and link used the typed V10 clipboard and checked the copied chart revision. Native copy, cut, paste modes, drag, Canvas and single-transaction undo remain pending."
     },
     {
       "requirement_id": "V10-ADD-053",
@@ -45395,6 +45400,14 @@
       "note": "No implementation evidence yet; remains in the V10.1 work-package register."
     }
   ],
+  "work_chart_link_verification": {
+    "check": "product.haven-work.chart-reference-linux-20261228",
+    "revision": "19d022bf92f09b57275a4736e4afa2513112ec84",
+    "release": "19d022bf92f0",
+    "scope": "Three disposable profiles, one per host, independent saved Data fixtures. Packaged Linux X11, including three cold starts. All six exits were zero.",
+    "observations": ["Edited B2 from 18 to 42. Live changed to revision 5 and pinned stayed on 4.", "Duplicated then removed a pinned appearance. Original and both initial views remained.", "Disabled chart links in Data. All hosts withheld preview and source identity after cold restart. Enabled again and viewed both revisions."],
+    "limits": "Drawer only. Source link visibility is distinct from multi-principal access revocation. No new headless verification claim."
+  },
   "product_host_verification": {
     "schema": "9to1.v10.1.product-host-verification/1.0",
     "verifiedAt": "2026-12-18T13:15:43.370855+00:00",
