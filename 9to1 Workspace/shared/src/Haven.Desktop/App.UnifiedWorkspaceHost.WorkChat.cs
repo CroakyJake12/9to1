@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CakeOS.Cui;
 using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
@@ -16,6 +17,7 @@ using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Chat;
 using Haven.Desktop.Views.Pages.Write;
 using HavenOS.Apps.Browse;
+using HavenOS.Apps.Canvas;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Haven.Desktop;
@@ -46,6 +48,7 @@ public sealed partial class App
             private Guid? _tab;
             private AppContentAddress? _address;
             private WritePage? _writer;
+            private CanvasHostSurface? _canvas;
             private bool _expanded, _more, _closed, _busy;
             private string _notice = "";
             private Task? _pending;
@@ -82,6 +85,7 @@ public sealed partial class App
                 _loader.WireBindings(loaded.Root);
                 Content = loaded.Root;
                 _owner.SizeChanged += Resize;
+                LayoutUpdated += CanvasLayoutUpdated;
             }
 
             private void Resize(object? sender, SizeChangedEventArgs e) => Refresh();
@@ -100,13 +104,17 @@ public sealed partial class App
                 if (_tab != tab.Id || _address != tab.Address || !eligible)
                 {
                     if (_writer != null) { _writer.SetSpacesChatMounted(false); _writer = null; }
+                    _canvas = null;
                     RetirePage();
                     _expanded = _more = false;
                     _notice = "";
                     _tab = eligible ? tab.Id : null;
                     _address = eligible ? tab.Address : null;
                 }
-                if (!eligible || !Current()) { IsVisible = false; return; }
+                if (!eligible || !Current()) { _canvas = null; IsVisible = false; return; }
+                _canvas = tab.Address.Authority == "canvas" &&
+                    chrome.ObserveOriginalAppContent(tab.Id) is IBrowseNativeAppContentSession canvasOwner
+                    ? canvasOwner.OriginalNativeView as CanvasHostSurface : null;
                 if (tab.Address.Authority == "write" &&
                     chrome.ObserveOriginalAppContent(tab.Id) is IBrowseNativeAppContentSession native &&
                     native.OriginalNativeView is WritePage writer)
@@ -124,12 +132,51 @@ public sealed partial class App
                 if (_closed) return;
                 var left = _writer != null && _owner.Bounds.Width > 1020 ? 220 : 0;
                 Width = _expanded ? Math.Clamp(_owner.Bounds.Width - left - 44, 210, 750) : 138;
-                // Canvas owns a bottom tool strip. Keep the shared assistant above it.
-                // Other Work surfaces retain their existing spacing.
-                var bottom = _address?.Authority == "canvas" ? 84 : _writer == null ? 22 : 49;
-                Margin = new Thickness(left, 0, 0, bottom);
-                MaxHeight = Math.Max(108, _owner.Bounds.Height - 192);
+                ApplyPlacement(left);
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+            }
+
+            private void CanvasLayoutUpdated(object? sender, EventArgs e)
+            {
+                // Tool changes and responsive wrapping arrange the editor without
+                // changing the selected shell tab. Reflow only the shared overlay;
+                // never republish bindings during a layout notification.
+                if (_closed || !IsVisible || _canvas is not { } canvas || !_owner.IsCurrent ||
+                    _owner._chrome is not { } chrome || _tab is not { } tabId ||
+                    !chrome.TryObserveOriginalAppContent(tabId, out var session) ||
+                    session is not IBrowseNativeAppContentSession { IsPublicationCurrent: true } native ||
+                    !ReferenceEquals(native.OriginalNativeView, canvas)) return;
+                ApplyPlacement(Margin.Left);
+            }
+
+            private void ApplyPlacement(double left)
+            {
+                var bottom = _address?.Authority == "canvas" ? 84d : _writer == null ? 22d : 49d;
+                var maxHeight = Math.Max(108, _owner.Bounds.Height - 192);
+                if (_canvas is { } canvas)
+                {
+                    // Observe the actual complete visible tool strip (primary +
+                    // secondary), in the shared overlay's own coordinate space.
+                    // The authored Canvas workspace reserves a 152px bottom row;
+                    // use that plus shared 8px spacing before geometry settles.
+                    const double fallback = 160, gap = 8;
+                    if (this.GetVisualParent() is Control host && host.Bounds.Height > 0)
+                    {
+                        var (editorActive, top) = canvas.ObserveWorkChatToolbar(host);
+                        if (editorActive)
+                        {
+                            bottom = top is { } y && y >= 0 && y <= host.Bounds.Height
+                                ? Math.Max(84, Math.Ceiling(host.Bounds.Height - y + gap))
+                                : fallback;
+                            maxHeight = Math.Min(maxHeight, Math.Max(108, host.Bounds.Height - bottom - 112));
+                        }
+                    }
+                    else bottom = fallback;
+                }
+                var margin = new Thickness(left, 0, 0, bottom);
+                // Stable values avoid a feedback loop on the next arrange pass.
+                if (Margin != margin) Margin = margin;
+                if (MaxHeight != maxHeight) MaxHeight = maxHeight;
             }
 
             private bool Started => _chat is { HasStarted: true } or { IsSending: true };
@@ -354,6 +401,8 @@ public sealed partial class App
                 _closed = true;
                 _lifetime.Cancel();
                 _owner.SizeChanged -= Resize;
+                LayoutUpdated -= CanvasLayoutUpdated;
+                _canvas = null;
                 try
                 {
                     if (_pending != null) await _pending;

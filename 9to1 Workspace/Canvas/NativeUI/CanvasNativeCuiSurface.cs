@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
 using HavenOS.Files;
@@ -80,6 +81,23 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
     private readonly CancellationTokenSource _lifetime = new();
     private readonly CanvasOriginalWorkOwner _originalWork = new();
     private CuiSceneHost? _scene;
+    private Control? _floatingTools;
+
+    // This is arranged presentation geometry only, never an editing or document
+    // readiness grant. Keep the measurement with the actual authored tool owner.
+    internal double? ObserveFloatingToolsTop(Visual relativeTo)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_disposed || !IsEffectivelyVisible || _scene is null) return null;
+        if (_floatingTools is null || !_floatingTools.IsAttachedToVisualTree())
+            _floatingTools = _scene.GetVisualDescendants().OfType<Control>()
+                .FirstOrDefault(control => control.Name == "canvas-floating-tools");
+        if (_floatingTools is not { IsEffectivelyVisible: true } tools ||
+            tools.Bounds.Width <= 0 || tools.Bounds.Height <= 0 ||
+            tools.TranslatePoint(default, relativeTo) is not { } origin || !double.IsFinite(origin.Y))
+            return null;
+        return origin.Y;
+    }
     private CanvasCuiWorkspace? _bindings;
     private CanvasNativeViewport? _viewport;
     private CanvasRnoteDocument? _document;

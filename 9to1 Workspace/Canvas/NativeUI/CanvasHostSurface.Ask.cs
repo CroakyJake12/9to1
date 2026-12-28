@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Threading;
 using Haven.Application;
 
@@ -5,6 +6,16 @@ namespace HavenOS.Apps.Canvas;
 
 public sealed partial class CanvasHostSurface
 {
+    /// <summary>Locates the visible editor tool strip for the one shared Work assistant.
+    /// A null top while the editor is active means arrangement is not ready yet.
+    /// No document content or capability is exposed by this presentation observation.</summary>
+    public (bool EditorActive, double? Top) ObserveWorkChatToolbar(Visual relativeTo)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (!EditorViewActive() || _view is not CanvasNativeCuiSurface editor) return (false, null);
+        return (true, editor.ObserveFloatingToolsTop(relativeTo));
+    }
+
     // A selection is only an identity. Inspect the saved revision using the
     // same Files read and semantic context owner again at send time.
     public sealed record SavedContext(DocumentLocation File, Guid Revision, Guid FilesRevision,
