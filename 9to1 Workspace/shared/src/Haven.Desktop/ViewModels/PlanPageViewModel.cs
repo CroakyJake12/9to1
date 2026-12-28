@@ -128,6 +128,8 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
     /// Stores is archive collection confirming locally so this component can preserve the dependency, cache, or state between member calls.
     /// </summary>
     private bool _isArchiveCollectionConfirming;
+    private PlannerCollection? _renameCollectionTarget, _archiveCollectionTarget;
+    private bool _refreshingCollections;
     /// <summary>
     /// Stores task editor locally so this component can preserve the dependency, cache, or state between member calls.
     /// </summary>
@@ -176,9 +178,10 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
         DuplicateConflictCommand = new AsyncRelayCommand<CalendarConflictItemViewModel>(item => ResolveConflictAsync(item, CalendarConflictResolution.Duplicate));
         CreateCollectionCommand = new AsyncRelayCommand(CreateCollectionAsync, () => !string.IsNullOrWhiteSpace(NewCollectionName));
         RenameCollectionCommand = new AsyncRelayCommand(RenameCollectionAsync, () => SelectedCollection is not null && !string.IsNullOrWhiteSpace(SelectedCollectionName));
-        RequestArchiveCollectionCommand = new RelayCommand(() => IsArchiveCollectionConfirming = true, () => SelectedCollection is not null && Collections.Count > 1);
-        CancelArchiveCollectionCommand = new RelayCommand(() => IsArchiveCollectionConfirming = false);
-        ArchiveCollectionCommand = new AsyncRelayCommand(ArchiveCollectionAsync, () => SelectedCollection is not null && Collections.Count > 1);
+        RequestArchiveCollectionCommand = new RelayCommand(RequestArchiveCollection, () => SelectedCollection is not null && Collections.Count > 1);
+        CancelArchiveCollectionCommand = new RelayCommand(CancelArchiveCollection);
+        ArchiveCollectionCommand = new AsyncRelayCommand(ArchiveCollectionAsync,
+            () => IsArchiveCollectionConfirming && _archiveCollectionTarget is not null && Collections.Count > 1);
         MoveCollectionUpCommand = new AsyncRelayCommand<PlannerCollectionItemViewModel>(item => MoveCollectionAsync(item, -1));
         MoveCollectionDownCommand = new AsyncRelayCommand<PlannerCollectionItemViewModel>(item => MoveCollectionAsync(item, 1));
         EditTaskCommand = new RelayCommand<PlannerTaskItemViewModel>(OpenTaskEditor);
@@ -250,9 +253,10 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
         get => _selectedCollection;
         set
         {
-            if (!SetProperty(ref _selectedCollection, value)) return;
+            if (_refreshingCollections || !SetProperty(ref _selectedCollection, value)) return;
+            _renameCollectionTarget = value?.Definition;
             SelectedCollectionName = value?.Name ?? string.Empty;
-            IsArchiveCollectionConfirming = false;
+            CancelArchiveCollection();
             CreateTaskCommand.RaiseCanExecuteChanged();
             RenameCollectionCommand.RaiseCanExecuteChanged();
             RequestArchiveCollectionCommand.RaiseCanExecuteChanged();
@@ -396,7 +400,26 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
     /// <summary>
     /// Reports whether archive collection confirming applies to the current state.
     /// </summary>
-    public bool IsArchiveCollectionConfirming { get => _isArchiveCollectionConfirming; private set => SetProperty(ref _isArchiveCollectionConfirming, value); }
+    public bool IsArchiveCollectionConfirming
+    {
+        get => _isArchiveCollectionConfirming;
+        private set { if (SetProperty(ref _isArchiveCollectionConfirming, value)) ArchiveCollectionCommand.RaiseCanExecuteChanged(); }
+    }
+
+    private void RequestArchiveCollection()
+    {
+        if (SelectedCollection is not { } selected || Collections.Count <= 1) return;
+        _archiveCollectionTarget = selected.Definition;
+        IsArchiveCollectionConfirming = true;
+        ArchiveCollectionCommand.RaiseCanExecuteChanged();
+    }
+
+    private void CancelArchiveCollection()
+    {
+        _archiveCollectionTarget = null;
+        IsArchiveCollectionConfirming = false;
+        ArchiveCollectionCommand.RaiseCanExecuteChanged();
+    }
     /// <summary>
     /// Gets or updates task editor, the bindable or domain state represented by this property.
     /// </summary>
@@ -659,11 +682,30 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
             var selectedId = SelectedCollection?.Id;
             var selectedCalendarId = SelectedCalendar?.Id;
             var collections = await _repository.GetCollectionsAsync(false, cancellationToken);
-            Collections.Clear();
-            foreach (var collection in collections) Collections.Add(new(collection));
-            _selectedCollection = Collections.FirstOrDefault(item => item.Id == selectedId) ?? Collections.FirstOrDefault();
-            RaisePropertyChanged(nameof(SelectedCollection));
-            SelectedCollectionName = _selectedCollection?.Name ?? string.Empty;
+            cancellationToken.ThrowIfCancellationRequested();
+            // Keep a dirty inline rename bound to the exact list the user
+            // originally selected, not a later sync/refresh revision. Do not
+            // let transient selection clearing during ItemsSource refresh
+            // accidentally retarget a pending archive confirmation.
+            var renameTarget = _renameCollectionTarget;
+            var draftName = SelectedCollectionName;
+            var renameDirty = renameTarget is not null && draftName != renameTarget.Name;
+            _refreshingCollections = true;
+            try
+            {
+                Collections.Clear();
+                foreach (var collection in collections) Collections.Add(new(collection));
+                _selectedCollection = Collections.FirstOrDefault(item => item.Id == selectedId) ?? Collections.FirstOrDefault();
+                RaisePropertyChanged(nameof(SelectedCollection));
+            }
+            finally { _refreshingCollections = false; }
+            if (!renameDirty || _selectedCollection?.Id != renameTarget!.Id)
+            {
+                _renameCollectionTarget = _selectedCollection?.Definition;
+                SelectedCollectionName = _selectedCollection?.Name ?? string.Empty;
+            }
+            if (_archiveCollectionTarget is { } archiveTarget && _selectedCollection?.Id != archiveTarget.Id)
+                CancelArchiveCollection();
             CreateTaskCommand.RaiseCanExecuteChanged();
             RenameCollectionCommand.RaiseCanExecuteChanged();
             RequestArchiveCollectionCommand.RaiseCanExecuteChanged();
@@ -1135,9 +1177,7 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
     {
         try
         {
-            var now = DateTimeOffset.UtcNow;
-            var collection = new PlannerCollection(Guid.NewGuid(), NewCollectionName.Trim(), Collections.Count, false, now, now);
-            await _repository.UpsertCollectionAsync(collection, CancellationToken.None);
+            var collection = await PlannerCollectionOperations.CreateAsync(_repository, NewCollectionName, CancellationToken.None);
             NewCollectionName = string.Empty;
             await RefreshAsync();
             SelectedCollection = Collections.FirstOrDefault(item => item.Id == collection.Id);
@@ -1151,14 +1191,16 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
     /// </summary>
     private async Task RenameCollectionAsync()
     {
-        if (SelectedCollection is null) return;
+        if (_renameCollectionTarget is not { } target || SelectedCollection?.Id != target.Id) return;
         try
         {
-            await _repository.UpsertCollectionAsync(SelectedCollection.Definition with { Name = SelectedCollectionName.Trim(), UpdatedAt = DateTimeOffset.UtcNow }, CancellationToken.None);
+            var saved = await PlannerCollectionOperations.RenameAsync(_repository, target, SelectedCollectionName, CancellationToken.None);
+            _renameCollectionTarget = saved;
+            SelectedCollectionName = saved.Name;
             await RefreshAsync();
             Status = "Collection renamed.";
         }
-        catch (Exception ex) { Status = $"Collection could not be renamed: {ex.Message}"; }
+        catch (Exception ex) { Status = $"Collection could not be renamed: {ex.Message} Reselect the list to reopen its current name."; }
     }
 
     /// <summary>
@@ -1166,15 +1208,16 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
     /// </summary>
     private async Task ArchiveCollectionAsync()
     {
-        if (SelectedCollection is null || Collections.Count <= 1) return;
+        if (_archiveCollectionTarget is not { } target || !IsArchiveCollectionConfirming ||
+            SelectedCollection?.Id != target.Id || Collections.Count <= 1) return;
         try
         {
-            var name = SelectedCollection.Name;
-            await _repository.ArchiveCollectionAsync(SelectedCollection.Id, true, CancellationToken.None);
-            IsArchiveCollectionConfirming = false;
+            await PlannerCollectionOperations.ArchiveAsync(_repository, target, CancellationToken.None);
+            CancelArchiveCollection();
             _selectedCollection = null;
+            _renameCollectionTarget = null;
             await RefreshAsync();
-            Status = $"Archived {name}. Its tasks remain stored locally.";
+            Status = $"Archived {target.Name}. Its tasks remain stored locally.";
         }
         catch (Exception ex) { Status = $"Collection could not be archived: {ex.Message}"; }
     }
@@ -1190,10 +1233,8 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
         if (index < 0 || targetIndex < 0 || targetIndex >= Collections.Count) return;
         try
         {
-            var target = Collections[targetIndex];
-            var now = DateTimeOffset.UtcNow;
-            await _repository.UpsertCollectionAsync(item.Definition with { SortOrder = target.Definition.SortOrder, UpdatedAt = now }, CancellationToken.None);
-            await _repository.UpsertCollectionAsync(target.Definition with { SortOrder = item.Definition.SortOrder, UpdatedAt = now }, CancellationToken.None);
+            await PlannerCollectionOperations.MoveAsync(_repository, Collections.Select(list => list.Definition).ToArray(),
+                item.Definition, direction, CancellationToken.None);
             await RefreshAsync();
         }
         catch (Exception ex) { Status = $"Collection could not be reordered: {ex.Message}"; }
