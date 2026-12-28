@@ -50,9 +50,19 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
     internal Func<bool>? OriginalOwnerAdmissionCurrent { get; init; }
     public CakeOS.Cui.Themes.CuiThemePreferenceContext? ThemePreference { get; init; }
     internal string? InlineRequestId { get; init; }
+    internal bool IsForActor(AuthenticatedResourceActor actor) => _actor == actor;
     internal bool IsLibraryReview { get; init; }
     internal string? LibrarySelection { get; init; }
-    private bool _showLibraryDetails;
+    private bool _showDetails;
+    private bool _keepPreview;
+
+    private void SetDetails(bool show)
+    {
+        _showDetails = show;
+        SetOriginalModel("ShowDetails", show);
+        SetOriginalModel("DetailsLabel", show ? "Hide details" : "Details");
+        SetOriginalModel("ShowPreview", _keepPreview || show);
+    }
     /// <summary>Embedded review controls must never advance to an unrelated
     /// pending request after the host operation has been decided.</summary>
     public bool FocusedReviewOnly { get; init; }
@@ -452,7 +462,9 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         var hudAttach = IsHudAttachReview(request);
         SetOriginalModel("ShowManagementChrome", !IsForegroundHudReview(request));
         var grant = snapshot.Grants.Count == 0 ? null : snapshot.Grants[_grantIndex];
-        _shownDigest = request is null ? null : Digest(request);
+        var digest = request is null ? null : Digest(request);
+        if (_shownDigest != digest) _showDetails = false;
+        _shownDigest = digest;
         if (request?.RequestId != _warningRequest) _warningRequest = null;
         SetOriginalModel("HudAttachReview", hudAttach);
         SetOriginalModel("ShowGeneralReviewDetails", !hudAttach);
@@ -514,9 +526,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             _ => null
         } : null;
         var compactReview = localTitle is not null || localModel;
-        SetOriginalModel("LibraryReview", compactReview);
-        SetOriginalModel("LibraryReviewDetails", compactReview && _showLibraryDetails);
-        SetOriginalModel("LibraryDetailsLabel", _showLibraryDetails ? "Hide details" : "Request details");
+        SetOriginalModel("HasOriginalPreview", compactReview);
         SetOriginalModel("LibraryReviewOriginal", localModel
             ? preview[(divider + HomeModelPickerFeatureProvider.DetailsHeading.Length)..] : localTitle is not null ? preview : "");
         SetOriginalModel("Preview", localModel ? preview[..divider] : localTitle is null ? preview : request!.Scope.ActionName switch
@@ -540,21 +550,20 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         var boardSave = request?.Scope is { TargetAppId: "files", ActionName: "files.board.write" };
         var canvasCreate = request?.Scope is { TargetAppId: "canvas", ActionName: "canvas.file.create" };
         var canvasSave = request?.Scope is { TargetAppId: "canvas", ActionName: "canvas.file.save" };
-        var localRead = localTitle is not null && request!.Scope.ActionName is (
-            "write.document.read" or "write.library.read" or "boards.library.read") &&
-            request.Policy.Risk == HomePermissionRisk.Routine && !request.Policy.HasExternalSideEffects;
-        SetOriginalModel("ShowInlineOrigin", !compactReview && !registeredRead);
-        SetOriginalModel("InlineBoardReview", IsLibraryReview && !localRead || boardCreate || boardSave || FocusedReviewOnly);
         var readStacksFile = request?.Scope is { TargetAppId: "dev", ActionName: "dev.project.stacks-virtual.read" };
         var saveStacksBranch = request?.Scope is { TargetAppId: "files", ActionName: "files.stacks.branch-working-edit" };
-        SetOriginalModel("InlineTitle", localModel ? "Change your default model?"
+        var title = localModel ? "Change your default model?"
             : modelRoute ? "Update model settings?" : localTitle is not null ? localTitle : registeredRead ? "Allow Build to read this folder?"
             : readStacksFile ? "Allow Build to read this Stacks file?"
             : saveStacksBranch ? "Save branch edit?"
             : request?.Scope is { TargetAppId: "train", ActionName: "train.workflow.register" } ? "Register this workflow?"
             : request?.Scope is { TargetAppId: "train", ActionName: "train.workflow.start" or "train.workflow.resume" } ? "Allow local training?"
             : request?.Scope is { TargetAppId: "home", ActionName: "home.media.acquire" } ? "Download this model?"
-            : request?.Scope is { TargetAppId: "home", ActionName: "home.connector.invoke" } ? "Allow this connector request?"
+            : request?.Scope is { TargetAppId: "home", ActionName: "home.connector.invoke" } ? "Allow one connector call?"
+            : request?.Scope is { TargetAppId: "dev", ActionName: "dev.workforce.apply" } ? "Let Build Workforce edit the reviewed files?"
+            : request?.Scope is { TargetAppId: "dev", ActionName: "dev.workforce.publish" } ? "Let Build Workforce run the guarded build?"
+            : request?.Scope is { TargetAppId: "games", ActionName: "games.workforce.scene" } ? "Let Games Workforce change this scene?"
+            : hudAttach ? "Attach this HUD to the scene?"
             : connectGit ? "Connect Git to this Build project?"
             : request is null && FocusedReviewOnly ? "Review complete"
             : canvasCreate ? "Create this canvas?"
@@ -562,15 +571,13 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             : boardCreate ? "Create this board?"
             : boardSave ? "Save these changes?"
             : createFilesFolder ? "Allow Files to create this folder?"
-            : fileAction is not null ? fileAction + "?" : AccessTitleFor(request?.Scope.TargetAppId));
+            : fileAction is not null ? fileAction + "?" : AccessTitleFor(request?.Scope.TargetAppId);
         SetOriginalModel("InlineRegisteredRead", registeredRead);
         var scopedGit = connectGit && DismissOriginalGitEnrollment is not null;
         SetOriginalModel("InlineGitEnrollment", scopedGit);
         SetOriginalModel("InlineOrdinaryChoicesReady", !scopedGit);
-        SetOriginalModel("InlineAcceptLabel", localModel ? "Use model" : localRead ? "Allow once" :
-            connectGit && DismissOriginalGitEnrollment is not null ? "Connect Git" : "Accept once");
-        SetOriginalModel("InlineOrdinary", !registeredRead);
-        SetOriginalModel("InlineAction", modelRoute ? "Your model preferences" : localTitle is not null ? "Library" : fileAction is not null && !createFilesFolder
+        SetOriginalModel("InlineAcceptLabel", localModel ? "Use model" : scopedGit ? "Connect Git" : "Allow once");
+        var action = modelRoute ? "Your model preferences" : localTitle is not null ? "Library" : fileAction is not null && !createFilesFolder
             ? "Files" : request?.Scope.ActionName switch
         {
             "dev.project.source.read" or "dev.project.registered.source.read" => "Read project files",
@@ -601,7 +608,31 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             "files.board.create" when boardCreate => "New board in Files",
             "files.board.write" when boardSave => "Save a new revision in Files",
             _ => request is null ? "" : request.Scope.ActionName
-        });
+        };
+        SetOriginalModel("InlineAction", action);
+        // One primary question. Keep consequential targets and warnings in
+        // view. Scope and identity remain reachable without leaving Haven.
+        _keepPreview = request is not null && (request.Policy.HasExternalSideEffects ||
+            !request.Policy.IsReversible || request.Policy.Risk == HomePermissionRisk.High ||
+            request.Impact.IsUnknown || request.Scope.IncludesAllObjects || !request.Caller.IsVerified ||
+            registeredRead || workforce || connectGit || hudAttach || selected is not null);
+        if (request is not null)
+        {
+            if (title == AccessTitleFor(request.Scope.TargetAppId))
+            {
+                if (action != request.Scope.ActionName && !string.IsNullOrEmpty(action))
+                    title = action + "?";
+                else
+                    _keepPreview = true;
+            }
+            if (request.Caller.CallerId != _actor?.ActorId || !request.Caller.IsVerified)
+            {
+                var callerLabel = request.Caller.IsVerified ? request.Caller.DisplayName : "Unverified caller";
+                title = callerLabel + " · " + title;
+            }
+        }
+        SetOriginalModel("InlineTitle", title);
+        SetDetails(_showDetails);
         SetOriginalModel("Impact", request is null ? "" : request.Impact.IsUnknown
             ? "The affected objects are unknown." : $"Affected objects: {request.Impact.AffectedObjectCount?.ToString(CultureInfo.CurrentCulture) ?? "unknown"}. " +
               (request.Impact.BackupId is null ? "No backup is identified." : "A backup is available."));
@@ -879,20 +910,17 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             (command is "Accept" or "Decline" or "CancelGitEnrollment") &&
             !HasOriginalGitDisplayAcknowledgement(gitRequest))
             return ValueTask.CompletedTask; // Disabled input (including stale routed events); no decision or dismissal.
-        if (command == "ToggleLibraryDetails")
+        if (command == "ToggleDetails")
         {
             Dispatcher.UIThread.VerifyAccess();
             RequireOriginalCurrent(cancellationToken);
-            if ((IsLibraryReview || CurrentRequest?.Scope is
-                    { TargetAppId: HomeModelPickerFeatureProvider.AppId, ActionName: "models.routes.update" }) &&
-                InlineRequestId is { } id && CurrentRequest?.RequestId == id)
-            {
-                _showLibraryDetails = !_showLibraryDetails;
-                SetOriginalModel("LibraryReviewDetails", _showLibraryDetails);
-                SetOriginalModel("LibraryDetailsLabel", _showLibraryDetails ? "Hide details" : "Request details");
-            }
+            if (InlinePresentation && CurrentRequest is { } displayed &&
+                displayed.RequestId == (InlineRequestId ?? _focusedReviewId) && Digest(displayed) == _shownDigest)
+                SetDetails(!_showDetails);
             return ValueTask.CompletedTask;
         }
+        if ((command is "AllowRegisteredRead" or "AllowRegisteredReadSession") && !_showDetails)
+            return ValueTask.CompletedTask;
         if (command == "Close" && !InlinePresentation)
         {
             // The management window has no in-content close affordance otherwise:
@@ -1490,7 +1518,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
     {
         public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default) => owner.DispatchAsync(command, cancellationToken);
         public bool HasAction(string command) => owner.InlinePresentation
-            ? command == "ToggleLibraryDetails" || (owner.DismissOriginalGitEnrollment is not null
+            ? command == "ToggleDetails" || (owner.DismissOriginalGitEnrollment is not null
                 ? command is "Accept" or "Decline" or "CancelGitEnrollment"
                 : command is "Accept" or "Decline" or "AllowRegisteredRead" or "AllowRegisteredReadSession")
             :

@@ -27,8 +27,59 @@ public sealed class HomePendingStacksReadDismissedException : OperationCanceledE
         : base("The pending Stacks file review was cancelled.", inner) { }
 }
 
+/// <summary>The current shell supplies its real window and profile, never the active OS window.</summary>
+public sealed record HomeApprovalHavenHost(Window Window, AuthenticatedResourceActor Actor,
+    CakeOS.Cui.Themes.CuiThemePreferenceContext? Theme, CancellationToken Lifetime);
+
 public sealed partial class HomeNativeApprovalWindowOwner
 {
+    public Func<HomeApprovalHavenHost?>? ResolveHavenHost { get; init; }
+    private HostedApproval? _hosted;
+
+    private sealed class HostedApproval(HomeApprovalHavenHost host, string requestId, AuthenticatedResourceActor? expectedActor)
+    {
+        internal HomeApprovalHavenHost Host { get; } = host;
+        internal string RequestId { get; } = requestId;
+        internal AuthenticatedResourceActor? ExpectedActor { get; } = expectedActor;
+        internal readonly TaskCompletionSource Mounted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal Task<HomeNativeApprovalDecisionObservation?> Decision = null!;
+
+        internal async Task WaitForMountAsync(CancellationToken token)
+        {
+            var settled = await Task.WhenAny(Mounted.Task, Decision).WaitAsync(token).ConfigureAwait(false);
+            await settled.ConfigureAwait(false);
+        }
+
+        internal async Task<HomeNativeApprovalDecisionObservation> ObserveAsync(CancellationToken token)
+        {
+            var observed = await Decision.WaitAsync(token).ConfigureAwait(false);
+            if (observed is null || !observed.MatchesRequest(RequestId, Host.Actor))
+                throw new UnauthorizedAccessException("The request or profile changed during review.");
+            return observed;
+        }
+    }
+
+    private HostedApproval OpenHosted(HomeApprovalHavenHost host, string id,
+        AuthenticatedResourceActor? expected, CancellationToken token)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        ObjectDisposedException.ThrowIf(_retiring || _close is not null, this);
+        host.Lifetime.ThrowIfCancellationRequested();
+        if (expected is not null && expected != host.Actor)
+            throw new UnauthorizedAccessException("This request belongs to another profile.");
+        // A caller can ask to focus a prompt, then observe it after a fast
+        // click. Join only the exact original, including its retirement.
+        if (_hosted is { } active && active.RequestId == id && active.Host == host &&
+            (expected is null || expected == active.ExpectedActor) &&
+            (!active.Decision.IsCompleted || active.Decision is { IsCompletedSuccessfully: true, Result.DecisionRecorded: true }))
+            return active;
+        var prompt = new HostedApproval(host, id, expected);
+        prompt.Decision = StartInlineOriginal(host.Window, id, token, false, null, theme: host.Theme, hosted: prompt);
+        _hosted = prompt;
+        return prompt;
+    }
+
     private readonly CancellationTokenSource _inlineLifetime = new();
     private Task? _inlineApproval;
     private static readonly AttachedProperty<int> InlineReviewShieldCountProperty =
@@ -100,7 +151,7 @@ public sealed partial class HomeNativeApprovalWindowOwner
     private Task<HomeNativeApprovalDecisionObservation?> StartInlineOriginal(Window owner, string requestId,
         CancellationToken cancellationToken, bool reportReviewExpiry, StacksCloseControls? stacksClose,
         bool gitEnrollment = false, CakeOS.Cui.Themes.CuiThemePreferenceContext? theme = null,
-        bool libraryReview = false, string? documentTitle = null)
+        bool libraryReview = false, string? documentTitle = null, HostedApproval? hosted = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         ArgumentNullException.ThrowIfNull(owner);
@@ -113,7 +164,7 @@ public sealed partial class HomeNativeApprovalWindowOwner
             ObjectDisposedException.ThrowIf(_retiring || _close is not null, this);
             if (_inlineApproval is { IsCompleted: false })
                 throw new InvalidOperationException("Finish the permission request already open in Haven.");
-            actual = PresentInlineCoreAsync(start.Task, owner, requestId, cancellationToken, reportReviewExpiry, stacksClose, gitEnrollment, theme, libraryReview, documentTitle);
+            actual = PresentInlineCoreAsync(start.Task, owner, requestId, cancellationToken, reportReviewExpiry, stacksClose, gitEnrollment, theme, libraryReview, documentTitle, hosted);
             _inlineApproval = actual;
         }
         start.SetResult();
@@ -122,10 +173,12 @@ public sealed partial class HomeNativeApprovalWindowOwner
 
     private async Task<HomeNativeApprovalDecisionObservation?> PresentInlineCoreAsync(Task start, Window owner,
         string requestId, CancellationToken caller, bool reportReviewExpiry, StacksCloseControls? stacksClose,
-        bool gitEnrollment, CakeOS.Cui.Themes.CuiThemePreferenceContext? theme, bool libraryReview, string? documentTitle)
+        bool gitEnrollment, CakeOS.Cui.Themes.CuiThemePreferenceContext? theme, bool libraryReview, string? documentTitle,
+        HostedApproval? hosted)
     {
         await start.ConfigureAwait(false);
-        using var origin = CancellationTokenSource.CreateLinkedTokenSource(caller, _inlineLifetime.Token);
+        using var origin = CancellationTokenSource.CreateLinkedTokenSource(caller, _inlineLifetime.Token,
+            hosted?.Host.Lifetime ?? CancellationToken.None);
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(5));
         using var dismissed = new CancellationTokenSource();
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(origin.Token, deadline.Token, dismissed.Token);
@@ -212,8 +265,8 @@ public sealed partial class HomeNativeApprovalWindowOwner
                 focus = owner.FocusManager?.GetFocusedElement() as InputElement;
                 var card = new Border
                 {
-                    Child = originalSurface, MaxWidth = 526, Margin = new Thickness(20), CornerRadius = new CornerRadius(20), ClipToBounds = true,
-                    HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center
+                    Child = originalSurface, MaxWidth = 728, Margin = new Thickness(16), CornerRadius = new CornerRadius(18), ClipToBounds = true,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
                 };
                 card.Bind(Border.BackgroundProperty, owner.GetResourceObservable("CuiPanelBrush"));
                 shield = new Grid
@@ -228,7 +281,9 @@ public sealed partial class HomeNativeApprovalWindowOwner
                 return originalSurface.InitializeAsync(lifetime.Token);
             }).ConfigureAwait(false);
             await initialize.ConfigureAwait(false);
-            var select = await OnUi(() => surface!.FocusRequestAsync(requestId, lifetime.Token)).ConfigureAwait(false);
+            var select = await OnUi(() => hosted?.ExpectedActor is { } expected
+                ? surface!.FocusRequestAsync(requestId, expected, lifetime.Token)
+                : surface!.FocusRequestAsync(requestId, lifetime.Token)).ConfigureAwait(false);
             if (!await select.ConfigureAwait(false))
                 throw new InvalidOperationException("This permission request is no longer pending.");
             decision = await OnUi(() =>
@@ -236,6 +291,8 @@ public sealed partial class HomeNativeApprovalWindowOwner
                 lifetime.Token.ThrowIfCancellationRequested();
                 if (!owner.IsVisible || !ReferenceEquals(overlay, OverlayLayer.GetOverlayLayer(owner)))
                     throw new InvalidOperationException("The Haven window closed before this request could be reviewed.");
+                if (hosted is not null && (ResolveHavenHost?.Invoke() != hosted.Host || !surface!.IsForActor(hosted.Host.Actor)))
+                    throw new UnauthorizedAccessException("The original Haven profile changed during review.");
                 if (gitEnrollment && !surface!.IsPendingInlineGitEnrollment(requestId))
                     throw new UnauthorizedAccessException("The exact pending Git connection review is required.");
                 var shieldCount = checked(owner.GetValue(InlineReviewShieldCountProperty) + 1);
@@ -261,6 +318,7 @@ public sealed partial class HomeNativeApprovalWindowOwner
                     owner.AddHandler(InputElement.KeyDownEvent, OnEscape, RoutingStrategies.Tunnel, handledEventsToo: true);
                     gitEscapeInstalled = true;
                 }
+                hosted?.Mounted.TrySetResult();
                 return wait;
             }).ConfigureAwait(false);
             observed = await decision.ConfigureAwait(false);

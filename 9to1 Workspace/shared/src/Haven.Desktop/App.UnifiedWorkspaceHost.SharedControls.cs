@@ -1722,8 +1722,11 @@ public sealed partial class App
                 value = path switch
                 {
                     "HasOpenPanel" => _hasOpenPanel,
-                    "InspectorVisible" => host._inspector?.Visible == true,
-                    "InspectorHeight" => host._inspector?.Height ?? 0d,
+                    "InspectorVisible" => host._inspector?.Docked == true,
+                    "InspectorColumns" => host._inspector?.FrameColumns ?? "0 1fr 0",
+                    "InspectorRows" => host._inspector?.FrameRows ?? "1fr 0",
+                    "InspectorColumn" => host._inspector?.DockColumn ?? 1,
+                    "InspectorRow" => host._inspector?.DockRow ?? 1,
                     "ShowInspectorMode" => host._inspector?.Annotating == true && host._inspector.Visible,
                     "SelectingOne" => host._inspector?.Area != true,
                     "SelectingArea" => host._inspector?.Area == true,
@@ -1779,7 +1782,8 @@ public sealed partial class App
 
             public void UpdateInspector()
             {
-                foreach (var key in new[] { "InspectorHeight", "InspectorVisible", "ShowInspectorMode", "SelectingOne", "SelectingArea" })
+                foreach (var key in new[] { "InspectorColumns", "InspectorRows", "InspectorColumn", "InspectorRow",
+                    "InspectorVisible", "ShowInspectorMode", "SelectingOne", "SelectingArea" })
                     Notify(key);
             }
 

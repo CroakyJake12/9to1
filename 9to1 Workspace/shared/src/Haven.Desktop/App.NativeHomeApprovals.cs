@@ -12,6 +12,18 @@ public sealed partial class App
     private HomeNativeApprovalWindowOwner? _actualNativeHomeApprovals;
     private bool _nativeHomeApprovalBorrowerTransferred;
 
+    internal sealed partial class UnifiedWorkspaceHost
+    {
+        internal HomeApprovalHavenHost ApprovalHost(HavenOS.Home.Core.HomeNativeWindowsComposition home)
+        {
+            Avalonia.Threading.Dispatcher.UIThread.VerifyAccess();
+            if (!ReferenceEquals(home, _home) || _actor is not { } actor || !IsCurrent ||
+                !ReferenceEquals(Avalonia.Controls.TopLevel.GetTopLevel(this), _actualWindow))
+                throw new InvalidOperationException("Return to the original Haven window to review this request.");
+            return new(_actualWindow, actor, _homeTheme?.Context, _windowLifetime);
+        }
+    }
+
     private void ConfigureOriginalNativeHomeApprovalServices(IServiceCollection services)
     {
         if (_actualWindowsHome is not { } home) return;
@@ -26,7 +38,10 @@ public sealed partial class App
                 _ = provider.RequireOriginalWindowsHomeComponents(home);
                 // Genuine one-time decisions reuse canonical Home. Extended trust remains
                 // unavailable because no real native warning-presentation issuer is supplied.
-                return _actualNativeHomeApprovals = new(home.Runtime, home.Profiles, home.Permissions);
+                return _actualNativeHomeApprovals = new(home.Runtime, home.Profiles, home.Permissions)
+                {
+                    ResolveHavenHost = () => _actualUnifiedWorkspace?.ApprovalHost(home)
+                };
             });
             services.AddSingleton<IFilesOriginalBrowserDownloadReviewPresenter>(provider =>
                 new OriginalBrowserDownloadHomeReviewPresenter(provider, home,

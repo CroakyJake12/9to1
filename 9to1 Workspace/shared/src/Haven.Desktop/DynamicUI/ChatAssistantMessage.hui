@@ -1,12 +1,12 @@
 <DynamicUI Name="ChatAssistantMessage">
-  <Container Name="MessageRoot" Layout="Vertical" Hover="true" Width="100%" Gap="13px" Padding="0px 0px 16px 0px">
+  <Container Name="MessageRoot" Layout="Vertical" Hover="true" Width="100%" Gap="8px" Padding="0px 0px 12px 0px">
     <Container Name="AssistantIdentity" Layout="Wrap" Gap="10px">
       <Image Name="Avatar" Source="{{AVATAR}}" Width="24px" Height="24px" Radius="12px" Visibility="{{AVATARVISIBILITY}}" />
       <Text Name="Role" Content="{{AGENT}}" FontSize="16" FontWeight="750" Foreground="TextPrimary" VerticalAlignment="Center" />
       <Text Name="Model" Content="{{MODEL}}" FontSize="12" Foreground="TextSecondary" VerticalAlignment="Center" Visibility="{{MODELVISIBILITY}}" />
     </Container>
-    <Container Name="MessageBody" Layout="Vertical" Width="100%" Gap="8px">
-      <Text Name="Thinking" Content="{{THINKING}}" FontSize="13" FontWeight="500" Opacity="0.65" Foreground="TextPrimary" Visibility="{{THINKINGVISIBILITY}}" />
+    <Container Name="MessageBody" Layout="Vertical" Width="100%" Gap="10px">
+      <Text Name="Thinking" Content="{{THINKING}}" FontSize="13" FontWeight="600" Opacity="0.68" Foreground="TextPrimary" Visibility="{{THINKINGVISIBILITY}}" />
       <Container Name="LiveProgress" Layout="Horizontal" Gap="8px" Visibility="{{STAGEVISIBILITY}}">
         <Text Name="StageIcon" Content="{{STAGEICON}}" Width="22px" FontSize="16" VerticalAlignment="Center" />
         <Text Name="CurrentStage" Content="{{STAGE}}" FontSize="14" FontWeight="600" Opacity="0.73" Foreground="TextPrimary" VerticalAlignment="Center" />
@@ -23,7 +23,7 @@
         <Button Name="MessageRead" Variant="Ghost" IconKey="volume" Content="" Width="30px" Height="30px" MinHeight="30px" Padding="0px" Radius="15px" Foreground="TextSecondary" />
         <Button Name="MessageRetry" Variant="Ghost" IconKey="refresh" Content="" Width="30px" Height="30px" MinHeight="30px" Padding="0px" Radius="15px" Foreground="TextSecondary" />
         <Button Name="MessageMenu" Variant="Ghost" IconKey="more" Content="" Width="30px" Height="30px" MinHeight="30px" Padding="0px" Radius="15px" Foreground="TextSecondary" />
-        <Text Name="MessageRate" Content="{{RATE}}" Visibility="{{RATEVISIBILITY}}" Margin="10px 0px 0px 0px" VerticalAlignment="Center" FontSize="12" FontWeight="600" Foreground="TextSecondary" />
+        <Text Name="MessageRate" Content="{{RATE}}" Visibility="{{RATEVISIBILITY}}" Margin="0px 0px 0px 8px" VerticalAlignment="Center" FontSize="13" FontWeight="600" Foreground="TextSecondary" />
       </Container>
     </Container>
   </Container>

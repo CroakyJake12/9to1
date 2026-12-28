@@ -22,7 +22,7 @@ public sealed class Markdown : Container
     private static readonly Regex TaskList = new("^\\s*[-*+]\\s+\\[([ xX])\\]\\s+(.+)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex BulletList = new("^\\s*[-*+]\\s+(.+)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private string _content = string.Empty;
-    private readonly List<Text> _bodyParagraphs = [];
+    private readonly List<(Text Node, int Level)> _prose = [];
 
     public Markdown()
     {
@@ -58,11 +58,13 @@ public sealed class Markdown : Container
     {
         if (ReferenceEquals(property, HavenProperties.FontSize) || ReferenceEquals(property, HavenProperties.FontWeight))
         {
-            // Generated paragraphs own their typography explicitly, just as other Markdown blocks
-            // do. Project the effective owner value without rebuilding content or its code actions.
-            foreach (var paragraph in _bodyParagraphs.ToArray())
-                if (ReferenceEquals(paragraph.Parent, this))
-                    paragraph.SetValue(property, GetValue(property), HavenValueSource.Explicit);
+            // Content can bind before the owner font on restore. Update all
+            // generated prose in place so the active code actions stay intact.
+            foreach (var (node, level) in _prose.ToArray())
+            {
+                if (node.Parent is null) continue;
+                ApplyStyle(node, level);
+            }
         }
         return base.ClassifyValueChange(property);
     }
@@ -71,7 +73,7 @@ public sealed class Markdown : Container
     {
         Update(() =>
         {
-            _bodyParagraphs.Clear();
+            _prose.Clear();
             foreach (var child in Children.ToArray()) Remove(child);
             var text = _content.ReplaceLineEndings("\n");
             if (text.Length == 0) return;
@@ -116,6 +118,8 @@ public sealed class Markdown : Container
                 if (TryBuildHeading(line, out var heading))
                 {
                     FlushParagraph(paragraph);
+                    if (Children.Count > 0)
+                        heading.SetValue(HavenProperties.Margin, HavenThickness.Parse("10px 0px 0px 0px"));
                     Add(heading);
                     continue;
                 }
@@ -157,11 +161,31 @@ public sealed class Markdown : Container
     private void FlushParagraph(List<string> paragraph)
     {
         if (paragraph.Count == 0) return;
-        var text = TextBlock(FlattenInline(string.Join("\n", paragraph)),
-            GetValue(HavenProperties.FontSize), GetValue(HavenProperties.FontWeight));
-        _bodyParagraphs.Add(text);
-        Add(text);
+        Add(Prose(FlattenInline(string.Join("\n", paragraph))));
         paragraph.Clear();
+    }
+
+    private Text Prose(string content, int level = 0)
+    {
+        var node = new Text { Content = content };
+        node.SetValue(HavenProperties.Foreground, "TextPrimary");
+        ApplyStyle(node, level);
+        _prose.Add((node, level));
+        return node;
+    }
+
+    private void ApplyStyle(Text node, int level)
+    {
+        var size = GetValue(HavenProperties.FontSize);
+        var weight = GetValue(HavenProperties.FontWeight);
+        if (level > 0)
+        {
+            var style = ConversationTypography.Heading(level);
+            size *= style.Size / ConversationTypography.BodySize;
+            weight = style.Weight;
+        }
+        node.SetValue(HavenProperties.FontSize, size);
+        node.SetValue(HavenProperties.FontWeight, weight);
     }
 
     private bool TryBuildHeading(string line, out HavenElement heading)
@@ -172,20 +196,17 @@ public sealed class Markdown : Container
             heading = null!;
             return false;
         }
-        var metrics = ConversationTypography.Heading(count);
-        var scale = GetValue(HavenProperties.FontSize) / ConversationTypography.BodySize;
-        heading = TextBlock(FlattenInline(line[(count + 1)..].Trim()), metrics.Size * scale, metrics.Weight);
-        heading.SetValue(HavenProperties.Margin, HavenThickness.Parse(Children.Count > 0 ? "12px 0px 4px 0px" : "0px 0px 4px 0px"));
+        heading = Prose(FlattenInline(line[(count + 1)..].Trim()), count);
         return true;
     }
 
-    private static Container BuildQuote(string content)
+    private Container BuildQuote(string content)
     {
         // BorderWidth is a single length. A raised body inset over the border-coloured
         // surface preserves the quote's three-pixel left rule without a four-sided stroke.
         var quote = Surface("Border", "Transparent", "0px", "0px 0px 0px 3px", "0px 8px 8px 0px");
         var body = Surface("SurfaceRaised", "Transparent", "0px", "12px 8px", "0px 8px 8px 0px");
-        body.Add(TextBlock(FlattenInline(content), 13, 500));
+        body.Add(Prose(FlattenInline(content)));
         quote.Add(body);
         return quote;
     }
@@ -194,11 +215,11 @@ public sealed class Markdown : Container
     {
         var row = new Container { Layout = HavenLayout.Horizontal };
         row.SetValue(HavenProperties.Gap, HavenLength.Px(8));
-        var markerText = TextBlock(marker, GetValue(HavenProperties.FontSize), 700);
-        markerText.SetValue(HavenProperties.Foreground, "AccentSecondary");
-        markerText.SetValue(HavenProperties.Width, HavenLength.Px(28));
+        var markerText = Prose(marker);
+        markerText.SetValue(HavenProperties.Foreground, "TextSecondary");
+        markerText.SetValue(HavenProperties.MinWidth, HavenLength.Px(marker == "•" ? 12 : 20));
         row.Add(markerText);
-        var value = TextBlock(FlattenInline(content), GetValue(HavenProperties.FontSize), GetValue(HavenProperties.FontWeight));
+        var value = Prose(FlattenInline(content));
         value.SetValue(HavenProperties.Width, HavenLength.Fr(1));
         row.Add(value);
         return row;
@@ -206,10 +227,12 @@ public sealed class Markdown : Container
 
     private Container BuildCodeBlock(string language, string code)
     {
-        var surface = Surface("SurfaceRaised", "Border", "1px", "10px", "12px");
+        var surface = Surface("SurfaceRaised", "Border", "1px", "8px 16px 16px 16px", "14px");
+        surface.SetValue(HavenProperties.Margin, HavenThickness.Parse("6px 0px 0px 0px"));
         var header = new Container { Layout = HavenLayout.Horizontal };
         header.SetValue(HavenProperties.Gap, HavenLength.Px(6));
-        var label = TextBlock(string.IsNullOrWhiteSpace(language) ? "code" : language, 10, 600);
+        var label = TextBlock(string.IsNullOrWhiteSpace(language) ? "Code" : language, 12, 600);
+        label.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         label.SetValue(HavenProperties.Foreground, "TextSecondary");
         label.SetValue(HavenProperties.Width, HavenLength.Fr(1));
         header.Add(label);
@@ -217,7 +240,7 @@ public sealed class Markdown : Container
         header.Add(CodeActionButton("Ask to run", MarkdownCodeAction.AskToRun, language, code));
         header.Add(CodeActionButton("Ask to apply", MarkdownCodeAction.AskToApply, language, code));
         surface.Add(header);
-        var codeText = TextBlock(code, 12, 500);
+        var codeText = TextBlock(code, 14, 500);
         codeText.SetValue(HavenProperties.FontFamily, "Cascadia Mono");
         codeText.Accessibility.AccessibleName = "Code block";
         surface.Add(codeText);
@@ -227,7 +250,9 @@ public sealed class Markdown : Container
     private Button CodeActionButton(string label, MarkdownCodeAction action, string language, string code)
     {
         var button = new Button { Content = label, Variant = ButtonVariant.Ghost };
-        button.SetValue(HavenProperties.FontSize, 10d);
+        button.SetValue(HavenProperties.FontSize, 12d);
+        button.SetValue(HavenProperties.FontWeight, 600);
+        button.SetValue(HavenProperties.Padding, HavenThickness.Parse("4px 8px"));
         button.SetValue(HavenProperties.MinHeight, HavenLength.Px(32));
         button.Invoked += (_, _) => CodeActionRequested?.Invoke(this, new MarkdownCodeActionRequest(action, language, code));
         return button;

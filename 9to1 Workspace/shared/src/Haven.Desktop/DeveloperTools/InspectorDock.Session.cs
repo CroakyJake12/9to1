@@ -83,16 +83,13 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
     private readonly List<InspectorChange> _changes = [];
     private string _tab = "Inspector", _detail = "Rules", _message = "", _sourceKey = "";
     private string _captured = "";
-    private bool _partial, _expanded, _refreshing, _pending, _closing, _libraryRead;
+    private bool _partial, _refreshing, _pending, _closing, _libraryRead;
     private bool _picking;
     private long _generation;
     private int _operationCount;
 
-    internal bool Visible { get; private set; }
     internal bool Annotating { get; private set; }
     internal bool Area { get; private set; }
-    internal double Height => Visible
-        ? Math.Clamp(_window.Bounds.Height * (_expanded ? .67 : .43), 240, Math.Max(240, _window.Bounds.Height - 214)) : 0;
     internal bool ContainsSource(object? value) => value is Visual node &&
         (ReferenceEquals(node, _dock) || node.GetVisualAncestors().Contains(_dock));
     private HavenInspectorElement? Picked => _nodes.FirstOrDefault(r => r.Id == _selected.FirstOrDefault());
@@ -137,8 +134,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
     private void WindowResized(object? sender, SizeChangedEventArgs args)
     {
         if (!Visible || _closing || args.NewSize == args.PreviousSize) return;
-        _frameChanged();
-        Update();
+        if (Docked) _frameChanged();
         _guide.Clear();
     }
 
@@ -159,6 +155,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
                 throw new InvalidDataException("The inspector document could not open.");
             _root = built.Root;
             _root.AddHandler(InputElement.KeyDownEvent, OnTreeKey, RoutingStrategies.Tunnel);
+            _root.SizeChanged += PanelResized;
             loader.WireBindings(_root);
             _dock.AddChild(_root);
             _loader = loader;
@@ -199,7 +196,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
             _message = "Reading the active page…";
             Update();
             Mount();
-            Visible = true;
+            _layout = _layout.Show(DevToolsPanel.Elements);
             _frameChanged();
             await Dispatcher.UIThread.InvokeAsync(() => _window.UpdateLayout(), DispatcherPriority.Loaded);
             if (!Current(generation)) return;
@@ -238,6 +235,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
             {
                 System.Diagnostics.Trace.TraceWarning("Inspector: {0}", error.GetType().Name);
                 if (_closing) return;
+                if (_floating is { IsVisible: false }) CancelPicking();
                 if (error is UnauthorizedAccessException) Unavailable();
                 else if (Visible) Message("Couldn’t finish. Refresh this snapshot and try again.");
                 else _notify("Developer tools couldn’t open this page.");
@@ -260,7 +258,8 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
     internal void Hide()
     {
         if (!Visible) return;
-        Visible = false;
+        _layout = _layout.Close();
+        RestoreDock();
         CancelPicking();
         _guide.Clear();
         _frameChanged();
@@ -292,7 +291,8 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
     private void ClearTarget(bool preserveEdits = false)
     {
         _generation++;
-        Visible = false;
+        _layout = _layout.Close();
+        RestoreDock();
         CancelPicking();
         _guide.Clear();
         if (preserveEdits && _changes.Count > 0 && _target is { } origin && _retains(origin))
@@ -352,10 +352,9 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
             { _detail = command[15..]; }
             else switch (command)
             {
-                case "inspect.grow":
-                    _expanded = !_expanded; _frameChanged(); _guide.Clear();
-                    await Dispatcher.UIThread.InvokeAsync(() => _window.UpdateLayout(), DispatcherPriority.Loaded);
-                    if (Visible && Current(generation) && !Annotating) await CaptureAsync(token);
+                case "inspect.position": OpenPositionMenu(); return;
+                case "inspect.left" or "inspect.right" or "inspect.bottom" or "inspect.popOut" or "inspect.grow":
+                    await MovePanelAsync(command, generation, token);
                     break;
                 case "inspect.capture": await CaptureAsync(token); break;
                 case "inspect.pick" or "inspect.annotate":
@@ -424,6 +423,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
         ClearTarget();
         if (_root != null)
         {
+            _root.SizeChanged -= PanelResized;
             _root.RemoveHandler(InputElement.KeyDownEvent, OnTreeKey);
             _dock.RemoveChild(_root);
         }

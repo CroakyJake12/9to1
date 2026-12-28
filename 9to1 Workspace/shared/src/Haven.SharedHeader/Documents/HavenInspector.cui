@@ -10,7 +10,7 @@
   <Theme Name="user_preference">
     <Page AccessibleName="Developer tools" OwnsBackdrop="True" Background="{Resource CuiPanelBrush}">
       <Container id="inspect-root" Type="Grid" RowSizes="Auto 1fr Auto" ColumnSizes="1fr" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 1 0 0" ClipToBounds="True">
-        <Container id="inspect-header" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="10" Padding="10 6">
+        <Container id="inspect-header" Type="Grid" ColumnSizes="Auto 1fr Auto" RowSizes="Auto Auto" CellGap="4" Padding="8 5">
           <Container Type="Horizontal Stack" CellGap="4" VerticalAlignment="Center">
             <Button id="inspect-select" Action="inspect.pick" AccessibleName="Select an element · Ctrl+Shift+C" Tooltip="Select an element · Ctrl+Shift+C" Height="32" MinHeight="32" Width="32" MinWidth="32" CornerRadius="12" BorderWidth="0" Background="Transparent" Padding="0" Selected="{Binding Picking}">
                 <Image id="inspect-select-icon" Source="icon:select" Width="16" Height="16" IsHitTestVisible="False" />
@@ -19,7 +19,9 @@
                 <Image id="inspect-annotate-icon" Source="icon:edit" Width="16" Height="16" IsHitTestVisible="False" />
               </Button>
           </Container>
-          <Container Column="1" Type="Wrap" CellGap="4" VerticalAlignment="Center">
+          <Container id="inspect-tabs" Type="Horizontal Stack" CellGap="3" VerticalAlignment="Center"
+                     Column="{Binding TabColumn, fallback=1}" Row="{Binding TabRow, fallback=0}" ColumnSpan="{Binding TabSpan, fallback=1}"
+                     HorizontalScrolling="True" VerticalScrolling="False" HorizontalOverflowArrows="True">
             <Button id="inspect-tab-inspector" Action="inspect.tab.Inspector" Content="Inspector" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Background="Transparent" SelectionRole="Navigation" Selected="{Binding TabInspector}" />
             <Button id="inspect-tab-console" Action="inspect.tab.Console" Content="Console" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Background="Transparent" SelectionRole="Navigation" Selected="{Binding TabConsole}" />
             <Button id="inspect-tab-sources" Action="inspect.tab.Sources" Content="Sources" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Background="Transparent" SelectionRole="Navigation" Selected="{Binding TabSources}" />
@@ -27,7 +29,7 @@
             <Button id="inspect-tab-paint" Action="inspect.tab.Paint" Content="Haven Paint" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Background="Transparent" SelectionRole="Navigation" Selected="{Binding TabPaint}" />
             <Button id="inspect-tab-changes" Action="inspect.tab.Changes" Content="{Binding ChangesLabel}" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Background="Transparent" SelectionRole="Navigation" Selected="{Binding TabChanges}" />
           </Container>
-          <Container Column="2" Type="Horizontal Stack" CellGap="4" VerticalAlignment="Center">
+          <Container Column="2" Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center">
             <Text Text="{Binding Kind}" FontSize="12" FontWeight="700" Margin="0 0 5 0" IsVisible="{Binding Wide}" VerticalAlignment="Center" />
             <Button id="inspect-undo" Action="inspect.undo" AccessibleName="Undo last change" Tooltip="Undo last change" Height="32" MinHeight="32" Width="32" MinWidth="32" CornerRadius="12" BorderWidth="0" Background="Transparent" Padding="0" Interactive="{Binding CanUndo}">
                 <Image id="inspect-undo-icon" Source="icon:undo" Width="16" Height="16" IsHitTestVisible="False" />
@@ -38,7 +40,20 @@
             <Button id="inspect-refresh" Action="inspect.capture" AccessibleName="Refresh snapshot" Tooltip="Refresh snapshot" Height="32" MinHeight="32" Width="32" MinWidth="32" CornerRadius="12" BorderWidth="0" Background="Transparent" Padding="0" >
                 <Image id="inspect-refresh-icon" Source="icon:refresh" Width="16" Height="16" IsHitTestVisible="False" />
               </Button>
-            <Button id="inspect-expand" Action="inspect.grow" AccessibleName="Change panel height" Tooltip="Change panel height" Height="32" MinHeight="32" Width="32" MinWidth="32" CornerRadius="12" BorderWidth="0" Background="Transparent" Padding="0" >
+            <Button id="inspect-position" Action="inspect.position" AccessibleName="Dock or pop out developer tools" Tooltip="Dock or pop out developer tools"
+                    Height="32" MinHeight="32" MinWidth="32" Padding="8 0" CornerRadius="12" BorderWidth="0" Background="Transparent">
+              <Container Type="Horizontal Stack" CellGap="5" IsHitTestVisible="False" VerticalAlignment="Center">
+                <Text Text="Dock" FontSize="12" FontWeight="650" IsVisible="{Binding ShowDockLabel, fallback=true}" VerticalAlignment="Center" />
+                <Image Source="icon:chevron-down" Width="14" Height="14" VerticalAlignment="Center" />
+              </Container>
+              <Container Type="Context Menu" AccessibleName="Developer tools position">
+                <Button id="inspect-left" Type="Menu Item" Action="inspect.left" Content="Dock left" IconSource="{Binding LeftIcon}" />
+                <Button id="inspect-bottom" Type="Menu Item" Action="inspect.bottom" Content="Dock bottom" IconSource="{Binding BottomIcon}" />
+                <Button id="inspect-right" Type="Menu Item" Action="inspect.right" Content="Dock right" IconSource="{Binding RightIcon}" />
+                <Button id="inspect-pop-out" Type="Menu Item" Action="inspect.popOut" Content="Pop out" IconSource="icon:arrow-up-right" IsVisible="{Binding Docked}" />
+              </Container>
+            </Button>
+            <Button id="inspect-expand" Action="inspect.grow" IsVisible="{Binding Docked}" AccessibleName="{Binding GrowLabel}" Tooltip="{Binding GrowLabel}" Height="32" MinHeight="32" Width="32" MinWidth="32" CornerRadius="12" BorderWidth="0" Background="Transparent" Padding="0" >
                 <Image id="inspect-expand-icon" Source="icon:expand" Width="16" Height="16" IsHitTestVisible="False" />
               </Button>
             <Button id="inspect-close" Action="inspect.close" AccessibleName="Return to page · F12" Tooltip="Return to page · F12" Height="32" MinHeight="32" Width="32" MinWidth="32" CornerRadius="12" BorderWidth="0" Background="Transparent" Padding="0" >
@@ -47,7 +62,8 @@
           </Container>
         </Container>
         <Container id="inspect-main" Type="Grid" Row="1" RowSizes="1fr" ColumnSizes="1fr" Background="{Resource CuiWorkspaceBrush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 1 0 1" ClipToBounds="True">
-          <Container id="inspect-split" Type="Grid" ColumnSizes="{Binding TreeColumns, fallback=1fr 1fr}" CellGap="1" IsVisible="{Binding Inspecting}">
+          <Container id="inspect-split" Type="Grid" ColumnSizes="{Binding TreeColumns, fallback=1fr 1fr}"
+                     RowSizes="{Binding TreeRows, fallback=1fr}" CellGap="1" IsVisible="{Binding Inspecting}">
             <Container id="inspect-tree-pane" Type="Grid" RowSizes="Auto 1fr" ColumnSizes="1fr" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 1 0">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Padding="12 9">
                 <Input id="inspect-filter" Type="Text" PlaceholderText="Find elements by name, ID or type" AccessibleName="Find elements by name, ID or type" Padding="12 7" MinHeight="34" CornerRadius="12"  />
@@ -74,7 +90,8 @@
                 <Container id="inspect-after" Type="Grid" Height="{Binding TreeAfter, fallback=0}" IsHitTestVisible="False" />
               </Container>
             </Container>
-            <Container id="inspect-details" Type="Grid" Column="1" RowSizes="Auto 1fr" ColumnSizes="1fr" Padding="14 9 10 4" CellGap="8">
+            <Container id="inspect-details" Type="Vertical Stack" Column="{Binding DetailsColumn, fallback=1}" Row="{Binding DetailsRow, fallback=0}"
+                       VerticalScrolling="True" HorizontalScrolling="False" Padding="14 9 10 4" CellGap="8">
               <Container Type="Vertical Stack" CellGap="6">
                 <Text Text="{Binding Selection}" FontSize="14" FontWeight="750" TextTrimming="CharacterEllipsis" />
                 <Text Text="{Binding SelectionInfo}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextTrimming="CharacterEllipsis" />
@@ -85,7 +102,7 @@
                   <Button id="inspect-detail-bindings" Action="inspect.detail.Bindings" Content="Bindings" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Selected="{Binding DetailBindings}" Background="Transparent" SelectionRole="Navigation" IsVisible="{Binding IsNative}" />
                 </Container>
               </Container>
-              <Container Row="1" Type="Vertical Stack" CellGap="8" VerticalScrolling="True" HorizontalScrolling="False" Padding="0 0 6 10">
+              <Container Type="Vertical Stack" CellGap="8" Padding="0 0 6 10">
                 <Container id="inspect-annotation-box" Type="Vertical Stack" IsVisible="{Binding Annotating}" CellGap="9">
                   <Text Text="{Binding NoteTarget}" FontSize="13" FontWeight="600" TextWrapping="Wrap" />
                   <Input id="inspect-note" Type="Text" PlaceholderText="Describe the change you want" AccessibleName="Describe the change you want" Padding="12 7" MinHeight="34" CornerRadius="12" Multiline="True" Height="72" />
@@ -181,10 +198,11 @@
             </Repeat>
           </Container>
         </Container>
-        <Container id="inspect-console-row" Type="Grid" Row="2" ColumnSizes="1fr Auto 1fr" CellGap="10" Padding="12 6">
+        <Container id="inspect-console-row" Type="Grid" Row="2" RowSizes="Auto Auto" ColumnSizes="{Binding QueryColumns, fallback=1fr Auto 1fr}" CellGap="5" Padding="12 5">
           <Input id="inspect-query" Type="Text" PlaceholderText="Query snapshot · type help" AccessibleName="Query snapshot · type help" Padding="12 7" MinHeight="34" CornerRadius="12"  />
           <Button id="inspect-run" Action="inspect.query" Content="Run" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Column="1" />
-          <Container Type="Vertical Stack" Column="2" CellGap="2" VerticalAlignment="Center">
+          <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center"
+                     Column="{Binding StatusColumn, fallback=2}" Row="{Binding StatusRow, fallback=0}" ColumnSpan="{Binding StatusSpan, fallback=1}">
             <Text Text="{Binding Address}" FontSize="12" FontWeight="650" TextTrimming="CharacterEllipsis" />
             <Text id="inspect-status" Text="{Binding Status}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextTrimming="CharacterEllipsis" Role="status" />
           </Container>

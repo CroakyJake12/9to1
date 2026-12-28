@@ -51,7 +51,14 @@ public readonly record struct ChatResponseProgress(string? History, string? Symb
         return result;
     }
 
-    private static string Label(string verb, long seconds) => seconds == 0 ? verb : $"{verb} · {seconds}s";
+    private static string Duration(long seconds) => seconds switch
+    {
+        < 60 => $"{seconds}s",
+        < 3600 => $"{seconds / 60}m {seconds % 60:00}s",
+        _ => $"{seconds / 3600}h {seconds / 60 % 60:00}m"
+    };
+
+    private static string Label(string verb, long seconds) => seconds == 0 ? verb : $"{verb} · {Duration(seconds)}";
 
     internal static ChatResponseProgress Format(IReadOnlyList<ChatStageDuration> stages,
         ChatExecutionStage? current, string content, long elapsed = 0)
@@ -85,9 +92,9 @@ public readonly record struct ChatResponseProgress(string? History, string? Symb
             };
             if (icon.Length == 0) continue;
             if (active) { symbol = icon; title = Label(action, seconds); }
-            else done.Add($"{icon} {past} {seconds}s");
+            else done.Add($"{icon} {past} {Duration(seconds)}");
         }
-        return new(string.Join("   ·   ", done.TakeLast(4)), symbol, title);
+        return new(string.Join("  ·  ", done.TakeLast(4)), symbol, title);
     }
 
     private static bool InsideCode(string content)

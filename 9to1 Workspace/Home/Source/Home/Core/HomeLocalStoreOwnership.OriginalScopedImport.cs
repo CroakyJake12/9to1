@@ -25,6 +25,27 @@ public sealed partial class HomeLocalStoreOwnership
         string kind, string storeId, string sessionId, Action<Action> scope, Action<Task> retain, CancellationToken token) =>
         PublishScopedImport(scope, retain, null, source => RequestImportCoreAsync(expectedActor, kind, storeId, sessionId, token, source));
 
+    /// <summary>The explicit Link local chats action is the personal user's one-time
+    /// decision. No other store, inferred session trust or background setup can use it.</summary>
+    public Task<bool> ConfirmOriginalSpacesLinkAsync(AuthenticatedResourceActor actor, string requestId,
+        Guid storeId, string revision, Action<Action> scope, Action<Task> retain, CancellationToken token) =>
+        PublishScopedImport(scope, retain, null, async source =>
+        {
+            const string kind = "spaces";
+            var id = storeId.ToString("D");
+            if (actor.AccountId is not null || actor.OrganisationId is not null || storeId == Guid.Empty ||
+                !_imports.TryGetValue(requestId, out var pending) || pending.Actor != actor ||
+                !Valid(pending.Evidence, kind, id) || pending.Evidence.NewlyCreated ||
+                pending.Evidence.Revision != revision) return false;
+            var read = await source.ReadAsync(() => store.ReadAsync(token)).ConfigureAwait(false);
+            if (!read.IsSuccess || read.State!.Records.Any(item => item.RecordId == Id(kind, id))) return false;
+            if (await ReadOriginalBindingEvidenceAsync(source, kind, id, token).ConfigureAwait(false) != pending.Evidence ||
+                await ReadOriginalBindingActorAsync(source, token).ConfigureAwait(false) != actor) return false;
+            var decision = await source.ReadAsync(() => permissions.ConfirmOriginalSpacesLinkAsync(
+                requestId, actor, id, Digest(pending.Evidence), token)).ConfigureAwait(false);
+            return decision is { Succeeded: true, Code: "HOME_PERMISSION_ACCEPTED" };
+        });
+
     public Task<HomeLocalStoreBinding> CompleteImportWithinOriginalSourceAsync(string requestId,
         Action<Action> scope, Action<Task> retain, CancellationToken token)
     {

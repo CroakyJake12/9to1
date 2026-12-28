@@ -176,7 +176,7 @@ public class CuiMarkdownView : UserControl
         var (size, weight) = HeadingStyle?.Invoke(count) ??
             (count switch { 1 => 25d, 2 => 21d, 3 => 18d, 4 => 16d, _ => 14d }, (int)FontWeight.SemiBold);
         heading = BuildInlineText(line[(count + 1)..].Trim(), size, (FontWeight)weight);
-        if (HeadingStyle != null) heading.Margin = new Thickness(0, _root.Children.Count == 0 ? 0 : 12, 0, 4);
+        if (HeadingStyle != null && _root.Children.Count > 0) heading.Margin = new Thickness(0, 10, 0, 0);
         return true;
     }
 
@@ -186,7 +186,9 @@ public class CuiMarkdownView : UserControl
         surface.BorderThickness = new Thickness(3, 0, 0, 0);
         surface.CornerRadius = new CornerRadius(0, 8, 8, 0);
         surface.Padding = new Thickness(12, 8);
-        surface.Child = BuildInlineText(text, 13, FontWeight.Normal, FontStyle.Italic);
+        surface.Child = HeadingStyle is null
+            ? BuildInlineText(text, 13, FontWeight.Normal, FontStyle.Italic)
+            : BuildInlineText(text, BodySize, (FontWeight)BodyWeight);
         return ApplySemanticResources(surface, (Border.BorderBrushProperty, "HavenAccentSecondaryBrush"),
             (Border.BackgroundProperty, "HavenPanel2Brush"));
     }
@@ -205,12 +207,15 @@ public class CuiMarkdownView : UserControl
 
     private Control BuildListItem(string marker, string text) => new Grid
     {
-        ColumnDefinitions = new ColumnDefinitions("28,*"),
-        ColumnSpacing = 4,
+        ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+        ColumnSpacing = 8,
         Children =
         {
-            ApplySemanticResources(new TextBlock { Text = marker, HorizontalAlignment = HorizontalAlignment.Right },
-                (TextBlock.ForegroundProperty, "HavenAccentSecondaryBrush")),
+            ApplySemanticResources(new TextBlock
+            {
+                Text = marker, MinWidth = marker == "•" ? 12 : 20, FontSize = BodySize,
+                FontWeight = (FontWeight)BodyWeight, HorizontalAlignment = HorizontalAlignment.Left
+            }, (TextBlock.ForegroundProperty, "HavenMutedBrush")),
             WithColumn(BuildInlineText(text, HeadingStyle == null ? 13 : BodySize, (FontWeight)BodyWeight), 1)
         }
     };
@@ -220,8 +225,8 @@ public class CuiMarkdownView : UserControl
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto"), ColumnSpacing = 6 };
         header.Children.Add(ApplySemanticResources(new TextBlock
         {
-            Text = string.IsNullOrWhiteSpace(language) ? "code" : language,
-            FontSize = 10,
+            Text = string.IsNullOrWhiteSpace(language) ? "Code" : language,
+            FontSize = 12, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center
         }, (TextBlock.ForegroundProperty, "HavenMutedBrush")));
         header.Children.Add(ActionButton("Copy", 1, CuiMarkdownCodeAction.Copy, language, code));
@@ -233,7 +238,7 @@ public class CuiMarkdownView : UserControl
         codeBox.Text = code; codeBox.IsReadOnly = true; codeBox.AcceptsReturn = true;
         codeBox.TextWrapping = TextWrapping.NoWrap;
         codeBox.FontFamily = new FontFamily("Cascadia Mono, Consolas, monospace");
-        codeBox.FontSize = 12; codeBox.MinHeight = 42; codeBox.MaxHeight = 500;
+        codeBox.FontSize = 14; codeBox.MinHeight = 42; codeBox.MaxHeight = 500;
         ScrollViewer.SetHorizontalScrollBarVisibility(
             codeBox,
             Avalonia.Controls.Primitives.ScrollBarVisibility.Auto);
@@ -251,7 +256,7 @@ public class CuiMarkdownView : UserControl
     private Button ActionButton(string label, int column, CuiMarkdownCodeAction action, string language, string code)
     {
         var button = CreateCodeActionButton();
-        button.Content = label; button.FontSize = 10; button.Padding = new Thickness(8, 4);
+        button.Content = label; button.FontSize = 12; button.Padding = new Thickness(8, 4);
         Grid.SetColumn(button, column);
         var request = new CuiMarkdownCodeActionRequest(this, _renderGeneration, action, language, code);
         button.Click += (_, _) =>

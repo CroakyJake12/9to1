@@ -14,17 +14,19 @@ public sealed partial class NewChatPage
     private bool _reviewingStorage;
     internal SpacesOriginalStoreSetupBackend? StorageOwner { get; set; }
     internal Func<bool>? CanReviewStorage { get; set; }
+    internal AuthenticatedResourceActor? StorageReviewActor { get; set; }
 
     // Older builds retained only the failure text on a committed user turn.
     private static bool NeedsStorageReview(string reason) =>
         reason.Contains("Home has not verified this profile's current Space store ownership.", StringComparison.Ordinal);
 
-    private const string StorageHeading = "Verify Spaces storage";
-    private const string StorageHint = "Home needs your approval to link the existing Spaces on this device to your profile. Your draft stays here.";
+    private const string StorageHeading = "Link your local chats";
+    private const string StorageHint = "Give this profile ownership of the Spaces on this device. Your draft stays here.";
 
-    private async Task ReviewStorageAsync(ChatResponseFailure failure)
+    private async Task LinkLocalChatsAsync(ChatResponseFailure failure)
     {
-        if (_reviewingStorage || StorageOwner is not { } backend || CanReviewStorage?.Invoke() != true) return;
+        if (_reviewingStorage || StorageOwner is not { } backend || CanReviewStorage?.Invoke() != true ||
+            StorageReviewActor is not { AccountId: null, OrganisationId: null } actor) return;
         var original = RequireChatOriginal();
         var token = original.Token;
         var sources = new CloudflareOriginalTaskLedger();
@@ -38,7 +40,8 @@ public sealed partial class NewChatPage
             {
                 token.ThrowIfCancellationRequested();
                 original.DemandPublication();
-                if (CanReviewStorage?.Invoke() != true || !ReferenceEquals(_responseFailure, failure))
+                if (CanReviewStorage?.Invoke() != true || !ReferenceEquals(_responseFailure, failure) ||
+                    previous is not null && previous.Actor != actor)
                     throw new OperationCanceledException();
                 return await backend.ExecuteWithinOriginalSourceAsync(operation, previous,
                     original.RunAcceptedSourceCallback, raw => sources.Track(raw), token);
@@ -46,9 +49,7 @@ public sealed partial class NewChatPage
             var state = await original.AwaitAsync(sources.RunToOriginalSettlementAsync(async () =>
             {
                 var value = await Execute(SpacesOriginalStoreSetupOperation.Inspect, null);
-                if (value.CanRequestImport) value = await Execute(SpacesOriginalStoreSetupOperation.RequestImport, value);
-                if (value.CanOpenReview) value = await Execute(SpacesOriginalStoreSetupOperation.OpenReview, value);
-                if (value.CanCompleteImport) value = await Execute(SpacesOriginalStoreSetupOperation.CompleteImport, value);
+                if (value.CanLinkLocalChats) value = await Execute(SpacesOriginalStoreSetupOperation.LinkLocalChats, value);
                 if (value.CanRetryAudit) value = await Execute(SpacesOriginalStoreSetupOperation.RetryAudit, value);
                 return value;
             }));
@@ -111,11 +112,6 @@ public sealed partial class NewChatPage
     {
         DemandOriginalChatCurrent();
         if (_originalWork.IsRetiring) return;
-        if (_responseFailure is { ReviewStorage: true } failure && StorageOwner != null)
-        {
-            _ = RunChatOriginalAsync(() => ReviewStorageAsync(failure));
-            return;
-        }
         ChangeModelRequested?.Invoke(this, EventArgs.Empty);
     }
 
@@ -140,7 +136,7 @@ public sealed partial class NewChatPage
                 : DescribeResponseFailure(exception)
             : detailOverride.Trim();
         var modelLabel = string.IsNullOrWhiteSpace(model.Label) ? model.Name : model.Label.Trim();
-        var review = StorageOwner is not null && NeedsStorageReview(reason);
+        var review = StorageOwner is not null && StorageReviewActor is { AccountId: null, OrganisationId: null } && NeedsStorageReview(reason);
         var title = review ? StorageHeading : "Couldn’t complete this response";
         var detail = review ? StorageHint : string.IsNullOrWhiteSpace(modelLabel) ? reason : $"{modelLabel}: {reason}";
         ChatMessage? persistedUpdate = null;
@@ -213,7 +209,7 @@ public sealed partial class NewChatPage
         var modelLabel = ReadMetadata("responseFailureModel");
         var reason = ReadMetadata("responseFailureReason");
         if (string.IsNullOrWhiteSpace(reason)) reason = "The model provider did not return a response.";
-        var review = StorageOwner is not null && NeedsStorageReview(reason);
+        var review = StorageOwner is not null && StorageReviewActor is { AccountId: null, OrganisationId: null } && NeedsStorageReview(reason);
         var title = review ? StorageHeading : "Couldn’t complete this response";
         var detail = review ? StorageHint : string.IsNullOrWhiteSpace(modelLabel) ? reason : $"{modelLabel}: {reason}";
         var canRetry = !_conversation.IsTemporary && !_conversation.IsArchived;

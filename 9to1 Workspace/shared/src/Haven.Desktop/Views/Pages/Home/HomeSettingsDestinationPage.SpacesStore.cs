@@ -11,17 +11,14 @@ internal sealed partial class HomeSettingsDestinationPage
     private string? _spacesStoreError;
 
     private static bool IsSpacesStoreCommand(string command) => command is
-        "SettingsSpacesStoreInspect" or "SettingsSpacesStoreRequest" or "SettingsSpacesStoreReview" or
-        "SettingsSpacesStoreComplete" or "SettingsSpacesStoreRetryAudit";
+        "SettingsSpacesStoreInspect" or "SettingsSpacesStoreLink" or "SettingsSpacesStoreRetryAudit";
 
     private bool SpacesStoreActionAvailable(string command) =>
         _category == "security-permissions" && SpacesStoreSetup is not null && !_spacesStoreBusy && !IsBusy && !_unavailable &&
         (command switch
         {
             "SettingsSpacesStoreInspect" => true,
-            "SettingsSpacesStoreRequest" => _spacesStoreSnapshot?.CanRequestImport == true,
-            "SettingsSpacesStoreReview" => _spacesStoreSnapshot?.CanOpenReview == true,
-            "SettingsSpacesStoreComplete" => _spacesStoreSnapshot?.CanCompleteImport == true,
+            "SettingsSpacesStoreLink" => _spacesStoreSnapshot?.CanLinkLocalChats == true,
             "SettingsSpacesStoreRetryAudit" => _spacesStoreSnapshot?.CanRetryAudit == true,
             _ => false
         });
@@ -29,14 +26,15 @@ internal sealed partial class HomeSettingsDestinationPage
     private void RefreshSpacesStoreBindings()
     {
         _bindings.Set("SettingsSpacesStoreVisible", _category == "security-permissions" && SpacesStoreSetup is not null);
-        _bindings.Set("SettingsSpacesStoreStatus", _spacesStoreError ?? _spacesStoreSnapshot?.Message ??
-            "Inspect the current Spaces store, then review its ownership with Home. Saved Spaces and chat drafts remain in place.");
-        _bindings.Set("SettingsSpacesStoreIdentity", _spacesStoreSnapshot is { Metadata: not null } actual
-            ? "Store: " + actual.StoreId + " · Profile: " + actual.Actor.ProfileId : string.Empty);
+        _bindings.Set("SettingsSpacesStoreStatus", _spacesStoreError ?? (_spacesStoreSnapshot switch
+        {
+            { CanLinkLocalChats: true } => "Link local chats to give this profile ownership of the Spaces on this device.",
+            { IsOwned: true } => "Local chats are linked to this profile.",
+            { } snapshot => snapshot.Message,
+            null => "Check which profile can use the chats on this device."
+        }));
         _bindings.Set("SettingsSpacesStoreCanInspect", IsActionAvailable("SettingsSpacesStoreInspect") == true);
-        _bindings.Set("SettingsSpacesStoreCanRequest", IsActionAvailable("SettingsSpacesStoreRequest") == true);
-        _bindings.Set("SettingsSpacesStoreCanReview", IsActionAvailable("SettingsSpacesStoreReview") == true);
-        _bindings.Set("SettingsSpacesStoreCanComplete", IsActionAvailable("SettingsSpacesStoreComplete") == true);
+        _bindings.Set("SettingsSpacesStoreCanLink", IsActionAvailable("SettingsSpacesStoreLink") == true);
         _bindings.Set("SettingsSpacesStoreCanRetryAudit", IsActionAvailable("SettingsSpacesStoreRetryAudit") == true);
     }
 
@@ -66,9 +64,7 @@ internal sealed partial class HomeSettingsDestinationPage
             var operation = command switch
             {
                 "SettingsSpacesStoreInspect" => SpacesOriginalStoreSetupOperation.Inspect,
-                "SettingsSpacesStoreRequest" => SpacesOriginalStoreSetupOperation.RequestImport,
-                "SettingsSpacesStoreReview" => SpacesOriginalStoreSetupOperation.OpenReview,
-                "SettingsSpacesStoreComplete" => SpacesOriginalStoreSetupOperation.CompleteImport,
+                "SettingsSpacesStoreLink" => SpacesOriginalStoreSetupOperation.LinkLocalChats,
                 "SettingsSpacesStoreRetryAudit" => SpacesOriginalStoreSetupOperation.RetryAudit,
                 _ => throw new ArgumentOutOfRangeException(nameof(command))
             };

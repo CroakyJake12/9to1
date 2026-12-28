@@ -21,6 +21,7 @@ internal sealed class ChatRecoveryBindings : ICuiWritableBindingContext, ICuiAct
 {
     private const string ManageCommand = "chat.recovery.manage";
     private const string RetryCommand = "chat.recovery.retry";
+    private const string LinkChatsCommand = "chat.recovery.link-local-chats";
     private const string ChangeModelCommand = "chat.recovery.change-model";
     private bool _visible;
     private string? _status;
@@ -95,6 +96,7 @@ internal sealed class ChatRecoveryBindings : ICuiWritableBindingContext, ICuiAct
     /// <summary>Requests the normal shared model picker without changing the current
     /// conversation, route or composer draft.</summary>
     internal event EventHandler? ChangeModelRequested;
+    internal event EventHandler? LinkLocalChatsRequested;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -137,7 +139,8 @@ internal sealed class ChatRecoveryBindings : ICuiWritableBindingContext, ICuiAct
     {
         ManageCommand => !_retired,
         RetryCommand => !_retired && _responseVisible && _canRetryResponse,
-        ChangeModelCommand => !_retired && _responseVisible && _canChangeModel,
+        ChangeModelCommand => !_retired && _responseVisible && !_storageReview && _canChangeModel,
+        LinkChatsCommand => !_retired && _responseVisible && _storageReview && _canChangeModel,
         _ => false
     };
 
@@ -153,7 +156,10 @@ internal sealed class ChatRecoveryBindings : ICuiWritableBindingContext, ICuiAct
             case RetryCommand when _responseVisible && _canRetryResponse:
                 RetryResponseRequested?.Invoke(this, EventArgs.Empty);
                 return ValueTask.CompletedTask;
-            case ChangeModelCommand when _responseVisible && _canChangeModel:
+            case LinkChatsCommand when _responseVisible && _storageReview && _canChangeModel:
+                LinkLocalChatsRequested?.Invoke(this, EventArgs.Empty);
+                return ValueTask.CompletedTask;
+            case ChangeModelCommand when _responseVisible && !_storageReview && _canChangeModel:
                 ChangeModelRequested?.Invoke(this, EventArgs.Empty);
                 return ValueTask.CompletedTask;
             default:

@@ -144,6 +144,7 @@ internal sealed partial class ChatHavenScene : IDisposable
         _recoveryBindings = new ChatRecoveryBindings();
         _recoveryBindings.ManageLocalModelsRequested += (_, _) => ManageLocalModelsRequested?.Invoke(this, EventArgs.Empty);
         _recoveryBindings.RetryResponseRequested += (_, _) => RetryResponseRequested?.Invoke(this, EventArgs.Empty);
+        _recoveryBindings.LinkLocalChatsRequested += (_, _) => LinkLocalChatsRequested?.Invoke(this, EventArgs.Empty);
         _recoveryBindings.ChangeModelRequested += (_, _) => ChangeModelRequested?.Invoke(this, EventArgs.Empty);
         RecoveryView = new ChatRecoveryCuiView(_recoveryBindings, ChatRecoveryReadiness.Instance, interfaceTheme);
         _nativeResolver.Register(RecoveryHost, RecoveryView);
@@ -252,6 +253,7 @@ internal sealed partial class ChatHavenScene : IDisposable
     public event EventHandler? ManageAttachmentsRequested;
     public event EventHandler? ManageLocalModelsRequested;
     public event EventHandler? RetryResponseRequested;
+    internal event EventHandler? LinkLocalChatsRequested;
     public event EventHandler? ChangeModelRequested;
     public event EventHandler? NewTaskRequested;
     public event EventHandler? TaskHistoryRequested;

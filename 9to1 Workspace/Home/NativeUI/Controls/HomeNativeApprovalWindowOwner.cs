@@ -97,7 +97,15 @@ public sealed partial class HomeNativeApprovalWindowOwner(
     /// Exact request identifiers are observations; the same surface rereads canonical Home.</summary>
     public Task OpenOriginalAsync(string? requestId = null, CancellationToken cancellationToken = default,
         AuthenticatedResourceActor? expectedActor = null)
-        => OpenOriginalCore(requestId, cancellationToken, observeDecision: false, expectedActor);
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        cancellationToken.ThrowIfCancellationRequested();
+        // A named request belongs to the current Haven host. Opening it waits
+        // for publication only, as callers may observe the decision separately.
+        if (requestId is not null && ResolveHavenHost?.Invoke() is { } host)
+            return OpenHosted(host, requestId, expectedActor, cancellationToken).WaitForMountAsync(cancellationToken);
+        return OpenOriginalCore(requestId, cancellationToken, observeDecision: false, expectedActor);
+    }
 
     private Task OpenOriginalCore(string? requestId, CancellationToken cancellationToken, bool observeDecision,
         AuthenticatedResourceActor? expectedActor = null)
@@ -142,6 +150,8 @@ public sealed partial class HomeNativeApprovalWindowOwner(
         ArgumentException.ThrowIfNullOrWhiteSpace(requestId);
         cancellationToken.ThrowIfCancellationRequested();
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (ResolveHavenHost?.Invoke() is { } host)
+            return OpenHosted(host, requestId, null, cancellationToken).ObserveAsync(cancellationToken);
         DecisionObservation decision;
         lock (_sync)
         {

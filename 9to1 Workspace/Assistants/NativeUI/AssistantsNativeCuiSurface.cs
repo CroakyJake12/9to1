@@ -107,7 +107,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
             configurationRegistry.BindAuthoredControl("assistant-setup-composer", _ => SetupComposerSlot);
             var configuration = OwnScene(new CuiSceneHost(configurationRegistry)); DemandCurrent();
             var conversationRegistry = CreateConversationRegistry();
-            conversationRegistry.BindAuthoredControl("assistant-branch-action", _ => new CuiRowMenuButton { HighlightRow = false });
+            conversationRegistry.BindAuthoredControl("assistant-branch-action", _ => new CuiRowMenuButton { HighlightRow = false, RevealActionGroup = true });
             var conversation = OwnScene(new CuiSceneHost(conversationRegistry));
             _richConversationScene = conversation; DemandCurrent();
             var workRegistry = CreateChromeRegistry(portraits);

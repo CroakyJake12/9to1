@@ -221,7 +221,7 @@ internal sealed partial class InspectorDock
         }
         var rows = VisibleNodes();
         var interval = CuiListSource.VisibleRows(rows.Length, LineHeight, _treeViewport?.Offset.Y ?? 0,
-            _treeViewport?.Viewport.Height ?? 0, CuiInterfaceScale.For(_dock));
+            _treeViewport?.Viewport.Height ?? 0, CuiInterfaceScale.For(_root ?? _dock));
         if (scrollOnly && interval == _windowRows) return;
         _windowRows = interval;
         _view.Set("TreeBefore", interval.Leading);
@@ -287,7 +287,7 @@ internal sealed partial class InspectorDock
                 _movingTree = true;
                 try
                 {
-                    scroll.Offset = new Vector(0, Math.Max(0, index * LineHeight * CuiInterfaceScale.For(_dock) - scroll.Viewport.Height / 2));
+                    scroll.Offset = new Vector(0, Math.Max(0, index * LineHeight * CuiInterfaceScale.For(_root ?? _dock) - scroll.Viewport.Height / 2));
                     PublishTree();
                     _root.UpdateLayout();
                 }
@@ -358,8 +358,7 @@ internal sealed partial class InspectorDock
         _view.Set("IsNative", native);
         _view.Set("Kind", native ? "9UI inspector" : "HTML inspector");
         _view.Set("Address", _target?.Caption ?? "");
-        _view.Set("Wide", _window.Bounds.Width >= 1000);
-        _view.Set("TreeColumns", _window.Bounds.Width < 930 ? "2fr 3fr" : "1fr 1fr");
+        PublishPlacement();
         _view.Set("Status", _message.Length == 0 ? _captured : _message);
         _view.Set("Selection", row?.Selector ?? "Select an element");
         _view.Set("SelectionInfo", row == null ? "" : string.IsNullOrEmpty(row.Location)

@@ -12,10 +12,11 @@
            the named panel host element, and flips the authored HasOpenPanel state. No
            structure/backdrop/visibility is authored in C#. -->
       <Container id="shared-frame-root" Type="Overlay">
-        <Container id="content-and-inspector" Type="Grid" RowSizes="1fr Auto" ColumnSizes="1fr">
-          <Container id="shared-scene-host" Type="Grid" ColumnSizes="1fr" RowSizes="1fr" />
-          <Container id="inspection-guide" Type="Overlay" IsHitTestVisible="False" ClipToBounds="True" />
-          <Container id="inspect-floating-tools" Type="Horizontal Stack" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0 0 0 12"
+        <Container id="content-and-inspector" Type="Grid" RowSizes="{Binding InspectorRows, fallback=1fr 0}"
+                   ColumnSizes="{Binding InspectorColumns, fallback=0 1fr 0}">
+          <Container id="shared-scene-host" Column="1" Type="Grid" ColumnSizes="1fr" RowSizes="1fr" />
+          <Container id="inspection-guide" Column="1" Type="Overlay" IsHitTestVisible="False" ClipToBounds="True" />
+          <Container id="inspect-floating-tools" Column="1" Type="Horizontal Stack" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0 0 0 12"
                      IsVisible="{Binding ShowInspectorMode, fallback=false}" CellGap="4" Padding="5" CornerRadius="22" Background="{Resource CuiPopupSurfaceBrush}"
                      BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="1">
             <Button id="inspect-pick-single" Content="Element" Action="inspect.elementMode" Selected="{Binding SelectingOne, fallback=true}" CornerRadius="17" MinHeight="34" Padding="14 6" />
@@ -24,8 +25,9 @@
               <Image id="inspect-end-icon" Source="icon:close" Width="14" Height="14" IsHitTestVisible="False" />
             </Button>
           </Container>
-          <Container id="inspector-dock" Type="Grid" Row="1" RowSizes="1fr" ColumnSizes="1fr"
-                     Height="{Binding InspectorHeight, fallback=0}" IsVisible="{Binding InspectorVisible, fallback=false}"
+          <Container id="inspector-dock" Type="Grid" RowSizes="1fr" ColumnSizes="1fr"
+                     Row="{Binding InspectorRow, fallback=1}" Column="{Binding InspectorColumn, fallback=1}"
+                     IsVisible="{Binding InspectorVisible, fallback=false}"
                      ClipToBounds="True" Background="{Resource CuiPanelBrush}" />
         </Container>
         <Container id="workspace-notice" Type="Grid" ColumnSizes="1fr Auto" CellGap="6" IsVisible="{Binding HasTabNotice, fallback=false}"

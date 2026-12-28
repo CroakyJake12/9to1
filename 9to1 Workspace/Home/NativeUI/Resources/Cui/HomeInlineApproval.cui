@@ -1,44 +1,36 @@
 <Cui>
   <Page OwnsBackdrop="True">
-    <Container ID="approval-inline-panel" Type="Vertical Stack" Padding="24" CornerRadius="20" Background="{Resource CuiPanelBrush}" VerticalScrolling="True" HorizontalScrolling="False">
-      <Text ID="approval-inline-title" Text="{Binding InlineTitle}" FontRole="DialogHeading" FontSize="20" FontWeight="700" TextWrapping="Wrap" />
-      <Container Type="Vertical Stack" Active="{Binding HasPending}">
-        <Container ID="approval-inline-origin" Type="Vertical Stack" IsVisible="{Binding ShowInlineOrigin, fallback=true}">
-          <Text ID="approval-inline-action" Active="{Binding InlineOrdinary}" Text="{Binding InlineAction}" Margin="0 8 0 0" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+    <Container ID="approval-inline-panel" Type="Vertical Stack" Padding="14" CornerRadius="18" Background="{Resource CuiPanelBrush}" VerticalScrolling="True" HorizontalScrolling="False">
+      <Container Type="Vertical Stack" Active="{Binding HasPending}" CellGap="8">
+        <Container ID="approval-inline-row" Type="Wrap" CellGap="8">
+          <Text ID="approval-inline-title" Text="{Binding InlineTitle}" MaxWidth="394" Margin="2 0 4 0" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <Container Type="Wrap" CellGap="6" VerticalAlignment="Center">
+            <Button id="approval-inline-details-toggle" Action="ToggleDetails" Content="{Binding DetailsLabel, fallback=Details}" AccessibleName="Show or hide permission details" Padding="10 6" MinHeight="36" CornerRadius="18" Chromeless="True" Background="Transparent" />
+            <Button id="approval-decline" IsEnabled="{Binding InlineOrdinaryChoicesReady, fallback=false}" Action="Decline" Content="Decline" Padding="13 6" MinHeight="36" CornerRadius="18" />
+            <Button id="approval-cancel-git" IsEnabled="{Binding InlineOrdinaryChoicesReady, fallback=false}" Active="{Binding InlineGitEnrollment}" Action="CancelGitEnrollment" Content="Cancel" Padding="13 6" MinHeight="36" CornerRadius="18" />
+            <Button id="approval-accept" IsEnabled="{Binding InlineOrdinaryChoicesReady, fallback=false}" Action="Accept" Content="{Binding InlineAcceptLabel}" Padding="14 6" MinHeight="36" CornerRadius="18" AccentRole="Primary" />
+          </Container>
         </Container>
-        <Text id="approval-preview" Text="{Binding Preview}" Margin="0 14 0 0" FontSize="14" FontWeight="500" TextWrapping="Wrap" />
-        <Text ID="approval-inline-caller" Active="{Binding ShowInlineOrigin, fallback=true}" Text="{Binding Caller}" Margin="0 8 0 0" FontSize="13" TextWrapping="Wrap" />
-        <Container id="approval-board-impact" Type="Vertical Stack" CellGap="5" Margin="0 12 0 0" Active="{Binding InlineBoardReview, fallback=false}">
-          <Text id="approval-board-impact-label" Text="{Binding Impact}" FontSize="13" TextWrapping="Wrap" />
-          <Text id="approval-board-risk" Text="{Binding Risk}" FontSize="13" TextWrapping="Wrap" />
-        </Container>
-        <Button id="library-review-toggle" Action="ToggleLibraryDetails" Content="{Binding LibraryDetailsLabel, fallback=Request details}"
-                Active="{Binding LibraryReview, fallback=false}" Padding="10 5" MinHeight="32" Margin="0 8 0 0" HorizontalAlignment="Left" Chromeless="True" Background="Transparent" />
-        <Container id="library-review-details" Type="Vertical Stack" CellGap="5" Active="{Binding LibraryReviewDetails, fallback=false}" Margin="0 8 0 0" MaxHeight="145" VerticalScrolling="True">
-          <Text id="library-review-caller-name" Text="{Binding Caller}" TextWrapping="Wrap" FontSize="12" />
-          <Text id="library-review-impact" Text="{Binding Impact}" TextWrapping="Wrap" FontSize="12" />
-          <Text id="library-review-risk" Text="{Binding Risk}" TextWrapping="Wrap" FontSize="12" />
-          <Text id="library-review-original" Text="{Binding LibraryReviewOriginal}" TextWrapping="Wrap" FontSize="12" />
-          <Text id="library-review-target" Text="{Binding Target}" TextWrapping="Wrap" FontSize="12" />
-          <Text id="library-review-scope" Text="{Binding Scope}" TextWrapping="Wrap" FontSize="12" />
-          <Text id="library-review-caller" Text="{Binding Identity}" TextWrapping="Wrap" FontSize="12" />
-        </Container>
-        <Container Type="Wrap" Active="{Binding InlineOrdinary}" HorizontalAlignment="Right" Margin="0 16 0 0">
-          <Button id="approval-decline" IsEnabled="{Binding InlineOrdinaryChoicesReady, fallback=false}" action="Decline" Content="Decline" MinHeight="40" MinWidth="96" Margin="0 0 8 0" />
-          <Button id="approval-cancel-git" IsEnabled="{Binding InlineOrdinaryChoicesReady, fallback=false}" Active="{Binding InlineGitEnrollment}" action="CancelGitEnrollment" Content="Cancel" MinHeight="40" MinWidth="96" Margin="0 0 8 0" />
-          <Button id="approval-accept" IsEnabled="{Binding InlineOrdinaryChoicesReady, fallback=false}" action="Accept" Content="{Binding InlineAcceptLabel}" MinHeight="40" MinWidth="112" AccentRole="Primary" />
-        </Container>
-        <Container Type="Vertical Stack" Active="{Binding InlineRegisteredRead}">
-          <Text Text="This session includes opening and restoring source files up to 4 MiB in this project until 9to1 closes. Always allow remembers folder access only. AI access, edits and commands stay separate." Margin="0 8 0 0" FontSize="13" TextWrapping="Wrap" />
-          <Container Type="Wrap" HorizontalAlignment="Right" Margin="0 16 0 0">
-            <Button id="approval-decline-read" action="Decline" Content="Decline" MinHeight="38" Margin="0 0 5 0" Padding="11 6" CornerRadius="19" />
-            <Button id="approval-accept-once-read" action="Accept" Content="Allow once" MinHeight="38" Margin="0 0 5 0" Padding="11 6" CornerRadius="19" />
-            <Button id="approval-session-read" action="AllowRegisteredReadSession" Content="This session" AccessibleName="Allow reading this project and its selected source files up to 4 MiB for this session" MinHeight="38" Margin="0 0 5 0" Padding="11 6" CornerRadius="19" AccentRole="Primary" />
-            <Button id="approval-always-read" action="AllowRegisteredRead" Content="Always allow" MinHeight="38" Padding="11 6" CornerRadius="19" />
+        <Text id="approval-preview" Active="{Binding ShowPreview}" Text="{Binding Preview}" Margin="2 0" FontSize="13" TextWrapping="Wrap" />
+        <Container id="approval-details" Type="Vertical Stack" CellGap="6" Active="{Binding ShowDetails}" Margin="2 2" MaxHeight="288" VerticalScrolling="True">
+          <Text id="approval-inline-caller" Text="{Binding Caller}" TextWrapping="Wrap" FontSize="13" FontWeight="SemiBold" />
+          <Text id="approval-inline-action" Text="{Binding InlineAction}" TextWrapping="Wrap" FontSize="13" />
+          <Text id="approval-review-original" Text="{Binding LibraryReviewOriginal}" Active="{Binding HasOriginalPreview}" TextWrapping="Wrap" FontSize="12" />
+          <Text id="approval-review-risk" Text="{Binding Risk}" TextWrapping="Wrap" FontSize="12" />
+          <Text id="approval-review-impact" Text="{Binding Impact}" TextWrapping="Wrap" FontSize="12" />
+          <Text id="approval-review-target" Text="{Binding Target}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text id="approval-review-scope" Text="{Binding Scope}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text id="approval-review-identity" Text="{Binding Identity}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+          <Container Type="Vertical Stack" Active="{Binding InlineRegisteredRead}" CellGap="6">
+            <Text Text="This session also lets Build restore source files up to 4 MiB until you close 9to1. Always allow remembers folder access only. AI, edits and commands stay separate." FontSize="13" TextWrapping="Wrap" />
+            <Container Type="Wrap" CellGap="6">
+              <Button id="approval-session-read" Action="AllowRegisteredReadSession" Content="This session" AccessibleName="Allow reading this project and its selected source files up to 4 MiB for this session" MinHeight="36" Padding="12 6" CornerRadius="18" />
+              <Button id="approval-always-read" Action="AllowRegisteredRead" Content="Always allow" MinHeight="36" Padding="12 6" CornerRadius="18" />
+            </Container>
           </Container>
         </Container>
       </Container>
-      <Text id="approval-status" Text="{Binding Status}" IsVisible="{Binding InlineHasStatus, fallback=true}" Margin="0 10 0 0" FontSize="13" TextWrapping="Wrap" AccessibleName="Permission status" />
+      <Text id="approval-status" Text="{Binding Status}" IsVisible="{Binding InlineHasStatus, fallback=true}" Margin="2 6 2 0" FontSize="13" TextWrapping="Wrap" AccessibleName="Permission status" />
     </Container>
   </Page>
 </Cui>

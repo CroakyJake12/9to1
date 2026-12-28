@@ -7,7 +7,7 @@ using HavenOS.Home.NativeUI;
 
 namespace Haven.Desktop.Services;
 
-internal enum SpacesOriginalStoreSetupOperation { Inspect, ProvisionNewEmpty, RequestImport, OpenReview, CompleteImport, RetryAudit }
+internal enum SpacesOriginalStoreSetupOperation { Inspect, ProvisionNewEmpty, RequestImport, OpenReview, CompleteImport, RetryAudit, LinkLocalChats }
 
 /// <summary>App-owned existing-store review. Views borrow this owner and its exact Home
 /// import session. Construction, inspection and approval alone never bind ownership.</summary>
@@ -24,6 +24,7 @@ internal sealed class SpacesOriginalStoreSetupBackend
         public bool CanOpenReview => Import?.State == HomeOriginalLocalStoreImportState.PendingApproval;
         public bool CanCompleteImport => Import?.CanComplete == true;
         public bool CanRetryAudit => Import?.CanRetryAudit == true;
+        public bool CanLinkLocalChats => Metadata is not null && (CanRequestImport || CanOpenReview || CanCompleteImport);
         public string StoreId => Metadata?.StoreIdentity.StoreId.ToString("D") ?? "Unavailable";
         public string Message => refusal ?? Import?.Reason ??
             "The existing Spaces store has no durable identity. Preserve it and complete its owning setup or recovery before review.";
@@ -176,6 +177,38 @@ internal sealed class SpacesOriginalStoreSetupBackend
                             }
                             _ = await Read(() => _imports.RequestImportWithinOriginalSourceAsync(Own, RetainImport, token)).ConfigureAwait(false);
                             break;
+                        // Called only by the dedicated Link local chats controls. An Inspect,
+                        // model selection, ordinary Send or generic OpenReview cannot decide.
+                        case SpacesOriginalStoreSetupOperation.LinkLocalChats:
+                        {
+                            if (expected is not { CanLinkLocalChats: true, Metadata: { } selected, Import: { } issued } ||
+                                !_imports.IsIssuedOriginalSnapshot(issued) || issued.StoreId != selected.StoreIdentity.StoreId)
+                                throw new UnauthorizedAccessException("Check local chats again before linking them.");
+                            if (await Read(() => _evidence.InspectWithinOriginalSourceAsync(Own, Retain, token)).ConfigureAwait(false) != selected)
+                            {
+                                var changed = new Snapshot(null, actor, null, "The chats changed. Check storage again before linking.");
+                                _snapshots.Add(changed, new object()); return changed;
+                            }
+                            var link = issued.CanRequest
+                                ? await Read(() => _imports.RequestImportWithinOriginalSourceAsync(Own, RetainImport, token)).ConfigureAwait(false)
+                                : issued;
+                            if (!_imports.IsIssuedOriginalSnapshot(link) || link.StoreId != issued.StoreId) break;
+                            if (link.State == HomeOriginalLocalStoreImportState.PendingApproval && link.RequestId is { } id)
+                            {
+                                if (!await Read(() => _home.LocalStoreOwnership.ConfirmOriginalSpacesLinkAsync(actor, id,
+                                    selected.StoreIdentity.StoreId, selected.Revision, Own, Retain, token)).ConfigureAwait(false))
+                                {
+                                    var refused = new Snapshot(null, actor, null,
+                                        "These chats could not be linked to this profile. Check their ownership in Settings.");
+                                    _snapshots.Add(refused, new object()); return refused;
+                                }
+                                link = await Read(() => _imports.RefreshWithinOriginalSourceAsync(Own, RetainImport, token)).ConfigureAwait(false);
+                                if (link.RequestId != id || link.StoreId != issued.StoreId) break;
+                            }
+                            if (link.CanComplete)
+                                _ = await Read(() => _imports.CompleteImportWithinOriginalSourceAsync(Own, RetainImport, token)).ConfigureAwait(false);
+                            break;
+                        }
                         case SpacesOriginalStoreSetupOperation.OpenReview:
                             if (!expected!.CanOpenReview || expected.Import?.RequestId is not { } requestId ||
                                 !_imports.IsIssuedOriginalSnapshot(expected.Import))

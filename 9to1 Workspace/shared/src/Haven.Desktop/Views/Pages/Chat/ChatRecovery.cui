@@ -24,7 +24,7 @@
       <Text id="response-failure-detail" Text="{Binding Recovery.ResponseDetail}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
       <Container id="response-failure-actions" Type="Wrap" CellGap="8">
         <Button id="response-retry-button" IsVisible="{Binding Recovery.RegularFailure}" CornerRadius="18" Content="Retry" Action="chat.recovery.retry" Interactive="{Binding Recovery.CanRetryResponse}" MinHeight="36" MinWidth="74" Padding="14 8" AccessibleName="Retry failed response" AccentRole="Primary" />
-        <Button id="response-review-storage" Content="Review storage" Action="chat.recovery.change-model" IsVisible="{Binding Recovery.ReviewStorage}" Interactive="{Binding Recovery.CanChangeModel}" AccessibleName="Review Spaces storage with Home" AccentRole="Primary" MinHeight="36" Padding="15 8" CornerRadius="18" />
+        <Button id="response-review-storage" Content="Link local chats" Action="chat.recovery.link-local-chats" IsVisible="{Binding Recovery.ReviewStorage}" Interactive="{Binding Recovery.CanChangeModel}" AccessibleName="Link the chats on this device to this profile" AccentRole="Primary" MinHeight="36" Padding="15 8" CornerRadius="18" />
         <Button id="response-change-model-button" IsVisible="{Binding Recovery.RegularFailure}" CornerRadius="18" Content="Change model" Action="chat.recovery.change-model" Interactive="{Binding Recovery.CanChangeModel}" MinHeight="36" MinWidth="132" Padding="14 8" AccessibleName="Change model" />
       </Container>
     </Container>

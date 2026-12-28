@@ -1,7 +1,7 @@
 <DynamicUI Name="ChatUserMessage">
-  <Container Name="MessageRoot" Layout="Vertical" Hover="true" Width="100%" Gap="5px" Padding="0px 0px 14px 0px">
+  <Container Name="MessageRoot" Layout="Vertical" Hover="true" Width="100%" Gap="4px">
     <Container Name="UserIdentity" Layout="Horizontal" HorizontalAlignment="End" Gap="6px">
-      <Text Name="Role" Content="You" FontSize="14" FontWeight="700" Foreground="TextSecondary" VerticalAlignment="Center" />
+      <Text Name="Role" Content="You" FontSize="15" FontWeight="700" Foreground="TextSecondary" VerticalAlignment="Center" />
       <Image Name="Avatar" Source="{{AVATAR}}" Width="24px" Height="24px" Radius="12px" Visibility="{{AVATARVISIBILITY}}" />
     </Container>
     <Container Name="MessageBody" Layout="Vertical" MaxWidth="82%" HorizontalAlignment="End" Gap="6px" Padding="13px 18px" Background="Surface" Radius="20px">

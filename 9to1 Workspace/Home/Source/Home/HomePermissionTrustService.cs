@@ -389,11 +389,17 @@ public sealed partial class HomePermissionTrustService
             (expectedActor, exactDisplayedProjectObjectId, exactDisplayedRequestDigest), token);
     }
 
+    internal Task<HomePermissionOperationResult> ConfirmOriginalSpacesLinkAsync(string requestId,
+        Haven.Application.AuthenticatedResourceActor actor, string storeId, string digest, CancellationToken token) =>
+        DecideCoreAsync(requestId, HomeApprovalChoice.AcceptOnce, false, null, null, token,
+            (actor, "spaces:" + storeId, digest));
+
     private async Task<HomePermissionOperationResult> DecideCoreAsync(
         string requestId, HomeApprovalChoice choice, bool userConfirmedAlwaysTrustWarning,
         HomeTrustGrantOptions? temporaryOptions,
         (Haven.Application.AuthenticatedResourceActor Actor, string ObjectId, string Digest)? exactRegisteredDecision,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        (Haven.Application.AuthenticatedResourceActor Actor, string ObjectId, string Digest)? exactSpacesLink = null)
     {
         if (string.IsNullOrWhiteSpace(requestId)) return Failure("HOME_REQUEST_ID_INVALID", "A request ID is required.");
         var now = _timeProvider.GetUtcNow();
@@ -403,6 +409,25 @@ public sealed partial class HomePermissionTrustService
             var state = await LoadAsync(cancellationToken).ConfigureAwait(false);
             var request = FindPending(state, requestId);
             if (request is null) return Failure("HOME_REQUEST_NOT_PENDING", "The permission request is no longer awaiting approval.");
+
+            // Check the exact operation under the decision lock. A screen label, local
+            // caller name or another pending import can never authorise this action.
+            if (exactSpacesLink is { } link &&
+                (choice != HomeApprovalChoice.AcceptOnce || link.Actor.AccountId is not null ||
+                 link.Actor.OrganisationId is not null ||
+                 state.BlockedCallerIds.Contains(link.Actor.ActorId, StringComparer.Ordinal) ||
+                 ResolveTrustedActionPolicy(request.Scope.TargetAppId, request.Scope.ActionName) != request.Policy ||
+                 request.SessionId != link.Actor.AuthenticationRevision ||
+                 !request.Caller.IsVerified || request.Caller.CallerId != link.Actor.ActorId ||
+                 request.Caller.Origin != link.Actor.ProfileId || request.Caller.IdentityVersion != link.Actor.AuthenticationRevision ||
+                 request.Scope is not { TargetAppId: "9to1.home.local-profile", ActionName: "home.profile.importStore",
+                     IncludesAllObjects: false, Objects: [{ ObjectType: "local-resource-store", ObjectId: var target }] } ||
+                 target != link.ObjectId || request.Policy is not { Risk: HomePermissionRisk.High,
+                     IsReversible: false, HasExternalSideEffects: false, RequiresPerActionApproval: true } ||
+                 request.Impact is not { IsUnknown: false, AffectedObjectCount: 1, KnownObjects: [var affected] } ||
+                 affected != request.Scope.Objects[0] || request.Impact.ArgumentsDigest != link.Digest ||
+                 request.AppliedGrantId is not null || request.AppliedTrustLevel is not null))
+                return Failure("HOME_SPACES_LINK_CHANGED", "Check local chats again before linking them.");
 
             var registeredReadAction = IsRegisteredReadAction(request);
             if (exactRegisteredDecision is { } exact &&

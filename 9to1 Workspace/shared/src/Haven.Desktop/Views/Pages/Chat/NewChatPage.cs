@@ -1526,6 +1526,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             _bus.Fire("Chat.Response.Retry.Click");
             _ = RetryFailedResponseAsync();
         };
+        _scene.LinkLocalChatsRequested += (_, _) =>
+        {
+            if (!_originalWork.IsRetiring && _responseFailure is { ReviewStorage: true } failure)
+                _ = RunChatOriginalAsync(() => LinkLocalChatsAsync(failure));
+        };
         _scene.ChangeModelRequested += (_, _) =>
         {
             if (_originalWork.IsRetiring) return;

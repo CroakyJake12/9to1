@@ -67,7 +67,11 @@ internal sealed partial class InspectorDock
         CancelPicking();
     }
 
-    private void LeaveWindow(object? sender, EventArgs args) => CancelPicking();
+    private void LeaveWindow(object? sender, EventArgs args)
+    {
+        // Focusing a completed annotation in our other window preserves the note.
+        if (_floating == null || _picking || _pointer != null) CancelPicking();
+    }
 
     internal void ChangePickMode(string command)
     {
@@ -81,6 +85,12 @@ internal sealed partial class InspectorDock
     {
         _tab = "Inspector";
         _picking = true;
+        if (_floating is { IsVisible: true } tool)
+        {
+            // An owned window otherwise covers the very element being picked.
+            tool.Hide();
+            _window.Activate();
+        }
         Annotating = annotate;
         Area = area;
         _hover = null;
@@ -99,6 +109,7 @@ internal sealed partial class InspectorDock
         _hover = null;
         _frameChanged();
         _message = "";
+        ReturnFromPick();
         if (Visible) Update();
         return true;
     }
@@ -223,12 +234,13 @@ internal sealed partial class InspectorDock
                     await CaptureAsync(token, relative);
                     if (!Current(generation) || !Visible || !_picking) return;
                     if (_web?.HitNodeId is not { } hit)
-                    { Message("Choose an element in the current document."); return; }
+                    { CancelPicking(); Message("Choose an element in the current document."); return; }
                     _filter.Text = "";
                     _picking = false; _hover = null; _message = "";
                     Select(hit, true);
                     Update();
                     RevealSelected(false);
+                    ReturnFromPick();
                     if (Annotating) _note.Focus();
                 }));
                 return;
@@ -240,6 +252,8 @@ internal sealed partial class InspectorDock
             Highlight(_selected);
             _message = "";
             Update();
+            ReleasePointer();
+            ReturnFromPick();
             if (Annotating) _note.Focus();
         }
         finally { ReleasePointer(); }

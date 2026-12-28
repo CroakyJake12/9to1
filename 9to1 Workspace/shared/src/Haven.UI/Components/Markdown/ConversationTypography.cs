@@ -7,7 +7,7 @@ public static class ConversationTypography
 
     public static (double Size, int Weight) Heading(int level) => level switch
     {
-        1 => (29, 800), 2 => (24, 750), 3 => (21, 700),
+        1 => (27, 800), 2 => (22, 750), 3 => (20, 700),
         4 => (19, 700), 5 => (17, 700), _ => (16, 700)
     };
 }
