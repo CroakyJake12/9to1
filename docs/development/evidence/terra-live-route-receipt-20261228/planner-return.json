@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "captureId": "3996abb9851749bc939499a54242d7bb",
+  "timestamp": "2026-12-28T19:18:45.4998496+00:00",
+  "platform": "Linux",
+  "build": {
+    "type": "Haven.Desktop.App",
+    "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+    "moduleVersionId": "51f48b6b-78a2-4640-bc40-7114aceb605a"
+  },
+  "entryProduct": "haven",
+  "mounted": {
+    "shell": "UnifiedWorkspaceHost",
+    "edition": "Unified",
+    "routeCategory": "Plan",
+    "appKey": "plan",
+    "factoryOwner": {
+      "type": "Haven.Desktop.Services.ModelWorkspaceAppContentFactory",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "51f48b6b-78a2-4640-bc40-7114aceb605a"
+    },
+    "sessionOwner": {
+      "type": "Haven.Desktop.Services.OriginalWorkspaceTab",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "51f48b6b-78a2-4640-bc40-7114aceb605a"
+    },
+    "status": "mounted",
+    "pageOwner": {
+      "type": "Haven.Desktop.Services.LocalWorkspaceContent",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "51f48b6b-78a2-4640-bc40-7114aceb605a"
+    },
+    "directChildOwner": {
+      "type": "Haven.Desktop.Views.Pages.Plan.PlannerWorkspace",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "51f48b6b-78a2-4640-bc40-7114aceb605a"
+    },
+    "layout": {
+      "truncated": false,
+      "sources": [
+        {
+          "dispatcher": "Haven.Desktop.Views.Pages.Plan.PlannerWorkspace",
+          "resource": {
+            "status": "matched-embedded-text",
+            "match": {
+              "name": "Haven.Desktop.Planner.cui",
+              "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "moduleVersionId": "51f48b6b-78a2-4640-bc40-7114aceb605a",
+              "sha256": "E350BEF6BE4AA4F8ADBE6650D8B48A46D3E7DC23861F9AF63B4DFC884B0F670A",
+              "size": 29635
+            }
+          }
+        }
+      ],
+      "status": "observed-cui-roots"
+    },
+    "sharedOverlay": null
+  }
+}

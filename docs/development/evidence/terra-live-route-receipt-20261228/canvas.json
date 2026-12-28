@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "captureId": "bebc45845c824fc28586dbf3efb1edda",
+  "timestamp": "2026-12-28T19:17:27.5001455+00:00",
+  "platform": "Linux",
+  "build": {
+    "type": "Haven.Desktop.App",
+    "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+    "moduleVersionId": "51f48b6b-78a2-4640-bc40-7114aceb605a"
+  },
+  "entryProduct": "haven",
+  "mounted": {
+    "shell": "UnifiedWorkspaceHost",
+    "edition": "Unified",
+    "routeCategory": "ModeWorkspace",
+    "appKey": "canvas",
+    "factoryOwner": {
+      "type": "Haven.Desktop.Services.CanvasBrowseAppContentFactory",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "51f48b6b-78a2-4640-bc40-7114aceb605a"
+    },
+    "sessionOwner": {
+      "type": "Haven.Desktop.Services.CanvasBrowseAppContentSession",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "51f48b6b-78a2-4640-bc40-7114aceb605a"
+    },
+    "status": "mounted",
+    "pageOwner": {
+      "type": "HavenOS.Apps.Canvas.CanvasHostSurface",
+      "assembly": "HavenOS.Canvas.NativeUI, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "5f03f3f3-cf75-4a24-b723-3c8cd0fda3f0"
+    },
+    "directChildOwner": {
+      "type": "CakeOS.Cui.Runtime.CuiSceneHost",
+      "assembly": "CakeOS.Cui.Runtime, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "5f21cbf7-947c-4d9f-868e-bbc87214f7b2"
+    },
+    "layout": {
+      "truncated": false,
+      "sources": [
+        {
+          "dispatcher": "HavenOS.Apps.Canvas.CanvasHostSurface+Actions",
+          "resource": {
+            "status": "admitted-compiled-embedded-document",
+            "compilerDeclaredSource": "Host/UI/CanvasHost.cui",
+            "compilerDeclaredSourceSha256": "dac71bb3c93d7d18f7b983e847be9e8ab0ed4beab6f1b5c14d0f6cb271bcdbad",
+            "embeddedBundle": {
+              "Resource": "CUI.Compilation.v2",
+              "Assembly": "HavenOS.Canvas, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "AssemblyName": "HavenOS.Canvas",
+              "ModuleVersionId": "6a144d1d-a911-42a0-8e32-4647fc74c1ce",
+              "Sha256": "AF8ED485A8FF19A440F02787729EF79F49459F9C821B124A804E939D523DF1CA",
+              "Size": 1760749
+            }
+          }
+        }
+      ],
+      "status": "observed-cui-roots"
+    },
+    "sharedOverlay": {
+      "owner": {
+        "type": "Haven.Desktop.App+UnifiedWorkspaceHost+WorkChatWidget",
+        "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+        "moduleVersionId": "51f48b6b-78a2-4640-bc40-7114aceb605a"
+      },
+      "layout": {
+        "truncated": false,
+        "sources": [
+          {
+            "dispatcher": "Haven.Desktop.App+UnifiedWorkspaceHost+WorkChatWidget",
+            "resource": {
+              "status": "matched-embedded-text",
+              "match": {
+                "name": "Haven.Desktop.Work.WorkChat.cui",
+                "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                "moduleVersionId": "51f48b6b-78a2-4640-bc40-7114aceb605a",
+                "sha256": "927EA6A788C5F5C9AF64522C27B389687D9D8F198C1971A95D9C7B2876534C58",
+                "size": 3378
+              }
+            }
+          }
+        ],
+        "status": "observed-cui-roots"
+      }
+    }
+  }
+}

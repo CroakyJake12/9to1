@@ -1,0 +1,131 @@
+{
+  "schema": 1,
+  "captureId": "de89a333cba04bf69cb614e91ea22332",
+  "timestamp": "2026-12-28T19:16:51.5000654+00:00",
+  "platform": "Linux",
+  "build": {
+    "type": "Haven.Desktop.App",
+    "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+    "moduleVersionId": "51f48b6b-78a2-4640-bc40-7114aceb605a"
+  },
+  "entryProduct": "haven",
+  "mounted": {
+    "shell": "UnifiedWorkspaceHost",
+    "edition": "Unified",
+    "routeCategory": "ModeWorkspace",
+    "appKey": "boards",
+    "factoryOwner": {
+      "type": "Haven.Desktop.Services.BoardsBrowseAppContentFactory",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "51f48b6b-78a2-4640-bc40-7114aceb605a"
+    },
+    "sessionOwner": {
+      "type": "Haven.Desktop.Services.BoardsWritableRichDocumentBrowseAppContentSession",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "51f48b6b-78a2-4640-bc40-7114aceb605a"
+    },
+    "status": "mounted",
+    "pageOwner": {
+      "type": "Haven.Desktop.Services.OriginalTabTransientPresentation",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "51f48b6b-78a2-4640-bc40-7114aceb605a"
+    },
+    "directChildOwner": null,
+    "layout": {
+      "truncated": false,
+      "sources": [
+        {
+          "dispatcher": "CakeOS.Apps.Boards.App.BoardsViewModel",
+          "resource": {
+            "status": "admitted-compiled-embedded-document",
+            "compilerDeclaredSource": "Boards.cui",
+            "compilerDeclaredSourceSha256": "9af55beab0090decf65328b3c2d9411a04abf84724e6b680dd33416e0c4253ee",
+            "embeddedBundle": {
+              "Resource": "CUI.Compilation.v1",
+              "Assembly": "CakeOS.Apps.Boards.Embedding, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "AssemblyName": "CakeOS.Apps.Boards.Embedding",
+              "ModuleVersionId": "bd045fc5-47a5-48ff-957e-e056bb7633aa",
+              "Sha256": "D9ABF17661D05BC10E32F6436BDADF46D96724B9C565FFAE1F347E4F4C0C7607",
+              "Size": 11290591
+            }
+          }
+        },
+        {
+          "dispatcher": "CakeOS.Apps.Boards.App.AdaptiveToolbar+Context",
+          "resource": {
+            "status": "admitted-compiled-embedded-document",
+            "compilerDeclaredSource": "BoardsAdaptiveToolbar.cui",
+            "compilerDeclaredSourceSha256": "18c5f7111269fda1f0e4e29fcd1f1c742a25f967b0009521baf18667f15e49bd",
+            "embeddedBundle": {
+              "Resource": "CUI.Compilation.v1",
+              "Assembly": "CakeOS.Apps.Boards.Embedding, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "AssemblyName": "CakeOS.Apps.Boards.Embedding",
+              "ModuleVersionId": "bd045fc5-47a5-48ff-957e-e056bb7633aa",
+              "Sha256": "D9ABF17661D05BC10E32F6436BDADF46D96724B9C565FFAE1F347E4F4C0C7607",
+              "Size": 11290591
+            }
+          }
+        },
+        {
+          "dispatcher": "CakeOS.Apps.Boards.App.BlockGripCui+BlockGripContext",
+          "resource": {
+            "status": "admitted-compiled-embedded-document",
+            "compilerDeclaredSource": "BlockGripCui.cui",
+            "compilerDeclaredSourceSha256": "d7145b1a733431a3c56aa45dfa21b469bfd68356c18548a90fc227a6d946baf0",
+            "embeddedBundle": {
+              "Resource": "CUI.Compilation.v1",
+              "Assembly": "CakeOS.Apps.Boards.Embedding, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "AssemblyName": "CakeOS.Apps.Boards.Embedding",
+              "ModuleVersionId": "bd045fc5-47a5-48ff-957e-e056bb7633aa",
+              "Sha256": "D9ABF17661D05BC10E32F6436BDADF46D96724B9C565FFAE1F347E4F4C0C7607",
+              "Size": 11290591
+            }
+          }
+        },
+        {
+          "dispatcher": null,
+          "resource": {
+            "status": "admitted-compiled-embedded-document",
+            "compilerDeclaredSource": "BlockInsertionPreviewCui.cui",
+            "compilerDeclaredSourceSha256": "591205a9cc155d792ba1fe222525d8ddaf6af7991c1b8aa8f04ad6a678c8d912",
+            "embeddedBundle": {
+              "Resource": "CUI.Compilation.v1",
+              "Assembly": "CakeOS.Apps.Boards.Embedding, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "AssemblyName": "CakeOS.Apps.Boards.Embedding",
+              "ModuleVersionId": "bd045fc5-47a5-48ff-957e-e056bb7633aa",
+              "Sha256": "D9ABF17661D05BC10E32F6436BDADF46D96724B9C565FFAE1F347E4F4C0C7607",
+              "Size": 11290591
+            }
+          }
+        }
+      ],
+      "status": "observed-cui-roots"
+    },
+    "sharedOverlay": {
+      "owner": {
+        "type": "Haven.Desktop.App+UnifiedWorkspaceHost+WorkChatWidget",
+        "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+        "moduleVersionId": "51f48b6b-78a2-4640-bc40-7114aceb605a"
+      },
+      "layout": {
+        "truncated": false,
+        "sources": [
+          {
+            "dispatcher": "Haven.Desktop.App+UnifiedWorkspaceHost+WorkChatWidget",
+            "resource": {
+              "status": "matched-embedded-text",
+              "match": {
+                "name": "Haven.Desktop.Work.WorkChat.cui",
+                "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                "moduleVersionId": "51f48b6b-78a2-4640-bc40-7114aceb605a",
+                "sha256": "927EA6A788C5F5C9AF64522C27B389687D9D8F198C1971A95D9C7B2876534C58",
+                "size": 3378
+              }
+            }
+          }
+        ],
+        "status": "observed-cui-roots"
+      }
+    }
+  }
+}
