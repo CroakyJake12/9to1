@@ -16,10 +16,30 @@
       <Container id="work-float" Type="Vertical Stack" CellGap="7" HorizontalAlignment="Stretch" VerticalAlignment="Bottom">
         <Button id="work-chat-open" Action="open" Content="Ask AI" IsVisible="{Binding Closed}" HorizontalAlignment="Center" Padding="18 7" CornerRadius="22" AccentRole="Primary" AccessibleName="Open a floating Spaces chat" />
         <Container id="work-suggestions" Type="Wrap" HorizontalAlignment="Center" CellGap="6" IsVisible="{Binding Suggestions}">
-          <Button Content="Match doc format" Action="format" IconSource="icon:sliders" IconSize="16" CornerRadius="18" Height="34" Padding="13 0" />
-          <Button Content="Match writing style" Action="style" IconSource="icon:pen" IconSize="16" CornerRadius="18" Height="34" Padding="13 0" />
-          <Button Content="Meeting notes" Action="notes" IconSource="icon:document" IconSize="16" CornerRadius="18" Height="34" Padding="13 0" />
-          <Button Content="More" Action="more" IconSource="icon:more" IconSize="16" CornerRadius="18" Height="34" Padding="13 0" />
+          <Button Action="format" AccessibleName="Match doc format" CornerRadius="18" Height="34" Padding="13 0">
+            <Container Type="Horizontal Stack" IsHitTestVisible="False" CellGap="6" VerticalAlignment="Center">
+              <Image Source="icon:sliders" Width="16" Height="16" VerticalAlignment="Center" />
+              <Text Text="Match doc format" FontSize="13" FontWeight="550" VerticalAlignment="Center" />
+            </Container>
+          </Button>
+          <Button Action="style" AccessibleName="Match writing style" CornerRadius="18" Height="34" Padding="13 0">
+            <Container Type="Horizontal Stack" IsHitTestVisible="False" CellGap="6" VerticalAlignment="Center">
+              <Image Source="icon:pen" Width="16" Height="16" VerticalAlignment="Center" />
+              <Text Text="Match writing style" FontSize="13" FontWeight="550" VerticalAlignment="Center" />
+            </Container>
+          </Button>
+          <Button Action="notes" AccessibleName="Meeting notes" CornerRadius="18" Height="34" Padding="13 0">
+            <Container Type="Horizontal Stack" IsHitTestVisible="False" CellGap="6" VerticalAlignment="Center">
+              <Image Source="icon:document" Width="16" Height="16" VerticalAlignment="Center" />
+              <Text Text="Meeting notes" FontSize="13" FontWeight="550" VerticalAlignment="Center" />
+            </Container>
+          </Button>
+          <Button Action="more" AccessibleName="More" CornerRadius="18" Height="34" Padding="13 0">
+            <Container Type="Horizontal Stack" IsHitTestVisible="False" CellGap="6" VerticalAlignment="Center">
+              <Image Source="icon:more" Width="16" Height="16" VerticalAlignment="Center" />
+              <Text Text="More" FontSize="13" FontWeight="550" VerticalAlignment="Center" />
+            </Container>
+          </Button>
         </Container>
         <Container id="work-chat-bar" Type="Vertical Stack" CellGap="4" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="24" Padding="8 6" IsVisible="{Binding Open}">
           <Container Type="Wrap" CellGap="5" IsVisible="{Binding Tools}" HorizontalAlignment="Center">
