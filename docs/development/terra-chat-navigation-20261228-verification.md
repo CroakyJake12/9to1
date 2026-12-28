@@ -1,0 +1,45 @@
+# Hosted Team Chat navigation convergence — 28 December 2026
+
+## Review scope
+
+Private branch `dot/terra-chat-navigation-20261228`, based on reviewed scope/factory evidence head `4f779b824001544edfb576d61a75919448970e02`. No main, installed app, existing user profile, external provider, inference or GPU changes.
+
+This slice retires the **hosted duplicate navigation**, not the Team collaboration engine, standalone intentional adapter or ordinary Chat engine. A single real Spaces Home history/sidebar selects existing hosted Team controller conversations. The legacy inner navigation remains authored only for the intentionally independent standalone adapter; it is not mounted or active in the hosted route. Outer actions use original typed/issued selection, not a synthesized string or global permission. The existing canonical membership boundary (built-in Chat; general legacy unassigned Chat only where backend already admits it) is unchanged. New and Open return the actual conversation/branch receipt; recheck mounted identity, current actor/registry revision, route epoch and target membership before committing address. Outgoing drafts are saved or departure is refused. Existing Team roster Bind to this conversation reflects the actual controller's current conversation, including after New/Open. Exact typed conversation address augments the existing destination-only URI without fallback to arbitrary latest history.
+
+Source implementation `e5e58e644074e9936cfa8da2ca82e83c6a4f4b87`; follow-up `95d624dfa5214ae0fc852cdb103196615f2388dd` corrects Team-specific New label precedence and exposes the original history search action beside the outer heading. Ordinary Chat retains its existing label and search route.
+
+## Actual application acceptance, first source
+
+Guarded serial generic Haven Desktop Release net10.0 build: exit 0, 168.2 s, minimum memory available 30,989 MiB, guarded floor 8,192 MiB, peak observed process-tree RSS 836 MiB. Offline dependency cache, pinned source dependencies. No test-suite claim. App launched in an owner-only synthetic profile with software renderer, private authenticated Xvfb/Openbox and isolated nonexistent model socket, no inference.
+
+- Ordinary Chat and hosted Team opened through actual Spaces UI. One outer Recent pane; the actual Team editor and shared composer remained mounted. Metadata-only diagnostic enumerates one SpacesHomePage, one ChatSpacePage, one Team panel, one ChatComposerCuiView, no nested recent/new/search navigation.
+- Actual outer New twice created distinct synthetic canonical Chat threads, selected each history row and displayed corresponding stored branch ID. Switching from A to B saved A's unsent draft; opening the earlier row restored exact A and its draft.
+- Existing outer Find chats action and actual input/Enter returned zero titles for an impossible synthetic query and both persisted matching New chat titles for a positive query.
+- After switching back to A, real Bind to this conversation returned A's conversation GUID rather than B or A's branch GUID; no roster Save or Send was performed.
+- Revised A's unsent draft, normal window close exit 0; read-only synthetic DB proved revised content on A's exact branch and canonical typed thread address in saved workspace session.
+- New private display with same synthetic profile cold-restored exact A route, first branch and revised unsent draft. Entered nonexistent synthetic thread GUID: unavailable response, not fallback. Entering actual A typed address restored its exact branch/draft. Normal second close exit 0.
+- Actual screenshots reviewed at 1280x800 test display. Found minor label precedence and discoverability defect; follow-up corrects it, final runtime evidence below.
+
+Durable local evidence, not user profile: `~/.local/state/9to1-operations/terra-chat-navigation-20261228-evidence/e5e58e644/` (15 actual PNGs, guard/build logs, two normal exits, synthetic persistence, filtered runtime control names/types, SHA256SUMS). These show actual UI, not unrelated source screenshots. No private real user conversation or credentials were read.
+
+## Scope boundaries / unresolved acceptance
+
+- This is the first bounded convergence slice. Ordinary Chat and Team still have distinct controller/transcript/draft/operation implementations. An idle ordinary/Team instance of the same conversation is not yet one shared operation/draft owner. Active ordinary response collision and current actor/membership/epoch are guarded by the hosted port; active responses, branch forks, attachments, collaborative roster Save/send, tools, permission cards, regenerate, ordinary model/UI feature parity and read-only actor race scenarios were not exercised through inference in this pass. Original Team route scope/factory proof belongs to its reviewed parent. Standalone adapter remains intentionally present; full legacy retirement requires migration of its callers, not deletion today.
+- Legacy unassigned general Chat compatibility is retained source-side via the backend's existing admission predicate (no ID rewriting); no old unassigned synthetic fixture was manufactured or imported for UI proof.
+- No provider/model inference, roster mutations, external work, main merge, push, publish or installed deployment.
+- Visual acceptance of exact changed navigation at test width is distinct from full-product design score. No overall audit pass or unsupported display/font/scale/accessibility guarantee; further full cross-app audit remains pending.
+
+## Final native lifecycle retest
+
+The follow-up compilation alone was not accepted. Actual `95d624dfa` mount failed CUIR053 (normal Button cannot use menu-only IconSource). `442595f041564cb1f9b3ab97b43fd4bf1db728e0` corrected normal button composition with the existing Image child pattern; actual label, search, canonical New/Open and ordinary view succeeded, but extra Team→ordinary→Team round trip exposed "Cannot set Name : styled element already styled." The same registered native composer/team editor had already been styled by the first scene; reactivation reloaded it. Failed synthetic previews required native Force quit after their close errors. Their actual failure screenshots and guard receipts are retained in the corresponding separate evidence directories; neither revision is accepted.
+
+Final source `3340a9ab7b39f07986ac4d4846cd720c623ba21d` retains only the exact original successful Ready hosted scene Show and restores its original page/controller instead of reloading styled controls. First publication remains generation guarded; successful retained publication may be current only for its actual reactivated hosted owner. Per-action original generations, current owner checks, retirement and actual exact host/composer action-settlement snapshots remain in force. Departure refuses unsettled actions rather than discarding them or reviving stale callbacks, then verifies actual draft save. Failed/unavailable/cancelled original publication is not reused. Existing standalone activation is not substituted.
+
+Guarded generic Release build exit 0, 163.4 seconds, minimum available RAM 32,012 MiB, peak observed process-tree RSS 815 MiB, floor 8,192 MiB. Actual final app, same isolated synthetic profile:
+
+1. Ordinary Chat (normal New chat label) → Team (New team chat and visible shared search icon, real roster/composer) → open earlier exact A from outer history → ordinary Chat → Team. Retained branches/draft survived return; no style/name exception, no duplicate nav within hosted workspace.
+2. After return, actual search icon opened the same original outer title field: negative query produced no matches and positive New chat query returned three real stored threads; actual New team chat created a fourth distinct canonical thread. Open earliest returned exact A and its draft. Revised the unsent draft and actual normal close exit 0.
+3. Cold reopened on a new private virtual display and verified exact A branch, selected history, revised draft, mode label and search icon. Actual Bind to this conversation returned A's exact full conversation GUID, not another row or branch. No roster Save, Send, model or tool call. Normal close exit 0.
+4. Filtered actual mounted control census confirms one SpacesHomePage, ChatSpacePage, AssistantTeamsPanel and ChatComposerCuiView; one outer context sidebar, Recent heading, New control and search button; no nested recent/new/search controls. Read-only synthetic DB verified four distinct canonical thread/branch pairs, exact final unsent draft and saved typed URI. Two saved Team tab records (from the preceding synthetic direct-address/recovery checks) both point to the same exact A URI; no cross-tab deduplication or ownership claim.
+
+Final evidence `~/.local/state/9to1-operations/terra-chat-navigation-20261228-evidence/3340a9ab7/` contains 11 actual screenshots, original guarded build, two successful normal close exits, exact synthetic metadata, runtime control names/types and SHA256SUMS. The previously documented scope/acceptance boundaries remain; no overall 9to1 visual-audit claim, no full legacy retirement beyond this hosted navigation slice.

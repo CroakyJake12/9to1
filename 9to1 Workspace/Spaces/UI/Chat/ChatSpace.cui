@@ -1,17 +1,19 @@
 <Cui id="spaces.chat" version="1">
   <Page id="chat-space" accessible-name="Chat Space">
     <Container id="chat-layout" Type="Grid" ColumnSizes="{Binding Layout.Columns}" RowSizes="{Binding Layout.Rows}" CellGap="16">
-      <Container id="recent-chats" Type="Vertical Stack" CellGap="8" MaxHeight="{Binding Layout.RecentHeight}" VerticalScrolling="True" accessible-name="Recent chats">
-        <Text id="recent-chats-title" text="Recent chats" font-size="18" />
-        <Button id="new-chat" action="chat.new" content="New chat" accessible-name="Start a new chat" />
-        <Input id="recent-search" Type="Text" Value="{Binding RecentSearchQuery}" placeholdertext="Search chats" accessible-name="Search recent chats" />
-        <Button action="chat.clear-search" content="Clear search" accessible-name="Clear recent chat search" />
-        <Repeat Source="{Binding RecentChats}" As="recent" Key="{Binding recent.Id}">
-          <Button id="recent-row" action="chat.open" action-argument="{Binding recent.Id}" content="{Binding recent.Title}" accessible-name="Open this conversation" />
-          <Text text="{Binding recent.UpdatedLabel}" text-wrapping="Wrap" accessible-name="Conversation last updated" />
-        </Repeat>
-        <!-- Assistant team editor (AssistantTeamsPanel) mounted here by ChatSpacePage when the
-             canonical team store is composed; unbound, this slot renders empty. -->
+      <Container id="team-sidebar" Type="Vertical Stack" CellGap="8" MaxHeight="{Binding Layout.RecentHeight}" VerticalScrolling="True" accessible-name="Assistant teams">
+        <If Condition="{Binding Layout.StandaloneNavigation}">
+          <Container id="recent-chats" Type="Vertical Stack" CellGap="8" accessible-name="Recent chats">
+            <Text id="recent-chats-title" text="Recent chats" font-size="18" />
+            <Button id="new-chat" action="chat.new" content="New chat" accessible-name="Start a new chat" />
+            <Input id="recent-search" Type="Text" Value="{Binding RecentSearchQuery}" placeholdertext="Search chats" accessible-name="Search recent chats" />
+            <Button action="chat.clear-search" content="Clear search" accessible-name="Clear recent chat search" />
+            <Repeat Source="{Binding RecentChats}" As="recent" Key="{Binding recent.Id}">
+              <Button id="recent-row" action="chat.open" action-argument="{Binding recent.Id}" content="{Binding recent.Title}" accessible-name="Open this conversation" />
+              <Text text="{Binding recent.UpdatedLabel}" text-wrapping="Wrap" accessible-name="Conversation last updated" />
+            </Repeat>
+          </Container>
+        </If>
         <Container id="team-editor-mount" Type="Vertical Stack" accessible-name="Assistant teams" />
       </Container>
 

@@ -86,6 +86,14 @@ internal sealed partial class SpacesBrowseAppContentSession
                 try { await original.ConfigureAwait(false); }
                 catch (Exception cause) { AddActualCauses(failures, original, cause); }
             ThrowActualCauses(failures, "An earlier original Spaces command failed.");
+            var teamReady = true;
+            await OnUiAsync(async () =>
+            {
+                try { await PrepareMountedTeamDepartureAsync(linked.Token); }
+                catch (SpacesWorkspaceActionRefusal refusal) { ReportWorkspaceActionRefusal(refusal.Message); teamReady = false; }
+                catch (SpacesHistoryAuthorityRefusal refusal) { ReportWorkspaceActionRefusal(refusal.Message); teamReady = false; }
+            }).ConfigureAwait(false);
+            if (!teamReady) return false;
             foreach (var page in candidate.Organisations)
             {
                 var original = page.TryPrepareToCloseAsync(linked.Token);

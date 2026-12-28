@@ -42,6 +42,9 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     private long _generation;
     private Task? _hostClose;
     private Task? _composerClose;
+    // The hosted route retains this exact scene, including the already styled
+    // composer and roster mounts. A second Show would try to name those controls again.
+    private Task<CuiSceneAvailability>? _hostedOriginalShow;
 
     public ChatSpacePage(IChatSpaceBackend backend, ICuiSceneReadiness readiness, Guid? conversationId = null, IPlatformShellService? clipboard = null,
         Func<MessageRole, (bool Visible, string? Source)>? avatarResolver = null,
@@ -106,8 +109,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             var dispatcher = Dispatcher.UIThread.InvokeAsync(() =>
             {
                 original.DemandPublication();
-                var show = InvokeOriginalSource(() => _host.ShowAsync(new("spaces.chat", "Chat Space", "Chat",
-                    Document, this, this, _readiness) { IsPublicationCurrent = () => IsCurrent(generation) }, scope.Token));
+                var show = InvokeOriginalSource(() => GetOrStartSceneShow(generation, scope.Token));
                 showJoin = original.AwaitAsync(show);
             }).GetTask();
             try { await original.AwaitAsync(dispatcher).ConfigureAwait(false); }
@@ -120,7 +122,32 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         });
     }
 
-    public void Deactivate() { lock (_gate) { _active = false; _generation++; } }
+    private Task<CuiSceneAvailability> GetOrStartSceneShow(long generation, CancellationToken token)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        var hosted = _hostedNavigation;
+        if (hosted is not null && _hostedOriginalShow is { } retained)
+        {
+            // A failed or unavailable publication is not a retained real workspace.
+            if (!retained.IsCompletedSuccessfully || retained.Result.State != CuiSceneAvailabilityState.Ready)
+                throw new InvalidOperationException("The original Team chat scene was not ready; reopen the tab.");
+            return retained;
+        }
+        Task<CuiSceneAvailability>? exact = null;
+        bool PublicationCurrent() => IsCurrent(generation) ||
+            hosted is not null && exact is { IsCompletedSuccessfully: true } &&
+            exact.Result.State == CuiSceneAvailabilityState.Ready && IsHostedNavigationCurrent(hosted);
+        exact = _host.ShowAsync(new("spaces.chat", "Chat Space", "Chat",
+            Document, this, this, _readiness) { IsPublicationCurrent = PublicationCurrent }, token);
+        if (hosted is not null) _hostedOriginalShow = exact;
+        return exact;
+    }
+
+    public void Deactivate()
+    {
+        lock (_gate) { _active = false; _generation++; }
+        if (_hostedNavigation is not null) _teamEditor?.SetConversationId(null);
+    }
 
     private async Task RefreshOriginalAsync(DesktopOriginalWorkLifetime.Original original, long generation, CancellationToken token)
     {
@@ -144,6 +171,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             original.DemandPublication();
             _bindings.Refresh();
             _composerView.RefreshSurface();
+            RefreshCurrentNavigation();
         }).GetTask()).ConfigureAwait(false);
     }
 
@@ -165,6 +193,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                     if (!IsCurrent(generation)) return;
                     _bindings.Refresh();
                     _composerView.RefreshSurface();
+                    RefreshCurrentNavigation();
                 }).GetTask()).ConfigureAwait(false);
             }
             catch (InvalidOperationException)
@@ -188,7 +217,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
 
     public bool TrySetValue(string path, object? value)
     {
-        return _bindings.TrySetValue(path, value);
+        return HostedMutationAvailable() && _bindings.TrySetValue(path, value);
     }
 
     public bool TryGetItemValue(object item, string path, out object? value) => _bindings.TryGetItemValue(item, path, out value);
@@ -196,12 +225,12 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
 
     public bool? IsActionAvailable(string command)
     {
-        return _bindings.IsActionAvailable(command);
+        return HostedMutationAvailable() && _bindings.IsActionAvailable(command) == true;
     }
 
     public async ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
-        if (_bindings.IsActionAvailable(command) != true)
+        if (IsActionAvailable(command) != true)
             throw new InvalidOperationException($"Chat Space command '{command}' is unavailable.");
 
         long generation;
