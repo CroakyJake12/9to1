@@ -63,7 +63,8 @@ internal sealed partial class PlannerWorkspace
     private async Task OpenGroupAsync(bool burrow, Guid? id, CancellationToken token)
     {
         _links.Clear();
-        _task = null; _event = null; _eventTarget = null; _editorCalendars = [];
+        _task = null; _taskTarget = null; _editorTaskCollections = [];
+        _event = null; _eventTarget = null; _editorCalendars = []; _listTarget = null;
         _scheduled = _allDay = false;
         _schedule = null; _burrow = null;
         if (burrow)

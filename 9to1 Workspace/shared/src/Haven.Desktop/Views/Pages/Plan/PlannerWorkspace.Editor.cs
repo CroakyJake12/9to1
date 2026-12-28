@@ -15,6 +15,8 @@ internal sealed partial class PlannerWorkspace
     private PlannerEventTarget? _eventTarget;
     private PlannerCalendar[] _editorCalendars = [];
     private PlannerTask? _task;
+    private PlannerTaskTarget? _taskTarget;
+    private PlannerCollection[] _editorTaskCollections = [];
     private bool _scheduled, _allDay;
     private static readonly string?[] Rules = [null, "FREQ=DAILY", "FREQ=WEEKLY", "FREQ=MONTHLY", "FREQ=YEARLY"];
     private static InvalidOperationException Changed() =>
@@ -33,7 +35,10 @@ internal sealed partial class PlannerWorkspace
     {
         switch (pick.Kind)
         {
-            case "Task": EditTask(await CurrentTaskAsync(pick, token), false); break;
+            case "Task":
+                if (ViewingArchivedTasks && !linkedSource) await OpenArchivedTaskAsync(pick, token);
+                else EditTask(await CurrentTaskAsync(pick, token), false);
+                break;
             case "Event":
                 var item = await _store.GetEventAsync(pick.Id, token);
                 // A calendar tile carries one exact occurrence (or rendered
@@ -72,8 +77,7 @@ internal sealed partial class PlannerWorkspace
     }
 
     private PlannerTaskTarget CapturedTask(PlannerTask task) =>
-        _collections.SingleOrDefault(collection => collection.Id == task.CollectionId) is { } collection
-            ? new(task, collection) : throw Changed();
+        _taskTarget is { } captured && captured.Task == task ? captured : throw Changed();
 
     private async Task ToggleAsync(Pick pick, CancellationToken token)
     {
@@ -95,7 +99,11 @@ internal sealed partial class PlannerWorkspace
         Set("name", name); Set("context", context);
         Set("existing", existing);
         Set("taskDraft", kind == "Task"); Set("eventDraft", kind == "Event");
-        Set("hasNotes", !Grouping); Set("grouping", Grouping);
+        Set("hasNotes", kind is "Task" or "Event"); Set("grouping", Grouping);
+        Set("showName", true); Set("nameLabel", "Title"); Set("namePlaceholder", "Give it a title"); Set("nameEnabled", true);
+        Set("saveVisible", true); Set("removeVisible", existing); Set("removeEnabled", existing);
+        Set("removeLabel", "Delete"); Set("removeAccess", "Review deletion"); Set("confirmLabel", "Delete");
+        Set("hasReadOnlyDetails", false); Set("readOnlyTitle", ""); Set("readOnlyDetails", "");
         Set("confirming", false); Set("ordinary", true);
         Notice("");
     }
@@ -124,16 +132,22 @@ internal sealed partial class PlannerWorkspace
     {
         if (_collections.Count == 0 || task is not null && !_collections.Any(c => c.Id == task.CollectionId))
             throw new InvalidOperationException("This task needs an active list.");
+        var capturedLists = _collections.ToArray();
         _task = task;
+        _editorTaskCollections = capturedLists;
+        _taskTarget = task is null ? null : new(task, capturedLists.Single(list => list.Id == task.CollectionId));
         _event = null;
         _eventTarget = null;
         _editorCalendars = [];
+        _listTarget = null;
         _scheduled = schedule || task?.StartsAt is not null;
         _allDay = false;
         Begin("Task", task?.Title ?? "", task is not null,
             "A due date is a deadline. Schedule a separate time to work on this task. Times use " + Zone.Id + ".");
-        Set("lists", _collections.Select(c => c.Name).ToArray());
-        Set("listIndex", Math.Max(0, _collections.ToList().FindIndex(c => c.Id == (task?.CollectionId ?? PlannerDefaults.PersonalCollectionId))));
+        Set("lists", capturedLists.Select(c => c.Name).ToArray());
+        var preferredList = task?.CollectionId ??
+            (SelectedTaskList is { IsArchived: false } list ? list.Id : PlannerDefaults.PersonalCollectionId);
+        Set("listIndex", Math.Max(0, Array.FindIndex(capturedLists, c => c.Id == preferredList)));
         Set("priority", (int)(task?.Priority ?? PlannerPriority.None));
         Set("notes", task?.Notes ?? "");
         Set("minutes", task is null ? "30" : task.EstimatedMinutes?.ToString(Format) ?? "");
@@ -155,7 +169,8 @@ internal sealed partial class PlannerWorkspace
             throw new InvalidOperationException("This series uses custom dates or a different timezone. Its original schedule has been preserved.");
         var source = item is null ? null : writable.SingleOrDefault(calendar => calendar.Id == item.CalendarId);
         if (item is not null && source is null) throw Changed();
-        _task = null;
+        _task = null; _taskTarget = null; _editorTaskCollections = [];
+        _listTarget = null;
         _event = item;
         _eventTarget = item is not null ? new(item, source!) : null;
         _editorCalendars = writable;
@@ -248,6 +263,11 @@ internal sealed partial class PlannerWorkspace
     {
         _confirm = confirm;
         Set("confirming", confirm); Set("ordinary", !confirm);
+        if (_editor == "List" && _listTarget is { } list)
+        {
+            Set("question", $"Archive “{list.Name}”? Its tasks and completion history remain stored locally. Restore it from Lists when needed.");
+            return;
+        }
         var source = _event?.Title ?? _task?.Title ?? _schedule?.Schedule.Name ?? _burrow?.Name ?? "";
         var tail = Grouping ? " Linked items will be kept." :
             _event?.RecurrenceRule is not null ? " This removes the entire series." :
@@ -264,16 +284,22 @@ internal sealed partial class PlannerWorkspace
             return;
         }
         if (action == "Keep") { Confirm(false); return; }
-        if (action == "Remove" && _vm.Get("existing") is true) { Confirm(true); return; }
-        if (action == "Confirm" && _confirm)
+        if (action == "Remove")
         {
-            await DeleteAsync(token);
-            CloseEditor();
-            await RefreshAsync(token);
-            Notice("Deleted.");
+            if (_vm.Get("removeVisible") is true && _vm.Get("removeEnabled") is true) Confirm(true);
             return;
         }
-        if (_confirm) return;
+        if (action == "Confirm" && _confirm)
+        {
+            var isList = _editor == "List";
+            if (isList) await ArchiveListAsync(token);
+            else await DeleteAsync(token);
+            CloseEditor();
+            await RefreshAsync(token);
+            Notice(isList ? "List archived. Its tasks and history are kept." : "Deleted.");
+            return;
+        }
+        if (_confirm || _editor == "ArchivedTask") return;
         switch (action)
         {
             case "AllDay": _allDay = !_allDay; break;
@@ -281,13 +307,17 @@ internal sealed partial class PlannerWorkspace
             case "NudgeLater": Nudge(15); break;
             case "NudgeEarlier": Nudge(-15); break;
             case "Save":
+                if (_vm.Get("saveVisible") is not true) return;
                 var label = _editor;
+                var restoring = _listTarget?.IsArchived == true;
                 if (Grouping) await SaveGroupAsync(token);
+                else if (_editor == "List") await SaveListAsync(token);
                 else if (_editor == "Event") await SaveEventAsync(token);
-                else await SaveTaskAsync(token);
+                else if (_editor == "Task") await SaveTaskAsync(token);
+                else return;
                 CloseEditor();
                 await RefreshAsync(token);
-                Notice(label + " saved.");
+                Notice(restoring ? "List restored to active Planner." : label + " saved.");
                 return;
             default:
                 if (Grouping) await GroupActionAsync(action, parameter, token);
@@ -302,7 +332,9 @@ internal sealed partial class PlannerWorkspace
         _editor = "";
         Set("editing", false); Set("browsing", true);
         _changed = _confirm = _setting = false;
-        _event = null; _eventTarget = null; _editorCalendars = []; _task = null; _burrow = null; _schedule = null;
+        _event = null; _eventTarget = null; _editorCalendars = [];
+        _task = null; _taskTarget = null; _editorTaskCollections = [];
+        _listTarget = null; _burrow = null; _schedule = null;
         var previous = _editorReturnFocus;
         _editorReturnFocus = null;
         Notice("");
@@ -334,7 +366,7 @@ internal sealed partial class PlannerWorkspace
     private async Task SaveTaskAsync(CancellationToken token)
     {
         var title = TitleValue();
-        if (_collections.ElementAtOrDefault(Index("listIndex")) is not { } list)
+        if (_editorTaskCollections.ElementAtOrDefault(Index("listIndex")) is not { } list)
             throw new InvalidOperationException("Choose a current task list.");
         var estimate = Duration();
         DateTimeOffset? start = _scheduled ? Interval().Start : null;

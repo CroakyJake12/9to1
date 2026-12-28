@@ -722,7 +722,11 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
             CreateEventCommand.RaiseCanExecuteChanged();
 
             var (taskQuery, eventStart, eventEnd) = CreateQuery();
-            var tasks = await _repository.GetTasksAsync(taskQuery, cancellationToken);
+            // Old profiles may already have every list archived. The normal
+            // active-list view must not fall through to all archived tasks;
+            // OpenTaskByIdAsync retains the earlier explicit archived detail route.
+            var tasks = SelectedCollection is null ? Array.Empty<PlannerTask>() :
+                await _repository.GetTasksAsync(taskQuery, cancellationToken);
             var events = await _repository.GetEventsAsync(eventStart, eventEnd, null, cancellationToken);
             var orderedTasks = SelectedView == PlannerViewKind.List
                 ? tasks.OrderBy(task => task.SortOrder).ThenBy(task => task.DueAt).ThenBy(task => task.CreatedAt).ToArray()
@@ -1195,8 +1199,11 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
         try
         {
             var saved = await PlannerCollectionOperations.RenameAsync(_repository, target, SelectedCollectionName, CancellationToken.None);
-            _renameCollectionTarget = saved;
-            SelectedCollectionName = saved.Name;
+            if (SelectedCollection?.Id == target.Id)
+            {
+                _renameCollectionTarget = saved;
+                SelectedCollectionName = saved.Name;
+            }
             await RefreshAsync();
             Status = "Collection renamed.";
         }
@@ -1213,9 +1220,12 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
         try
         {
             await PlannerCollectionOperations.ArchiveAsync(_repository, target, CancellationToken.None);
-            CancelArchiveCollection();
-            _selectedCollection = null;
-            _renameCollectionTarget = null;
+            if (_archiveCollectionTarget == target) CancelArchiveCollection();
+            if (SelectedCollection?.Id == target.Id)
+            {
+                _selectedCollection = null;
+                _renameCollectionTarget = null;
+            }
             await RefreshAsync();
             Status = $"Archived {target.Name}. Its tasks remain stored locally.";
         }

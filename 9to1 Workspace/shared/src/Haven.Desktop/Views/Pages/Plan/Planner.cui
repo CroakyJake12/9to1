@@ -2,6 +2,9 @@
   <Actions>
     <Action name="Calendar" command="planner.Calendar"/>
     <Action name="Tasks" command="planner.Tasks"/>
+    <Action name="Lists" command="planner.Lists"/>
+    <Action name="ViewListTasks" command="planner.ViewListTasks" parameter="{Binding row.pick}"/>
+    <Action name="ClearTaskList" command="planner.ClearTaskList"/>
     <Action name="Schedules" command="planner.Schedules"/>
     <Action name="Burrows" command="planner.Burrows"/>
     <Action name="Connections" command="planner.Connections"/>
@@ -78,6 +81,12 @@
               <Text Column="1" Text="Tasks" FontSize="14" FontWeight="650" VerticalAlignment="Center"/>
             </Container>
           </Button>
+          <Button id="planner-lists-nav" Action="Lists" Selected="{Binding isLists}" AccessibleName="Manage task lists" HorizontalContentAlignment="Stretch" BorderWidth="0" Background="Transparent" Padding="13 10" CornerRadius="15">
+            <Container id="planner-lists-nav-row" Type="Grid" ColumnSizes="Auto 1fr" CellGap="11" IsHitTestVisible="False">
+              <Image id="planner-lists-nav-icon" Source="icon:bulleted-list" Height="18" Width="18" VerticalAlignment="Center"/>
+              <Text id="planner-lists-nav-title" Column="1" Text="Lists" FontSize="14" FontWeight="650" VerticalAlignment="Center"/>
+            </Container>
+          </Button>
           <Button Action="Schedules" Selected="{Binding isSchedules}" AccessibleName="Schedules" HorizontalContentAlignment="Stretch" BorderWidth="0" Background="Transparent" Padding="13 10" CornerRadius="15">
             <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="11" IsHitTestVisible="False">
               <Image Source="icon:clock" Height="18" Width="18" VerticalAlignment="Center"/>
@@ -118,13 +127,14 @@
             <Button Action="CancelCalendar" Content="Cancel"/>
           </Container>
           <Text Text="{Binding summary}" Foreground="{Resource CuiTextSoftBrush}" FontSize="13" Margin="12 21 6 5" TextWrapping="Wrap"/>
-          <Button Action="NewTask" Background="Transparent" BorderWidth="0" HorizontalContentAlignment="Left" Content="+   Add task" FontSize="13" Padding="12 9" CornerRadius="16"/>
+          <Button Action="NewTask" IsVisible="{Binding allowNewTask}" Background="Transparent" BorderWidth="0" HorizontalContentAlignment="Left" Content="+   Add task" FontSize="13" Padding="12 9" CornerRadius="16"/>
         </Container>
         <Container Type="Grid" Column="1" RowSizes="Auto 1fr" CellGap="12">
           <Container Type="Vertical Stack" CellGap="13">
             <Container Type="Wrap" CellGap="3" IsVisible="{Binding narrow}">
             <Button Action="Calendar" Content="Calendar" Selected="{Binding isCalendar}" Padding="10 8" FontSize="13" Background="Transparent" BorderWidth="0" CornerRadius="16"/>
             <Button Action="Tasks" Content="Tasks" Selected="{Binding isTasks}" Padding="10 8" FontSize="13" Background="Transparent" BorderWidth="0" CornerRadius="16"/>
+            <Button id="planner-lists-narrow-nav" Action="Lists" Content="Lists" AccessibleName="Manage task lists" Selected="{Binding isLists}" Padding="10 8" FontSize="13" Background="Transparent" BorderWidth="0" CornerRadius="16"/>
             <Button Action="Schedules" Content="Schedules" Selected="{Binding isSchedules}" Padding="10 8" FontSize="13" Background="Transparent" BorderWidth="0" CornerRadius="16"/>
             <Button Action="Burrows" Content="Burrows" Selected="{Binding isBurrows}" Padding="10 8" FontSize="13" Background="Transparent" BorderWidth="0" CornerRadius="16"/>
             <Button ID="PlannerConnectionsNarrowNav" Action="Connections" Content="Accounts" AccessibleName="Calendar accounts" Selected="{Binding isConnections}" Padding="10 8" FontSize="13" Background="Transparent" BorderWidth="0" CornerRadius="16"/>
@@ -188,6 +198,7 @@
               <Input Type="Text" Value="{Binding query, mode=TwoWay}" PlaceholderText="Find a task" AccessibleName="Search tasks" Width="204" Padding="13 8" MinHeight="36"/>
               <Button Action="Filter" Content="Search" CornerRadius="18" Padding="13 7" MinHeight="36"/>
               <Button Action="Clear" Content="Clear" Background="Transparent" BorderWidth="0" MinHeight="36" CornerRadius="18" IsVisible="{Binding filtered}"/>
+              <Button id="planner-clear-task-list" Action="ClearTaskList" Content="All active lists" AccessibleName="Return to all active task lists" IsVisible="{Binding hasTaskListFilter}" MinHeight="36" CornerRadius="18" Padding="13 7"/>
             </Container>
             <Text Text="{Binding notice}" IsVisible="{Binding hasNotice}" Role="status" FontSize="14" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}"/>
           </Container>
@@ -275,8 +286,13 @@
                   <Container Column="1" Type="Horizontal Stack" CellGap="6" VerticalAlignment="Center" Margin="0 0 8 0">
                     <Button Action="Schedule" Content="Schedule" IsVisible="{Binding row.offer}" FontSize="13" Padding="12 7" CornerRadius="17"/>
                     <Button Action="Toggle" Content="{Binding row.completion}" IsVisible="{Binding row.task}" FontSize="13" Padding="12 7" CornerRadius="17"/>
-                    <Button Action="MoveUp" Content="↑" AccessibleName="Move Burrow up" IsVisible="{Binding row.up}" Padding="10 7" CornerRadius="17"/>
-                    <Button Action="MoveDown" Content="↓" AccessibleName="Move Burrow down" IsVisible="{Binding row.down}" Padding="10 7" CornerRadius="17"/>
+                    <Button id="planner-row-view-list-tasks" Action="ViewListTasks" Content="{Binding row.listViewLabel}" AccessibleName="{Binding row.listViewAccess}" IsVisible="{Binding row.list}" FontSize="13" Padding="12 7" CornerRadius="17"/>
+                    <Button id="planner-row-move-up" Action="MoveUp" IsVisible="{Binding row.up}" AccessibleName="{Binding row.moveUpAccess}" Tooltip="{Binding row.moveUpAccess}" Width="34" Height="34" Padding="9" CornerRadius="17">
+                      <Image id="planner-row-move-up-icon" Source="icon:arrow-up" Width="16" Height="16" IsHitTestVisible="False"/>
+                    </Button>
+                    <Button id="planner-row-move-down" Action="MoveDown" IsVisible="{Binding row.down}" AccessibleName="{Binding row.moveDownAccess}" Tooltip="{Binding row.moveDownAccess}" Width="34" Height="34" Padding="9" CornerRadius="17">
+                      <Image id="planner-row-move-down-icon" Source="icon:arrow-down" Width="16" Height="16" IsHitTestVisible="False"/>
+                    </Button>
                   </Container>
                 </Container>
               </Container>
@@ -289,15 +305,19 @@
         <Container id="planner-editor-dialog" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" Width="{Binding dialogWidth}" MaxHeight="{Binding dialogHeight}" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{Resource CuiPopupSurfaceBrush}" CornerRadius="22" Padding="20">
           <Container Type="Vertical Stack" HorizontalAlignment="Stretch" CellGap="15">
             <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="12">
-              <Button Action="Cancel" AccessibleName="Cancel and return to Planner" Tooltip="Cancel" CornerRadius="18" Padding="9" Width="36" Height="36">
+              <Button id="planner-editor-back" Action="Cancel" AccessibleName="Cancel and return to Planner" Tooltip="Cancel" CornerRadius="18" Padding="9" Width="36" Height="36">
                 <Image Source="icon:arrow-left" Width="17" Height="17" IsHitTestVisible="False"/>
               </Button>
               <Text Column="1" Text="{Binding editTitle}" FontRole="PageTitle" FontSize="23" VerticalAlignment="Center" TextWrapping="Wrap"/>
             </Container>
             <Text Text="{Binding context}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}"/>
-            <Container Type="Vertical Stack" CellGap="7">
-              <Text Text="Title" FontSize="14" FontWeight="650"/>
-              <Input id="planner-title" Type="Text" Value="{Binding name, mode=TwoWay}" AccessibleName="Title" PlaceholderText="Give it a title" MinHeight="43" Padding="15 11" FontSize="16"/>
+            <Container id="planner-editor-name-group" Type="Vertical Stack" CellGap="7" IsVisible="{Binding showName}">
+              <Text id="planner-editor-name-label" Text="{Binding nameLabel}" FontSize="14" FontWeight="650"/>
+              <Input id="planner-title" Type="Text" Value="{Binding name, mode=TwoWay}" AccessibleName="{Binding nameLabel}" PlaceholderText="{Binding namePlaceholder}" IsEnabled="{Binding nameEnabled}" MinHeight="43" Padding="15 11" FontSize="16"/>
+            </Container>
+            <Container id="planner-readonly-details-group" Type="Vertical Stack" CellGap="12" IsVisible="{Binding hasReadOnlyDetails}">
+              <Text id="planner-readonly-title" Text="{Binding readOnlyTitle}" FontRole="SectionTitle" FontSize="19" TextWrapping="Wrap"/>
+              <Text id="planner-readonly-details" Text="{Binding readOnlyDetails}" FontSize="14" TextWrapping="Wrap"/>
             </Container>
             <Container Type="Vertical Stack" CellGap="13" IsVisible="{Binding taskDraft}">
               <Container Type="Vertical Stack" CellGap="12">
@@ -395,17 +415,17 @@
             </Container>
             <Text Text="{Binding notice}" IsVisible="{Binding hasNotice}" Role="status" FontSize="14" TextWrapping="Wrap" Foreground="{Resource CuiErrorBrush}"/>
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="9" IsVisible="{Binding ordinary}">
-              <Button Action="Remove" IsVisible="{Binding existing}" Content="Delete" AccessibleName="Review deletion" Background="Transparent" BorderWidth="0" Foreground="{Resource CuiErrorBrush}" HorizontalAlignment="Left" Padding="12 8" MinHeight="38" CornerRadius="19"/>
+              <Button id="planner-editor-remove" Action="Remove" IsVisible="{Binding removeVisible}" IsEnabled="{Binding removeEnabled}" Content="{Binding removeLabel}" AccessibleName="{Binding removeAccess}" Background="Transparent" BorderWidth="0" Foreground="{Resource CuiErrorBrush}" HorizontalAlignment="Left" Padding="12 8" MinHeight="38" CornerRadius="19"/>
               <Container Type="Horizontal Stack" Column="1" CellGap="8">
                 <Button Action="Cancel" Content="Cancel" MinHeight="38" CornerRadius="19" Padding="17 9"/>
-                <Button Action="Save" Content="{Binding saveLabel}" AccentRole="Primary" MinHeight="38" CornerRadius="19" Padding="18 9"/>
+                <Button id="planner-editor-save" Action="Save" IsVisible="{Binding saveVisible}" Content="{Binding saveLabel}" AccentRole="Primary" MinHeight="38" CornerRadius="19" Padding="18 9"/>
               </Container>
             </Container>
             <Container Type="Vertical Stack" IsVisible="{Binding confirming}" Background="{Resource CuiPanelBrush}" Padding="16" CornerRadius="18" CellGap="12">
               <Text Text="{Binding question}" FontSize="15" TextWrapping="Wrap"/>
               <Container Type="Wrap" CellGap="8">
                 <Button Action="Keep" Content="Keep" Padding="15 8" CornerRadius="17"/>
-                <Button Action="Confirm" Content="Delete" AccentRole="Negative" Padding="15 8" CornerRadius="17"/>
+                <Button id="planner-editor-confirm" Action="Confirm" Content="{Binding confirmLabel}" AccentRole="Negative" Padding="15 8" CornerRadius="17"/>
               </Container>
             </Container>
           </Container>

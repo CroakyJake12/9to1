@@ -162,25 +162,32 @@ internal sealed partial class PlannerWorkspace
             ["id"] = pick.Key, ["pick"] = pick, ["title"] = title, ["meta"] = meta, ["access"] = title + " · " + meta,
             ["first"] = group.Length > 0, ["group"] = group, ["task"] = task,
             ["offer"] = schedule, ["completion"] = complete ? "Reopen" : "Complete", ["color"] = Colour(calendar),
-            ["up"] = order > 0, ["down"] = order >= 0 && order < count - 1
+            ["up"] = order > 0, ["down"] = order >= 0 && order < count - 1,
+            ["list"] = false, ["listViewLabel"] = "", ["listViewAccess"] = "",
+            ["moveUpAccess"] = "Move Burrow up", ["moveDownAccess"] = "Move Burrow down"
         };
 
-    private Row TaskRow(PlannerTask task)
+    private Row TaskRow(PlannerTask task) => TaskRow(task, readOnly: false);
+
+    private Row TaskRow(PlannerTask task, bool readOnly)
     {
         var status = task.Status == PlannerTaskStatus.Completed;
+        var cancelled = task.Status == PlannerTaskStatus.Cancelled;
         var meta = new List<string>
         {
-            _collections.FirstOrDefault(c => c.Id == task.CollectionId)?.Name ?? "Archived list"
+            _allCollections.FirstOrDefault(c => c.Id == task.CollectionId)?.Name ?? "List unavailable"
         };
+        if (readOnly) meta.Add("Archived · Read only");
         if (task.Priority != PlannerPriority.None) meta.Add(task.Priority.ToString() + " priority");
         if (status) meta.Add("Completed");
+        if (cancelled) meta.Add("Cancelled");
         if (task.StartsAt is { } at) meta.Add(at.ToLocalTime().ToString("d MMM HH:mm"));
-        else if (!status) meta.Add("Unscheduled");
+        else if (!status && !cancelled) meta.Add("Unscheduled");
         if (task.EstimatedMinutes is > 0) meta.Add(task.EstimatedMinutes + " min");
-        if (task.DueAt is { } due) meta.Add((!status && due < DateTimeOffset.Now ? "Overdue · " : "Due ") +
+        if (task.DueAt is { } due) meta.Add((!readOnly && !status && !cancelled && due < DateTimeOffset.Now ? "Overdue · " : "Due ") +
             due.ToLocalTime().ToString("d MMM yyyy HH:mm"));
         return ListRow(new("Task", task.Id), task.Title, string.Join("   ·   ", meta),
-            task: true, complete: status, schedule: !status && task.StartsAt is null && !_narrow);
+            task: !readOnly && !cancelled, complete: status, schedule: !readOnly && !status && !cancelled && task.StartsAt is null && !_narrow);
     }
 
     private void PresentRows(PlannerTask[] unscheduled)
@@ -224,11 +231,24 @@ internal sealed partial class PlannerWorkspace
         }
         else if (_section == "Tasks")
         {
-            var filtered = _tasks.Where(x => (_filter == "All" || (x.Status == PlannerTaskStatus.Completed) == (_filter == "Completed")) &&
+            var readOnly = ViewingArchivedTasks;
+            var candidates = (readOnly ? _allTasks : _tasks)
+                .Where(task => !_selectedTaskList.HasValue || task.CollectionId == _selectedTaskList.Value).ToArray();
+            var filtered = candidates.Where(x => (_filter == "All" ||
+                _filter == "Completed" && x.Status == PlannerTaskStatus.Completed ||
+                _filter == "Active" && x.Status is not (PlannerTaskStatus.Completed or PlannerTaskStatus.Cancelled)) &&
                 (x.Title.Contains(_search, StringComparison.CurrentCultureIgnoreCase) ||
                  x.Notes.Contains(_search, StringComparison.CurrentCultureIgnoreCase)));
-            items.AddRange(filtered.Select(TaskRow));
-            empty = _tasks.Count == 0 ? "No tasks yet. Add a task to plan your day." : "No tasks match this view.";
+            items.AddRange(filtered.Select(task => TaskRow(task, readOnly)));
+            empty = candidates.Length == 0
+                ? readOnly ? "No tasks are stored in this archived list." : _collections.Count == 0
+                    ? "Create or restore a list to add tasks." : "No tasks yet. Add a task to plan your day."
+                : "No tasks match this view.";
+        }
+        else if (_section == "Lists")
+        {
+            items.AddRange(CollectionRows());
+            empty = "Create your first local task list.";
         }
         else if (_section == "Schedules")
         {

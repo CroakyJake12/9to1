@@ -61,6 +61,8 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
             KeyboardNavigation.SetTabNavigation(dialog, KeyboardNavigationMode.Cycle);
         if (FindControlById("planner-title") is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } title)
             title.Focus();
+        else if (FindControlById("planner-editor-back") is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } back)
+            back.Focus();
     }
     private void Notice(string text)
     {
@@ -83,11 +85,11 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
         _loader.SetBindingContext(_vm);
         _loader.SetActionDispatcher(this);
         foreach (var key in ("name location notes date start endDate end minutes due dueTime preview activity membersLabel " +
-            "question editTitle saveLabel context query scheduleLabel").Split(' ')) Set(key, "");
+            "question editTitle saveLabel context query scheduleLabel nameLabel namePlaceholder removeLabel removeAccess confirmLabel readOnlyTitle readOnlyDetails").Split(' ')) Set(key, "");
         foreach (var key in "lists writable options".Split(' ')) Set(key, Array.Empty<string>());
         foreach (var key in "listIndex calendarIndex optionIndex priority repeatIndex".Split(' ')) Set(key, -1);
         foreach (var key in ("taskDraft eventDraft hasNotes grouping allDay scheduled existing confirming " +
-            "hasOptions ordinary showClock showEnd showTimes").Split(' ')) Set(key, false);
+            "hasOptions ordinary showClock showEnd showTimes showName nameEnabled saveVisible removeVisible removeEnabled hasReadOnlyDetails hasTaskListFilter allowNewTask").Split(' ')) Set(key, false);
         Set("links", Array.Empty<Row>());
         Set("priorities", Enum.GetNames<PlannerPriority>());
         Set("repeats", new[] { "Never", "Daily", "Weekly", "Monthly", "Yearly" });
@@ -198,7 +200,7 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
         if (!_active || e.Handled || _busy) return;
         var command = (e.Key, e.KeyModifiers) switch
         {
-            (Key.S, KeyModifiers.Control) when Editing && !_confirm => "Save",
+            (Key.S, KeyModifiers.Control) when Editing && !_confirm && _vm.Get("saveVisible") is true => "Save",
             (Key.Escape, KeyModifiers.None) when _confirm => "Keep",
             (Key.Escape, KeyModifiers.None) when Editing && !_changed => "Cancel",
             (Key.Enter, KeyModifiers.None) when !Editing && _jump => "Go",
@@ -241,7 +243,7 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
             }
             switch (action)
             {
-                case "Calendar" or "Tasks" or "Schedules" or "Burrows" or "Connections":
+                case "Calendar" or "Tasks" or "Lists" or "Schedules" or "Burrows" or "Connections":
                     _providerDisconnect = null;
                     _section = action;
                     _jump = false;
@@ -263,10 +265,23 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
                 case "New":
                     if (_section == "Connections") return;
                     if (_section is "Burrows" or "Schedules") await OpenGroupAsync(_section == "Burrows", null, token);
-                    else if (_section == "Tasks") EditTask(null, false);
+                    else if (_section == "Lists") EditList(null);
+                    else if (_section == "Tasks")
+                    {
+                        if (ViewingArchivedTasks) throw new InvalidOperationException("Restore this list before adding tasks.");
+                        EditTask(null, false);
+                    }
                     else EditEvent(null, _day, 9);
                     return;
-                case "NewTask": _section = "Tasks"; EditTask(null, false); return;
+                case "NewTask":
+                    if (ViewingArchivedTasks) throw new InvalidOperationException("Restore this list before adding tasks.");
+                    if (SelectedTaskList?.IsArchived == true) _selectedTaskList = null;
+                    _section = "Tasks";
+                    EditTask(null, false); return;
+                case "ViewListTasks" when parameter is ListPick list:
+                    ViewListTasks(list); break;
+                case "ClearTaskList" when _section == "Tasks":
+                    _selectedTaskList = null; _filter = "All"; _search = ""; Set("query", ""); break;
                 case "All" or "Active" or "Completed": _filter = action; Present(); return;
                 case "Filter": _search = Field("query"); Present(); return;
                 case "Clear": _search = ""; _filter = "All"; Set("query", ""); Present(); return;
@@ -295,10 +310,15 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
                     break;
                 case "Select" when parameter is Cell date: _day = date.Date; _view = "Day"; break;
                 case "Slot" when parameter is Cell slot: EditEvent(null, slot.Date, slot.Hour); return;
+                case "Open" when parameter is ListPick list: EditList(DemandDisplayedList(list)); return;
                 case "Open" or "Tile" when parameter is Pick item: await OpenAsync(item, token); return;
                 case "Schedule" when parameter is Pick item: EditTask(await CurrentTaskAsync(item, token), true); return;
                 case "Toggle" when parameter is Pick item: await ToggleAsync(item, token); break;
+                case "MoveUp" or "MoveDown" when parameter is ListPick list:
+                    await MoveListAsync(list, action == "MoveUp" ? -1 : 1, token);
+                    break;
                 case "MoveUp" or "MoveDown" when parameter is Pick item:
+                    if (item.Kind != "Burrow" || _section != "Burrows") throw Changed();
                     await MoveBurrowAsync(item.Id, action == "MoveUp" ? -1 : 1, token);
                     break;
                 case "ProviderConnect" or "ProviderSync" or "ProviderDisconnect" or "ProviderConfirmDisconnect" or "ProviderCancelDisconnect"
@@ -323,7 +343,7 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
         var loaded = await Task.Run(async () =>
         {
             var calendars = await _store.GetCalendarsAsync(false, token);
-            var collections = await _store.GetCollectionsAsync(false, token);
+            var collections = await _store.GetCollectionsAsync(true, token);
             var tasks = await _store.GetTasksAsync(new(IncludeCompleted: true), token);
             var events = await _store.GetEventsAsync(from, to, null, token);
             var schedules = new List<PlannerStructuredEntityEnvelope>();
@@ -339,8 +359,17 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
         }, token);
         if (!_active) return;
         _calendars = loaded.calendars;
-        _collections = loaded.collections;
-        _tasks = loaded.tasks.Where(x => x.Status != PlannerTaskStatus.Cancelled).ToArray();
+        _allCollections = loaded.collections;
+        _collections = loaded.collections.Where(list => !list.IsArchived).ToArray();
+        _allTasks = loaded.tasks;
+        var activeListIds = _collections.Select(list => list.Id).ToHashSet();
+        _tasks = loaded.tasks.Where(task => task.Status != PlannerTaskStatus.Cancelled &&
+            activeListIds.Contains(task.CollectionId)).ToArray();
+        if (_selectedTaskList.HasValue && SelectedTaskList is null)
+        {
+            _selectedTaskList = null;
+            Notice("That list is no longer available. Showing active lists.");
+        }
         _allEvents = loaded.events;
         _events = loaded.events.Where(x => _calendars.Any(c => c.Id == x.CalendarId && c.IsVisible)).ToArray();
         if (_selectedCalendar is { } selected && !_calendars.Any(c => c.Id == selected)) _selectedCalendar = null;
@@ -376,22 +405,28 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
             ["selectAccess"] = "View " + c.Name,
             ["icon"] = c.IsVisible ? "icon:check-circle" : "icon:calendar"
         }).ToArray());
-        foreach (var key in new[] { "Calendar", "Tasks", "Schedules", "Burrows", "Connections" }) Set("is" + key, _section == key);
+        foreach (var key in new[] { "Calendar", "Tasks", "Lists", "Schedules", "Burrows", "Connections" }) Set("is" + key, _section == key);
         foreach (var key in new[] { "Month", "Week", "Day", "Agenda" }) Set("is" + key, _view == key);
         foreach (var key in new[] { "All", "Active", "Completed" }) Set("is" + key, _filter == key);
         Set("jumping", _jump && _section == "Calendar");
         Set("filtered", _filter != "All" || _search.Length > 0 || Field("query").Length > 0);
-        Set("showNew", _section != "Connections");
+        Set("hasTaskListFilter", _selectedTaskList.HasValue);
+        Set("allowNewTask", _collections.Count > 0 && !ViewingArchivedTasks);
+        Set("showNew", _section != "Connections" && (_section != "Tasks" || _collections.Count > 0 && !ViewingArchivedTasks));
         Set("newLabel", _section switch
         {
-            "Calendar" => "+  New event", "Tasks" => "+  Add task", "Schedules" => "+  New schedule", _ => "+  New Burrow"
+            "Calendar" => "+  New event", "Tasks" => "+  Add task", "Lists" => "+  New list", "Schedules" => "+  New schedule", _ => "+  New Burrow"
         });
-        Set("title", _section == "Calendar" ? PeriodLabel() : _section == "Connections" ? "Calendar accounts" : _section);
+        Set("title", _section == "Calendar" ? PeriodLabel() : _section == "Connections" ? "Calendar accounts" :
+            _section == "Tasks" && SelectedTaskList is { } list ? list.Name : _section);
         Set("subtitle", _section switch
         {
             "Calendar" => (_selectedCalendar is { } calendar ? (_calendars.FirstOrDefault(c => c.Id == calendar)?.Name ?? "Calendar") + "  ·  " : "All calendars  ·  ") + Zone.Id + "  ·  " + (_view == "Month" ? "Choose a day to see its times" :
                 _view == "Agenda" ? "Next seven days" : "Choose a free time to add an event"),
-            "Tasks" => "Ordered by due date" + (_search.Length == 0 ? "" : "  ·  Matching “" + _search + "”"),
+            "Tasks" => (ViewingArchivedTasks ? "Archived list · Read only · Restore from Lists" :
+                (SelectedTaskList is null ? "All active lists · " : "Task list · ") + "Ordered by due date") +
+                (_search.Length == 0 ? "" : "  ·  Matching “" + _search + "”"),
+            "Lists" => "Create, rename, reorder, archive and restore your local task lists.",
             "Schedules" => "Timetables built from your events and scheduled tasks",
             "Connections" => "Manage provider connections and review calendar sync conflicts",
             _ => "Keep related tasks, events and schedules together"
