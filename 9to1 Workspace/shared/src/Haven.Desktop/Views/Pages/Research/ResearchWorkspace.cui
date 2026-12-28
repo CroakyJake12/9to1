@@ -93,7 +93,7 @@
                     <Input Type="Number" Value="{Binding research.customDays, mode=TwoWay}" Width="160" accessible-name="Research active-time cap in days" />
                   </Container>
                 </If>
-                <Text Text="Deliverable" FontWeight="650" />
+                <Text id="research-deliverable-label" Text="Deliverable" FontWeight="650" />
                 <Input Type="Select" ItemsSource="{Binding research.deliverableOptions}" SelectedIndex="{Binding research.deliverableIndex, mode=TwoWay}" HorizontalAlignment="Stretch" MinWidth="180" accessible-name="Research deliverable" />
                 <Text Text="Report produces one saved report. Report &amp; Artifacts also lists each exported file in Outputs." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
                 <Container Type="Wrap" CellGap="8">
@@ -142,7 +142,7 @@
                       <Button Column="1" action="SourceInspect" Content="Inspect evidence" MinHeight="32" accessible-name="Inspect evidence for this finding" />
                     </Container>
                     <Text Text="{Binding row.body}" TextWrapping="Wrap" />
-                    <Text Text="{Binding row.detail}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    <Text id="research-finding-detail" Text="{Binding row.detail}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   </Container>
                 </Repeat>
                 <Text Text="{Binding research.evidenceDetail}" IsVisible="{Binding research.hasEvidenceDetail}" TextWrapping="Wrap" accessible-name="Evidence details" />
@@ -177,7 +177,7 @@
                 <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Padding="0,6">
                   <Container Type="Vertical Stack" CellGap="2">
                     <Text Text="{Binding row.title}" FontWeight="650" TextWrapping="Wrap" />
-                    <Text Text="{Binding row.detail}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    <Text id="research-output-detail" Text="{Binding row.detail}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   </Container>
                   <Button Column="1" action="OutputOpen" Content="Open ↗" MinHeight="36" accessible-name="Open this output" />
                 </Container>
@@ -193,9 +193,9 @@
               <Text Text="No saved research projects yet. Start a research conversation and its plan, sources and report will be listed here." IsVisible="{Binding research.projectsEmpty}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               <Repeat Source="{Binding research.projects}" As="row" Key="{Binding row.id}">
                 <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Padding="0,6">
-                  <Container Type="Vertical Stack" CellGap="2">
-                    <Text Text="{Binding row.title}" FontWeight="650" TextWrapping="Wrap" />
-                    <Text Text="{Binding row.detail}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  <Container id="research-project-metadata" Type="Vertical Stack" CellGap="2">
+                    <Text id="research-project-title" Text="{Binding row.title}" FontWeight="650" TextWrapping="Wrap" />
+                    <Text id="research-project-detail" Text="{Binding row.detail}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   </Container>
                   <Button Column="1" action="ProjectOpen" Content="Open ↗" MinHeight="36" accessible-name="Open this research project" />
                 </Container>

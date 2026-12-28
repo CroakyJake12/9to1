@@ -77,7 +77,7 @@
               <Input Type="Text" Value="{Binding subtitle, mode=TwoWay}" AccessibleName="Subtitle" PlaceholderText="Optional subtitle" MinHeight="38" Padding="14 9"/>
               <Text Text="Colour palette" FontSize="14" FontWeight="650"/>
               <Input Type="Select" ItemsSource="{Binding styles}" SelectedIndex="{Binding style, mode=TwoWay}" AccessibleName="Colour palette" HorizontalAlignment="Stretch" MinHeight="38" Padding="13 8"/>
-              <Text Text="Duration" FontSize="14" FontWeight="650"/>
+              <Text id="motion-title-duration" Text="Duration" FontSize="14" FontWeight="650"/>
               <Input Type="Select" ItemsSource="{Binding durations}" SelectedIndex="{Binding duration, mode=TwoWay}" AccessibleName="Duration in seconds" HorizontalAlignment="Stretch" MinHeight="38" Padding="13 8"/>
               <Text Text="960 × 540 · 24 fps · Silent" FontSize="13" Foreground="{Resource CuiTextSoftBrush}"/>
             </Container>
@@ -88,7 +88,7 @@
               <Input Type="Text" Value="{Binding ending, mode=TwoWay}" AccessibleName="Optional ending prompt" TextWrapping="Wrap" AcceptsReturn="True" PlaceholderText="Optional change in the scene" Padding="14 11" MinHeight="70" MaxHeight="136"/>
               <Text Text="Movement" FontSize="14" FontWeight="650"/>
               <Input Type="Select" ItemsSource="{Binding movements}" SelectedIndex="{Binding movement, mode=TwoWay}" AccessibleName="Movement" HorizontalAlignment="Stretch" MinHeight="37" Padding="13 8"/>
-              <Text Text="Duration" FontSize="14" FontWeight="650"/>
+              <Text id="motion-prompt-duration" Text="Duration" FontSize="14" FontWeight="650"/>
               <Input Type="Select" ItemsSource="{Binding lengths}" SelectedIndex="{Binding length, mode=TwoWay}" AccessibleName="Animation duration" HorizontalAlignment="Stretch" MinHeight="37" Padding="13 8"/>
               <Text Text="512 × 512 · 8 fps · Silent" Foreground="{Resource CuiTextSoftBrush}" FontSize="13"/>
               <Text Text="{Binding modelNote}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="13"/>

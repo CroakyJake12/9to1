@@ -121,7 +121,7 @@
               </Container>
               <Text Text="{Binding Links.History}" IsVisible="{Binding Links.HistoryOpen}" TextWrapping="Wrap" FontSize="12" />
 
-              <Text Text="{Binding Links.Help}" FontSize="13" TextWrapping="Wrap" />
+              <Text id="connector-tool-help" Text="{Binding Links.Help}" FontSize="13" TextWrapping="Wrap" />
               <Text Text="{Binding Links.Address}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               <Container Type="Wrap" CellGap="6" IsVisible="{Binding Links.Normal}">
                 <Button id="connection-check" Content="{Binding Links.ConnectLabel}" Action="connector.connect" AccentRole="Primary" MinHeight="36" Padding="14 7" CornerRadius="18" />

@@ -128,7 +128,7 @@
             <Container Type="Vertical Stack" CellGap="8">
               <Repeat Source="{Binding study.rows}" As="row" Key="{Binding row.id}">
                 <Container Type="Vertical Stack" Padding="18 14" CellGap="5" Background="{Resource CuiPanelBrush}" CornerRadius="17">
-                  <Text Text="{Binding row.title}" FontSize="15" FontWeight="700" TextWrapping="Wrap" />
+                  <Text id="study-resource-row-title" Text="{Binding row.title}" FontSize="15" FontWeight="700" TextWrapping="Wrap" />
                   <Text Text="{Binding row.detail}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
               </Repeat>
@@ -168,7 +168,7 @@
             </Container>
             <Container Row="1" Type="Vertical Stack" CellGap="8" MinHeight="0" VerticalScrolling="True" HorizontalScrolling="False">
               <Text Text="{Binding study.renameSubject}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text Text="Topic name" FontWeight="650" />
+              <Text id="study-topic-rename-label" Text="Topic name" FontWeight="650" />
               <Input id="study-topic-rename-name" Type="Text" Value="{Binding study.renameName}" SubmitAction="SubmitStudyRename" MinHeight="44" IsEnabled="{Binding study.canEditRename}" accessible-name="Rename topic name" />
               <Text Text="Rename changes this topic's label. Its identity, study records and resource references are retained." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
               <Text id="study-topic-rename-error" Text="{Binding study.renameError}" IsVisible="{Binding study.hasRenameError}" TextWrapping="Wrap" accessible-name="Topic rename validation" />
