@@ -46,23 +46,25 @@ internal sealed partial class PlannerWorkspace
         return await ReadCurrentTaskAsync(pick.Id, token) ?? throw Changed();
     }
 
-    private async Task<PlannerTask?> ReadCurrentTaskAsync(Guid taskId, CancellationToken token)
+    private async Task<PlannerTask?> ReadCurrentTaskAsync(Guid taskId, CancellationToken token) =>
+        (await ReadCurrentTaskTargetAsync(taskId, token))?.Task;
+
+    private async Task<PlannerTaskTarget?> ReadCurrentTaskTargetAsync(Guid taskId, CancellationToken token)
     {
         var target = await PlannerTaskTargets.ReadAsync(_store, taskId, includeArchived: false, token);
         return target is not null && _collections.Contains(target.Collection) &&
-            target.Task.Status != PlannerTaskStatus.Cancelled && _tasks.Contains(target.Task) ? target.Task : null;
+            target.Task.Status != PlannerTaskStatus.Cancelled && _tasks.Contains(target.Task) ? target : null;
     }
+
+    private PlannerTaskTarget CapturedTask(PlannerTask task) =>
+        _collections.SingleOrDefault(collection => collection.Id == task.CollectionId) is { } collection
+            ? new(task, collection) : throw Changed();
 
     private async Task ToggleAsync(Pick pick, CancellationToken token)
     {
-        var task = await CurrentTaskAsync(pick, token);
-        if (task.Status == PlannerTaskStatus.Completed)
-            await _store.UpsertTaskAsync(task with
-            {
-                CompletedAt = null, UpdatedAt = DateTimeOffset.UtcNow,
-                Status = task.StartsAt is null ? PlannerTaskStatus.Inbox : PlannerTaskStatus.Planned
-            }, token);
-        else await _store.CompleteTaskAsync(task.Id, DateTimeOffset.UtcNow, token);
+        if (pick.Kind != "Task") throw Changed();
+        var target = await ReadCurrentTaskTargetAsync(pick.Id, token) ?? throw Changed();
+        await PlannerTaskOperations.ToggleCompletionAsync(_store, target, PlannerTaskListPolicy.ActiveOnly, token);
     }
 
     private void Begin(string kind, string name, bool existing, string context)
@@ -311,23 +313,24 @@ internal sealed partial class PlannerWorkspace
     private async Task SaveTaskAsync(CancellationToken token)
     {
         var title = TitleValue();
-        if (_collections.ElementAtOrDefault(Index("listIndex")) is not { } list ||
-            !(await _store.GetCollectionsAsync(false, token)).Contains(list)) throw new InvalidOperationException("Choose a current task list.");
+        if (_collections.ElementAtOrDefault(Index("listIndex")) is not { } list)
+            throw new InvalidOperationException("Choose a current task list.");
         var estimate = Duration();
         DateTimeOffset? start = _scheduled ? Interval().Start : null;
         DateTimeOffset? due = Field("due").Length == 0 ? null : Local(Field("due"), Field("dueTime") == "" ? "23:59" : Field("dueTime"));
         if (due is null && Field("dueTime").Length > 0) throw new FormatException("Add a due date or clear the due time.");
         if (start > due) throw new FormatException("Schedule this task before its deadline or change its due date.");
         if (Index("priority") is < 0 or > 4) throw new FormatException("Choose a priority.");
-        var now = DateTimeOffset.UtcNow;
-        if (_task is not null && await _store.GetTaskAsync(_task.Id, token) != _task) throw Changed();
         var status = _task?.Status is PlannerTaskStatus.Completed or PlannerTaskStatus.InProgress ?
             _task.Status : _scheduled ? PlannerTaskStatus.Planned : PlannerTaskStatus.Inbox;
-        var item = new PlannerTask(_task?.Id ?? Guid.NewGuid(), list.Id, _task?.ParentTaskId, title, Field("notes"),
-            (PlannerPriority)Index("priority"), status, _task?.TagsJson ?? "[]", estimate, start, due,
-            _task?.RecurrenceRule, _task?.ReminderAt, _task?.CompletedAt, _task?.SortOrder ?? 0,
-            _task?.CreatedAt ?? now, now, _task?.TimeZoneId ?? Zone.Id);
-        await _store.UpsertTaskAsync(item, token);
+        var draft = (_task is { } original ? PlannerTaskDraft.FromTask(original) : PlannerTaskDraft.New(list.Id, title, Zone.Id))
+            with
+            {
+                CollectionId = list.Id, Title = title, Notes = Field("notes"), Priority = (PlannerPriority)Index("priority"),
+                Status = status, EstimatedMinutes = estimate, StartsAt = start, DueAt = due
+            };
+        await PlannerTaskOperations.SaveAsync(_store, _task is { } captured ? CapturedTask(captured) : null,
+            list, draft, PlannerTaskListPolicy.ActiveOnly, token);
         if (start.HasValue) _day = DateOf(start.Value);
         _search = ""; _filter = "All"; Set("query", "");
     }
@@ -342,10 +345,8 @@ internal sealed partial class PlannerWorkspace
         }
         else if (_task is not null)
         {
-            if (await _store.GetTaskAsync(_task.Id, token) != _task) throw Changed();
-            if ((await _store.GetTasksAsync(new(IncludeCompleted: true), token)).Any(t => t.ParentTaskId == _task.Id))
-                throw new InvalidOperationException("Move the subtasks before deleting this task.");
-            await _store.DeleteTaskAsync(_task.Id, token);
+            await PlannerTaskOperations.DeleteAsync(_store, CapturedTask(_task), PlannerTaskListPolicy.ActiveOnly,
+                PlannerTaskChildDeletion.RequireNoChildren, token);
         }
         else if (_schedule is not null)
             await _entities.DeleteAsync(PlannerStructuredEntityKind.Schedule,

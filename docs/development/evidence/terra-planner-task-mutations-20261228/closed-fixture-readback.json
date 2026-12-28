@@ -1,0 +1,25 @@
+{
+  "synthetic_fixture_rows": [
+    {
+      "task_list": "Work",
+      "title": "Atomic fixture Alpha moved",
+      "notes": "Alpha current saved",
+      "status": 0,
+      "estimated_minutes": 30,
+      "due_at": "2026-12-28T22:10:00.0000000+00:00",
+      "completed_at": null,
+      "recurrence_rule": null,
+      "reminder_at": null,
+      "starts_at": null,
+      "parent_task_id": null
+    }
+  ],
+  "synthetic_fixture_completion_rows": [
+    {
+      "title": "Atomic fixture Alpha moved",
+      "completed_at": "2026-12-28T20:51:57.8511993+00:00",
+      "occurrence_due_at": "2026-12-28T22:10:00.0000000+00:00"
+    }
+  ],
+  "readback_mode": "immutable read-only after third clean app exit; no fixture DB writes"
+}

@@ -20,7 +20,8 @@ namespace Haven.Infrastructure;
 /// <summary>
 /// Represents planner repository and keeps its related state and behavior together.
 /// </summary>
-public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlannerRepository, ICalendarSyncStore, IPlannerStructuredEntityRepository
+public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlannerRepository, ICalendarSyncStore,
+    IPlannerStructuredEntityRepository, IPlannerTaskMutationRepository
 {
     public bool HasOriginalSqliteFactory(ISqliteConnectionFactory sameActual) => ReferenceEquals(factory, sameActual);
     internal static CalendarConnectionCapabilityMetadata ReadOriginalCapabilityMetadata(SqliteDataReader reader) => new(
@@ -188,6 +189,101 @@ public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlann
         command.CommandText = "DELETE FROM planner_tasks WHERE id=$id;";
         command.Parameters.AddWithValue("$id", id.ToString());
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    async Task<PlannerTask> IPlannerTaskMutationRepository.CommitTaskMutationAsync(PlannerTaskMutation mutation,
+        CancellationToken cancellationToken)
+    {
+        var candidate = mutation.Candidate;
+        var expected = mutation.Expected;
+        if (!Enum.IsDefined(mutation.ListPolicy) || !Enum.IsDefined(candidate.Priority) || !Enum.IsDefined(candidate.Status) ||
+            mutation.Destination.Id != candidate.CollectionId || candidate.Id == Guid.Empty ||
+            expected is not null && (candidate.Id != expected.Task.Id || candidate.CreatedAt != expected.Task.CreatedAt ||
+                expected.Task.CollectionId != expected.Collection.Id) ||
+            mutation.CompleteAfterSave && (candidate.Status != (expected?.Task.Status ?? PlannerTaskStatus.Inbox) ||
+                candidate.Status == PlannerTaskStatus.Completed) ||
+            candidate.Status == PlannerTaskStatus.Completed && expected?.Task.Status != PlannerTaskStatus.Completed)
+            throw new InvalidOperationException("That task edit no longer has a valid target or completion state.");
+        ValidateTask(candidate);
+        await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        var actual = await GetTaskAsync(connection, transaction, candidate.Id, cancellationToken).ConfigureAwait(false);
+        if (actual != expected?.Task)
+            throw new InvalidOperationException("This task changed or was removed. Refresh before editing it again.");
+        if (expected is not null)
+        {
+            await DemandTaskCollectionAsync(connection, transaction, expected.Collection, mutation.ListPolicy, cancellationToken)
+                .ConfigureAwait(false);
+            // Moving only a parent would leave its children in a different list.
+            if (expected.Task.CollectionId != candidate.CollectionId &&
+                await HasTaskChildrenAsync(connection, transaction, candidate.Id, cancellationToken).ConfigureAwait(false))
+                throw new InvalidOperationException("Move or detach the subtasks before moving their parent to another list.");
+        }
+        if (expected?.Collection != mutation.Destination)
+            await DemandTaskCollectionAsync(connection, transaction, mutation.Destination, mutation.ListPolicy, cancellationToken)
+                .ConfigureAwait(false);
+        if (mutation.ExpectedParent is { } parent &&
+            (candidate.ParentTaskId != parent.Id ||
+                await GetTaskAsync(connection, transaction, parent.Id, cancellationToken).ConfigureAwait(false) != parent))
+            throw new InvalidOperationException("The parent task changed. Refresh before creating the subtask.");
+        await ValidateTaskHierarchyAsync(connection, transaction, candidate, cancellationToken).ConfigureAwait(false);
+        if (actual != candidate || mutation.CompleteAfterSave)
+        {
+            await UpsertTaskAsync(connection, transaction, candidate, cancellationToken).ConfigureAwait(false);
+            if (mutation.CompleteAfterSave)
+                await CompleteTaskAsync(connection, transaction, candidate, candidate.UpdatedAt, cancellationToken)
+                    .ConfigureAwait(false);
+        }
+        var saved = await GetTaskAsync(connection, transaction, candidate.Id, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The task mutation did not produce the saved task.");
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return saved;
+    }
+
+    async Task IPlannerTaskMutationRepository.RemoveTaskMutationAsync(PlannerTaskRemoval removal,
+        CancellationToken cancellationToken)
+    {
+        var expected = removal.Expected;
+        if (expected.Task.Id == Guid.Empty || expected.Collection.Id != expected.Task.CollectionId ||
+            !Enum.IsDefined(removal.ListPolicy) || !Enum.IsDefined(removal.ChildPolicy))
+            throw new InvalidOperationException("Choose the current task and list.");
+        await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        if (await GetTaskAsync(connection, transaction, expected.Task.Id, cancellationToken).ConfigureAwait(false) != expected.Task)
+            throw new InvalidOperationException("This task changed or was removed. Refresh before deleting it.");
+        await DemandTaskCollectionAsync(connection, transaction, expected.Collection, removal.ListPolicy, cancellationToken)
+            .ConfigureAwait(false);
+        if (removal.ChildPolicy == PlannerTaskChildDeletion.RequireNoChildren &&
+            await HasTaskChildrenAsync(connection, transaction, expected.Task.Id, cancellationToken).ConfigureAwait(false))
+            throw new InvalidOperationException("Move the subtasks before deleting this task.");
+        // DetachChildren preserves the original legacy FK ON DELETE SET NULL behavior;
+        // task completion history keeps its existing FK cascade semantics.
+        await ExecuteAsync(connection, transaction, "DELETE FROM planner_tasks WHERE id=$id;", cancellationToken,
+            ("$id", expected.Task.Id.ToString())).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task DemandTaskCollectionAsync(SqliteConnection connection, SqliteTransaction transaction,
+        PlannerCollection expected, PlannerTaskListPolicy policy, CancellationToken token)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT * FROM planner_collections WHERE id=$id;";
+        command.Parameters.AddWithValue("$id", expected.Id.ToString());
+        await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+        var current = await reader.ReadAsync(token).ConfigureAwait(false) ? ReadCollection(reader) : null;
+        if (current is null || current != expected || (policy == PlannerTaskListPolicy.ActiveOnly && current.IsArchived))
+            throw new InvalidOperationException("The task list changed or is no longer available. Refresh before editing.");
+    }
+
+    private static async Task<bool> HasTaskChildrenAsync(SqliteConnection connection, SqliteTransaction transaction,
+        Guid taskId, CancellationToken token)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT EXISTS(SELECT 1 FROM planner_tasks WHERE parent_task_id=$id);";
+        command.Parameters.AddWithValue("$id", taskId.ToString());
+        return Convert.ToInt32(await command.ExecuteScalarAsync(token).ConfigureAwait(false), CultureInfo.InvariantCulture) != 0;
     }
 
     /// <summary>
