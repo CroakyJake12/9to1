@@ -59,7 +59,10 @@ internal sealed partial class HomeSettingsDestinationPage
                 _widthMessage = result.Saved ? "" : result.Message ?? "Couldn’t save the width.";
                 if (!result.Saved) await original.AwaitAsync(store.RestoreAsync(linked.Token));
             }
-            catch (OperationCanceledException) when (original.Token.IsCancellationRequested || cancellationToken.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (original.Token.IsCancellationRequested || cancellationToken.IsCancellationRequested)
+            {
+                if (original.IsAcceptedPublicationCurrent) _widthMessage = "Save cancelled. Try again.";
+            }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
                 if (original.IsAcceptedPublicationCurrent) _widthMessage = "Couldn’t save the width. Try again.";
