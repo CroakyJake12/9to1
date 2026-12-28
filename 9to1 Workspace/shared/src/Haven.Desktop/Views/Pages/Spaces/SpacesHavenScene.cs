@@ -21,6 +21,8 @@ internal sealed class SpacesHavenScene : IDisposable
 {
     private static readonly IReadOnlyList<string> ThinkingChoices = ["Default", "Fast", "Balanced", "Deep"];
     private static readonly IReadOnlyList<string> SurfaceChoices = ["Standard", "Checklist", "Data grid", "Card deck", "Dashboard", "Assessment", "Workflow", "Custom"];
+    private const string DeleteUnavailable = "Permanent deletion is unavailable in this host. Use Archive to keep the Space and its conversations.";
+    private const string ArchivedDeleteUnavailable = "This Space is archived and its conversations are preserved. Permanent deletion is unavailable in this host.";
     private readonly List<SpaceExamplePair> _examples = [];
     private SpaceDefinition? _selected;
     private bool _editWithHavenAvailable;
@@ -75,6 +77,7 @@ internal sealed class SpacesHavenScene : IDisposable
         Fork = Get<HavenButton>("Fork");
         Archive = Get<HavenButton>("Archive");
         Delete = Get<HavenButton>("Delete");
+        DeleteState = Get<HavenText>("DeleteState");
         AddExample = Get<HavenButton>("AddExample");
         AddFile = Get<HavenButton>("AddFile");
         ManageLayout = Get<HavenButton>("ManageLayout");
@@ -105,6 +108,7 @@ internal sealed class SpacesHavenScene : IDisposable
         SurfaceTemplate.SelectionChanged += OnDraftChanged;
         SetEditWithHavenAvailable(false);
         SetLayoutEditorAvailable(false);
+        SetDeletionUnavailable(null);
         _demandOriginalPublication = demandOriginalPublication;
     }
 
@@ -146,6 +150,7 @@ internal sealed class SpacesHavenScene : IDisposable
     public HavenButton Fork { get; }
     public HavenButton Archive { get; }
     public HavenButton Delete { get; }
+    public HavenText DeleteState { get; }
     public HavenButton AddExample { get; }
     public HavenButton AddFile { get; }
     public HavenButton ManageLayout { get; }
@@ -161,6 +166,9 @@ internal sealed class SpacesHavenScene : IDisposable
     public event EventHandler<Guid>? NewConversationRequested;
     public event EventHandler<Guid>? ForkRequested;
     public event EventHandler<Guid>? ArchiveRequested;
+    // Source compatibility for prior internal consumers only. This retired
+    // bare-ID event is never raised. A future guarded owner must receive an
+    // exact revisioned request and acknowledge its durable detach receipt.
     public event EventHandler<Guid>? DeleteRequested;
     public event EventHandler<SpaceFilePermission>? AddFileRequested;
     public event EventHandler<string>? RemoveFileRequested;
@@ -274,6 +282,7 @@ internal sealed class SpacesHavenScene : IDisposable
             Write(() => EmptyState.SetValue(HavenProperties.Visibility, HavenVisibility.Visible));
             Write(() => Editor.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed));
             Write(() => NewConversation.SetValue(HavenProperties.Enabled, false));
+            SetDeletionUnavailable(null);
             SetConversations([]);
             return;
         }
@@ -295,10 +304,23 @@ internal sealed class SpacesHavenScene : IDisposable
         RenderFiles(space.Files);
         Write(() => Launch.Content = space.Kind == SpaceKind.Study ? "Open Study" : "Open Space");
         Write(() => Archive.Content = space.IsArchived ? "Restore" : "Archive");
-        Write(() => Delete.SetValue(HavenProperties.Enabled, !space.IsBuiltIn));
-        Write(() => Delete.Content = space.IsBuiltIn ? "Built-in Space" : "Delete");
+        SetDeletionUnavailable(space);
         Write(() => NewConversation.SetValue(HavenProperties.Enabled, !space.IsArchived));
         SetEditWithHavenAvailable(_editWithHavenAvailable);
+    }
+
+    private void SetDeletionUnavailable(SpaceDefinition? space)
+    {
+        // Do not present an operational destructive action without the real
+        // guarded registry, conversation-store commit and retained-page owner.
+        Write(() => Delete.SetValue(HavenProperties.Enabled, false));
+        Write(() => Delete.Content = space?.IsBuiltIn == true ? "Built-in Space" : "Delete unavailable");
+        Write(() => DeleteState.Content = space?.IsArchived == true ? ArchivedDeleteUnavailable : DeleteUnavailable);
+        Write(() => DeleteState.SetValue(HavenProperties.Visibility,
+            space is { IsBuiltIn: false } ? HavenVisibility.Visible : HavenVisibility.Collapsed));
+        Write(() => Delete.Accessibility.Description = space?.IsBuiltIn == true
+            ? "Built-in Spaces cannot be deleted."
+            : space?.IsArchived == true ? ArchivedDeleteUnavailable : DeleteUnavailable);
     }
 
     public void SetGeneratedPreview(HavenElement? preview, string? status)
@@ -364,7 +386,8 @@ internal sealed class SpacesHavenScene : IDisposable
         Write(() => AddFile.SetValue(HavenProperties.Enabled, !busy && _selected is not null));
         Write(() => AddExample.SetValue(HavenProperties.Enabled, !busy && _selected is not null));
         Write(() => ApplySuggestedEdit.SetValue(HavenProperties.Enabled, !busy && _editWithHavenAvailable && _selected is not null));
-        if (_selected is { IsBuiltIn: false }) Write(() => Delete.SetValue(HavenProperties.Enabled, !busy));
+        // Busy recovery must never re-enable an unadmitted permanent deletion.
+        Write(() => Delete.SetValue(HavenProperties.Enabled, false));
     }
 
     public void SetStatus(string? value)
@@ -475,18 +498,17 @@ internal sealed class SpacesHavenScene : IDisposable
 
     internal void ShowDeleteConfirmation()
     {
-        if (_selected is null || _selected.IsBuiltIn) return;
-        foreach (var existingPopup in Root.Children.OfType<PopupMenu>().ToArray()) existingPopup.Dismiss();
-        var id = _selected.Id;
-        var popup = new PopupMenu(Delete, Root,
-        [
-            new PopupMenuItem("Delete permanently", () => ConfirmDelete(id), true, "trash"),
-            new PopupMenuItem("Cancel", () => { })
-        ], 240d, $"Delete {_selected.Name}");
-        Write(() => Root.Add(popup));
+        if (_selected is { IsBuiltIn: false } space)
+            SetStatus(space.IsArchived ? ArchivedDeleteUnavailable : DeleteUnavailable);
     }
 
-    internal void ConfirmDelete(Guid id) => OwnOriginalCallback(() => DeleteRequested?.Invoke(this, id));
+    // A delayed or programmatic callback is also a refusal, not permission
+    // to detach a row. In particular a stale ID cannot act on another Space.
+    internal void ConfirmDelete(Guid id) => OwnOriginalCallback(() =>
+    {
+        if (_selected is { IsBuiltIn: false } space && space.Id == id)
+            SetStatus(space.IsArchived ? ArchivedDeleteUnavailable : DeleteUnavailable);
+    });
 
     private void OnAddExample(object? sender, EventArgs e) => OwnOriginalCallback(AddExampleFromInputs);
 
@@ -656,7 +678,8 @@ internal sealed class SpacesHavenScene : IDisposable
                     <Container Layout="Vertical" Gap="7px" Padding="14px" Background="SurfaceRaised" BorderColor="Border" BorderWidth="1px" Radius="16px">
                       <Text Content="Manage Layout / Additional Logic" Level="H2" /><Text Name="LayoutState" Content="" Foreground="TextSecondary" FontSize="11" /><Button Name="ManageLayout" Variant="Tertiary" Content="Manage Layout / Additional Logic" MinHeight="38px" />
                     </Container>
-                    <Container Layout="Grid" Columns="1fr Auto" Width="100%" Gap="8px"><Button Name="Save" Column="0" Variant="Primary" Content="Save Space" MinHeight="40px" /><Button Name="Delete" Column="1" Variant="Danger" IconKey="trash" Content="Delete" MinHeight="40px" /></Container>
+                    <Container Layout="Grid" Columns="1fr Auto" Width="100%" Gap="8px"><Button Name="Save" Column="0" Variant="Primary" Content="Save Space" MinHeight="40px" /><Button Name="Delete" Column="1" Variant="Tertiary" IconKey="trash" Content="Delete unavailable" MinHeight="40px" /></Container>
+                    <Text Name="DeleteState" Content="" Foreground="TextSecondary" FontSize="11" />
                   </Container>
                 </Container>
               </Container>
@@ -678,6 +701,7 @@ internal sealed class SpacesHavenScene : IDisposable
         Fork.Invoked -= OnFork;
         Archive.Invoked -= OnArchive;
         Delete.Invoked -= OnDelete;
+        DeleteRequested = null;
         AddExample.Invoked -= OnAddExample;
         AddFile.Invoked -= OnAddFile;
         ManageLayout.Invoked -= OnManageLayout;

@@ -32,11 +32,10 @@ public sealed partial class MainView
                 _workflowTemplate,
                 _customTemplate),
             new SpaceEditPlanner(_ollama, () => _preferences.DefaultModel),
-            LaunchSpaceAsync,
-            DeleteSpaceAsync,
-            OpenSpaceLayoutAsync,
-            _conversations,
-            OpenSpaceConversationAsync);
+            launchSpace: LaunchSpaceAsync,
+            manageLayout: OpenSpaceLayoutAsync,
+            conversations: _conversations,
+            openConversation: OpenSpaceConversationAsync);
 
         AddOrSelectTab("spaces", "Spaces", _spacesPage, false, HavenSurface.Spaces);
         await _spacesPage.ActivateAsync(CancellationToken.None);
@@ -89,21 +88,6 @@ public sealed partial class MainView
         sidebar.SetMode(HavenMode.Chat);
         await sidebar.SelectSpaceFromShellAsync(space.Id);
         ApplyShellVisualState();
-    }
-
-    private async Task DeleteSpaceAsync(Guid spaceId)
-    {
-        var conversations = await _conversations.GetRecentAsync(HavenMode.Chat, int.MaxValue, CancellationToken.None);
-        var now = DateTimeOffset.UtcNow;
-        foreach (var conversation in conversations.Where(item => item.SpaceId == spaceId))
-            await _conversations.UpsertConversationAsync(conversation with { SpaceId = null, UpdatedAt = now }, CancellationToken.None);
-
-        if (_newChatPage?.CurrentConversation.SpaceId == spaceId)
-            await _newChatPage.AssignSpaceAsync(null);
-
-        await SpacesRegistry.DeleteAsync(spaceId, CancellationToken.None);
-        if (_nativeChatSidebar is not null)
-            await _nativeChatSidebar.ReloadSpaceScopeAsync();
     }
 
     private async Task OpenSpaceConversationAsync(Conversation conversation)

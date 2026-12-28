@@ -19,7 +19,6 @@ public sealed class NativeSpacesPage : UserControl, IActivatablePage, IDisposabl
     private readonly IConversationRepository? _conversations;
     private readonly Func<Conversation, Task>? _openConversation;
     private readonly Func<SpaceDefinition, Task>? _launchSpace;
-    private readonly Func<Guid, Task>? _deleteSpace;
     private readonly Func<SpaceDefinition, Task>? _manageLayout;
     private readonly SpaceGeneratedSurfaceRenderer? _generatedSurfaceRenderer;
     private readonly SpaceEditPlanner? _editPlanner;
@@ -63,7 +62,12 @@ public sealed class NativeSpacesPage : UserControl, IActivatablePage, IDisposabl
         _generatedSurfaceRenderer = generatedSurfaceRenderer;
         _editPlanner = editPlanner;
         _launchSpace = launchSpace;
-        _deleteSpace = deleteSpace;
+        // The retained legacy constructor parameter is not an admitted durable
+        // deletion owner. It accepted only a Guid and could detach rows before
+        // the canonical registry/actor/store had admitted the exact revision.
+        // No production guarded conversation-membership writer is composed yet;
+        // do not invoke such a callback or substitute the raw repository fallback.
+        _ = deleteSpace;
         _manageLayout = manageLayout;
         _work = new(StopOriginalPresentationAsync, DetachOriginalPresentationAsync);
         _scene = new SpacesHavenScene(OwnOriginalSceneCallback, DemandOriginalSceneWrite);
@@ -90,7 +94,6 @@ public sealed class NativeSpacesPage : UserControl, IActivatablePage, IDisposabl
         _scene.LaunchRequested += OnLaunchRequested;
         _scene.ForkRequested += OnForkRequested;
         _scene.ArchiveRequested += OnArchiveRequested;
-        _scene.DeleteRequested += OnDeleteRequested;
         _scene.AddFileRequested += OnAddFileRequested;
         _scene.RemoveFileRequested += OnRemoveFileRequested;
         _scene.ManageLayoutRequested += OnManageLayoutRequested;
@@ -297,22 +300,6 @@ public sealed class NativeSpacesPage : UserControl, IActivatablePage, IDisposabl
             if (!current.IsArchived && !_scene.IncludeArchived) _selectedId = null;
             await RefreshAsync();
         }, current.IsArchived ? "restore Space" : "archive Space");
-    }
-
-    private async void OnDeleteRequested(object? sender, Guid id)
-    {
-        await RunMutationAsync(async () =>
-        {
-            if (_deleteSpace is not null)
-                await ObserveAsync(() => _deleteSpace(id));
-            else
-            {
-                if (_conversations is not null) await ObserveAsync(() => _conversations.DetachSpaceAsync(id, CancellationToken.None));
-                await ObserveAsync(() => _registry.DeleteAsync(id, CancellationToken.None));
-            }
-            if (_selectedId == id) _selectedId = null;
-            await RefreshAsync();
-        }, "delete Space");
     }
 
     private async void OnAddFileRequested(object? sender, SpaceFilePermission permission)
@@ -567,7 +554,6 @@ public sealed class NativeSpacesPage : UserControl, IActivatablePage, IDisposabl
         _scene.LaunchRequested -= OnLaunchRequested;
         _scene.ForkRequested -= OnForkRequested;
         _scene.ArchiveRequested -= OnArchiveRequested;
-        _scene.DeleteRequested -= OnDeleteRequested;
         _scene.AddFileRequested -= OnAddFileRequested;
         _scene.RemoveFileRequested -= OnRemoveFileRequested;
         _scene.ManageLayoutRequested -= OnManageLayoutRequested;
