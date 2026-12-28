@@ -131,7 +131,11 @@ internal sealed partial class WordWriteHavenScene
         var gap = Dimension("Gap", "Column gap");
         columns.Add(LayoutPair("ColumnGrid", count, gap));
         var ratio = Field("Write.LayoutPane.Widths", "Relative widths from left to right", "1 : 2");
-        ratio.Text = equal ? "1 : 2" : string.Join(" : ", original.Weights.Select(w => w.ToString("0.###", CultureInfo.InvariantCulture)));
+        // Starting Custom from an existing equal-width layout must preserve
+        // its actual column count and proportions rather than inventing 1:2.
+        // A single-column document needs a valid two-column starting point.
+        ratio.Text = original.Weights.Length < 2 ? "1 : 1" :
+            string.Join(" : ", original.Weights.Select(w => w.ToString("0.###", CultureInfo.InvariantCulture)));
         columns.Add(ratio);
         var hint = Caption("Set relative widths, e.g. 1 : 2 for a wider right column.");
         columns.Add(hint);
