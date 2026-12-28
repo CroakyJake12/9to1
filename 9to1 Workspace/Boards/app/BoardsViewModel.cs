@@ -3372,11 +3372,17 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiAc
         var block = FindBlock(blockId);
         if (block?.Kind != "table" || row < 0 || row >= block.TableRows || column < 0 || column >= block.TableCols)
             return;
+        var selection = (blockId, row, column);
+        var sameSelection = _selectedBlockId == blockId && SelectedCell == selection;
         FocusBlock(blockId);
+        // Preserve the existing stale-action epoch and context refresh on every
+        // genuine/rebound focus. A renderer replacing its TextBox then restoring
+        // the SAME logical cell does not change selection and must not queue
+        // another complete page rebuild via SelectionChanged.
         InvalidateTableSelection();
-        SelectedCell = (blockId, row, column);
+        SelectedCell = selection;
         RefreshCuiContext();
-        SelectionChanged?.Invoke();
+        if (!sameSelection) SelectionChanged?.Invoke();
     }
 
     /// <summary>Currently focused table cell, if any (block id, row, column).</summary>

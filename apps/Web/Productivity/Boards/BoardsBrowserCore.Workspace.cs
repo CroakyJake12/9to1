@@ -160,7 +160,7 @@ public sealed partial class BoardsBrowserCore
     internal bool UpdateChecklist(Guid pageId, Guid blockId, Guid itemId, string? text = null, bool? check = null)
     {
         if (!AllowRetainedRichInput || ActivePageId != pageId || _richEditor?.SelectedBlockId != blockId) return false;
-        if (_richEditor.SelectedBlock?.List?.Items.Any(item => item.Id == itemId) != true) return false;
+        if (NotesStructuredEditing.FindListItem(_richEditor.SelectedBlock, itemId) is null) return false;
         if (text is not null) _richEditor.UpdateListItem(itemId, text);
         if (check is { } completed) _richEditor.ToggleListItem(itemId, completed);
         return true;
@@ -738,10 +738,10 @@ public sealed partial class BoardsBrowserCore
 public sealed record BoardsChecklistRow(BoardsBrowserCore Owner, Guid PageId, Guid BlockId, Guid Id, string Text, bool Checked, string Marker = "•") : ICuiWritableBindingContext
 {
     private readonly WriteDocumentEditor? _editor = Owner.NativeRichEditor;
-    private readonly NotesListItem? _item = Owner.NativeRichEditor?.SelectedBlock?.List?.Items.FirstOrDefault(item => item.Id == Id);
+    private readonly NotesListItem? _item = NotesStructuredEditing.FindListItem(Owner.NativeRichEditor?.SelectedBlock, Id);
     private bool IsCurrent => _item is not null && ReferenceEquals(_editor, Owner.NativeRichEditor) && Owner.ActivePageId == PageId &&
         Owner.NativeRichEditor?.SelectedBlockId == BlockId && ReferenceEquals(_item,
-            Owner.NativeRichEditor?.SelectedBlock?.List?.Items.FirstOrDefault(item => item.Id == Id));
+            NotesStructuredEditing.FindListItem(Owner.NativeRichEditor?.SelectedBlock, Id));
     public bool TryGetValue(string path, out object? value)
     {
         value = path switch { "Id" => Id, "Text" => _item?.Text ?? Text, "Checked" => _item?.Checked ?? Checked,

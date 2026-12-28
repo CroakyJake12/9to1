@@ -684,12 +684,11 @@ internal sealed partial class WordWriteHavenScene
     private void InsertSizedTable(int rows, int columns)
     {
         if (_editor is null) return;
-        var block = _editor.InsertBlock(NotesBlockKind.Table);
-        _editor.SelectBlock(block.Id);
-        while (block.Table!.Rows.Count > rows) _editor.RemoveTableRow();
-        while (block.Table.Rows.Count < rows) _editor.AddTableRow();
-        while (block.Table.Rows[0].Cells.Count < columns) _editor.RemoveTableColumn();
-        while (block.Table.Rows[0].Cells.Count < columns) _editor.AddTableColumn();
+        // The browser/native common editor already owns dimension bounds and
+        // atomic table insertion; never resize a default table in a loop.
+        var block = _editor.InsertTable(rows, columns);
+        if (block.Table?.Rows.FirstOrDefault()?.Cells.FirstOrDefault() is { } first)
+            _editor.SelectTableCell(block.Id, first.Id);
         DocumentSurface.InvalidateDocument();
         RebuildAll();
     }

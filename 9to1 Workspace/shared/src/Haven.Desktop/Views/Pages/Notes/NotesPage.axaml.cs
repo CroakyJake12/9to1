@@ -524,37 +524,34 @@ public partial class NotesPage : UserControl, IDisposable, INotifyPropertyChange
 
     public async Task AddTableRowAsync(NotesBlock block)
     {
-        if (block.Table is null) return;
+        if (block.Table is not { } table) return;
         PushUndo(await SnapshotRequiredAsync());
-        var columns = Math.Max(1, block.Table.Rows.FirstOrDefault()?.Cells.Count ?? 1);
-        var row = new NotesTableRow();
-        for (var index = 0; index < columns; index++) row.Cells.Add(new NotesTableCell());
-        block.Table.Rows.Add(row);
+        NotesStructuredEditing.InsertTableRow(table, table.Rows.Count, useFirstRowWidth: true);
         MarkDirty();
     }
 
     public async Task AddTableColumnAsync(NotesBlock block)
     {
-        if (block.Table is null) return;
+        if (block.Table is not { } table) return;
         PushUndo(await SnapshotRequiredAsync());
-        foreach (var row in block.Table.Rows) row.Cells.Add(new NotesTableCell());
+        NotesStructuredEditing.InsertTableColumn(table, index: null);
         MarkDirty();
     }
 
     public async Task RemoveTableRowAsync(NotesBlock block)
     {
         var table = block.Table;
-        if (table is null || table.Rows.Count <= 1) return;
+        if (table is null || !NotesStructuredEditing.CanRemoveTableRow(table)) return;
         PushUndo(await SnapshotRequiredAsync());
-        table.Rows.RemoveAt(table.Rows.Count - 1);
+        NotesStructuredEditing.RemoveTableRow(table, table.Rows.Count - 1);
         MarkDirty();
     }
 
     public async Task RemoveTableColumnAsync(NotesBlock block)
     {
-        if (block.Table is null || block.Table.Rows.Any(row => row.Cells.Count <= 1)) return;
+        if (block.Table is not { } table || !NotesStructuredEditing.CanRemoveTableColumn(table)) return;
         PushUndo(await SnapshotRequiredAsync());
-        foreach (var row in block.Table.Rows) row.Cells.RemoveAt(row.Cells.Count - 1);
+        NotesStructuredEditing.RemoveTableColumn(table, index: null);
         MarkDirty();
     }
 

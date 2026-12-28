@@ -276,7 +276,7 @@ public sealed class NotesListData
 /// <summary>
 /// An item within a list.
 /// </summary>
-public sealed class NotesListItem
+public sealed class NotesListItem : IStructuredNotesListItem<Guid>
 {
     /// <summary>
     /// Gets or sets the item id.
@@ -338,7 +338,7 @@ public sealed class NotesTableData
 /// <summary>
 /// A row within a table.
 /// </summary>
-public sealed class NotesTableRow
+public sealed class NotesTableRow : IStructuredNotesTableRow<NotesTableCell>
 {
     /// <summary>
     /// Gets or sets the row id.
@@ -357,7 +357,7 @@ public sealed class NotesTableRow
 /// <summary>
 /// A cell within a table row.
 /// </summary>
-public sealed class NotesTableCell
+public sealed class NotesTableCell : IStructuredNotesTableCell<Guid>
 {
     /// <summary>
     /// Gets or sets the cell id.

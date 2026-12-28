@@ -1,4 +1,5 @@
 using System.Globalization;
+using Haven.Application;
 
 namespace CakeOS.Apps.Boards.Contract;
 
@@ -711,8 +712,7 @@ public static partial class HavenRichNotesOps
         var block = RequireBlock(notes, pageId, blockId);
         if (block.Kind is not (HavenRichBlockKind.Checklist or HavenRichBlockKind.BulletList or HavenRichBlockKind.NumberedList))
             throw new InvalidOperationException("List items require a list block.");
-        var item = new HavenRichListItem { Text = text ?? string.Empty };
-        block.Items.Insert(Math.Clamp(index, 0, block.Items.Count), item);
+        var item = NotesStructuredEditing.AddListItem<string, HavenRichListItem>(block.Items, text, index);
         TouchNotes(notes);
         return item;
     }
@@ -720,9 +720,9 @@ public static partial class HavenRichNotesOps
     public static bool SetListItemLevel(HavenRichNotes notes, string pageId, string blockId, string itemId, int level)
     {
         var block = RequireBlock(notes, pageId, blockId);
-        var item = block.Items.FirstOrDefault(i => i.Id == itemId);
+        var item = NotesStructuredEditing.FindTextValue<string, HavenRichListItem>(block.Items, itemId);
         if (item is null) return false;
-        item.Level = Math.Clamp(level, 0, 8);
+        NotesStructuredEditing.PatchListItem<string>(item, level: level);
         TouchNotes(notes);
         return true;
     }
@@ -766,11 +766,8 @@ public static partial class HavenRichNotesOps
         // still needs an explicit topology operation.
         if (HasMergedCells(table) && at != table.Rows.Count)
             throw new InvalidOperationException("Append rows after merged cells; split them before inserting inside the table.");
-        var row = new HavenRichTableRow();
-        for (var c = 0; c < width; c++)
-            row.Cells.Add(new HavenRichTableCell());
         while (table.RowHeights.Count < table.Rows.Count) table.RowHeights.Add(0);
-        table.Rows.Insert(at, row);
+        NotesStructuredEditing.InsertTableRow<HavenRichTableRow, HavenRichTableCell>(table.Rows, at, width);
         table.RowHeights.Insert(at, 0);
         TouchNotes(notes);
     }
@@ -781,7 +778,7 @@ public static partial class HavenRichNotesOps
         if (table.Rows.Count <= 1 || index < 0 || index >= table.Rows.Count) return false;
         if (HasMergedCells(table) && index != table.Rows.Count - 1) return false;
         if (RowIntersectsMerge(table, index)) return false;
-        table.Rows.RemoveAt(index);
+        NotesStructuredEditing.RemoveTableRow(table.Rows, index);
         if (index < table.RowHeights.Count) table.RowHeights.RemoveAt(index);
         TouchNotes(notes);
         return true;
@@ -815,8 +812,7 @@ public static partial class HavenRichNotesOps
         if (HasMergedCells(table) && at != width)
             throw new InvalidOperationException("Append columns after merged cells; split them before inserting inside the table.");
         while (table.ColumnWidths.Count < width) table.ColumnWidths.Add(0);
-        foreach (var row in table.Rows)
-            row.Cells.Insert(at, new HavenRichTableCell());
+        NotesStructuredEditing.InsertTableColumn<HavenRichTableRow, HavenRichTableCell>(table.Rows, at, clampToRow: false);
         table.ColumnWidths.Insert(at, 0);
         TouchNotes(notes);
     }
@@ -828,8 +824,7 @@ public static partial class HavenRichNotesOps
         if (width <= 1 || index < 0 || index >= width) return false;
         if (HasMergedCells(table) && index != width - 1) return false;
         if (ColumnIntersectsMerge(table, index)) return false;
-        foreach (var row in table.Rows)
-            row.Cells.RemoveAt(index);
+        NotesStructuredEditing.RemoveTableColumn<HavenRichTableRow, HavenRichTableCell>(table.Rows, index, clampToRow: false);
         if (index < table.ColumnWidths.Count) table.ColumnWidths.RemoveAt(index);
         TouchNotes(notes);
         return true;

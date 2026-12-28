@@ -166,10 +166,7 @@ public sealed partial class BoardsWorkspaceService
     {
         var page = RequireRecoveryPage(notebook, pageId);
         var block = page.Blocks.FirstOrDefault(value => value.Id == blockId);
-        var item = block?.List?.Items.FirstOrDefault(value => value.Id == itemId);
-        if (item is null) return false;
-        if (text is not null) item.Text = text;
-        if (isChecked is bool check) item.Checked = check;
+        if (!NotesStructuredEditing.UpdateListItem(block, itemId, text, isChecked)) return false;
         TouchRecovery(notebook);
         return true;
     }
@@ -178,9 +175,7 @@ public sealed partial class BoardsWorkspaceService
     {
         var page = RequireRecoveryPage(notebook, pageId);
         var block = page.Blocks.FirstOrDefault(value => value.Id == blockId);
-        var cell = block?.Table?.Rows.SelectMany(row => row.Cells).FirstOrDefault(value => value.Id == cellId);
-        if (cell is null) return false;
-        cell.Text = text ?? string.Empty;
+        if (!NotesStructuredEditing.UpdateTableCell(block, cellId, text)) return false;
         TouchRecovery(notebook);
         return true;
     }
