@@ -1,4 +1,5 @@
 using Avalonia.Threading;
+using Haven.Application;
 using Haven.UI;
 
 namespace Haven.Desktop.Views.Pages.Write;
