@@ -513,8 +513,8 @@ internal static class NotesDocxFormatService
         {
             var widths = layout.ColumnWidths();
             var cols = new XElement(W + "cols", A("num", widths.Length), A("equalWidth", 0), A("space", Twips(layout.Gap)));
-            for (int index = 0; index < widths.Length; index++)
-                cols.Add(new XElement(W + "col", A("w", Twips(widths[index])), A("space", index == widths.Length - 1 ? 0 : Twips(layout.Gap))));
+            for (int col = 0; col < widths.Length; col++)
+                cols.Add(new XElement(W + "col", A("w", Twips(widths[col])), A("space", col == widths.Length - 1 ? 0 : Twips(layout.Gap))));
             properties.Add(cols);
         }
         return properties;
