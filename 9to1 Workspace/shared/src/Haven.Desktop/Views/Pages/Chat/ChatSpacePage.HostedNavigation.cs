@@ -59,6 +59,7 @@ public sealed partial class ChatSpacePage
 
         internal async Task PrepareDepartureAsync(CancellationToken token)
         {
+            await owner.DemandHostedActionsSettledAsync(this, token).ConfigureAwait(false);
             var before = owner._controller.State;
             var navigation = Observe();
             if (before.IsLoading) throw new InvalidOperationException("Wait for Team chat to finish opening.");
@@ -69,6 +70,7 @@ public sealed partial class ChatSpacePage
                 await original.AwaitAsync(owner._controller.SaveDraftAsync(linked)).ConfigureAwait(false);
                 original.DemandPublication();
             }, token).ConfigureAwait(false);
+            await owner.DemandHostedActionsSettledAsync(this, token).ConfigureAwait(false);
             if (Observe() != navigation || owner._controller.State.Composer != before.Composer)
                 throw new InvalidOperationException("The Team draft changed during save. Try again.");
         }
@@ -89,6 +91,29 @@ public sealed partial class ChatSpacePage
 
     private bool IsHostedNavigationCurrent(HostedNavigation navigation)
     { lock (_gate) return ReferenceEquals(_hostedNavigation, navigation) && IsCurrent(_generation); }
+
+    private bool HostedMutationAvailable()
+    { lock (_gate) return _hostedNavigation is null || IsCurrent(_generation); }
+
+    // The outer Spaces command is distinct from these two loader action owners.
+    // A queued action accepted before detach must not revive on reactivation.
+    // Refuse rather than wait for an active response/action or discard a fault.
+    private async Task DemandHostedActionsSettledAsync(HostedNavigation navigation, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var actions = await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (!IsHostedNavigationCurrent(navigation) ||
+                _hostedOriginalShow is not { IsCompletedSuccessfully: true } show ||
+                show.Result.State != CakeOS.Cui.Runtime.CuiSceneAvailabilityState.Ready)
+                throw new InvalidOperationException("The original Team chat scene is unavailable.");
+            return new[] { _host.CaptureOriginalActionSettlement(show), _composerView.CaptureOriginalActionSettlement() };
+        }).GetTask().ConfigureAwait(false);
+        if (actions.Any(action => !action.IsCompleted))
+            throw new InvalidOperationException("Wait for the current Team chat action to finish before leaving.");
+        await Task.WhenAll(actions).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+    }
 
     private Task RunHostedNavigationAsync(HostedNavigation navigation,
         Func<DesktopOriginalWorkLifetime.Original, CancellationToken, Task> body, CancellationToken token)
