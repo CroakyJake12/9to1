@@ -309,14 +309,14 @@ public sealed partial class WriteDocumentEditor
     {
         var block = SelectedBlock;
         if (NotesStructuredEditing.FindListItem(block, itemId) is not { } item || item.Text == text) return;
-        Mutate(() => NotesStructuredEditing.PatchListItem(item, text: text ?? string.Empty), "Edited list item");
+        Mutate(() => NotesStructuredEditing.PatchListItem<Guid>(item, text: text ?? string.Empty), "Edited list item");
     }
 
     public void ToggleListItem(Guid itemId, bool value)
     {
         var block = SelectedBlock;
         if (NotesStructuredEditing.FindListItem(block, itemId) is not { } item || item.Checked == value) return;
-        Mutate(() => NotesStructuredEditing.PatchListItem(item, isChecked: value), "Changed checklist item");
+        Mutate(() => NotesStructuredEditing.PatchListItem<Guid>(item, isChecked: value), "Changed checklist item");
     }
 
     public void SetListItemLevel(Guid itemId, int level)
@@ -325,7 +325,7 @@ public sealed partial class WriteDocumentEditor
         if (NotesStructuredEditing.FindListItem(block, itemId) is not { } item) return;
         var next = NotesStructuredEditing.ClampListLevel(level);
         if (item.Level == next) return;
-        Mutate(() => NotesStructuredEditing.PatchListItem(item, level: next), "Changed list nesting");
+        Mutate(() => NotesStructuredEditing.PatchListItem<Guid>(item, level: next), "Changed list nesting");
     }
 
     private (int Row, int Column) TableCellPosition(NotesTableData table) =>
@@ -337,7 +337,7 @@ public sealed partial class WriteDocumentEditor
         if (NotesStructuredEditing.FindTableCell(block, cellId) is not { } cell) return;
         SelectedTableCellId = cellId;
         if (cell.Text == text) return;
-        Mutate(() => NotesStructuredEditing.PatchTableCell(cell, text), "Edited table cell");
+        Mutate(() => NotesStructuredEditing.PatchTableCell<Guid>(cell, text), "Edited table cell");
     }
 
     public void AddTableRow()

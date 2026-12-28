@@ -1,4 +1,5 @@
 using Haven.Application;
+using Haven.Core;
 using System.Globalization;
 
 namespace CakeOS.Apps.Boards.Contract;
@@ -355,7 +356,7 @@ public sealed class HavenRichTextRun
     public string Background { get; set; } = string.Empty;
 }
 
-public sealed class HavenRichListItem
+public sealed class HavenRichListItem : IStructuredNotesListItem<string>
 {
     public string Id { get; set; } = "item-" + Guid.NewGuid().ToString("N")[..12];
     public string Text { get; set; } = string.Empty;
@@ -410,12 +411,12 @@ public sealed class HavenRichTable
     }
 }
 
-public sealed class HavenRichTableRow
+public sealed class HavenRichTableRow : IStructuredNotesTableRow<HavenRichTableCell>
 {
     public List<HavenRichTableCell> Cells { get; set; } = [];
 }
 
-public sealed class HavenRichTableCell
+public sealed class HavenRichTableCell : IStructuredNotesTableCell<string>
 {
     public string Id { get; set; } = "cell-" + Guid.NewGuid().ToString("N")[..12];
     public int RowSpan { get; set; } = 1;
@@ -1777,8 +1778,7 @@ public static partial class HavenRichNotesOps
         var block = RequireBlock(notes, pageId, blockId);
         if (block.Kind is not (HavenRichBlockKind.Checklist or HavenRichBlockKind.BulletList or HavenRichBlockKind.NumberedList))
             throw new InvalidOperationException("List items require a list block.");
-        var item = new HavenRichListItem { Text = text ?? string.Empty };
-        block.Items.Add(item);
+        var item = NotesStructuredEditing.AddListItem<string, HavenRichListItem>(block.Items, text, block.Items.Count);
         Touch(notes);
         return item;
     }
@@ -1810,10 +1810,9 @@ public static partial class HavenRichNotesOps
         HavenRichNotes notes, string pageId, string blockId, string itemId, string? text = null, bool? isChecked = null)
     {
         var block = RequireBlock(notes, pageId, blockId);
-        var item = block.Items.FirstOrDefault(i => i.Id == itemId);
+        var item = NotesStructuredEditing.FindTextValue<string, HavenRichListItem>(block.Items, itemId);
         if (item is null) return false;
-        if (text is not null) item.Text = text;
-        if (isChecked is bool check) item.Checked = check;
+        NotesStructuredEditing.PatchListItem<string>(item, text, isChecked);
         Touch(notes);
         return true;
     }
@@ -1821,9 +1820,9 @@ public static partial class HavenRichNotesOps
     public static bool UpdateTableCell(HavenRichNotes notes, string pageId, string blockId, string cellId, string text)
     {
         var block = RequireBlock(notes, pageId, blockId);
-        var cell = block.Table?.Rows.SelectMany(r => r.Cells).FirstOrDefault(c => c.Id == cellId);
+        var cell = NotesStructuredEditing.FindCell<string, HavenRichTableRow, HavenRichTableCell>(block.Table?.Rows, cellId);
         if (cell is null) return false;
-        cell.Text = text ?? string.Empty;
+        NotesStructuredEditing.PatchTableCell<string>(cell, text);
         Touch(notes);
         return true;
     }
