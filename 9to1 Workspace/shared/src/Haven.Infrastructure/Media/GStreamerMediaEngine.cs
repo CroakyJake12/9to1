@@ -61,6 +61,36 @@ public sealed class GStreamerMediaEngine : IMediaEngine
         }
     }
 
+    /// <summary>Play an app-rendered PCM mix without fabricating a Files ID or
+    /// granting the caller an arbitrary URI. The pipeline owns the render until unref.</summary>
+    public Task<IMediaPlaybackSession> OpenAudioPreviewAsync(Action<string, CancellationToken> render, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(render);
+        return Task.Run<IMediaPlaybackSession>(() =>
+        {
+            if (_native is null) throw new NotSupportedException("GStreamer is unavailable. Export a WAV file to listen.");
+            var root = Directory.CreateTempSubdirectory("9to1-wave-");
+            var file = Path.Combine(root.FullName, "mix.wav");
+            void Release()
+            {
+                try { File.Delete(file); root.Delete(); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                { System.Diagnostics.Trace.TraceWarning("Wave preview file cleanup was unavailable."); }
+            }
+            try
+            {
+                render(file, token);
+                token.ThrowIfCancellationRequested();
+                if (new FileInfo(file) is not { Exists: true, LinkTarget: null, Length: > 44 and <= 268435456 })
+                    throw new InvalidDataException("The rendered mix is missing or too large to preview.");
+                _ = PcmWaveformReader.Decode(file);
+                token.ThrowIfCancellationRequested();
+                return _native.Open(new Uri(file), Release);
+            }
+            catch { Release(); throw; }
+        }, token);
+    }
+
     private static MediaEngineError Error(MediaEngineErrorCode code, string message, string id, bool retry = false) =>
         new(code, message, "Check the media source and installed GStreamer components, then retry.", id, retry, retry);
 
@@ -79,7 +109,6 @@ public sealed class GStreamerMediaEngine : IMediaEngine
         private readonly GstObjectUnref _objectUnref;
         private readonly GstVersion _version;
         private readonly GErrorFree _errorFree;
-        private readonly GErrorGetMessage _errorMessage;
         private bool _disposed;
 
         internal string Version { get; }
@@ -97,7 +126,6 @@ public sealed class GStreamerMediaEngine : IMediaEngine
             _objectUnref = Load<GstObjectUnref>("gst_object_unref");
             _version = Load<GstVersion>("gst_version");
             _errorFree = Load<GErrorFree>("g_error_free");
-            _errorMessage = Load<GErrorGetMessage>("g_error_get_message");
             _init(0, 0);
             _version(out var major, out var minor, out var micro, out _);
             Version = $"{major}.{minor}.{micro}";
@@ -114,7 +142,7 @@ public sealed class GStreamerMediaEngine : IMediaEngine
             return null;
         }
 
-        internal GStreamerPlaybackSession Open(Uri uri)
+        internal GStreamerPlaybackSession Open(Uri uri, Action? released = null)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             var escaped = uri.AbsoluteUri.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);
@@ -122,10 +150,18 @@ public sealed class GStreamerMediaEngine : IMediaEngine
             var pipeline = _parseLaunch(description, out var error);
             if (error != 0)
             {
-                var message = Marshal.PtrToStringUTF8(_errorMessage(error)) ?? "Unknown GStreamer parse error.";
-                _errorFree(error);
-                if (pipeline != 0) _objectUnref(pipeline);
-                throw new InvalidOperationException(message);
+                try
+                {
+                    // GError exposes its message as a public field. There is no
+                    // g_error_get_message export on the system GLib runtime.
+                    var detail = Marshal.PtrToStructure<NativeError>(error);
+                    throw new InvalidOperationException(Marshal.PtrToStringUTF8(detail.Message) ?? "Unknown GStreamer parse error.");
+                }
+                finally
+                {
+                    _errorFree(error);
+                    if (pipeline != 0) _objectUnref(pipeline);
+                }
             }
             if (pipeline == 0) throw new InvalidOperationException("GStreamer returned an empty pipeline.");
             return new GStreamerPlaybackSession(pipeline,
@@ -133,7 +169,11 @@ public sealed class GStreamerMediaEngine : IMediaEngine
                 (nint element, out int state, out int pending, ulong timeout) => _getState(element, out state, out pending, timeout),
                 (nint element, int format, out long position) => _queryPosition(element, format, out position),
                 (element, format, flags, position) => _seekSimple(element, format, flags, position),
-                element => _objectUnref(element));
+                element =>
+                {
+                    _objectUnref(element);
+                    released?.Invoke();
+                });
         }
 
         internal bool HasFactory(string name)
@@ -157,6 +197,7 @@ public sealed class GStreamerMediaEngine : IMediaEngine
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void GstObjectUnref(nint instance);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void GstVersion(out uint major, out uint minor, out uint micro, out uint nano);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void GErrorFree(nint error);
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate nint GErrorGetMessage(nint error);
+        [StructLayout(LayoutKind.Sequential)]
+        private readonly record struct NativeError(uint Domain, int Code, nint Message);
     }
 }

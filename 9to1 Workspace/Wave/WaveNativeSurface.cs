@@ -117,13 +117,26 @@ public sealed class WaveNativeWindow : Window
     }
 }
 
+/// <summary>The same timeline projects Files sources and locally generated tracks.</summary>
+public interface IWaveTimelineSource : System.ComponentModel.INotifyPropertyChanged
+{
+    WaveProject Project { get; }
+    long Duration { get; }
+    Guid? SelectedClipId { get; }
+    long Playhead { get; }
+    void Select(Guid trackId, Guid? clipId, long frame);
+    void SynchronizeOriginalWaveforms();
+    Haven.Infrastructure.Media.PcmWaveformRange? ObserveOriginalWaveform(WaveClip clip);
+    string ObserveOriginalWaveformStatus(WaveClip clip);
+}
+
 /// <summary>Specialised CUI Object projects actual sample-frame clip ranges.
 /// It does not fabricate waveform samples or simulate a playback backend.</summary>
-internal sealed class WaveTimelineControl : Control
+public sealed class WaveTimelineControl : Control
 {
     private const double LabelWidth = 116, RowHeight = 46;
-    private readonly WaveCuiWorkspace _workspace;
-    public WaveTimelineControl(WaveCuiWorkspace workspace)
+    private readonly IWaveTimelineSource _workspace;
+    public WaveTimelineControl(IWaveTimelineSource workspace)
     {
         _workspace = workspace; Focusable = true;
         AttachedToVisualTree += (_, _) => { _workspace.PropertyChanged += Changed; _workspace.SynchronizeOriginalWaveforms(); };
@@ -195,6 +208,7 @@ internal sealed class WaveTimelineControl : Control
         if (args.Key is Key.Left or Key.Right)
         {
             var project = _workspace.Project;
+            if (project.Tracks.Count == 0) return;
             var track = project.Tracks.FirstOrDefault(item => item.Clips.Any(clip => clip.ClipId == _workspace.SelectedClipId)) ?? project.Tracks[0];
             _workspace.Select(track.TrackId, _workspace.SelectedClipId, Math.Max(0, _workspace.Playhead + (args.Key == Key.Left ? -1 : 1)));
             args.Handled = true;

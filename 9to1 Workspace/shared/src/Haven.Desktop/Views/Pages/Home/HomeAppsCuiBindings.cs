@@ -50,37 +50,24 @@ public sealed record HomeAppGroup(string Key, string Name, string IconKey, strin
 }
 
 /// <summary>
-/// Canonical Create-group metadata and projection helper. Membership is resolved by REAL canonical
-/// built-in identity (GUID + source) for Picture (imagine GUID …0008) and Motion (motion GUID …0025);
-/// Wave (audio creation) is a canonical built-in identity with no native ModeDefinition/GUID in this
-/// composition and is resolved by built-in source + key, surfaced truthfully unavailable unless a
-/// genuine built-in Wave record is present. A custom app whose key/name merely resembles a member is
-/// never captured. Home groups are navigation, never installable apps, so they contribute no count and
-/// mint no IDs.
+/// The Create group is navigation. Each member has its own built-in ID and source.
 /// </summary>
 public static class HomeCreateGroup
 {
     public const string Key = "create";
     public const string Name = "Create";
     public const string IconKey = "palette";
-    public const string Description = "Open Picture, Motion and Wave";
+    public const string Description = "Open Frame, Motion and Wave";
 
     private sealed record MemberSpec(string Key, string DisplayName, string IconKey, Guid? CanonicalId);
 
     private static readonly MemberSpec[] MemberSpecs =
     [
-        new("imagine", "Picture", "palette", Guid.Parse("a0000000-0000-0000-0000-000000000008")),
+        new("imagine", "Frame", "palette", Guid.Parse("a0000000-0000-0000-0000-000000000008")),
         new("motion", "Motion", "play", Guid.Parse("a0000000-0000-0000-0000-000000000025")),
-        // Wave is a canonical built-in product identity (audio creation). There is no Wave native
-        // ModeDefinition GUID or registration/factory in this composition, so its canonical identity is
-        // null rather than a fabricated GUID. If a genuine built-in Wave record later appears in the
-        // catalogue it is resolved here by identity (built-in source + key) exactly like Picture/Motion.
-        new("wave", "Wave", "wave", null)
+        new("wave", "Wave", "wave", Guid.Parse("a0000000-0000-0000-0000-000000000035"))
     ];
 
-    /// <summary>True when the item is one of the real canonical built-in members, matched by stored
-    /// mode identity — GUID + built-in source for Picture/Motion; built-in source + key for Wave —
-    /// never by visible name alone.</summary>
     public static bool IsCanonicalMember(HomeAppItem item) =>
         item.Source == ModeSource.BuiltIn && MemberSpecs.Any(spec => MatchesSpec(spec, item));
 
@@ -105,10 +92,7 @@ public static class HomeCreateGroup
         return launcher;
     }
 
-    /// <summary>Projects the Create group from the real catalogue. Canonical members are resolved by
-    /// their actual built-in identity; a canonical member whose record is absent is surfaced as
-    /// unavailable rather than hidden or invented. Wave (no native GUID/factory here) is shown as a
-    /// truthful, non-launchable reference unless a genuine built-in Wave record is present.</summary>
+    /// <summary>Project installed entries and explain unavailable members without assigning access.</summary>
     public static HomeAppGroup Build(IReadOnlyList<HomeAppItem> catalogue)
     {
         ArgumentNullException.ThrowIfNull(catalogue);
@@ -120,8 +104,8 @@ public static class HomeCreateGroup
                 ? new HomeGroupMember(spec.Key, spec.DisplayName, UnavailableDescriptionFor(spec.Key),
                     spec.IconKey, false, AvailabilityNoteFor(spec.Key, spec.DisplayName),
                     spec.CanonicalId, ModeSource.BuiltIn)
-                : new HomeGroupMember(member.Key, member.Name, member.Description, member.IconKey, true,
-                    string.Empty, member.CanonicalId, member.Source));
+                : new HomeGroupMember(member.Key, spec.DisplayName, member.Description, member.IconKey,
+                    member.IsAvailable && member.IsInstalled, member.AvailabilityNote ?? "", member.CanonicalId, member.Source));
         }
         return new HomeAppGroup(Key, Name, IconKey, Description, members);
     }

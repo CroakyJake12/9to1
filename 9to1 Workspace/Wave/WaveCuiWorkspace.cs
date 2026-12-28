@@ -11,7 +11,7 @@ namespace HavenOS.Apps.Wave;
 /// <summary>Native controls and graphical timeline act on the SAME Wave project
 /// session. Host capabilities remain the actual original supplier's authority.</summary>
 public sealed partial class WaveCuiWorkspace : ICuiWritableBindingContext, ICuiActionDispatcher,
-    ICuiActionAvailability, INotifyPropertyChanged, IAsyncDisposable
+    ICuiActionAvailability, IWaveTimelineSource, IAsyncDisposable
 {
     private readonly WaveEditSession _session;
     private readonly Func<string, bool> _available;

@@ -42,7 +42,7 @@ public static class HomeAppBrandingIcons
     /// <summary>Themed packaged-asset root path on the Haven assembly.</summary>
     public const string AssetRoot = "/Assets/OwnerAppIcons/";
 
-    /// <summary>Exact 19 canonical built-in brand mappings: AppId GUID → PNG stem.</summary>
+    /// <summary>Exact canonical built-in brand mappings: AppId GUID → PNG stem.</summary>
     private static readonly IReadOnlyDictionary<Guid, string> BrandByGuid =
         new Dictionary<Guid, string>
         {
@@ -65,6 +65,7 @@ public static class HomeAppBrandingIcons
             [Guid.Parse("a0000000-0000-0000-0000-000000000020")] = "terminal",
             [Guid.Parse("a0000000-0000-0000-0000-000000000011")] = "voice-vision",
             [Guid.Parse("a0000000-0000-0000-0000-000000000017")] = "write",
+            [Guid.Parse("a0000000-0000-0000-0000-000000000035")] = "wave",
         };
 
     /// <summary>The only brand stems the bounded resolver recognises.</summary>
@@ -112,17 +113,11 @@ public static class HomeAppBrandingIcons
             ? SourcePrefix + "canvas|" + SafeIconKey(iconKey)
             : "icon:" + SafeIconKey(iconKey);
 
-    /// <summary>Real Create member artwork. The canonical built-in Wave reference has no native
-    /// GUID yet; its known group identity may carry artwork without changing its disabled/unavailable
-    /// state. Other unavailable references retain their catalogue fallback; custom Wave lookalikes
-    /// never acquire the built-in image.</summary>
+    /// <summary>Resolve mapped built-in artwork only after checking its canonical identity.</summary>
     public static string SourceForGroupMember(HomeGroupMember member)
     {
         ArgumentNullException.ThrowIfNull(member);
         var key = SafeIconKey(member.IconKey);
-        if (member.Source == ModeSource.BuiltIn
-            && string.Equals(member.Key, "wave", StringComparison.OrdinalIgnoreCase))
-            return SourcePrefix + "wave|" + key;
         return member.IsInstalled
             ? SourceFor(key, member.CanonicalId, member.Source)
             : "icon:" + key;

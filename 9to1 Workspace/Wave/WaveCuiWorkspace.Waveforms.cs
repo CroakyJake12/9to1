@@ -38,7 +38,7 @@ public sealed partial class WaveCuiWorkspace
     public string ObserveOriginalWaveformStatus(WaveClip clip) =>
         _waveforms.TryGetValue(clip.ClipId, out var original) && MatchesCurrentWaveform(original, clip)
             ? original.Status : "Connect authorised Files audio sources to show waveforms.";
-    internal void SynchronizeOriginalWaveforms()
+    public void SynchronizeOriginalWaveforms()
     {
         if (_synchronizingWaveforms || _retiring || _disposed || _files is null || !_available("9to1.Wave.AnalyzeWaveform")) return;
         _synchronizingWaveforms = true;

@@ -36,7 +36,14 @@ public sealed record WaveClip(
     long FadeOutFrames = 0,
     string? SourceFileID = null,
     string? SourceRevisionID = null,
-    WaveAudioDerivation? AudioDerivation = null);
+    WaveAudioDerivation? AudioDerivation = null)
+{
+    public WaveGenerationInfo? Generated { get; init; }
+}
+
+/// <summary>Optional source metadata. The PCM bytes and source hash remain authoritative.</summary>
+public sealed record WaveGenerationInfo(string Kind, string Source, string Version, string? Text = null,
+    string? Voice = null, float? Speed = null, int? Seed = null);
 
 /// <summary>Reproducibility evidence for ephemeral audio decoding; original Files bytes remain canonical.</summary>
 public sealed record WaveAudioDerivation(string DecodedSha256, string DecodeProfile, MediaAudioDecoderEvidence Runtime);

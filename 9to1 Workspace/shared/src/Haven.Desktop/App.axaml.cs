@@ -83,6 +83,10 @@ public sealed partial class App : Avalonia.Application
         collection.AddSingleton<DulcheLocalClient>();
         collection.AddSingleton<DulcheMediaPackages>();
         collection.AddSingleton<DulcheSdxs>();
+        collection.AddSingleton<DulcheKokoro>();
+        collection.AddSingleton<Haven.Infrastructure.Media.GStreamerMediaEngine>();
+        collection.AddSingleton<Haven.Core.Media.IMediaEngine>(services =>
+            services.GetRequiredService<Haven.Infrastructure.Media.GStreamerMediaEngine>());
         if (OperatingSystem.IsLinux())
             collection.AddSingleton<IModelProvider, DulcheSocketModelProvider>();
         collection.AddSingleton<Services.AvatarStore>();

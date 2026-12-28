@@ -119,6 +119,7 @@
     <EmbeddedResource Include="Views/Pages/Home/Settings/SettingsCatalogue.json" LogicalName="Haven.Desktop.Home.SettingsCatalogue.json" />
     <EmbeddedResource Include="Views/Pages/Home/Dulche/DulcheSwarm.cui" LogicalName="Haven.Desktop.Home.DulcheSwarm.cui" />
     <EmbeddedResource Include="Views/Pages/Voice/VoiceWorkspace.cui" LogicalName="Haven.Desktop.VoiceWorkspace.cui" />
+    <EmbeddedResource Include="Views/Pages/Wave/WaveGenerator.cui" LogicalName="Haven.Desktop.WaveGenerator.cui" />
     <EmbeddedResource Include="Views/Pages/Imagine/Frame.cui" LogicalName="Haven.Desktop.Frame.cui" />
     <EmbeddedResource Include="Views/Pages/Plan/Planner.cui" LogicalName="Haven.Desktop.Planner.cui" />
     <EmbeddedResource Include="Views/Pages/Training/Train.cui" LogicalName="Haven.Desktop.Train.cui" />
