@@ -157,6 +157,8 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
     private volatile bool _attached;
     private bool _reportedReceived, _reportedDecoded, _reportedAttached, _reportedDetached;
     private bool _reportedEmptyRender, _reportedImageRender;
+    private ChromiumViewport? _lastMeasured;
+    private int _measurements;
 
     /// <summary>Optional per-instance diagnostic sink (default: guarded Console.Error).
     /// Emits bounded, payload-free surface lifecycle facts (frame counts/sizes, decode,
@@ -270,6 +272,8 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
                     lock (_gate)
                     {
                         if (!_attached || _decoderClosed || frame.Epoch != _frameEpoch) return;
+                        if (frame.Viewport is { } requested && (requested != _frameViewport.Requested ||
+                            requested != _frameViewport.Acknowledged)) return;
                         decoded = null; // the surface now owns this bitmap
                         PublishFrame(frame, image);
                     }
@@ -303,6 +307,12 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
             EmitDiagnostic($"surface decoded frames={decoded} width={image.Size.Width} height={image.Size.Height}");
         }
 
+        if (frame.Viewport is { } view && view != _lastMeasured && _measurements < 4)
+        {
+            _lastMeasured = view;
+            _measurements++;
+            EmitDiagnostic($"surface CSS {view.Width}x{view.Height} at {view.Scale}x, decoded {image.PixelSize.Width}x{image.PixelSize.Height}");
+        }
         IImage? previous;
         lock (_gate) { previous = _current; _current = image; }
         _frameViewport.Publish(frame.Viewport);

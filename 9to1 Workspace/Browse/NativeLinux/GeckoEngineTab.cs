@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Diagnostics;
 using Avalonia.Controls;
 using Haven.Browser;
 
@@ -6,7 +7,7 @@ namespace HavenOS.Apps.Browse;
 
 /// <summary>
 /// One canonical Browse tab backed by a real Mozilla Firefox (Gecko) process via
-/// WebDriver BiDi. Firefox renders off-screen in its own sandboxed process; PNG
+/// WebDriver BiDi. Firefox renders off-screen in its own sandboxed process. Live and settled
 /// frames are captured at native device scale and presented by the shared native
 /// frame surface. Navigation, input, scrolling, clipboard and dropping are routed
 /// explicitly through BiDi and the host only; no other engine is substituted.
@@ -129,7 +130,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         if (_retiring || _disposed || _context is null) return;
         FireAndForget(async () =>
         {
-            if (_retiring || _disposed || _context is null) return;
+            if (_retiring || _disposed || _context is null || viewport != _surface.RequestedViewport) return;
             await ApplyViewportAsync(viewport, _lifetime.Token).ConfigureAwait(false);
             RequestCapture();
         });
@@ -148,10 +149,19 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         RequestCapture();
     }
 
-    private Task Enqueue(Func<Task> action)
+    // One queued hover or scroll burst at a time. A click, a modifier or
+    // navigation seals the preceding burst so input cannot cross that boundary.
+    private sealed class Motion(ChromiumMouseArgs args, long generation)
+    {
+        internal ChromiumMouseArgs Last = args;
+        internal long Generation { get; } = generation;
+    }
+    private Motion? _motion;
+    private Task Enqueue(Func<Task> action, Motion? motion = null)
     {
         lock (_queueGate)
         {
+            _motion = motion;
             var previous = _queueTail;
             var next = RunAfterAsync(previous, action);
             _queueTail = next;
@@ -484,6 +494,17 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
     // input. Multiple requests collapse into one wake-up, even during decode.
     private readonly SemaphoreSlim _captureWake = new(0, 1);
     private Task? _frames;
+    private long _lastInteraction;
+    private bool _motionFormatUnavailable;
+
+    private void InputSettled()
+    {
+        Volatile.Write(ref _lastInteraction, Stopwatch.GetTimestamp());
+        RequestCapture();
+    }
+
+    private bool Interactive => Volatile.Read(ref _lastInteraction) is > 0 and var stamp &&
+        Stopwatch.GetElapsedTime(stamp).TotalMilliseconds < 200;
     private void RequestCapture()
     {
         lock (_gate)
@@ -517,11 +538,15 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
                 await _captureWake.WaitAsync(token).ConfigureAwait(false);
                 continue;
             }
-            var pause = idle > 6 ? 900 : idle > 2 ? 240 : 40;
+            // An idle capture requested at pointer-down can complete before
+            // Firefox has dispatched the action. Wake on its acknowledgement
+            // and stay responsive through the next paints, including key-up.
+            var pause = Interactive ? 15 : idle > 6 ? 680 : idle > 2 ? 176 : 34;
             await _captureWake.WaitAsync(pause, token).ConfigureAwait(false);
             if (!Current(generation)) { previous = null; continue; }
-            var png = await CaptureFrameAsync(context, token).ConfigureAwait(false);
-            if (png == null)
+            var live = Interactive && !_motionFormatUnavailable && (long)viewport.CaptureWidth * viewport.CaptureHeight > 2_000_000;
+            var frame = await CaptureFrameAsync(context, live, token).ConfigureAwait(false);
+            if (frame == null)
             {
                 previous = null;
                 idle = 4;
@@ -534,30 +559,35 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
                     previous = null;
                     continue;
                 }
-                if (previous != null && presented == _presentationGeneration && previous.AsSpan().SequenceEqual(png))
+                if (previous != null && presented == _presentationGeneration && previous.AsSpan().SequenceEqual(frame))
                 {
-                    idle = Math.Min(idle + 1, 8);
+                    idle = Interactive ? 0 : Math.Min(idle + 1, 8);
                     continue;
                 }
                 idle = 0;
                 presented = _presentationGeneration;
-                previous = png;
-                _surface.PresentFrame(png, viewport);
+                previous = frame;
+                _surface.PresentFrame(frame, viewport);
             }
         }
     }
 
-    private async Task<byte[]?> CaptureFrameAsync(string context, CancellationToken cancellationToken)
+    private async Task<byte[]?> CaptureFrameAsync(string context, bool live, CancellationToken cancellationToken)
     {
         try
         {
             var result = await SendCommandAsync("browsingContext.captureScreenshot", new Dictionary<string, object?>
             {
                 ["context"] = context,
-                ["format"] = new Dictionary<string, object?> { ["type"] = "png" }
+                ["format"] = live ? new { type = "image/jpeg", quality = .90 } : (object)new { type = "image/png" }
             }, cancellationToken).ConfigureAwait(false);
             if (!result.TryGetProperty("data", out var dataEl) || dataEl.ValueKind != JsonValueKind.String) return null;
             return dataEl.GetBytesFromBase64();
+        }
+        catch (GeckoBiDiException) when (live)
+        {
+            _motionFormatUnavailable = true;
+            return await CaptureFrameAsync(context, false, cancellationToken).ConfigureAwait(false);
         }
         catch (GeckoBiDiException) { return null; }
         catch (FormatException) { return null; }
@@ -623,6 +653,47 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             FireAndForget(() => SendVoidAsync("input.releaseActions", new { context = RequireContext() }, _lifetime.Token));
             return;
         }
+        if (args.Type is "mouseMoved" or "mouseWheel" && args.Buttons == 0)
+        {
+            QueueMotion(args);
+            return;
+        }
+        FireAndForget(() => DispatchMouseAsync(args, syntheticDrop));
+    }
+
+    private void QueueMotion(ChromiumMouseArgs args)
+    {
+        var generation = Interlocked.Read(ref _documentGeneration);
+        lock (_queueGate)
+        {
+            if (_motion is { } pending && pending.Generation == generation &&
+                pending.Last.Type == args.Type && pending.Last.Modifiers == args.Modifiers)
+            {
+                if (args.Type == "mouseMoved") { pending.Last = args; return; }
+                if (Math.Abs(pending.Last.X - args.X) < 1 && Math.Abs(pending.Last.Y - args.Y) < 1 &&
+                    Math.Sign(pending.Last.DeltaY) == Math.Sign(args.DeltaY) &&
+                    Math.Sign(pending.Last.DeltaX) == Math.Sign(args.DeltaX))
+                {
+                    pending.Last = args with { DeltaX = pending.Last.DeltaX + args.DeltaX, DeltaY = pending.Last.DeltaY + args.DeltaY };
+                    return;
+                }
+            }
+            var next = new Motion(args, generation);
+            _ = ObserveAsync(Enqueue(async () =>
+            {
+                ChromiumMouseArgs gesture;
+                lock (_queueGate)
+                {
+                    if (ReferenceEquals(_motion, next)) _motion = null;
+                    gesture = next.Last;
+                }
+                if (Current(generation)) await DispatchMouseAsync(gesture, null).ConfigureAwait(false);
+            }, next));
+        }
+    }
+
+    private async Task DispatchMouseAsync(ChromiumMouseArgs args, (double X, double Y, double X2, double Y2)? syntheticDrop)
+    {
         var button = args.Button switch { "middle" => 1, "right" => 2, "back" => 3, "forward" => 4, _ => 0 };
         object[]? pointerActions = args.Type switch
         {
@@ -631,53 +702,49 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             "mouseReleased" => new object[] { PointerMove(args.X, args.Y), PointerButton("pointerUp", button) },
             _ => null
         };
-        var type = args.Type;
-        FireAndForget(async () =>
+        var context = RequireContext();
+        if (args.Type == "mouseWheel")
         {
-            var context = RequireContext();
-            if (type == "mouseWheel")
+            await SendVoidAsync("input.performActions", new Dictionary<string, object?>
             {
-                await SendVoidAsync("input.performActions", new Dictionary<string, object?>
+                ["context"] = context,
+                ["actions"] = new object[]
                 {
-                    ["context"] = context,
-                    ["actions"] = new object[]
+                    new Dictionary<string, object?>
                     {
-                        new Dictionary<string, object?>
+                        ["type"] = "wheel", ["id"] = "wheel",
+                        ["actions"] = new object[]
                         {
-                            ["type"] = "wheel", ["id"] = "wheel",
-                            ["actions"] = new object[]
+                            new Dictionary<string, object?>
                             {
-                                new Dictionary<string, object?>
-                                {
-                                    // Firefox BiDi wheel coordinates and deltas are integer-valued.
-                                    ["type"] = "scroll", ["x"] = (int)Math.Round(args.X), ["y"] = (int)Math.Round(args.Y),
-                                    ["deltaX"] = (int)Math.Round(args.DeltaX), ["deltaY"] = (int)Math.Round(args.DeltaY), ["duration"] = 80
-                                }
+                                // Firefox BiDi wheel coordinates and deltas are integer-valued.
+                                ["type"] = "scroll", ["x"] = (int)Math.Round(args.X), ["y"] = (int)Math.Round(args.Y),
+                                ["deltaX"] = (int)Math.Round(args.DeltaX), ["deltaY"] = (int)Math.Round(args.DeltaY), ["duration"] = 0
                             }
                         }
                     }
-                }, _lifetime.Token).ConfigureAwait(false);
-            }
-            else if (pointerActions is not null)
+                }
+            }, _lifetime.Token).ConfigureAwait(false);
+        }
+        else if (pointerActions is not null)
+        {
+            await SendVoidAsync("input.performActions", new Dictionary<string, object?>
             {
-                await SendVoidAsync("input.performActions", new Dictionary<string, object?>
+                ["context"] = context,
+                ["actions"] = new object[]
                 {
-                    ["context"] = context,
-                    ["actions"] = new object[]
+                    new Dictionary<string, object?>
                     {
-                        new Dictionary<string, object?>
-                        {
-                            ["type"] = "pointer", ["id"] = "mouse",
-                            ["parameters"] = new Dictionary<string, object?> { ["pointerType"] = "mouse" },
-                            ["actions"] = pointerActions
-                        }
+                        ["type"] = "pointer", ["id"] = "mouse",
+                        ["parameters"] = new Dictionary<string, object?> { ["pointerType"] = "mouse" },
+                        ["actions"] = pointerActions
                     }
-                }, _lifetime.Token).ConfigureAwait(false);
-            }
-            if (syntheticDrop is { } drop)
-                await TrySyntheticDragDropAsync(drop.X, drop.Y, drop.X2, drop.Y2).ConfigureAwait(false);
-        });
-        RequestCapture();
+                }
+            }, _lifetime.Token).ConfigureAwait(false);
+        }
+        if (syntheticDrop is { } drop)
+            await TrySyntheticDragDropAsync(drop.X, drop.Y, drop.X2, drop.Y2).ConfigureAwait(false);
+        InputSettled();
     }
 
     // Firefox's BiDi pointer synthesis starts dragstart but does not reliably continue the
@@ -705,7 +772,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
 
     private static Dictionary<string, object?> PointerMove(double x, double y) => new()
     {
-        ["type"] = "pointerMove", ["x"] = (int)Math.Floor(x), ["y"] = (int)Math.Floor(y), ["origin"] = "viewport"
+        ["type"] = "pointerMove", ["x"] = (int)Math.Floor(x), ["y"] = (int)Math.Floor(y), ["origin"] = "viewport", ["duration"] = 0
     };
 
     private static Dictionary<string, object?> PointerButton(string type, int button) => new()
@@ -736,26 +803,16 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             var value = _pressedKeys.Remove(args.Key, out var stored) ? stored : GeckoKeyMap.ToWebDriverKey(args);
             FireAndForget(() => SendKeyActionAsync("keyUp", value));
         }
-        if (args.Type is "keyDown" or "keyUp") RequestCapture();
     }
 
     private async Task SendKeyActionAsync(string type, string value)
     {
-        await SendVoidAsync("input.performActions", new Dictionary<string, object?>
+        await SendVoidAsync("input.performActions", new
         {
-            ["context"] = RequireContext(),
-            ["actions"] = new object[]
-            {
-                new Dictionary<string, object?>
-                {
-                    ["type"] = "key", ["id"] = "keyboard",
-                    ["actions"] = new object[]
-                    {
-                        new Dictionary<string, object?> { ["type"] = type, ["value"] = value }
-                    }
-                }
-            }
+            context = RequireContext(),
+            actions = new[] { new { type = "key", id = "keyboard", actions = new[] { new { type, value } } } }
         }, _lifetime.Token).ConfigureAwait(false);
+        InputSettled();
     }
 
     private static bool TryGetClipboardAction(ChromiumKeyArgs args, out ChromiumContextAction action)
@@ -780,8 +837,11 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         }
         _lastKeyText = null;
         var text = args.Text;
-        FireAndForget(() => InsertTextAsync(text));
-        RequestCapture();
+        FireAndForget(async () =>
+        {
+            await InsertTextAsync(text).ConfigureAwait(false);
+            InputSettled();
+        });
     }
 
     private Task InsertTextAsync(string text) => EvaluateStringAsync(

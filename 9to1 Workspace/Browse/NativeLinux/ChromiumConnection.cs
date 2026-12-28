@@ -60,6 +60,9 @@ internal sealed class ChromiumConnection : IChromiumEndpoint
             RedirectStandardError = true,
             CreateNoWindow = true
         };
+        var display = await LinuxBrowserDisplay.CurrentAsync(cancellationToken).ConfigureAwait(false);
+        if (display != null)
+            start.ArgumentList.Add("--force-device-scale-factor=" + display.Scale.ToString(System.Globalization.CultureInfo.InvariantCulture));
         foreach (var argument in ChromiumArguments.Build(_profileDirectory, _binaryPath)) start.ArgumentList.Add(argument);
 
         var endpoint = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);

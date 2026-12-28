@@ -187,6 +187,12 @@ internal sealed class GeckoConnection : IGeckoEndpoint
         start.ArgumentList.Add("0");
         start.ArgumentList.Add("about:blank");
         ApplyMinimalEnvironment(start, _runtime);
+        var display = await LinuxBrowserDisplay.CurrentAsync(cancellationToken).ConfigureAwait(false);
+        if (display != null)
+        {
+            start.Environment["MOZ_HEADLESS_WIDTH"] = display.Width.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            start.Environment["MOZ_HEADLESS_HEIGHT"] = display.Height.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
 
         var endpoint = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         Process process;

@@ -217,8 +217,13 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             // awaited step so a capture failure still surfaces truthfully.
             _stage = "capture";
             await StartCaptureAsync(_viewport, cancellationToken).ConfigureAwait(false);
-            lock (_gate) _viewportReady = true;
-            if (_view is ChromiumEngineSurface actualSurface) OnViewportChanged(actualSurface, actualSurface.RequestedViewport);
+            lock (_gate)
+            {
+                _viewportReady = true;
+                if (_view is ChromiumEngineSurface actualSurface && actualSurface.RequestedViewport != _viewport)
+                    _pendingViewport = actualSurface.RequestedViewport;
+                SchedulePresentationLocked();
+            }
             RequestSettledCapture();
 
             Publish(_state with { Status = "Chromium page is ready." });
@@ -257,7 +262,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         // screens. The debounced lossless capture handles settled content.
         await SendVoidAsync("Page.startScreencast", new Dictionary<string, object?>
         {
-            ["format"] = "jpeg", ["quality"] = 100, ["maxWidth"] = viewport.ScaledCaptureWidth,
+            ["format"] = "jpeg", ["quality"] = 92, ["maxWidth"] = viewport.ScaledCaptureWidth,
             ["maxHeight"] = viewport.ScaledCaptureHeight, ["everyNthFrame"] = 1
         }, token).ConfigureAwait(false);
         lock (_gate) _captureActive = true;
@@ -267,13 +272,10 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
     private bool _captureActive = true;
     private bool _visibilityPending;
 
-    /// <summary>Suspends frame streaming while this tab is not the visible page, and restores it when
-    /// it becomes visible. Without this, every hidden web tab in a multi-tab window kept streaming
-    /// full-window JPEG frames that the owning surface turned into images on the UI thread forever;
-    /// the owner's 29 October report - "when I do get in, the whole UI becomes extremely laggy and
-    /// unresponsive" - is that, with the live window measured at 2850x1820 and 17 tabs restored.
-    /// Toggles are queued through the same single-flight input channel the viewport uses, so a toggle
-    /// can never race a viewport change or a teardown.</summary>
+    // Resize and visibility share one owner. The old independent drains could
+    // leave a resize stranded behind a tab switch, or resume a now hidden tab.
+    private readonly SemaphoreSlim _presentation = new(1, 1);
+
     public void SetBrowsePageVisible(bool visible)
     {
         lock (_gate)
@@ -281,89 +283,94 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             if (_retiring || _disposed || _pageVisible == visible) return;
             _pageVisible = visible;
             _visibilityPending = true;
-            if (!_viewportReady || _viewportUpdate is { IsCompleted: false }) return;
-            var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            try { _viewportUpdate = QueueInputAsync(() => DrainVisibilityAsync(start.Task)); }
-            catch { start.TrySetCanceled(); throw; }
-            start.SetResult();
+            SchedulePresentationLocked();
         }
-    }
-
-    private async Task DrainVisibilityAsync(Task start)
-    {
-        await start.ConfigureAwait(false);
-        try
-        {
-            bool visible; ChromiumViewport viewport;
-            lock (_gate)
-            {
-                if (_retiring || _disposed) { _viewportUpdate = null; return; }
-                _visibilityPending = false;
-                visible = _pageVisible; viewport = _viewport;
-            }
-            if (visible)
-            {
-                await SetViewportMetricsAsync(viewport, CancellationToken.None).ConfigureAwait(false);
-                await StartCaptureAsync(viewport, CancellationToken.None).ConfigureAwait(false);
-                RequestSettledCapture();
-            }
-            else if (_captureActive)
-            {
-                await SendVoidAsync("Page.stopScreencast", null, CancellationToken.None).ConfigureAwait(false);
-                lock (_gate) _captureActive = false;
-            }
-        }
-        catch
-        {
-            // A failed toggle must not fault the input queue; the next visibility change retries it and
-            // the page stays correct either way. The failure is recorded rather than swallowed silently.
-            EmitDiagnostic("capture visibility toggle failed; capture state will be retried on the " +
-                "next visibility or viewport change");
-        }
-        finally { lock (_gate) if (!_visibilityPending) _viewportUpdate = null; }
     }
 
     private void OnViewportChanged(object? sender, ChromiumViewport viewport)
     {
         lock (_gate)
         {
-            if (_retiring || _disposed || viewport == _viewport && _pendingViewport is null) return;
+            if (_retiring || _disposed) return;
             _pendingViewport = viewport;
             _lastKeyText = null;
-            if (!_viewportReady || _viewportUpdate is { IsCompleted: false }) return;
-            var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            try { _viewportUpdate = QueueInputAsync(() => DrainViewportsAsync(start.Task)); }
-            catch { start.TrySetCanceled(); throw; }
-            start.SetResult();
+            SchedulePresentationLocked();
         }
     }
 
-    private async Task DrainViewportsAsync(Task start)
+    private void SchedulePresentationLocked()
+    {
+        if (!_viewportReady || _viewportUpdate != null || (!_visibilityPending && _pendingViewport == null)) return;
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try { _viewportUpdate = QueueInputAsync(() => DrainPresentationAsync(start.Task)); }
+        catch { start.TrySetCanceled(); throw; }
+        start.SetResult();
+    }
+
+    private async Task DrainPresentationAsync(Task start)
     {
         await start.ConfigureAwait(false);
+        var retries = 0;
         try
         {
             while (true)
             {
-                ChromiumViewport next;
-                lock (_gate)
+                await _presentation.WaitAsync().ConfigureAwait(false);
+                try
                 {
-                    if (_retiring || _disposed || _pendingViewport is not { } pending)
-                    { _viewportUpdate = null; return; }
-                    next = pending; _pendingViewport = null;
+                    bool visible, active, resize;
+                    ChromiumViewport next;
+                    lock (_gate)
+                    {
+                        if (_retiring || _disposed || (!_visibilityPending && _pendingViewport == null)) return;
+                        next = _pendingViewport ?? _viewport;
+                        _pendingViewport = null;
+                        _visibilityPending = false;
+                        visible = _pageVisible;
+                        active = _captureActive;
+                        resize = _viewport != next;
+                    }
+                    if (active && (!visible || resize))
+                    {
+                        await SendVoidAsync("Page.stopScreencast", null, CancellationToken.None).ConfigureAwait(false);
+                        lock (_gate) _captureActive = false;
+                    }
+                    if (resize || visible && !active)
+                    {
+                        await SetViewportMetricsAsync(next, CancellationToken.None).ConfigureAwait(false);
+                        lock (_gate) _viewport = next;
+                    }
+                    lock (_gate)
+                        if (!_pageVisible || _retiring || _pendingViewport != null) continue;
+                    if (!_captureActive) await StartCaptureAsync(next, CancellationToken.None).ConfigureAwait(false);
+                    RequestSettledCapture();
+                    retries = 0;
                 }
-                if (next == _viewport) continue;
-                await SendVoidAsync("Page.stopScreencast", null, CancellationToken.None).ConfigureAwait(false);
-                await SetViewportMetricsAsync(next, CancellationToken.None).ConfigureAwait(false);
-                // A hidden tab has no visible frame to produce; resizing while hidden must not restart
-                // streaming. The visibility toggle restarts it when the tab is shown again.
-                bool visibleNow; lock (_gate) { visibleNow = _pageVisible; _captureActive = false; }
-                if (visibleNow) await StartCaptureAsync(next, CancellationToken.None).ConfigureAwait(false);
-                lock (_gate) _viewport = next;
-                if (visibleNow) RequestSettledCapture();
+                catch (ChromiumCdpException) when (!_retiring)
+                {
+                    if (++retries > 2)
+                    {
+                        EmitDiagnostic("The renderer did not acknowledge the viewport change.");
+                        return;
+                    }
+                    lock (_gate)
+                    {
+                        _pendingViewport ??= (_view as ChromiumEngineSurface)?.RequestedViewport ?? _viewport;
+                        _visibilityPending = true;
+                    }
+                    await Task.Delay(35 * retries).ConfigureAwait(false);
+                }
+                finally { _presentation.Release(); }
             }
         }
-        catch { lock (_gate) _viewportUpdate = null; throw; }
+        finally
+        {
+            lock (_gate)
+            {
+                _viewportUpdate = null;
+                if (!_retiring && !_disposed) SchedulePresentationLocked();
+            }
+        }
     }
 
     // ---- IEmbeddedBrowserHost ----
@@ -539,14 +546,15 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         for (var attempt = 0; attempt < 5; attempt++)
         {
             await Task.Delay(40 << attempt).ConfigureAwait(false);
-            ChromiumViewport viewport;
-            lock (_gate)
-            {
-                if (!_pageVisible || _retiring || generation != _documentGeneration) return;
-                viewport = _frameViewport;
-            }
+            await _presentation.WaitAsync().ConfigureAwait(false);
             try
             {
+                ChromiumViewport viewport;
+                lock (_gate)
+                {
+                    if (!_pageVisible || _retiring || generation != _documentGeneration) return;
+                    viewport = _frameViewport;
+                }
                 await SendVoidAsync("Page.bringToFront", null, CancellationToken.None).ConfigureAwait(false);
                 await SendVoidAsync("Page.stopScreencast", null, CancellationToken.None).ConfigureAwait(false);
                 lock (_gate)
@@ -563,6 +571,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
                 if (attempt == 4 && generation == Interlocked.Read(ref _documentGeneration))
                     Crash("Chromium could not display the restored page. Reload to try again.");
             }
+            finally { _presentation.Release(); }
         }
     }
 
@@ -699,19 +708,28 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         }
         try
         {
-            var jpeg = data.GetBytesFromBase64();
             if (_view is ChromiumEngineSurface surface)
             {
-                ChromiumViewport expected; lock (_gate) expected = _frameViewport;
-                surface.PresentFrame(jpeg, MatchScreencastViewport(parameters, expected));
+                ChromiumViewport expected;
+                lock (_gate)
+                {
+                    if (!_pageVisible || _retiring || _disposed) return;
+                    expected = _frameViewport;
+                }
+                // Old compositor frames, including screenshot resizes, must
+                // never replace the last correctly sized, interactive frame.
+                if (expected != surface.RequestedViewport || MatchScreencastViewport(parameters, expected) == null) return;
+                surface.PresentFrame(data.GetBytesFromBase64(), expected);
             }
-            else _view.PresentFrame(jpeg);
+            else _view.PresentFrame(data.GetBytesFromBase64());
+            RequestSettledCapture();
         }
         catch (FormatException) { EmitDiagnostic("invalid screencast frame"); }
-        Interlocked.Increment(ref _contentRevision);
-        Volatile.Write(ref _lastFrameTimestamp, Stopwatch.GetTimestamp());
-        EnsureSettledPump();
-        _ = QueueInputAsync(() => SendVoidAsync("Page.screencastFrameAck", new Dictionary<string, object?> { ["sessionId"] = session.GetInt32() }, CancellationToken.None));
+        finally
+        {
+            _ = QueueInputAsync(() => SendVoidAsync("Page.screencastFrameAck",
+                new Dictionary<string, object?> { ["sessionId"] = session.GetInt32() }, CancellationToken.None));
+        }
     }
 
     // CDP supplies device dimensions in DIP with each frame. Matching those dimensions
@@ -771,13 +789,12 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             var result = await SendCommandAsync("Page.captureScreenshot", new Dictionary<string, object?>
             {
                 ["format"] = "png",
+                ["optimizeForSpeed"] = true,
                 ["fromSurface"] = true,
                 ["captureBeyondViewport"] = false
             }, timeout.Token).ConfigureAwait(false);
             if (!result.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.String) return null;
-            var base64 = data.GetString();
-            if (string.IsNullOrEmpty(base64)) return null;
-            return Convert.FromBase64String(base64);
+            return data.GetBytesFromBase64();
         }
         catch (OperationCanceledException) when (!_settledCaptureLifetime.IsCancellationRequested)
         {
