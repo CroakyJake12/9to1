@@ -24,6 +24,14 @@ internal sealed class ChatTranscriptCuiView : ContentControl, IDisposable
     private readonly CuiThemePreferenceContext? _theme;
     private readonly HavenDesktopImageResolver _avatarResolver = new();
     private readonly Func<Guid, Control?>? _generatedContentFactory;
+    // Only this transcript, on the UI thread, can lease the borrowed native
+    // projection for a currently published generated message.
+    private readonly HashSet<GeneratedContentSlot> _attachedGeneratedSlots = [];
+    private readonly Dictionary<Guid, GeneratedContentSlot> _generatedLeases = [];
+    private HashSet<Guid> _publishedGeneratedIds = [];
+    private long _nextGeneratedSlot;
+    private bool _reconcilingGeneratedSlots;
+    private bool _generatedReconcileRequested;
     private readonly object _gate = new();
     private ScrollViewer? _scroll;
     private Task<CuiSceneAvailability>? _show;
@@ -41,7 +49,8 @@ internal sealed class ChatTranscriptCuiView : ContentControl, IDisposable
         var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
         NineToOne.Web.BrowserCanonicalIcons.Register(registry, ResolveTranscriptImage);
         registry.RegisterObjectRenderer("ChatMarkdown", _ => CreateMarkdownView());
-        registry.RegisterObjectRenderer("ChatGeneratedContent", _ => new GeneratedContentSlot(this));
+        registry.RegisterObjectRenderer("ChatGeneratedContent", _ =>
+            new GeneratedContentSlot(this, Interlocked.Increment(ref _nextGeneratedSlot)));
         registry.BindAuthoredControl("chat-transcript-scroll", _ =>
         {
             var container = new CuiContainerControl("Vertical Stack");
@@ -90,7 +99,16 @@ internal sealed class ChatTranscriptCuiView : ContentControl, IDisposable
     internal void SetMessages(IReadOnlyList<ChatTranscriptMessage> messages)
     {
         if (_closing) return;
+        Volatile.Write(ref _publishedGeneratedIds,
+            messages.Where(message => message.HasGeneratedContent).Select(message => message.Id).ToHashSet());
         _bindings.SetMessages(messages);
+        // The actual repeat may remount on the same message identity. Reconcile
+        // only attached authored slots, never a speculative binding-time child.
+        if (_generatedContentFactory is not null)
+        {
+            if (Dispatcher.UIThread.CheckAccess()) ReconcileGeneratedSlots();
+            else Dispatcher.UIThread.Post(ReconcileGeneratedSlots);
+        }
     }
 
     internal void SetContentMaxWidth(double maxWidth)
@@ -138,6 +156,13 @@ internal sealed class ChatTranscriptCuiView : ContentControl, IDisposable
     {
         await start.ConfigureAwait(false);
         await _host.CloseOriginalAsync().ConfigureAwait(false);
+        // Successful actual CUI close is the final presentation lease boundary.
+        // Do not claim success or release a different owner on a failed close.
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            ReconcileGeneratedSlots();
+            _attachedGeneratedSlots.Clear();
+        }).GetTask().ConfigureAwait(false);
     }
 
     public void Dispose()
@@ -194,25 +219,152 @@ internal sealed class ChatTranscriptCuiView : ContentControl, IDisposable
         return null;
     }
 
-    private sealed class GeneratedContentSlot(ChatTranscriptCuiView owner) : ContentControl, ICuiTextBindingTarget
+    private void OnGeneratedSlotAttached(GeneratedContentSlot slot)
     {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_closing) return;
+        _attachedGeneratedSlots.Add(slot);
+        ReconcileGeneratedSlots();
+    }
+
+    private void OnGeneratedSlotDetached(GeneratedContentSlot slot)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        _attachedGeneratedSlots.Remove(slot);
+        ReconcileGeneratedSlots();
+    }
+
+    private void OnGeneratedSlotBindingChanged(GeneratedContentSlot slot)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_attachedGeneratedSlots.Contains(slot)) ReconcileGeneratedSlots();
+    }
+
+    private void ReconcileGeneratedSlots()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_reconcilingGeneratedSlots)
+        {
+            _generatedReconcileRequested = true;
+            return;
+        }
+        _reconcilingGeneratedSlots = true;
+        try
+        {
+            _generatedReconcileRequested = false;
+            ReconcileGeneratedSlotsCore();
+            if (_generatedReconcileRequested)
+            {
+                _generatedReconcileRequested = false;
+                ReconcileGeneratedSlotsCore();
+            }
+        }
+        finally { _reconcilingGeneratedSlots = false; }
+        if (_generatedReconcileRequested)
+            Dispatcher.UIThread.Post(ReconcileGeneratedSlots, DispatcherPriority.Background);
+    }
+
+    private void ReconcileGeneratedSlotsCore()
+    {
+        var published = Volatile.Read(ref _publishedGeneratedIds);
+        var eligible = _closing ? new Dictionary<Guid, GeneratedContentSlot>() :
+            _attachedGeneratedSlots.Where(slot => slot.MessageId is { } id && published.Contains(id))
+                .GroupBy(slot => slot.MessageId!.Value)
+                .ToDictionary(group => group.Key, group => group.MaxBy(slot => slot.Ordinal)!);
+
+        // A repeat/conditional replacement can be constructed before the old
+        // row has released its native child. Directly revoke the OLD exact
+        // lease first. A delayed old detach cannot remove a replacement lease.
+        foreach (var (id, old) in _generatedLeases.ToArray())
+        {
+            if (eligible.TryGetValue(id, out var winner) && ReferenceEquals(winner, old)) continue;
+            _generatedLeases.Remove(id);
+            old.ReleaseProjection();
+        }
+
+        foreach (var (id, slot) in eligible)
+        {
+            var projection = _generatedContentFactory?.Invoke(id);
+            if (_generatedLeases.TryGetValue(id, out var current) && ReferenceEquals(current, slot) &&
+                ReferenceEquals(slot.LeasedProjection, projection)) continue;
+            if (_generatedLeases.Remove(id, out var replaced))
+                replaced.ReleaseProjection();
+            if (projection is null) continue;
+            // Only a lease this transcript actually owned may be revoked.
+            // Never steal a foreign visual or strip its logical parent.
+            if (projection.GetVisualParent() is not null || projection.Parent is not null)
+                throw new InvalidOperationException("The original generated projection still belongs to a different visual owner.");
+            // Retain the exact lease before native attachment callbacks can
+            // re-enter. On failure release only this same attempted child and
+            // retain independent cleanup failure rather than hiding it.
+            _generatedLeases.Add(id, slot);
+            try { slot.AcquireProjection(projection); }
+            catch (Exception cause)
+            {
+                _generatedLeases.Remove(id);
+                try
+                {
+                    if (ReferenceEquals(slot.LeasedProjection, projection)) slot.ReleaseProjection();
+                }
+                catch (Exception cleanup)
+                {
+                    throw new AggregateException("Generated projection acquisition and its original release failed.", cause, cleanup);
+                }
+                throw;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Opaque CUI authored Object hosting one private synchronous Decorator lease.
+    /// Do not derive from ContentControl/Decorator: the CUI loader recursively
+    /// retires those authored child trees on repeat removal. The actual generated
+    /// content is BORROWED from its original domain mount, not a child that this
+    /// transcript loader can dispose, recreate, or acquire actions from.
+    /// </summary>
+    private sealed class GeneratedContentSlot : Control, ICuiTextBindingTarget
+    {
+        private readonly ChatTranscriptCuiView _owner;
+        private readonly Decorator _leasePresenter = new();
         private string _idText = string.Empty;
+
+        public GeneratedContentSlot(ChatTranscriptCuiView owner, long ordinal)
+        {
+            _owner = owner;
+            Ordinal = ordinal;
+            ((ISetLogicalParent)_leasePresenter).SetParent(this);
+            VisualChildren.Add(_leasePresenter);
+            LogicalChildren.Add(_leasePresenter);
+            AttachedToVisualTree += (_, _) => _owner.OnGeneratedSlotAttached(this);
+            DetachedFromVisualTree += (_, _) => _owner.OnGeneratedSlotDetached(this);
+        }
+
+        internal long Ordinal { get; }
+        internal Guid? MessageId { get; private set; }
+        internal Control? LeasedProjection => _leasePresenter.Child;
 
         public string Text
         {
             get => _idText;
             set
             {
-                if (string.Equals(_idText, value, StringComparison.Ordinal)) return;
-                _idText = value ?? string.Empty;
-                if (owner._closing || owner._generatedContentFactory is null ||
-                    !Guid.TryParseExact(_idText, "N", out var messageId))
-                {
-                    Content = null;
-                    return;
-                }
-                Content = owner._generatedContentFactory(messageId);
+                var normalized = value ?? string.Empty;
+                if (string.Equals(_idText, normalized, StringComparison.Ordinal)) return;
+                _idText = normalized;
+                MessageId = Guid.TryParseExact(_idText, "N", out var id) ? id : null;
+                _owner.OnGeneratedSlotBindingChanged(this);
             }
         }
+
+        // Decorator.Child mutates the actual logical AND visual child directly,
+        // unlike a lazy ContentPresenter that may still hold yesterday's child
+        // until its next measure/layout pass.
+        internal void AcquireProjection(Control actual) => _leasePresenter.Child = actual;
+        internal void ReleaseProjection() => _leasePresenter.Child = null;
+
+        protected override Size MeasureOverride(Size availableSize) =>
+            LayoutHelper.MeasureChild(_leasePresenter, availableSize, default);
+        protected override Size ArrangeOverride(Size finalSize) =>
+            LayoutHelper.ArrangeChild(_leasePresenter, finalSize, default);
     }
 }
