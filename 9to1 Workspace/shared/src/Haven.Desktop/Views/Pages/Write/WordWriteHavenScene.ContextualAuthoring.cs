@@ -80,9 +80,12 @@ internal sealed partial class WordWriteHavenScene
         var caption = Field("Write.Media.Caption", "Image caption", "Caption…");
         caption.Text = media.Caption;
         card.Add(caption);
+        var wrapChanged = false;
         void SaveProperties()
         {
-            var wrapping = wrap.SelectedItem ?? media.Wrapping;
+            // Preserve an imported wrapping value that is not in this UI's
+            // choices until the user explicitly selects a replacement.
+            var wrapping = wrapChanged ? wrap.SelectedItem ?? media.Wrapping : media.Wrapping;
             if (alt.Text != media.AltText || caption.Text != media.Caption || wrapping != media.Wrapping)
                 editor.UpdateMedia(alt.Text, caption.Text, wrapping);
         }
@@ -93,7 +96,7 @@ internal sealed partial class WordWriteHavenScene
                 SaveProperties();
         }
         // Retain edits even if the user dismisses the popup rather than pressing Apply.
-        wrap.SelectionChanged += (_, _) => OwnOriginalCallback(PublishProperties);
+        wrap.SelectionChanged += (_, _) => OwnOriginalCallback(() => { wrapChanged = true; PublishProperties(); });
         alt.TextChanged += (_, _) => OwnOriginalCallback(PublishProperties);
         caption.TextChanged += (_, _) => OwnOriginalCallback(PublishProperties);
         var apply = Btn("Write.Media.ApplyProperties", "Done", ButtonVariant.Primary);
