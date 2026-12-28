@@ -853,9 +853,12 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             // Only text the flush genuinely ACKNOWLEDGED may be cleared, and ownership only moves
             // to the incoming conversation when the composer really is empty: newer typing (or a
             // failed send's restored text) keeps its own outgoing owner.
-            if (outbound.Outgoing.Target.Id != conversation.Id &&
+            if ((outbound.Outgoing.Target.Id != conversation.Id || UsesExactOriginalDraftWrite(conversation)) &&
                 Volatile.Read(ref _originalComposerRevision) == outbound.Revision &&
                 string.Equals(_composerInput.Text, outbound.ComposerText, StringComparison.Ordinal))
+                // An explicit same-id reopen must also restore its newly admitted
+                // durable value. Never replace the baseline while retaining a stale
+                // nonempty composer from the superseded owner.
                 ClearOriginalComposerDraft();
             CommitOriginalDraftTransitionOwnership(conversation, outbound);
             if (outbound.Outgoing.Target.IsTemporary && outbound.Outgoing.Target.Id != conversation.Id)
