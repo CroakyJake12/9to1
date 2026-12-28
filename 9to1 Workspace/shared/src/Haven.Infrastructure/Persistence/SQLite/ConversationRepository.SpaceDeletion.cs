@@ -1,11 +1,12 @@
 using System.Text.Json;
+using System.Runtime.CompilerServices;
 using Haven.Application;
 using Haven.Core;
 using Microsoft.Data.Sqlite;
 
 namespace Haven.Infrastructure;
 
-public sealed partial class ConversationRepository
+public sealed partial class ConversationRepository : ISpaceDeletionConversationSourceIssuer
 {
     /// <summary>Bind the SAME actual conversation repository and protected SQLite owner.
     /// No new database, actor, ownership or privilege is produced by this binding.
@@ -31,6 +32,17 @@ public sealed partial class ConversationRepository
         return new SpaceDeletionSource(this, sameStore, expectedStore, actor, admittedSpaceId, admission, scope, retain);
     }
 
+    public bool IsIssuedOriginalSpaceDeletionSource(ISpaceDeletionConversationSource source,
+        ISpaceDeletionWriteAuthority sameAdmissionAuthority) =>
+        source is SpaceDeletionSource actual && actual.IsOriginalRepository(this) &&
+        actual.HasOriginalAdmissionAuthority(sameAdmissionAuthority);
+
+    public bool IsIssuedOriginalMembershipPage(ISpaceDeletionConversationSource source, ConversationSpaceMembershipPage page) =>
+        source is SpaceDeletionSource actual && actual.IsOriginalRepository(this) && actual.IsOriginalPage(page);
+
+    public bool IsIssuedOriginalDetachReceipt(ISpaceDeletionConversationSource source, SpaceConversationDetachReceipt receipt) =>
+        source is SpaceDeletionSource actual && actual.IsOriginalRepository(this) && actual.IsOriginalReceipt(receipt);
+
     private bool HasOriginalSpaceDeletionStore(CanonicalSqliteOriginalStoreOwner actual) =>
         actual.HasOriginalDatabase(factory);
 
@@ -41,34 +53,45 @@ public sealed partial class ConversationRepository
     {
         private const int MaximumRows = 1000;
         private const string ReceiptPrefix = "canonical.space-deletion.detach.v1.";
+        private readonly ConditionalWeakTable<ConversationSpaceMembershipPage, object> _issuedPages = new();
+        private readonly ConditionalWeakTable<SpaceConversationDetachReceipt, object> _issuedReceipts = new();
         public ResourceStoreIdentity StoreIdentity => expectedStore;
         public string ProfileId => actor.ProfileId;
+        public AuthenticatedResourceActor Actor => actor;
         public Guid SpaceId => admittedSpaceId;
+        public bool IsOriginalRepository(ConversationRepository actual) => ReferenceEquals(repository, actual);
+        public bool HasOriginalAdmissionAuthority(ISpaceDeletionWriteAuthority actual) => ReferenceEquals(admission, actual);
+        public bool IsOriginalPage(ConversationSpaceMembershipPage actual) => actual is not null && _issuedPages.TryGetValue(actual, out _);
+        public bool IsOriginalReceipt(SpaceConversationDetachReceipt actual) => actual is not null && _issuedReceipts.TryGetValue(actual, out _);
 
-        public Task<ConversationSpaceMembershipPage> ReadMembershipAsync(Guid spaceId, CancellationToken token)
+        public async Task<ConversationSpaceMembershipPage> ReadMembershipAsync(Guid spaceId, CancellationToken token)
         {
             if (spaceId != admittedSpaceId)
                 throw new UnauthorizedAccessException("The bound deletion source belongs to another Space.");
-            return WithLeaseAsync<ConversationSpaceMembershipPage>(false, async (lease, source) =>
+            var actual = await WithLeaseAsync<ConversationSpaceMembershipPage>(false, async (lease, source) =>
             {
                 if (!Matches(lease))
                     return new(ConversationSpaceReadStatus.StoreMismatch, expectedStore, spaceId, [], false);
-                if (!await Admit(source, spaceId, null, [], null, ConversationSpaceCommitPhase.Admission, token).ConfigureAwait(false))
+                if (!await Admit(source, spaceId, null, [], null, ConversationSpaceCommitPhase.Admission, null, token).ConfigureAwait(false))
                     return new(ConversationSpaceReadStatus.AdmissionRejected, expectedStore, spaceId, [], false);
                 var rows = await ReadRowsAsync(lease, source, spaceId, token).ConfigureAwait(false);
                 await source.Read(() => lease.RevalidateWithinSourceAsync(source.Run, source.Retain, token)).ConfigureAwait(false);
-                if (!await Admit(source, spaceId, null, [], null, ConversationSpaceCommitPhase.Publication, token).ConfigureAwait(false))
+                if (!await Admit(source, spaceId, null, [], null, ConversationSpaceCommitPhase.Publication, null, token).ConfigureAwait(false))
                     return new(ConversationSpaceReadStatus.AdmissionRejected, expectedStore, spaceId, [], false);
                 return new ConversationSpaceMembershipPage(ConversationSpaceReadStatus.Available,
                     expectedStore, spaceId, Array.AsReadOnly(rows.Take(MaximumRows).ToArray()), rows.Count > MaximumRows);
-            }, token);
+            }, token).ConfigureAwait(false);
+            if (actual.Status == ConversationSpaceReadStatus.Available && !actual.HasMore)
+                _issuedPages.Add(actual, this);
+            return actual;
         }
 
-        public Task<SpaceConversationDetachResult> DetachAsync(SpaceDeletionOperation operation,
-            IReadOnlyList<Conversation> expectedRows, CancellationToken token)
+        public async Task<SpaceConversationDetachResult> DetachAsync(SpaceDeletionOperation operation,
+            IReadOnlyList<Conversation> expectedRows, ISpaceDeletionWriteClaim actualClaim, CancellationToken token)
         {
             ArgumentNullException.ThrowIfNull(operation);
             ArgumentNullException.ThrowIfNull(expectedRows);
+            ArgumentNullException.ThrowIfNull(actualClaim);
             if (operation.Stage is not (SpaceDeletionStage.AwaitingConversationDetach or SpaceDeletionStage.Complete) ||
                 operation.SpaceId != admittedSpaceId || operation.OperationId == Guid.Empty ||
                 operation.ArchivedRevision < 2 || operation.RequestedAt == default ||
@@ -78,15 +101,37 @@ public sealed partial class ConversationRepository
             // Bound and retain a single actual caller observation. No paging loop,
             // guessing or protected/system-managed row detachment.
             if (expectedRows.Count > MaximumRows)
-                return Task.FromResult(new SpaceConversationDetachResult(ConversationSpaceCommitStatus.AdmissionRejected));
+                return new(ConversationSpaceCommitStatus.AdmissionRejected);
             var expected = expectedRows.ToArray();
             if (expected.Any(row => !Eligible(row, operation.SpaceId)) ||
-                expected.Select(row => row.Id).Distinct().Count() != expected.Length)
-                return Task.FromResult(new SpaceConversationDetachResult(ConversationSpaceCommitStatus.AdmissionRejected));
+                expected.Select(row => row.Id).Distinct().Count() != expected.Length ||
+                actualClaim.Intent.OperationId != operation.OperationId ||
+                actualClaim.Intent.Space.Id != operation.SpaceId || actualClaim.Intent.Actor != actor ||
+                actualClaim.Intent.Binding != operation.Authority ||
+                !actualClaim.Intent.Membership.Rows.OrderBy(row => row.Id).SequenceEqual(expected.OrderBy(row => row.Id)))
+                return new(ConversationSpaceCommitStatus.AdmissionRejected);
             // A Complete registry stage can only verify its previous durable
             // receipt. It uses a read lease and must never obtain new write
             // authority or create a replacement receipt.
-            return WithLeaseAsync<SpaceConversationDetachResult>(operation.Stage == SpaceDeletionStage.AwaitingConversationDetach, async (lease, source) =>
+            ISpaceDeletionCommitFence? fence = null;
+            if (operation.Stage == SpaceDeletionStage.AwaitingConversationDetach)
+            {
+                // Capture current actual Home claim and both receipts BEFORE
+                // acquiring the SQLite owner transaction, never from inside it.
+                fence = await actualClaim.CaptureFenceAsync(SpaceDeletionCommitStage.DetachConversations,
+                    operation, null, token).ConfigureAwait(false);
+                if (fence is null) return new(ConversationSpaceCommitStatus.AdmissionRejected);
+                if (fence.Stage != SpaceDeletionCommitStage.DetachConversations)
+                {
+                    await fence.DisposeAsync().ConfigureAwait(false);
+                    return new(ConversationSpaceCommitStatus.AdmissionRejected);
+                }
+            }
+            SpaceConversationDetachResult? actual = null;
+            var failures = new List<Exception>();
+            try
+            {
+                actual = await WithLeaseAsync<SpaceConversationDetachResult>(operation.Stage == SpaceDeletionStage.AwaitingConversationDetach, async (lease, source) =>
             {
                 if (!Matches(lease)) return new(ConversationSpaceCommitStatus.StoreMismatch);
                 var changes = Array.AsReadOnly(expected.OrderBy(row => row.Id).Select(row =>
@@ -97,7 +142,7 @@ public sealed partial class ConversationRepository
                     })).ToArray());
                 // The writer lease reserves the original store, but grants no
                 // right to read rows or detach them. Check current authority first.
-                if (!await Admit(source, operation.SpaceId, operation, changes, null, ConversationSpaceCommitPhase.Admission, token).ConfigureAwait(false))
+                if (!await Admit(source, operation.SpaceId, operation, changes, null, ConversationSpaceCommitPhase.Admission, actualClaim, token).ConfigureAwait(false))
                     return new(ConversationSpaceCommitStatus.AdmissionRejected);
                 var receipt = await ReadReceiptAsync(lease, source, operation, token).ConfigureAwait(false);
                 var rows = await ReadRowsAsync(lease, source, operation.SpaceId, token).ConfigureAwait(false);
@@ -108,7 +153,7 @@ public sealed partial class ConversationRepository
                     // is complete. Caller must reconcile the actual new state.
                     if (rows.Count != 0) return new(ConversationSpaceCommitStatus.RevisionConflict);
                     await source.Read(() => lease.RevalidateWithinSourceAsync(source.Run, source.Retain, token)).ConfigureAwait(false);
-                    if (!await Admit(source, operation.SpaceId, operation, [], receipt, ConversationSpaceCommitPhase.Publication, token).ConfigureAwait(false))
+                    if (!await Admit(source, operation.SpaceId, operation, [], receipt, ConversationSpaceCommitPhase.Publication, actualClaim, token).ConfigureAwait(false))
                         return new(ConversationSpaceCommitStatus.AdmissionRejected);
                     return new(ConversationSpaceCommitStatus.Committed, receipt);
                 }
@@ -160,11 +205,29 @@ public sealed partial class ConversationRepository
                 // identity are checked before commit. Refusal rolls back the
                 // entire operation, including the receipt. Once committed,
                 // recovery uses the durable receipt instead of replaying effects.
-                if (!await Admit(source, operation.SpaceId, operation, changes, null, ConversationSpaceCommitPhase.Publication, token).ConfigureAwait(false))
+                if (!await Admit(source, operation.SpaceId, operation, changes, null, ConversationSpaceCommitPhase.Publication, actualClaim, token).ConfigureAwait(false))
                     return new(ConversationSpaceCommitStatus.AdmissionRejected);
-                await source.Read(() => lease.CommitOriginalAsync(CancellationToken.None)).ConfigureAwait(false);
+                if (fence is null || !await source.Read(() => fence.ValidateAsync(token).AsTask()).ConfigureAwait(false))
+                    return new(ConversationSpaceCommitStatus.AdmissionRejected);
+                // The actual Home entry is held now. CommitOriginalAsync would
+                // re-enter Home's actor source; the pure pinned commit demands
+                // the SAME held entry and protected physical reservation only.
+                await source.Read(() => lease.CommitPinnedOriginalAsync(fence.DemandCurrent,
+                    CancellationToken.None)).ConfigureAwait(false);
                 return new(ConversationSpaceCommitStatus.Committed, receipt);
-            }, token);
+                }, token).ConfigureAwait(false);
+            }
+            catch (Exception cause) { failures.Add(cause); }
+            // The actual SQLite child and attempted native release have settled
+            // before the held Home entry closes. Failure remains an explicit
+            // recovery outcome, never a successful receipt or another effect.
+            if (fence is not null)
+                try { await fence.DisposeAsync().ConfigureAwait(false); }
+                catch (Exception cause) { failures.Add(cause); }
+            CanonicalSqliteOriginalStoreOwner.Throw(failures);
+            if (actual?.Status == ConversationSpaceCommitStatus.Committed && actual.Receipt is { } received)
+                _issuedReceipts.Add(received, this);
+            return actual ?? throw new InvalidOperationException("No exact Space detach outcome was returned.");
         }
 
         private bool Matches(CanonicalSqliteOriginalStoreLease lease) =>
@@ -178,8 +241,8 @@ public sealed partial class ConversationRepository
         private Task<bool> Admit(CanonicalSqliteOriginalSourceScope source, Guid spaceId,
             SpaceDeletionOperation? operation, IReadOnlyList<ConversationSpaceChange> changes,
             SpaceConversationDetachReceipt? previous, ConversationSpaceCommitPhase phase,
-            CancellationToken token) =>
-            source.Read(() => admission.CheckAsync(new(expectedStore, spaceId, operation, changes, previous, phase), token).AsTask());
+            ISpaceDeletionWriteClaim? actualClaim, CancellationToken token) =>
+            source.Read(() => admission.CheckAsync(new(expectedStore, spaceId, operation, changes, previous, phase, actualClaim), token).AsTask());
 
         private static string ReceiptKey(Guid operationId) => ReceiptPrefix + operationId.ToString("D");
 

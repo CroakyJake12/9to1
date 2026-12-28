@@ -50,7 +50,11 @@ public sealed partial class WorkspaceSessionCoordinator(IWorkspaceSessionReposit
     internal void Register(IWorkspaceSessionSource shell, WorkspaceWindowKind kind, bool queueSave = true)
     {
         ArgumentNullException.ThrowIfNull(shell);
-        lock (_gate) _shells[shell] = kind;
+        lock (_gate)
+        {
+            DemandOriginalSpaceDeletionHostAdmissionUnderGate(shell);
+            _shells[shell] = kind;
+        }
         if (queueSave) QueueSave();
     }
 
@@ -71,7 +75,11 @@ public sealed partial class WorkspaceSessionCoordinator(IWorkspaceSessionReposit
     {
         ArgumentNullException.ThrowIfNull(createTabSnapshot);
         ArgumentNullException.ThrowIfNull(createWindowSnapshot);
-        lock (_gate) _popUps[windowId] = new PopUpRegistration(createTabSnapshot, createWindowSnapshot);
+        lock (_gate)
+        {
+            DemandOriginalSpaceDeletionPopupAdmissionUnderGate(windowId);
+            _popUps[windowId] = new PopUpRegistration(createTabSnapshot, createWindowSnapshot);
+        }
         QueueSave();
     }
 

@@ -19,7 +19,7 @@ public sealed record SpaceConversationDetachResult(
 public sealed record SpaceDeletionConversationAdmissionContext(
     ResourceStoreIdentity StoreIdentity, Guid SpaceId, SpaceDeletionOperation? Operation,
     IReadOnlyList<ConversationSpaceChange> Changes, SpaceConversationDetachReceipt? PreviousReceipt,
-    ConversationSpaceCommitPhase Phase);
+    ConversationSpaceCommitPhase Phase, ISpaceDeletionWriteClaim? OriginalClaim);
 
 /// <summary>Trusted scoped host admission for one actual actor/store/Space
 /// operation. Read admission has a null operation and no effect. The callback
@@ -39,8 +39,9 @@ public interface ISpaceDeletionConversationSource
 {
     ResourceStoreIdentity StoreIdentity { get; }
     string ProfileId { get; }
+    AuthenticatedResourceActor Actor { get; }
     Guid SpaceId { get; }
     Task<ConversationSpaceMembershipPage> ReadMembershipAsync(Guid spaceId, CancellationToken token);
     Task<SpaceConversationDetachResult> DetachAsync(SpaceDeletionOperation operation,
-        IReadOnlyList<Conversation> expectedRows, CancellationToken token);
+        IReadOnlyList<Conversation> expectedRows, ISpaceDeletionWriteClaim actualClaim, CancellationToken token);
 }

@@ -40,19 +40,22 @@ public sealed class SpaceDeletionWorkflow
 {
     private readonly SpaceRegistry _registry;
     private readonly ISpaceDeletionConversationSource _conversations;
-    private readonly ISettingsCommitAdmission _settingsAdmission;
+    private readonly SpaceDeletionOriginalIntentIssuer _intentIssuer;
+    private readonly ISpaceDeletionWriteAuthority _writeAuthority;
     private readonly SpaceDeletionAuthorityBinding _binding;
 
     public SpaceDeletionWorkflow(SpaceRegistry sameRegistry, ISpaceDeletionConversationSource actualConversations,
-        SettingsStoreIdentity actualSettingsStore, ISettingsCommitAdmission actualScopedSettingsAdmission)
+        SettingsStoreIdentity actualSettingsStore, SpaceDeletionOriginalIntentIssuer originalIntentIssuer,
+        ISpaceDeletionWriteAuthority actualWriteAuthority)
     {
         _registry = sameRegistry ?? throw new ArgumentNullException(nameof(sameRegistry));
         _conversations = actualConversations ?? throw new ArgumentNullException(nameof(actualConversations));
         ArgumentNullException.ThrowIfNull(actualSettingsStore);
-        ArgumentNullException.ThrowIfNull(actualScopedSettingsAdmission);
+        _intentIssuer = originalIntentIssuer ?? throw new ArgumentNullException(nameof(originalIntentIssuer));
+        _writeAuthority = actualWriteAuthority ?? throw new ArgumentNullException(nameof(actualWriteAuthority));
         _binding = new(actualSettingsStore, _conversations.StoreIdentity, _conversations.ProfileId);
-        if (!_binding.IsValid) throw new UnauthorizedAccessException("The exact existing settings/conversation-store profile binding is unavailable.");
-        _settingsAdmission = new BoundSettingsAdmission(actualSettingsStore, actualScopedSettingsAdmission);
+        if (!_binding.IsValid || !_intentIssuer.HasOriginalRegistry(_registry))
+            throw new UnauthorizedAccessException("The exact original registry and existing settings/conversation-store profile binding are unavailable.");
     }
 
     /// <summary>Start only from a currently confirmed original Space snapshot,
@@ -71,12 +74,27 @@ public sealed class SpaceDeletionWorkflow
         var current = await _registry.ReadExistingAsync(expected.Id, token).ConfigureAwait(false);
         if (current is null || !MatchesConfirmation(current, expected))
             return Refuse("The confirmed Space changed. Refresh and review deletion again.");
-        var rows = await PrepareRowsAsync(current, originalOwners, token).ConfigureAwait(false);
-        if (rows is null || !Owns(expected.Id, originalOwners))
+        var page = await PrepareRowsAsync(current, originalOwners, token).ConfigureAwait(false);
+        if (page is null || !Owns(expected.Id, originalOwners))
             return Refuse("Space conversations or retained owners could not be settled. Nothing was deleted.");
-        // This is the first durable registry effect. No SQL detach may precede it.
-        var operation = await _registry.BeginDeletionAsync(expected, operationId, _binding, _settingsAdmission, token).ConfigureAwait(false);
-        return await FinishAsync(operation, rows, originalOwners, token).ConfigureAwait(false);
+        var intent = await _intentIssuer.IssueAsync(current, operationId, _binding, _conversations,
+            page, originalOwners, _writeAuthority, null, token).ConfigureAwait(false);
+        return await RunApprovedAsync(intent, null, async claim =>
+        {
+            // The FIRST durable effect is the independently approved registry
+            // archive + resumable operation, never the SQLite detach.
+            SpaceDeletionOperation operation;
+            var fence = await claim.CaptureFenceAsync(SpaceDeletionCommitStage.BeginRegistry, null, null, token).ConfigureAwait(false);
+            if (fence is null) return Refuse("The exact Home deletion WRITE is not currently admitted.");
+            await using (fence)
+            {
+                if (fence.Stage != SpaceDeletionCommitStage.BeginRegistry || !Owns(expected.Id, originalOwners))
+                    return Refuse("The original Space deletion entry changed before any durable effect.");
+                operation = await _registry.BeginDeletionAsync(expected, operationId, _binding, Guard(claim, fence), token).ConfigureAwait(false);
+                originalOwners.RetainOperation(operation);
+            }
+            return await FinishAsync(operation, page.Rows, originalOwners, claim, token).ConfigureAwait(false);
+        }, token).ConfigureAwait(false);
     }
 
     /// <summary>Resume only the exact persisted operation using a fresh current
@@ -97,13 +115,19 @@ public sealed class SpaceDeletionWorkflow
         if (current is null || !Eligible(current) || !current.IsArchived ||
             current.Revision != operation.ArchivedRevision)
             return Pending(operation, null, "The recorded archived Space no longer matches its deletion operation. Review recovery.");
-        var rows = await PrepareRowsAsync(current, originalOwners, token).ConfigureAwait(false);
-        if (rows is null || !Owns(operation.SpaceId, originalOwners))
+        var page = await PrepareRowsAsync(current, originalOwners, token).ConfigureAwait(false);
+        if (page is null || !Owns(operation.SpaceId, originalOwners))
             return Pending(operation, null, "The current exact Space conversations or retained owners could not be settled.");
-        return await FinishAsync(operation, rows, originalOwners, token).ConfigureAwait(false);
+        var intent = await _intentIssuer.IssueAsync(current, operationId, _binding, _conversations,
+            page, originalOwners, _writeAuthority, operation, token).ConfigureAwait(false);
+        return await RunApprovedAsync(intent, operation, async claim =>
+        {
+            originalOwners.RetainOperation(operation);
+            return await FinishAsync(operation, page.Rows, originalOwners, claim, token).ConfigureAwait(false);
+        }, token).ConfigureAwait(false);
     }
 
-    private async Task<IReadOnlyList<Conversation>?> PrepareRowsAsync(SpaceDefinition space,
+    private async Task<ConversationSpaceMembershipPage?> PrepareRowsAsync(SpaceDefinition space,
         ISpaceDeletionRetainedOwnerLease retained, CancellationToken token)
     {
         var prior = await _conversations.ReadMembershipAsync(space.Id, token).ConfigureAwait(false);
@@ -120,23 +144,23 @@ public sealed class SpaceDeletionWorkflow
         if (settled.Rows.Any(row => !expected.TryGetValue(row.Id, out var before) ||
             (before with { UpdatedAt = row.UpdatedAt }) != row || row.UpdatedAt < before.UpdatedAt))
             return null;
-        return Array.AsReadOnly(settled.Rows.ToArray());
+        return settled; // SAME source-issued observation, never a copied caller page.
     }
 
     private async Task<SpaceDeletionWorkflowResult> FinishAsync(SpaceDeletionOperation operation,
-        IReadOnlyList<Conversation> rows, ISpaceDeletionRetainedOwnerLease retained, CancellationToken token)
+        IReadOnlyList<Conversation> rows, ISpaceDeletionRetainedOwnerLease retained,
+        ISpaceDeletionWriteClaim claim, CancellationToken token)
     {
         if (operation.Authority != _binding)
             return Pending(operation, null, "The original deletion owner changed. Recover this exact pending operation.");
-        // From this point Dispose must never reopen a stale retained original
-        // if the writer/receipt outcome becomes uncertain.
-        retained.RetainOperation(operation);
+        // The actual durable operation was privately retained before entering
+        // this method. Dispose must never reopen an uncertain/stale original.
         if (!Owns(operation.SpaceId, retained))
             return Pending(operation, null, "The original deletion owner changed. Recover this exact pending operation.");
         // The physical source revalidates the actual durable operation through
         // its bound pre/publication authority, and returns the SAME durable
         // receipt on crash recovery rather than repeating the SQL effect.
-        var detach = await _conversations.DetachAsync(operation, rows, token).ConfigureAwait(false);
+        var detach = await _conversations.DetachAsync(operation, rows, claim, token).ConfigureAwait(false);
         var receipt = detach.Receipt;
         if (detach.Status != ConversationSpaceCommitStatus.Committed || receipt is null ||
             !MatchesReceipt(receipt, operation))
@@ -148,13 +172,32 @@ public sealed class SpaceDeletionWorkflow
             return Pending(operation, receipt, "Conversation detach is committed, but retained owners have not confirmed reconciliation. Recovery is required.");
         // This is a distinct guarded registry commit. A failure/cancellation
         // leaves the actual SQLite receipt and pending stage for explicit resume.
-        var complete = await _registry.CompleteDeletionAsync(receipt, _settingsAdmission, token).ConfigureAwait(false);
+        SpaceDeletionOperation complete;
+        var completionFence = await claim.CaptureFenceAsync(SpaceDeletionCommitStage.CompleteRegistry,
+            operation, receipt, token).ConfigureAwait(false);
+        if (completionFence is null)
+            return Pending(operation, receipt, "The actual conversation detach is acknowledged; guarded registry completion requires recovery.");
+        await using (completionFence)
+        {
+            if (completionFence.Stage != SpaceDeletionCommitStage.CompleteRegistry || !Owns(operation.SpaceId, retained))
+                return Pending(operation, receipt, "The original registry completion entry changed.");
+            complete = await _registry.CompleteDeletionAsync(receipt, Guard(claim, completionFence), token).ConfigureAwait(false);
+        }
         if (complete.Stage != SpaceDeletionStage.Complete || complete.OperationId != operation.OperationId ||
             complete.SpaceId != operation.SpaceId || complete.ArchivedRevision != operation.ArchivedRevision)
             throw new InvalidDataException("The exact deletion completion receipt was not returned by the registry.");
         if (!Owns(operation.SpaceId, retained))
             return Pending(complete, receipt, "Deletion is recorded, but original selection could not yet be reconciled.");
-        await _registry.ClearDeletedSelectionAsync(operation.OperationId, _binding, _settingsAdmission, token).ConfigureAwait(false);
+        var selectionFence = await claim.CaptureFenceAsync(SpaceDeletionCommitStage.ClearSelection,
+            complete, receipt, token).ConfigureAwait(false);
+        if (selectionFence is null)
+            return Pending(complete, receipt, "Deletion is recorded, but guarded selection reconciliation requires recovery.");
+        await using (selectionFence)
+        {
+            if (selectionFence.Stage != SpaceDeletionCommitStage.ClearSelection || !Owns(operation.SpaceId, retained))
+                return Pending(complete, receipt, "The original selection reconciliation entry changed.");
+            await _registry.ClearDeletedSelectionAsync(operation.OperationId, _binding, Guard(claim, selectionFence), token).ConfigureAwait(false);
+        }
         return new(SpaceDeletionWorkflowStatus.Complete, complete, receipt,
             "Space deletion is acknowledged; its conversations remain saved and detached.");
     }
@@ -192,11 +235,55 @@ public sealed class SpaceDeletionWorkflow
         receipt.ConversationIds.All(id => id != Guid.Empty) &&
         receipt.ConversationIds.Distinct().Count() == receipt.ConversationIds.Count;
 
-    private sealed class BoundSettingsAdmission(SettingsStoreIdentity expected, ISettingsCommitAdmission actual)
-        : ISettingsCommitAdmission
+    private ISettingsCommitAdmission Guard(ISpaceDeletionWriteClaim claim, ISpaceDeletionCommitFence actualFence) =>
+        new BoundSettingsAdmission(_binding.RegistryStore, _writeAuthority, claim, actualFence);
+
+    private sealed class BoundSettingsAdmission(SettingsStoreIdentity expected, ISpaceDeletionWriteAuthority authority,
+        ISpaceDeletionWriteClaim claim, ISpaceDeletionCommitFence fence) : ISettingsCommitAdmission
     {
-        public ValueTask<bool> CheckAsync(SettingsCommitContext context, CancellationToken token) =>
-            context.StoreIdentity == expected ? actual.CheckAsync(context, token) : ValueTask.FromResult(false);
+        public async ValueTask<bool> CheckAsync(SettingsCommitContext context, CancellationToken token)
+        {
+            if (context.StoreIdentity != expected || !authority.IsIssuedOriginalWriteClaim(claim, claim.Intent)) return false;
+            // Conflicting compare-exchange attempts never hold Home. Only
+            // the actual owner's publication under its disk lease acquires the
+            // Home final fence, after any original settings admission checks.
+            if (context.Phase == SettingsCommitPhase.Admission) return true;
+            if (!await fence.ValidateAsync(token).ConfigureAwait(false)) return false;
+            fence.DemandCurrent();
+            return authority.IsIssuedOriginalWriteClaim(claim, claim.Intent);
+        }
+    }
+
+    private async Task<SpaceDeletionWorkflowResult> RunApprovedAsync(SpaceDeletionOriginalIntent intent,
+        SpaceDeletionOperation? recovery, Func<ISpaceDeletionWriteClaim, Task<SpaceDeletionWorkflowResult>> execute,
+        CancellationToken token)
+    {
+        ISpaceDeletionWriteClaim? claim = null;
+        SpaceDeletionWorkflowResult? result = null;
+        var failures = new List<Exception>();
+        try
+        {
+            claim = await _writeAuthority.AcquireOriginalWriteAsync(intent, token).ConfigureAwait(false);
+            if (claim is null)
+                result = recovery is null ? Refuse("The exact Home deletion was not individually approved; nothing was deleted.")
+                    : Pending(recovery, null, "The original deletion recovery was not individually approved.");
+            else if (!_writeAuthority.IsIssuedOriginalWriteClaim(claim, intent) || !ReferenceEquals(claim.Intent, intent))
+                throw new UnauthorizedAccessException("The actual original Home WRITE did not issue the same deletion claim.");
+            else result = await execute(claim).ConfigureAwait(false);
+        }
+        catch (Exception cause) { failures.Add(cause); }
+        bool released = claim is null;
+        if (claim is not null)
+        {
+            try { await claim.SettleAsync(result, CancellationToken.None).ConfigureAwait(false); }
+            catch (Exception cause) { failures.Add(cause); }
+            try { await claim.DisposeAsync().ConfigureAwait(false); released = true; }
+            catch (Exception cause) { failures.Add(cause); }
+        }
+        if (released) _intentIssuer.Retire(intent);
+        if (failures.Count != 0)
+            throw new AggregateException("The original Space deletion, claim or terminal audit remains unresolved; use the exact durable operation for recovery.", failures);
+        return result ?? throw new InvalidOperationException("The original deletion did not return an acknowledged outcome.");
     }
 
     private static SpaceDeletionWorkflowResult Refuse(string message) =>
