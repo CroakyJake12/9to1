@@ -8,7 +8,7 @@ This record is a development handoff, not acceptance. The candidate lives on `do
 - Drawing controls replace the centre formatting group rather than appearing as a second toolbar; pen input latency remains open.
 - Colour swatches remain immediate; the spectrum and hex controls are under an expandable Advanced colour heading. Font results are paged to limit per-open UI construction.
 - Media actions are collected into an options panel with guarded current-object identity, retained property edits, and no implicit replacement of an unknown imported wrapping mode.
-- Context-menu actions have text headings. Named styles expose underline and strikethrough with inherited-format rebasing. Layout's custom-column editor starts with existing column ratios, or 1:1 for a single-column document.
+- Context-menu actions have text headings. Named styles expose underline, strikethrough and paragraph alignment with inherited-format rebasing. Layout's custom-column editor starts with existing column ratios, or 1:1 for a single-column document.
 
 The owner requires a rendered app, ordinary interaction and persistence/exports checks. `b8a0c75dd` alone compiled as part of the isolated standalone Write build; the resulting standalone app did not start due to an Avalonia assembly mismatch. All later commits await the queued normal Haven build and visual verification. A separate launch of that Write-targeted Haven dependency reached a Home/Files-owner startup refusal; do not bypass it or patch built binaries.
 
