@@ -548,7 +548,8 @@ public sealed partial class App
                                 _services.GetRequiredService<PlannerStructuredEntityService>(), run,
                                 new HavenLayoutPreferences<Views.Pages.Plan.PlannerGroups>(
                                     _services.GetRequiredService<IVersionedSettingsStore>(), actor.ProfileId, "planner-groups",
-                                    ObserveAppearanceAuthorityAsync, EnsureLayoutStoreAsync, new([]), groups => groups.Valid))))
+                                    ObserveAppearanceAuthorityAsync, EnsureLayoutStoreAsync, new([]), groups => groups.Valid),
+                                _services.GetRequiredService<PlannerCalendarConnections>())))
                     .Append(ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
                         "imagine", "Frame", HavenAppRouteKind.Imagine, (actor, run) =>
                             new Views.Pages.Imagine.FrameWorkspace(_services, _home, actor, run)))

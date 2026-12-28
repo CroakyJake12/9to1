@@ -42,12 +42,13 @@ public sealed partial class ProviderConnectionsViewModel : ObservableObject
         IProviderSecretStore secrets,
         ICalendarSyncProviderRegistry calendarProviders,
         IPlannerRepository planner,
-        ExternalConnectionRegistryService? externalConnections = null)
+        ExternalConnectionRegistryService? externalConnections = null,
+        PlannerCalendarConnections? calendarConnections = null)
     {
         _providers = providers;
         _configurations = configurations;
         _secrets = secrets;
-        InitializeServiceConnections(calendarProviders, planner);
+        InitializeServiceConnections(calendarConnections ?? new(planner, calendarProviders));
         InitializeExternalConnections(externalConnections);
 
         RefreshCommand = new AsyncRelayCommand(RefreshAsync);

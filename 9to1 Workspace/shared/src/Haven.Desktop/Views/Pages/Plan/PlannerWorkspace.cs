@@ -21,6 +21,7 @@ namespace Haven.Desktop.Views.Pages.Plan;
 internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceContent, ICuiActionDispatcher
 {
     private readonly IPlannerRepository _store;
+    private readonly PlannerCalendarConnections _calendarConnections;
     private readonly PlannerStructuredEntityService _entities;
     private readonly HavenLayoutPreferences<PlannerGroups> _groups;
     private readonly WorkspaceAction _run;
@@ -68,9 +69,10 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
     }
 
     internal PlannerWorkspace(IPlannerRepository store, PlannerStructuredEntityService entities, WorkspaceAction run,
-        HavenLayoutPreferences<PlannerGroups> groups)
+        HavenLayoutPreferences<PlannerGroups> groups, PlannerCalendarConnections calendarConnections)
     {
         _store = store;
+        _calendarConnections = calendarConnections;
         _entities = entities;
         _run = run;
         _groups = groups;
@@ -215,7 +217,8 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
             }
             switch (action)
             {
-                case "Calendar" or "Tasks" or "Schedules" or "Burrows":
+                case "Calendar" or "Tasks" or "Schedules" or "Burrows" or "Connections":
+                    _providerDisconnect = null;
                     _section = action;
                     _jump = false;
                     break;
@@ -234,6 +237,7 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
                 case "Go": _day = ParseDate(Field("jumpDate")); _jump = false; break;
                 case "Hours": _hours = !_hours; Present(); return;
                 case "New":
+                    if (_section == "Connections") return;
                     if (_section is "Burrows" or "Schedules") await OpenGroupAsync(_section == "Burrows", null, token);
                     else if (_section == "Tasks") EditTask(null, false);
                     else EditEvent(null, _day, 9);
@@ -273,6 +277,11 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
                 case "MoveUp" or "MoveDown" when parameter is Pick item:
                     await MoveBurrowAsync(item.Id, action == "MoveUp" ? -1 : 1, token);
                     break;
+                case "ProviderConnect" or "ProviderSync" or "ProviderDisconnect" or "ProviderConfirmDisconnect" or "ProviderCancelDisconnect"
+                    or "ConflictKeepHaven" or "ConflictKeepProvider" or "ConflictDuplicate":
+                    if (_section != "Connections") throw new InvalidOperationException("Open calendar accounts first.");
+                    await ConnectionActionAsync(action, parameter, token);
+                    return;
                 case "Refresh": break;
                 default: throw new InvalidOperationException("Choose a current Planner item.");
             }
@@ -313,6 +322,7 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
         if (_selectedCalendar is { } selected && !_calendars.Any(c => c.Id == selected)) _selectedCalendar = null;
         _schedules = loaded.schedules;
         if (_groups.Current is null || _section == "Burrows") await _groups.RestoreAsync(token);
+        if (_section == "Connections") await RefreshConnectionsAsync(token);
         Present();
     }
 
@@ -342,24 +352,27 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
             ["selectAccess"] = "View " + c.Name,
             ["icon"] = c.IsVisible ? "icon:check-circle" : "icon:calendar"
         }).ToArray());
-        foreach (var key in new[] { "Calendar", "Tasks", "Schedules", "Burrows" }) Set("is" + key, _section == key);
+        foreach (var key in new[] { "Calendar", "Tasks", "Schedules", "Burrows", "Connections" }) Set("is" + key, _section == key);
         foreach (var key in new[] { "Month", "Week", "Day", "Agenda" }) Set("is" + key, _view == key);
         foreach (var key in new[] { "All", "Active", "Completed" }) Set("is" + key, _filter == key);
         Set("jumping", _jump && _section == "Calendar");
         Set("filtered", _filter != "All" || _search.Length > 0 || Field("query").Length > 0);
+        Set("showNew", _section != "Connections");
         Set("newLabel", _section switch
         {
             "Calendar" => "+  New event", "Tasks" => "+  Add task", "Schedules" => "+  New schedule", _ => "+  New Burrow"
         });
-        Set("title", _section == "Calendar" ? PeriodLabel() : _section);
+        Set("title", _section == "Calendar" ? PeriodLabel() : _section == "Connections" ? "Calendar accounts" : _section);
         Set("subtitle", _section switch
         {
             "Calendar" => (_selectedCalendar is { } calendar ? (_calendars.FirstOrDefault(c => c.Id == calendar)?.Name ?? "Calendar") + "  ·  " : "All calendars  ·  ") + Zone.Id + "  ·  " + (_view == "Month" ? "Choose a day to see its times" :
                 _view == "Agenda" ? "Next seven days" : "Choose a free time to add an event"),
             "Tasks" => "Ordered by due date" + (_search.Length == 0 ? "" : "  ·  Matching “" + _search + "”"),
             "Schedules" => "Timetables built from your events and scheduled tasks",
+            "Connections" => "Manage provider connections and review calendar sync conflicts",
             _ => "Keep related tasks, events and schedules together"
         });
+        PresentConnections();
         PresentRows(unscheduled);
     }
 }

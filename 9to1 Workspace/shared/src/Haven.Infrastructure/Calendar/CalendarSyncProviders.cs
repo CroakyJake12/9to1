@@ -137,6 +137,7 @@ public static class PlannerServiceCollectionExtensions
         services.AddSingleton<ICalendarSyncProvider>(provider => new CalendarSyncProvider(CreateGoogleConfiguration(provider.GetRequiredService<ICalendarOAuthClientIdProvider>()), provider.GetRequiredService<GoogleCalendarProviderTransport>()));
         services.AddSingleton<ICalendarSyncProvider>(provider => new CalendarSyncProvider(CreateMicrosoftConfiguration(provider.GetRequiredService<ICalendarOAuthClientIdProvider>()), provider.GetRequiredService<MicrosoftCalendarProviderTransport>()));
         services.TryAddSingleton<ICalendarSyncProviderRegistry, CalendarSyncProviderRegistry>();
+        services.TryAddSingleton<PlannerCalendarConnections>();
         return services;
     }
 
