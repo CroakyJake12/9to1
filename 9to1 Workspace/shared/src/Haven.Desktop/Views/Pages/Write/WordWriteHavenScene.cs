@@ -123,7 +123,7 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         Scroller.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
         Scroller.SetValue(HavenProperties.Background, "Surface");
         SectionsPane = new Container { Name = "Write.SectionsPane", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "Auto Auto 1fr Auto" };
-        SectionsPane.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        SectionsPane.SetValue(HavenProperties.Width, HavenLength.Px(240));
         SectionsPane.SetValue(HavenProperties.Margin, HavenThickness.Parse("6px 4px 12px 12px"));
         SectionsPane.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(18)));
         SectionsPane.SetValue(HavenProperties.Shadow, "Card");
@@ -197,7 +197,7 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         Scroller.Add(DocumentScroller);
         RightPane = new Container { Name = "Write.RightPane", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "Auto 1fr" };
         RightPane.SetValue(HavenProperties.Column, 2);
-        RightPane.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        RightPane.SetValue(HavenProperties.Width, HavenLength.Px(320));
         RightPane.SetValue(HavenProperties.Margin, HavenThickness.Parse("6px 12px 12px 4px"));
         RightPane.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(18)));
         RightPane.SetValue(HavenProperties.Shadow, "Card");
