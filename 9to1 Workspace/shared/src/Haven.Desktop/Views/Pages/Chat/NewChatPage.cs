@@ -1175,7 +1175,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             // A successful attachment import already persisted this regular
             // conversation. Publish its real route only once its draft is durable.
             var wasUnpublished = _unpublishedFreshChat.TryRemove(_conversation.Id, out _);
-            await AwaitChatOriginalAsync(SavePendingAttachmentDraftAsync());
+            if (!await AwaitChatOriginalAsync(SavePendingAttachmentDraftAsync()))
+            {
+                RefreshAttachmentStatus(); // Keep the local imported chip and explicit draft conflict.
+                return;
+            }
             if (wasUnpublished) ConversationStateChanged?.Invoke(this, EventArgs.Empty);
         }
         RefreshAttachmentStatus();
@@ -3253,7 +3257,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         }
         if (!MayOrganizeSavedChat("branch it into another chat")) return;
         if (!await AwaitChatOriginalAsync(EnsureConversationMayActAsync("chat.branch"))) return;
-        await AwaitChatOriginalAsync(SavePendingAttachmentDraftAsync());
+        if (!await AwaitChatOriginalAsync(SavePendingAttachmentDraftAsync())) return;
         var index = _messages.FindIndex(message => message == throughMessage);
         if (index < 0 || throughMessage.ConversationId != _conversation.Id || _isSending) return;
         var source = _conversation;
@@ -3377,7 +3381,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             SetProjectionStatus("The destination already has unsent work. No text was transferred.");
             return;
         }
-        await AwaitChatOriginalAsync(SavePendingAttachmentDraftAsync());
+        if (!await AwaitChatOriginalAsync(SavePendingAttachmentDraftAsync())) return;
         if (source != _conversation || !_messages.Contains(sourceMessage) || _isSending) return;
         var composerRevision = Volatile.Read(ref _originalComposerRevision);
         await AwaitChatOriginalAsync(LoadConversationAsync(currentTarget));
@@ -3390,7 +3394,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             return;
         }
         SetDraft(sourceMessage.Content);
-        await AwaitChatOriginalAsync(SavePendingAttachmentDraftAsync());
+        if (!await AwaitChatOriginalAsync(SavePendingAttachmentDraftAsync())) return;
         ConversationStateChanged?.Invoke(this, EventArgs.Empty);
     }
 

@@ -83,8 +83,16 @@ public sealed partial class NewChatPage
                 if (_attachmentSourcePaths.Remove(attachmentId, out var sourcePath))
                     _taskAttachments.RemoveFile(sourcePath);
                 await AwaitChatOriginalAsync(RefreshPersistedAttachmentPromptContextAsync());
-                if (!UsesExactOriginalDraftWrite(owner))
-                    await AwaitChatOriginalAsync(SavePendingAttachmentDraftAsync());
+                if (!UsesExactOriginalDraftWrite(owner) &&
+                    !await AwaitChatOriginalAsync(SavePendingAttachmentDraftAsync())) return;
+            }
+            catch (ConversationDraftConflictException conflict)
+            {
+                // Exact CAS rejection is an expected, reversible local disposition.
+                // The chip has been restored above; do not turn it into a fatal
+                // original-lifetime close failure after the user resolves the draft.
+                _scene.SetStatus("The attachment could not be removed: " + conflict.Message);
+                return;
             }
             catch (Exception exception) when (exception is IOException or InvalidOperationException or UnauthorizedAccessException)
             {
@@ -259,17 +267,22 @@ public sealed partial class NewChatPage
         return branch.Id;
     }
 
-    private Task SavePendingAttachmentDraftAsync(CancellationToken cancellationToken = default) => RunChatNestedOriginalAsync(() => SavePendingAttachmentDraftOriginalBodyAsync(cancellationToken));
+    private Task<bool> SavePendingAttachmentDraftAsync(CancellationToken cancellationToken = default) =>
+        RunChatNestedOriginalAsync(() => SavePendingAttachmentDraftOriginalBodyAsync(cancellationToken));
 
     /// <summary>Enrols a current composer+attachment snapshot on the SAME keyed ordering chain
     /// every canonical draft mutation uses. Returns the chain tail, which is the durability
     /// acknowledgement for this exact snapshot.</summary>
-    private async Task SavePendingAttachmentDraftOriginalBodyAsync(CancellationToken cancellationToken = default)
+    private async Task<bool> SavePendingAttachmentDraftOriginalBodyAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var mutation = CaptureOriginalDraftMutation(OriginalDraftInputOwner, _composerInput.Text, _pendingAttachmentIds);
         await EnqueueOriginalDraftMutationAsync(mutation).ConfigureAwait(false);
-        mutation.DemandNoConflict();
+        // Keep a typed conflict as the actual mutation's local refusal, not a
+        // failed nested original. Every caller must stop its intended follow-on
+        // branch/import publication on false. Real storage/authority failures
+        // still throw and retain their original failure custody.
+        return mutation.Conflict is null;
     }
 
     // ---- canonical conversation draft ---------------------------------------------------
@@ -458,12 +471,18 @@ public sealed partial class NewChatPage
     /// the composer is deliberately clear and the outcome is unknown, so the SAME committed-input
     /// acknowledgement owns that retirement instead of this flush deleting a draft the send may
     /// still have to restore.</summary>
-    private async Task FlushOriginalConversationDraftAsync(OriginalDraftTransition transition)
+    private async Task<ConversationDraftConflictException?> TryFlushOriginalConversationDraftAsync(OriginalDraftTransition transition)
     {
-        if (_originalSendInFlight) return;
+        if (_originalSendInFlight) return null;
         transition.Outgoing.PublishRegularOnDeparture = true;
         await EnqueueOriginalDraftMutationAsync(transition.Outgoing).ConfigureAwait(false);
-        transition.Outgoing.DemandNoConflict();
+        return transition.Outgoing.Conflict;
+    }
+
+    private async Task FlushOriginalConversationDraftAsync(OriginalDraftTransition transition)
+    {
+        if (await TryFlushOriginalConversationDraftAsync(transition).ConfigureAwait(false) is { } conflict)
+            throw conflict;
     }
 
     /// <summary>Retires the canonical draft of a GENUINELY COMMITTED input. Only the exact
