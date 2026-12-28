@@ -24,6 +24,7 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
 {
     private readonly IModeRegistry _apps;
     private readonly Func<bool> _hostIsCurrent;
+    internal Func<string, bool, CancellationToken, Task<bool>>? ReviewUnsaved { get; set; }
     private readonly IReadOnlyDictionary<string, NativeAppContentRegistration> _bindings;
 
     internal NativeAppContentRegistry(IModeRegistry apps, IEnumerable<NativeAppContentRegistration> bindings,
@@ -472,6 +473,20 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
             }
         }
 
+        private static bool HasUnsavedDocument(IBrowseNativeAppContentSession native)
+        {
+            if (native is BoardsWritableRichDocumentBrowseAppContentSession board) return board.HasPendingBoardEdits;
+            if (native is not (WriteBrowseAppContentSession or DataBrowseAppContentSession or PresentBrowseAppContentSession))
+                return false;
+            return native.OriginalNativeView switch
+            {
+                Views.Pages.Write.WritePage write => write.IsDirty,
+                Views.Pages.Data.DataPage data => data.IsDirty,
+                Views.Pages.Present.PresentPage present => present.IsDirty,
+                _ => false
+            };
+        }
+
         private async Task<IBrowseAppContentClosePreparation?> PrepareRegisteredAsync(Task start,
             RegisteredPreparation attempt, CancellationToken token)
         {
@@ -488,6 +503,19 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
                     lock (_gate)
                         if (!ReferenceEquals(_activePreparation, attempt) || !IsExactOwnerCurrent(attempt.Inner, attempt.Address))
                             throw new InvalidOperationException("The exact native owner changed before preparation.");
+                    var review = _registry.ReviewUnsaved;
+                    var dirty = review != null && WithinOriginal(() => HasUnsavedDocument(attempt.Inner));
+                    if (dirty)
+                    {
+                        // Ask before acquiring the editor close lease, while all
+                        // original controls, save channels and recovery journals are alive.
+                        if (!await review!(Title, false, token) || !IsExactOwnerCurrent(attempt.Inner, attempt.Address))
+                        {
+                            lock (_gate) if (ReferenceEquals(_activePreparation, attempt)) _activePreparation = null;
+                            return null;
+                        }
+                        token.ThrowIfCancellationRequested();
+                    }
                     var participant = (IBrowseAppContentClosePreparationParticipant)attempt.Inner;
                     var actual = WithinOriginal(() => participant.PrepareCloseAsync(token))
                         ?? throw new InvalidOperationException("No actual inner preparation task was returned.");
@@ -496,6 +524,9 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
                     catch (Exception error) { AddOriginalCauses(failures, actual, error); ThrowRegisteredCauses(failures); }
                     if (attempt.InnerLease is null)
                     {
+                        if (dirty && IsExactOwnerCurrent(attempt.Inner, attempt.Address) &&
+                            WithinOriginal(() => HasUnsavedDocument(attempt.Inner)))
+                            await review!(Title, true, token);
                         lock (_gate) if (ReferenceEquals(_activePreparation, attempt)) _activePreparation = null;
                         return null;
                     }
@@ -674,6 +705,9 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
                 token.ThrowIfCancellationRequested();
                 if (_retiring || OriginalInitialization is { IsCompleted: false }) return false;
                 if (_inner is not { } native) return true;
+                if (_registry.ReviewUnsaved is { } review && WithinOriginal(() => HasUnsavedDocument(native)) &&
+                    !await review(Title, false, token)) return false;
+                if (_retiring || !ReferenceEquals(native, _inner)) return false;
                 var actual = WithinOriginal(() => native.TryPrepareToCloseAsync(token));
                 _ = Retain(actual);
                 return await actual;

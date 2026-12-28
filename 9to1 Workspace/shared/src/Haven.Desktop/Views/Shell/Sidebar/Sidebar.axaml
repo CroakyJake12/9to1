@@ -40,7 +40,7 @@
                                             VerticalAlignment="Center" />
                     </Grid>
                     <hui:HavenButton.Flyout>
-                        <hui:HavenAdaptivePopup FlyoutPresenterTheme="{StaticResource HavenAcrylicFlyoutPresenterTheme}">
+                        <hui:HavenAdaptivePopup FlyoutPresenterTheme="{DynamicResource HavenAcrylicFlyoutPresenterTheme}">
                             <StackPanel Spacing="2">
                                 <hui:HavenButton Classes="sidebar" HorizontalAlignment="Stretch"
                                         Command="{Binding NavigateChatCommand}">

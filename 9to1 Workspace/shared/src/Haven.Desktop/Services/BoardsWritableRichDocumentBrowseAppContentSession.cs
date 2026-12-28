@@ -98,6 +98,8 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
         : _published && _lease is { } lease
         ? _address.ForRestoration(lease.DocumentId, lease.RevisionId) : _request.Address;
     public string Title => _title;
+    internal bool HasPendingBoardEdits => _presentation?.HasUnsavedChanges == true;
+
     internal (string Document, string Page, string Text)? ActiveChartHost
     {
         get

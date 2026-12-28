@@ -560,6 +560,7 @@ public sealed partial class App
                             new Views.Pages.Motion.MotionGenerator(_services, _home, actor, run)))
                     .Append(ModelWorkspaceAppContentFactory.Voice(_services, _home, _appLifetime, _windowLifetime))
                     .Append(ModelWorkspaceAppContentFactory.Train(_services, _home, _appLifetime, _windowLifetime)), () => IsCurrent);
+            apps.ReviewUnsaved = ReviewUnsavedAsync;
             var catalogue = _app.RetainOriginalModelCatalogueRegistry(_services.GetRequiredService<IServiceProvider>());
             var privacy = _services.GetRequiredService<IPrivacyPreferenceStore>();
             var defaultKeyboard = HavenKeyboardLayout.Default(_services.GetRequiredService<KeybindingService>().GetBinding("SearchTabs"));
