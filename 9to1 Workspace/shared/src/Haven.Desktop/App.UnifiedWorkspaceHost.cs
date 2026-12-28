@@ -179,6 +179,7 @@ public sealed partial class App
             _actualWindow = actualWindow;
             _appLifetime = appLifetime; _windowLifetime = windowLifetime;
             KeyDown += OnWorkspaceKeyDown;
+            AddHandler(KeyDownEvent, OnWebShortcut, Avalonia.Interactivity.RoutingStrategies.Tunnel);
             ShowStartupLoading();
         }
 
@@ -561,6 +562,12 @@ public sealed partial class App
                     .Append(ModelWorkspaceAppContentFactory.Train(_services, _home, _appLifetime, _windowLifetime)), () => IsCurrent);
             var catalogue = _app.RetainOriginalModelCatalogueRegistry(_services.GetRequiredService<IServiceProvider>());
             var privacy = _services.GetRequiredService<IPrivacyPreferenceStore>();
+            var defaultKeyboard = HavenKeyboardLayout.Default(_services.GetRequiredService<KeybindingService>().GetBinding("SearchTabs"));
+            var keyboard = new HavenLayoutPreferences<HavenKeyboardLayout>(
+                _services.GetRequiredService<IVersionedSettingsStore>(), _actor.ProfileId, "keyboard",
+                ObserveAppearanceAuthorityAsync, EnsureLayoutStoreAsync, defaultKeyboard, layout => layout.IsValid());
+            await keyboard.RestoreAsync(currentToken);
+            DemandCurrent();
             var toolbar = new HavenLayoutPreferences<BrowseToolbarLayout>(
                 _services.GetRequiredService<IVersionedSettingsStore>(), _actor.ProfileId, "toolbar",
                 ObserveAppearanceAuthorityAsync, EnsureLayoutStoreAsync, BrowseToolbarLayout.Default, value => value.IsValid());
@@ -637,6 +644,8 @@ public sealed partial class App
                 {
                     FontLibrary = _fontLibrary,
                     ToolbarPreferences = toolbar,
+                    KeyboardPreferences = keyboard,
+                    ReadKeyboardAutomations = ReadKeyboardAutomationsAsync,
                     ConversationPreferences = conversationLayout,
                     MemoryOwner = _services.GetService<OriginalSpaceRequestPolicySource>(),
                     SidebarPreferences = sidebar,
@@ -651,6 +660,8 @@ public sealed partial class App
                     V10ActiveWork = _services.GetRequiredService<V10HavenActiveWorkService>(),
                     V10ScheduledWork = _services.GetRequiredService<V10ScheduledWorkService>(),
                     V10ContextualAgents = _services.GetRequiredService<V10ContextualAgentService>(),
+                    LocalAssistant = _actor is { } settingsActor
+                        ? DesktopEditorAi.Create(_services, _home, settingsActor) as HomeAppAiServices : null,
                     OpenPermissionReviewAsync = async token =>
                     {
                         await AdmitHomeSettingsAsync(request, token);
@@ -791,6 +802,8 @@ public sealed partial class App
                 integrationsView: new Haven.Desktop.Views.Pages.Integrations.IntegrationsCuiView(
                     _services.GetService<V10IntegrationService>(),
                     new DesktopConnectors(_services, _home, _actor, _actualWindow, _windowLifetime)));
+            ApplyKeyboard(keyboard.Current?.Value ?? defaultKeyboard);
+            keyboard.Committed += saved => { if (IsCurrent) ApplyKeyboard(saved.Value); };
             if (toolbar.Current is { } loaded) _workspace.ApplyToolbar(loaded.Value);
             toolbar.Committed += saved => { if (IsCurrent) _workspace?.ApplyToolbar(saved.Value); };
             var theme = _homeTheme?.Context
@@ -2103,27 +2116,6 @@ public sealed partial class App
             }
         }
 
-        private void OnWorkspaceKeyDown(object? sender, KeyEventArgs args)
-        {
-            if (OriginalClose is not null || _workspace is not { IsReady: true } workspace || args.Handled) return;
-            using var callback = CloudflareOriginalExecutionGuard.EnterOriginal(this);
-            var command = args.Key switch
-            {
-                Key.T when args.KeyModifiers.HasFlag(KeyModifiers.Control) && !args.KeyModifiers.HasFlag(KeyModifiers.Alt) => args.KeyModifiers.HasFlag(KeyModifiers.Shift) ? "9to1.Browse.ReopenClosedTab" : "9to1.Browse.NewTab",
-                Key.P when args.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift) => "9to1.Browse.NewPrivateTab",
-                Key.W when args.KeyModifiers.HasFlag(KeyModifiers.Control) => "9to1.Browse.CloseTab",
-                Key.R when args.KeyModifiers.HasFlag(KeyModifiers.Control) => "9to1.Browse.Reload",
-                Key.Left when args.KeyModifiers.HasFlag(KeyModifiers.Alt) => "9to1.Browse.Back",
-                Key.Right when args.KeyModifiers.HasFlag(KeyModifiers.Alt) => "9to1.Browse.Forward",
-                Key.Enter when args.Source is TextBox { Name: "BrowseAddressBox", IsFocused: true } => "9to1.Browse.Navigate",
-                _ => null
-            };
-            if (command is null || workspace.IsActionAvailable(command) != true) return;
-            args.Handled = true;
-            var actual = CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => workspace.DispatchAsync(command, null).AsTask());
-            lock (_gate) _sources.Add(actual);
-            ObserveKeyboardSource(actual);
-        }
         private static async void ObserveKeyboardSource(Task actual)
         {
             try { await actual; }
@@ -2184,6 +2176,7 @@ public sealed partial class App
                     lock (_gate) AcceptPreparation(_activePreparation ?? new ClosePreparation(this, captureOwners: false));
                     DetachContentWidth();
                     KeyDown -= OnWorkspaceKeyDown;
+                    RemoveHandler(KeyDownEvent, OnWebShortcut);
                     _actualWindow.RemoveHandler(KeyDownEvent, OnSharedPanelKeyDown);
                     try { await Join(RetireDocumentInspector()); }
                     catch (Exception error) { AddAppCause(failures, error); }
@@ -2228,6 +2221,7 @@ public sealed partial class App
                 foreach (var actual in _acceptedChromeSources.Distinct()) await Join(actual);
                 DetachContentWidth();
                 KeyDown -= OnWorkspaceKeyDown;
+                RemoveHandler(KeyDownEvent, OnWebShortcut);
                 _actualWindow.RemoveHandler(KeyDownEvent, OnSharedPanelKeyDown);
                 try { await Join(RetireDocumentInspector()); }
                 catch (Exception error) { AddAppCause(failures, error); }

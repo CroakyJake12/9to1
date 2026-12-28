@@ -60,6 +60,22 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     private bool _initialDirectoryReveal;
     private bool? _narrowLayout;
     private bool _narrowNavOpen;
+    private readonly CuiDisclosureMotion _drawerMotion;
+
+    private void SetDrawerVisible(bool open)
+    {
+        _drawerMotion.Set(open, animate: _active && IsAlive && _narrowLayout == true);
+        PaintDrawer();
+    }
+
+    private void PaintDrawer()
+    {
+        if (!IsAlive) return;
+        _bindings.Set("SettingsDrawerInteractive", _narrowLayout == true && _narrowNavOpen);
+        _bindings.Set("SettingsDrawerOpacity", _drawerMotion.Fraction);
+        _bindings.Set("SettingsDrawerOffset", -36d * (1 - _drawerMotion.Fraction));
+        _bindings.Set("SettingsNarrowDrawerOpen", _drawerMotion.IsShowing);
+    }
     private long _directoryRevealVersion;
     private string _query = string.Empty;
     private Avalonia.Vector _offsetBeforeSearch;
@@ -90,12 +106,14 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _dulche = dulche;
         _legacyFactory = legacySettings;
         _work = new(StopAsync, CleanupAsync);
+        _drawerMotion = new(this, _source.Context, PaintDrawer);
         if (_dulche is not null)
         {
             _external = new(_dulche, RunAuthorizedAsync);
             _externalHost.Child = _external;
         }
         MountPersonalFields();
+        _loader.BindAuthoredControl("home-settings-assistant", _ => _assistantSlot);
         _loader.BindAuthoredControl("memory-correction", _ => _memoryEditor);
         _loader.BindAuthoredControl("home-settings-dulche-provider-host", _ => _externalHost);
         _loader.BindAuthoredControl("home-settings-legacy-owner-host", _ => _legacyHost);
@@ -106,6 +124,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         RegisterV10ScheduledWorkControls();
         RegisterInterfaceScale();
         RegisterAccessibilitySwitches();
+        RegisterShortcuts();
         RegisterToolbarEditor();
         RegisterSidebarEditor();
         RegisterFontSettings();
@@ -224,6 +243,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     {
         _creator.SetShellHosted(_pageCommands!.IsHosted, _pageCommands.IsSelected);
         RefreshInterfaceScaleHost();
+        UpdateSettingsAssistant();
     }
     private void OnDraftChanged(object? sender, EventArgs args) => UpdatePageCommand();
     private void UpdatePageCommand()
@@ -250,10 +270,21 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _active = true;
         if (_category == "layout") RefreshLayoutEditors();
         UpdateAdditionalOwners();
-        return _work.RunAsync(original => RefreshAsync(original, token), actual => _initialization ??= actual);
+        return _work.RunAsync(async original =>
+        {
+            await RefreshAsync(original, token);
+            if (original.IsAcceptedPublicationCurrent && !_unavailable && LocalAssistant is { } assistant)
+                await (_assistantStart ??= MountSettingsAssistantAsync(assistant));
+            UpdateSettingsAssistant();
+        }, actual => _initialization ??= actual);
     }
     internal void Deactivate()
-    { Dispatcher.UIThread.VerifyAccess(); _active = false; ++_generation; EndLayoutDrag(); _source.EndDisplayPreview(this); DeactivateAdditionalOwners(); RefreshInterfaceScale(); UpdatePageCommand(); }
+    {
+        Dispatcher.UIThread.VerifyAccess(); _active = false; ++_generation;
+        _assistantState?.Cancel();
+        UpdateSettingsAssistant();
+        EndLayoutDrag(); _source.EndDisplayPreview(this); DeactivateAdditionalOwners(); RefreshInterfaceScale(); UpdatePageCommand();
+    }
 
     private Task RunAuthorizedAsync(Func<CancellationToken, Task> body, CancellationToken token) => _work.RunAsync(async original =>
     {
@@ -356,6 +387,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         "SettingsOptionsAccent" or "SettingsOptionsAccessibility" => _category == "theme-options",
         "SettingsPaletteBack" => _category == "theme" && _themePage == ThemePage.Palette,
         "SettingsOptionsCreateTheme" => _category == "theme-options" && !IsBusy && !_unavailable,
+        "Shortcut.Save" or "Shortcut.Reset" or "Shortcut.Automations" or "Shortcut.Reload" => CanEditShortcuts,
         _ when command.StartsWith("Sidebar.", StringComparison.Ordinal) => SidebarAvailable(command),
         _ when command.StartsWith("Toolbar.", StringComparison.Ordinal) => ToolbarAvailable(command),
         "SettingsLayoutOpenNewTab" => _category == "layout" && LinkIsAvailable(LayoutNewTabLink),
@@ -390,6 +422,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         // its disabled state without turning it into a failure at shutdown.
         if (command.StartsWith("Memory.", StringComparison.Ordinal) && !MemoryAvailable(command))
             return ValueTask.CompletedTask;
+        if (command.StartsWith("Shortcut.", StringComparison.Ordinal))
+            return IsActionAvailable(command) == true ? new(HandleShortcutAsync(command, cancellationToken)) : ValueTask.CompletedTask;
         if (IsActionAvailable(command) != true) throw new InvalidOperationException("This Home Settings action is unavailable.");
         if (command.StartsWith("Fonts.", StringComparison.Ordinal)) return DispatchFonts(command, parameter, cancellationToken);
         if (command.StartsWith("Sidebar.", StringComparison.Ordinal)) return DispatchSidebar(command, parameter, cancellationToken);
@@ -682,7 +716,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _narrowLayout = narrow;
         if (!narrow) _narrowNavOpen = false;
         _bindings.Set("SettingsNarrowLayout", narrow);
-        _bindings.Set("SettingsNarrowDrawerOpen", narrow && _narrowNavOpen);
+        SetDrawerVisible(narrow && _narrowNavOpen);
         _bindings.Set("SettingsCategoriesVisible", !narrow);
         _bindings.Set("SettingsColumns", narrow ? "1fr" : width >= 1120 ? "260 1fr" : "226 1fr");
         _bindings.Set("SettingsRows", narrow ? "Auto 1fr" : "1fr");
@@ -699,7 +733,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsNavSearchColumn", shallow ? 1 : 0);
         _bindings.Set("SettingsInterfaceScaleWidth", Math.Clamp(width - 44, 64, 300));
         _bindings.Set("SettingsAccessibilityPadding", shallow ? "12 6 12 8" : narrow ? "14 12 14 16" : "28 28 36 48");
-        _bindings.Set("SettingsOptionsPadding", shallow ? "12 8 12 10" : narrow ? "14 20 14 24" : "28 28 36 48");
+        _bindings.Set("SettingsOptionsPadding", shallow ? "12 8 12 68" : narrow ? "14 20 14 68" : "28 28 36 72");
         _bindings.Set("SideColumns", width < 620 ? "1fr" : "246 1fr");
         _bindings.Set("SideRows", width < 620 ? "Auto Auto" : "Auto");
         _bindings.Set("SideToolsColumn", width < 620 ? 0 : 1);
@@ -793,7 +827,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsHasQuery", _query.Length != 0);
         _bindings.Set("SettingsNoMatches", rows.Count == 0);
         _bindings.Set("SettingsNarrowLayout", _narrowLayout == true);
-        _bindings.Set("SettingsNarrowDrawerOpen", _narrowLayout == true && _narrowNavOpen);
+        SetDrawerVisible(_narrowLayout == true && _narrowNavOpen);
         _bindings.Set("SettingsCategoriesVisible", _narrowLayout != true);
         _bindings.Set("SettingsShowsAppearance", _category == "theme");
         _bindings.Set("SettingsAccessibilitySelected", _category == "accessibility");
@@ -829,7 +863,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsPermissionReviewAvailable", _category == "security-permissions" && OpenPermissionReviewAsync is not null);
         RefreshSpacesStoreBindings();
         _bindings.Set("SettingsNarrowLayout", _narrowLayout == true);
-        _bindings.Set("SettingsNarrowDrawerOpen", _narrowLayout == true && _narrowNavOpen);
+        SetDrawerVisible(_narrowLayout == true && _narrowNavOpen);
         _bindings.Set("SettingsCategoriesVisible", _narrowLayout != true);
         RefreshLocalGeneralBindings();
         MaybeScheduleLocalGeneralLoad();
@@ -965,7 +999,12 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         UpdatePageCommand();
         var item = HomeSettingsCatalog.Get(category);
         _expanded[HomeSettingsCatalog.GroupFor(item).Key] = true;
-        if (changed) SetBrowseStatus(string.Empty);
+        if (changed)
+        {
+            _assistantState?.Cancel();
+            _assistantState?.Minimise();
+            SetBrowseStatus(string.Empty);
+        }
         PublishCategory();
         RefreshLocalGeneralBindings();
         MaybeScheduleLocalGeneralLoad();
@@ -1186,6 +1225,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         }
         var available = _active && IsAlive && !IsBusy && !_unavailable;
         _bindings.Set("HomeAppearanceAvailable", available);
+        PublishShortcutEditor();
         RefreshFontSettings();
         _bindings.Set("HomeDisplayLevelsAvailable", available && _bindings.Get("HomeHighContrastActive") is not true);
         _bindings.Set("HomeAppearanceCanRefresh", available);
@@ -1207,7 +1247,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         RefreshAccessibilitySwitches();
         RefreshSpacesStoreBindings();
         _bindings.Set("SettingsNarrowLayout", _narrowLayout == true);
-        _bindings.Set("SettingsNarrowDrawerOpen", _narrowLayout == true && _narrowNavOpen);
+        SetDrawerVisible(_narrowLayout == true && _narrowNavOpen);
         _bindings.Set("SettingsCategoriesVisible", _narrowLayout != true);
         RefreshLocalGeneralBindings();
         MaybeScheduleLocalGeneralLoad();
@@ -1268,6 +1308,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         EndLayoutDrag();
         DeactivateAdditionalOwners();
         RetireInterfaceScale();
+        _drawerMotion.Dispose();
         RetireLiveDisplay();
         RetireAccessibilitySwitches();
         _source.Changed -= OnSourceChanged;
@@ -1292,6 +1333,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         }
         // A failed action is still a terminal acknowledgement. Join it, retain its causes,
         // then join the loader's actual disposal/late-dispatch receipts as the production host does.
+        await Join(CloseSettingsAssistantAsync());
         await Join(_creator.CloseAndDrainAsync());
         await Join(_accentEditor.CloseAndDrainAsync());
         await Join(_loader.WhenActionsIdleAsync());

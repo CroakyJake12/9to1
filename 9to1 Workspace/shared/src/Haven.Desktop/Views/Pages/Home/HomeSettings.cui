@@ -1341,6 +1341,8 @@
               <Text id="home-settings-layout-appearance-status" Text="{Binding HomeAppearanceStatus}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
           </Container>
+          <Container id="home-settings-assistant" Type="Overlay" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                     Margin="12 8 18 16" AccessibleName="Ask about settings" />
           <Container ID="settings-drag-plane" Type="Overlay" Layer="12" IsHitTestVisible="False">
             <Container ID="sidebar-drop-line" Type="Overlay" HorizontalAlignment="Left" VerticalAlignment="Top" IsVisible="{Binding SideLine}" Width="{Binding SideLineWidth}" Height="3" CornerRadius="0" Background="{Resource CuiAccentTextForegroundBrush}" />
             <Container ID="settings-drag-copy" IsVisible="{Binding LayoutDragging}" Type="Horizontal Stack" HorizontalAlignment="Left" VerticalAlignment="Top" CellGap="9" Padding="13 9" CornerRadius="20" Background="{Resource CuiPanel2Brush}">
@@ -1359,8 +1361,8 @@
               </Container>
             </Container>
           </Container>
-          <Container id="home-settings-narrow-drawer" Type="Overlay" IsVisible="{Binding SettingsNarrowDrawerOpen, fallback=false}" Background="#66000000" AccessibleName="Settings navigation">
-            <Container id="home-settings-narrow-drawer-panel" Type="Vertical Stack" Width="320" MaxHeight="460" HorizontalAlignment="Left" VerticalAlignment="Top"
+          <Container id="home-settings-narrow-drawer" Type="Overlay" ClipToBounds="True" Opacity="{Binding SettingsDrawerOpacity, fallback=1}" IsEnabled="{Binding SettingsDrawerInteractive, fallback=false}" IsHitTestVisible="{Binding SettingsDrawerInteractive, fallback=false}" IsVisible="{Binding SettingsNarrowDrawerOpen, fallback=false}" Background="#66000000" AccessibleName="Settings navigation">
+            <Container id="home-settings-narrow-drawer-panel" Type="Vertical Stack" TranslateX="{Binding SettingsDrawerOffset, fallback=0}" Width="320" MaxHeight="460" HorizontalAlignment="Left" VerticalAlignment="Top"
                        Margin="8" Padding="14" CellGap="8" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1"
                        CornerRadius="14" VerticalScrolling="True" HorizontalScrolling="False" AccessibleName="Settings destinations">
               <Container id="home-settings-narrow-drawer-header" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">

@@ -30,7 +30,47 @@ public sealed partial class BrowseNativeWorkspace
     private double _searchViewportWidth = 420, _searchViewportHeight = 520;
     internal bool TabSearchOpen => _tabSearchOpen;
     internal bool RestoreFocusAfterTabSearch { get; private set; }
-    internal string TabSearchShortcut => _tabSearchShortcut?.Invoke() ?? "Ctrl+Shift+A";
+    internal string TabSearchShortcut => ShortcutText("9to1.Browse.ToggleTabSearch", _tabSearchShortcut?.Invoke() ?? "Ctrl+Shift+A");
+    private Dictionary<string, string>? _hostShortcuts;
+    private Dictionary<KeyGesture, string>? _shortcutCommands;
+    public bool CanUseHostShortcuts => IsReady && !HasOpenTransientMenu;
+
+    // An omitted entry in a supplied layout is disabled. The dispatcher still
+    // owns the supported command list and rechecks availability at invocation.
+    public void ApplyHostShortcuts(IReadOnlyDictionary<string, string> gestures)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_disposed || _retiring) return;
+        var commands = gestures.ToDictionary(item => KeyGesture.Parse(item.Value), item => item.Key);
+        _hostShortcuts = new(gestures, StringComparer.Ordinal);
+        _shortcutCommands = commands;
+        Changed();
+    }
+
+    public string? HostShortcut(KeyEventArgs args) =>
+        _shortcutCommands?.GetValueOrDefault(new KeyGesture(args.Key, args.KeyModifiers));
+
+    private string ShortcutText(string command, string fallback) =>
+        _hostShortcuts == null ? fallback : _hostShortcuts.GetValueOrDefault(command) ?? "";
+
+    private string WithShortcut(string title, string command, string fallback) =>
+        ShortcutText(command, fallback) is { Length: > 0 } chord ? $"{title} ({chord})" : title;
+
+    internal bool AddressGesture(KeyEventArgs args) => _hostShortcuts == null
+        ? args.Key == Key.L && args.KeyModifiers == KeyModifiers.Control
+        : HostShortcut(args) == "FocusAddress";
+
+    internal string? TabGesture(KeyEventArgs args)
+    {
+        if (_hostShortcuts != null)
+        {
+            var command = HostShortcut(args);
+            return command is "9to1.Browse.NextTab" or "9to1.Browse.PreviousTab" ? command : null;
+        }
+        if (args.Key != Key.Tab) return null;
+        if (args.KeyModifiers == KeyModifiers.Control) return "9to1.Browse.NextTab";
+        return args.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift) ? "9to1.Browse.PreviousTab" : null;
+    }
 
     private bool TryGetCaptionSearchBinding(string path, out object? value)
     {
@@ -49,6 +89,9 @@ public sealed partial class BrowseNativeWorkspace
             "TabSearchRows" => _tabSearchRows,
             "TabSearchEmpty" => _tabSearchRows.Length == 0,
             "TabSearchSummary" => $"{_tabSearchRows.Length} of {_allTabRows.Length} open tabs · this window",
+            "NewTabShortcutHint" => WithShortcut("New tab", "9to1.Browse.NewTab", "Ctrl+T"),
+            "BackShortcutHint" => WithShortcut("Go back", "9to1.Browse.Back", "Alt+Left"),
+            "ForwardShortcutHint" => WithShortcut("Go forward", "9to1.Browse.Forward", "Alt+Right"),
             "TabSearchTooltip" => string.IsNullOrWhiteSpace(TabSearchShortcut) ? "Search open tabs" : $"Search open tabs ({TabSearchShortcut})",
             "TabSearchWidth" => Math.Max(0, Math.Min(390, _searchViewportWidth - 30)),
             "TabSearchMaxHeight" => Math.Max(0, Math.Min(480, _searchViewportHeight - 60)),

@@ -12,12 +12,12 @@ internal interface IEditorAssistantSelection
     void Detach(string id);
 }
 
-internal sealed class EditorAssistantComposer(FloatingAiBarState state, DeveloperWorkforceSession session,
+internal sealed class EditorAssistantComposer(FloatingAiBarState state, DeveloperWorkforceSession? session,
     Func<object?> identity, Func<bool> unavailable, Func<bool> validate, Action cleared,
     CancellationToken lifetime, string subject, IEditorAssistantSelection? selection = null)
     : IChatComposerSource
 {
-    private DeveloperWorkforceSession? Team => session.Active ? session : null;
+    private DeveloperWorkforceSession? Team => session is { Active: true } ? session : null;
     public object? ActionIdentity => (Team?.Version, identity(), state.ModelSelection, state.AccessMode);
     public string Draft
     {
@@ -32,7 +32,7 @@ internal sealed class EditorAssistantComposer(FloatingAiBarState state, Develope
     public string Placeholder => Team?.QuickEdit == true ? selection != null ? "What would you like to change?" :
         "Describe a change to this " + subject : Team != null ? "Describe the work for your team" :
         selection != null ? "Ask a question…" :
-        HasModel ? "Ask about this project" : "Choose a model first";
+        HasModel ? "Ask about " + (session is null ? subject : "this project") : "Choose a model first";
     private bool HasModel => state.ModelSelection is { } selected &&
         state.Models.Any(item => item.IsAvailable && item.Id == selected.ModelId);
     public bool IsSending => Team?.Busy == true || state.RequestState is AppAiRequestState.CapturingContext or AppAiRequestState.Generating

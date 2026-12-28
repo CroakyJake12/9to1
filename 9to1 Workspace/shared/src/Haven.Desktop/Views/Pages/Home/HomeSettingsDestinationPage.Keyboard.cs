@@ -31,6 +31,7 @@ internal sealed partial class HomeSettingsDestinationPage
             "haven-key-menus" => ("Menus and controls", MenuKeys),
             _ => (string.Empty, [])
         };
+        PublishShortcutEditor();
         _bindings.Set("SettingsCatalogHasKeyboard", rows.Length > 0);
         _bindings.Set("SettingsCatalogKeyboardTitle", title);
         _bindings.Set("SettingsCatalogKeyboardRows", rows.Select(row => new Dictionary<string, object?>

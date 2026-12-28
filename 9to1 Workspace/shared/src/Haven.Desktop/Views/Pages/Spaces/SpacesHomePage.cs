@@ -147,6 +147,7 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
         });
         _host = new CuiSceneHost(controlRegistry);
         _work = new(StopOriginalPresentationAsync, DetachOriginalPresentationAsync);
+        _sidebarMotion = new(this, _interfaceTheme, RepaintSidebar);
 
         var queuedNavigationHost = new QueuedSpacesActionHost(this, navigationHost, _work, queueNavigation);
         _controller = new SpacesHomeController(
@@ -194,6 +195,8 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
                 {
                     original.DemandPublication();
                     ApplyResponsiveSidebarWidth(Bounds.Width);
+                    _sidebarMotion.Set(!_controller.State.IsManaging && !WorkspaceOwnsContextualNavigation &&
+                        !_controller.State.SidebarCollapsed, animate: false);
                     var show = InvokeOriginalSource(() => _host.ShowAsync(new("spaces.home", "Spaces", "Spaces",
                         Document, this, this, _readiness) { ThemePreference = _interfaceTheme, IsPublicationCurrent = () => IsCurrent(generation) }, scope.Token));
                     _exactOriginalShow = show;
@@ -391,6 +394,12 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
     private void OnBindingsPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
         ReconcilePendingSidebarResize();
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            var showSidebar = !_controller.State.IsManaging && !WorkspaceOwnsContextualNavigation;
+            _sidebarMotion.Set(showSidebar && !_controller.State.SidebarCollapsed,
+                animate: showSidebar && _active && !_work.IsRetiring && _exactOriginalShow?.IsCompletedSuccessfully == true);
+        }
         PropertyChanged?.Invoke(this, args);
     }
 
@@ -402,7 +411,21 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
         if (path is "spaces.sidebarExpanded" or "spaces.sidebarCollapsed")
         {
             lock (_gate)
+            {
                 if (_controller.State.IsManaging || WorkspaceOwnsContextualNavigation) { value = false; return true; }
+                if (path == "spaces.sidebarExpanded" && _sidebarMotion.IsMoving)
+                { value = _sidebarMotion.IsShowing; return true; }
+            }
+        }
+        if (path == "spaces.sidebarOpacity")
+        {
+            value = _sidebarMotion.IsMoving ? _sidebarMotion.Fraction : 1d;
+            return true;
+        }
+        if (path == "spaces.sidebarInteractive")
+        {
+            value = !_controller.State.SidebarCollapsed && !WorkspaceOwnsContextualNavigation && !_controller.State.IsManaging;
+            return true;
         }
         if (path == "spaces.layoutColumns")
         { lock (_gate) value = ResponsiveSidebarColumns; return true; }
@@ -1132,6 +1155,7 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
     private Task StopOriginalPresentationAsync()
     {
         lock (_gate) { _active = false; _generation++; }
+        _sidebarMotion.Dispose();
         RetireTaskSidebar();
         _controller.StateChanged -= OnControllerStateChanged;
         _bindings.PropertyChanged -= OnBindingsPropertyChanged;

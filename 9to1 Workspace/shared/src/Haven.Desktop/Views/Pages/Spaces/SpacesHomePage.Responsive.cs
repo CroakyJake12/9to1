@@ -6,6 +6,20 @@ namespace Haven.Desktop.Views.Pages.Spaces;
 
 public sealed partial class SpacesHomePage
 {
+    private readonly CakeOS.Cui.Runtime.CuiDisclosureMotion _sidebarMotion;
+
+    private void RepaintSidebar()
+    {
+        lock (_gate)
+            if (!_active || _work.IsRetiring || _controller.State.IsManaging || WorkspaceOwnsContextualNavigation) return;
+        // Only these bindings depend on the intermediate width. Never refresh
+        // conversation rows, issue navigation or persist intermediate states.
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("spaces.layoutColumns"));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("spaces.sidebarOpacity"));
+        if (!_sidebarMotion.IsMoving)
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("spaces.sidebarExpanded"));
+    }
+
     private double _sidebarViewportWidth = double.PositiveInfinity;
     // Ownership of a responsive collapse, never a second sidebar preference.
     private bool _sidebarAutoCollapsed;
@@ -17,8 +31,10 @@ public sealed partial class SpacesHomePage
         {
             var state = _controller.State;
             var railWidth = state.SelectorPresentation == HavenOS.Apps.Spaces.SpacesSelectorPresentation.Sidebar ? 60 : 0;
-            var sidebarWidth = state.IsManaging || WorkspaceOwnsContextualNavigation || state.SidebarCollapsed
-                ? 0 : _sidebarViewportWidth < 1000 ? 210 : 232;
+            var width = _sidebarViewportWidth < 1000 ? 210 : 232;
+            var sidebarWidth = state.IsManaging || WorkspaceOwnsContextualNavigation ? 0 :
+                _sidebarMotion.IsMoving ? (int)Math.Round(width * _sidebarMotion.Fraction) :
+                state.SidebarCollapsed ? 0 : width;
             return $"{railWidth} {sidebarWidth} 1fr";
         }
     }

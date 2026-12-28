@@ -1,6 +1,35 @@
 <Cui id="home.settings.keyboard" version="1">
   <Page>
     <Container id="home-settings-keyboard-map" Type="Vertical Stack" CellGap="0" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="17 12" AccessibleName="Keyboard shortcut reference">
+      <Container id="home-shortcut-editor" Type="Vertical Stack" CellGap="11" IsVisible="{Binding ShowShortcutEditor, fallback=false}"
+                 IsEnabled="{Binding ShortcutAvailable, fallback=false}" Margin="0 0 0 19">
+        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+          <Text Text="Haven shortcuts" FontSize="18" FontWeight="750" VerticalAlignment="Center" TextWrapping="Wrap" />
+          <Button Column="1" Action="Shortcut.Reload" AccessibleName="Reload saved shortcuts" Tooltip="Reload saved shortcuts"
+                  Width="34" MinWidth="34" Height="34" MinHeight="34" Padding="0" BorderWidth="0" Background="Transparent">
+            <Image Source="icon:refresh" Width="17" Height="17" IsHitTestVisible="False" />
+          </Button>
+        </Container>
+        <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding HasShortcutSnapshot, fallback=false}">
+          <Text Text="Action" FontSize="13" FontWeight="650" />
+          <Input id="home-shortcut-action" Type="Select" HorizontalAlignment="Stretch" AccessibleName="Choose a Haven action or saved automation" />
+          <Button Action="Shortcut.Automations" Content="Load saved automations" IsVisible="{Binding ShowShortcutAutomations}"
+                  HorizontalAlignment="Left" Background="Transparent" BorderWidth="0" Padding="0 4" />
+          <Text Text="Opens this automation for review. Running it still needs its usual approval." FontSize="13" TextWrapping="Wrap"
+                Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding ShortcutOpensAutomation, fallback=false}" />
+          <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="8">
+            <Input id="home-shortcut-gesture" Type="Text" AccessibleName="Shortcut keys" PlaceholderText="Ctrl+Shift+M" />
+            <Text Text="Enabled" Column="1" VerticalAlignment="Center" FontSize="13" FontWeight="600" />
+            <Input Type="Switch" Column="2" AccessibleName="Enable shortcut" Checked="{Binding ShortcutEnabled, Mode=TwoWay}" VerticalAlignment="Center" />
+          </Container>
+          <Text Text="Type keys such as Ctrl+Shift+M. Clear the field to remove the shortcut." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Container Type="Wrap" CellGap="8">
+            <Button Action="Shortcut.Save" Content="Save shortcut" AccentRole="Primary" />
+            <Button Action="Shortcut.Reset" Content="Reset to default" />
+          </Container>
+        </Container>
+        <Text Text="{Binding ShortcutNote}" Role="status" TextWrapping="Wrap" FontSize="13" FontWeight="600" IsVisible="{Binding HasShortcutNote, fallback=false}" />
+      </Container>
       <Text id="home-settings-keyboard-section" Text="{Binding SettingsCatalogKeyboardTitle}" FontSize="18" FontWeight="750"
             Margin="0 0 0 10" TextWrapping="Wrap" />
       <Repeat Source="{Binding SettingsCatalogKeyboardRows}" As="shortcut" Key="{Binding shortcut.Key}">

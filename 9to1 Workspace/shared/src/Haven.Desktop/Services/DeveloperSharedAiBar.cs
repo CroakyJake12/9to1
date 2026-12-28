@@ -12,13 +12,17 @@ namespace Haven.Desktop.Services;
 /// single authored shared scene; this adapter only projects its typed state onto CUI
 /// bindings/actions. No Build-specific copy of the bar markup or composer exists.
 /// </summary>
-internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, DeveloperWorkforceSession team,
+internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, DeveloperWorkforceSession? team,
     Func<string>? contextLabel = null) : ICuiBindingContext,
     ICuiWritableBindingContext, ICuiRepeatItemBindingContext, ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged, IDisposable
 {
     private readonly FloatingAiBarState _state = state ?? throw new ArgumentNullException(nameof(state));
-    internal DeveloperWorkforceSession Team { get; } = team;
-    private IEnumerable<AppAiModelOption> Options => Team.Active ? Team.Options : _state.Models.Where(m => m.IsAvailable);
+    // Some hosts only offer local questions. They must not construct a
+    // Workforce session, expose its switches or register an edit handler.
+    private readonly DeveloperWorkforceSession? _team = team;
+    internal DeveloperWorkforceSession Team => _team ?? throw new InvalidOperationException("This bar is read-only.");
+    private bool ActiveTeam => _team?.Active == true;
+    private IEnumerable<AppAiModelOption> Options => ActiveTeam ? Team.Options : _state.Models.Where(m => m.IsAvailable);
     internal void NotifyTeam() => OnStateChanged(this, EventArgs.Empty);
     internal void ClearDocument()
     {
@@ -30,8 +34,8 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
     private volatile bool _disposed;
     private bool _choosing, _showOptions;
     private bool Simple => contextLabel is not null;
-    private bool CanShowMore => Simple && !Streaming && !Team.Locked && !Team.Busy;
-    private bool NeedsModel => CanShowMore && !Team.Active && !_showOptions && !_choosing &&
+    private bool CanShowMore => _team is { Locked: false, Busy: false } && Simple && !Streaming;
+    private bool NeedsModel => CanShowMore && !ActiveTeam && !_showOptions && !_choosing &&
         (_state.ModelSelection is not { } selected || !_state.Models.Any(m => m.IsAvailable && m.Id == selected.ModelId));
     internal AppAiModelOption? ChosenModel { get; private set; }
     private int _refreshQueued;
@@ -40,14 +44,14 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
 
     public bool TryGetItemValue(object item, string path, out object? value)
     {
-        value = Team.Item(item, path);
+        value = _team?.Item(item, path);
         if (value != null) return true;
         if (item is not AppAiModelOption model || !Options.Any(m => ReferenceEquals(m, model)) || !model.IsAvailable) return false;
         value = path switch
         {
             "Id" => model.Id,
             "Label" => model.DisplayName + (model.IsLocal ? " · local" : " · cloud"),
-            "Selected" => Team.Active ? Team.Selected(model) : model.Id == _state.ModelSelection?.ModelId,
+            "Selected" => ActiveTeam ? Team.Selected(model) : model.Id == _state.ModelSelection?.ModelId,
             _ => null
         };
         return value != null;
@@ -65,7 +69,7 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
     {
         if (_disposed) return;
         _disposed = true;
-        Team.Stop();
+        _team?.Stop();
         _state.Changed -= OnStateChanged;
     }
 
@@ -82,22 +86,27 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
     public bool TryGetValue(string path, out object? value)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_team is null && path.StartsWith("Workforce", StringComparison.Ordinal))
+        {
+            value = path is "WorkforceSeats" or "WorkforceReports" ? Array.Empty<object>() : false;
+            return true;
+        }
         value = path switch
         {
             "CanShowMore" => CanShowMore,
-            "ShowOptions" => !Simple || _showOptions && CanShowMore,
-            "NeedsModel" => NeedsModel,
+            "ShowOptions" => _team is not null && (!Simple || _showOptions && CanShowMore),
+            "NeedsModel" => _team is null ? !Streaming : NeedsModel,
             "ReadLabel" => Simple ? "Ask" : "Read-only",
             "EditLabel" => Simple ? "Suggest edit" : "Edit",
-            "SingleAi" => !Team.Active,
-            "ShowAiComposer" => !Team.Active || Team.Value("WorkforceComposer") is true,
+            "SingleAi" => !ActiveTeam,
+            "ShowAiComposer" => !ActiveTeam || Team.Value("WorkforceComposer") is true,
             "AccessModeLabel" => _state.AccessModeLabel,
-            "IsReadOnly" => !Team.Active && _state.IsReadOnly,
+            "IsReadOnly" => !ActiveTeam && _state.IsReadOnly,
             "IsWriteMode" => _state.IsWriteMode,
             "CanRequestWrite" => IsActionAvailable("SetWriteMode") == true,
-            "HasResponse" => !Team.Active && !string.IsNullOrEmpty(_state.Response),
-            "IsIdle" => !Streaming && !Team.Busy,
-            "ChoosingModel" => Team.Active ? Team.Choosing : _choosing,
+            "HasResponse" => !ActiveTeam && !string.IsNullOrEmpty(_state.Response),
+            "IsIdle" => !Streaming && _team?.Busy != true,
+            "ChoosingModel" => ActiveTeam ? Team.Choosing : _choosing,
             "AvailableModels" => Options.ToArray(),
             "NoModels" => !Options.Any(),
             "ModelPickerLabel" => _state.ModelSelection is { } selection &&
@@ -106,8 +115,8 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
             "ModelPickerAvailable" => _state.ModelPickerAvailable,
             "IsCollapsed" => _state.Mode == FloatingAiBarMode.Collapsed,
             "IsExpanded" => _state.Mode != FloatingAiBarMode.Collapsed,
-            "ContextLabel" when Simple && Team.QuickEdit => Team.Locked && !Team.Busy ? "Review edit" : "Suggest an edit",
-            "ContextLabel" when Team.Active => Team.Caption,
+            "ContextLabel" when Simple && _team?.QuickEdit == true => Team.Locked && !Team.Busy ? "Review edit" : "Suggest an edit",
+            "ContextLabel" when ActiveTeam => Team.Caption,
             "ContextLabel" when contextLabel is not null => contextLabel(),
             "ContextLabel" => string.IsNullOrWhiteSpace(_state.ContextLabel) ? "Ask AI" : _state.ContextLabel,
             "Prompt" => _state.Prompt,
@@ -116,10 +125,10 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
             "Error" => _state.Error,
             "IsStreaming" => _state.RequestState is AppAiRequestState.CapturingContext or AppAiRequestState.Generating
                 or AppAiRequestState.WaitingForApproval or AppAiRequestState.ExecutingAction,
-            "HasError" => !Team.Active && !string.IsNullOrWhiteSpace(_state.Error),
+            "HasError" => !ActiveTeam && !string.IsNullOrWhiteSpace(_state.Error),
             "HasPendingActionAudit" => _state.HasPendingActionAudit,
             "HasUnconfirmedActionAudit" => _state.HasUnconfirmedActionAudit,
-            _ => Team.Value(path)
+            _ => _team?.Value(path)
         };
         return value is not null || path is "ContextLabel" or "Error";
     }
@@ -127,7 +136,7 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
     public bool TrySetValue(string path, object? value)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (path != "Prompt" || value is not string text || Team.Active && Team.Locked) return false;
+        if (path != "Prompt" || value is not string text || ActiveTeam && Team.Locked) return false;
         _state.Prompt = text;
         return true;
     }
@@ -135,10 +144,10 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
     public bool? IsActionAvailable(string command)
     {
         if (_disposed) return false;
-        if (command.StartsWith("Team", StringComparison.Ordinal)) return !Streaming && Team.Allowed(command);
-        if (Team.Active && command == "SetReadOnly") return !Streaming && Team.Allowed("TeamReadOnly");
-        if (Team.Active && command is "Submit" or "ToggleModels" or "SelectNextModel") return false;
-        if (Team.Active && Team.Locked && command is "ChooseModel" or "RefreshModels") return false;
+        if (command.StartsWith("Team", StringComparison.Ordinal)) return !Streaming && _team?.Allowed(command) == true;
+        if (ActiveTeam && command == "SetReadOnly") return !Streaming && Team.Allowed("TeamReadOnly");
+        if (ActiveTeam && command is "Submit" or "ToggleModels" or "SelectNextModel") return false;
+        if (ActiveTeam && Team.Locked && command is "ChooseModel" or "RefreshModels") return false;
         return command switch
         {
             "MoreOptions" => CanShowMore,
@@ -146,7 +155,7 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
             "SetReadOnly" or "ChooseModel" or "ToggleModels" or "RefreshModels" => !Streaming,
             "SelectNextModel" => _state.ModelPickerAvailable,
             "Expand" => _state.Mode == FloatingAiBarMode.Collapsed,
-            "Collapse" => _state.Mode != FloatingAiBarMode.Collapsed && !Streaming && !Team.Busy,
+            "Collapse" => _state.Mode != FloatingAiBarMode.Collapsed && !Streaming && _team?.Busy != true,
             "Submit" => !string.IsNullOrWhiteSpace(_state.Prompt),
             "Cancel" => _state.RequestState is AppAiRequestState.CapturingContext or AppAiRequestState.Generating
                 or AppAiRequestState.WaitingForApproval or AppAiRequestState.ExecutingAction,
@@ -179,7 +188,7 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
             case "SetReadOnly":
                 _showOptions = false;
                 _choosing = false;
-                if (Team.Active) await Team.DispatchAsync("TeamReadOnly", null, cancellationToken);
+                if (ActiveTeam) await Team.DispatchAsync("TeamReadOnly", null, cancellationToken);
                 _state.SetReadOnly();
                 OnStateChanged(this, EventArgs.Empty);
                 break;
@@ -195,10 +204,10 @@ internal sealed class DeveloperSharedAiBarBinding(FloatingAiBarState state, Deve
                 OnStateChanged(this, EventArgs.Empty);
                 break;
             case "RefreshModels":
-                if (Team.Active) await Team.RefreshCloudAsync(cancellationToken);
+                if (ActiveTeam) await Team.RefreshCloudAsync(cancellationToken);
                 await _state.RefreshModelsAsync(cancellationToken).ConfigureAwait(false);
                 break;
-            case "ChooseModel" when Team.Active:
+            case "ChooseModel" when ActiveTeam:
                 if (parameter is AppAiModelOption item && Options.Any(m => ReferenceEquals(m, item))) Team.Select(item);
                 break;
             case "ChooseModel":

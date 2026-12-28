@@ -467,9 +467,6 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         }, DispatcherPriority.Input);
     }
 
-    private static bool IsBrowserTabGesture(KeyModifiers modifiers) =>
-        modifiers == KeyModifiers.Control || modifiers == (KeyModifiers.Control | KeyModifiers.Shift);
-
     private async void OnAddressHintKey(object? sender, KeyEventArgs args)
     {
         if (!args.Handled && args.KeyModifiers == KeyModifiers.None && _workspace.HasAskPicker &&
@@ -479,10 +476,15 @@ internal sealed partial class BrowseEngineViewport : ContentControl
             args.Handled = true;
             return;
         }
-        if (!args.Handled && _workspace.IsEmbeddedHost && args.Key == Key.Tab &&
-            IsBrowserTabGesture(args.KeyModifiers) && !_workspace.HasOpenTransientMenu && _workspace.IsReady)
+        if (!args.Handled && _workspace.IsEmbeddedHost && _workspace.CanUseHostShortcuts &&
+            _workspace.State.SelectedTab.Address.IsWeb && args.Source is not TextBox && _workspace.AddressGesture(args))
         {
-            var switchTab = args.KeyModifiers.HasFlag(KeyModifiers.Shift) ? "9to1.Browse.PreviousTab" : "9to1.Browse.NextTab";
+            OnAddressShortcut(sender, args);
+            return;
+        }
+        if (!args.Handled && _workspace.IsEmbeddedHost && _workspace.CanUseHostShortcuts &&
+            _workspace.TabGesture(args) is { } switchTab)
+        {
             if (_workspace.IsActionAvailable(switchTab) != true) return;
             args.Handled = true;
             try { await _workspace.DispatchAsync(switchTab, null); }
@@ -507,7 +509,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
 
     private async void OnAddressShortcut(object? sender, KeyEventArgs args)
     {
-        var focusAddress = args.Key == Key.L && args.KeyModifiers == KeyModifiers.Control;
+        var focusAddress = _workspace.AddressGesture(args);
         var discardDraft = args.Key == Key.Escape && args.KeyModifiers == KeyModifiers.None &&
             args.Source is TextBox { Name: "BrowseAddressBox", IsFocused: true };
         var mode = args.KeyModifiers == KeyModifiers.Alt ? args.Key switch
