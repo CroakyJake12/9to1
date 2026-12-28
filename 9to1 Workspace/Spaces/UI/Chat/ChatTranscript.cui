@@ -40,27 +40,27 @@
                     <Container id="chat-progress-step-row" Type="Vertical Stack" CellGap="2" HorizontalAlignment="Stretch">
                       <If Condition="{Binding step.HasDetail}">
                         <Button id="chat-progress-step-toggle" Action="transcript.toggle-progress-step" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="24" Padding="0 2" CornerRadius="6" HorizontalAlignment="Left" AccessibleName="{Binding step.AccessibleName}" Tooltip="Show or hide stage details">
-                          <Container Type="Horizontal Stack" CellGap="6" IsHitTestVisible="False">
-                            <Image Source="{Binding step.ChevronIcon}" Width="12" Height="12" VerticalAlignment="Center" />
+                          <Container id="chat-progress-step-toggle-row" Type="Horizontal Stack" CellGap="6" IsHitTestVisible="False">
+                            <Image id="chat-progress-step-chevron" Source="{Binding step.ChevronIcon}" Width="12" Height="12" VerticalAlignment="Center" />
                             <If Condition="{Binding step.HasIcon}">
-                              <Text Text="{Binding step.Icon}" FontSize="12" VerticalAlignment="Center" />
+                              <Text id="chat-progress-step-toggle-icon" Text="{Binding step.Icon}" FontSize="12" VerticalAlignment="Center" />
                             </If>
-                            <Text Text="{Binding step.Title}" FontSize="12" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            <Text id="chat-progress-step-toggle-title" Text="{Binding step.Title}" FontSize="12" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
                           </Container>
                         </Button>
                         <If Condition="{Binding step.Expanded}">
                           <Container id="chat-progress-step-detail" Type="Grid" ColumnSizes="2 1fr" CellGap="8" Margin="5 0 0 2" HorizontalAlignment="Stretch">
-                            <Container Width="2" Background="{Resource CuiLineBrush}" CornerRadius="1" />
-                            <Text Column="1" Text="{Binding step.Detail}" FontSize="12" FontWeight="400" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Stage detail" />
+                            <Container id="chat-progress-step-guide" Type="Vertical Stack" Width="2" Background="{Resource CuiLineBrush}" CornerRadius="1" />
+                            <Text id="chat-progress-step-detail-text" Column="1" Text="{Binding step.Detail}" FontSize="12" FontWeight="400" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Stage detail" />
                           </Container>
                         </If>
                       </If>
                       <If Condition="!{Binding step.HasDetail}">
                         <Container id="chat-progress-step-static" Type="Horizontal Stack" CellGap="6" Padding="0 2" HorizontalAlignment="Left" AccessibleName="{Binding step.Title}">
                           <If Condition="{Binding step.HasIcon}">
-                            <Text Text="{Binding step.Icon}" FontSize="12" VerticalAlignment="Center" />
+                            <Text id="chat-progress-step-static-icon" Text="{Binding step.Icon}" FontSize="12" VerticalAlignment="Center" />
                           </If>
-                          <Text Text="{Binding step.Title}" FontSize="12" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                          <Text id="chat-progress-step-static-title" Text="{Binding step.Title}" FontSize="12" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
                         </Container>
                       </If>
                     </Container>

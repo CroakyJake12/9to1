@@ -212,7 +212,8 @@ internal sealed partial class SpacesBrowseAppContentSession
         return true;
     }
 
-    private async Task OpenTeamChatOnUiAsync(Guid spaceId, CancellationToken token, Guid? conversationId = null)
+    private async Task OpenTeamChatOnUiAsync(Guid spaceId, CancellationToken token, Guid? conversationId = null,
+        ChatConversationMode? initialMode = null, string? initialDraft = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         var home = _spacesPage ?? throw new SpacesWorkspaceActionRefusal("The original Spaces sidebar is unavailable.");
@@ -227,6 +228,7 @@ internal sealed partial class SpacesBrowseAppContentSession
         {
             if (conversationId is { } target && current.Navigation.Observe().ConversationId != target)
                 await NavigateTeamChatOnUiAsync(current, target, null, token);
+            current.Page.ApplyHostedInitialMode(initialMode);
             return; // the exact existing page is already mounted
         }
         var epoch = _routeEpoch;
@@ -260,14 +262,14 @@ internal sealed partial class SpacesBrowseAppContentSession
             var actualPage = TeamChatPageFactory.CreateScoped(_services, context, registry, conversationId);
             _ownedTeamChats.Add(actualPage);
             var navigation = actualPage.BindHostedNavigation();
+            actualPage.BindHostedSingleModelReturn(convId => ReturnToSingleModelFromTeamAsync(actualPage, convId));
             acquired = new(actualPage, navigation, confirmed, finalAuthority);
             navigation.Changed += OnTeamNavigationChanged;
             _retainedTeamRoute = acquired;
         }
         else if (acquired.Space.Id != spaceId || acquired.Space.Revision != confirmed.Revision ||
-            acquired.Authority != finalAuthority ||
-            conversationId is { } target && acquired.Navigation.Observe().ConversationId != target)
-            throw new SpacesWorkspaceActionRefusal("The retained Team workspace no longer matches this Chat Space or saved target. Reopen this tab.");
+            acquired.Authority != finalAuthority)
+            throw new SpacesWorkspaceActionRefusal("The retained Team workspace no longer matches this Chat Space or profile. Reopen this tab.");
 
         var route = acquired;
         var page = route.Page;
@@ -293,11 +295,21 @@ internal sealed partial class SpacesBrowseAppContentSession
                 epoch = _routeEpoch;
             }
             await page.ActivateAsync(token);
+            if (!created && conversationId is { } switchTarget && route.Navigation.Observe().ConversationId != switchTarget)
+            {
+                _teamNavigationInFlight = false;
+                await NavigateTeamChatOnUiAsync(route, switchTarget, null, token);
+                _teamNavigationInFlight = true;
+            }
             var receipt = route.Navigation.Observe();
             if (page.Controller.State.Status.Tone == HavenOS.Apps.Spaces.Chat.ChatSpaceStatusTone.Error ||
                 page.Controller.State.IsLoading || conversationId is { } expected && receipt.ConversationId != expected ||
                 receipt.ConversationId is not null && receipt.BranchId is null)
                 throw new SavedConversationUnavailable("The requested Team conversation could not be restored.", spaceTarget: true);
+            if (conversationId is null && !string.IsNullOrWhiteSpace(initialDraft) &&
+                string.IsNullOrWhiteSpace(page.Controller.State.Composer.Draft))
+                page.Controller.UpdateDraft(initialDraft);
+            page.ApplyHostedInitialMode(initialMode);
             await DemandTeamHistoryTargetAsync(route, receipt.ConversationId, selected, epoch, token);
             PublishTeamNavigation(route, receipt.ConversationId, initial: true);
             await RefreshSpacesConversationsAsync(token);
@@ -318,5 +330,99 @@ internal sealed partial class SpacesBrowseAppContentSession
             throw;
         }
         finally { _teamNavigationInFlight = false; }
+    }
+
+    private ValueTask SwitchModeFromOrdinaryChatAsync(NewChatPage chat, ChatConversationMode mode)
+    {
+        if (mode == ChatConversationMode.SingleModel) return ValueTask.CompletedTask;
+        var task = RunModeSwitchAsync(async token =>
+        {
+            if (!ReferenceEquals(_chatPage, chat) || !chat.CanRestoreWorkspace) return;
+            if (chat.IsSending)
+                throw new SpacesWorkspaceActionRefusal("Finish the active response before switching modes.");
+            if (chat.IsTemporary)
+                throw new SpacesWorkspaceActionRefusal("Save this temporary chat locally before switching to Team or Swarm.");
+            Guid? targetConversationId = chat.HasStarted ? chat.ConversationId : null;
+            var initialDraft = !chat.HasStarted ? chat.ComposerInput.Text : null;
+            await WithCurrentEditorPreparationAsync(
+                () => OpenTeamChatOnUiAsync(SpaceRegistry.ChatSpaceId, token, targetConversationId, mode, initialDraft),
+                token);
+        });
+        ObserveQueuedSpaceAction(task);
+        return ValueTask.CompletedTask;
+    }
+
+    private ValueTask ReturnToSingleModelFromTeamAsync(ChatSpacePage teamPage, Guid? conversationId)
+    {
+        var task = RunModeSwitchAsync(async token =>
+        {
+            if (!ReferenceEquals(_publishedTeamRoute?.Page, teamPage)) return;
+            if (conversationId is { } activeId && teamPage.Controller.HasConversationWork(activeId))
+                throw new SpacesWorkspaceActionRefusal("Finish this Team response before returning to Single Model.");
+            await PrepareMountedTeamDepartureAsync(token);
+            if (conversationId is not { } id)
+            {
+                DeactivatePublishedTeamNavigation();
+                await NewConversationOnUiAsync(SpaceRegistry.ChatSpaceId, token);
+                return;
+            }
+            var spaceId = SpaceRegistry.ChatSpaceId;
+            var originalAuthority = await ReadHistoryHomeAuthorityAsync(token);
+            var conversations = _services.GetRequiredService<IConversationRepository>();
+            var row = await conversations.GetAsync(id, token)
+                ?? throw new SpacesWorkspaceActionRefusal("The selected conversation is no longer available.");
+            if (!IsTeamHistoryMember(row, spaceId))
+                throw new SpacesWorkspaceActionRefusal("That conversation is not available in Single Model Chat.");
+            var chat = await NewChatSessionFactory().RestoreAsync(id, token)
+                ?? throw new SpacesWorkspaceActionRefusal("The selected conversation is no longer available.");
+            _ownedChats.Add(chat);
+            var published = false;
+            try
+            {
+                token.ThrowIfCancellationRequested(); DemandAlive();
+                if (await ReadHistoryHomeAuthorityAsync(token) != originalAuthority)
+                    throw new SpacesHistoryAuthorityRefusal("Home authority changed before returning to Single Model.");
+                lock (_gate)
+                {
+                    DeactivatePublishedTeamNavigation();
+                    PublishChatPage(chat);
+                    _chatsBySpace[spaceId] = chat;
+                    ObserveConversationRoute(chat);
+                    published = true;
+                }
+                PublishStateChanged();
+                await RefreshSpacesConversationsAsync(token);
+            }
+            finally
+            {
+                if (!published)
+                {
+#if !ANDROID
+                    UnwireChatAssistants(chat);
+#endif
+                    await chat.DisposeAsync(); _ownedChats.Remove(chat);
+                }
+            }
+        });
+        ObserveQueuedSpaceAction(task);
+        return ValueTask.CompletedTask;
+    }
+
+    private async Task RunModeSwitchAsync(Func<CancellationToken, Task> action)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(_token);
+        await _commandSerial.WaitAsync(linked.Token).ConfigureAwait(false);
+        try
+        {
+            await OnUiAsync(async () =>
+            {
+                linked.Token.ThrowIfCancellationRequested();
+                DemandAlive();
+                try { await action(linked.Token); }
+                catch (SpacesWorkspaceActionRefusal refusal) { ReportWorkspaceActionRefusal(refusal.Message); }
+                catch (SpacesHistoryAuthorityRefusal refusal) { ReportWorkspaceActionRefusal(refusal.Message); }
+            });
+        }
+        finally { _commandSerial.Release(); }
     }
 }

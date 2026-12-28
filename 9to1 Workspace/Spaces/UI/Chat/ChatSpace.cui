@@ -6,10 +6,10 @@
           <Text id="recent-chats-title" text="Recent chats" FontSize="15" FontRole="SectionTitle" />
           <Button id="new-chat" action="chat.new" content="New chat" MinHeight="34" Padding="10 6" CornerRadius="{Resource CuiControlRadius}" accessible-name="Start a new chat" />
           <Input id="recent-search" Type="Text" Value="{Binding RecentSearchQuery}" placeholdertext="Search chats" accessible-name="Search recent chats" />
-          <Button action="chat.clear-search" content="Clear search" MinHeight="30" Padding="8 4" CornerRadius="{Resource CuiControlRadius}" Background="{Resource CuiTransparentBrush}" BorderWidth="0" accessible-name="Clear recent chat search" />
+          <Button id="clear-recent-search" action="chat.clear-search" content="Clear search" MinHeight="30" Padding="8 4" CornerRadius="{Resource CuiControlRadius}" Background="{Resource CuiTransparentBrush}" BorderWidth="0" accessible-name="Clear recent chat search" />
           <Repeat Source="{Binding RecentChats}" As="recent" Key="{Binding recent.Id}">
             <Button id="recent-row" action="chat.open" action-argument="{Binding recent.Id}" content="{Binding recent.Title}" HorizontalContentAlignment="Left" MinHeight="32" Padding="8 5" CornerRadius="{Resource CuiControlRadius}" Background="{Resource CuiTransparentBrush}" BorderWidth="0" accessible-name="Open this conversation" />
-            <Text text="{Binding recent.UpdatedLabel}" FontSize="11" Foreground="{Resource CuiMutedBrush}" text-wrapping="Wrap" accessible-name="Conversation last updated" />
+            <Text id="recent-row-updated" text="{Binding recent.UpdatedLabel}" FontSize="11" Foreground="{Resource CuiMutedBrush}" text-wrapping="Wrap" accessible-name="Conversation last updated" />
           </Repeat>
         </Container>
       </If>
@@ -38,8 +38,8 @@
         <!-- Clean in-chat visual Team / Swarm setup & roster drawer (collapsed once configured unless toggled) -->
         <If Condition="{Binding Roster.ShowPanel}">
           <Container id="team-setup-drawer" Row="1" Type="Vertical Stack" CellGap="10" Padding="14" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" HorizontalAlignment="Stretch" accessible-name="{Binding Mode.SetupTitle}">
-            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" VerticalAlignment="Center">
-              <Container Type="Vertical Stack" CellGap="2">
+            <Container id="team-setup-header" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" VerticalAlignment="Center">
+              <Container id="team-setup-headings" Type="Vertical Stack" CellGap="2">
                 <Text id="team-setup-title" text="{Binding Mode.SetupTitle}" FontSize="14" FontWeight="700" Foreground="{Resource CuiTextBrush}" />
                 <Text id="team-setup-summary" text="{Binding Mode.SetupSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
@@ -50,14 +50,14 @@
 
             <If Condition="{Binding Roster.ShowSwarmLeader}">
               <Container id="swarm-leader-section" Type="Vertical Stack" CellGap="4">
-                <Text text="Lead coordinator" FontSize="11" FontWeight="700" Foreground="{Resource CuiMutedBrush}" />
+                <Text id="swarm-leader-heading" text="Lead coordinator" FontSize="11" FontWeight="700" Foreground="{Resource CuiMutedBrush}" />
                 <Container id="swarm-leader-card" Type="Horizontal Stack" CellGap="8" Padding="10 8" CornerRadius="{Resource CuiControlRadius}" Background="{Resource CuiAccentSoftBrush}" BorderColor="{Resource CuiLineStrongBrush}" BorderWidth="1" HorizontalAlignment="Left">
-                  <Text text="{Binding Roster.LeaderName}" FontSize="13" FontWeight="700" Foreground="{Resource CuiTextBrush}" />
+                  <Text id="swarm-leader-name" text="{Binding Roster.LeaderName}" FontSize="13" FontWeight="700" Foreground="{Resource CuiTextBrush}" />
                   <If Condition="{Binding Roster.HasLeaderRole}">
-                    <Text text="{Binding Roster.LeaderRole}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text id="swarm-leader-role" text="{Binding Roster.LeaderRole}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
                   </If>
                   <If Condition="{Binding Roster.HasLeaderModel}">
-                    <Text text="{Binding Roster.LeaderModel}" FontSize="11" Foreground="{Resource CuiMutedBrush}" />
+                    <Text id="swarm-leader-model" text="{Binding Roster.LeaderModel}" FontSize="11" Foreground="{Resource CuiMutedBrush}" />
                   </If>
                 </Container>
               </Container>
@@ -65,16 +65,16 @@
 
             <If Condition="{Binding Roster.HasMembers}">
               <Container id="roster-members-section" Type="Vertical Stack" CellGap="6">
-                <Text text="{Binding Roster.MembersHeading}" FontSize="11" FontWeight="700" Foreground="{Resource CuiMutedBrush}" />
+                <Text id="roster-members-heading" text="{Binding Roster.MembersHeading}" FontSize="11" FontWeight="700" Foreground="{Resource CuiMutedBrush}" />
                 <Container id="roster-member-chips" Type="Wrap" CellGap="6">
                   <Repeat Source="{Binding Roster.Members}" As="member" Key="{Binding member.Id}">
                     <Container id="roster-member-card" Type="Horizontal Stack" CellGap="6" Padding="8 6" CornerRadius="{Resource CuiControlRadius}" Background="{Resource CuiBackgroundBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
-                      <Text text="{Binding member.DisplayName}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextBrush}" />
+                      <Text id="roster-member-name" text="{Binding member.DisplayName}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextBrush}" />
                       <If Condition="{Binding member.HasRole}">
-                        <Text text="{Binding member.Role}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                        <Text id="roster-member-role" text="{Binding member.Role}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
                       </If>
                       <If Condition="{Binding member.HasModel}">
-                        <Text text="{Binding member.Model}" FontSize="11" Foreground="{Resource CuiMutedBrush}" />
+                        <Text id="roster-member-model" text="{Binding member.Model}" FontSize="11" Foreground="{Resource CuiMutedBrush}" />
                       </If>
                     </Container>
                   </Repeat>
@@ -86,7 +86,7 @@
               <Text id="roster-empty-hint" text="No assistants are configured for this conversation yet. Open the roster editor below to pick peers or a lead coordinator." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             </If>
 
-            <Container Type="Wrap" CellGap="8" VerticalAlignment="Center">
+            <Container id="roster-actions-row" Type="Wrap" CellGap="8" VerticalAlignment="Center">
               <Button id="toggle-advanced-editor" action="chat.toggle-advanced-editor" content="{Binding Roster.EditorToggleLabel}" MinHeight="30" Padding="10 4" CornerRadius="{Resource CuiControlRadius}" FontSize="12" FontWeight="600" Background="{Resource CuiBackgroundBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Foreground="{Resource CuiTextBrush}" accessible-name="Show or hide roster editor" />
               <If Condition="{Binding Roster.HasMembers}">
                 <Button id="execute-assignment" action="chat.execute-assignment" content="Run next assignment" MinHeight="30" Padding="10 4" CornerRadius="{Resource CuiControlRadius}" FontSize="12" Background="{Resource CuiTransparentBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Foreground="{Resource CuiTextSoftBrush}" accessible-name="Execute the next assigned team task" />
@@ -109,10 +109,10 @@
           <Container id="chat-mention-bar" Row="3" Type="Wrap" CellGap="6" Padding="8 6" CornerRadius="{Resource CuiControlRadius}" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" MaxWidth="820" HorizontalAlignment="Center" accessible-name="Mention a member from this roster">
             <Repeat Source="{Binding Mentions.Suggestions}" As="mention" Key="{Binding mention.Id}">
               <Button id="chat-mention-suggestion" action="chat.insert-mention" action-argument="{Binding mention.Id}" Selected="{Binding mention.IsSelected}" SelectionRole="Navigation" MinHeight="28" Padding="10 4" CornerRadius="10" FontSize="12" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="{Binding mention.AccessibleName}">
-                <Container Type="Horizontal Stack" CellGap="5" IsHitTestVisible="False">
-                  <Text text="{Binding mention.Handle}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextBrush}" />
+                <Container id="chat-mention-suggestion-row" Type="Horizontal Stack" CellGap="5" IsHitTestVisible="False">
+                  <Text id="chat-mention-handle" text="{Binding mention.Handle}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextBrush}" />
                   <If Condition="{Binding mention.HasBadge}">
-                    <Text text="{Binding mention.Badge}" FontSize="11" Foreground="{Resource CuiMutedBrush}" />
+                    <Text id="chat-mention-badge" text="{Binding mention.Badge}" FontSize="11" Foreground="{Resource CuiMutedBrush}" />
                   </If>
                 </Container>
               </Button>

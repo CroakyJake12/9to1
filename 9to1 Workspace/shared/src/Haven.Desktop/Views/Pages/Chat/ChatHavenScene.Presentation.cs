@@ -73,6 +73,19 @@ internal sealed partial class ChatHavenScene
         _headerBindings.Refresh();
     }
 
+    internal void BindHeaderModeSwitcher(ChatConversationMode current,
+        Func<object, ChatConversationMode, ValueTask> onModeSelected, bool canSwitch = true)
+    {
+        _headerBindings.ModeSelected = onModeSelected;
+        _headerBindings.SetModeSwitcher(available: true, current, canSwitch);
+    }
+
+    internal void ClearHeaderModeSwitcher()
+    {
+        _headerBindings.ModeSelected = null;
+        _headerBindings.SetModeSwitcher(available: false, ChatConversationMode.SingleModel, canSwitch: false);
+    }
+
     internal void BindScopedTaskSummary(Func<TaskExecutionSnapshot?> read) => _headerBindings.BindScopedTaskSummary(read);
 
     internal void BindTaskWorkspaceNavigation(Func<TaskExecutionSnapshot, ValueTask> open)

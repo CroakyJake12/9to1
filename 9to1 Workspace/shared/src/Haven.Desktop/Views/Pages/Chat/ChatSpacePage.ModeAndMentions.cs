@@ -100,6 +100,26 @@ public sealed partial class ChatSpacePage
     private string? _dismissedMentionDraft;
     private string? _modeNotice;
     private long _rosterLoadVersion;
+    private Func<Guid?, ValueTask>? _hostedSingleModelReturn;
+
+    /// <summary>Allows the owning Spaces host to return to canonical ordinary Chat
+    /// when the user selects Single Model in the top-middle switcher.</summary>
+    internal void BindHostedSingleModelReturn(Func<Guid?, ValueTask> onReturnToSingleModel) =>
+        _hostedSingleModelReturn = onReturnToSingleModel ?? throw new ArgumentNullException(nameof(onReturnToSingleModel));
+
+    internal void ApplyHostedInitialMode(ChatConversationMode? initialMode)
+    {
+        if (initialMode is not { } mode || mode == ChatConversationMode.SingleModel) return;
+        Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (_work.IsRetiring) return;
+            _mode = mode;
+            _modeChosenByUser = true;
+            _modeNotice = null;
+            if (_activeRoster is null) _rosterOpen = true;
+            ApplyActiveRoster(_activeRoster);
+        });
+    }
 
     private void InitializeModeExtensions()
     {
@@ -290,6 +310,11 @@ public sealed partial class ChatSpacePage
         _modeNotice = null;
         if (target == ChatConversationMode.SingleModel)
         {
+            if (_hostedSingleModelReturn is { } returnToSingle)
+            {
+                _ = returnToSingle(_controller.State.Conversation?.Id);
+                return;
+            }
             _rosterOpen = false;
             _advancedEditorOpen = false;
             ClearMentionSuggestions();

@@ -744,6 +744,11 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             chat.BindContentWidth(_services.GetService<ConversationLayoutService>()?.For(actor));
         }
         _chatPage = chat;
+        if (home?.Controller.State.Selection?.Id == SpaceRegistry.ChatSpaceId)
+            chat.BindConversationModeSwitcher(ChatConversationMode.SingleModel,
+                mode => SwitchModeFromOrdinaryChatAsync(chat, mode));
+        else
+            chat.ClearConversationModeSwitcher();
         _publishedChatRoute = new(chat, ConversationAddress(chat));
         _address = _publishedChatRoute.Address;
         // Close the presentation-only manager only after the successful setter AND
