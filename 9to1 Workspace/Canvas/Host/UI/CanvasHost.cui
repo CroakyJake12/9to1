@@ -48,6 +48,7 @@
           </Container>
           <Container id="canvas-blank-template" Type="Vertical Stack" CellGap="14" Active="{Binding CanWrite}">
             <Text Text="New drawing" FontSize="16" FontWeight="Bold" />
+            <Text Text="New canvases use an infinite workspace." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             <Container Type="Wrap" CellGap="10">
               <Input id="canvas-host-new-name" accessible-name="New canvas name" Type="Text" Value="{Binding NewName, Mode=TwoWay}" placeholdertext="e.g. Architecture sketch" min-width="240" Interactive="{Binding CanCreate}" />
               <Button id="canvas-create" content="Create canvas" action="canvas.host.create" padding="18,10" min-height="40" corner-radius="20" AccentRole="Primary" Active="{Binding CanCreate}" Interactive="{Binding CanCreate}" />

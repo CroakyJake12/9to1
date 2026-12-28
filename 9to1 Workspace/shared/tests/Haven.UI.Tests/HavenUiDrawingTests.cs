@@ -186,6 +186,17 @@ public sealed class HavenUiDrawingTests
         Assert.Equal(4, HavenIconCatalog.Resolve("superscript").Path.Figures[2].Start.Y);
     }
 
+    [Fact]
+    public void Eraser_catalogue_icon_is_an_angled_eraser_not_a_backspace_key()
+    {
+        var eraser = HavenIconCatalog.Resolve("eraser");
+        Assert.Equal(3, eraser.Path.Figures.Count);
+        Assert.True(eraser.Path.Figures[0].Closed);
+        Assert.Equal(new HavenPoint(3, 13), eraser.Path.Figures[0].Start);
+        Assert.Equal(new HavenPoint(8, 8), eraser.Path.Figures[1].Start);
+        Assert.Equal(new HavenPoint(12, 20), eraser.Path.Figures[2].Start);
+    }
+
     private static string GeometrySignature(string key)
     {
         var geometry = HavenIconCatalog.Resolve(key);

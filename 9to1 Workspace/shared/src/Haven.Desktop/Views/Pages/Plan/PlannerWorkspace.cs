@@ -33,7 +33,9 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
     private bool _narrow, _hours, _busy, _active, _jump, _setting, _changed, _confirm, _disposed;
     private IReadOnlyList<PlannerCalendar> _calendars = [];
     private IReadOnlyList<PlannerCollection> _collections = [];
-    private IReadOnlyList<PlannerEvent> _events = [];
+    private IReadOnlyList<PlannerEvent> _events = [], _allEvents = [];
+    private Guid? _selectedCalendar;
+    private bool _addingCalendar;
     private IReadOnlyList<PlannerTask> _tasks = [];
     private IReadOnlyList<PlannerStructuredEntityEnvelope> _schedules = [];
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
@@ -73,6 +75,8 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
         Set("priorities", Enum.GetNames<PlannerPriority>());
         Set("repeats", new[] { "Never", "Daily", "Weekly", "Monthly", "Yearly" });
         Set("jumpDate", Iso(_day));
+        Set("calendarName", "");
+        Set("addingCalendar", false);
         Notice("");
         Present();
         using var resource = GetType().Assembly.GetManifestResourceStream("Haven.Desktop.Planner.cui")
@@ -96,8 +100,10 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
         SizeChanged += (_, _) =>
         {
             var narrow = Bounds.Width is > 0 and < 940;
-            if (narrow == _narrow || _disposed) return;
+            if (_disposed) return;
+            var changed = narrow != _narrow;
             _narrow = narrow;
+            if (!changed) { Present(); return; }
             if (narrow && _view == "Week") _view = "Agenda";
             Present();
         };
@@ -223,6 +229,22 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
                 case "All" or "Active" or "Completed": _filter = action; Present(); return;
                 case "Filter": _search = Field("query"); Present(); return;
                 case "Clear": _search = ""; _filter = "All"; Set("query", ""); Present(); return;
+                case "AllCalendars": _selectedCalendar = null; _section = "Calendar"; break;
+                case "SelectCalendar" when parameter is Guid chosen:
+                    if (!_calendars.Any(c => c.Id == chosen)) throw Changed();
+                    _selectedCalendar = chosen; _section = "Calendar"; break;
+                case "AddCalendar":
+                    _addingCalendar = true; Set("calendarName", ""); Present(); return;
+                case "CancelCalendar":
+                    _addingCalendar = false; Set("calendarName", ""); Present(); return;
+                case "CreateCalendar":
+                    var name = Field("calendarName");
+                    if (name.Length is < 1 or > 100) throw new ArgumentException("Enter a calendar name of up to 100 characters.");
+                    var calendarId = Guid.NewGuid();
+                    await _store.UpsertCalendarAsync(new PlannerCalendar(calendarId, null, CalendarProviderKind.Local,
+                        calendarId.ToString("N"), name, "#365DAB", CalendarPermission.Owner, true, DateTimeOffset.UtcNow), token);
+                    _selectedCalendar = calendarId; _addingCalendar = false; Set("calendarName", "");
+                    _section = "Calendar"; break;
                 case "ToggleCalendar" when parameter is Guid id:
                     var shown = _calendars.Single(x => x.Id == id);
                     var current = (await _store.GetCalendarsAsync(false, token)).SingleOrDefault(x => x.Id == id);
@@ -273,7 +295,9 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
         _calendars = loaded.calendars;
         _collections = loaded.collections;
         _tasks = loaded.tasks.Where(x => x.Status != PlannerTaskStatus.Cancelled).ToArray();
+        _allEvents = loaded.events;
         _events = loaded.events.Where(x => _calendars.Any(c => c.Id == x.CalendarId && c.IsVisible)).ToArray();
+        if (_selectedCalendar is { } selected && !_calendars.Any(c => c.Id == selected)) _selectedCalendar = null;
         _schedules = loaded.schedules;
         if (_groups.Current is null || _section == "Burrows") await _groups.RestoreAsync(token);
         Present();
@@ -283,21 +307,26 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
     {
         if (_disposed) return;
         Set("narrow", _narrow);
-        Set("sidebar", !_narrow && !Editing);
-        Set("outerGap", _narrow || Editing ? 0 : 23);
+        Set("sidebar", !_narrow);
+        Set("outerGap", _narrow ? 0 : 23);
+        Set("dialogWidth", Math.Min(600, Math.Max(240, Bounds.Width > 0 ? Bounds.Width - 32 : 600)));
+        Set("dialogHeight", Math.Max(200, Bounds.Height > 0 ? Bounds.Height - 32 : 620));
         Set("pageMargin", _narrow ? "13" : "19 16 25 19");
         Set("titleSize", _narrow ? 20 : 25);
         Set("editing", Editing);
-        Set("browsing", !Editing);
+        Set("browsing", true);
         if (Editing) return;
         var now = DateTimeOffset.Now;
         var unscheduled = _tasks.Where(x => x.StartsAt is null && x.Status != PlannerTaskStatus.Completed).ToArray();
         Set("summary", $"{unscheduled.Length} unscheduled · {_tasks.Count(t => t.DueAt < now && t.Status != PlannerTaskStatus.Completed)} overdue");
+        Set("addingCalendar", _addingCalendar);
+        Set("allCalendars", _selectedCalendar is null);
         Set("calendars", _calendars.Select(c => new Row
         {
-            ["id"] = c.Id, ["title"] = c.Name,
+            ["id"] = c.Id, ["title"] = c.Name, ["selected"] = _selectedCalendar == c.Id,
             ["meta"] = $"{c.Provider} · {(CanEdit(c) ? "Editable" : "View only")} · {(c.IsVisible ? "On" : "Off")}",
             ["access"] = (c.IsVisible ? "Hide " : "Show ") + c.Name,
+            ["selectAccess"] = "View " + c.Name,
             ["icon"] = c.IsVisible ? "icon:check-circle" : "icon:calendar"
         }).ToArray());
         foreach (var key in new[] { "Calendar", "Tasks", "Schedules", "Burrows" }) Set("is" + key, _section == key);
@@ -312,7 +341,7 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
         Set("title", _section == "Calendar" ? PeriodLabel() : _section);
         Set("subtitle", _section switch
         {
-            "Calendar" => Zone.Id + "  ·  " + (_view == "Month" ? "Choose a day to see its times" :
+            "Calendar" => (_selectedCalendar is { } calendar ? (_calendars.FirstOrDefault(c => c.Id == calendar)?.Name ?? "Calendar") + "  ·  " : "All calendars  ·  ") + Zone.Id + "  ·  " + (_view == "Month" ? "Choose a day to see its times" :
                 _view == "Agenda" ? "Next seven days" : "Choose a free time to add an event"),
             "Tasks" => "Ordered by due date" + (_search.Length == 0 ? "" : "  ·  Matching “" + _search + "”"),
             "Schedules" => "Timetables built from your events and scheduled tasks",

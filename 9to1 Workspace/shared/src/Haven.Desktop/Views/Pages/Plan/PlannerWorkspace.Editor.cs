@@ -23,7 +23,7 @@ internal sealed partial class PlannerWorkspace
             case "Event":
                 var item = await _store.GetEventAsync(pick.Id, token);
                 if (item is null || item.DeletedAt is not null) throw Changed();
-                if (!_calendars.Any(c => c.Id == item.CalendarId && c.IsVisible))
+                if (!_calendars.Any(c => c.Id == item.CalendarId && (c.IsVisible || _selectedCalendar == c.Id)))
                     throw new InvalidOperationException("Show the source calendar to open this event.");
                 if (item.IsReadOnly || !_calendars.Any(c => c.Id == item.CalendarId && CanEdit(c)))
                 {
@@ -134,7 +134,7 @@ internal sealed partial class PlannerWorkspace
             (repeating ? "Editing the entire series. " : "") + "Local calendar · " + Zone.Id +
             (item is not null && item.TimeZoneId != Zone.Id ? " · Original timezone " + item.TimeZoneId : ""));
         Set("writable", writable.Select(c => c.Name + (c.IsVisible ? "" : " · hidden")).ToArray());
-        Set("calendarIndex", Math.Max(0, Array.FindIndex(writable, c => c.Id == (item?.CalendarId ?? PlannerDefaults.LocalCalendarId))));
+        Set("calendarIndex", Math.Max(0, Array.FindIndex(writable, c => c.Id == (item?.CalendarId ?? _selectedCalendar ?? PlannerDefaults.LocalCalendarId))));
         Set("repeatIndex", index);
         Set("date", Iso(DateOnly.FromDateTime(start))); Set("start", start.ToString("HH:mm"));
         Set("endDate", Iso(last)); Set("end", end.ToString("HH:mm"));

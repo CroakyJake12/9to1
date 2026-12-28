@@ -52,11 +52,12 @@ internal sealed partial class PlannerWorkspace
     {
         var from = StartOfDay(day);
         var to = StartOfDay(day.AddDays(1));
-        var allDay = _events.Where(x => x.IsAllDay && day >= SourceDate(x, x.StartsAt) && day < SourceDate(x, x.EndsAt))
+        var events = _selectedCalendar is { } selected ? _allEvents.Where(x => x.CalendarId == selected) : _events;
+        var allDay = events.Where(x => x.IsAllDay && day >= SourceDate(x, x.StartsAt) && day < SourceDate(x, x.EndsAt))
             .Select(x => x with { StartsAt = from, EndsAt = to });
-        var timed = _events.Where(x => !x.IsAllDay);
+        var timed = events.Where(x => !x.IsAllDay);
         return PlannerDayTimeline.Build(from, to, DateTimeOffset.Now,
-            _tasks.Where(x => x.StartsAt is not null), timed.Concat(allDay)).Items
+            _selectedCalendar is null ? _tasks.Where(x => x.StartsAt is not null) : [], timed.Concat(allDay)).Items
             .Where(item => item.StartsAt < to && (item.StartsAt >= from || item.EndsAt > from)).ToArray();
     }
 
@@ -110,7 +111,7 @@ internal sealed partial class PlannerWorkspace
                 ["id"] = $"{_view}-{row}-{col}", ["row"] = row, ["col"] = col, ["label"] = label,
                 ["height"] = month && row > 0 ? (_narrow ? 67 : 95) : 37,
                 ["dateButton"] = dateButton, ["labelOnly"] = cell is null, ["access"] = access,
-                ["today"] = dateButton && cell?.Date == Today, ["free"] = cell is not null && !dateButton && tiles.Length == 0,
+                ["today"] = dateButton && cell?.Date == Today, ["slot"] = cell is not null && !dateButton,
                 ["pick"] = cell ?? new Cell(_day, -2), ["tiles"] = tiles
             });
         }
