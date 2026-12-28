@@ -1,3 +1,5 @@
+using Haven.Application;
+using Haven.Desktop.Views.Pages.Chat;
 using Haven.Desktop.Views.Pages.Tasks;
 using Haven.Desktop.Views.Pages.Spaces;
 using Avalonia.Controls;
@@ -27,6 +29,8 @@ internal sealed partial class SpacesBrowseAppContentSession
         internal readonly SpacesBrowseAppContentSession Owner = owner;
         internal readonly SpaceDetailsPage[] Pages = pages;
         internal readonly SpaceBuilderPage[] Builders = builders;
+        internal readonly NewChatPage[] ChatDraftPages = owner._ownedChats.Where(page => page.HasSharedDraftCloseOwner).ToArray();
+        internal readonly List<(NewChatPage Page, NewChatPage.SharedDraftCloseReceipt Receipt)> ChatDraftReceipts = [];
         internal readonly SpaceTaskWidgetPage[] TaskViews = owner._ownedTaskViews.Where(page => page.OriginalClose is null).ToArray();
         internal readonly SpacesOrganisationPage[] Organisations = owner._ownedOrganisations.Where(page => page.OriginalClose is null).ToArray();
         internal readonly List<(SpaceTaskWidgetPage Page, SpaceTaskWidgetPage.TaskViewClosePreparation Lease)> TaskLeases = [];
@@ -89,7 +93,22 @@ internal sealed partial class SpacesBrowseAppContentSession
             var teamReady = true;
             await OnUiAsync(async () =>
             {
-                try { await PrepareMountedTeamDepartureAsync(linked.Token); }
+                try
+                {
+                    await PrepareMountedTeamDepartureAsync(linked.Token);
+                    foreach (var page in candidate.ChatDraftPages)
+                    {
+                        linked.Token.ThrowIfCancellationRequested();
+                        if (await page.PrepareSharedDraftCloseAsync() is not { } receipt)
+                        {
+                            ReportWorkspaceActionRefusal("The original draft changed while preparing close. Try again.");
+                            teamReady = false;
+                            return;
+                        }
+                        candidate.ChatDraftReceipts.Add((page, receipt));
+                    }
+                }
+                catch (ConversationDraftConflictException refusal) { ReportWorkspaceActionRefusal(refusal.Message); teamReady = false; }
                 catch (SpacesWorkspaceActionRefusal refusal) { ReportWorkspaceActionRefusal(refusal.Message); teamReady = false; }
                 catch (SpacesHistoryAuthorityRefusal refusal) { ReportWorkspaceActionRefusal(refusal.Message); teamReady = false; }
             }).ConfigureAwait(false);
@@ -336,6 +355,9 @@ internal sealed partial class SpacesBrowseAppContentSession
         !_token.IsCancellationRequested && _routeEpoch == preparation.Epoch &&
         (_spacesPage is null || preparation.HomeLease is not null) &&
         !_commands.Any(task => !task.IsCompletedSuccessfully) &&
+        _ownedChats.Where(page => page.HasSharedDraftCloseOwner).SequenceEqual(preparation.ChatDraftPages) &&
+        preparation.ChatDraftReceipts.Count == preparation.ChatDraftPages.Length &&
+        preparation.ChatDraftReceipts.All(item => item.Page.IsSharedDraftCloseCurrent(item.Receipt)) &&
         _ownedDetails.Where(page => page.OriginalClose is null).SequenceEqual(preparation.Pages) &&
         _ownedBuilders.Where(page => page.OriginalClose is null).SequenceEqual(preparation.Builders) &&
         _ownedTaskViews.Where(page => page.OriginalClose is null).SequenceEqual(preparation.TaskViews) &&

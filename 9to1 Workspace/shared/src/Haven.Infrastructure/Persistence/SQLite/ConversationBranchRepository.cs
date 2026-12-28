@@ -18,7 +18,7 @@ namespace Haven.Infrastructure;
 /// </summary>
 public sealed partial class ConversationProductionRepository(
     ISqliteConnectionFactory factory,
-    IConversationRepository conversations) : IConversationProductionRepository
+    IConversationRepository conversations) : IConversationProductionRepository, IConversationDraftCompareExchangeRepository
 {
     /// <summary>
     /// Performs ensure root branch asynchronously so I/O does not block the caller's thread.

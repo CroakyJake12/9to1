@@ -8,7 +8,7 @@ namespace HavenOS.Apps.Spaces.Chat;
 /// Thin adapter over Haven's existing Chat repositories and services. It owns no persistence and
 /// delegates every stored mutation to the shared production contracts.
 /// </summary>
-public sealed class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpacePresentationSnapshotOwner
+public sealed class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpacePresentationSnapshotOwner, IChatSpaceDraftWriteOwner
 {
     private readonly IConversationRepository conversations;
     private readonly IConversationProductionRepository production;
@@ -202,6 +202,27 @@ public sealed class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpacePresent
             token => RequireConversationAsync(data.Conversation.Id, token), cancellationToken, requireDraftRevision).ConfigureAwait(false);
     }
 
+    public bool SupportsExactDraftWrites => production is IConversationDraftCompareExchangeRepository;
+
+    public async Task<ConversationDraftWriteReceipt> SaveOwnedDraftAsync(ConversationDraftWriteOwner owner,
+        string content, IReadOnlyList<Guid> attachmentIds, IReadOnlyList<Guid> removePendingAttachmentIds,
+        CancellationToken cancellationToken)
+    {
+        if (production is not IConversationDraftCompareExchangeRepository exact)
+            throw new InvalidOperationException("The original persisted draft exchange is unavailable.");
+        var id = owner.Conversation.Id;
+        async Task Admit(CancellationToken token)
+        {
+            var current = await RequireConversationAsync(id, token).ConfigureAwait(false);
+            ConversationPresentationReader.DemandSameScope(owner.Conversation, current);
+            await EnsureMayActAsync(id, "chat.save-draft", token).ConfigureAwait(false);
+            if (removePendingAttachmentIds.Count != 0)
+                await EnsureMayActAsync(id, "chat.remove-attachment", token).ConfigureAwait(false);
+        }
+        return await owner.CommitAsync(exact, content, attachmentIds, null, preserveCatalogueReferences: true,
+            removePendingAttachmentIds, Admit, RequireActiveSpaceAsync, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task SaveDraftAsync(
         Guid conversationId,
         Guid? branchId,
@@ -210,6 +231,17 @@ public sealed class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpacePresent
         CancellationToken cancellationToken)
     {
         var actual = await GetConversationAsync(conversationId, cancellationToken).ConfigureAwait(false);
+        if (SupportsExactDraftWrites && actual.Conversation.Mode == HavenMode.Chat && actual.Conversation.Kind == ConversationKind.Chat)
+        {
+            // Retain the public direct operation for an explicitly requested current
+            // branch; actual composing controllers use their earlier issued baseline.
+            RequireCurrentBranch(actual, branchId);
+            var snapshot = actual.PresentationSnapshot is { CanonicalBranchSequence: true } value
+                ? value : throw new InvalidOperationException("The original persisted draft baseline is unavailable.");
+            await SaveOwnedDraftAsync(new(snapshot.Conversation, snapshot.CurrentBranch.Id, snapshot.Draft),
+                content, attachmentIds, [], cancellationToken).ConfigureAwait(false);
+            return;
+        }
         if (branchId is not null && !actual.Branches.Any(branch => branch.Id == branchId))
             throw new InvalidOperationException("The draft branch does not belong to this conversation.");
         if (attachmentIds.Any(id => !actual.Attachments.Any(item => item.Id == id && item.MessageId is null &&
@@ -251,6 +283,15 @@ public sealed class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpacePresent
     {
         var actual = await GetConversationAsync(conversationId, cancellationToken).ConfigureAwait(false);
         RequirePendingAttachment(actual, branchId, attachmentId);
+        if (SupportsExactDraftWrites && actual.Conversation.Mode == HavenMode.Chat && actual.Conversation.Kind == ConversationKind.Chat)
+        {
+            var snapshot = actual.PresentationSnapshot is { CanonicalBranchSequence: true } value
+                ? value : throw new InvalidOperationException("The original persisted draft baseline is unavailable.");
+            var draft = ConversationDraftWriteValue.From(snapshot.Draft);
+            await SaveOwnedDraftAsync(new(snapshot.Conversation, snapshot.CurrentBranch.Id, snapshot.Draft),
+                draft.Content, draft.AttachmentIds.Where(id => id != attachmentId).ToArray(), [attachmentId], cancellationToken).ConfigureAwait(false);
+            return;
+        }
         await EnsureMayActAsync(conversationId, "chat.remove-attachment", cancellationToken).ConfigureAwait(false);
         // Safety may suspend while a send claims this attachment. Fresh validation
         // gives an actionable failure; the repository guard closes the final race.

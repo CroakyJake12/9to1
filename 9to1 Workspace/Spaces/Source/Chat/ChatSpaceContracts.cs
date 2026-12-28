@@ -308,3 +308,12 @@ public interface IChatSpacePresentationSnapshotOwner
 {
     Task DemandPresentationCurrentAsync(ChatSpaceConversationData data, bool requireDraftRevision, CancellationToken cancellationToken);
 }
+
+/// <summary>Production persisted Chat requires the exact draft owner issued when the
+/// composer was loaded. Legacy injected backends keep their original contract.</summary>
+public interface IChatSpaceDraftWriteOwner
+{
+    bool SupportsExactDraftWrites { get; }
+    Task<ConversationDraftWriteReceipt> SaveOwnedDraftAsync(ConversationDraftWriteOwner owner, string content,
+        IReadOnlyList<Guid> attachmentIds, IReadOnlyList<Guid> removePendingAttachmentIds, CancellationToken cancellationToken);
+}

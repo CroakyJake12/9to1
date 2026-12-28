@@ -21,7 +21,7 @@ namespace Haven.Infrastructure;
 public sealed class SafeConversationProductionRepository(
     ISqliteConnectionFactory factory,
     IConversationRepository conversations,
-    ConversationProductionRepository inner) : IConversationProductionRepository
+    ConversationProductionRepository inner) : IConversationProductionRepository, IConversationDraftCompareExchangeRepository
 {
     /// <summary>
     /// Performs ensure root branch asynchronously so I/O does not block the caller's thread.
@@ -187,6 +187,9 @@ public sealed class SafeConversationProductionRepository(
     /// Performs save draft asynchronously so I/O does not block the caller's thread.
     /// </summary>
     public Task SaveDraftAsync(ConversationDraft draft, CancellationToken cancellationToken) => inner.SaveDraftAsync(draft, cancellationToken);
+    public Task<ConversationDraftWriteReceipt> CompareExchangeDraftAsync(ConversationDraftWriteRequest request,
+        Func<CancellationToken, Task> demandExternalAdmission, CancellationToken cancellationToken) =>
+        inner.CompareExchangeDraftAsync(request, demandExternalAdmission, cancellationToken);
     public bool SupportsUnsentChatDraft => inner.SupportsUnsentChatDraft;
     public Task<ConversationDraft> CreateUnsentChatDraftAsync(Conversation conversation, string content,
         Func<CancellationToken, Task> admit, CancellationToken cancellationToken) =>

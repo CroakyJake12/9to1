@@ -678,7 +678,7 @@ public sealed partial class ConversationRepository(ISqliteConnectionFactory fact
     /// <summary>
     /// Performs read conversations asynchronously so I/O does not block the caller's thread.
     /// </summary>
-    private static async Task<IReadOnlyList<Conversation>> ReadConversationsAsync(SqliteCommand command, CancellationToken cancellationToken)
+    internal static async Task<IReadOnlyList<Conversation>> ReadConversationsAsync(SqliteCommand command, CancellationToken cancellationToken)
     {
         var result = new List<Conversation>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);

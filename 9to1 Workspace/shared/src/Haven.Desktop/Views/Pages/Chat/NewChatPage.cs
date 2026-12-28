@@ -1103,9 +1103,23 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
 
         try
         {
-            await AwaitChatOriginalAsync(_conversations.UpsertConversationAsync(_conversation, RequireChatOriginal().Token));
+            if (UsesExactOriginalDraftWrite(_conversation))
+            {
+                var target = _conversation;
+                var actual = await AwaitChatOriginalAsync(_conversations.GetAsync(target.Id, RequireChatOriginal().Token));
+                if (actual is not null)
+                    ConversationPresentationReader.DemandSameScope(target, actual);
+                else
+                {
+                    bool locallyMinted;
+                    lock (_originalDraftGate) locallyMinted = _locallyMintedDraftIdentities.Contains(target.Id);
+                    if (!locallyMinted) throw new InvalidOperationException("The originally opened conversation no longer exists.");
+                    await AwaitChatOriginalAsync(_conversations.UpsertConversationAsync(target, RequireChatOriginal().Token));
+                }
+            }
+            else await AwaitChatOriginalAsync(_conversations.UpsertConversationAsync(_conversation, RequireChatOriginal().Token));
         }
-        catch (Exception exception) when (exception is IOException or InvalidOperationException)
+        catch (Exception exception) when (exception is IOException or InvalidOperationException or UnauthorizedAccessException)
         {
             RetainHandledOriginalChatCause(exception);
             _scene.SetStatus("This chat could not be saved before attaching files: " + exception.Message);
@@ -1324,6 +1338,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
 
     private void TrackUnpublishedFreshChat(Conversation conversation)
     {
+        RememberLocallyMintedDraftIdentity(conversation);
         if (_enableFreshChatTemporaryLifecycle && conversation.Mode == HavenMode.Chat && conversation.Kind == ConversationKind.Chat)
             _unpublishedFreshChat.TryAdd(conversation.Id, FreshChatOwnership.Eligible);
     }
@@ -1465,6 +1480,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 _temporaryCompactions.Remove(id);
                 _unpublishedFreshChat.TryRemove(id, out _);
                 RememberOriginalDraftBranch(id, receipt.BranchId);
+                // The temporary conversion transaction issued this exact saved
+                // row with its own timestamp; do not adopt another view's later value.
+                RememberOriginalDraftWriteOwner(receipt.Conversation, receipt.BranchId,
+                    request.DraftText.Length == 0 ? null : new ConversationDraft(id, receipt.BranchId,
+                        request.DraftText, "[]", receipt.Conversation.UpdatedAt));
                 if (OriginalDraftInputOwner.Id == id)
                 {
                     _originalDraftInputOwner = receipt.Conversation;
@@ -1490,6 +1510,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
 
     private async Task<bool> EnsureConversationMayActOriginalBodyAsync(string operation)
     {
+        if (Volatile.Read(ref _originalDraftDetachInFlight) != 0 && operation is "chat.send" or "chat.regenerate")
+        {
+            SetProjectionStatus("Wait for the pending attachment change to finish.");
+            return false;
+        }
         if (Volatile.Read(ref _temporarySaveInProgress) != 0 && operation != "chat.save-temporary")
         {
             SetProjectionStatus("Wait for the current local save to finish.");

@@ -7,7 +7,7 @@ namespace HavenOS.Apps.Spaces.Chat;
 public sealed partial class ChatSpaceController
 {
     private const int MaxSendQueue = 8;
-    private sealed record Submission(View View, ChatSpaceTurnRequest Request, ChatSpaceComposer Composer);
+    private sealed record Submission(View View, ChatSpaceTurnRequest Request, ChatSpaceComposer Composer, ConversationDraftWriteOwner? DraftOwner);
     private sealed class TurnQueue
     {
         public Queue<Submission> Pending { get; } = new();
@@ -47,7 +47,7 @@ public sealed partial class ChatSpaceController
                 if (queue.Pending.Count >= MaxSendQueue) throw new InvalidOperationException($"Message queue is full ({MaxSendQueue}).");
                 submission = new(view, new(_conversations[id], composer.Draft.Trim(), model,
                     composer.Attachments.Select(item => item.Id).ToArray(), _threadSettings.ActionMode, _threadSettings.ResponseMode, BranchId: view.BranchId),
-                    composer);
+                    composer, CaptureDraftOwner(view));
                 _composerVersion++;
                 queue.Pending.Enqueue(submission);
                 return state with { Composer = composer with { Draft = string.Empty, Attachments = [], IsSending = true },
@@ -522,17 +522,33 @@ public sealed partial class ChatSpaceController
                         Status = new(failureStatus, failureTone, true) };
                 }, item.View);
                 bool current; lock (_gate) current = Matches(item.View);
-                if (current) await SaveCurrentDraftAsync(item.View, CancellationToken.None).ConfigureAwait(false);
+                if (current)
+                {
+                    // A real CAS refusal already proves this original baseline is
+                    // stale. Keep the recovered live input and do not retry it.
+                    if (exception is not ConversationDraftConflictException)
+                        try { await SaveCurrentDraftAsync(item.View, CancellationToken.None).ConfigureAwait(false); }
+                        catch (ConversationDraftConflictException conflict) { Fail(conflict, item.View); }
+                }
                 else if (recovered.Length > 0)
                 {
                     ChatSpaceComposer previous;
-                    lock (_gate) previous = _draftWrites.TryGetValue((conversationId, item.View.BranchId), out var saved)
+                    lock (_gate) previous = _draftWrites.TryGetValue((conversationId, item.View.BranchId), out var saved) &&
+                        ReferenceEquals(saved.Owner, item.DraftOwner)
                         ? saved.Composer : item.Composer with { Draft = string.Empty, Attachments = [] };
-                    await SaveDraftSnapshotAsync(conversationId, item.View.BranchId, previous with
+                    var retained = previous with
                     {
                         Draft = string.IsNullOrEmpty(previous.Draft) ? text : previous.Draft + "\n\n" + text,
                         Attachments = previous.Attachments.Concat(attachments).DistinctBy(value => value.Id).ToArray()
-                    }, CancellationToken.None).ConfigureAwait(false);
+                    };
+                    bool conflict = exception is ConversationDraftConflictException;
+                    if (!conflict)
+                        try { await SaveDraftSnapshotAsync(conversationId, item.View.BranchId, retained,
+                            CancellationToken.None, item.DraftOwner).ConfigureAwait(false); }
+                        catch (ConversationDraftConflictException) { conflict = true; }
+                    if (conflict && item.DraftOwner is { } originalOwner)
+                        lock (_gate) _conflictedRecoveryDrafts[(conversationId, item.View.BranchId)] =
+                            new(retained, originalOwner, retained.Draft);
                 }
                 if (exception is OperationCanceledException && token.IsCancellationRequested) throw;
                 return;
