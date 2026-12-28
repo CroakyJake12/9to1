@@ -72,7 +72,7 @@ internal sealed partial class WordWriteHavenScene
 
     private void AddSharedInkControls()
     {
-        var drawing = _editor?.SelectedBlock?.SharedProductivityBundles is not null;
+        var drawing = CanDraw && _editor?.SelectedBlock?.SharedProductivityBundles is not null;
         _inkCommands.SetValue(HavenProperties.Visibility, drawing ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         if (!drawing) return;
         // Composition, tools, labels and selected state are owned by WriteSharedInk.cui.

@@ -75,6 +75,7 @@ internal sealed partial class WordWriteHavenScene
         RebuildSectionsPane();
         RebuildRibbon();
         RefreshCommands();
+        PresentationChanged?.Invoke(this, EventArgs.Empty);
         // Typing in Suggest records proposals through the editor (s8.B.b.iv.2);
         // nothing is applied until accepted in Review. View freezes authored
         // input while keeping reading, selection, copy and comments available.
