@@ -307,7 +307,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             if (!modifiers.Alt && key is HavenKey.B or HavenKey.I or HavenKey.U)
             {
                 if (ActiveTableCell() is not null) { InputLimitation?.Invoke("Cell text uses the table style."); return true; }
-                _editor.ToggleCharacter(key switch
+                _editor.ToggleSelectionCharacter(key switch
                 {
                     HavenKey.B => WriteCharacterFormat.Bold,
                     HavenKey.I => WriteCharacterFormat.Italic,

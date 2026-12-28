@@ -165,54 +165,47 @@ public sealed partial class WriteDocumentEditor
         }, "Applied style " + style.Name);
     }
 
-    public void ToggleCharacter(WriteCharacterFormat format)
+    /// <summary>Compatibility entry: a programmatic local block range keeps the original
+    /// per-run inversion semantics. Document ranges and collapsed carets use the same owner
+    /// as the canonical selection command.</summary>
+    public void ToggleCharacter(WriteCharacterFormat format) => ToggleCharacterCore(format, uniformLocalRange: false);
+
+    /// <summary>Canonical UI command: any selected range uses one enabled/disabled value,
+    /// with mixed marks uniformly enabled. Collapsed carets change the next-input format.</summary>
+    public void ToggleSelectionCharacter(WriteCharacterFormat format) => ToggleCharacterCore(format, uniformLocalRange: true);
+
+    private void ToggleCharacterCore(WriteCharacterFormat format, bool uniformLocalRange)
     {
         if (Mode == WriteEditingMode.View) return;
         if (Mode == WriteEditingMode.Suggest) { ProposeToggleCharacter(format); return; }
-        if (HasDocumentSelection)
+        var documentRange = HasDocumentSelection;
+        if (!documentRange && (!uniformLocalRange || !HasSelection))
         {
-            var current = SelectedRuns().ToArray();
-            if (current.Length == 0) return;
-            var enable = format switch
-            {
-                WriteCharacterFormat.Bold => current.Any(run => !run.Bold),
-                WriteCharacterFormat.Italic => current.Any(run => !run.Italic),
-                WriteCharacterFormat.Underline => current.Any(run => !run.Underline),
-                WriteCharacterFormat.StrikeThrough => current.Any(run => !run.StrikeThrough),
-                _ => true
-            };
-            Mutate(() =>
-            {
-                foreach (var selected in SelectedRuns(splitBoundaries: true))
-                {
-                    switch (format)
-                    {
-                        case WriteCharacterFormat.Bold: selected.Bold = enable; break;
-                        case WriteCharacterFormat.Italic: selected.Italic = enable; break;
-                        case WriteCharacterFormat.Underline: selected.Underline = enable; break;
-                        case WriteCharacterFormat.StrikeThrough: selected.StrikeThrough = enable; break;
-                    }
-                }
-            }, "Changed character formatting");
+            // The compatibility local range inverts each run as before; with no range
+            // SetRun updates only the transient format used for the next authored input.
+            SetRun(run => SetCharacter(run, format, !CharacterEnabled(run, format)), "Changed character formatting");
             return;
         }
-        SetRun(run => SetCharacter(run, format, !CharacterEnabled(run, format)), "Changed character formatting");
-    }
 
-    public void ToggleSelectionCharacter(WriteCharacterFormat format)
-    {
-        if (Mode == WriteEditingMode.Suggest) { ProposeToggleCharacter(format); return; }
-        if (HasDocumentSelection || !HasSelection) { ToggleCharacter(format); return; }
-        if (SelectedBlock is not { } block || !TryActiveRun(out var run)) return;
-        // Decide from the whole range before splitting, so mixed marks enable
-        // consistently and the undo preimage retains its original run boundaries.
-        var value = SelectedFormattingRuns(block, splitBoundaries: false)
-            .Any(selected => !CharacterEnabled(selected, format));
+        NotesBlock? localBlock = null;
+        if (!documentRange)
+        {
+            localBlock = SelectedBlock;
+            if (localBlock is null || !TryActiveRun(out _)) return;
+        }
+        IEnumerable<NotesTextRun> Range(bool splitBoundaries) => documentRange
+            ? SelectedRuns(splitBoundaries)
+            : RunsInRange(localBlock!, SelectionStart, SelectionEnd, splitBoundaries);
+        var current = Range(false).ToArray();
+        if (documentRange && current.Length == 0) return;
+        // Decide against the entire pre-edit range, then split within the undoable mutation.
+        var enable = current.Any(run => !CharacterEnabled(run, format));
         Mutate(() =>
         {
-            ApplyCharacterFormatting(block, run, format, value);
-            ActiveRunIndex = RunIndexAtCaret(block, CaretIndex);
-        }, nameof(ToggleSelectionCharacter));
+            foreach (var selected in Range(true))
+                SetCharacter(selected, format, enable, preserveExplicitWeight: documentRange);
+            if (localBlock is not null) ActiveRunIndex = RunIndexAtCaret(localBlock, CaretIndex);
+        }, documentRange ? "Changed character formatting" : nameof(ToggleSelectionCharacter));
     }
 
     public void SetFontFamily(string value) => SetRun(run => run.FontFamily = string.IsNullOrWhiteSpace(value) ? "Montserrat" : value.Trim(), "Changed font");
@@ -863,27 +856,22 @@ public sealed partial class WriteDocumentEditor
     public bool Undo() { if (Mode == WriteEditingMode.View || _undo.Count == 0) return false; _redo.Add(Capture()); var restored = _undo[^1]; _undo.RemoveAt(_undo.Count - 1); RestoreEntry(restored); Changed?.Invoke(this, EventArgs.Empty); return true; }
     public bool Redo() { if (Mode == WriteEditingMode.View || _redo.Count == 0) return false; _undo.Add(Capture()); var restored = _redo[^1]; _redo.RemoveAt(_redo.Count - 1); RestoreEntry(restored); Changed?.Invoke(this, EventArgs.Empty); return true; }
 
-    private IReadOnlyList<NotesTextRun> SelectedFormattingRuns(NotesBlock block, bool splitBoundaries = true)
-    {
-        EnsureRuns(block);
-        if (splitBoundaries)
-        {
-            SplitRunBoundary(block, SelectionEnd);
-            SplitRunBoundary(block, SelectionStart);
-        }
-        var result = new List<NotesTextRun>();
-        var offset = 0;
-        foreach (var run in block.Runs)
-        {
-            var end = offset + run.Text.Length;
-            if (offset < SelectionEnd && end > SelectionStart) result.Add(run);
-            offset = end;
-        }
-        return result;
-    }
-    private void ApplyCharacterFormatting(NotesBlock block, NotesTextRun run, WriteCharacterFormat format, bool value) { if (!HasSelection) { SetCharacter(run, format, value); return; } foreach (var selected in SelectedFormattingRuns(block)) SetCharacter(selected, format, value); }
     private static bool CharacterEnabled(NotesTextRun run, WriteCharacterFormat format) => format switch { WriteCharacterFormat.Bold => run.Bold, WriteCharacterFormat.Italic => run.Italic, WriteCharacterFormat.Underline => run.Underline, WriteCharacterFormat.StrikeThrough => run.StrikeThrough, _ => false };
-    private static void SetCharacter(NotesTextRun run, WriteCharacterFormat format, bool value) { switch (format) { case WriteCharacterFormat.Bold: run.FontWeight = null; run.Bold = value; break; case WriteCharacterFormat.Italic: run.Italic = value; break; case WriteCharacterFormat.Underline: run.Underline = value; break; case WriteCharacterFormat.StrikeThrough: run.StrikeThrough = value; break; } }
+    private static void SetCharacter(NotesTextRun run, WriteCharacterFormat format, bool value, bool preserveExplicitWeight = false)
+    {
+        switch (format)
+        {
+            case WriteCharacterFormat.Bold:
+                // The original document-range command retains an explicit face weight;
+                // local-range/caret and accepted-suggestion commands reset it as before.
+                if (!preserveExplicitWeight) run.FontWeight = null;
+                run.Bold = value;
+                break;
+            case WriteCharacterFormat.Italic: run.Italic = value; break;
+            case WriteCharacterFormat.Underline: run.Underline = value; break;
+            case WriteCharacterFormat.StrikeThrough: run.StrikeThrough = value; break;
+        }
+    }
     private void SetRun(Action<NotesTextRun> apply, string reason)
     {
         if (HasDocumentSelection)
@@ -894,7 +882,7 @@ public sealed partial class WriteDocumentEditor
         }
         if (HasSelection && SelectedBlock is { } block)
         {
-            Mutate(() => { foreach (var selected in SelectedFormattingRuns(block)) apply(selected); }, reason);
+            Mutate(() => { foreach (var selected in RunsInRange(block, SelectionStart, SelectionEnd, splitBoundaries: true)) apply(selected); }, reason);
             return;
         }
         if (!AllowsDirectEdit || SelectedBlock is not { } active || !IsTextBlock(active) || !TryActiveRun(out var run)) return;
