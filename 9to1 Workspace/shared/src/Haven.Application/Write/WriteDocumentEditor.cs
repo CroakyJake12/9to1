@@ -624,8 +624,33 @@ public sealed partial class WriteDocumentEditor
         }, "Replaced text"); return count;
     }
 
-    public void AddComment(string text) { if (SelectedBlock is not { } block || string.IsNullOrWhiteSpace(text)) return; // Comments are separate anchored records (s8.B.b.i.1): posting one is allowed in Edit, Suggest and View (s8.B.b.i.5) and never edits document content, so it uses the review-owned path rather than the direct-edit gate.
-        MutateCore(() => Document.Comments.Add(new NotesComment { BlockId = block.Id, StartOffset = HasSelection ? SelectionStart : 0, EndOffset = HasSelection ? SelectionEnd : EditableText(block).Length, Text = text.Trim() }), "Added comment"); }
+    /// <summary>Comments are separate review records. The native format stores
+    /// one block per anchor, so expose the same passage to both preview and save.</summary>
+    public (Guid BlockId, int Start, int End, string Passage)? CommentTarget()
+    {
+        if (SelectedBlock is not { } block) return null;
+        int start = HasSelection ? SelectionStart : 0;
+        int end = HasSelection ? SelectionEnd : EditableText(block).Length;
+        if (TryOrderedSelection(out var from, out var to))
+        {
+            block = TextBlocks().First(b => b.Id == from.BlockId);
+            start = from.Offset;
+            end = from.BlockId == to.BlockId ? to.Offset : EditableText(block).Length;
+        }
+        var content = EditableText(block);
+        if (start < 0 || end < start || end > content.Length) return null;
+        return (block.Id, start, end, content[start..end]);
+    }
+
+    public void AddComment(string text)
+    {
+        if (CommentTarget() is not { } target || string.IsNullOrWhiteSpace(text)) return;
+        MutateCore(() => Document.Comments.Add(new NotesComment
+        {
+            BlockId = target.BlockId, StartOffset = target.Start, EndOffset = target.End, Text = text.Trim()
+        }), "Added comment");
+    }
+
     public bool ReplyToComment(Guid commentId, string? text) { var comment = Document.Comments.FirstOrDefault(value => value.Id == commentId); if (comment is null || string.IsNullOrWhiteSpace(text)) return false; MutateCore(() => comment.Replies.Add(new NotesCommentReply { Text = text.Trim() }), "Replied to comment"); return true; }
     public bool SetCommentResolved(Guid commentId, bool resolved) { var comment = Document.Comments.FirstOrDefault(value => value.Id == commentId); if (comment is null) return false; MutateCore(() => { comment.State = resolved ? NotesCommentState.Resolved : NotesCommentState.Reopened; comment.ResolvedAt = resolved ? DateTimeOffset.UtcNow : null; }, resolved ? "Resolved comment" : "Reopened comment"); return true; }
     public bool EditComment(Guid commentId, string? text)

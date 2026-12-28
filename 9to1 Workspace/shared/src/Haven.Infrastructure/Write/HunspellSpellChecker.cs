@@ -66,7 +66,7 @@ public sealed class HunspellSpellChecker : IWriteSpellChecker
         if (!IsAvailable) return true; // Unavailable must never flag every word.
         var candidate = word?.Trim().Trim('\'') ?? string.Empty;
         if (candidate.Length < 2) return true;
-        if (_userWords.Contains(candidate)) return true;
+        lock (_gate) if (_userWords.Contains(candidate)) return true;
         if (_words.Contains(candidate)) return true;
         // Possessives and simple inflections: strip and re-check.
         if (candidate.EndsWith("'s", StringComparison.OrdinalIgnoreCase)
@@ -88,6 +88,19 @@ public sealed class HunspellSpellChecker : IWriteSpellChecker
         var target = word.Trim();
         var bucketKey = char.ToLowerInvariant(target[0]);
         var scored = new List<(int Distance, string Word)>();
+        // An adjacent key transposition (e.g. "teh") should come ahead of
+        // unrelated single substitutions from the same dictionary bucket.
+        if (target.Length <= 64)
+        {
+            var letters = target.ToCharArray();
+            for (var i = 1; i < letters.Length; i++)
+            {
+                (letters[i - 1], letters[i]) = (letters[i], letters[i - 1]);
+                var correction = new string(letters);
+                if (_words.Contains(correction)) scored.Add((0, correction));
+                (letters[i - 1], letters[i]) = (letters[i], letters[i - 1]);
+            }
+        }
         if (_byInitial.TryGetValue(bucketKey, out var bucket))
         {
             foreach (var candidate in bucket)
@@ -97,7 +110,9 @@ public sealed class HunspellSpellChecker : IWriteSpellChecker
                 if (distance <= 2) scored.Add((distance, candidate));
             }
         }
-        foreach (var userWord in _userWords)
+        string[] personal;
+        lock (_gate) personal = _userWords.ToArray();
+        foreach (var userWord in personal)
         {
             if (Math.Abs(userWord.Length - target.Length) <= 2 && EditDistance(target, userWord, 2) <= 2)
                 scored.Add((EditDistance(target, userWord, 2), userWord));
@@ -117,14 +132,14 @@ public sealed class HunspellSpellChecker : IWriteSpellChecker
         if (candidate.Length == 0) return false;
         lock (_gate)
         {
-            if (!_userWords.Add(candidate)) return false;
+            if (_userWords.Contains(candidate) || candidate.Any(char.IsControl)) return false;
             if (_userDictionaryPath is { } path)
             {
                 var directory = Path.GetDirectoryName(path);
                 if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
                 File.AppendAllText(path, candidate + Environment.NewLine);
             }
-            return true;
+            return _userWords.Add(candidate);
         }
     }
 

@@ -18,7 +18,8 @@ internal sealed partial class WordWriteHavenScene
     {
         if (_editor is null) return;
         RebuildRibbon();
-        if (_rightPaneMode == WriteRightPaneMode.Properties) RebuildRightPane();
+        if (_rightPaneMode == WriteRightPaneMode.Properties ||
+            _rightPaneMode == WriteRightPaneMode.Review && _reviewFilter == "Comments") RebuildRightPane();
         RefreshCommands();
         PresentationChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -180,7 +181,7 @@ internal sealed partial class WordWriteHavenScene
                 Enabled: _editMode == WriteEditMode.Edit && !_hostReadOnly),
             new("Document layout…", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Layout)), IconKey: "layout"),
             new("Find & replace…", () => OwnOriginalCallback(OpenFindForm), IconKey: "search"),
-            new("Review proposals…", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Review)), IconKey: "messages-square"),
+            new("Review proposals…", () => OwnOriginalCallback(() => OpenReview("Suggestions")), IconKey: "messages-square"),
             new("Collaborate…", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Collaborate)), IconKey: "collaborate"),
             new("Print preview…", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Print)), IconKey: "print"),
             new("Read aloud", () => OwnOriginalCallback(() => ReadAloudRequested?.Invoke(this, EventArgs.Empty)), IconKey: "volume"),

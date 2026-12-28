@@ -267,6 +267,10 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         _rightPaneMode = WriteRightPaneMode.None;
         _rightDrawerOpen = _sectionsDrawerOpen = false;
         _versions = [];
+        _comment = _aiInstruction = string.Empty;
+        _allowAiDocumentContext = false;
+        _reviewFilter = "Comments";
+        _bulkEnumerated = [];
         _reviewSelectedIndex = -1;
         _lastFindMatch = null;
     }
@@ -333,8 +337,8 @@ internal sealed partial class WordWriteHavenScene : IDisposable
     private void OnTitleInvalidatedCore(object? sender, EventArgs e) { if (_suppress || _editor is null || _editMode != WriteEditMode.Edit || TitleInput.Text == _editor.Document.Title) return; _editor.SetTitle(TitleInput.Text); }
     private void OnEditorChanged(object? sender, EventArgs e) => OwnOriginalCallback(() => OnEditorChangedCore(sender, e));
     private void OnEditorChangedCore(object? sender, EventArgs e) { if (_editor is null) return; _suppress = true; try { if (TitleInput.Text != _editor.Document.Title) TitleInput.Text = _editor.Document.Title; } finally { _suppress = false; } DocumentSurface.InvalidateDocument(); // Word counts over the whole document are expensive: settle for 300ms while typing.
-if (_scheduleOriginalStats is { } schedule) schedule(UpdateStats);
-else _statsDebouncer.Schedule(() => OwnOriginalCallback(UpdateStats));
+if (_scheduleOriginalStats is { } schedule) schedule(UpdateAfterTyping);
+else _statsDebouncer.Schedule(() => OwnOriginalCallback(UpdateAfterTyping));
 if (_rightPaneMode != WriteRightPaneMode.None) RebuildRightPane();
 RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationChanged?.Invoke(this, EventArgs.Empty); }
     private void RebuildAll() { RebuildRibbon(); RebuildDocument(); RebuildSectionsPane(); RebuildRightPane(); UpdateStats(); RefreshCommands(); PresentationChanged?.Invoke(this, EventArgs.Empty); }
@@ -644,6 +648,14 @@ RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationC
     }
     private Input NumberField(string name, string accessible, double value, Action<double> apply, double width) { var input = Field(name, accessible, value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)); input.Text = value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture); input.SetValue(HavenProperties.Width, HavenLength.Px(width)); input.TextChanged += (_, _) => OwnOriginalCallback(() => { if (_suppress || !double.TryParse(input.Text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed)) return; apply(parsed); }); return input; }
     private void Apply(Func<WriteDocumentEditor, bool> action) { if (_editor is null || !action(_editor)) return; RebuildAll(); }
+    private void UpdateAfterTyping()
+    {
+        if (_editor is null) return;
+        RebuildSectionsPane();
+        UpdateStats();
+        PresentationChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     private void UpdateStats() { if (_editor is null) return; var stats = _editor.Statistics; StatusText.Content = $"{stats.Words} words · {stats.Characters} characters · {stats.ReadingMinutes} min read · autosave on"; ZoomStatusText.Content = $"{Math.Round(DocumentSurface.Zoom * 100)}%"; UpdatePagePosition(); UpdateSectionsFooter(); }
     private void SetDocumentZoom(double zoom) { DocumentSurface.SetZoom(zoom); UpdateStats(); }
     private static string Label(NotesBlock block) => block.Kind switch { NotesBlockKind.Heading => $"Heading {NotesNamedStyle.HeadingLevel(block.StyleId)}", NotesBlockKind.List when block.List is not null => block.List.Kind + " list", _ => block.Kind.ToString() };

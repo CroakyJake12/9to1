@@ -19,29 +19,10 @@ public sealed partial class WriteDocumentEditor
     public IReadOnlyList<WriteSpellIssue> SpellCheckIssues(IWriteSpellChecker? checker)
     {
         if (checker is null || !checker.IsAvailable) return [];
-        var issues = new List<WriteSpellIssue>();
-        foreach (var block in Blocks())
-        {
-            if (!IsTextKind(block.Kind)) continue;
-            var text = EditableText(block);
-            var index = 0;
-            while (index < text.Length)
-            {
-                if (!char.IsLetter(text[index])) { index++; continue; }
-                var start = index;
-                while (index < text.Length && (char.IsLetter(text[index]) || text[index] == '\'')) index++;
-                var word = text[start..index];
-                if (word.Length < 2) continue;
-                if (word.All(character => char.IsUpper(character))) continue; // Acronyms/proper shouty tokens.
-                if (!checker.IsCorrect(word))
-                    issues.Add(new WriteSpellIssue(word, block.Id, start, word.Length, checker.Suggest(word)));
-            }
-        }
-        return issues;
+        return Proofing(checker).Where(mark => mark.Spelling)
+            .Select(mark => new WriteSpellIssue(mark.Original, mark.BlockId, mark.Start, mark.Original.Length, mark.Choices(checker)))
+            .ToArray();
     }
-
-    private static bool IsTextKind(NotesBlockKind kind) =>
-        kind is NotesBlockKind.Paragraph or NotesBlockKind.Heading or NotesBlockKind.Quote or NotesBlockKind.Code;
 
     public IReadOnlyList<WriteDocumentCheckIssue> DocumentCheckIssues()
     {

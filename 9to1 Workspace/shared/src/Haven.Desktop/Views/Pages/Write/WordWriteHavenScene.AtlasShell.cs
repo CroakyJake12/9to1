@@ -68,8 +68,9 @@ internal sealed partial class WordWriteHavenScene
             _ => WriteEditingMode.Edit
         });
         ApplySurfaceReadOnly();
+        if (mode == WriteEditMode.View && _rightPaneMode == WriteRightPaneMode.Review) OpenReview("Comments");
         if (mode == WriteEditMode.Suggest)
-            OpenRightPane(WriteRightPaneMode.Review);
+            OpenReview("Suggestions");
         RefreshCommands();
         // Typing in Suggest records proposals through the editor (s8.B.b.iv.2);
         // nothing is applied until accepted in Review. View freezes authored

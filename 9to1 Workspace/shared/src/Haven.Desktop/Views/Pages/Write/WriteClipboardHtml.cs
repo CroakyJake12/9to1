@@ -75,7 +75,12 @@ internal sealed class WriteClipboardHtml
                 else previous.Text += " ";
             }
         }
-        _block.Runs.Add(Inherit(style, text));
+        var visible = Inherit(style, text);
+        // WebKit copies its computed black body ink even when the source has
+        // no authored colour. Leave unpainted text adaptive on a dark canvas.
+        if (visible.Background == "#00000000" && visible.Foreground is "#FF000000" or "#FFFFFFFF")
+            visible.Foreground = "#FFEEEEEE";
+        _block.Runs.Add(visible);
     }
 
     private void Visit(INode node, NotesTextRun inherited, int depth, bool pre)
@@ -143,7 +148,9 @@ internal sealed class WriteClipboardHtml
 
     private static string Colour(string value, string fallback)
     {
+        if (value.Equals("transparent", StringComparison.OrdinalIgnoreCase)) return "#00000000";
         if (!Color.TryParse(value, out var colour)) return fallback;
+        if (colour.A == 0) return "#00000000";
         return $"#{colour.A:X2}{colour.R:X2}{colour.G:X2}{colour.B:X2}";
     }
 
@@ -182,7 +189,8 @@ internal sealed class WriteClipboardHtml
         }
     }
 
-    private static bool SafeFamily(string value) => value.Length is > 0 and <= 80 &&
+    private static bool SafeFamily(string value) => value.Length is > 0 and <= 80 && !value.StartsWith('-') &&
+        value is not ("sans-serif" or "serif" or "system-ui" or "inherit") &&
         value.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '_');
 
     public static byte[] Encode(IReadOnlyList<NotesBlock> selection)

@@ -25,7 +25,9 @@ internal sealed partial class WordWriteHavenScene
     private bool? _pendingCompact;
     private bool _sectionsDrawerOpen;
     private bool _rightDrawerOpen;
-    private string _reviewFilter = "All changes";
+    private string _reviewFilter = "Comments";
+    private static readonly string[] ReviewViews =
+        ["Comments", "Suggestions", "Proofread", "AI edits", "Sources", "Footnotes", "Read aloud", "All changes"];
     private int _reviewSelectedIndex = -1;
     private IReadOnlyList<NotesVersionInfo> _versions = [];
     private string? _paneError;
@@ -37,8 +39,20 @@ internal sealed partial class WordWriteHavenScene
     internal void TogglePropertiesPane() =>
         OpenRightPane(_rightPaneMode == WriteRightPaneMode.Properties ? WriteRightPaneMode.None : WriteRightPaneMode.Properties);
 
-    internal void ToggleReviewPane() =>
-        OpenRightPane(_rightPaneMode == WriteRightPaneMode.Review ? WriteRightPaneMode.None : WriteRightPaneMode.Review);
+    internal void ToggleReviewPane()
+    {
+        if (_rightPaneMode == WriteRightPaneMode.Review) CloseRightPane();
+        else OpenReview(_editMode == WriteEditMode.Suggest ? "Suggestions" : "Comments");
+    }
+
+    internal void OpenReview(string view)
+    {
+        _reviewFilter = view;
+        _reviewSelectedIndex = -1;
+        _bulkEnumerated = [];
+        RightPaneBody.ScrollY = 0;
+        OpenRightPane(WriteRightPaneMode.Review);
+    }
 
     internal void OpenVersionsPane()
     {
@@ -284,7 +298,7 @@ internal sealed partial class WordWriteHavenScene
             RightPaneBody.Add(errorText);
         }
         var reviewSelection = Btn("Write.Properties.ReviewSelection", "Review selection");
-        reviewSelection.Invoked += (_, _) => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Review));
+        reviewSelection.Invoked += (_, _) => OwnOriginalCallback(() => OpenReview("Comments"));
         RightPaneBody.Add(reviewSelection);
         if (block?.List is not null)
         {
@@ -345,60 +359,55 @@ internal sealed partial class WordWriteHavenScene
     private void BuildReviewPane()
     {
         var editor = _editor!;
-        var pending = editor.Document.Suggestions.Where(value => value.Status == WriteSuggestionStatus.Proposed).ToList();
-        var comments = editor.Document.Comments.ToList();
-        var total = (_reviewFilter == "Comments" ? 0 : pending.Count) + (_reviewFilter == "Suggestions" ? 0 : comments.Count);
-        RightPaneBody.Add(Caption($"{total} item(s) · Suggestions change the draft only when accepted."));
-        var filter = Choice("Write.ReviewPane.Filter", "Review filter",
-            ["All changes", "Suggestions", "Comments"],
-            Math.Max(0, new[] { "All changes", "Suggestions", "Comments" }.IndexOf(_reviewFilter)));
+        var views = _hostReadOnly || _editMode == WriteEditMode.View
+            ? ReviewViews.Where(v => v is not ("AI edits" or "Sources")).ToArray() : ReviewViews;
+        if (!views.Contains(_reviewFilter)) _reviewFilter = "Comments";
+        var filter = Choice("Write.ReviewPane.Filter", "Review tools", views, Array.IndexOf(views, _reviewFilter));
+        filter.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         filter.SelectionChanged += (_, _) => OwnOriginalCallback(() =>
         {
-            _reviewFilter = filter.SelectedItem ?? "All changes";
-            _reviewSelectedIndex = -1;
-            RebuildRightPane();
+            if (filter.SelectedItem is { } view) OpenReview(view);
         });
         RightPaneBody.Add(filter);
-        var navRow = new Container { Name = "Write.ReviewPane.Nav", Layout = HavenLayout.Horizontal };
-        var previous = Btn("Write.ReviewPane.Previous", "Previous change");
-        previous.Invoked += (_, _) => OwnOriginalCallback(() => NavigateReview(-1));
-        navRow.Add(previous);
-        var next = Btn("Write.ReviewPane.Next", "Next change");
-        next.Invoked += (_, _) => OwnOriginalCallback(() => NavigateReview(1));
-        navRow.Add(next);
-        RightPaneBody.Add(navRow);
-        if (_reviewFilter != "Comments" && pending.Count > 1)
+        switch (_reviewFilter)
         {
-            BuildBulkReviewControls(pending);
+            case "Proofread": BuildDocumentCheckSection(editor); return;
+            case "AI edits": BuildAiProposalSection(editor); return;
+            case "Footnotes": BuildFootnotesSection(editor); return;
+            case "Sources": BuildSourcesSection(editor); return;
+            case "Read aloud": AddReadAloudControls(RightPaneBody); return;
         }
 
-        var ordinal = 0;
-        if (_reviewFilter != "Comments")
-        {
-            foreach (var suggestion in pending)
-            {
-                BuildSuggestionCard(suggestion, ordinal++);
-            }
-        }
-        if (_reviewFilter != "Suggestions")
-        {
-            foreach (var comment in comments)
-            {
-                BuildCommentCard(comment, ordinal++);
-            }
-        }
+        var pending = editor.Document.Suggestions.Where(s => s.Status == WriteSuggestionStatus.Proposed && _reviewFilter != "Comments").ToList();
+        var comments = editor.Document.Comments.Where(_ => _reviewFilter != "Suggestions").ToList();
+        if (_reviewFilter == "Comments" && !_hostReadOnly) BuildNewCommentSection(editor);
+        var total = pending.Count + comments.Count;
         if (total == 0)
         {
-            RightPaneBody.Add(Caption(_reviewFilter == "All changes" ? "No changes. Suggestions and comments will appear here." : "No matches for this filter."));
+            RightPaneBody.Add(Caption(_reviewFilter switch
+            {
+                "Comments" => "No comments yet.",
+                "Suggestions" when _editMode == WriteEditMode.Suggest => "Edit a passage to propose a change.",
+                "Suggestions" => "Switch to Suggest and edit a passage to propose a change.",
+                _ => "No suggestions or comments yet."
+            }));
+            return;
         }
-
-        // Secondary Review workflows below the change cards (cards stay reachable first).
-        BuildFootnotesSection(editor);
-        BuildAiProposalSection(editor);
-        BuildNewCommentSection(editor);
-        BuildSourcesSection(editor);
-        AddReadAloudControls(RightPaneBody);
-        BuildDocumentCheckSection(editor);
+        if (total > 1)
+        {
+            var nav = new Container { Name = "Write.ReviewPane.Nav", Layout = HavenLayout.Horizontal };
+            var previous = Btn("Write.ReviewPane.Previous", "Previous");
+            previous.Invoked += (_, _) => OwnOriginalCallback(() => NavigateReview(-1));
+            nav.Add(previous);
+            var next = Btn("Write.ReviewPane.Next", "Next");
+            next.Invoked += (_, _) => OwnOriginalCallback(() => NavigateReview(1));
+            nav.Add(next);
+            RightPaneBody.Add(nav);
+        }
+        if (pending.Count > 1 && _editMode != WriteEditMode.View && !_hostReadOnly) BuildBulkReviewControls(pending);
+        int ordinal = 0;
+        foreach (var suggestion in pending) BuildSuggestionCard(suggestion, ordinal++);
+        foreach (var comment in comments) BuildCommentCard(comment, ordinal++);
     }
 
     private bool _bulkConfirmAccept;
@@ -514,8 +523,12 @@ internal sealed partial class WordWriteHavenScene
 
     private void BuildNewCommentSection(WriteDocumentEditor editor)
     {
-        RightPaneBody.Add(Caption("New comment on the selected passage"));
-        var comment = Field("Write.Review.Comment", "Comment", "Comment on the selected passage");
+        var anchor = editor.CommentTarget();
+        var scope = anchor is { Passage.Length: > 0 } selected ? $"“{TruncateReview(selected.Passage)}”" : "Current paragraph";
+        if (editor.HasDocumentSelection && editor.DocumentAnchor?.BlockId != editor.DocumentCaret.BlockId)
+            scope = "First paragraph · " + scope;
+        RightPaneBody.Add(Caption(scope));
+        var comment = Field("Write.Review.Comment", "Comment", "Write a comment");
         comment.Text = _comment;
         comment.TextChanged += (_, _) => OwnOriginalCallback(() => { _comment = comment.Text; });
         RightPaneBody.Add(comment);
@@ -526,6 +539,12 @@ internal sealed partial class WordWriteHavenScene
             if (string.IsNullOrWhiteSpace(_comment))
             {
                 SetStatus("Write a comment first.");
+                return;
+            }
+            if (anchor is null || anchor != editor.CommentTarget())
+            {
+                SetStatus("The selected passage changed. Check the new selection before commenting.");
+                RebuildRightPane();
                 return;
             }
             editor.AddComment(_comment);
@@ -608,65 +627,42 @@ internal sealed partial class WordWriteHavenScene
 
     private void BuildDocumentCheckSection(WriteDocumentEditor editor)
     {
-        var issues = editor.DocumentCheckIssues();
-        RightPaneBody.Add(Caption($"Document check ({issues.Count} issue(s))"));
-        if (issues.Count == 0)
+        if (_spellChecker?.IsAvailable != true)
+            RightPaneBody.Add(Caption("Spelling is unavailable. Install a local dictionary to enable it."));
+        var marks = editor.Proofing(_spellChecker).Take(21).ToList();
+        RightPaneBody.Add(Caption(marks.Count switch
         {
-            RightPaneBody.Add(Caption("No missing alternative text, ambiguous links or heading-order jumps found."));
-        }
-        if (_spellChecker is null || !_spellChecker.IsAvailable)
+            0 => "No spelling or grammar flags.",
+            > 20 => "First 20 spelling and grammar flags",
+            _ => $"Spelling and grammar · {marks.Count}"
+        }));
+        foreach (var mark in marks.Take(20))
         {
-            RightPaneBody.Add(Caption("Spelling: no dictionary is available on this system, so words are not flagged."));
-        }
-        else
-        {
-            var spellIssues = editor.SpellCheckIssues(_spellChecker).Take(20).ToList();
-            RightPaneBody.Add(Caption($"Spelling ({spellIssues.Count} shown)"));
-            foreach (var issue in spellIssues)
+            var key = $"Write.ReviewPane.Spell.{mark.BlockId:N}.{mark.Start}";
+            var reveal = Btn(key, $"{mark.Reason} · {TruncateReview(mark.Original.Trim())}");
+            reveal.Invoked += (_, _) => OwnOriginalCallback(() => RevealSuggestionRange(mark.BlockId, mark.Start, mark.End));
+            RightPaneBody.Add(reveal);
+            if (_editMode == WriteEditMode.View || _hostReadOnly) continue;
+            int ordinal = 0;
+            foreach (var replacement in mark.Choices(_spellChecker))
             {
-                var row = new Container { Name = $"Write.ReviewPane.Spell.{issue.BlockId:N}.{issue.StartOffset}", Layout = HavenLayout.Horizontal };
-                row.SetValue(HavenProperties.Gap, HavenLength.Px(4));
-                row.Add(Caption($"'{issue.Word}'"));
-                foreach (var suggestion in issue.Suggestions)
-                {
-                    var replace = Btn($"Write.ReviewPane.Spell.{issue.BlockId:N}.{issue.StartOffset}.Fix.{suggestion}", suggestion);
-                    var captured = issue;
-                    var capturedSuggestion = suggestion;
-                    replace.Invoked += (_, _) => OwnOriginalCallback(() =>
-                    {
-                        if (_editMode != WriteEditMode.Edit)
-                        {
-                            SetStatus("Spelling replacements need Edit mode.");
-                            return;
-                        }
-                        editor.SetDocumentCaret(captured.BlockId, captured.StartOffset);
-                        editor.SetDocumentCaret(captured.BlockId, captured.StartOffset + captured.Length, extendSelection: true);
-                        if (editor.InsertDocumentText(capturedSuggestion))
-                        {
-                            RebuildAll();
-                            SetStatus($"Replaced '{captured.Word}' with '{capturedSuggestion}'.");
-                        }
-                    });
-                    row.Add(replace);
-                }
-                var ignore = Btn($"Write.ReviewPane.Spell.{issue.BlockId:N}.{issue.StartOffset}.Ignore", "Add to dictionary");
-                var ignoredWord = issue.Word;
-                ignore.Invoked += (_, _) => OwnOriginalCallback(() =>
-                {
-                    if (_spellChecker!.AddToUserDictionary(ignoredWord))
-                    {
-                        DocumentSurface.SetSpellChecker(_spellChecker);
-                        RebuildAll();
-                        SetStatus($"Added '{ignoredWord}' to your dictionary.");
-                    }
-                });
-                row.Add(ignore);
-                RightPaneBody.Add(row);
+                var replace = Btn($"{key}.Replace.{ordinal++}", CorrectionLabel(replacement));
+                replace.Invoked += (_, _) => OwnOriginalCallback(() => ApplyCorrection(mark, replacement));
+                RightPaneBody.Add(replace);
+            }
+            if (mark.Spelling)
+            {
+                var ignore = Btn($"{key}.Ignore", "Add to dictionary");
+                ignore.Invoked += (_, _) => OwnOriginalCallback(() => RememberWord(mark.Original));
+                RightPaneBody.Add(ignore);
             }
         }
+        var issues = editor.DocumentCheckIssues();
+        RightPaneBody.Add(Caption($"Document check · {issues.Count}"));
+        int issueNumber = 0;
         foreach (var issue in issues)
         {
-            var reveal = Btn($"Write.ReviewPane.Check.{issue.BlockId:N}.{issue.Kind}", issue.Message);
+            var reveal = Btn($"Write.ReviewPane.Check.{issue.BlockId:N}.{issue.Kind}.{issueNumber++}", issue.Message);
             reveal.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Start);
             var blockId = issue.BlockId;
             reveal.Invoked += (_, _) => OwnOriginalCallback(() => RevealSuggestionRange(blockId, 0, 0));
@@ -1243,7 +1239,7 @@ internal sealed partial class WordWriteHavenScene
             RightPaneBody.Add(theme);
         }
         var addComment = Btn("Write.Tools.AddComment", "Add comment…");
-        addComment.Invoked += (_, _) => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Review));
+        addComment.Invoked += (_, _) => OwnOriginalCallback(() => OpenReview("Comments"));
         RightPaneBody.Add(addComment);
     }
 

@@ -41,7 +41,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     internal Func<Guid, bool>? SharedInkIsMounted { get; set; }
 
     private IWriteSpellChecker? _spellChecker;
-    private readonly Dictionary<Guid, (string Text, List<(int Start, int Length)> Issues)> _spellCache = [];
+    private readonly Dictionary<Guid, (string Text, string? Language, WriteProofMark[] Issues)> _spellCache = [];
 
     internal void SetSpellChecker(IWriteSpellChecker? checker)
     {
@@ -50,24 +50,16 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         InvalidateDocument();
     }
 
-    private List<(int Start, int Length)> SpellIssuesFor(NotesBlock block, string text)
+    private WriteProofMark[] ProofMarks(NotesBlock block, string text)
     {
-        if (_spellChecker is null || !_spellChecker.IsAvailable) return [];
-        if (_spellCache.TryGetValue(block.Id, out var cached) && cached.Text == text) return cached.Issues;
-        var issues = new List<(int, int)>();
-        var index = 0;
-        while (index < text.Length)
-        {
-            if (!char.IsLetter(text[index])) { index++; continue; }
-            var start = index;
-            while (index < text.Length && (char.IsLetter(text[index]) || text[index] == '\'')) index++;
-            var word = text[start..index];
-            if (word.Length < 2 || word.All(char.IsUpper)) continue;
-            if (!_spellChecker.IsCorrect(word)) issues.Add((start, word.Length));
-        }
-        _spellCache[block.Id] = (text, issues);
+        var language = _editor?.Document.Language;
+        if (_spellCache.TryGetValue(block.Id, out var cached) && cached.Text == text && cached.Language == language)
+            return cached.Issues;
+        var issues = WriteProofreader.Inspect(block, text, language, _spellChecker).ToArray();
+        _spellCache[block.Id] = (text, language, issues);
         return issues;
     }
+
     public event EventHandler? SelectionChanged;
     public double Zoom => _zoom;
     public string SelectedText => SelectedTableText ?? _editor?.SelectedDocumentText ?? string.Empty;
@@ -128,6 +120,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
 
     public void SetEditor(WriteDocumentEditor editor)
     {
+        if (!ReferenceEquals(editor, _editor)) _spellCache.Clear();
         _editor = editor ?? throw new ArgumentNullException(nameof(editor));
         Accessibility.Description = $"Document editor. {editor.Statistics.Words} words.";
         InvalidateDocument();
@@ -672,14 +665,14 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
                 DefaultTextBrush(), opacity));
         }
 
-        // Spelling underlines (s8.B.b.iii.11): restrained red line under rejected words.
-        foreach (var (start, length) in SpellIssuesFor(block, text))
+        foreach (var mark in ProofMarks(block, text))
         {
-            var startRect = paragraph.CaretRect(start);
-            var endRect = paragraph.CaretRect(Math.Min(text.Length, start + length));
+            var startRect = paragraph.CaretRect(mark.Start);
+            var endRect = paragraph.CaretRect(mark.End);
             var width = Math.Max(4, endRect.X - startRect.X);
             var underline = new HavenRect(origin.X + startRect.X, origin.Y + startRect.Y + startRect.Height - 2, width, 1.5);
-            context.Add(new HavenFillRoundedRectCommand(underline, new HavenSolidBrush(255, 205, 70, 70), 1, opacity));
+            var colour = mark.Spelling ? new HavenSolidBrush(255, 225, 86, 86) : new HavenSolidBrush(255, 85, 156, 236);
+            context.Add(new HavenFillRoundedRectCommand(underline, colour, 1, opacity));
         }
 
         if (State.HasFlag(HavenElementState.Focused) && _editor.DocumentCaret.BlockId == block.Id)

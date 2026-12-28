@@ -1,0 +1,159 @@
+using Avalonia.Input;
+using Haven.Application;
+using Haven.Core;
+using Haven.UI;
+using Haven.UI.Components;
+
+namespace Haven.Desktop.Views.Pages.Write;
+
+public sealed partial class WritePage
+{
+    private void OnDocumentContext(object? sender, ContextRequestedEventArgs args)
+    {
+        if (!CanPublishOriginal || args.Handled || _route.Document is null) return;
+        HavenPoint? point = args.TryGetPosition(Scene, out var p) ? new(p.X, p.Y) : null;
+        args.Handled = _route.OpenDocumentContext(point, () => Scene.FocusElement(_route.DocumentSurface));
+    }
+}
+
+internal sealed partial class WriteDocumentSurface
+{
+    internal bool ContextAt(HavenPoint? pointer, out HavenPoint point, out WriteProofMark? mark)
+    {
+        point = default;
+        mark = null;
+        if (_editor is null || _retiring) return false;
+        BuildLayout();
+        var position = _editor.DocumentCaret;
+        if (pointer is { } press)
+        {
+            var local = new HavenPoint(press.X - Bounds.X, press.Y - Bounds.Y);
+            if (HitTextPosition(local) is not { } hit) return false;
+            position = hit;
+            point = press;
+        }
+        else
+        {
+            if (!State.HasFlag(HavenElementState.Focused)) return false;
+            var layout = _layouts.FirstOrDefault(l => l.Block.Id == position.BlockId);
+            if (layout?.Paragraph is not { } paragraph) return false;
+            var caret = paragraph.CaretRect(position.Offset);
+            point = new(Bounds.X + layout.ContentRect.X + caret.X, Bounds.Y + layout.ContentRect.Y + caret.Bottom);
+        }
+
+        var block = _editor.TextBlocks().FirstOrDefault(b => b.Id == position.BlockId);
+        if (block is null) return false;
+        mark = ProofMarks(block, TextOf(block)).FirstOrDefault(m => position.Offset >= m.Start && position.Offset <= m.End);
+        if (_editor.SelectionForBlock(block.Id) is not { } range || position.Offset < range.Start || position.Offset > range.End)
+        {
+            _activeTableCellId = null;
+            _tableCellSelection = null;
+            _editor.SetDocumentCaret(block.Id, position.Offset);
+            if (mark is { } issue)
+            {
+                _editor.SetDocumentCaret(block.Id, issue.Start);
+                _editor.SetDocumentCaret(block.Id, issue.End, true);
+            }
+            _pointerSelecting = false;
+            SelectionChanged?.Invoke(this, EventArgs.Empty);
+            Invalidate();
+        }
+        return true;
+    }
+}
+
+internal sealed partial class WordWriteHavenScene
+{
+    internal bool OpenDocumentContext(HavenPoint? pointer, Action focus)
+    {
+        if (_editor is null || _formLayer is not null) return false;
+        if (pointer is { } point && !ReferenceEquals(new HavenInputRouter(Root).HitTest(point), DocumentSurface)) return false;
+        bool shown = false;
+        OwnOriginalCallback(() =>
+        {
+            DismissPopup();
+            if (!DocumentSurface.ContextAt(pointer, out var at, out var mark)) return;
+            focus();
+            var target = DocumentSurface.GetTarget();
+            if (target is null) return;
+            var actions = new List<PopupMenuItem>();
+            void Add(string label, Action invoke, string icon = "") =>
+                actions.Add(new(label, () => OwnOriginalCallback(() =>
+                {
+                    if (target == DocumentSurface.GetTarget()) invoke();
+                    else SetStatus("The selection changed. Open the menu again.");
+                }), IconKey: icon));
+            if (mark is not null && !target.Frozen)
+            {
+                foreach (var replacement in mark.Choices(_spellChecker))
+                    Add(CorrectionLabel(replacement), () => ApplyCorrection(mark, replacement));
+                if (mark.Spelling && !_hostReadOnly)
+                    Add("Add to dictionary", () => RememberWord(mark.Original));
+            }
+            if (DocumentSurface.SelectedText.Length > 0)
+            {
+                if (!target.Frozen) Add("Cut", () => DocumentSurface.RequestClipboard(WriteClipboardCommand.Cut), "scissors");
+                Add("Copy", () => DocumentSurface.RequestClipboard(WriteClipboardCommand.Copy), "copy");
+            }
+            if (!target.Frozen)
+            {
+                Add("Paste", () => DocumentSurface.RequestClipboard(WriteClipboardCommand.Paste), "clipboard");
+                if (target.Formatted) Add("Paste as plain text", () => DocumentSurface.RequestClipboard(WriteClipboardCommand.PasteText));
+            }
+            if (!_hostReadOnly) Add("Comment", () => OpenReview("Comments"), "chat");
+            Add("Select all", () => { _editor.SelectAllDocumentText(); DocumentSurface.RefreshAfterEdit(); });
+            Add("Proofread", () => OpenReview("Proofread"), "check");
+
+            var menu = new PopupMenu(DocumentSurface, Root, actions, 236, "Text actions", .86) { Name = "Write.Document.Context" };
+            var height = menu.NaturalHeight(actions.Count);
+            var left = Math.Clamp(at.X - Root.Bounds.X + 2, 6, Math.Max(6, Root.Bounds.Width - 242));
+            var y = at.Y - Root.Bounds.Y;
+            var top = y + height + 12 <= Root.Bounds.Height ? y + 6 : y - height - 6;
+            top = Math.Clamp(top, 6, Math.Max(6, Root.Bounds.Height - height - 6));
+            menu.Card.SetValue(HavenProperties.Left, HavenLength.Px(left));
+            menu.Card.SetValue(HavenProperties.Top, HavenLength.Px(top));
+            menu.Card.SetValue(HavenProperties.MaxHeight, HavenLength.Px(Math.Max(80, Root.Bounds.Height - top - 6)));
+            menu.Dismissed += (_, _) =>
+            {
+                if (!ReferenceEquals(_openPopup, menu)) return;
+                _openPopup = null;
+                focus();
+            };
+            _openPopup = menu;
+            Root.Add(menu);
+            shown = true;
+        });
+        return shown;
+    }
+
+    private static string CorrectionLabel(string replacement) =>
+        replacement.Length == 0 ? "Remove repeated word" : $"Use “{replacement}”";
+
+    private void ApplyCorrection(WriteProofMark mark, string replacement)
+    {
+        if (_hostReadOnly || _editor?.Correct(mark, replacement) != true)
+        {
+            SetStatus("This text changed or is read-only. Check the passage again.");
+            return;
+        }
+        DocumentSurface.RefreshAfterEdit();
+        if (_editMode == WriteEditMode.Suggest) OpenReview("Suggestions");
+        SetStatus(_editMode == WriteEditMode.Suggest ? "Proposed a correction." : "Corrected text. Undo to restore.");
+    }
+
+    private void RememberWord(string word)
+    {
+        if (_hostReadOnly || _spellChecker is null) return;
+        try
+        {
+            _spellChecker.AddToUserDictionary(word);
+            DocumentSurface.SetSpellChecker(_spellChecker);
+            RebuildRightPane();
+            SetStatus($"“{word}” is in your dictionary.");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            SetStatus("Couldn't save your dictionary. The word is unchanged.");
+        }
+    }
+}
