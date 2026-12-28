@@ -86,16 +86,18 @@ internal sealed partial class DeveloperWorkforceSession(
         {
             var model = group.Key;
             var roles = string.Join(", ", group.Select(s => s.Role));
-            var id = model.Id.StartsWith(model.ProviderId + ":", StringComparison.Ordinal)
-                ? model.Id : model.ProviderId + " · " + model.Id;
-            if (Writing && QuickEdit)
+            if (Writing)
             {
-                if (model.IsLocal) return model.DisplayName + " · On this device";
-                if (_remote.FirstOrDefault(r => ReferenceEquals(r.Option, model)) is { } provider)
+                if (model.IsLocal && QuickEdit) return model.DisplayName + " · On this device";
+                if (group.Count() == Participants.Count()) roles = "Whole team";
+                if (model.IsLocal) return $"{roles} · {model.DisplayName}" + (UsesCloud ? " · On this device" : "");
+                if (QuickEdit && _remote.FirstOrDefault(r => ReferenceEquals(r.Option, model)) is { } provider)
                     return $"{provider.Name} · {provider.Endpoint}";
             }
             if (!model.IsLocal && _remote.FirstOrDefault(r => ReferenceEquals(r.Option, model)) is { } route)
                 return $"{roles} · {model.DisplayName}\n{route.Name} → {route.Endpoint}";
+            var id = model.Id.StartsWith(model.ProviderId + ":", StringComparison.Ordinal)
+                ? model.Id : model.ProviderId + " · " + model.Id;
             return $"{roles}   ·   {model.DisplayName}\n{id}";
         }));
 
@@ -182,7 +184,8 @@ internal sealed partial class DeveloperWorkforceSession(
         "WorkforceHasNotice" => _notice.Length > 0,
         "WorkforceReview" => _target != null && !Busy && !_finished,
         "WorkforceSummary" => _target == null ? "" : Summary(),
-        "WorkforceValues" when Writing && QuickEdit => _target?.Text ?? "",
+        "WorkforceValues" when Writing => _source && _target?.Text is { } passage
+            ? (QuickEdit ? passage : "Selected text\n" + passage) : "",
         "WorkforceValues" => _source && _target != null ? _target.EditablePath + "\n" +
             (scene == null ? _target.Text : scene.Describe(_target.Text!)) :
             _draft == null ? "" : string.Join("\n", _draft.Values.Select(v => $"#{v.Id} · {v.Property}   {v.Value}")),
@@ -215,9 +218,15 @@ internal sealed partial class DeveloperWorkforceSession(
     {
         if (Writing && QuickEdit)
             return UsesCloud ? "Send this request and selection to the provider? Charges may apply." : "Check your request and selection.";
+        var count = _steps.Length == 1 ? "1 turn" : _steps.Length + " turns";
+        if (Writing)
+        {
+            if (!UsesCloud) return $"{count} on this device · " + (_source ? "Selection included" : "No selection shared");
+            var data = _source ? "your request, selected text and earlier replies" : "your request and earlier replies";
+            return $"{count} · Cloud providers receive {data}. Charges may apply.";
+        }
         var scope = _source ? " and the " + Subject + " below" : _draft != null ? " and the listed 9UI values" : "";
         var detail = QuickEdit ? "the brief" : "the brief and earlier reports";
-        var count = _steps.Length == 1 ? "1 turn" : _steps.Length + " turns";
         return UsesCloud ? $"{count} · Cloud models receive {detail}{scope}. Charges may apply." :
             $"{count} on device · Share {detail}{scope} with the selected models.";
     }
@@ -376,7 +385,7 @@ internal sealed partial class DeveloperWorkforceSession(
                         _brief = brief;
                         _draft = draft;
                         _target = current;
-                        message = Writing && QuickEdit ? "" : "Review who receives the brief. Only you can apply a proposal.";
+                        message = Writing ? "" : "Review who receives the brief. Only you can apply a proposal.";
                         return;
                     }
                     if (_target is not { } expected) return;
