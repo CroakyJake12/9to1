@@ -83,7 +83,10 @@ public sealed record HomeDiscoverModel(
     string? Residency,
     HomeDiscoverVoiceMetadata? Voice,
     IReadOnlySet<HomeDiscoverAction> SupportedActions,
-    string? DisplayName = null);
+    string? DisplayName = null)
+{
+    public int? InitialCloudBudget { get; init; }
+}
 
 public sealed record HomeDiscoverProviderSnapshot(
     string ProviderId,

@@ -55,7 +55,7 @@ public sealed class HavenSceneRenderer
                     new HavenPen(new HavenTokenBrush("Accent"), 1d), radius, opacity * .72d));
             }
             var hoverProgress = Math.Clamp(hoverButton.GetValue(HavenProperties.HoverProgress), 0d, 1d);
-            if (pressed || hoverProgress > 0d)
+            if (hoverButton.GetValue(HavenProperties.Hover) && (pressed || hoverProgress > 0d))
             {
                 hoverOpacity = opacity * (pressed ? .16d : (clear ? .085d : .12d) * hoverProgress);
                 HavenBrush tint = clear

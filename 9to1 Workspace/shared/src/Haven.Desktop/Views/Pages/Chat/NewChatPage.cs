@@ -98,6 +98,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _bindTaskOutcome = (conversation, choice) => outcomes.Choose(actor, tabId, conversation, choice);
     }
     private ModelDescriptor? _selectedModel;
+    internal DesktopCloudModels? ProfileContexts { get; set; }
+    private (ModelProviderIdentity Identity, int Limit)? _lastTurnContext;
     private bool _hasCommittedHomeRoute;
     private string? _committedHomeModelName;
     private long _modelSelectionRevision;
@@ -1888,6 +1890,17 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             originalConversation = _conversation;
         }
 
+            var contextLimit = _preferences.GenerationOptions.ContextLimit;
+            if (admittedModel.ProviderIdentity is { IsLocal: false } remote && ProfileContexts is { } contexts)
+            {
+                contextLimit = await AwaitChatOriginalAsync(contexts.ContextLimitAsync(admittedModel, contextLimit, originalSendToken));
+                await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
+                {
+                    DemandOriginalChatPublication();
+                    _lastTurnContext = (remote, contextLimit);
+                }));
+            }
+
             var sendReportedFailure = false;
             ChatStreamEvent? preflightFailure = null;
             var deltaBuffer = new StringBuilder();
@@ -1956,7 +1969,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 var actualPrompts = _activeInstructions.Select(item => new ActivePrompt(item.Name, item.IconKey, item.Persists, item.Instructions)).ToArray();
                 var actualRegisteredContext = BuildRegisteredContext();
                 var actualGenerationOptions = WithAppReferences(
-                    _preferences.GenerationOptions with { SpecialistId = _activeAgent?.Id, RequestedOutcome = outcome });
+                    _preferences.GenerationOptions with { SpecialistId = _activeAgent?.Id, RequestedOutcome = outcome, ContextLimit = contextLimit });
                 var actualFilePermission = _preferences.FilePermission;
                 var actualCommandPermission = _preferences.CommandPermission;
                 var actualBrowserPermission = _preferences.BrowserPermission;
@@ -2004,6 +2017,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                                generationOptions: WithAppReferences(CaptureCompactionGenerationOptions(originalConversation) with
                                {
                                    RequestedOutcome = outcome,
+                                   ContextLimit = contextLimit,
                                    TranslationTargets = translationTargets,
                                    OfferChatSpaceMemory = regeneration is null && _activeAgent is null &&
                                        _activeInstructions.Count == 0 && _attachedImages.Count == 0 &&
@@ -3353,7 +3367,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                          _activeInstructions.Sum(item => item.Instructions.Length) +
                          _attachedContext.Values.Sum(value => value.Length);
         var tokens = Math.Max(0, (int)Math.Ceiling(characters / 3.7d));
-        var limit = Math.Max(1, _preferences.GenerationOptions.ContextLimit);
+        var limit = Math.Max(1, _lastTurnContext is { } turn && turn.Identity == _selectedModel?.ProviderIdentity
+            ? turn.Limit : _preferences.GenerationOptions.ContextLimit);
         var percent = Math.Clamp((int)Math.Round(tokens * 100d / limit), 0, 100);
         var count = entries.Count;
         return $"{count} context entr{(count == 1 ? "y" : "ies")} · estimated {tokens:N0} / {limit:N0} tokens ({percent}%)";

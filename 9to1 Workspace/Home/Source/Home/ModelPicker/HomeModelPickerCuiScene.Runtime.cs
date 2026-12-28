@@ -206,10 +206,11 @@ public sealed partial class HomeModelPickerCuiSurface
     };
 
     private string SessionContextHint => _savedContextPolicy is { } saved
-        ? $"Configured context · {saved.EffectiveTokens:N0} tokens"
+        ? saved.CloudBudgetOnly ? $"Your limit · {saved.EffectiveTokens:N0} tokens. Provider capacity unreported."
+            : $"Configured context · {saved.EffectiveTokens:N0} tokens"
         : SessionModel?.ContextWindow is > 0 and var capacity
             ? $"Context limit · {capacity:N0} tokens" : SessionModel?.IsLocal == false
-                ? "The provider manages context. Set a token limit in Cloud provider." : "Waiting for model context information";
+                ? "The provider manages context. Set a token limit in the model profile." : "Waiting for model context information";
 
     private bool TryGetRuntimeValue(string path, out object? value)
     {

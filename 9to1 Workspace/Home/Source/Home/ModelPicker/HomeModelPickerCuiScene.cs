@@ -542,7 +542,8 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
         // A saved policy is only confirmed when the current model capacity can still admit it.
         // A reduced/unknown capacity exposes a correction setup with its real revision so a save
         // replaces the stale record through the same CAS owner instead of pretending it is usable.
-        if (existing is not null && modelCapacity > 0 && existing.EffectiveTokens <= modelCapacity)
+        if (existing is not null && existing.StableKey == stableKey &&
+            HomeModelContextPolicy.AppliesTo(existing, modelCapacity, FirstTimeContextModel?.IsLocal == false))
         {
             _savedContextPolicy = existing;
             _firstTimeContext = null;

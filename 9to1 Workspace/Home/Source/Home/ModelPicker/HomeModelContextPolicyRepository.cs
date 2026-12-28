@@ -12,7 +12,16 @@ public sealed record HomeModelContextPolicyRecord(
     HomeModelContextPolicyMode Mode,
     int EffectiveTokens,
     long ModelCapacity,
-    long Revision);
+    long Revision)
+{
+    // A missing provider maximum is represented explicitly, never by the user's input.
+    // Earlier policies have this flag unset and still require a valid reported capacity.
+    public bool CloudBudgetOnly { get; init; }
+
+    internal bool ValidAllocation => EffectiveTokens > 0 && Enum.IsDefined(Mode) &&
+        (CloudBudgetOnly ? Mode == HomeModelContextPolicyMode.Manual && ModelCapacity == 0
+                         : ModelCapacity > 0 && EffectiveTokens <= ModelCapacity);
+}
 
 public interface IHomeModelContextPolicyRepository
 {
@@ -51,8 +60,7 @@ public sealed class HomeModelContextPolicyRepository(IHomeCoreStateStore store) 
     {
         ArgumentNullException.ThrowIfNull(record);
         if (string.IsNullOrWhiteSpace(record.StableKey) || record.Revision != expectedRevision + 1
-            || record.EffectiveTokens <= 0 || record.EffectiveTokens > record.ModelCapacity
-            || record.ModelCapacity <= 0)
+            || !record.ValidAllocation)
             return null;
         var envelope = new HomeCoreStateRecord(RecordId(record.StableKey), RecordType, 1, HomeDataScope.DeviceLocal,
             HomeRecordAuthority.LocalCanonical, record.Revision, JsonSerializer.SerializeToElement(record));
@@ -67,9 +75,7 @@ public sealed class HomeModelContextPolicyRepository(IHomeCoreStateStore store) 
         var record = envelope.Payload.Deserialize<HomeModelContextPolicyRecord>()
             ?? throw new InvalidDataException("Home context-policy payload is invalid.");
         if (string.IsNullOrWhiteSpace(record.StableKey) || envelope.RecordId != RecordId(record.StableKey)
-            || envelope.Revision != record.Revision || record.ModelCapacity <= 0 || record.EffectiveTokens <= 0
-            || record.EffectiveTokens > record.ModelCapacity
-            || !Enum.IsDefined(record.Mode))
+            || envelope.Revision != record.Revision || !record.ValidAllocation)
             throw new InvalidDataException("Home context-policy identity, revision or allocation is invalid.");
         return record;
     }

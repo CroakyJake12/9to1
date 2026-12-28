@@ -77,6 +77,27 @@ public static class HomeModelContextPolicy
         }
     }
 
+    // The user may impose a budget on a provider without published metadata.
+    // This is never a capacity observation or permission to resize a local runtime.
+    public static HomeModelContextPolicyDecision EvaluateProfile(HomeModelContextPolicyRequest request,
+        long? reportedCapacity, bool remote)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!remote || reportedCapacity is > 0 || request.Mode != HomeModelContextPolicyMode.Manual)
+            return Evaluate(request, reportedCapacity);
+        if (request.RequestedTokens is not > 0)
+            return new(false, "ContextTokensRequired", "Enter a positive whole number of tokens.",
+                request.Mode, request.RequestedTokens, null, null);
+        return new(true, "CloudBudget", "This is your limit. The provider may accept fewer tokens.",
+            request.Mode, request.RequestedTokens, request.RequestedTokens, null);
+    }
+
+    public static bool AppliesTo(HomeModelContextPolicyRecord saved, long? currentCapacity, bool remote) =>
+        saved.EffectiveTokens > 0 &&
+        (!saved.CloudBudgetOnly || remote) &&
+        (currentCapacity is > 0 ? saved.EffectiveTokens <= currentCapacity :
+            remote && saved.CloudBudgetOnly && saved.Mode == HomeModelContextPolicyMode.Manual);
+
     /// <summary>The starting manual allocation for a model: the highest common supported level that
     /// its actual capacity can admit, or the capacity itself when it is below the smallest common
     /// level. Null when no capacity is reported, so the input is never seeded with an invented value.</summary>

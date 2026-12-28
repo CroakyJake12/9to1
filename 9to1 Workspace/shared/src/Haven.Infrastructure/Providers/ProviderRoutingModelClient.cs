@@ -153,6 +153,7 @@ public sealed class ProviderRoutingModelClient(
             Name = requestName,
             DisplayName = descriptor.Label,
             ProviderIdentity = new(descriptor.ProviderId, descriptor.Name, descriptor.IsLocal),
+            ReportedContextWindow = descriptor.ContextWindow,
             Family = family,
             Capabilities = descriptor.Capabilities
         };

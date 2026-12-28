@@ -723,6 +723,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         {
             if (_services.GetService<HomeModelOutcomes>() is { } outcomes)
                 chat.BindOutcomes(outcomes, actor, _request.TabId);
+            chat.ProfileContexts = new DesktopCloudModels(_services, actor.ProfileId);
             chat.BindContentWidth(_services.GetService<ConversationLayoutService>()?.For(actor));
         }
         _chatPage = chat;

@@ -20,6 +20,8 @@ public sealed record ModelDescriptor(
     /// dispatch identity; presentation never rewrites a request or saved selection.</summary>
     public string? DisplayName { get; init; }
     public ModelProviderIdentity? ProviderIdentity { get; init; }
+    public int? ReportedContextWindow { get; init; }
+    public int? InitialCloudBudget { get; init; }
     public string Label => string.IsNullOrWhiteSpace(DisplayName) ? Name : DisplayName;
 
     /// <summary>

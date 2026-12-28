@@ -40,6 +40,7 @@ public sealed class PopupMenu : Container
         var dismiss = new Button { Variant = ButtonVariant.Text, Content = string.Empty, Name = "PopupDismiss" };
         dismiss.Accessibility.AccessibleName = "Dismiss menu";
         dismiss.Accessibility.Focusable = false;
+        dismiss.SetValue(HavenProperties.Hover, false);
         dismiss.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         dismiss.SetValue(HavenProperties.Height, HavenLength.Percent(100));
         dismiss.SetValue(HavenProperties.MinHeight, HavenLength.Px(0));

@@ -1,4 +1,7 @@
+using Dulche.Runtime;
 using Haven.Application;
+using HavenOS.Home;
+using HavenOS.Home.Core;
 using Haven.Core;
 using Microsoft.Extensions.DependencyInjection;
 using NineToOne.Cui.AI;
@@ -63,6 +66,24 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
 
     private static bool UnsafeLabel(string text) => text.Any(c => char.IsControl(c) ||
         char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format);
+
+    // Read on each admitted turn so saving a profile takes effect without a
+    // reconnect. Display titles and the order of the returned catalogue are not identities.
+    internal async Task<int> ContextLimitAsync(ModelDescriptor model, int fallback, CancellationToken ct)
+    {
+        if (model.ProviderIdentity is not { IsLocal: false } id) return fallback;
+        await CheckAsync(ct, false);
+        var contexts = new HomeModelContextPolicyRepository(services.GetRequiredService<IHomeCoreStateStore>());
+        var key = HomeModelContextPolicyRepository.ProfileKey(profile,
+            new ModelIdentity(id.ProviderId, id.ModelId).StableKey);
+        var saved = await contexts.GetAsync(key, ct);
+        await CheckAsync(ct, false);
+        var capacity = model.ReportedContextWindow;
+        if (saved is not null && HomeModelContextPolicy.AppliesTo(saved, capacity, remote: true))
+            return saved.EffectiveTokens;
+        var requested = model.InitialCloudBudget is > 0 ? model.InitialCloudBudget.Value : fallback;
+        return capacity is > 0 ? Math.Min(capacity.Value, requested) : requested;
+    }
 
     internal sealed record Choice(AppAiModelOption Option, string Name, string Endpoint, DateTimeOffset Revision);
 

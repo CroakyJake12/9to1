@@ -440,14 +440,14 @@
               <Text Text="Context window" FontSize="18" FontWeight="750" />
               <Text Text="{Binding profile.contextCapacity}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding profile.contextVisible, fallback=false}" />
               <Text Text="{Binding profile.contextUnavailableReason}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding profile.contextUnavailable, fallback=false}" />
-              <Container Type="Grid" ColumnSizes="Auto Auto" HorizontalAlignment="Left" CellGap="6" IsVisible="{Binding profile.contextVisible, fallback=false}">
+              <Container Type="Grid" ColumnSizes="Auto Auto" HorizontalAlignment="Left" CellGap="6" IsVisible="{Binding profile.showContextModes, fallback=false}">
                 <Button id="profile-context-auto" Action="ProfileContextAuto" Content="Auto" AccentRole="{Binding profile.contextAutoAccent}" IsEnabled="{Binding profile.contextVisible, fallback=false}" MinHeight="34" />
                 <Button id="profile-context-manual" Column="1" Action="ProfileContextManual" Content="Manual" AccentRole="{Binding profile.contextManualAccent}" IsEnabled="{Binding profile.contextVisible, fallback=false}" MinHeight="34" />
               </Container>
               <Container Type="Wrap" CellGap="8" IsVisible="{Binding profile.contextCanEditTokens, fallback=false}" AccessibleName="Context allocation">
-                <Input id="profile-context-tokens" Type="Number" Width="130" Text="{Binding profile.contextTokens}" IsEnabled="{Binding profile.contextCanEditTokens, fallback=false}" AccessibleName="Context tokens" AccessibleDescription="Exact positive whole-token context allocation supported by this model." />
-                <Button id="profile-context-step-down" Action="StepProfileContextDown" Content="−" IsEnabled="{Binding profile.contextCanStepDown, fallback=false}" AccessibleName="Lower context level" MinWidth="44" MinHeight="34" />
-                <Button id="profile-context-step-up" Action="StepProfileContextUp" Content="+" IsEnabled="{Binding profile.contextCanStepUp, fallback=false}" AccessibleName="Higher context level" MinWidth="44" MinHeight="34" />
+                <Input id="profile-context-tokens" Type="Text" Width="205" MinHeight="38" PlaceholderText="Token limit" Text="{Binding profile.contextTokens}" IsEnabled="{Binding profile.contextCanEditTokens, fallback=false}" AccessibleName="Context tokens" AccessibleDescription="Enter a positive whole number of tokens. Published capacities are enforced." />
+                <Button id="profile-context-step-down" IsVisible="{Binding profile.hasCapacity, fallback=false}" Action="StepProfileContextDown" Content="−" IsEnabled="{Binding profile.contextCanStepDown, fallback=false}" AccessibleName="Lower context level" MinWidth="44" MinHeight="34" />
+                <Button id="profile-context-step-up" IsVisible="{Binding profile.hasCapacity, fallback=false}" Action="StepProfileContextUp" Content="+" IsEnabled="{Binding profile.contextCanStepUp, fallback=false}" AccessibleName="Higher context level" MinWidth="44" MinHeight="34" />
               </Container>
               <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="8" IsVisible="{Binding profile.showAllocation, fallback=false}">
                 <Text Text="Allocation" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
@@ -457,7 +457,7 @@
               <Text id="profile-context-policy" Text="{Binding profile.confirmedContext}" IsVisible="{Binding profile.hasConfirmedContext, fallback=false}" FontSize="12" TextWrapping="Wrap" />
               <Text id="profile-context-status" Text="{Binding profile.contextStatus}" IsVisible="{Binding profile.contextHasStatus, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
               <Container Type="Wrap" CellGap="8" IsVisible="{Binding profile.contextVisible, fallback=false}">
-                <Button id="profile-context-save" IsVisible="{Binding profile.canSaveContext, fallback=false}" Action="SaveProfileContext" Content="{Binding profile.contextSaveLabel}" IsEnabled="{Binding profile.canSaveContext, fallback=false}" AccentRole="Primary" MinHeight="34" Padding="14 8" />
+                <Button id="profile-context-save" IsVisible="{Binding profile.showContextSave, fallback=false}" Action="SaveProfileContext" Content="{Binding profile.contextSaveLabel}" IsEnabled="{Binding profile.canSaveContext, fallback=false}" AccentRole="Primary" MinHeight="34" Padding="14 8" />
                 <Button id="profile-context-edit" Action="EditProfileContext" Content="Edit" IsVisible="{Binding profile.contextCanEdit, fallback=false}" MinHeight="34" Padding="12 7" />
                 <Button id="profile-context-cancel" Action="CancelProfileContext" Content="Cancel" IsVisible="{Binding profile.contextCanCancel, fallback=false}" MinHeight="34" Padding="12 7" />
               </Container>

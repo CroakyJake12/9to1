@@ -184,10 +184,13 @@ public abstract class OpenAiCompatibleModelProviderBase(
         {
             var title = configuration.Metadata.TryGetValue("specifiedTitle", out var label) &&
                 !string.IsNullOrWhiteSpace(label) ? label : specified;
-            return [new ProviderModelDescriptor(Id, false,
-                new ModelDescriptor(specified, 0, DisplayName, string.Empty, string.Empty,
-                    new HashSet<ToolCapability> { ToolCapability.Text, ToolCapability.Streaming }, DateTimeOffset.UtcNow),
-                await ReadConfiguredCapacityAsync(client, configuration, specified, cancellationToken).ConfigureAwait(false), title)];
+            var capacity = await ReadConfiguredCapacityAsync(client, configuration, specified, cancellationToken).ConfigureAwait(false);
+            var descriptor = new ModelDescriptor(specified, 0, DisplayName, string.Empty, string.Empty,
+                new HashSet<ToolCapability> { ToolCapability.Text, ToolCapability.Streaming }, DateTimeOffset.UtcNow);
+            // The Add model form supplies an initial budget, not a provider capability.
+            if (int.TryParse(configuration.Metadata.GetValueOrDefault("contextBudget"), out var budget) && budget > 0)
+                descriptor = descriptor with { InitialCloudBudget = Math.Min(budget, capacity ?? int.MaxValue) };
+            return [new ProviderModelDescriptor(Id, false, descriptor, capacity, title)];
         }
         using var response = await client.GetAsync("models", cancellationToken).ConfigureAwait(false);
         await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
@@ -196,7 +199,8 @@ public abstract class OpenAiCompatibleModelProviderBase(
         var result = new List<ProviderModelDescriptor>();
         foreach (var item in data.EnumerateArray())
         {
-            var name = item.TryGetProperty("id", out var id) ? id.GetString() : null;
+            if (item.ValueKind != JsonValueKind.Object) continue;
+            var name = item.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String ? id.GetString() : null;
             if (string.IsNullOrWhiteSpace(name)) continue;
             int? context = ReadCapacity(item);
             var capabilities = InferCapabilities(name, item);
@@ -550,8 +554,6 @@ public abstract class OpenAiCompatibleModelProviderBase(
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
         catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException) { }
         token.ThrowIfCancellationRequested();
-        if (int.TryParse(cfg.Metadata.GetValueOrDefault("contextBudget"), out var budget) && budget > 0)
-            limit = limit is > 0 ? Math.Min(budget, limit.Value) : budget;
         lock (_capacityGate)
             _lastCapacity = (cfg.Endpoint, cfg.UpdatedAt, id, DateTimeOffset.UtcNow.AddMinutes(limit.HasValue ? 15 : 1), limit);
         return limit;
@@ -561,7 +563,8 @@ public abstract class OpenAiCompatibleModelProviderBase(
     {
         if (row.ValueKind != JsonValueKind.Object) return null;
         foreach (var key in new[] { "context_length", "context_window", "context_window_size", "max_context_length",
-            "max_model_len", "contextLength", "contextWindow", "max_position_embeddings", "max_input_tokens", "inputTokenLimit" })
+            "max_model_len", "contextLength", "contextWindow", "max_position_embeddings", "max_input_tokens",
+            "max_context_tokens", "max_input_length", "inputTokenLimit" })
         {
             if (!row.TryGetProperty(key, out var value)) continue;
             if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) && number > 0) return number;

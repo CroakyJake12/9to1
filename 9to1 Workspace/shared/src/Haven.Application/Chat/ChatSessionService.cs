@@ -1271,7 +1271,7 @@ public sealed partial class ChatSessionService(
 
         var contextBudget = (int)Math.Clamp(
             (long)(generationOptions?.ContextLimit ?? 32768) * 4L,
-            8_000L,
+            model.ProviderIdentity is { IsLocal: false } ? 1L : 8_000L,
             131_072L);
         // Read branch history and its replacements from the SAME original source. Configured
         // Space context may replace opaque page strings, but cannot discard ordinary history.
