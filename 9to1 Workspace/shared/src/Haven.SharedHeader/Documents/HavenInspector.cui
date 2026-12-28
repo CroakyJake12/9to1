@@ -97,6 +97,7 @@
                 <Text Text="{Binding SelectionInfo}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextTrimming="CharacterEllipsis" />
                 <Container Type="Wrap" CellGap="4" IsVisible="{Binding NotAnnotating}">
                   <Button id="inspect-detail-rules" Action="inspect.detail.Rules" Content="Rules" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Selected="{Binding DetailRules}" Background="Transparent" SelectionRole="Navigation" />
+                  <Button id="inspect-detail-markup" Action="inspect.detail.Markup" Content="{Binding MarkupTitle}" FontSize="12" FontWeight="650" MinHeight="32" Padding="10 5" Selected="{Binding DetailMarkup}" CornerRadius="14" />
                   <Button id="inspect-detail-computed" Action="inspect.detail.Computed" Content="Computed" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Selected="{Binding DetailComputed}" Background="Transparent" SelectionRole="Navigation" />
                   <Button id="inspect-detail-layout" Action="inspect.detail.Layout" Content="Layout" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Selected="{Binding DetailLayout}" Background="Transparent" SelectionRole="Navigation" />
                   <Button id="inspect-detail-bindings" Action="inspect.detail.Bindings" Content="Bindings" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Selected="{Binding DetailBindings}" Background="Transparent" SelectionRole="Navigation" IsVisible="{Binding IsNative}" />
@@ -113,12 +114,22 @@
                     <Button id="inspect-end-note" Action="inspect.annotate" Content="Done" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Background="Transparent" />
                   </Container>
                 </Container>
+                <Container id="inspect-markup-panel" Type="Vertical Stack" CellGap="6" IsVisible="{Binding ShowMarkup}">
+                  <Text Text="Selected element · local preview" FontSize="13" FontWeight="650" />
+                  <Input id="inspect-markup" Type="Text" Multiline="True" Height="166" FontFamily="monospace" FontSize="13" Padding="10" CornerRadius="10" AccessibleName="Edit selected element markup" />
+                  <Container Type="Wrap" CellGap="6">
+                    <Button Content="Apply" Action="inspect.applyMarkup" MinHeight="32" AccentRole="Primary" Interactive="{Binding CanEdit}" />
+                    <Button Content="Reset editor" Action="inspect.resetMarkup" MinHeight="32" />
+                  </Container>
+                  <Text Text="{Binding MarkupHint}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
                 <Container id="inspect-rules" Type="Vertical Stack" IsVisible="{Binding ShowRules}" CellGap="4">
                   <Container Type="Grid" ColumnSizes="1fr 1fr Auto" CellGap="7" Margin="0 0 0 4" IsVisible="{Binding CanEdit}">
                     <Input id="inspect-property" Type="Text" PlaceholderText="Property" AccessibleName="Property" Padding="12 7" MinHeight="34" CornerRadius="12"  />
                     <Input id="inspect-value" Type="Text" PlaceholderText="Value" AccessibleName="Value" Padding="12 7" MinHeight="34" CornerRadius="12" Column="1" />
                     <Button id="inspect-apply" Action="inspect.apply" Content="Apply" FontSize="12" FontWeight="650" MinHeight="32" Padding="12 6" CornerRadius="16" BorderWidth="0" Column="2" AccentRole="Primary" />
                   </Container>
+                  <Button id="inspect-add-property" Content="+ Add property" Action="inspect.addProperty" HorizontalAlignment="Left" MinHeight="30" CornerRadius="14" IsVisible="{Binding CanEdit}" />
                   <Text Text="{Binding RuleHint}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   <Repeat id="inspect-properties" Source="{Binding Rules}" As="rule" Key="{Binding rule.Name}">
                     <Button id="inspect-rule" Action="ChooseRule" MinHeight="30" Padding="9 5" CornerRadius="9" BorderWidth="0" HorizontalContentAlignment="Stretch"

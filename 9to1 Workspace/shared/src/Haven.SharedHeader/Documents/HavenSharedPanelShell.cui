@@ -20,6 +20,7 @@
                      IsVisible="{Binding ShowInspectorMode, fallback=false}" CellGap="4" Padding="5" CornerRadius="22" Background="{Resource CuiPopupSurfaceBrush}"
                      BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="1">
             <Button id="inspect-pick-single" Content="Element" Action="inspect.elementMode" Selected="{Binding SelectingOne, fallback=true}" CornerRadius="17" MinHeight="34" Padding="14 6" />
+            <Button id="inspect-pick-rectangle" Content="Rectangle" Action="inspect.rectangleMode" Selected="{Binding SelectingRectangle, fallback=false}" CornerRadius="17" MinHeight="34" Padding="14 6" />
             <Button id="inspect-pick-area" Content="Lasso" Action="inspect.areaMode" Selected="{Binding SelectingArea, fallback=false}" CornerRadius="17" MinHeight="34" Padding="14 6" />
             <Button id="inspect-end-pick" Action="inspect.endPick" AccessibleName="Stop selecting" Tooltip="Stop selecting · Esc" CornerRadius="17" MinHeight="34" Width="34" Height="34" Background="Transparent" Padding="0">
               <Image id="inspect-end-icon" Source="icon:close" Width="14" Height="14" IsHitTestVisible="False" />

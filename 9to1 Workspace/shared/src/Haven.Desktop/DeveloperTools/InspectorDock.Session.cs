@@ -67,7 +67,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
     private readonly InspectionGuide _guide = new();
     private readonly CuiViewModel _view = new();
     private readonly TextBox _filter = Field(128), _query = Field(256), _property = Field(48),
-        _value = Field(2000), _presetName = Field(56), _note = Field(4000);
+        _markup = Field(16000), _value = Field(2000), _presetName = Field(56), _note = Field(4000);
     private static TextBox Field(int length) => new() { MaxLength = length, IsUndoEnabled = false };
     private CuiControlLoader? _loader;
     private Control? _root;
@@ -148,7 +148,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
             loader.SetBindingContext(_view);
             loader.SetActionDispatcher(this);
             foreach (var (id, field) in new[] { ("filter", _filter), ("query", _query), ("property", _property),
-                ("value", _value), ("note", _note), ("name", _presetName) })
+                ("value", _value), ("markup", _markup), ("note", _note), ("name", _presetName) })
                 loader.BindAuthoredControl("inspect-" + id, _ => field);
             var built = loader.TryLoad(HavenSharedHeaderDocuments.LoadInspector());
             if (built.Root is null || built.Diagnostics.Any(d => d.Severity == CakeOS.Cui.Language.CuiDiagnosticSeverity.Error))
@@ -306,7 +306,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
         _refreshing = true;
         try
         {
-            foreach (var field in new[] { _query, _filter, _note, _property, _value, _presetName }) field.Text = "";
+            foreach (var field in new[] { _query, _filter, _note, _property, _value, _markup, _presetName }) field.Text = "";
             ResetPaintSelection();
             Update();
             _frameChanged();
@@ -349,7 +349,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
             if (command.StartsWith("inspect.tab.", StringComparison.Ordinal))
                 SwitchTab(command[12..]);
             else if (command.StartsWith("inspect.detail.", StringComparison.Ordinal))
-            { _detail = command[15..]; }
+            { _detail = command[15..]; if (_detail == "Markup") LoadMarkup(); }
             else switch (command)
             {
                 case "inspect.position": OpenPositionMenu(); return;
@@ -371,6 +371,13 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
                 case "inspect.source": _sourceKey = parameter as string ?? ""; break;
                 case "inspect.rule": SelectRule(parameter as string); break;
                 case "inspect.apply": await ChangeAsync(token); break;
+                case "inspect.applyMarkup": await ApplyMarkupAsync(token); break;
+                case "inspect.resetMarkup": LoadMarkup(); break;
+                case "inspect.addProperty":
+                    _property.Text = ""; _value.Text = ""; _property.Focus();
+                    Message(_target?.IsWeb == true ? "Enter a CSS name such as padding or border-radius." :
+                        "Enter a 9UI property such as Margin, Padding or FontSize.");
+                    break;
                 case "inspect.undo": await UndoAsync(false, token); break;
                 case "inspect.reset": await UndoAsync(true, token); break;
                 case "inspect.clear": _log.Clear(); break;

@@ -199,10 +199,11 @@ internal sealed partial class InspectorDock
         var matches = _nodes.Where(n => n.Selector == rule.Selector).Take(2).ToArray();
         if (matches.Length != 1) { Message("This element changed. Refresh and choose it again."); return false; }
         var node = matches[0];
-        if (rule.Property == "text" && target.IsWeb)
+        if (rule.Property == "text")
         {
             if (rule.Value.Length is < 1 or > BrowseInspectorLimits.MaximumEditTextLength ||
-                WebNode(node.Id) is not { SafeTextTruncated: false, SafeText.Length: > 0 })
+                preset || (target.IsWeb ? WebNode(node.Id) is not { SafeTextTruncated: false, SafeText.Length: > 0 }
+                    : !node.Styles.ContainsKey("text")))
             { Message("Choose a short, visible text element."); return false; }
         }
         else if (!PaintValues.Valid(rule, target.IsWeb))
@@ -250,18 +251,19 @@ internal sealed partial class InspectorDock
         {
             var native = _native?.Nodes.FirstOrDefault(n => n.Id.Value == node.Id);
             if (native?.Declaration == null || !Attached(target, native.Element) ||
-                !CuiPropertyPresentation.TryGetExisting(native.Element, out var store) || store == null ||
-                !CuiSurfaceTree.VisualProperties(native).TryGetValue(rule.Property, out var previous))
-            { Message("This node has no editable declaration for that property."); return false; }
-            if (!node.Styles.TryGetValue(rule.Property, out var captured) || previous != captured)
+                !CuiPropertyPresentation.TryGetExisting(native.Element, out var store) || store == null)
+            { Message("Choose an authored element."); return false; }
+            var previous = CuiSurfaceTree.VisualProperties(native).GetValueOrDefault(rule.Property);
+            var captured = node.Styles.GetValueOrDefault(rule.Property);
+            if (previous != captured)
             { Message("That value changed. Refresh before editing it."); return false; }
             token.ThrowIfCancellationRequested();
             try
             {
                 var source = preset ? null : BuildLink(native.Element);
-                if (!CuiPropertyPresentation.TrySetLiteral(native.Element, rule.Property, rule.Value, CuiPropertyLevel.Overlay,
+                if (!CuiPropertyPresentation.TrySetLiteral(native.Element, rule.Property == "text" ? "Text" : rule.Property, rule.Value, CuiPropertyLevel.Overlay,
                     key, 1000L + ++_overlayId)) { Message("This property is read-only."); return false; }
-                _changes.Add(new(key, rule, site, previous, rule.Value, native.Element, Source: source));
+                _changes.Add(new(key, rule, site, previous ?? "(inherited)", rule.Value, native.Element, Source: source));
             }
             catch (Exception error) when (error is ArgumentException or FormatException or InvalidOperationException or OverflowException)
             {

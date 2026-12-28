@@ -77,11 +77,21 @@ internal sealed partial class InspectorDock
     {
         if (!Visible || !Current(_generation)) return;
         if (command == "inspect.endPick") CancelPicking();
-        else StartPicking(true, command == "inspect.areaMode");
+        else StartPicking(true, command is "inspect.areaMode" or "inspect.rectangleMode", command == "inspect.rectangleMode");
         Update();
     }
 
-    private void StartPicking(bool annotate, bool area)
+    internal bool RectanglePick { get; private set; }
+
+    private void RectangleTo(Point end)
+    {
+        if (_lasso.Count == 0) return;
+        var start = _lasso[0];
+        _lasso.Clear();
+        _lasso.AddRange([start, new(end.X, start.Y), end, new(start.X, end.Y)]);
+    }
+
+    private void StartPicking(bool annotate, bool area, bool rectangle = false)
     {
         _tab = "Inspector";
         _picking = true;
@@ -93,17 +103,18 @@ internal sealed partial class InspectorDock
         }
         Annotating = annotate;
         Area = area;
+        RectanglePick = rectangle;
         _hover = null;
         _lasso.Clear();
         _guide.Clear();
         _frameChanged();
-        Message(area ? "Draw around the elements you want to change." : "Choose an element on the page. Esc cancels.");
+        Message(rectangle ? "Drag a rectangle around elements. Esc cancels." : area ? "Draw around the elements you want to change." : "Choose an element on the page. Esc cancels.");
     }
 
     internal bool CancelPicking()
     {
         if (!_picking && !Annotating && _pointer is null) return false;
-        Annotating = _picking = Area = false;
+        Annotating = _picking = Area = RectanglePick = false;
         ReleasePointer();
         _guide.Clear();
         _hover = null;
@@ -146,7 +157,8 @@ internal sealed partial class InspectorDock
             args.Handled = true;
             if (!Area || !Current(_generation)) return;
             var current = args.GetPosition(_target.Root);
-            if (_lasso.Count < 800 && (_lasso.Count == 0 || Math.Abs(current.X - _lasso[^1].X) + Math.Abs(current.Y - _lasso[^1].Y) > 3))
+            if (RectanglePick) RectangleTo(current);
+            else if (_lasso.Count < 800 && (_lasso.Count == 0 || Math.Abs(current.X - _lasso[^1].X) + Math.Abs(current.Y - _lasso[^1].Y) > 3))
                 _lasso.Add(current);
             Highlight([]);
             return;
@@ -200,6 +212,12 @@ internal sealed partial class InspectorDock
             if (!_picking || _target is not { } target || !Current(_generation)) return;
             var point = args.GetPosition(target.Root);
             if (!new Rect(target.Root.Bounds.Size).Contains(point)) { Message("Select within the current page."); return; }
+            if (RectanglePick && _lasso.Count > 0)
+            {
+                if (Math.Abs(_lasso[0].X - point.X) < 3 || Math.Abs(_lasso[0].Y - point.Y) < 3)
+                { _lasso.Clear(); _guide.Clear(); Message("Drag a wider rectangle to select an area."); return; }
+                RectangleTo(point);
+            }
             if (Area && _lasso.Count >= 3)
             {
                 // Keep the most specific hits. Otherwise a lasso around two labels also

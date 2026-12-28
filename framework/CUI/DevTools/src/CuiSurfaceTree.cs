@@ -47,7 +47,8 @@ public sealed record CuiSurfaceTree(CuiElementTree Tree, IReadOnlyList<CuiSurfac
                 var rect = new Rect(view.Bounds.Size).TransformToAABB(transform);
                 if (!double.IsFinite(rect.Width + rect.Height + rect.X + rect.Y)) return;
                 if (view.ClipToBounds) clip = clip.Intersect(rect);
-                if (origin || trace != null || name.Length > 0 && !name.StartsWith("PART_", StringComparison.Ordinal))
+                if (origin || trace != null || view is TextBlock { Text.Length: > 0 } ||
+                    name.Length > 0 && !name.StartsWith("PART_", StringComparison.Ordinal))
                 {
                     var id = new ElementId("n" + nodes.Count.ToString(CultureInfo.InvariantCulture));
                     var source = trace?.Span;
@@ -101,6 +102,10 @@ public sealed record CuiSurfaceTree(CuiElementTree Tree, IReadOnlyList<CuiSurfac
         }
         if (node.Declaration != null && !rows.ContainsKey("Margin") && node.Element.Margin == default)
             rows.Add("Margin", "0");
+        if (node.Element is TextBlock { Text: { Length: > 0 and <= 2000 } text } &&
+            node.Declaration is { Bindings.Count: 0, Actions.Count: 0 } declaration &&
+            declaration.Properties.Any(key => key.Equals("Text", StringComparison.OrdinalIgnoreCase)))
+            rows["text"] = text;
         return rows;
     }
 

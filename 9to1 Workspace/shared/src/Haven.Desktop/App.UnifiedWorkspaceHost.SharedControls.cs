@@ -1742,7 +1742,8 @@ public sealed partial class App
                     "InspectorRow" => host._inspector?.DockRow ?? 1,
                     "ShowInspectorMode" => host._inspector?.Annotating == true && host._inspector.Visible,
                     "SelectingOne" => host._inspector?.Area != true,
-                    "SelectingArea" => host._inspector?.Area == true,
+                    "SelectingArea" => host._inspector is { Area: true, RectanglePick: false },
+                    "SelectingRectangle" => host._inspector?.RectanglePick == true,
                     "PanelBackdrop" => IsPopover ? "#00000000" : "#667F7F7F",
                     "PanelHorizontalAlignment" => HorizontalAlignment.Stretch,
                     "PanelVerticalAlignment" => IsPopover ? _compactPlacement.VerticalAlignment : VerticalAlignment.Stretch,
@@ -1796,7 +1797,7 @@ public sealed partial class App
             public void UpdateInspector()
             {
                 foreach (var key in new[] { "InspectorColumns", "InspectorRows", "InspectorColumn", "InspectorRow",
-                    "InspectorVisible", "ShowInspectorMode", "SelectingOne", "SelectingArea" })
+                    "InspectorVisible", "ShowInspectorMode", "SelectingOne", "SelectingArea", "SelectingRectangle" })
                     Notify(key);
             }
 
@@ -1816,7 +1817,7 @@ public sealed partial class App
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 Dispatcher.UIThread.VerifyAccess();
-                if (command is "inspect.elementMode" or "inspect.areaMode" or "inspect.endPick")
+                if (command is "inspect.elementMode" or "inspect.areaMode" or "inspect.rectangleMode" or "inspect.endPick")
                 {
                     if (host.IsCurrent && !HasOpenPanel) host._inspector?.ChangePickMode(command);
                     return ValueTask.CompletedTask;

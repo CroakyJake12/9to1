@@ -154,6 +154,7 @@ internal sealed partial class InspectorDock
     private void Select(string? id, bool highlight)
     {
         _selected.Clear();
+        _markup.Text = "";
         if (id == null || _nodes.FirstOrDefault(r => r.Id == id) is not { } row) return;
         _selected.Add(id);
         var parent = row.Parent;
@@ -166,6 +167,7 @@ internal sealed partial class InspectorDock
         var property = _property.Text;
         SelectRule(property != null && rules.ContainsKey(property) ? property :
             rules.Keys.FirstOrDefault(k => k is "Padding" or "padding" or "Background" or "color") ?? rules.Keys.FirstOrDefault());
+        if (_detail == "Markup") LoadMarkup();
         if (highlight) Highlight([id]);
     }
 
@@ -183,7 +185,7 @@ internal sealed partial class InspectorDock
         var byId = _nodes.ToDictionary(r => r.Id);
         if (query.Length > 0)
         {
-            foreach (var row in _nodes.Where(r => HavenInspectorService.Matches(r, query)))
+            foreach (var row in _nodes.Where(r => HavenInspectorService.Matches(r, query) || Preview(r).Contains(query, StringComparison.OrdinalIgnoreCase)))
             {
                 var node = row;
                 while (matching.Add(node.Id) && node.Parent != null && byId.TryGetValue(node.Parent, out var parent))
@@ -240,7 +242,7 @@ internal sealed partial class InspectorDock
             var collapsed = _closedBranches.Contains(n.Id) && string.IsNullOrWhiteSpace(_filter.Text);
             return new Dictionary<string, object?>
             {
-                ["Id"] = n.Id, ["Tag"] = _tags[n.Id], ["Name"] = n.Name, ["Title"] = n.Selector,
+                ["Id"] = n.Id, ["Tag"] = _tags[n.Id], ["Name"] = Preview(n), ["Title"] = n.Selector + " " + Preview(n),
                 ["Parent"] = parents.Contains(n.Id), ["Indent"] = new Thickness(Math.Min(14, n.Depth) * 11, 0, 0, 0),
                 ["Chevron"] = collapsed ? "icon:chevron-right" : "icon:chevron-down",
                 ["Disclosure"] = (collapsed ? "Expand " : "Collapse ") + n.Selector,
@@ -365,11 +367,16 @@ internal sealed partial class InspectorDock
         _view.Set("SelectionInfo", row == null ? "" : string.IsNullOrEmpty(row.Location)
             ? row.Bounds : row.Bounds + "  ·  " + row.Location);
         foreach (var tab in new[] { "Inspector", "Console", "Network", "Paint", "Changes", "Sources" }) _view.Set("Tab" + tab, _tab == tab);
-        foreach (var detail in new[] { "Rules", "Computed", "Layout", "Bindings" }) _view.Set("Detail" + detail, _detail == detail);
+        foreach (var detail in new[] { "Rules", "Computed", "Layout", "Bindings", "Markup" }) _view.Set("Detail" + detail, _detail == detail);
         _view.Set("Inspecting", _tab == "Inspector");
         _view.Set("Annotating", Annotating); _view.Set("NotAnnotating", !Annotating);
         _view.Set("Picking", _picking && !Annotating);
-        _view.Set("ShowDetails", !Annotating && _detail != "Rules");
+        _view.Set("ShowDetails", !Annotating && _detail is not ("Rules" or "Markup"));
+        _view.Set("ShowMarkup", !Annotating && _detail == "Markup");
+        _view.Set("MarkupTitle", native ? "9UI" : "HTML");
+        _view.Set("MarkupHint", native
+            ? "Edit literal text or add visual attributes. Bindings and actions stay with the original."
+            : "Edit visible text and inline styles. Changes are local to this page.");
         _view.Set("ShowRules", !Annotating && _detail == "Rules");
         _view.Set("CanEdit", Editable);
         _view.Set("RuleHint", !Editable ? "Select an authored element to edit styles." :
