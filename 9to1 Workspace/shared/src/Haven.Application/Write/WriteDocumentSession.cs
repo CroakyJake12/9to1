@@ -221,7 +221,7 @@ public sealed class WriteDocumentSession
         if (stored is null || stored.BlockId == Guid.Empty) return false;
         var textBlocks = editor.TextBlocks();
         if (!textBlocks.Any(block => block.Id == stored.BlockId)) return false;
-        if (stored.SelectionAnchorBlockId is { } anchorBlockId && anchorBlockId != stored.BlockId
+        if (stored.SelectionAnchorBlockId is { } anchorBlockId
             && stored.SelectionAnchorOffset is { } anchorOffset
             && textBlocks.Any(block => block.Id == anchorBlockId))
         {

@@ -554,7 +554,18 @@ internal sealed partial class WordWriteHavenScene
         if (_editor is not null) WriteDocumentSession.CaptureReadingAnchor(_editor, _editor.Document);
     }
 
-    internal bool RestoreReadingAnchor() => _editor is not null && WriteDocumentSession.RestoreReadingAnchor(_editor, _editor.Document);
+    internal bool RestoreReadingAnchor()
+    {
+        if (_editor is not { } editor || !WriteDocumentSession.RestoreReadingAnchor(editor, editor.Document)) return false;
+        DocumentSurface.RefreshAfterEdit();
+        var caret = editor.DocumentCaret;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => OwnOriginalCallback(() =>
+        {
+            if (ReferenceEquals(editor, _editor) && editor.DocumentCaret == caret && DocumentSurface.TryCaretRect(out var rect))
+                RevealRect(rect, alignTop: false);
+        }), Avalonia.Threading.DispatcherPriority.Loaded);
+        return true;
+    }
 
     // ---- Insert catalogue, Find & replace, Link, Shortcuts (s8.B.b.iii.1/iii.4/iii.10/iii.11) ----
 
