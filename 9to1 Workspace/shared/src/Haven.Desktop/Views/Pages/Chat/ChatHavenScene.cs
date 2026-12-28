@@ -57,8 +57,38 @@ internal sealed partial class ChatHavenScene : IDisposable
     private readonly IHavenNativeControlRegistrar _nativeResolver;
     private readonly HavenComposerSource _composerSource;
     private PopupMenu? _activeMessagePopup;
-    private Avalonia.Controls.Primitives.Popup? _activeChoicePopup;
-    private readonly Dictionary<Container, Avalonia.Controls.Primitives.Popup> _modalPopups = [];
+    private ChoicePopupState? _activeChoicePopup;
+    private readonly Dictionary<Container, ModalPopupState> _modalPopups = [];
+
+    private sealed class ChoicePopupState(
+        Avalonia.Controls.Primitives.Popup popup,
+        Avalonia.Controls.Control host,
+        Avalonia.Controls.Control owner,
+        Avalonia.Input.IInputElement? opener,
+        EventHandler<Avalonia.Input.KeyEventArgs> onKeyDown)
+    {
+        public Avalonia.Controls.Primitives.Popup Popup { get; } = popup;
+        public Avalonia.Controls.Control Host { get; } = host;
+        public Avalonia.Controls.Control Owner { get; } = owner;
+        public Avalonia.Input.IInputElement? Opener { get; } = opener;
+        public EventHandler<Avalonia.Input.KeyEventArgs> OnKeyDown { get; } = onKeyDown;
+        public bool Closed;
+    }
+
+    private sealed class ModalPopupState(
+        Avalonia.Controls.Primitives.Popup popup,
+        Avalonia.Controls.Control surface,
+        Avalonia.Controls.Control owner,
+        Avalonia.Input.IInputElement? opener,
+        EventHandler<Avalonia.Input.KeyEventArgs> onKeyDown)
+    {
+        public Avalonia.Controls.Primitives.Popup Popup { get; } = popup;
+        public Avalonia.Controls.Control Surface { get; } = surface;
+        public Avalonia.Controls.Control Owner { get; } = owner;
+        public Avalonia.Input.IInputElement? Opener { get; } = opener;
+        public EventHandler<Avalonia.Input.KeyEventArgs> OnKeyDown { get; } = onKeyDown;
+        public bool Closed;
+    }
     private bool _isSending;
     private bool _safetyLocked;
     private bool _modelAvailable = true;
@@ -641,6 +671,7 @@ internal sealed partial class ChatHavenScene : IDisposable
         foreach (var existing in Root.Children.OfType<PopupMenu>().ToArray()) existing.Dismiss();
         if (TranscriptView is { } transcript)
         {
+            var opener = Avalonia.Controls.TopLevel.GetTopLevel(transcript)?.FocusManager?.GetFocusedElement();
             var stack = new Avalonia.Controls.StackPanel { Spacing = 4 };
             var border = new Avalonia.Controls.Border
             {
@@ -648,6 +679,7 @@ internal sealed partial class ChatHavenScene : IDisposable
                 CornerRadius = new Avalonia.CornerRadius(14),
                 BorderThickness = new Avalonia.Thickness(1),
                 Padding = new Avalonia.Thickness(8),
+                Focusable = true,
                 Child = stack
             };
             BindResource(border, Avalonia.Controls.Border.BackgroundProperty, "CuiPanelBrush");
@@ -675,6 +707,7 @@ internal sealed partial class ChatHavenScene : IDisposable
                 Child = border
             };
             CakeOS.Cui.Runtime.CuiPopupPresentation.RequestTransparency(hostPopup);
+            Avalonia.Controls.Button? firstButton = null;
             foreach (var (label, action) in choices)
             {
                 var item = new Avalonia.Controls.Button
@@ -689,16 +722,30 @@ internal sealed partial class ChatHavenScene : IDisposable
                 BindResource(item, Avalonia.Controls.Button.BackgroundProperty, "CuiTransparentBrush");
                 BindResource(item, Avalonia.Controls.Button.ForegroundProperty, "CuiTextBrush");
                 item.Click += (_, _) => { CloseChoicePopup(); action(); };
+                firstButton ??= item;
                 stack.Children.Add(item);
             }
-            hostPopup.Closed += (_, _) =>
+            ChoicePopupState? state = null;
+            EventHandler<Avalonia.Input.KeyEventArgs> onKeyDown = (_, args) =>
             {
-                ((Avalonia.Controls.ISetLogicalParent)hostPopup).SetParent(null);
-                if (ReferenceEquals(_activeChoicePopup, hostPopup)) _activeChoicePopup = null;
+                if (args.Key != Avalonia.Input.Key.Escape) return;
+                args.Handled = true;
+                CloseChoicePopup();
             };
-            _activeChoicePopup = hostPopup;
+            state = new ChoicePopupState(hostPopup, border, transcript, opener, onKeyDown);
+            border.AddHandler(Avalonia.Input.InputElement.KeyDownEvent, onKeyDown,
+                Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+            transcript.AddHandler(Avalonia.Input.InputElement.KeyDownEvent, onKeyDown,
+                Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+            hostPopup.Closed += (_, _) => FinishChoicePopupClose(state, restoreFocus: !_disposed);
+            _activeChoicePopup = state;
             ((Avalonia.Controls.ISetLogicalParent)hostPopup).SetParent(transcript);
             hostPopup.Open();
+            var focusTarget = (Avalonia.Input.IInputElement?)firstButton ?? border;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!state.Closed && hostPopup.IsOpen) focusTarget.Focus();
+            }, DispatcherPriority.Input);
             return;
         }
         var actions = choices.Select(choice => new PopupMenuItem(choice.Label, choice.Action)).ToArray();
@@ -765,12 +812,39 @@ internal sealed partial class ChatHavenScene : IDisposable
     private static void BindResource(Avalonia.Controls.Control target, Avalonia.AvaloniaProperty property, string key) =>
         target.Bind(property, Avalonia.Controls.ResourceNodeExtensions.GetResourceObservable(target, key));
 
-    private void CloseChoicePopup()
+    private void RestoreOpenerFocus(Avalonia.Input.IInputElement? opener)
     {
-        if (_activeChoicePopup is not { } popup) return;
+        if (_disposed || _modalPopups.Count > 0 || _activeChoicePopup is not null) return;
+        if (opener is not Avalonia.Controls.Control control ||
+            !control.IsEffectivelyVisible || !control.IsEffectivelyEnabled ||
+            Avalonia.Controls.TopLevel.GetTopLevel(control) is null)
+            return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed || _modalPopups.Count > 0 || _activeChoicePopup is not null) return;
+            if (control.IsEffectivelyVisible && control.IsEffectivelyEnabled &&
+                Avalonia.Controls.TopLevel.GetTopLevel(control) is not null)
+                control.Focus();
+        }, DispatcherPriority.Input);
+    }
+
+    private void FinishChoicePopupClose(ChoicePopupState state, bool restoreFocus)
+    {
+        if (state.Closed) return;
+        state.Closed = true;
+        state.Host.RemoveHandler(Avalonia.Input.InputElement.KeyDownEvent, state.OnKeyDown);
+        state.Owner.RemoveHandler(Avalonia.Input.InputElement.KeyDownEvent, state.OnKeyDown);
+        ((Avalonia.Controls.ISetLogicalParent)state.Popup).SetParent(null);
+        if (ReferenceEquals(_activeChoicePopup, state)) _activeChoicePopup = null;
+        if (restoreFocus) RestoreOpenerFocus(state.Opener);
+    }
+
+    private void CloseChoicePopup(bool restoreFocus = true)
+    {
+        if (_activeChoicePopup is not { } state) return;
         _activeChoicePopup = null;
-        popup.IsOpen = false;
-        ((Avalonia.Controls.ISetLogicalParent)popup).SetParent(null);
+        state.Popup.IsOpen = false;
+        FinishChoicePopupClose(state, restoreFocus);
     }
 
     private void ShowModal(Container overlay)
@@ -780,14 +854,39 @@ internal sealed partial class ChatHavenScene : IDisposable
             Root.Add(overlay);
             return;
         }
+        var opener = Avalonia.Controls.TopLevel.GetTopLevel(transcript)?.FocusManager?.GetFocusedElement();
         var width = Math.Max(460d, transcript.Bounds.Width);
         var height = Math.Max(320d, transcript.Bounds.Height);
+        var card = overlay.Children.OfType<Container>().FirstOrDefault(child => child.Name == "ChatModalCard");
+        var backdrop = new Avalonia.Controls.Border { Opacity = 0.72d };
+        BindResource(backdrop, Avalonia.Controls.Border.BackgroundProperty, "CuiShellBrush");
+        backdrop.PointerPressed += (_, args) =>
+        {
+            args.Handled = true;
+            CloseModal(overlay);
+        };
         var sceneControl = new HavenSceneControl(new HavenDesktopImageResolver(), _nativeResolver)
         {
             Root = overlay,
             Width = width,
-            Height = height
+            Height = height,
+            Focusable = true
         };
+        sceneControl.PointerPressed += (_, args) =>
+        {
+            if (card is null) return;
+            var point = args.GetPosition(sceneControl);
+            var hitCard = point.X >= card.Bounds.X && point.X <= card.Bounds.X + card.Bounds.Width &&
+                point.Y >= card.Bounds.Y && point.Y <= card.Bounds.Y + card.Bounds.Height;
+            if (!hitCard)
+            {
+                args.Handled = true;
+                CloseModal(overlay);
+            }
+        };
+        var layer = new Avalonia.Controls.Grid { Width = width, Height = height };
+        layer.Children.Add(backdrop);
+        layer.Children.Add(sceneControl);
         var popup = new Avalonia.Controls.Primitives.Popup
         {
             PlacementTarget = transcript,
@@ -795,17 +894,40 @@ internal sealed partial class ChatHavenScene : IDisposable
             ShouldUseOverlayLayer = OperatingSystem.IsLinux(),
             IsLightDismissEnabled = true,
             WindowManagerAddShadowHint = false,
-            Child = sceneControl
+            Child = layer
         };
         CakeOS.Cui.Runtime.CuiPopupPresentation.RequestTransparency(popup);
-        popup.Closed += (_, _) =>
+        ModalPopupState? state = null;
+        EventHandler<Avalonia.Input.KeyEventArgs> onKeyDown = (_, args) =>
         {
-            ((Avalonia.Controls.ISetLogicalParent)popup).SetParent(null);
-            _modalPopups.Remove(overlay);
+            if (args.Key != Avalonia.Input.Key.Escape) return;
+            args.Handled = true;
+            CloseModal(overlay);
         };
-        _modalPopups[overlay] = popup;
+        state = new ModalPopupState(popup, sceneControl, transcript, opener, onKeyDown);
+        sceneControl.AddHandler(Avalonia.Input.InputElement.KeyDownEvent, onKeyDown,
+            Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        transcript.AddHandler(Avalonia.Input.InputElement.KeyDownEvent, onKeyDown,
+            Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        popup.Closed += (_, _) => FinishModalClose(overlay, state, restoreFocus: !_disposed);
+        _modalPopups[overlay] = state;
         ((Avalonia.Controls.ISetLogicalParent)popup).SetParent(transcript);
         popup.Open();
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!state.Closed && popup.IsOpen) sceneControl.Focus();
+        }, DispatcherPriority.Input);
+    }
+
+    private void FinishModalClose(Container overlay, ModalPopupState state, bool restoreFocus)
+    {
+        if (state.Closed) return;
+        state.Closed = true;
+        state.Surface.RemoveHandler(Avalonia.Input.InputElement.KeyDownEvent, state.OnKeyDown);
+        state.Owner.RemoveHandler(Avalonia.Input.InputElement.KeyDownEvent, state.OnKeyDown);
+        ((Avalonia.Controls.ISetLogicalParent)state.Popup).SetParent(null);
+        _modalPopups.Remove(overlay);
+        if (restoreFocus) RestoreOpenerFocus(state.Opener);
     }
 
     private HavenButton CancelButton(Container overlay)
@@ -822,8 +944,8 @@ internal sealed partial class ChatHavenScene : IDisposable
         var overlay = new Container { Layout = HavenLayout.Overlay, Name = "ChatModalOverlay" };
         overlay.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         overlay.SetValue(HavenProperties.Height, HavenLength.Percent(100));
-        overlay.SetValue(HavenProperties.Background, "Overlay");
-        overlay.SetValue(HavenProperties.Opacity, .82d);
+        overlay.SetValue(HavenProperties.Background, TranscriptView is null ? "Overlay" : "Transparent");
+        if (TranscriptView is null) overlay.SetValue(HavenProperties.Opacity, .82d);
         overlay.SetValue(HavenProperties.ZIndex, 200);
         card = new Container { Layout = HavenLayout.Vertical, Name = "ChatModalCard" };
         card.SetValue(HavenProperties.Width, HavenLength.Px(420));
@@ -851,12 +973,12 @@ internal sealed partial class ChatHavenScene : IDisposable
         return overlay;
     }
 
-    private void CloseModal(Container overlay)
+    private void CloseModal(Container overlay, bool restoreFocus = true)
     {
-        if (_modalPopups.Remove(overlay, out var popup))
+        if (_modalPopups.Remove(overlay, out var state))
         {
-            popup.IsOpen = false;
-            ((Avalonia.Controls.ISetLogicalParent)popup).SetParent(null);
+            state.Popup.IsOpen = false;
+            FinishModalClose(overlay, state, restoreFocus);
             return;
         }
         if (ReferenceEquals(overlay.Parent, Root)) Root.Remove(overlay);
@@ -1183,13 +1305,13 @@ internal sealed partial class ChatHavenScene : IDisposable
         BindContentWidth(null);
         _activeMessagePopup?.Dismiss();
         _activeMessagePopup = null;
-        CloseChoicePopup();
-        foreach (var popup in _modalPopups.Values.ToArray())
+        CloseChoicePopup(restoreFocus: false);
+        foreach (var (overlay, state) in _modalPopups.ToArray())
         {
-            popup.IsOpen = false;
-            ((Avalonia.Controls.ISetLogicalParent)popup).SetParent(null);
+            _modalPopups.Remove(overlay);
+            state.Popup.IsOpen = false;
+            FinishModalClose(overlay, state, restoreFocus: false);
         }
-        _modalPopups.Clear();
         ToolsView.LayoutObserved -= OnMessageActionLayoutObserved;
         if (_content is not null)
         {

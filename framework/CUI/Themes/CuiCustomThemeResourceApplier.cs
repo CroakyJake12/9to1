@@ -113,6 +113,19 @@ public static class CuiCustomThemeResourceApplier
         // palette. Refresh retained model-chip aliases only once both the fill
         // and matching foreground have their final authored/accessible values.
         CuiThemeResourceApplier.ApplyModelReasoningResources(resources);
+        if (!settings.HighContrast &&
+            resources["CuiPanelBrush"] is ISolidColorBrush customPanel &&
+            resources["CuiTextBrush"] is ISolidColorBrush customText)
+        {
+            Color? primaryAccent = resources["CuiAccentPrimaryBrush"] switch
+            {
+                ISolidColorBrush solid => solid.Color,
+                LinearGradientBrush gradient when gradient.GradientStops.Count > 0 => gradient.GradientStops[gradient.GradientStops.Count / 2].Color,
+                _ => resources.TryGetValue("CuiAccentPrimaryColor", out var rawFallback) && rawFallback is Color fallback ? fallback : null
+            };
+            if (primaryAccent is { } accentColor)
+                CuiThemeResourceApplier.ApplyTextSelectionResources(resources, accentColor, customPanel.Color, customText.Color, false);
+        }
     }
 
     private static void ApplyFill(IResourceDictionary resources, string role, CuiCustomFill fill)

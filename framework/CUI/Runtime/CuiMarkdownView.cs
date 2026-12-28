@@ -238,6 +238,9 @@ public class CuiMarkdownView : UserControl
         ScrollViewer.SetVerticalScrollBarVisibility(
             codeBox,
             Avalonia.Controls.Primitives.ScrollBarVisibility.Auto);
+        ApplySemanticResources(codeBox,
+            (TextBox.SelectionBrushProperty, "CuiTextSelectionBrush"),
+            (TextBox.SelectionForegroundBrushProperty, "CuiTextSelectionForegroundBrush"));
         stack.Children.Add(codeBox);
         var surface = CreateSurface();
         surface.BorderThickness = new Thickness(1); surface.CornerRadius = new CornerRadius(12);
@@ -264,7 +267,7 @@ public class CuiMarkdownView : UserControl
         var display = CuiMathText.Format(latex);
         var surface = CreateSurface();
         surface.CornerRadius = new CornerRadius(10); surface.Padding = new Thickness(12, 9);
-        surface.Child = new SelectableTextBlock
+        var equationText = new SelectableTextBlock
         {
             Text = display,
             FontFamily = new FontFamily("Cambria Math, STIX Two Math, serif"),
@@ -272,6 +275,8 @@ public class CuiMarkdownView : UserControl
             HorizontalAlignment = HorizontalAlignment.Center,
             TextWrapping = TextWrapping.Wrap
         };
+        ApplyTextSelection(equationText);
+        surface.Child = equationText;
         return ApplySemanticResources(surface, (Border.BackgroundProperty, "HavenPanel2Brush"));
     }
 
@@ -322,6 +327,7 @@ public class CuiMarkdownView : UserControl
     private static TextBlock BuildInlineText(string text, double size, FontWeight weight, FontStyle style = FontStyle.Normal)
     {
         var block = new SelectableTextBlock { FontSize = size, FontWeight = weight, FontStyle = style, TextWrapping = TextWrapping.Wrap };
+        ApplyTextSelection(block);
         // Keep ordinary text in Text rather than manufacturing a single Run.
         // This gives accessibility APIs, copying, and headless rendering the
         // actual content while reserving Inlines for genuinely mixed styling.
@@ -357,6 +363,21 @@ public class CuiMarkdownView : UserControl
         }
         if (position < text.Length) block.Inlines!.Add(new Run(text[position..]));
         return block;
+    }
+
+    private static void ApplyTextSelection(SelectableTextBlock block)
+    {
+        block.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Ibeam);
+        ApplySemanticResources(block,
+            (SelectableTextBlock.SelectionBrushProperty, "CuiTextSelectionBrush"),
+            (SelectableTextBlock.SelectionForegroundBrushProperty, "CuiTextSelectionForegroundBrush"));
+        var copy = new MenuItem { Header = "Copy" };
+        copy.Click += (_, _) => block.Copy();
+        var selectAll = new MenuItem { Header = "Select all" };
+        selectAll.Click += (_, _) => block.SelectAll();
+        var menu = new ContextMenu { Items = { copy, selectAll } };
+        menu.Opening += (_, _) => copy.IsEnabled = !string.IsNullOrEmpty(block.SelectedText);
+        block.ContextMenu = menu;
     }
 
     private static T WithColumn<T>(T control, int column) where T : Control

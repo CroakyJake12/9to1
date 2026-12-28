@@ -1,0 +1,12 @@
+{
+  "conversationId": "c2316306-a81d-431a-aaea-4d87116b0d44",
+  "rootBranchId": "37a7e784-0e56-485a-8a2a-a958b0cbec67",
+  "forkBranchId": "dcbd73b5-fb85-4641-8dcb-2aceb364dc84",
+  "user1Id": "1cd8b820-82ed-4b84-9c29-ac3dcef4b971",
+  "assistantRootId": "2a538eea-f6ca-4c0f-b680-7a376c04327f",
+  "forkAssistantId": "8a6dd581-0484-44b4-ae40-f9ce124397c1",
+  "rootSourceId": "503810fd-7b4f-4b99-a5d3-b1e5a3236e86",
+  "rootPendingId": "c3bfc75a-af90-4f53-b5ad-9b5bf03a301c",
+  "forkSourceId": "4d9ffe15-db09-4c90-8dbe-040874ecc2fb",
+  "note": "Synthetic historical rendering fixture only \u2014 no model/tool execution."
+}
