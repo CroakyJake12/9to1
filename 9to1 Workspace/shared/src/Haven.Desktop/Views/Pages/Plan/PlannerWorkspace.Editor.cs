@@ -82,11 +82,7 @@ internal sealed partial class PlannerWorkspace
         EditorVisibility();
         Present();
         _setting = false;
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (!_disposed && Editing && FindControlById("planner-title") is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } title)
-                title.Focus();
-        }, DispatcherPriority.Input);
+        Dispatcher.UIThread.Post(FocusEditor, DispatcherPriority.Input);
     }
 
     private void EditorVisibility()

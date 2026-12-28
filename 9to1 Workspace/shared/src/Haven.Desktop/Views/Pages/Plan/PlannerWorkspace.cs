@@ -52,6 +52,14 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
     private int Index(string key) => _vm.Get(key) is int n ? n : -1;
     private Control? FindControlById(string id) => this.GetVisualDescendants().OfType<Control>()
         .FirstOrDefault(control => control.Name == id || AutomationProperties.GetAutomationId(control) == id);
+    private void FocusEditor()
+    {
+        if (_disposed || !Editing) return;
+        if (FindControlById("planner-editor-dialog") is { } dialog)
+            KeyboardNavigation.SetTabNavigation(dialog, KeyboardNavigationMode.Cycle);
+        if (FindControlById("planner-title") is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } title)
+            title.Focus();
+    }
     private void Notice(string text)
     {
         if (Editing && text.Length != 0 && text == Field("preview")) text = "";
@@ -100,8 +108,6 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
         }
         _loader.WireBindings(view.Root);
         Content = view.Root;
-        if (FindControlById("planner-editor-dialog") is { } dialog)
-            KeyboardNavigation.SetTabNavigation(dialog, KeyboardNavigationMode.Cycle);
         _vm.PropertyChanged += FieldChanged;
         _clock.Tick += Tick;
         SizeChanged += (_, _) =>
