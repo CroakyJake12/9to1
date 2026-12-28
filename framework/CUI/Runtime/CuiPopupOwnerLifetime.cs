@@ -17,6 +17,7 @@ internal sealed class CuiPopupOwnerLifetime
     private readonly List<Visual> _owners = [];
     private long _generation;
     private bool _closeQueued;
+    private TopLevel? _menuOwner;
 
     public static void ConfigureMenu(Popup popup)
     {
@@ -46,7 +47,22 @@ internal sealed class CuiPopupOwnerLifetime
             owner.PropertyChanged += OnOwnerChanged;
         }
 
+        // A menu opened from a command can leave keyboard focus in the
+        // window that opened it. Escape must still dismiss that menu.
+        if (_popup.Child is ContextMenu && TopLevel.GetTopLevel(target) is { } root)
+        {
+            _menuOwner = root;
+            root.AddHandler(InputElement.KeyDownEvent, DismissMenu, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        }
         if (Unavailable(target)) QueueClose(target);
+    }
+
+    private void DismissMenu(object? sender, KeyEventArgs args)
+    {
+        if (args.Key != Key.Escape || args.Handled || !_popup.IsOpen ||
+            _popup.Child is not ContextMenu { IsOpen: true } menu) return;
+        menu.Close();
+        args.Handled = true;
     }
 
     private static bool Unavailable(Control target) => !target.IsEffectivelyVisible || !target.IsEffectivelyEnabled
@@ -93,6 +109,8 @@ internal sealed class CuiPopupOwnerLifetime
 
     private void StopObserving()
     {
+        _menuOwner?.RemoveHandler(InputElement.KeyDownEvent, DismissMenu);
+        _menuOwner = null;
         foreach (var owner in _owners) owner.PropertyChanged -= OnOwnerChanged;
         _owners.Clear();
     }

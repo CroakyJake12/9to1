@@ -195,6 +195,7 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
             && (_inner is null || _inner.CanRetireOriginalView);
         public Task? OriginalInitialization { get { lock (_gate) return _initialization; } }
         public Task? OriginalClose { get { lock (_gate) return _close; } }
+        public bool OwnsContentColumn => _inner?.OwnsContentColumn == true;
         public Control OriginalNativeView
         {
             get
