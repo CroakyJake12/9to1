@@ -36,6 +36,7 @@ internal sealed partial class IntegrationsCuiView : ContentControl, IBrowseCompa
         _connectors = connectors;
         if (_connectors == null) _tab = "packages";
         var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
+        NineToOne.Web.BrowserCanonicalIcons.Register(registry);
         registry.BindAuthoredControl("connection-name", _ => _name);
         registry.BindAuthoredControl("connection-target", _ => _target);
         registry.BindAuthoredControl("connection-token", _ => _secret);
@@ -72,8 +73,8 @@ internal sealed partial class IntegrationsCuiView : ContentControl, IBrowseCompa
         }
         catch (Exception exception)
         {
-            Console.Error.WriteLine($"[Integrations] {exception}");
-            _status = "Integrations could not start: " + exception.Message;
+            Console.Error.WriteLine($"[Integrations] could not start ({exception.GetType().Name}).");
+            _status = "Integrations could not start. Reopen this window.";
             Notify();
         }
     }
