@@ -56,6 +56,11 @@ public sealed partial class ChatComposerBindings
             case "Composer.PermissionsExpanded": value = _permissionsExpanded; return true;
             case "Composer.ShowApprovalMenu": value = HasApprovalMenu; return true;
             case "Composer.ShowConversationOptions": value = !HasApprovalMenu; return true;
+            // Keep the warning and save controls visible for pending edits, even
+            // after the permissions section is collapsed. An untouched collapsed
+            // section should not occupy the bottom of the conversation panel.
+            case "Composer.ShowPermissionFooter":
+                value = !HasApprovalMenu && (_permissionsExpanded || _draftActionMode != _openingActionMode); return true;
             case "Composer.OptionsTitle": value = HasApprovalMenu ? "Permissions" : "Options"; return true;
             case "Composer.OptionsPanelWidth": value = HasApprovalMenu ? 348d : 400d; return true;
             case "Composer.CanSetApproval": value = CanSetApproval; return true;

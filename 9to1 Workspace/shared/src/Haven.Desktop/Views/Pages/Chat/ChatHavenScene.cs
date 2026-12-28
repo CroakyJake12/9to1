@@ -592,6 +592,7 @@ internal sealed partial class ChatHavenScene : IDisposable
             _presentedMessages.Remove(stale);
             _generatedContent.Remove(stale);
             _activityDisclosures.Remove(stale);
+            _progressExpanded.Remove(stale);
         }
 
         var expectedTools = messages.SelectMany(message => message.ToolActivities ?? []).Select(activity => activity.Id).ToHashSet();
@@ -852,7 +853,12 @@ internal sealed partial class ChatHavenScene : IDisposable
         WireMessageActions(item, message.Id, message.Role);
         RefreshMessageActionState(item, message);
         ShowIndicator(message, item);
-        if (message.Role == MessageRole.Assistant) WireActivityDisclosure(item, message.Id);
+        if (message.Role == MessageRole.Assistant)
+        {
+            WireActivityDisclosure(item, message.Id);
+            WireProgressDisclosure(item, message.Id);
+            ApplyProgressDisclosure(item, message);
+        }
         return item;
     }
 
@@ -860,6 +866,7 @@ internal sealed partial class ChatHavenScene : IDisposable
     {
         _presentedMessages[message.Id] = message;
         item.SetVariables(ValuesFor(message));
+        if (message.Role == MessageRole.Assistant) ApplyProgressDisclosure(item, message);
         RefreshMessageActionState(item, message);
         ShowIndicator(message, item);
     }
@@ -885,7 +892,7 @@ internal sealed partial class ChatHavenScene : IDisposable
             ["MODEL"] = byline ?? string.Empty,
             ["MODELVISIBILITY"] = string.IsNullOrWhiteSpace(byline) ? "Collapsed" : "Visible",
             ["THINKING"] = message.Progress.History ?? "",
-            ["THINKINGVISIBILITY"] = string.IsNullOrWhiteSpace(message.Progress.History) ? "Collapsed" : "Visible",
+            ["PROGRESSVISIBILITY"] = string.IsNullOrWhiteSpace(message.Progress.History) ? "Collapsed" : "Visible",
             ["STAGEICON"] = message.Progress.Symbol ?? "",
             ["STAGE"] = message.Progress.Current ?? "",
             ["STAGEVISIBILITY"] = message.Progress.Active ? "Visible" : "Collapsed",
@@ -1190,6 +1197,7 @@ internal sealed partial class ChatHavenScene : IDisposable
         _messageItems.Clear();
         _presentedMessages.Clear();
         _activityDisclosures.Clear();
+        _progressExpanded.Clear();
         _generatedContent.Clear();
         _presentedActivities.Clear();
         ResolveProblems.Invoked -= OnResolveInvoked;

@@ -175,8 +175,13 @@ public readonly record struct ChatStageDuration(ChatExecutionStage Stage, long M
 {
     public static ChatStageDuration[] Capture(ChatExecutionSnapshot snapshot, DateTimeOffset now)
     {
-        var durations = new Dictionary<ChatExecutionStage, long>();
-        for (var index = 0; index < snapshot.Log.Count; index++)
+        // Keep a bounded sequence rather than aggregating by stage: a second
+        // search or tool step is a new observation and must not be merged into
+        // an earlier one. Only public stage IDs and timings are retained.
+        const int maxEntries = 128;
+        var durations = new List<ChatStageDuration>();
+        var first = Math.Max(0, snapshot.Log.Count - maxEntries);
+        for (var index = first; index < snapshot.Log.Count; index++)
         {
             var entry = snapshot.Log[index];
             var end = index + 1 < snapshot.Log.Count ? snapshot.Log[index + 1].Timestamp : now;
@@ -184,8 +189,8 @@ public readonly record struct ChatStageDuration(ChatExecutionStage Stage, long M
             if (stage is ChatExecutionStage.Completed or ChatExecutionStage.Cancelled or ChatExecutionStage.Failed)
                 continue;
             var elapsed = Math.Max(0, (long)(end - entry.Timestamp).TotalMilliseconds);
-            durations[stage] = durations.GetValueOrDefault(stage) + elapsed;
+            durations.Add(new(stage, elapsed));
         }
-        return durations.Select(pair => new ChatStageDuration(pair.Key, pair.Value)).ToArray();
+        return durations.ToArray();
     }
 }
