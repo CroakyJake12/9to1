@@ -497,6 +497,9 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             foreach (var organisation in _ownedOrganisations.ToArray())
                 try { await organisation.CloseAndDrainAsync(); _ownedOrganisations.Remove(organisation); }
                 catch (Exception error) { failures.Add(error); }
+            foreach (var teamChat in _ownedTeamChats.ToArray())
+                try { await teamChat.CloseAndDrainAsync(); _ownedTeamChats.Remove(teamChat); }
+                catch (Exception error) { failures.Add(error); }
 #if !ANDROID
             try { await RetireAssistantPresentationOnUiAsync(restorePriorChat: false); }
             catch (Exception error) { failures.Add(error); }
@@ -2237,6 +2240,8 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                         if (command == "spaces.new-chat") await NewConversationOnUiAsync((Guid)target, linked.Token);
                         else if (command == "spaces.return-to-activity" && target is ReturnToModelWork work)
                             await WithCurrentEditorPreparationAsync(() => OpenModelWorkAsync(work, linked.Token), linked.Token);
+                        else if (command == "spaces.open-team-chat")
+                            await WithCurrentEditorPreparationAsync(() => OpenTeamChatOnUiAsync((Guid)target, linked.Token), linked.Token);
                         else if (command is "spaces.open-groups" or "spaces.open-specialists")
                             await WithCurrentEditorPreparationAsync(() => OpenOrganisationOnUiAsync((Guid)target,
                                 command == "spaces.open-groups" ? SpacesOrganisationKind.Groups : SpacesOrganisationKind.Specialists, linked.Token), linked.Token);

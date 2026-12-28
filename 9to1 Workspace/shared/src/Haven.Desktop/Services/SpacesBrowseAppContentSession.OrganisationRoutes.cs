@@ -18,6 +18,7 @@ internal sealed partial class SpacesBrowseAppContentSession
         NewChatPage? PriorChat, Guid? PriorConversationId);
     private PublishedOrganisationRoute? _publishedOrganisationRoute;
     private readonly List<SpacesOrganisationPage> _ownedOrganisations = [];
+    private readonly List<Haven.Desktop.Views.Pages.Chat.ChatSpacePage> _ownedTeamChats = [];
 
     private bool IsOrganisationCurrent(SpacesOrganisationPage page) => IsPublicationCurrent &&
         _activeDetailsPreparation is null && _publishedOrganisationRoute is { } route && ReferenceEquals(route.Page, page) &&
@@ -194,5 +195,91 @@ internal sealed partial class SpacesBrowseAppContentSession
             throw new FormatException("The saved Spaces organisation address is invalid.");
         await OpenOrganisationOnUiAsync(spaceId, parts[2] == "groups" ? SpacesOrganisationKind.Groups : SpacesOrganisationKind.Specialists, token);
         return true;
+    }
+
+    private async Task OpenTeamChatOnUiAsync(Guid spaceId, CancellationToken token)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        var home = _spacesPage ?? throw new SpacesWorkspaceActionRefusal("The original Spaces sidebar is unavailable.");
+        var selected = home.Controller.State.Selection;
+        if (selected is null || selected.Id != spaceId || !SpacesHomePage.SupportsOrganisationDestinations(spaceId))
+            throw new SpacesWorkspaceActionRefusal("Choose a supported conversation Space before opening Team chat.");
+#if !ANDROID
+        if (_publishedAssistantRoute is not null)
+            throw new SpacesWorkspaceActionRefusal("Return from the Assistant workspace before opening Team chat.");
+#endif
+        var conversations = _services.GetRequiredService<IConversationRepository>();
+        var production = _services.GetRequiredService<IConversationProductionRepository>();
+        var versioning = _services.GetRequiredService<IConversationVersioningService>();
+        var attachments = _services.GetRequiredService<IMessageAttachmentService>();
+        var modelClient = _services.GetRequiredService<IProviderModelClient>();
+        var preferences = _services.GetRequiredService<UserPreferencesService>();
+        var sessions = _services.GetRequiredService<ChatSessionService>();
+        var safety = _services.GetRequiredService<IConversationSafetyService>();
+
+        var backend = new HavenOS.Apps.Spaces.Chat.HavenChatSpaceBackend(
+            conversations,
+            production,
+            versioning,
+            attachments,
+            new Haven.Desktop.Views.Pages.Chat.HavenChatSpaceModelCatalog(modelClient, preferences),
+            new Haven.Desktop.Views.Pages.Chat.HavenChatSpaceTurnExecutor(
+                sessions,
+                preferences,
+                capabilities: _services.GetService<ICapabilityRepository>(),
+                attachments: attachments),
+            safety);
+
+        HavenOS.Apps.Assistants.Contracts.IAssistantCanonicalBridge? collaborativeBridge = null;
+#if !ANDROID
+        collaborativeBridge = (global::Avalonia.Application.Current as global::Haven.Desktop.App)?.CurrentAssistantCanonicalBridge;
+#endif
+        collaborativeBridge ??= _services.GetService<HavenOS.Apps.Assistants.Contracts.IAssistantCanonicalBridge>();
+        var collaborativeTeams = _services.GetService<IAssistantTeamStore>();
+        var teamEditor = collaborativeTeams is null
+            ? null
+            : new Haven.Desktop.Views.Pages.Chat.AssistantTeamsPanel(collaborativeTeams, collaborativeBridge, null);
+
+        var page = new Haven.Desktop.Views.Pages.Chat.ChatSpacePage(
+            backend,
+            Haven.Desktop.Views.Pages.Chat.ChatSpacePage.ImmediateReadinessInstance,
+            null,
+            clipboard: _services.GetService<IPlatformShellService>(),
+            collaborativeRoster: collaborativeBridge is null
+                ? null
+                : collaborativeTeams is null
+                    ? Haven.Desktop.Views.Pages.Chat.ChatSpaceCollaborativeRoster.Factory(collaborativeBridge)
+                    : Haven.Desktop.Views.Pages.Chat.ChatSpaceCollaborativeRoster.Factory(collaborativeBridge, collaborativeTeams),
+            teamEditor: teamEditor,
+            remediations: _services.GetService<RemediationCoordinator>());
+
+        _ownedTeamChats.Add(page);
+        var address = AppContentAddress.Parse($"9to1://spaces/selected/{spaceId:D}/team-chat");
+        try
+        {
+            if (!home.TryMountSpaceWorkspace(page))
+                throw new SpacesWorkspaceActionRefusal("The original Spaces workspace region is unavailable.");
+            SetRootContent(home);
+            lock (_gate)
+            {
+                DeactivatePublishedOrganisation();
+                _publishedChatRoute = null;
+                _chatPage = null;
+                _publishedDetailsRoute = null;
+                _publishedBuilderRoute = null;
+                _address = address;
+                _routeEpoch++;
+            }
+            home.NotifyNavigationPublished();
+            PublishStateChanged();
+            await page.ActivateAsync(token);
+        }
+        catch
+        {
+            _ownedTeamChats.Remove(page);
+            if (ReferenceEquals(home.SpaceWorkspaceContent, page)) home.ClearSpaceWorkspace(page);
+            try { await page.CloseAndDrainAsync(); } catch { }
+            throw;
+        }
     }
 }

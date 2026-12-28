@@ -22,7 +22,7 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
         "spaces.confirm-rename", "spaces.cancel-rename", "spaces.set-query",
         "spaces.select-move-parent",
         "spaces.edit-extensions", "spaces.edit-graph", "spaces.edit-details",
-        "spaces.new-chat", "spaces.open-conversation", "spaces.open-sidebar-item", "spaces.open-groups", "spaces.open-specialists",
+        "spaces.new-chat", "spaces.open-conversation", "spaces.open-sidebar-item", "spaces.open-team-chat", "spaces.open-groups", "spaces.open-specialists",
         "spaces.toggle-sidebar", "spaces.toggle-space-switcher", "spaces.toggle-space-overflow",
         "spaces.toggle-selector-presentation",
         "spaces.close-space-switcher", "spaces.close-space-overflow",
