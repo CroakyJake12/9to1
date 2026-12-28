@@ -30,7 +30,6 @@ using Haven.Desktop.Views.Pages.ActionGraph;
 using Haven.Desktop.Views.Pages.Go;
 using Haven.Desktop.Views.Pages.Home;
 using Haven.Desktop.Views.Pages.Mail;
-using Haven.Desktop.Views.Pages.Plan;
 using Haven.Desktop.Views.Pages.Play;
 using Haven.Desktop.Views.Pages.ProjectPreview;
 using Haven.Desktop.Views.Pages.Settings;
@@ -1164,17 +1163,9 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
 
     private void OpenPlan()
     {
-        // The Plan App opens the authoritative planner/calendar workspace in every shell edition.
-        // The native Today/Week projection remains a focused reusable surface, not a replacement for editing.
+        // This alternate shell still hosts the retained Planner editor until its
+        // Android/standalone task and calendar behavior can move to the original workspace.
         OpenLegacyPlan();
-
-    }
-
-    private NativePlanPage CreateNativePlanPage()
-    {
-        var page = new NativePlanPage(_planner, _containers);
-        page.StudyRequested += OnNativePlanStudyRequested;
-        return page;
     }
 
     private void OpenLegacyPlan()
@@ -1188,33 +1179,6 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         OpenLegacyPlan();
         if (_planPage is not null && await _planPage.OpenTaskByIdAsync(taskId)) return;
         _notifications.Show("Task unavailable", "That Planner task could not be opened.", ToastKind.Warning, TimeSpan.FromSeconds(5));
-    }
-
-    private async void OnNativePlanStudyRequested(object? sender, PlannerStudyLink link)
-    {
-        try
-        {
-            await OpenStudyAssignmentAsync(link);
-        }
-        catch (Exception exception)
-        {
-            _notifications.Show("Study unavailable", $"9to1 could not open this Study assignment: {exception.Message}", ToastKind.Warning, TimeSpan.FromSeconds(6));
-        }
-    }
-
-    private async Task OpenStudyAssignmentAsync(PlannerStudyLink link)
-    {
-        var subjects = await _containers.GetByModeAsync(HavenMode.Study, CancellationToken.None);
-        var title = subjects.FirstOrDefault(subject => subject.Id == link.SubjectId)?.Name ?? "Study";
-        var page = CreateNewChatPage();
-        await ConfigureAddMenuAsync(page);
-        await page.StartFreshConversationAsync(HavenMode.Study, link.SubjectId, link.LessonId);
-        var lessonKey = link.LessonId?.ToString("N") ?? "subject";
-        AddOrSelectTab($"study-plan-{link.SubjectId:N}-{lessonKey}", title, page, true, HavenSurface.Study);
-        _nativeChatSidebar?.SetMode(HavenMode.Study);
-        _nativeChatSidebar?.SetActiveConversation(page.ConversationId, link.SubjectId);
-        ApplyShellVisualState();
-        page.FocusComposer();
     }
 
     private async Task NavigateModeAsync(HavenMode mode, bool showHome)

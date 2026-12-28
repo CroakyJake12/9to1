@@ -542,14 +542,14 @@ public sealed partial class App
                 NativeAppContentRegistry.NativeAppContentRegistrations.Build(files, spaces, stacks.Alongside(build), boards, canvas, present, write, mesh, games)
                     .Append(DataBrowseAppContentFactory.Registration(data))
                     .Append(AutomationsBrowseAppContentFactory.Registration(automations))
-                    .Append(ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
-                        "plan", "Planner", HavenAppRouteKind.Plan, (actor, run) =>
+                    .Append(ModelWorkspaceAppContentFactory.Planner(_services, _home, _appLifetime, _windowLifetime,
+                        (actor, run, taskId) =>
                             new Views.Pages.Plan.PlannerWorkspace(_services.GetRequiredService<IPlannerRepository>(),
                                 _services.GetRequiredService<PlannerStructuredEntityService>(), run,
                                 new HavenLayoutPreferences<Views.Pages.Plan.PlannerGroups>(
                                     _services.GetRequiredService<IVersionedSettingsStore>(), actor.ProfileId, "planner-groups",
                                     ObserveAppearanceAuthorityAsync, EnsureLayoutStoreAsync, new([]), groups => groups.Valid),
-                                _services.GetRequiredService<PlannerCalendarConnections>())))
+                                _services.GetRequiredService<PlannerCalendarConnections>(), taskId)))
                     .Append(ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
                         "imagine", "Frame", HavenAppRouteKind.Imagine, (actor, run) =>
                             new Views.Pages.Imagine.FrameWorkspace(_services, _home, actor, run)))

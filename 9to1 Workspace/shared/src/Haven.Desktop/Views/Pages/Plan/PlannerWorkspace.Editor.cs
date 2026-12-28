@@ -42,9 +42,15 @@ internal sealed partial class PlannerWorkspace
 
     private async Task<PlannerTask> CurrentTaskAsync(Pick pick, CancellationToken token)
     {
-        var task = await _store.GetTaskAsync(pick.Id, token);
-        if (pick.Kind != "Task" || task is null || !_tasks.Contains(task)) throw Changed();
-        return task;
+        if (pick.Kind != "Task") throw Changed();
+        return await ReadCurrentTaskAsync(pick.Id, token) ?? throw Changed();
+    }
+
+    private async Task<PlannerTask?> ReadCurrentTaskAsync(Guid taskId, CancellationToken token)
+    {
+        var target = await PlannerTaskTargets.ReadAsync(_store, taskId, includeArchived: false, token);
+        return target is not null && _collections.Contains(target.Collection) &&
+            target.Task.Status != PlannerTaskStatus.Cancelled && _tasks.Contains(target.Task) ? target.Task : null;
     }
 
     private async Task ToggleAsync(Pick pick, CancellationToken token)

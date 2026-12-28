@@ -21,6 +21,16 @@ internal sealed class ModelWorkspaceAppContentFactory : IBrowseAppContentFactory
     private readonly CancellationToken _app, _host;
     private readonly ModeDefinition _mode;
     private Func<AuthenticatedResourceActor, WorkspaceAction, ILocalWorkspaceContent>? LocalPage { get; init; }
+    private Func<AuthenticatedResourceActor, WorkspaceAction, Guid?, ILocalWorkspaceContent>? PlannerPage { get; init; }
+
+    internal static NativeAppContentRegistration Planner(IServiceProvider services, HomeNativeWindowsComposition home,
+        CancellationToken app, CancellationToken host,
+        Func<AuthenticatedResourceActor, WorkspaceAction, Guid?, ILocalWorkspaceContent> open)
+    {
+        var mode = BuiltInModeSeed.Modes.Single(item => item.Key == "plan");
+        return new(mode.Id, mode.Key, HavenAppRouteKind.Plan,
+            new ModelWorkspaceAppContentFactory(services, home, app, host, mode with { Name = "Planner" }) { PlannerPage = open });
+    }
 
     internal static NativeAppContentRegistration Local(IServiceProvider services, HomeNativeWindowsComposition home,
         CancellationToken app, CancellationToken host, string key, string title, HavenAppRouteKind kind,
@@ -67,13 +77,20 @@ internal sealed class ModelWorkspaceAppContentFactory : IBrowseAppContentFactory
         _host.ThrowIfCancellationRequested();
         if (request.TabId == Guid.Empty || string.IsNullOrWhiteSpace(request.ProfileId) ||
             request.Privacy != BrowserTabPrivacy.Standard || request.Address.Namespace != AppContentNamespace.NativeApp ||
-            request.Address.Authority != _mode.Key || request.Address.ResourceSegments.Count != 0)
+            request.Address.Authority != _mode.Key)
             throw new NotSupportedException("Open this workspace from Apps in a standard tab.");
+        Guid? initialTask = null;
+        // Only the registered Planner owner admits its exact task resource grammar.
+        // All other model workspaces keep their root-only restriction.
+        if (PlannerPage is not null ? !PlannerTaskAddress.TryReadRoute(request.Address, out initialTask)
+            : request.Address.ResourceSegments.Count != 0)
+            throw new NotSupportedException("That workspace destination is unavailable.");
         WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(_services, _home);
         return new OriginalWorkspaceTab(request, _services, _home, _app, _host, _mode.Name, _mode.IconKey,
             (ledger, actor, retain) => ledger.Invoke(() =>
             {
-                var host = new LocalWorkspaceContent(_home.Profiles, actor, run => LocalPage?.Invoke(actor, run) ?? _mode.Key switch
+                var host = new LocalWorkspaceContent(_home.Profiles, actor, run => PlannerPage?.Invoke(actor, run, initialTask)
+                    ?? LocalPage?.Invoke(actor, run) ?? _mode.Key switch
                 {
                     "vision" => new VoiceWorkspace(_services.GetRequiredService<IProviderModelClient>(),
                         _services.GetRequiredService<ICallCoordinator>(), _services.GetRequiredService<ISpeechModelManager>(), run),
