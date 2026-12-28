@@ -669,9 +669,9 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
             RequestArchiveCollectionCommand.RaiseCanExecuteChanged();
             ArchiveCollectionCommand.RaiseCanExecuteChanged();
 
-            var calendars = await _repository.GetCalendarsAsync(true, cancellationToken);
+            var calendars = await _repository.GetCalendarsAsync(false, cancellationToken);
             Calendars.Clear();
-            foreach (var calendar in calendars.Where(calendar => calendar.Permission == CalendarPermission.Writer))
+            foreach (var calendar in calendars.Where(calendar => calendar.IsVisible && calendar.Permission == CalendarPermission.Writer))
                 Calendars.Add(new(calendar));
             _selectedCalendar = Calendars.FirstOrDefault(item => item.Id == selectedCalendarId)
                                 ?? Calendars.FirstOrDefault(item => item.Id == PlannerDefaults.LocalCalendarId)
@@ -691,8 +691,23 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
                 ? Array.Empty<PlannerTask>()
                 : await _repository.GetTasksAsync(new PlannerTaskQuery(SelectedCollection.Id, IncludeCompleted: true), cancellationToken);
             UpdateProgress(progressTasks);
+            // Projected recurring occurrences share the persisted series id.
+            // Capture actual series once per id, retain the occurrence for
+            // display, and never use the projection as an upsert candidate.
+            var masters = new Dictionary<Guid, PlannerEvent?>();
+            foreach (var projection in events)
+                if (!masters.ContainsKey(projection.Id))
+                    masters[projection.Id] = string.IsNullOrWhiteSpace(projection.RecurrenceRule)
+                        ? projection : await _repository.GetEventAsync(projection.Id, cancellationToken);
             Events.Clear();
-            foreach (var plannerEvent in events) Events.Add(new(plannerEvent));
+            foreach (var projection in events)
+            {
+                var master = masters[projection.Id];
+                var calendar = calendars.SingleOrDefault(c => c.Id == projection.CalendarId);
+                PlannerEventTarget? captured = master is not null && calendar is not null &&
+                    PlannerEventOperations.IsProjectionOf(projection, master) ? new(master, calendar) : null;
+                Events.Add(new(projection, captured));
+            }
             var conflicts = await _calendarConnections.ReadConflictsAsync(cancellationToken);
             Conflicts.Clear();
             foreach (var conflict in conflicts) Conflicts.Add(new(conflict));
@@ -742,7 +757,8 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
         try
         {
             DateTimeOffset? due = null;
-            if (NewTaskDueDate is not null) due = LocalDay(NewTaskDueDate.Value).AddHours(17);
+            if (NewTaskDueDate is not null)
+                due = PlannerScheduleTimes.AtLocal(DateOnly.FromDateTime(NewTaskDueDate.Value.LocalDateTime), new TimeOnly(17, 0), TimeZoneInfo.Local);
             var draft = PlannerTaskDraft.New(selected.Id, NewTaskTitle, TimeZoneInfo.Local.Id) with
             {
                 Priority = NewTaskPriority, Status = PlannerTaskStatus.Planned, DueAt = due, SortOrder = Tasks.Count
@@ -792,9 +808,14 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
     /// </summary>
     public async Task MoveTaskToStatusAsync(Guid taskId, PlannerTaskStatus status)
     {
+        try { await MoveTaskToStatusAsync(await ReadLegacyTaskTargetAsync(taskId), status); }
+        catch (Exception ex) { Status = $"Task could not be moved: {ex.Message}"; }
+    }
+
+    internal async Task MoveTaskToStatusAsync(PlannerTaskTarget target, PlannerTaskStatus status)
+    {
         try
         {
-            var target = await ReadLegacyTaskTargetAsync(taskId);
             await PlannerTaskOperations.SetStatusAsync(_repository, target, status,
                 PlannerTaskListPolicy.IncludeArchived, CancellationToken.None);
             await RefreshAsync();
@@ -807,23 +828,24 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
     /// </summary>
     public async Task RescheduleTaskAsync(Guid taskId, DateTimeOffset day)
     {
+        try { await RescheduleTaskAsync(await ReadLegacyTaskTargetAsync(taskId), day); }
+        catch (Exception ex) { Status = $"Task could not be rescheduled: {ex.Message}"; }
+    }
+
+    internal async Task RescheduleTaskAsync(PlannerTaskTarget target, DateTimeOffset day)
+    {
         try
         {
-            var target = await ReadLegacyTaskTargetAsync(taskId);
-            var task = target.Task;
-            var localDay = LocalDay(day);
-            var time = task.DueAt?.ToLocalTime().TimeOfDay ?? new TimeSpan(17, 0, 0);
-            var dueAt = localDay.Add(time);
-            var startsAt = task.StartsAt;
-            if (task.StartsAt is not null && task.DueAt is not null) startsAt = dueAt - (task.DueAt.Value - task.StartsAt.Value);
-            var draft = PlannerTaskDraft.FromTask(task) with
-                { StartsAt = startsAt, DueAt = dueAt, Status = PlannerTaskStatus.Planned };
-            await PlannerTaskOperations.SaveAsync(_repository, target, target.Collection, draft,
-                PlannerTaskListPolicy.IncludeArchived, CancellationToken.None);
+            await PlannerTaskOperations.MoveDeadlineAsync(_repository, target, DateOnly.FromDateTime(day.LocalDateTime),
+                TimeZoneInfo.Local, PlannerTaskListPolicy.IncludeArchived, CancellationToken.None);
             await RefreshAsync();
         }
         catch (Exception ex) { Status = $"Task could not be rescheduled: {ex.Message}"; }
     }
+
+    internal PlannerTaskTarget? CaptureDraggedTask(PlannerTaskItemViewModel item) =>
+        Collections.SingleOrDefault(c => c.Id == item.Definition.CollectionId) is { } collection
+            ? new(item.Definition, collection.Definition) : null;
 
     /// <summary>
     /// Performs reschedule event asynchronously so I/O does not block the caller's thread.
@@ -832,12 +854,25 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
     {
         try
         {
+            // Compatibility callers with only a series id address its actual
+            // anchor. Native drag below carries the precise captured occurrence.
             var item = await _repository.GetEventAsync(eventId, CancellationToken.None)
                        ?? throw new InvalidOperationException("The dragged event no longer exists.");
-            if (item.IsReadOnly) throw new InvalidOperationException("Read-only provider events cannot be moved.");
-            var duration = item.EndsAt - item.StartsAt;
-            var startsAt = LocalDay(day).Add(item.StartsAt.ToLocalTime().TimeOfDay);
-            await _repository.UpsertEventAsync(item with { StartsAt = startsAt, EndsAt = startsAt + duration, UpdatedAt = DateTimeOffset.UtcNow }, CancellationToken.None);
+            var target = await PlannerEventOperations.ReadExactAsync(_repository, item, CancellationToken.None)
+                         ?? throw new InvalidOperationException("The dragged event changed. Refresh Planner.");
+            await RescheduleEventAsync(target, item, day);
+        }
+        catch (Exception ex) { Status = $"Event could not be rescheduled: {ex.Message}"; }
+    }
+
+    internal async Task RescheduleEventAsync(PlannerEventTarget target, PlannerEvent projection, DateTimeOffset day,
+        DateOnly? displayedRowDate = null)
+    {
+        try
+        {
+            await PlannerEventOperations.MoveSeriesAsync(_repository, target, projection,
+                DateOnly.FromDateTime(day.LocalDateTime), TimeZoneInfo.Local,
+                PlannerEventCalendarPolicy.ExistingWritableProvider, CancellationToken.None, displayedRowDate);
             await RefreshAsync();
         }
         catch (Exception ex) { Status = $"Event could not be rescheduled: {ex.Message}"; }
@@ -906,12 +941,14 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
         if (!CanCreateEvent()) return;
         try
         {
-            var day = LocalDay(NewEventDate!.Value);
-            var startsAt = day.Add(NewEventStart!.Value);
-            var endsAt = day.Add(NewEventEnd!.Value);
-            var now = DateTimeOffset.UtcNow;
-            await _repository.UpsertEventAsync(new PlannerEvent(Guid.NewGuid(), SelectedCalendar!.Id, NewEventTitle.Trim(), string.Empty,
-                string.Empty, startsAt, endsAt, false, null, null, false, null, null, now, now, null, TimeZoneInfo.Local.Id), CancellationToken.None);
+            var day = DateOnly.FromDateTime(NewEventDate!.Value.LocalDateTime);
+            var startsAt = PlannerScheduleTimes.AtLocal(day, TimeOnly.FromTimeSpan(NewEventStart!.Value), TimeZoneInfo.Local);
+            var endsAt = PlannerScheduleTimes.AtLocal(day, TimeOnly.FromTimeSpan(NewEventEnd!.Value), TimeZoneInfo.Local);
+            var selected = SelectedCalendar!.Definition;
+            var draft = new PlannerEventDraft(NewEventTitle.Trim(), string.Empty, string.Empty, startsAt, endsAt,
+                false, null, null, TimeZoneInfo.Local.Id);
+            await PlannerEventOperations.SaveAsync(_repository, null, selected, draft,
+                PlannerEventCalendarPolicy.ExistingWritableProvider, CancellationToken.None);
             NewEventTitle = string.Empty;
             await RefreshAsync();
         }
@@ -923,8 +960,14 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
     /// </summary>
     private async Task DeleteEventAsync(PlannerEventItemViewModel? item)
     {
-        if (item is null || item.IsReadOnly) return;
-        try { await _repository.DeleteEventAsync(item.Id, DateTimeOffset.UtcNow, CancellationToken.None); if (EventEditor?.Definition.Id == item.Id) EventEditor = null; await RefreshAsync(); }
+        if (item?.MutationTarget is not { } target || item.IsReadOnly) return;
+        try
+        {
+            await PlannerEventOperations.DeleteAsync(_repository, target,
+                PlannerEventCalendarPolicy.ExistingWritableProvider, CancellationToken.None);
+            if (EventEditor?.Definition.Id == item.Id) EventEditor = null;
+            await RefreshAsync();
+        }
         catch (Exception ex) { Status = $"Event could not be deleted: {ex.Message}"; }
     }
 
@@ -1238,7 +1281,8 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
     {
         if (item is null) return;
         TaskEditor = null;
-        EventEditor = new PlannerEventEditorViewModel(item.Definition, _repository, async () => { EventEditor = null; await RefreshAsync(); });
+        EventEditor = new PlannerEventEditorViewModel(item.MutationTarget?.Series ?? item.Definition,
+            item.MutationTarget, _repository, async () => { EventEditor = null; await RefreshAsync(); });
         ActiveSidePanel = PlannerSidePanel.Event;
     }
 
@@ -1290,9 +1334,12 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
             var day = first.AddDays(offset);
             var next = day.AddDays(1);
             var taskItems = Tasks.Where(task => task.Definition.DueAt >= day && task.Definition.DueAt < next)
-                .Select(task => new PlannerCalendarEntryViewModel(task.Id, task.Title, task.Definition.DueAt?.ToLocalTime().ToString("HH:mm") ?? string.Empty, false));
+                .Select(task => new PlannerCalendarEntryViewModel(task.Id, task.Title, task.Definition.DueAt?.ToLocalTime().ToString("HH:mm") ?? string.Empty, false)
+                { TaskTarget = CaptureDraggedTask(task) });
             var eventItems = Events.Where(item => item.Definition.StartsAt < next && item.Definition.EndsAt > day)
-                .Select(item => new PlannerCalendarEntryViewModel(item.Id, item.Title, item.Definition.IsAllDay ? "All day" : item.Definition.StartsAt.ToLocalTime().ToString("HH:mm"), true));
+                .Select(item => new PlannerCalendarEntryViewModel(item.Id, item.Title, item.Definition.IsAllDay ? "All day" : item.Definition.StartsAt.ToLocalTime().ToString("HH:mm"), true)
+                { EventTarget = item.IsReadOnly ? null : item.MutationTarget, EventProjection = item.Definition,
+                    EventDisplayDay = DateOnly.FromDateTime(day.LocalDateTime) });
             CalendarDays.Add(new(day, day.Month == AnchorDate.Month, taskItems.Concat(eventItems).OrderBy(item => item.Time).ToArray()));
         }
     }
@@ -1677,6 +1724,16 @@ public sealed record PlannerTaskParentOption(Guid? Id, string Name);
 /// </summary>
 public sealed class PlannerEventItemViewModel(PlannerEvent definition)
 {
+    private readonly bool _capturedProjection;
+    internal PlannerEventItemViewModel(PlannerEvent projection, PlannerEventTarget? target) : this(projection)
+    {
+        _capturedProjection = true;
+        MutationTarget = target;
+    }
+
+    // The visible occurrence never substitutes for this persisted series and
+    // calendar snapshot when an edit, drag or delete is issued.
+    internal PlannerEventTarget? MutationTarget { get; }
     /// <summary>
     /// Gets or updates definition, the bindable or domain state represented by this property.
     /// </summary>
@@ -1700,11 +1757,13 @@ public sealed class PlannerEventItemViewModel(PlannerEvent definition)
     /// <summary>
     /// Reports whether read only applies to the current state.
     /// </summary>
-    public bool IsReadOnly => definition.IsReadOnly;
+    public bool IsReadOnly => definition.IsReadOnly || _capturedProjection &&
+        (MutationTarget is null || !PlannerEventOperations.CanWrite(MutationTarget.Calendar,
+            PlannerEventCalendarPolicy.ExistingWritableProvider));
     /// <summary>
     /// Reports whether delete applies to the current state.
     /// </summary>
-    public bool CanDelete => !definition.IsReadOnly;
+    public bool CanDelete => !IsReadOnly;
 }
 
 /// <summary>
@@ -1765,23 +1824,46 @@ public sealed class PlannerEventEditorViewModel : ObservableObject
     /// </summary>
     private string _message;
 
+    private PlannerEventTarget? _capturedTarget;
+    private readonly Task _targetInitialization;
+    private bool _targetReady;
+
     public PlannerEventEditorViewModel(PlannerEvent definition, IPlannerRepository repository, Func<Task> saved)
+        : this(definition, null, repository, saved, true) { }
+
+    internal PlannerEventEditorViewModel(PlannerEvent definition, PlannerEventTarget? target,
+        IPlannerRepository repository, Func<Task> saved) : this(definition, target, repository, saved, false) { }
+
+    private PlannerEventEditorViewModel(PlannerEvent definition, PlannerEventTarget? target,
+        IPlannerRepository repository, Func<Task> saved, bool resolveCompatibilityTarget)
     {
+        _capturedTarget = target;
         Definition = definition;
         _repository = repository;
         _saved = saved;
         _title = definition.Title;
         _notes = definition.Notes;
         _location = definition.Location;
-        _date = definition.StartsAt.ToLocalTime().Date;
-        _startTime = definition.StartsAt.ToLocalTime().TimeOfDay;
-        _endTime = definition.EndsAt.ToLocalTime().TimeOfDay;
+        var sourceZone = definition.IsAllDay
+            ? TimeZoneInfo.FindSystemTimeZoneById(string.IsNullOrWhiteSpace(definition.TimeZoneId) ? "UTC" : definition.TimeZoneId)
+            : TimeZoneInfo.Local;
+        var localStart = TimeZoneInfo.ConvertTime(definition.StartsAt, sourceZone);
+        var localEnd = TimeZoneInfo.ConvertTime(definition.EndsAt, sourceZone);
+        // The existing XAML date converter displays in the device zone.
+        // Encode the source calendar date in that display zone for all-day
+        // records rather than shifting it into yesterday/tomorrow.
+        _date = new(localStart.Date, TimeZoneInfo.Local.GetUtcOffset(localStart.Date));
+        _startTime = localStart.TimeOfDay;
+        _endTime = localEnd.TimeOfDay;
         _isAllDay = definition.IsAllDay;
         _reminderAt = definition.ReminderAt;
         _recurrenceRule = definition.RecurrenceRule ?? string.Empty;
         _timeZoneId = definition.TimeZoneId;
-        _message = definition.IsReadOnly ? "This provider event is read-only." : "Edit the event details, then save.";
-        SaveCommand = new AsyncRelayCommand(SaveAsync, () => !definition.IsReadOnly && !string.IsNullOrWhiteSpace(Title));
+        _message = definition.IsReadOnly ? "This provider event is read-only." :
+            string.IsNullOrWhiteSpace(definition.RecurrenceRule) ? "Edit the event details, then save." :
+            "Editing the entire recurring series; its displayed occurrence is not a separate event.";
+        SaveCommand = new AsyncRelayCommand(SaveAsync, () => CanSave && !string.IsNullOrWhiteSpace(Title));
+        _targetInitialization = InitializeTargetAsync(resolveCompatibilityTarget);
     }
 
     /// <summary>
@@ -1791,11 +1873,11 @@ public sealed class PlannerEventEditorViewModel : ObservableObject
     /// <summary>
     /// Reports whether read only applies to the current state.
     /// </summary>
-    public bool IsReadOnly => Definition.IsReadOnly;
+    public bool IsReadOnly => Definition.IsReadOnly || !_targetReady;
     /// <summary>
     /// Reports whether save applies to the current state.
     /// </summary>
-    public bool CanSave => !Definition.IsReadOnly;
+    public bool CanSave => !IsReadOnly;
     /// <summary>
     /// Gets or updates title, the bindable or domain state represented by this property.
     /// </summary>
@@ -1848,29 +1930,48 @@ public sealed class PlannerEventEditorViewModel : ObservableObject
     /// <summary>
     /// Performs save asynchronously so I/O does not block the caller's thread.
     /// </summary>
+    private async Task InitializeTargetAsync(bool resolveCompatibilityTarget)
+    {
+        try
+        {
+            if (resolveCompatibilityTarget)
+                _capturedTarget = await PlannerEventOperations.ReadExactAsync(_repository, Definition, CancellationToken.None);
+            _targetReady = _capturedTarget is { } target && target.Series == Definition &&
+                !Definition.IsReadOnly && PlannerEventOperations.CanWrite(target.Calendar, PlannerEventCalendarPolicy.ExistingWritableProvider);
+            if (!_targetReady && !Definition.IsReadOnly) Message = "This event or source calendar is unavailable or view only. Refresh Planner.";
+        }
+        catch (Exception ex) { Message = $"The event could not be opened: {ex.Message}"; }
+        RaisePropertyChanged(nameof(IsReadOnly));
+        RaisePropertyChanged(nameof(CanSave));
+        SaveCommand.RaiseCanExecuteChanged();
+    }
+
     private async Task SaveAsync()
     {
         try
         {
+            await _targetInitialization;
+            if (!_targetReady || _capturedTarget is not { } target)
+                throw new InvalidOperationException("This event or source calendar changed. Reopen it before saving.");
             if (StartTime is null || EndTime is null) throw new InvalidOperationException("Start and end times are required.");
-            var localDate = Date.ToLocalTime();
-            var day = new DateTimeOffset(localDate.Year, localDate.Month, localDate.Day, 0, 0, 0, TimeZoneInfo.Local.GetUtcOffset(localDate.Date));
-            var startsAt = day.Add(StartTime.Value);
-            var endsAt = day.Add(EndTime.Value);
-            if (endsAt <= startsAt) endsAt = endsAt.AddDays(1);
-            await _repository.UpsertEventAsync(Definition with
-            {
-                Title = Title.Trim(),
-                Notes = Notes.Trim(),
-                Location = Location.Trim(),
-                StartsAt = startsAt,
-                EndsAt = endsAt,
-                IsAllDay = IsAllDay,
-                ReminderAt = ReminderAt,
-                RecurrenceRule = string.IsNullOrWhiteSpace(RecurrenceRule) ? null : RecurrenceRule.Trim(),
-                TimeZoneId = string.IsNullOrWhiteSpace(TimeZoneId) ? TimeZoneInfo.Local.Id : TimeZoneId.Trim(),
-                UpdatedAt = DateTimeOffset.UtcNow
-            }, CancellationToken.None);
+            var timezone = string.IsNullOrWhiteSpace(TimeZoneId) ? TimeZoneInfo.Local.Id : TimeZoneId.Trim();
+            var zone = IsAllDay ? TimeZoneInfo.FindSystemTimeZoneById(timezone) : TimeZoneInfo.Local;
+            var day = DateOnly.FromDateTime(Date.Date);
+            var startsAt = PlannerScheduleTimes.AtLocal(day, TimeOnly.FromTimeSpan(StartTime.Value), zone);
+            // Legacy form has only a start date; retain the original interval's
+            // day span when editing a multi-day event rather than shortening it.
+            var originalZone = Definition.IsAllDay
+                ? TimeZoneInfo.FindSystemTimeZoneById(string.IsNullOrWhiteSpace(Definition.TimeZoneId) ? "UTC" : Definition.TimeZoneId)
+                : TimeZoneInfo.Local;
+            var days = (TimeZoneInfo.ConvertTime(Definition.EndsAt, originalZone).Date -
+                TimeZoneInfo.ConvertTime(Definition.StartsAt, originalZone).Date).Days;
+            var endDay = day.AddDays(Math.Max(0, days));
+            var endsAt = PlannerScheduleTimes.AtLocal(endDay, TimeOnly.FromTimeSpan(EndTime.Value), zone);
+            if (endsAt <= startsAt) endsAt = PlannerScheduleTimes.AtLocal(endDay.AddDays(1), TimeOnly.FromTimeSpan(EndTime.Value), zone);
+            var draft = new PlannerEventDraft(Title.Trim(), Notes.Trim(), Location.Trim(), startsAt, endsAt,
+                IsAllDay, string.IsNullOrWhiteSpace(RecurrenceRule) ? null : RecurrenceRule.Trim(), ReminderAt, timezone);
+            await PlannerEventOperations.SaveAsync(_repository, target, target.Calendar, draft,
+                PlannerEventCalendarPolicy.ExistingWritableProvider, CancellationToken.None);
             Message = "Event saved.";
             await _saved();
         }
@@ -1950,7 +2051,13 @@ public sealed class PlannerCalendarDayViewModel(DateTimeOffset date, bool isCurr
 /// <summary>
 /// Represents planner calendar entry view model and keeps its related state and behavior together.
 /// </summary>
-public sealed record PlannerCalendarEntryViewModel(Guid Id, string Title, string Time, bool IsEvent);
+public sealed record PlannerCalendarEntryViewModel(Guid Id, string Title, string Time, bool IsEvent)
+{
+    internal PlannerTaskTarget? TaskTarget { get; init; }
+    internal PlannerEventTarget? EventTarget { get; init; }
+    internal PlannerEvent? EventProjection { get; init; }
+    internal DateOnly? EventDisplayDay { get; init; }
+}
 
 /// <summary>
 /// Represents calendar provider item view model and keeps its related state and behavior together.
