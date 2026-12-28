@@ -80,7 +80,7 @@ public sealed partial class WritePage
         await SaveAsync("Inserted shared drawing");
     });
 
-    private bool CanEditSharedInk => CanPublishOriginal && !_busy && !_closePreparing && Document is not null
+    private bool CanEditSharedInk => CanPublishOriginal && _route.CanDraw && !_busy && !_closePreparing && Document is not null
         && Volatile.Read(ref _saveRunning) == 0;
 
     private static HomeProductivityContext InkContext(WriteDocumentEditor editor) =>
@@ -284,11 +284,16 @@ public sealed partial class WritePage
                 "CanDraw" => IsActionAvailable("write.ink.pen") == true,
                 "CanUndo" => IsActionAvailable("write.ink.undo") == true,
                 "CanRedo" => IsActionAvailable("write.ink.redo") == true,
-                "DrawingTool" => (owner._sharedInkEraseMode ? "Eraser · whole strokes" : owner._sharedInkStyle.Kind == CanvasRnoteInkKind.Marker ? "Highlighter" : "Pen") +
-                    " · " + owner._sharedInkStyle.Color + " · " + owner._sharedInkStyle.BaseWidth.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture),
+                "DrawingColour" => owner._sharedInkStyle.Color,
+                "PenSelected" => !owner._sharedInkEraseMode && owner._sharedInkStyle.Kind == CanvasRnoteInkKind.Solid,
+                "MarkerSelected" => !owner._sharedInkEraseMode && owner._sharedInkStyle.Kind == CanvasRnoteInkKind.Marker,
+                "EraserSelected" => owner._sharedInkEraseMode,
+                "DrawingTool" => owner._sharedInkEraseMode ? "Whole strokes" :
+                    owner._sharedInkStyle.BaseWidth.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " pt",
                 _ => null
             };
-            return path is "CanDraw" or "CanUndo" or "CanRedo" or "DrawingTool";
+            return path is "CanDraw" or "CanUndo" or "CanRedo" or "DrawingTool" or "DrawingColour"
+                or "PenSelected" or "MarkerSelected" or "EraserSelected";
         }
         public bool? IsActionAvailable(string command)
         {
@@ -300,7 +305,7 @@ public sealed partial class WritePage
                 "write.ink.undo" => editor.CanUndo,
                 "write.ink.redo" => editor.CanRedo,
                 "write.ink.pen" or "write.ink.marker" or "write.ink.erase" or
-                "write.ink.colour.black" or "write.ink.colour.blue" or "write.ink.colour.red" or "write.ink.colour.green" or
+                "write.ink.colour" or "write.ink.colour.black" or "write.ink.colour.blue" or "write.ink.colour.red" or "write.ink.colour.green" or
                 "write.ink.width.thin" or "write.ink.width.medium" or "write.ink.width.thick" => true,
                 _ => false
             };
@@ -320,6 +325,16 @@ public sealed partial class WritePage
                     case "write.ink.pen": owner._sharedInkEraseMode = false; owner._sharedInkStyle = owner._sharedInkStyle with { Kind = CanvasRnoteInkKind.Solid, Opacity = 1 }; break;
                     case "write.ink.marker": owner._sharedInkEraseMode = false; owner._sharedInkStyle = owner._sharedInkStyle with { Kind = CanvasRnoteInkKind.Marker, Opacity = .45 }; break;
                     case "write.ink.erase": owner._sharedInkEraseMode = true; break;
+                    case "write.ink.colour":
+                        owner._route.OpenDrawingColour(owner._sharedInkStyle.Color, colour =>
+                        {
+                            if (IsActionAvailable(command) != true || !ReferenceEquals(editor, owner._route.SharedInkEditor)
+                                || editor.SelectedBlockId != selected) return;
+                            owner._sharedInkStyle = owner._sharedInkStyle with { Color = colour };
+                            owner._sharedInkEraseMode = false;
+                            owner.PublishSharedInkStyle();
+                        });
+                        return;
                     case "write.ink.colour.black": owner._sharedInkStyle = owner._sharedInkStyle with { Color = "#FF000000" }; break;
                     case "write.ink.colour.blue": owner._sharedInkStyle = owner._sharedInkStyle with { Color = "#FF246BCE" }; break;
                     case "write.ink.colour.red": owner._sharedInkStyle = owner._sharedInkStyle with { Color = "#FFD64545" }; break;

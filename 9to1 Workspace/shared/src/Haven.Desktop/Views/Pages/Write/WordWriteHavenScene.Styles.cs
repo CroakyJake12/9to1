@@ -38,7 +38,9 @@ internal sealed partial class WordWriteHavenScene
             _ => $"This document · {count} paragraphs use this style"
         }));
 
-        var sample = Caption("Aa  The morning light");
+        var sample = Caption("Aa  Light");
+        sample.SetValue(HavenProperties.Height, HavenLength.Px(52));
+        sample.SetValue(HavenProperties.Clip, true);
         sample.Name = "Write.Styles.Sample";
         sample.SetValue(HavenProperties.Foreground, "TextPrimary");
         sample.SetValue(HavenProperties.Margin, HavenThickness.Parse("10px 0px"));
@@ -97,6 +99,7 @@ internal sealed partial class WordWriteHavenScene
         {
             bool valid = Read(out var points, out _);
             apply.SetValue(HavenProperties.Enabled, valid);
+            apply.SetState(HavenElementState.Disabled, !valid);
             note.Content = valid ? "Individual overrides stay in place." : "Use 4–300 pt and line spacing of 0.7–4.";
             if (!valid) return;
             sample.SetValue(HavenProperties.FontFamily, family.SelectedItem ?? face.FontFamily);

@@ -17,7 +17,7 @@ internal sealed partial class WriteDocumentSurface
         var runs = source.Select(run => new HavenParagraphRun(run.Text,
             string.IsNullOrWhiteSpace(run.FontFamily) ? "Montserrat" : run.FontFamily,
             Math.Max(8, run.FontSize * _zoom), run.Bold ? 700 : 400,
-            run.Italic, DocumentTextColour(run.Foreground), Colour(run.Background, transparentFallback: true),
+            run.Italic, DocumentTextColour(run.Foreground, run.Background), Colour(run.Background, transparentFallback: true),
             run.Underline, run.StrikeThrough)).ToArray();
         var alignment = block.Paragraph.Alignment switch
         {

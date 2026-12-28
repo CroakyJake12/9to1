@@ -39,18 +39,41 @@ internal sealed partial class WordWriteHavenScene
     private void OpenColourMenu(HavenElement anchor, bool highlight)
     {
         if (_editor is not { AllowsDirectEdit: true } editor || _hostReadOnly) return;
+        var active = editor.FormattingAtSelection().First;
         var label = highlight ? "Highlight" : "Text colour";
+        ShowSpectrum(anchor, label, highlight ? active?.Background : active?.Foreground,
+            highlight ? "Remove highlight" : "Automatic text colour", highlight ? "#00000000" : "#FFEEEEEE",
+            (popup, colour) => CommitTool(popup, editor, () =>
+            {
+                if (highlight) editor.SetBackground(colour);
+                else editor.SetForeground(colour);
+            }), highlight);
+    }
+
+    internal void OpenDrawingColour(string colour, Action<string> accept)
+    {
+        if (!CanDraw) return;
+        ShowSpectrum(DrawingToolsHost, "Drawing colour", colour, "Reset to black", "#FF000000",
+            (popup, value) =>
+            {
+                if (!CanDraw || _openPopup != popup) return;
+                popup.Dismiss();
+                accept(value);
+            });
+    }
+
+    private void ShowSpectrum(HavenElement anchor, string label, string? previous, string reset, string defaultColour,
+        Action<PopupMenu, string> accept, bool highlight = false)
+    {
         var popup = ToolCard(anchor, "Write.Toolbar.ColourMenu", label, 292, 476);
         var card = popup.Card;
         card.Add(Caption(label));
-        var active = editor.FormattingAtSelection().First;
-        var previous = highlight ? active?.Background : active?.Foreground;
         var initial = Color.TryParse(previous, out var selected) && selected.A > 0 && previous != "#FFEEEEEE"
             ? selected : highlight ? Color.FromRgb(255, 226, 110) : Color.FromRgb(87, 151, 250);
         var field = new WriteColourSpectrum(initial) { Name = "Write.Ink.Picker" };
         var hex = Field("Write.Ink.Hex", "Hex colour", "#RRGGBB");
         var apply = Btn("Write.Ink.Apply", "Apply colour", ButtonVariant.Primary);
-        var clear = Btn("Write.Ink.Clear", highlight ? "Remove highlight" : "Automatic text colour");
+        var clear = Btn("Write.Ink.Clear", reset);
         card.Add(field);
         card.Add(hex);
         card.Add(apply);
@@ -68,11 +91,7 @@ internal sealed partial class WordWriteHavenScene
             colour = default;
             return digits.Length == 6 && digits.All(Uri.IsHexDigit) && Color.TryParse("#" + digits, out colour);
         }
-        void Set(string value) => CommitTool(popup, editor, () =>
-        {
-            if (highlight) editor.SetBackground(value);
-            else editor.SetForeground(value);
-        });
+        void Set(string value) => accept(popup, value);
 
         Display(initial);
         field.Changed += Display;
@@ -82,13 +101,14 @@ internal sealed partial class WordWriteHavenScene
             bool valid = Valid(out var colour);
             if (!fromSpectrum && valid) field.SetColour(colour);
             apply.SetValue(HavenProperties.Enabled, valid);
+            apply.SetState(HavenElementState.Disabled, !valid);
             apply.Content = valid ? "Apply colour" : "Enter six hex digits";
         });
         apply.Invoked += (_, _) => OwnOriginalCallback(() =>
         {
             if (Valid(out var colour)) Set($"#FF{colour.R:X2}{colour.G:X2}{colour.B:X2}");
         });
-        clear.Invoked += (_, _) => OwnOriginalCallback(() => Set(highlight ? "#00000000" : "#FFEEEEEE"));
+        clear.Invoked += (_, _) => OwnOriginalCallback(() => Set(defaultColour));
         Root.Add(popup);
     }
 }

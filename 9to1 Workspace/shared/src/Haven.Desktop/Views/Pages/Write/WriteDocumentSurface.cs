@@ -1092,13 +1092,25 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         return false;
     }
 
-    private HavenBrush DocumentTextColour(string? value)
+    private HavenBrush DocumentTextColour(string? value, string? highlight)
     {
         var normalized = value?.Trim();
         if (string.IsNullOrWhiteSpace(normalized)
             || normalized.Equals("#FFEEEEEE", StringComparison.OrdinalIgnoreCase)
             || normalized.Equals("#EEEEEE", StringComparison.OrdinalIgnoreCase))
+        {
+            if (Colour(highlight, transparentFallback: true) is HavenSolidBrush { A: >= 192 } fill)
+            {
+                static double Linear(byte channel)
+                {
+                    var c = channel / 255d;
+                    return c <= .04045 ? c / 12.92 : Math.Pow((c + .055) / 1.055, 2.4);
+                }
+                var luminance = .2126 * Linear(fill.R) + .7152 * Linear(fill.G) + .0722 * Linear(fill.B);
+                return luminance > .179 ? new HavenSolidBrush(255, 0, 0, 0) : new HavenSolidBrush(255, 255, 255, 255);
+            }
             return DefaultTextBrush();
+        }
         return Colour(normalized);
     }
 

@@ -17,6 +17,8 @@ internal sealed partial class WordWriteHavenScene
     internal event EventHandler? DrawingRequested;
     internal event EventHandler? PresentationChanged;
     private bool _sharedInkConfigured;
+    internal bool CanDraw => _sharedInkConfigured && !_hostReadOnly && _editMode == WriteEditMode.Edit &&
+        _editor is { AllowsDirectEdit: true };
     /// <summary>The ribbon Pen button from the latest RebuildRibbon, kept so
     /// RefreshCommands can re-assert its configured Enabled state after
     /// SetBusy blanket-enables every button (see WordWriteHavenScene.SetBusy).</summary>
