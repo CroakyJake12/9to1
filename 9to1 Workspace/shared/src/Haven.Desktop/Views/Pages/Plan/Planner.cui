@@ -54,7 +54,7 @@
   <Theme Name="user_preference">
     <Page id="planner-page" Role="main" AccessibleName="Planner" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
       <Container Type="Overlay">
-      <Container Type="Grid" ColumnSizes="Auto 1fr" Margin="{Binding pageMargin}" CellGap="{Binding outerGap}">
+      <Container id="planner-browse" Type="Grid" ColumnSizes="Auto 1fr" Margin="{Binding pageMargin}" CellGap="{Binding outerGap}" IsEnabled="{Binding browsing}">
         <Container Type="Vertical Stack" IsVisible="{Binding sidebar}" Width="206" Padding="12 18" CellGap="5" Background="{Resource CuiPanelBrush}" CornerRadius="22" VerticalScrolling="True" HorizontalScrolling="False">
           <Text Text="Planner" FontRole="PageTitle" FontSize="22" Margin="12 0 0 13"/>
           <Button Action="Calendar" Selected="{Binding isCalendar}" AccessibleName="Calendar" HorizontalContentAlignment="Stretch" BorderWidth="0" Background="Transparent" Padding="13 10" CornerRadius="15">
@@ -105,7 +105,7 @@
           <Text Text="{Binding summary}" Foreground="{Resource CuiTextSoftBrush}" FontSize="13" Margin="12 21 6 5" TextWrapping="Wrap"/>
           <Button Action="NewTask" Background="Transparent" BorderWidth="0" HorizontalContentAlignment="Left" Content="+   Add task" FontSize="13" Padding="12 9" CornerRadius="16"/>
         </Container>
-        <Container Type="Grid" Column="1" RowSizes="Auto 1fr" IsVisible="{Binding browsing}" CellGap="12">
+        <Container Type="Grid" Column="1" RowSizes="Auto 1fr" CellGap="12">
           <Container Type="Vertical Stack" CellGap="13">
             <Container Type="Wrap" CellGap="3" IsVisible="{Binding narrow}">
             <Button Action="Calendar" Content="Calendar" Selected="{Binding isCalendar}" Padding="10 8" FontSize="13" Background="Transparent" BorderWidth="0" CornerRadius="16"/>

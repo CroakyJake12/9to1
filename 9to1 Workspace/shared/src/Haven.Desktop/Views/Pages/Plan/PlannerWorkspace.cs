@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Globalization;
 using Avalonia.Controls;
+using Avalonia.Automation;
+using Avalonia.VisualTree;
 using Avalonia.Input;
 using Avalonia.Threading;
 using CakeOS.Cui;
@@ -36,6 +38,7 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
     private IReadOnlyList<PlannerEvent> _events = [], _allEvents = [];
     private Guid? _selectedCalendar;
     private bool _addingCalendar;
+    private Control? _editorReturnFocus;
     private IReadOnlyList<PlannerTask> _tasks = [];
     private IReadOnlyList<PlannerStructuredEntityEnvelope> _schedules = [];
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
@@ -47,6 +50,8 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
     private void Set(string key, object value) => _vm.Set(key, value);
     private string Field(string key) => _vm.Get(key)?.ToString()?.Trim() ?? "";
     private int Index(string key) => _vm.Get(key) is int n ? n : -1;
+    private Control? FindControlById(string id) => this.GetVisualDescendants().OfType<Control>()
+        .FirstOrDefault(control => control.Name == id || AutomationProperties.GetAutomationId(control) == id);
     private void Notice(string text)
     {
         if (Editing && text.Length != 0 && text == Field("preview")) text = "";
@@ -95,6 +100,8 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
         }
         _loader.WireBindings(view.Root);
         Content = view.Root;
+        if (FindControlById("planner-editor-dialog") is { } dialog)
+            KeyboardNavigation.SetTabNavigation(dialog, KeyboardNavigationMode.Cycle);
         _vm.PropertyChanged += FieldChanged;
         _clock.Tick += Tick;
         SizeChanged += (_, _) =>
@@ -314,7 +321,7 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
         Set("pageMargin", _narrow ? "13" : "19 16 25 19");
         Set("titleSize", _narrow ? 20 : 25);
         Set("editing", Editing);
-        Set("browsing", true);
+        Set("browsing", !Editing);
         if (Editing) return;
         var now = DateTimeOffset.Now;
         var unscheduled = _tasks.Where(x => x.StartsAt is null && x.Status != PlannerTaskStatus.Completed).ToArray();

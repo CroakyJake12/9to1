@@ -1,5 +1,8 @@
 using System.ComponentModel;
 using System.Globalization;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Haven.Application;
 using Haven.Core;
 
@@ -58,6 +61,8 @@ internal sealed partial class PlannerWorkspace
 
     private void Begin(string kind, string name, bool existing, string context)
     {
+        if (!Editing)
+            _editorReturnFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
         _setting = true;
         _editor = kind;
         _changed = _confirm = false;
@@ -77,6 +82,11 @@ internal sealed partial class PlannerWorkspace
         EditorVisibility();
         Present();
         _setting = false;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_disposed && Editing && FindControlById("planner-title") is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } title)
+                title.Focus();
+        }, DispatcherPriority.Input);
     }
 
     private void EditorVisibility()
@@ -263,9 +273,17 @@ internal sealed partial class PlannerWorkspace
     private void CloseEditor()
     {
         _editor = "";
+        Set("editing", false); Set("browsing", true);
         _changed = _confirm = _setting = false;
         _event = null; _task = null; _burrow = null; _schedule = null;
+        var previous = _editorReturnFocus;
+        _editorReturnFocus = null;
         Notice("");
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_disposed && !Editing && previous?.IsAttachedToVisualTree() == true && previous.IsEffectivelyEnabled)
+                previous.Focus();
+        }, DispatcherPriority.Input);
     }
 
     private string TitleValue() => Field("name") is { Length: > 0 and <= 300 } title ? title :
