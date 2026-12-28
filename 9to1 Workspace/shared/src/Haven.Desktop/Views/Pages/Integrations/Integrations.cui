@@ -151,11 +151,11 @@
             </Container>
             <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Links.Tool}">
               <Text Text="{Binding Links.ToolDescription}" TextWrapping="Wrap" FontSize="13" />
-              <Text Text="Input schema" FontSize="13" FontWeight="700" />
-              <Object Type="ReadOnlyText" Text="{Binding Links.Schema}" FontFamily="monospace" FontSize="12" TextWrapping="Wrap" MinHeight="70" MaxHeight="158" AccessibleName="Tool input schema" />
+              <Text Text="Input schema" IsVisible="{Binding Links.ShowSchema}" FontSize="13" FontWeight="700" />
+              <Object Type="ReadOnlyText" Text="{Binding Links.Schema}" IsVisible="{Binding Links.ShowSchema}" FontFamily="monospace" FontSize="12" TextWrapping="Wrap" MinHeight="70" MaxHeight="158" AccessibleName="Tool input schema" />
               <Text Text="Enable the tool in the connector first." TextWrapping="Wrap" IsVisible="{Binding Links.Inspect}" />
-              <Text Text="Arguments" FontWeight="700" FontSize="13" />
-              <Input id="connection-input" Type="Text" Multiline="True" MinHeight="86" MaxHeight="160" TextWrapping="Wrap" Padding="10" CornerRadius="14" AccessibleName="JSON arguments for the selected tool" />
+              <Text Text="{Binding Links.InputLabel}" FontWeight="700" FontSize="13" />
+              <Input id="connection-input" Type="Text" Multiline="True" MinHeight="86" MaxHeight="160" TextWrapping="Wrap" Padding="10" CornerRadius="14" AccessibleName="{Binding Links.InputLabel}" />
               <Button id="connector-run" Content="Review request" Action="connector.invoke" Interactive="{Binding Links.CanCall}" HorizontalAlignment="Left" Padding="14 7" MinHeight="36" CornerRadius="18" AccentRole="Primary" />
               <Object Type="ReadOnlyText" Text="{Binding Links.Output}" TextWrapping="Wrap" MinHeight="54" MaxHeight="280" IsVisible="{Binding Links.HasOutput}" AccessibleName="Result supplied by the server" />
             </Container>

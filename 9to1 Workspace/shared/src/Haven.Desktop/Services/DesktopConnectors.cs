@@ -83,7 +83,13 @@ internal sealed class DesktopConnectors(IServiceProvider services, HomeNativeWin
             $"This tool can access or change external data. Approval covers this call only.\nReview ID {digest[..12]}";
         var decision = await home.Permissions.AuthorizeAsync(new(null, caller, "connector-" + Guid.NewGuid().ToString("N"),
             new("home", Invoke, [target]), new(["home.connector"], 1, [target], false, preview, null, digest)), token);
-        if (decision.State != HomePermissionRequestState.PendingApproval) throw new UnauthorizedAccessException();
+        if (decision.State != HomePermissionRequestState.PendingApproval)
+            return decision.Code switch
+            {
+                "HOME_CALLER_BLOCKED" => "Home blocked this caller. Check permissions before retrying.",
+                "HOME_ACTION_NOT_REGISTERED" => "This window cannot review connector calls. No tool was run.",
+                _ => "Home did not approve a review. No tool was run."
+            };
         await approvals.PresentInlineOriginalAsync(window, decision.RequestId, token);
         var request = await home.Permissions.ReadRequestObservationAsync(decision.RequestId, token);
         if (request is not { State: HomePermissionRequestState.Approved, AppliedGrantId: null,

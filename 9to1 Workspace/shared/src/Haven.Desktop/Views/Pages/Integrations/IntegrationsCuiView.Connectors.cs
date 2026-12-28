@@ -50,6 +50,7 @@ internal sealed partial class IntegrationsCuiView
         return JsonSerializer.Deserialize<ServiceConnectionConfiguration>(c.ConfigurationJson)?.Target ?? "";
     }
 
+    private bool SearchLearn => _preset?.Key == "learn" && _tool?.Name == "microsoft_docs_search";
     private bool Enabled(string name) => _selected != null && _snapshot != null &&
         ConnectorCatalogue.ToolSelected(_selected, name, _snapshot.SnapshotVersion);
 
@@ -87,7 +88,8 @@ internal sealed partial class IntegrationsCuiView
         "Links.Address" => _selected == null ? "" : _preset?.IsMcp == true ? Address(_selected) :
             _preset?.Destination(Address(_selected)) ?? "",
         "Links.Live" => _selected?.IsEnabled == true && !_remove,
-        "Links.Label" => _selected == null ? "" : Status(_selected) + " · " + _selected.Status,
+        "Links.Label" => _selected == null ? "" : _selected.State == ExternalConnectionState.Ready
+            ? _selected.Status : Status(_selected) + " · " + _selected.Status,
         "Links.ConnectLabel" => _preset?.Access == ConnectorAccess.OAuth ? "Connect with browser" :
             _selected?.IsEnabled == true ? "Reconnect" : "Connect",
         "Links.Editable" => !_busy,
@@ -113,7 +115,10 @@ internal sealed partial class IntegrationsCuiView
             " · " + (_selected.ProtocolVersion ?? (_preset?.IsMcp == true ? "MCP" : "HTTPS")),
         "Links.Schema" => _tool == null ? "" : JsonSerializer.Serialize(_tool.InputSchema,
             new JsonSerializerOptions { WriteIndented = true }),
-        "Links.ToolDescription" => _tool?.Description ?? "",
+        "Links.ToolDescription" => _tool == null ? "" : _tool.Description.Length > 260
+            ? _tool.Description[..260] + "…" : _tool.Description,
+        "Links.InputLabel" => SearchLearn ? "Search Microsoft Learn" : "Arguments (JSON)",
+        "Links.ShowSchema" => !SearchLearn,
         "Links.HasOutput" => _output.Length != 0,
         "Links.Output" => _output,
         _ => null
@@ -170,7 +175,7 @@ internal sealed partial class IntegrationsCuiView
                     }
                     else { ClearForm(); Overview(); }
                     return;
-                case "connector.add": ClearForm(); _page = "pick"; Overview(); return;
+                case "connector.add": ClearForm(); _page = "pick"; _status = "Select a service to configure."; return;
                 case "connector.preset" when arg != null:
                     ClearForm(); _preset = ConnectorCatalogue.Get(arg); _name.Text = _preset.Name;
                     _target.Text = _preset.HasEndpoint ? _preset.Endpoint : "";
@@ -217,12 +222,16 @@ internal sealed partial class IntegrationsCuiView
                     break;
                 case "connector.inspect" when selected != null && _snapshot != null && arg != null:
                     _tool = _snapshot.Tools.Single(t => t.Name == arg);
-                    _input.Text = "{}"; _output = ""; _page = "tool"; _status = "Arguments are sent only after approval.";
+                    _input.Text = SearchLearn ? "" : "{}"; _output = ""; _page = "tool"; _status = "Arguments are sent only after approval.";
                     return;
                 case "connector.invoke" when selected != null && _tool != null && Enabled(_tool.Name):
+                    if (SearchLearn && string.IsNullOrWhiteSpace(_input.Text))
+                    { _status = "Enter a search phrase first."; return; }
+                    var reviewed = SearchLearn ? JsonSerializer.Serialize(new { query = _input.Text }) : _input.Text ?? "";
                     _request = request; _status = "Checking permission…"; _output = "";
+                    _input.IsReadOnly = true;
                     Notify();
-                    _output = await host.RunAsync(selected, _tool.Name, _input.Text ?? "", ct);
+                    _output = await host.RunAsync(selected, _tool.Name, reviewed, ct);
                     _status = "Review the result below.";
                     return;
                 default: return;
@@ -245,7 +254,7 @@ internal sealed partial class IntegrationsCuiView
         { _status = "Couldn’t complete this action. Refresh the connection and check the provider."; }
         finally
         {
-            _request = null; _busy = false;
+            _request = null; _busy = false; _input.IsReadOnly = false;
             if (!_disposed) Notify();
         }
     }
