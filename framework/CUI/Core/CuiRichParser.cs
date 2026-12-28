@@ -1,6 +1,8 @@
 using System.Xml;
 using System.Xml.Linq;
 using System.Text;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 
 namespace CakeOS.Cui.Language;
 
@@ -15,6 +17,15 @@ public sealed class CuiRichParser
     private IReadOnlyDictionary<int, string> _textReferences = new Dictionary<int, string>();
 
     public CuiDiagnosticBag Diagnostics => _diagnostics;
+
+    // Optional diagnostic evidence only: do not retain source text or change the document model,
+    // equality, transport, or parsing semantics. The diagnostic consumer must match the parsed
+    // text hash to an embedded resource before reporting it as authored shipped layout evidence.
+    private sealed record ParsedFingerprint(string Sha256);
+    private static readonly ConditionalWeakTable<CuiDocument, ParsedFingerprint> Fingerprints = new();
+    public static string? TryGetParsedSourceFingerprint(CuiDocument document) =>
+        Fingerprints.TryGetValue(document, out var value) ? value.Sha256 : null;
+
 
     public CuiDocument Parse(string source, string sourceName = "markup.cui")
     {
@@ -80,7 +91,7 @@ public sealed class CuiRichParser
 
             ValidateAddressScopes(components);
 
-            return new CuiDocument(
+            var parsed = new CuiDocument(
                 sourceName,
                 resources,
                 styles,
@@ -96,6 +107,10 @@ public sealed class CuiRichParser
                 Variables = variables,
                 Effects = effects,
             };
+            if (source.Length <= 2_000_000 &&
+                string.Equals(Environment.GetEnvironmentVariable("HAVEN_ROUTE_OWNER_RECEIPT"), "1", StringComparison.Ordinal))
+                Fingerprints.Add(parsed, new(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source)))));
+            return parsed;
         }
         catch (XmlException ex)
         {

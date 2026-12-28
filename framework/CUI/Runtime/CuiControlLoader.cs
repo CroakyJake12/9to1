@@ -12,6 +12,7 @@ using System.Collections;
 using System.Collections.ObjectModel;
 using System.Collections.Frozen;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using CakeOS.Cui.Language;
 using CakeOS.Cui.Themes;
 
@@ -24,6 +25,19 @@ namespace CakeOS.Cui.Runtime;
 public sealed partial class CuiControlLoader : IDisposable
 {
     private readonly CuiControlRegistry _controlRegistry;
+    /// <summary>Diagnostic evidence of the exact successfully loaded root, not a registration or authority.</summary>
+    public sealed record LoadedSourceOrigin(string SourceName, string? ParsedTextSha256, string? DispatcherType,
+        CuiEmbeddedLayoutProvenance.DocumentOrigin? Compiled);
+    private sealed record LoadedSourceStamp(WeakReference<CuiControlLoader> Loader, LoadedSourceOrigin Origin);
+    private static readonly ConditionalWeakTable<Control, LoadedSourceStamp> LoadedSources = new();
+    public static LoadedSourceOrigin? ObserveLoadedSource(Control root)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        return LoadedSources.TryGetValue(root, out var stamp) && stamp.Loader.TryGetTarget(out var loader) &&
+            !loader._disposed && ReferenceEquals(root, loader._effectRoot)
+            ? stamp.Origin with { DispatcherType = loader._actionDispatcher?.GetType().FullName } : null;
+    }
+
     private readonly CancellationTokenSource _lifetime = new();
     private bool _disposed;
     /// <summary>Incremented at the start of every Load attempt. External callbacks encountered
@@ -691,6 +705,10 @@ public sealed partial class CuiControlLoader : IDisposable
         ArgumentNullException.ThrowIfNull(document);
         ObjectDisposedException.ThrowIf(_disposed, this);
         var generation = ++_loadGeneration;
+        var origin = string.Equals(Environment.GetEnvironmentVariable("HAVEN_ROUTE_OWNER_RECEIPT"), "1", StringComparison.Ordinal)
+            ? new LoadedSourceOrigin(document.SourceName, CuiRichParser.TryGetParsedSourceFingerprint(document),
+                _actionDispatcher?.GetType().FullName, CuiEmbeddedLayoutProvenance.Observe(document))
+            : null;
         if (!CuiProjectItems.IsCuiSourceFamily(document.SourceName))
             throw new CuiRuntimeLoadException(new CuiDiagnostic("CUIR051", CuiDiagnosticSeverity.Error, "Production CUI loading rejects non-CUI/AXAML/HUI application input.", document.Span));
         document = CuiThemeCreatorComponents.Compose(CuiAppComponents.Compose(document));
@@ -856,6 +874,11 @@ public sealed partial class CuiControlLoader : IDisposable
         // Keyboard-visible authored tooltips are a shared CUI capability, so every loaded
         // standalone or embedded root owns the same focus/placement lifecycle.
         _keyboardTooltipHost = CuiKeyboardTooltipHost.Attach(root);
+        if (origin is not null && IsLoadAttemptCurrent(generation) && ReferenceEquals(_effectRoot, root))
+        {
+            LoadedSources.Remove(root);
+            LoadedSources.Add(root, new(new(this), origin));
+        }
 
         return root;
 

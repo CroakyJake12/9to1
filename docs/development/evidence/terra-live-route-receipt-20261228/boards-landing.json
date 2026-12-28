@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "captureId": "4b3cef507ba2473cb65a6268f95d925c",
+  "timestamp": "2026-12-28T19:16:11.4995546+00:00",
+  "platform": "Linux",
+  "build": {
+    "type": "Haven.Desktop.App",
+    "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+    "moduleVersionId": "51f48b6b-78a2-4640-bc40-7114aceb605a"
+  },
+  "entryProduct": "haven",
+  "mounted": {
+    "shell": "UnifiedWorkspaceHost",
+    "edition": "Unified",
+    "routeCategory": "ModeWorkspace",
+    "appKey": "boards",
+    "factoryOwner": {
+      "type": "Haven.Desktop.Services.BoardsBrowseAppContentFactory",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "51f48b6b-78a2-4640-bc40-7114aceb605a"
+    },
+    "sessionOwner": {
+      "type": "Haven.Desktop.Services.BoardsWritableRichDocumentBrowseAppContentSession",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "51f48b6b-78a2-4640-bc40-7114aceb605a"
+    },
+    "status": "mounted",
+    "pageOwner": {
+      "type": "Haven.Desktop.Services.OriginalTabTransientPresentation",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "51f48b6b-78a2-4640-bc40-7114aceb605a"
+    },
+    "directChildOwner": null,
+    "layout": {
+      "truncated": false,
+      "sources": [
+        {
+          "dispatcher": "CakeOS.Apps.Boards.App.BoardsViewModel",
+          "resource": {
+            "status": "admitted-compiled-embedded-document",
+            "compilerDeclaredSource": "Boards.cui",
+            "compilerDeclaredSourceSha256": "9af55beab0090decf65328b3c2d9411a04abf84724e6b680dd33416e0c4253ee",
+            "embeddedBundle": {
+              "Resource": "CUI.Compilation.v1",
+              "Assembly": "CakeOS.Apps.Boards.Embedding, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "AssemblyName": "CakeOS.Apps.Boards.Embedding",
+              "ModuleVersionId": "bd045fc5-47a5-48ff-957e-e056bb7633aa",
+              "Sha256": "D9ABF17661D05BC10E32F6436BDADF46D96724B9C565FFAE1F347E4F4C0C7607",
+              "Size": 11290591
+            }
+          }
+        }
+      ],
+      "status": "observed-cui-roots"
+    },
+    "sharedOverlay": {
+      "owner": {
+        "type": "Haven.Desktop.App+UnifiedWorkspaceHost+WorkChatWidget",
+        "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+        "moduleVersionId": "51f48b6b-78a2-4640-bc40-7114aceb605a"
+      },
+      "layout": {
+        "truncated": false,
+        "sources": [
+          {
+            "dispatcher": "Haven.Desktop.App+UnifiedWorkspaceHost+WorkChatWidget",
+            "resource": {
+              "status": "matched-embedded-text",
+              "match": {
+                "name": "Haven.Desktop.Work.WorkChat.cui",
+                "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                "moduleVersionId": "51f48b6b-78a2-4640-bc40-7114aceb605a",
+                "sha256": "927EA6A788C5F5C9AF64522C27B389687D9D8F198C1971A95D9C7B2876534C58",
+                "size": 3378
+              }
+            }
+          }
+        ],
+        "status": "observed-cui-roots"
+      }
+    }
+  }
+}
