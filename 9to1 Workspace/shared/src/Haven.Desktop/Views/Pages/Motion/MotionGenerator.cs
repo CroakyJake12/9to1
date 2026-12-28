@@ -65,12 +65,14 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICu
     private int Offset => (int)(Element?.SourceIn ?? 0);
     private int Rate => Sequence.FrameRateNumerator;
     public long Playhead => _index;
+    string IMotionTimelineSource.ClipLabel(MotionElement clip) => clip.Duration == 1 ? "1" : $"1–{clip.Duration}";
     public long SnapTimelineFrame(long frame, long toleranceFrames) => Math.Clamp(frame, 0, Math.Max(Count - 1, 0));
     public void Select(Guid? elementId, long frame)
     {
         if (!_active || _busy || Count == 0) return;
-        Stop();
-        Display((int)SnapTimelineFrame(frame, 0));
+        if (_playing) Stop();
+        var index = (int)SnapTimelineFrame(frame, 0);
+        if (_index != index) Display(index);
     }
 
     private void Set(string key, object value) => _vm.Set(key, value);
@@ -371,9 +373,10 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICu
             if (_active && ReferenceEquals(job, _job) && !job.IsCancellationRequested) Status(message);
         }
         var progress = new Progress<string>(Update);
+        if (command is not "Render") Update("Preparing…");
         if (command == "Install")
         {
-            if (_ready || TopLevel.GetTopLevel(this) is not Window window) return;
+            if (_ready || TopLevel.GetTopLevel(this) is not Window window) { Status(""); return; }
             await _packages.InstallAsync(DulcheSdxs.Package, window, _actor, _home, _approvals,
                 new Progress<HuggingFaceInstallProgress>(x => Update(x.Phase == HuggingFaceInstallPhase.Importing ?
                     "Verifying in Dulche…" : $"Downloading {x.ReceivedBytes / 1_000_000d:N0} of {x.TotalBytes / 1_000_000d:N0} MB")), token);

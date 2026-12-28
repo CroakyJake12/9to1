@@ -23,7 +23,7 @@
   </Actions>
   <Theme Name="user_preference">
     <Page id="motion-generator" Role="main" AccessibleName="Motion" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
-      <Container Type="Grid" RowSizes="Auto 1fr" Margin="18 14 18 18" CellGap="15">
+      <Container Type="Grid" RowSizes="Auto 1fr Auto" Margin="18 14 18 18" CellGap="0">
         <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
           <Container Type="Wrap" CellGap="13">
             <Text Text="Motion" FontRole="PageTitle" FontSize="22" VerticalAlignment="Center"/>
@@ -35,7 +35,7 @@
             <Button Action="Render" Content="Render MP4" AccentRole="Primary" IsEnabled="{Binding available}" MinHeight="36" CornerRadius="18" Padding="16 8"/>
           </Container>
         </Container>
-        <Container Row="1" Type="Grid" ColumnSizes="{Binding columns}" RowSizes="{Binding rows}" CellGap="17">
+        <Container Row="1" Type="Grid" Margin="0 15 0 0" ColumnSizes="{Binding columns}" RowSizes="{Binding rows}" CellGap="17">
           <Container Type="Grid" RowSizes="1fr Auto Auto" CellGap="9">
             <Container Type="Overlay" CornerRadius="19" Background="{Resource CuiPanelBrush}" Padding="10">
               <Container Type="Vertical Stack" CellGap="13" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding empty}">
@@ -54,7 +54,7 @@
             </Container>
             <Container Row="2" Type="Vertical Stack" IsVisible="{Binding available}" CellGap="7" Background="{Resource CuiPanelBrush}" CornerRadius="18" Padding="14 10 14 13">
               <Text Text="{Binding info}" FontWeight="650" FontSize="13" TextWrapping="Wrap"/>
-              <Object Type="motion.timeline" Height="62" AccessibleName="Video timeline. Click to seek. Left and right arrows move one frame."/>
+              <Object Type="motion.timeline" Height="62" AccessibleName="Video timeline. Click or drag to seek. Left and right arrows move one frame."/>
               <Container Type="Wrap" CellGap="6" IsEnabled="{Binding idle}">
                 <Button Action="SetFirst" Content="Set in" AccessibleName="Set first frame" CornerRadius="15" FontSize="13" Padding="11 6"/>
                 <Button Action="SetLast" Content="Set out" AccessibleName="Set last frame" CornerRadius="15" FontSize="13" Padding="11 6"/>
@@ -113,9 +113,11 @@
                 </Button>
               </Repeat>
             </Container>
-            <Text Text="{Binding status}" IsVisible="{Binding hasStatus}" Role="status" TextWrapping="Wrap" FontSize="14"/>
-            <Button Action="Cancel" Content="Cancel" IsVisible="{Binding cancellable}" CornerRadius="18" HorizontalAlignment="Left" Padding="16 8"/>
           </Container>
+        </Container>
+        <Container id="motion-progress" Row="2" Type="Grid" ColumnSizes="1fr Auto" CellGap="10" Margin="0 10 0 0" IsVisible="{Binding hasStatus}">
+          <Text Text="{Binding status}" Role="status" TextWrapping="Wrap" FontSize="14" VerticalAlignment="Center"/>
+          <Button Column="1" Action="Cancel" Content="Cancel" IsVisible="{Binding cancellable}" CornerRadius="18" Padding="16 8"/>
         </Container>
       </Container>
     </Page>

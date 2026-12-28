@@ -40,6 +40,7 @@ public interface IMotionTimelineSource : System.ComponentModel.INotifyPropertyCh
     MotionSequence Sequence { get; }
     Guid? SelectedElementId { get; }
     long Playhead { get; }
+    string ClipLabel(MotionElement element) => $"{element.TimelineStart}–{element.TimelineStart + element.Duration}";
     long SnapTimelineFrame(long frame, long toleranceFrames);
     void Select(Guid? elementId, long frame);
 }
@@ -47,6 +48,7 @@ public interface IMotionTimelineSource : System.ComponentModel.INotifyPropertyCh
 public sealed class MotionTimelineControl : Control
 {
     private readonly IMotionTimelineSource _workspace;
+    private IPointer? _scrubbing;
     private const double LabelWidth = 100, RowHeight = 36, RulerHeight = 24;
     public MotionTimelineControl(IMotionTimelineSource workspace)
     {
@@ -66,7 +68,7 @@ public sealed class MotionTimelineControl : Control
         var width = Math.Max(1, Bounds.Width - LabelWidth); var duration = Duration;
         var typeface = new Typeface(GetValue(TextBlock.FontFamilyProperty), FontStyle.Normal, FontWeight.Medium);
         void Text(string text, double x, double y) => context.DrawText(new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 12, foreground), new(x, y));
-        var divisions = Math.Max(1, (int)(width / 94));
+        var divisions = (int)Math.Min(duration, Math.Max(1, (int)(width / 94)));
         for (var tick = 0; tick < divisions; tick++)
         {
             var frame = (long)((double)duration * tick / divisions);
@@ -85,7 +87,7 @@ public sealed class MotionTimelineControl : Control
                 var x = LabelWidth + (double)element.TimelineStart / duration * width;
                 var clipWidth = Math.Max(2, (double)element.Duration / duration * width);
                 context.DrawRectangle(accent, new Pen(foreground, element.ElementId == _workspace.SelectedElementId ? 3 : 1), new Rect(x, top + 5, clipWidth, RowHeight - 10));
-                if (clipWidth > 60) Text($"{element.TimelineStart}–{element.TimelineStart + element.Duration}", x + 3, top + 10);
+                if (clipWidth > 60) Text(_workspace.ClipLabel(element), x + 6, top + 10);
             }
         }
         foreach (var marker in _workspace.Sequence.Markers ?? [])
@@ -98,19 +100,61 @@ public sealed class MotionTimelineControl : Control
         var playheadX = LabelWidth + (double)_workspace.Playhead / duration * width;
         context.DrawLine(new Pen(foreground, 2), new(playheadX, 0), new(playheadX, Bounds.Height));
     }
+    private long At(double x)
+    {
+        var width = Math.Max(1, Bounds.Width - LabelWidth);
+        var duration = Duration;
+        return _workspace.SnapTimelineFrame(MotionMarkers.FrameAtPosition(x - LabelWidth, width, duration),
+            MotionMarkers.SnapTolerance(8, width, duration));
+    }
+
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        base.OnPointerPressed(e); var position = e.GetPosition(this);
-        if (position.X < LabelWidth) return;
-        var frame = MotionMarkers.FrameAtPosition(position.X - LabelWidth, Math.Max(1, Bounds.Width - LabelWidth), Duration);
-        var tolerance = MotionMarkers.SnapTolerance(8, Math.Max(1, Bounds.Width - LabelWidth), Duration);
-        frame = _workspace.SnapTimelineFrame(frame, tolerance);
-        if (position.Y < RulerHeight)
-        { _workspace.Select(_workspace.SelectedElementId, frame); Focus(); e.Handled = true; return; }
-        var track = _workspace.Sequence.VideoTracks.ElementAtOrDefault((int)((position.Y - RulerHeight) / RowHeight));
-        var selected = track?.Elements.LastOrDefault(item => item.TimelineStart <= frame && frame < item.TimelineStart + item.Duration);
-        _workspace.Select(selected?.ElementId, frame); Focus(); e.Handled = true;
+        base.OnPointerPressed(e);
+        var position = e.GetPosition(this);
+        if (position.X < LabelWidth || _scrubbing is not null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        var frame = At(position.X);
+        var selected = _workspace.SelectedElementId;
+        if (position.Y >= RulerHeight)
+        {
+            var track = _workspace.Sequence.VideoTracks.ElementAtOrDefault((int)((position.Y - RulerHeight) / RowHeight));
+            selected = track?.Elements.LastOrDefault(item => item.TimelineStart <= frame && frame < item.TimelineStart + item.Duration)?.ElementId;
+        }
+        _workspace.Select(selected, frame);
+        Focus();
+        _scrubbing = e.Pointer;
+        e.Pointer.Capture(this);
+        e.Handled = true;
     }
+
+    private void Scrub(PointerEventArgs e)
+    {
+        var frame = At(e.GetPosition(this).X);
+        if (frame != _workspace.Playhead) _workspace.Select(_workspace.SelectedElementId, frame);
+        e.Handled = true;
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        if (e.Pointer == _scrubbing) Scrub(e);
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        if (e.Pointer != _scrubbing) return;
+        Scrub(e);
+        _scrubbing = null;
+        e.Pointer.Capture(null);
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        _scrubbing = null;
+        base.OnPointerCaptureLost(e);
+    }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
