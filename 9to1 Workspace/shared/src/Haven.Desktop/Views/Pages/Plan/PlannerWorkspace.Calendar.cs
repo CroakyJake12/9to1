@@ -164,8 +164,13 @@ internal sealed partial class PlannerWorkspace
             ["offer"] = schedule, ["completion"] = complete ? "Reopen" : "Complete", ["color"] = Colour(calendar),
             ["up"] = order > 0, ["down"] = order >= 0 && order < count - 1,
             ["list"] = false, ["listViewLabel"] = "", ["listViewAccess"] = "",
+            ["listManageLabel"] = "", ["listManageAccess"] = "",
             ["moveUpAccess"] = "Move Burrow up", ["moveDownAccess"] = "Move Burrow down"
         };
+
+    // Use the same unambiguous local date format for live and archived tasks.
+    private static string TaskDate(DateTimeOffset time) =>
+        TimeZoneInfo.ConvertTime(time, Zone).ToString("d MMM yyyy HH:mm");
 
     private Row TaskRow(PlannerTask task) => TaskRow(task, readOnly: false);
 
@@ -185,7 +190,7 @@ internal sealed partial class PlannerWorkspace
         else if (!status && !cancelled) meta.Add("Unscheduled");
         if (task.EstimatedMinutes is > 0) meta.Add(task.EstimatedMinutes + " min");
         if (task.DueAt is { } due) meta.Add((!readOnly && !status && !cancelled && due < DateTimeOffset.Now ? "Overdue · " : "Due ") +
-            due.ToLocalTime().ToString("d MMM yyyy HH:mm"));
+            TaskDate(due));
         return ListRow(new("Task", task.Id), task.Title, string.Join("   ·   ", meta),
             task: !readOnly && !cancelled, complete: status, schedule: !readOnly && !status && !cancelled && task.StartsAt is null && !_narrow);
     }

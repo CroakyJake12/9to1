@@ -1,0 +1,70 @@
+{
+  "collections": [
+    {
+      "id": "8f51f72f-3c1f-4a5f-a101-010000000001",
+      "name": "Personal",
+      "sort_order": 0,
+      "is_archived": 0
+    },
+    {
+      "id": "8f51f72f-3c1f-4a5f-a101-010000000002",
+      "name": "College",
+      "sort_order": 1,
+      "is_archived": 0
+    },
+    {
+      "id": "8f51f72f-3c1f-4a5f-a101-010000000003",
+      "name": "Work",
+      "sort_order": 2,
+      "is_archived": 0
+    },
+    {
+      "id": "5b4138f3-c906-476d-9b90-3c415f40fa83",
+      "name": "Polish current list",
+      "sort_order": 3,
+      "is_archived": 0
+    }
+  ],
+  "tasks": [
+    {
+      "id": "43c5cc05-3c1c-4b46-bcaf-8911b51de71d",
+      "collection_id": "5b4138f3-c906-476d-9b90-3c415f40fa83",
+      "parent_task_id": null,
+      "title": "Polish due task",
+      "notes": "Original polish task note",
+      "priority": 0,
+      "status": 0,
+      "tags_json": "[]",
+      "estimated_minutes": 30,
+      "starts_at": null,
+      "due_at": "2026-12-28T23:55:00.0000000+00:00",
+      "recurrence_rule": null,
+      "reminder_at": null,
+      "completed_at": null,
+      "sort_order": 0,
+      "time_zone_id": "Europe/London",
+      "created_at": "2026-12-28T23:20:42.7990582+00:00",
+      "updated_at": "2026-12-28T23:20:42.7990582+00:00",
+      "collection_name": "Polish current list"
+    }
+  ],
+  "events": [
+    {
+      "id": "cda3593e-77eb-4814-8e7f-4ea70e62ad5f",
+      "title": "Polish local event",
+      "starts_at": "2026-12-28T09:00:00.0000000+00:00",
+      "ends_at": "2026-12-28T10:00:00.0000000+00:00",
+      "deleted_at": null,
+      "calendar_name": "Polish Fixture Calendar",
+      "is_visible": 0
+    }
+  ],
+  "counts": [
+    {
+      "accounts": 0,
+      "calendar_outbox": 0,
+      "automation_outbox": 0,
+      "completion_count": 0
+    }
+  ]
+}

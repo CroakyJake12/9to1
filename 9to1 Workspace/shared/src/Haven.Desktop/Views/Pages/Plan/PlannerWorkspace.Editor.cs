@@ -264,15 +264,23 @@ internal sealed partial class PlannerWorkspace
         _confirm = confirm;
         Set("confirming", confirm); Set("ordinary", !confirm);
         if (_editor == "List" && _listTarget is { } list)
-        {
             Set("question", $"Archive “{list.Name}”? Its tasks and completion history remain stored locally. Restore it from Lists when needed.");
-            return;
+        else
+        {
+            var source = _event?.Title ?? _task?.Title ?? _schedule?.Schedule.Name ?? _burrow?.Name ?? "";
+            var tail = Grouping ? " Linked items will be kept." :
+                _event?.RecurrenceRule is not null ? " This removes the entire series." :
+                _editor == "Task" ? " This also removes its completion history." : "";
+            Set("question", $"Delete “{source}”?{tail}");
         }
-        var source = _event?.Title ?? _task?.Title ?? _schedule?.Schedule.Name ?? _burrow?.Name ?? "";
-        var tail = Grouping ? " Linked items will be kept." :
-            _event?.RecurrenceRule is not null ? " This removes the entire series." :
-            _editor == "Task" ? " This also removes its completion history." : "";
-        Set("question", $"Delete “{source}”?{tail}");
+        // Review focuses the safe response instead of implicitly selecting the
+        // destructive operation. Footer controls remain outside scrolling.
+        if (confirm) Dispatcher.UIThread.Post(() =>
+        {
+            if (!_disposed && _active && Editing && _confirm &&
+                FindControlById("planner-editor-keep") is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } keep)
+                keep.Focus();
+        }, DispatcherPriority.Input);
     }
 
     private async Task EditActionAsync(string action, object? parameter, CancellationToken token)
@@ -283,7 +291,17 @@ internal sealed partial class PlannerWorkspace
             Present();
             return;
         }
-        if (action == "Keep") { Confirm(false); return; }
+        if (action == "Keep")
+        {
+            Confirm(false);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_disposed && _active && Editing && !_confirm &&
+                    FindControlById("planner-editor-remove") is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } remove)
+                    remove.Focus();
+            }, DispatcherPriority.Input);
+            return;
+        }
         if (action == "Remove")
         {
             if (_vm.Get("removeVisible") is true && _vm.Get("removeEnabled") is true) Confirm(true);

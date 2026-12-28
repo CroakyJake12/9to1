@@ -105,6 +105,9 @@ internal sealed partial class PlannerWorkspace
                 order: list.IsArchived ? -1 : activeIndex++, count: _collections.Count);
             row["pick"] = new ListPick(list, capturedOrder);
             row["list"] = true;
+            row["listManageLabel"] = list.IsArchived ? "Restore" : "Edit";
+            row["listManageAccess"] = (list.IsArchived ? "Restore " : "Edit ") + list.Name;
+            row["access"] = row["listManageAccess"] + " · " + count + " task" + (count == 1 ? "" : "s");
             row["listViewLabel"] = _narrow ? "Tasks" : list.IsArchived ? "View archived tasks" : "View tasks";
             row["listViewAccess"] = $"View {(list.IsArchived ? "archived " : "")}tasks in {list.Name}";
             row["moveUpAccess"] = $"Move {list.Name} earlier";
@@ -127,7 +130,7 @@ internal sealed partial class PlannerWorkspace
         _listTarget = null; _schedule = null; _burrow = null;
         _scheduled = _allDay = false;
         Begin("ArchivedTask", task.Title, false,
-            "This task is stored in an archived list. Restore the list from Lists to make changes.");
+            "This task is stored in an archived list. Restore the list from Lists to make changes. Times use " + Zone.Id + ".");
         Set("editTitle", "Archived task");
         Set("showName", false);
         Set("saveVisible", false);
@@ -135,11 +138,11 @@ internal sealed partial class PlannerWorkspace
         var details = new List<string> { target.Collection.Name + " · " + task.Status };
         if (task.Priority != PlannerPriority.None) details.Add("Priority: " + task.Priority);
         if (task.EstimatedMinutes is { } estimate) details.Add("Estimate: " + estimate + " min");
-        if (task.StartsAt is { } start) details.Add("Work starts: " + start.ToLocalTime().ToString("g"));
-        if (task.DueAt is { } due) details.Add("Deadline: " + due.ToLocalTime().ToString("g"));
-        if (task.CompletedAt is { } completed) details.Add("Completed: " + completed.ToLocalTime().ToString("g"));
+        if (task.StartsAt is { } start) details.Add("Work starts: " + TaskDate(start));
+        if (task.DueAt is { } due) details.Add("Deadline: " + TaskDate(due));
+        if (task.CompletedAt is { } completed) details.Add("Completed: " + TaskDate(completed));
         if (task.RecurrenceRule is { } recurrence) details.Add("Recurrence: " + recurrence);
-        if (task.ReminderAt is { } reminder) details.Add("Reminder: " + reminder.ToLocalTime().ToString("g"));
+        if (task.ReminderAt is { } reminder) details.Add("Reminder: " + TaskDate(reminder));
         if (!string.IsNullOrWhiteSpace(task.Notes)) details.Add("Notes\n" + task.Notes);
         Set("readOnlyDetails", string.Join("\n\n", details));
         Set("hasReadOnlyDetails", true);
