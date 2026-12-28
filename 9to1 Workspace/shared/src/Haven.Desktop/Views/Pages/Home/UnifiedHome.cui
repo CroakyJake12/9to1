@@ -27,7 +27,7 @@
                 <Text id="home-brand-name" Text="Home" FontSize="19" FontRole="SectionTitle" VerticalAlignment="Center" />
               </Container>
             </Button>
-            <Button id="home-sidebar-edit" HoverTint="Default" Column="1" Action="home.edit-sidebar" AccessibleName="Customise Home sidebar" Tooltip="Customise sidebar"
+            <Button id="home-sidebar-edit" HoverTint="Outline" Column="1" Action="home.edit-sidebar" AccessibleName="Customise Home sidebar" Tooltip="Customise sidebar"
                     IsVisible="{Binding rail.canEdit}" Width="34" Height="34" Padding="7" CornerRadius="17" Chromeless="True" BorderWidth="0" Background="Transparent" VerticalAlignment="Center">
               <Image id="home-sidebar-edit-icon" Source="icon:edit" Width="17" Height="17" />
             </Button>
