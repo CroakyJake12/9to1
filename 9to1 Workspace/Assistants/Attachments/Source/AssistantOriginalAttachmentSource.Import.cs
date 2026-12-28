@@ -131,7 +131,14 @@ public sealed partial class AssistantOriginalAttachmentSource
                         source.Run(() => { if (ack.Applied) result = ack.Attachment; else declined = ack.Reason; });
                     }
                     catch when (command is not null && IsAcknowledgedOriginalCommandRefusal(command))
-                    { source.AcknowledgeOriginalRefusal(command, IsAcknowledgedOriginalCommandRefusal); declined = "Attachment import was declined."; }
+                    {
+                        // The writer publishes its original acquisition to both
+                        // scopes. Settle the parent's occurrence only when the
+                        // same command AND Home's exact pre-effect proof agree.
+                        source.AcknowledgeOriginalRefusal(command, IsAcknowledgedOriginalCommandRefusal);
+                        source.Run(() => source.AcknowledgeOriginalRefusalOccurrences(_writes.IsAcknowledgedOriginalImportRefusal));
+                        declined = detachedId is null ? "File not attached." : "Attachment kept in your draft.";
+                    }
                 }
             }
             catch (Exception error) { errors.Add(error); }
