@@ -15,7 +15,7 @@ This tool turns that rule into a count that can be watched rather than argued ab
 Donor trees are excluded through `eng/donor-sources.json`, so upstream Avalonia/WPF markup is never counted as
 our violation, and our own markup is never excused as donor material.
 
-Baseline behaviour: foreign files may only fall and CUI documents may only rise. Both directions are checked, so
+Baseline behaviour: exact foreign file paths may only disappear and CUI documents may only rise. Both directions are checked, so
 the tool cannot be satisfied by deleting a CUI document, and a new `.axaml` view is a breach rather than a
 silent addition. A lowered baseline must state the reason.
 
@@ -28,6 +28,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import sys
 from collections import Counter
 from datetime import date
@@ -35,6 +37,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = Path(__file__).resolve().parent / "surface_baselines.json"
+RETIRED = Path(__file__).resolve().parent / "retired_surface_owners.json"
 
 # Machine-readable kind of this record. Tests and gates match on this, never on prose in _reason.
 NATURE = "one-way ratchet baseline: foreign-rendering UI files may only fall, own .cui may only rise"
@@ -117,17 +120,76 @@ def measure() -> dict[str, object]:
 
 def compare(baseline: dict[str, object], now: dict[str, object]) -> list[str]:
     problems: list[str] = []
-    if now["foreign_total"] > baseline["foreign_total"]:
-        added = sorted(set(now["foreign_files"]) - set(baseline.get("foreign_files", [])))
-        problems.append(f"foreign rendering grew {baseline['foreign_total']} -> {now['foreign_total']}; "
-                        f"new: {', '.join(added[:6])}"
-                        + (f" (+{len(added) - 6} more)" if len(added) > 6 else ""))
+    # A same-count swap (or a deletion that masks an addition) is still new legacy rendering.
+    # Require exact path evidence in the baseline, not just a permissive numeric allowance.
+    if not isinstance(baseline.get("foreign_files"), list):
+        problems.append("baseline has no exact foreign path inventory; cannot prove no new legacy rendering")
+    else:
+        added = sorted(set(now["foreign_files"]) - set(baseline["foreign_files"]))
+        if added or now["foreign_total"] > baseline["foreign_total"]:
+            direction = "grew" if now["foreign_total"] > baseline["foreign_total"] else "changed"
+            problems.append(f"foreign rendering {direction} {baseline['foreign_total']} -> {now['foreign_total']}; "
+                            f"new: {', '.join(added[:6])}"
+                            + (f" (+{len(added) - 6} more)" if len(added) > 6 else ""))
     if now["own_cui_total"] < baseline["own_cui_total"]:
         problems.append(f"first-party CUI documents fell {baseline['own_cui_total']} -> "
                         f"{now['own_cui_total']}: CUI surfaces must not be deleted to improve a ratio")
     if now["mirror_cui_total"] < baseline["mirror_cui_total"]:
         problems.append(f"Stage A mirror documents fell {baseline['mirror_cui_total']} -> "
                         f"{now['mirror_cui_total']}: a lost mirror must be explained, not absorbed")
+    return problems
+
+
+def retired_owner_breaches() -> list[str]:
+    """Enforce explicit, reviewed retired source identities, including code-built owners.
+
+    This is a small tombstone list for proven retirements, not a ban on Avalonia/CUI
+    infrastructure or legitimate compatibility hosts. Static references are reported by
+    path and symbol only; absence here does not establish live route or package parity.
+    """
+    try:
+        manifest = json.loads(RETIRED.read_text())
+        paths = manifest["paths"]
+        symbols = manifest["symbols"]
+        if (not isinstance(paths, list) or not paths or not isinstance(symbols, list) or not symbols
+                or any(not isinstance(v, str) or not v for v in paths + symbols)):
+            raise ValueError("invalid retired-owner list")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return [f"retired owner manifest unavailable: {type(exc).__name__}"]
+    problems = []
+    for rel in paths:
+        path = Path(rel)
+        if path.is_absolute() or ".." in path.parts:
+            problems.append("invalid retired path entry")
+        elif (ROOT / path).exists():
+            problems.append(f"retired source returned: {rel}")
+    matcher = re.compile(r"(?<![A-Za-z0-9_])(?:" + "|".join(re.escape(x) for x in symbols)
+                         + r")(?![A-Za-z0-9_])")
+    donors = donor_prefixes()
+    extensions = {".cs", ".cui", ".axaml", ".xaml", ".hui", ".csproj", ".props", ".targets",
+                  ".razor", ".ts", ".tsx", ".js", ".jsx", ".fs", ".vb"}
+    skip = {".git", "bin", "obj", "vendor", "node_modules", "donormirror", "tests", "test", "evidence"}
+    def excluded(path: Path) -> bool:
+        rel = path.relative_to(ROOT).as_posix()
+        return (path.name.lower() in skip or path.name.lower().endswith(".tests")
+                or any(rel == prefix or rel.startswith(prefix.rstrip("/") + "/") for prefix in donors))
+    for root in (ROOT / "9to1 Workspace", ROOT / "apps", ROOT / "framework", ROOT / "eng"):
+        if not root.is_dir():
+            continue
+        for directory, dirs, files in os.walk(root, followlinks=False):
+            parent = Path(directory)
+            dirs[:] = [name for name in dirs if not excluded(parent / name)]
+            for name in files:
+                path = parent / name
+                if path.suffix.lower() not in extensions or path.is_symlink() or excluded(path):
+                    continue
+                try:
+                    found = sorted(set(matcher.findall(path.read_text(encoding="utf-8", errors="replace"))))
+                except OSError:
+                    problems.append(f"could not inspect source for retired owners: {path.relative_to(ROOT).as_posix()}")
+                    continue
+                if found:
+                    problems.append(f"retired owner referenced: {path.relative_to(ROOT).as_posix()}: {', '.join(found)}")
     return problems
 
 
@@ -146,6 +208,14 @@ def main(argv=None) -> int:
         if not args.reason:
             print("REFUSED: recording a new surface baseline needs a reason", file=sys.stderr)
             return 2
+        problems = retired_owner_breaches()
+        if BASELINE.is_file():
+            problems.extend(compare(json.loads(BASELINE.read_text()), now))
+        if problems:
+            print("REFUSED: recording a baseline cannot legitimise new or retired UI owners", file=sys.stderr)
+            for problem in problems:
+                print(f"  - {problem}", file=sys.stderr)
+            return 1
         payload = {"_meaning": "CUI versus foreign-rendering surface counts. A baseline may only fall in foreign "
                                "files and rise in CUI documents; both directions are checked.",
                    "_evidence_level": "static file measurement: no rendering, no run, no acceptance",
@@ -161,7 +231,7 @@ def main(argv=None) -> int:
         print("REFUSED: no surface baseline; run `record --reason ...` after measuring", file=sys.stderr)
         return 2
     baseline = json.loads(BASELINE.read_text())
-    problems = compare(baseline, now)
+    problems = compare(baseline, now) + retired_owner_breaches()
     print(f"own .cui {now['own_cui_total']} (was {baseline['own_cui_total']}) | "
           f"mirror .cui {now['mirror_cui_total']} (was {baseline['mirror_cui_total']}) | "
           f"foreign {now['foreign_total']} (was {baseline['foreign_total']}, "
