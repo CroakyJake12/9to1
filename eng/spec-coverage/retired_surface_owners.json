@@ -5,6 +5,9 @@
     "9to1 Workspace/Files/NativeUI/FilesNativeNavigationIcons.cs",
     "9to1 Workspace/shared/src/Haven.Desktop/Controls/DashboardCard.axaml",
     "9to1 Workspace/shared/src/Haven.Desktop/Controls/DashboardCard.axaml.cs",
+    "9to1 Workspace/shared/src/Haven.Desktop/DynamicUI/ChatAssistantMessage.hui",
+    "9to1 Workspace/shared/src/Haven.Desktop/DynamicUI/ChatToolActivity.hui",
+    "9to1 Workspace/shared/src/Haven.Desktop/DynamicUI/ChatUserMessage.hui",
     "9to1 Workspace/shared/src/Haven.Desktop/Interface/Shell/Pop-Ups/LessonSettingsOverlay.axaml",
     "9to1 Workspace/shared/src/Haven.Desktop/Interface/Shell/Pop-Ups/LessonSettingsOverlay.axaml.cs",
     "9to1 Workspace/shared/src/Haven.Desktop/Services/FilesNativeWindowSession.CanonicalTasks.cs",
@@ -56,6 +59,9 @@
     "StudioHubHavenScene",
     "TextToSpeechPage",
     "TrainingPage",
-    "WorkspaceHomePage"
+    "WorkspaceHomePage",
+    "ChatUserMessage",
+    "ChatAssistantMessage",
+    "ChatToolActivity"
   ]
 }

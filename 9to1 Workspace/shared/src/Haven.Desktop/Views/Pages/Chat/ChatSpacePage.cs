@@ -36,7 +36,10 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     private readonly ChatSpaceCuiBindings _bindings;
     private readonly ChatComposerCuiView _composerView;
     private readonly ChatPermissionCardCuiView _permissionCard;
+    private readonly ChatTranscriptCuiView _transcriptView;
+    private readonly IPlatformShellService? _clipboard;
     private Task? _permissionClose;
+    private Task? _transcriptClose;
     private readonly object _gate = new();
     [ThreadStatic] private static List<ChatSpacePage>? _sourceCallbacks;
     private bool _active;
@@ -55,6 +58,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         RemediationCoordinator? remediations = null)
     {
         _collaborativeRoster = collaborativeRoster;
+        _clipboard = clipboard;
         _teamEditor = teamEditor;
         _teamEditor?.SetConversationId(conversationId);
         _controller = new ChatSpaceController(backend ?? throw new ArgumentNullException(nameof(backend)), clipboard, avatarResolver, remediations);
@@ -80,7 +84,12 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         _composerView = composerView;
         _composerView.BindFileDrop(files => DispatchAsync("chat.attach", new DroppedFiles(files)));
         _permissionCard = new(new ChatPermissionCardBindings(CurrentTeamPermission, ResolveTeamPermissionAsync));
+        _transcriptView = new ChatTranscriptCuiView(DispatchTranscriptActionAsync);
+        _transcriptView.SetContentMaxWidth(820d);
+        _transcriptView.SetReadingInset(0d);
+        _transcriptView.CodeActionRequested += OnTranscriptCodeActionRequested;
         var controlRegistry = new CuiControlRegistry();
+        controlRegistry.BindAuthoredControl("transcript-mount", _ => _transcriptView);
         controlRegistry.BindAuthoredControl("composer-mount", _ => _composerView);
         controlRegistry.BindAuthoredControl("permission-card-mount", _ => _permissionCard);
         if (_teamEditor is not null)
@@ -88,7 +97,11 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         _host = new CuiSceneHost(controlRegistry);
         AutomationProperties.SetAutomationId(this, "ChatSpacePage");
         AutomationProperties.SetName(this, "Chat Space (CUI)");
-        SizeChanged += (_, _) => _bindings.UpdateViewportWidth(Bounds.Width);
+        SizeChanged += (_, _) =>
+        {
+            _bindings.UpdateViewportWidth(Bounds.Width);
+            _transcriptView.SetCompactActions(Bounds.Width > 0 && Bounds.Width / Math.Max(0.5, _transcriptView.InterfaceScale) <= 640);
+        };
         Content = _host;
         InitialConversationId = conversationId;
     }
@@ -168,6 +181,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         // The shared composer mounts its own scene; join its guarded initialization before the
         // host publishes/restores the conversation so no empty mount or late input race is
         // presented as a ready composer.
+        await original.AwaitAsync(_transcriptView.InitializeAsync(token)).ConfigureAwait(false);
         await original.AwaitAsync(_composerView.InitializeAsync(token)).ConfigureAwait(false);
         await original.AwaitAsync(_permissionCard.InitializeAsync(token)).ConfigureAwait(false);
         // A tab reactivation republishes this same controller, including navigation, draft and
@@ -176,6 +190,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         {
             original.DemandPublication();
             _bindings.Refresh();
+            RefreshTranscript();
             _composerView.RefreshSurface();
             RefreshCurrentNavigation();
             RefreshTeamPermission();
@@ -199,6 +214,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 {
                     if (!IsCurrent(generation)) return;
                     _bindings.Refresh();
+                    RefreshTranscript();
                     _composerView.RefreshSurface();
                     RefreshCurrentNavigation();
                     RefreshTeamPermission();
@@ -413,6 +429,101 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             .Where(path => !string.IsNullOrWhiteSpace(path)).ToArray();
     }
 
+    private void RefreshTranscript()
+    {
+        var messages = _bindings.Snapshot.Conversation?.Messages ?? [];
+        var canCopy = IsActionAvailable("chat.copy") == true;
+        var canEdit = IsActionAvailable("chat.edit") == true;
+        var canBranch = IsActionAvailable("chat.branch") == true;
+        var canRegenerate = IsActionAvailable("chat.regenerate") == true;
+        var canDelete = IsActionAvailable("chat.delete") == true;
+        var canForget = IsActionAvailable("chat.forget") == true;
+        var projected = new ChatTranscriptMessage[messages.Count];
+        for (var i = 0; i < messages.Count; i++)
+        {
+            var message = messages[i];
+            var isUser = message.Role == MessageRole.User;
+            var isAssistant = message.Role == MessageRole.Assistant;
+            var speaker = message.SpeakerLabel;
+            var model = message.ModelName?.Trim();
+            var byline = isAssistant && !string.IsNullOrWhiteSpace(model) &&
+                !string.Equals(model, speaker, StringComparison.OrdinalIgnoreCase)
+                ? model : null;
+            var attachments = message.Attachments.Count == 0
+                ? Array.Empty<ChatTranscriptAttachment>()
+                : message.Attachments.Select(item => new ChatTranscriptAttachment(item.Id, item.OriginalName)).ToArray();
+            var citations = message.Citations.Count == 0
+                ? Array.Empty<ChatTranscriptCitation>()
+                : message.Citations.Select(item => new ChatTranscriptCitation(item.Number, item.Title, item.Source)).ToArray();
+            var tools = message.ToolActivities.Count == 0
+                ? Array.Empty<ChatTranscriptToolActivity>()
+                : message.ToolActivities.Select(activity => new ChatTranscriptToolActivity(
+                    activity.Id,
+                    ChatHavenScene.ToolActivityStatus(activity),
+                    activity.Title,
+                    ChatHavenScene.ToolActivityMeta(activity),
+                    activity.Detail,
+                    activity.Succeeded,
+                    activity.HasDeferredInvocations)).ToArray();
+            projected[i] = new ChatTranscriptMessage(
+                message.Id,
+                message.Role,
+                message.Content,
+                speaker,
+                byline,
+                message.AvatarVisible,
+                message.AvatarSource,
+                message.IsStreaming,
+                ProgressHistory: null,
+                StageIcon: null,
+                StageText: message.IsStreaming || message.HasProgress ? message.ProgressLabel : null,
+                Rate: null,
+                attachments,
+                citations,
+                tools,
+                HasGeneratedContent: false,
+                ShowCopy: true, CanCopy: canCopy && !string.IsNullOrWhiteSpace(message.Content),
+                ShowEdit: isUser || message.CanEdit, CanEdit: canEdit && message.CanEdit,
+                ShowReadAloud: false, CanReadAloud: false, ReadAloudTooltip: null,
+                ShowRegenerate: isAssistant || message.CanRegenerate, CanRegenerate: canRegenerate && message.CanRegenerate,
+                ShowBranch: true, CanBranch: canBranch && !message.IsStreaming,
+                ShowSources: false, CanSources: false,
+                ShowDelete: true, CanDelete: canDelete && !message.IsStreaming,
+                ShowForget: true, CanForget: canForget && !message.IsStreaming);
+        }
+        _transcriptView.SetMessages(projected);
+    }
+
+    private ValueTask DispatchTranscriptActionAsync(ChatTranscriptActionRequest request)
+    {
+        var command = request.Action switch
+        {
+            ChatTranscriptAction.Copy => "chat.copy",
+            ChatTranscriptAction.Edit => "chat.edit",
+            ChatTranscriptAction.Branch => "chat.branch",
+            ChatTranscriptAction.Regenerate => "chat.regenerate",
+            ChatTranscriptAction.Delete => "chat.delete",
+            ChatTranscriptAction.Forget => "chat.forget",
+            _ => null
+        };
+        if (command is null || IsActionAvailable(command) != true)
+            return ValueTask.CompletedTask;
+        return DispatchAsync(command, request.MessageId);
+    }
+
+    private void OnTranscriptCodeActionRequested(object? sender, ChatTranscriptCodeActionRequest request)
+    {
+        if (request.Request.Action != CuiMarkdownCodeAction.Copy || string.IsNullOrEmpty(request.Request.Code))
+            return;
+        if (_clipboard is { } service)
+        {
+            _ = service.SetClipboardTextAsync(request.Request.Code, CancellationToken.None);
+            return;
+        }
+        if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+            _ = clipboard.SetTextAsync(request.Request.Code);
+    }
+
     private void OnBindingsPropertyChanged(object? sender, PropertyChangedEventArgs args) =>
         PropertyChanged?.Invoke(this, args);
 
@@ -453,8 +564,11 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         // scene that is retiring, and a failed host close still leaves no live producer.
         _controller.StateChanged -= OnControllerStateChanged;
         _bindings.PropertyChanged -= OnBindingsPropertyChanged;
-        // Start the shared composer's child close now (withdraw its producers and detach its
-        // watchers); the parent joins this exact task during detach.
+        _transcriptView.CodeActionRequested -= OnTranscriptCodeActionRequested;
+        // Start the shared child closes now (withdraw producers and detach watchers); the
+        // parent joins these exact tasks during detach.
+        try { _transcriptClose = _transcriptView.CloseAsync(); }
+        catch (Exception error) { _transcriptClose = Task.FromException(error); }
         try { _composerClose = _composerView.CloseAsync(); }
         catch (Exception error) { _composerClose = Task.FromException(error); }
         try { _permissionClose = _permissionCard.CloseAsync(); }
@@ -463,12 +577,13 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         catch (Exception error) { _hostClose ??= Task.FromException(error); }
         // Start all independent original closes before joining, including if a sibling
         // faults. No failed or missing close can acknowledge physical retirement.
-        return Task.WhenAll(_hostClose, _composerClose, _permissionClose);
+        return Task.WhenAll(_hostClose, _transcriptClose, _composerClose, _permissionClose);
     }
 
     private async Task DetachOriginalPresentationAsync()
     {
         if (_hostClose is not { IsCompletedSuccessfully: true } ||
+            _transcriptClose is not { IsCompletedSuccessfully: true } ||
             _composerClose is not { IsCompletedSuccessfully: true } ||
             _permissionClose is not { IsCompletedSuccessfully: true })
             throw new InvalidOperationException("The original Chat Space host and child closes did not all acknowledge retirement.");
@@ -476,6 +591,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             OwnNestedOriginalSource(() =>
             {
                 _permissionCard.Release();
+                _transcriptView.Dispose();
                 _composerView.Dispose();
                 if (ReferenceEquals(Content, _host)) Content = null;
             })).GetTask());
