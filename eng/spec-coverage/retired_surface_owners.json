@@ -1,0 +1,20 @@
+{
+  "_meaning": "Explicit tombstones for source owners retired after verified migration; do not broaden to CUI rendering infrastructure or reachable platform adapters.",
+  "_evidence": "Verified private Files, Team Chat and Planner retirement branches: 2707558ef, 4f779b824, cb5d33650; Write retirement 8d1e83661. Static prevention is not runtime parity.",
+  "paths": [
+    "9to1 Workspace/Files/NativeUI/FilesNativeNavigationIcons.cs",
+    "9to1 Workspace/shared/src/Haven.Desktop/Services/FilesNativeWindowSession.CanonicalTasks.cs",
+    "9to1 Workspace/shared/src/Haven.Desktop/Services/FilesNativeWindowSession.cs",
+    "9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Chat/HavenChatComposerInputPort.cs",
+    "9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Plan/PlanPage.axaml",
+    "9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Plan/PlanPage.axaml.cs"
+  ],
+  "symbols": [
+    "FilesNativeNavigationIcons",
+    "FilesNativeWindowSession",
+    "RevalidateOriginalFilesWindowPublicationAsync",
+    "HavenChatComposerInputPort",
+    "PlanPage",
+    "AddSharedInkInsertion"
+  ]
+}
