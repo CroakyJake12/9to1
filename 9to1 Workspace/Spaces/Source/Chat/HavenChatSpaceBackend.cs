@@ -8,10 +8,11 @@ namespace HavenOS.Apps.Spaces.Chat;
 /// Thin adapter over Haven's existing Chat repositories and services. It owns no persistence and
 /// delegates every stored mutation to the shared production contracts.
 /// </summary>
-public sealed class HavenChatSpaceBackend : IChatSpaceBackend
+public sealed class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpacePresentationSnapshotOwner
 {
     private readonly IConversationRepository conversations;
     private readonly IConversationProductionRepository production;
+    private readonly ConversationPresentationReader presentationReader;
     private readonly IConversationVersioningService versioning;
     private readonly IMessageAttachmentService attachmentService;
     private readonly IChatSpaceModelCatalog models;
@@ -29,6 +30,7 @@ public sealed class HavenChatSpaceBackend : IChatSpaceBackend
     {
         this.conversations = conversations ?? throw new ArgumentNullException(nameof(conversations));
         this.production = production ?? throw new ArgumentNullException(nameof(production));
+        presentationReader = new(conversations, production);
         this.versioning = versioning ?? throw new ArgumentNullException(nameof(versioning));
         this.attachmentService = attachmentService ?? throw new ArgumentNullException(nameof(attachmentService));
         this.models = models ?? throw new ArgumentNullException(nameof(models));
@@ -183,24 +185,21 @@ public sealed class HavenChatSpaceBackend : IChatSpaceBackend
     public async Task<ChatSpaceConversationData> GetConversationAsync(Guid conversationId, CancellationToken cancellationToken)
     {
         var conversation = await RequireConversationAsync(conversationId, cancellationToken).ConfigureAwait(false);
+        var snapshot = await presentationReader.ReadAsync(conversation,
+            token => RequireConversationAsync(conversationId, token), cancellationToken).ConfigureAwait(false);
+        return new(snapshot.Conversation, snapshot.Messages, snapshot.Attachments, snapshot.Branches, snapshot.Draft)
+        { PresentationSnapshot = snapshot };
+    }
 
-        var current = await production.GetCurrentBranchAsync(conversationId, cancellationToken).ConfigureAwait(false)
-            ?? await production.EnsureRootBranchAsync(conversationId, cancellationToken).ConfigureAwait(false);
-        var messageTask = conversations.GetMessagesAsync(conversationId, cancellationToken);
-        var attachmentTask = production.GetAttachmentsAsync(conversationId, null, cancellationToken);
-        var branchTask = production.GetBranchesAsync(conversationId, cancellationToken);
-        var draftTask = production.GetDraftAsync(conversationId, current.Id, cancellationToken);
-        await Task.WhenAll(messageTask, attachmentTask, branchTask, draftTask).ConfigureAwait(false);
-        var publishedBranch = await production.GetCurrentBranchAsync(conversationId, cancellationToken).ConfigureAwait(false);
-        if (publishedBranch?.Id != current.Id || current.ConversationId != conversationId ||
-            publishedBranch.ConversationId != conversationId ||
-            messageTask.Result.Any(item => item.ConversationId != conversationId) ||
-            attachmentTask.Result.Any(item => item.ConversationId != conversationId) ||
-            branchTask.Result.Any(item => item.ConversationId != conversationId) ||
-            draftTask.Result is { } draft && (draft.ConversationId != conversationId || draft.BranchId != current.Id))
-            throw new InvalidOperationException("The conversation branch changed while its content was loading.");
-        conversation = await RequireConversationAsync(conversationId, cancellationToken).ConfigureAwait(false);
-        return new(conversation, messageTask.Result, attachmentTask.Result, branchTask.Result, draftTask.Result);
+    public async Task DemandPresentationCurrentAsync(ChatSpaceConversationData data, bool requireDraftRevision, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        if (data.PresentationSnapshot is not { } snapshot || snapshot.Conversation != data.Conversation ||
+            !ReferenceEquals(snapshot.Messages, data.Messages) || !ReferenceEquals(snapshot.Attachments, data.Attachments) ||
+            !ReferenceEquals(snapshot.Branches, data.Branches) || snapshot.Draft != data.Draft)
+            throw new InvalidOperationException("The actual Chat Space transcript receipt is unavailable or changed.");
+        await presentationReader.DemandCurrentAsync(snapshot,
+            token => RequireConversationAsync(data.Conversation.Id, token), cancellationToken, requireDraftRevision).ConfigureAwait(false);
     }
 
     public async Task SaveDraftAsync(

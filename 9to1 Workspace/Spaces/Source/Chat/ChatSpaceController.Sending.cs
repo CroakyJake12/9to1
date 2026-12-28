@@ -574,7 +574,7 @@ public sealed partial class ChatSpaceController
                     ChatStreamEventKind.AssistantDelta => current with { Content = current.Content + value.Delta, ProgressLabel = "Writing response…" },
                     ChatStreamEventKind.ThinkingDelta => current with { Thinking = (current.Thinking ?? string.Empty) + value.Thinking, ProgressLabel = "Reasoning…" },
                     ChatStreamEventKind.ToolActivity when value.ToolActivity is { } activity => current with
-                        { ToolActivities = current.ToolActivities.Where(item => item.Id != activity.Id).Append(activity).ToArray(), ProgressLabel = activity.Title },
+                        { ToolActivities = ChatTranscriptMetadata.MergeToolActivity(current.ToolActivities, activity), ProgressLabel = activity.Title },
                     _ => current
                 };
             var merged = conversation.Messages.Select(message => overlay.GetValueOrDefault(message.Id) ?? message).ToList();

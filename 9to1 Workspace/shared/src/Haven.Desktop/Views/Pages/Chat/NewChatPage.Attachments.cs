@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Haven.Application;
 using Haven.Core;
 
 namespace Haven.Desktop.Views.Pages.Chat;
@@ -99,10 +100,19 @@ public sealed partial class NewChatPage
         FocusComposer();
     }
 
-    private Task LoadPendingPersistedAttachmentsAsync(Conversation conversation) => RunChatNestedOriginalAsync(() => LoadPendingPersistedAttachmentsOriginalBodyAsync(conversation));
+    private Task LoadPendingPersistedAttachmentsAsync(Conversation conversation, ConversationPresentationSnapshot? presentation = null) =>
+        RunChatNestedOriginalAsync(() => LoadPendingPersistedAttachmentsOriginalBodyAsync(conversation, presentation));
 
-    private async Task LoadPendingPersistedAttachmentsOriginalBodyAsync(Conversation conversation)
+    private async Task LoadPendingPersistedAttachmentsOriginalBodyAsync(Conversation conversation, ConversationPresentationSnapshot? presentation)
     {
+        // The genuine newer composer revision wins over a held stored read. For
+        // the shared persisted Chat path no stale attachment/catalogue restoration
+        // should clear any newer owner's pending state either.
+        if (presentation is not null &&
+            (Volatile.Read(ref _originalComposerRevision) != _originalDraftRestoreRevision ||
+             _conversation.Id != _originalDraftRestoreConversationId))
+            return;
+
         _pendingAttachmentIds.Clear();
         _persistedAttachments.Clear();
         _attachmentSourcePaths.Clear();
@@ -110,15 +120,34 @@ public sealed partial class NewChatPage
 
         try
         {
-            // Read the newest durable state: a pending older write must settle first so a stale
-            // read can never be restored over newer typed text.
-            Task? pendingDraftWrite;
-            lock (_originalDraftGate) pendingDraftWrite = _originalDraftChain;
-            if (pendingDraftWrite is { IsCompleted: false }) await pendingDraftWrite.ConfigureAwait(false);
-            var branch = await AwaitChatOriginalAsync(_conversationProduction.GetCurrentBranchAsync(conversation.Id, RequireChatOriginal().Token))
+            ConversationBranch branch;
+            ConversationDraft? draft;
+            IReadOnlyList<MessageAttachment>? snapshotAttachments = null;
+            if (presentation is not null)
+            {
+                // Same transactional branch, messages, draft and attachment census
+                // already read for the transcript. Revalidate its current revisions;
+                // never independently find a different current branch for the draft.
+                await AwaitChatOriginalAsync(DemandOriginalPersistedSnapshotCurrentAsync(presentation, conversation));
+                branch = presentation.CurrentBranch;
+                draft = presentation.Draft;
+                snapshotAttachments = presentation.VisibleAttachments();
+                if (Volatile.Read(ref _originalComposerRevision) != _originalDraftRestoreRevision ||
+                    _conversation.Id != _originalDraftRestoreConversationId)
+                    return;
+            }
+            else
+            {
+                // Original compatibility routes retain their existing draft read.
+                Task? pendingDraftWrite;
+                lock (_originalDraftGate) pendingDraftWrite = _originalDraftChain;
+                if (pendingDraftWrite is { IsCompleted: false }) await pendingDraftWrite.ConfigureAwait(false);
+                branch = await AwaitChatOriginalAsync(_conversationProduction.GetCurrentBranchAsync(conversation.Id, RequireChatOriginal().Token))
                          ?? await AwaitChatOriginalAsync(_conversationProduction.EnsureRootBranchAsync(conversation.Id, RequireChatOriginal().Token));
-            RememberOriginalDraftBranch(conversation.Id, branch.Id);
-            var draft = await AwaitChatOriginalAsync(_conversationProduction.GetDraftAsync(conversation.Id, branch.Id, RequireChatOriginal().Token));
+                RememberOriginalDraftBranch(conversation.Id, branch.Id);
+                draft = await AwaitChatOriginalAsync(_conversationProduction.GetDraftAsync(conversation.Id, branch.Id, RequireChatOriginal().Token));
+            }
+            if (presentation is not null) RememberOriginalDraftBranch(conversation.Id, branch.Id);
             if (draft is null) return;
 
             // The SAME canonical draft owns text and pending attachments. Restore the text
@@ -142,13 +171,19 @@ public sealed partial class NewChatPage
             foreach (var id in ids.Where(id => id != Guid.Empty)) _pendingAttachmentIds.Add(id);
             if (_pendingAttachmentIds.Count == 0) return;
 
-            var attachments = await AwaitChatOriginalAsync(_conversationProduction.GetAttachmentsAsync(conversation.Id, messageId: null, RequireChatOriginal().Token));
-            _persistedAttachments.AddRange(attachments.Where(item => _pendingAttachmentIds.Contains(item.Id)));
+            var attachments = snapshotAttachments ??
+                await AwaitChatOriginalAsync(_conversationProduction.GetAttachmentsAsync(conversation.Id, messageId: null, RequireChatOriginal().Token));
+            _persistedAttachments.AddRange(attachments.Where(item => _pendingAttachmentIds.Contains(item.Id) &&
+                (presentation is null || item.MessageId is null && (item.BranchId is null || item.BranchId == branch.Id))));
             _pendingAttachmentIds.IntersectWith(_persistedAttachments.Select(item => item.Id));
             await AwaitChatOriginalAsync(RefreshPersistedAttachmentPromptContextAsync());
         }
         catch (Exception exception) when (exception is IOException or InvalidOperationException or UnauthorizedAccessException)
         {
+            // An invalid receipt in the shared path must not publish a transcript
+            // and a draft from different revisions. Retain the older compatibility
+            // route's existing recoverable attachment status only for that route.
+            if (presentation is not null) throw;
             RetainHandledOriginalChatCause(exception);
             _scene.SetStatus("Pending attachments could not be restored: " + exception.Message);
         }

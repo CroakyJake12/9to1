@@ -23,7 +23,7 @@ public sealed partial class UsageTrackingConversationRepository(
     IModelUsageRepository usageRepository,
     IProviderConfigurationStore configurations,
     IProviderPricingService pricingService,
-    ProviderUsageCaptureBuffer usageCapture) : IConversationRepository, IConversationCreateOnlyRepository, IConversationCurrentBranchBoundRepository, ISpaceConversationSearch, ITemporaryChatSaveRepository
+    ProviderUsageCaptureBuffer usageCapture) : IConversationRepository, IConversationCreateOnlyRepository, IConversationCurrentBranchBoundRepository, IConversationPresentationSnapshotRepository, ISpaceConversationSearch, ITemporaryChatSaveRepository
 {
     /// <summary>
     /// Stores turn started locally so this component can preserve the dependency, cache, or state between member calls.
@@ -67,6 +67,12 @@ public sealed partial class UsageTrackingConversationRepository(
     /// Retrieves messages async for the current operation.
     /// </summary>
     public Task<IReadOnlyList<ChatMessage>> GetMessagesAsync(Guid conversationId, CancellationToken cancellationToken) => inner.GetMessagesAsync(conversationId, cancellationToken);
+    /// <summary>Forward the exact original read-only snapshot; reading history creates
+    /// no input, provider request or usage record.</summary>
+    public Task<ConversationPresentationSnapshot> ReadCurrentPresentationSnapshotAsync(
+        Conversation admittedConversation, ConversationBranch expectedCurrentBranch, CancellationToken cancellationToken) =>
+        inner.ReadCurrentPresentationSnapshotAsync(admittedConversation, expectedCurrentBranch, cancellationToken);
+
     /// <summary>
     /// Retrieves context messages async for the current operation.
     /// </summary>

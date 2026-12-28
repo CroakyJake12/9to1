@@ -195,6 +195,8 @@ public sealed partial class ChatSpaceController
             }
             token.ThrowIfCancellationRequested();
             if (admit is not null) await admit(token).ConfigureAwait(false);
+            if (data is not null && _backend is IChatSpacePresentationSnapshotOwner presentation)
+                await presentation.DemandPresentationCurrentAsync(data, requireDraftRevision: !preserveComposer, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             ChatSpaceViewState next;
             lock (_gate)
@@ -344,6 +346,8 @@ public sealed partial class ChatSpaceController
         var recent = _backend.GetRecentChatsAsync(RecentLimit, token);
         var safety = _backend.GetSafetySnapshotAsync(id, token);
         await Task.WhenAll(data, recent, safety).ConfigureAwait(false);
+        if (_backend is IChatSpacePresentationSnapshotOwner presentation)
+            await presentation.DemandPresentationCurrentAsync(data.Result, requireDraftRevision: !preserveComposer, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         Change(state =>
         {
@@ -366,7 +370,7 @@ public sealed partial class ChatSpaceController
             }).ToArray();
             conversation = conversation with { Messages = messages };
         }
-        var pending = data?.Attachments.Where(item => item.MessageId is null && (item.BranchId is null || item.BranchId == conversation?.CurrentBranchId)).ToArray() ?? [];
+        var pending = (data?.PresentationSnapshot?.VisibleAttachments() ?? data?.Attachments)?.Where(item => item.MessageId is null && (item.BranchId is null || item.BranchId == conversation?.CurrentBranchId)).ToArray() ?? [];
         var modelIndex = Array.FindIndex(_modelDescriptors.ToArray(), item => item.Name.Equals(model, StringComparison.OrdinalIgnoreCase));
         var branchIndex = conversation is null ? -1 : Array.FindIndex(conversation.Branches.ToArray(), item => item.Id == conversation.CurrentBranchId);
         return new(recent.Select(item => new ChatSpaceRecentChat(item.Id, string.IsNullOrWhiteSpace(item.Title) ? "Untitled chat" : item.Title,
