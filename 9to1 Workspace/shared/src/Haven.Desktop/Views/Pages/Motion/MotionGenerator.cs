@@ -25,7 +25,7 @@ namespace Haven.Desktop.Views.Pages.Motion;
 
 internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICuiActionDispatcher, IMotionTimelineSource
 {
-    private static readonly string[] Styles = ["Aurora", "Ember", "Iris"];
+    private static readonly string[] Palettes = ["Aurora", "Ember", "Iris"];
     private static readonly string[] Motions = ["Gentle", "Expressive", "Loop"];
     private static readonly int[] FrameCounts = [12, 20, 32];
     private static readonly int[] TitleLengths = [2, 3, 4, 6];
@@ -99,7 +99,7 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICu
         _loader.SetAppearance(CuiThemeScopeApplier.DetectAppearance());
         _loader.SetBindingContext(_vm); _loader.SetActionDispatcher(this);
         _loader.BindAuthoredControl("motion-viewer", _ => _viewer);
-        Set("styles", Styles); Set("style", 0);
+        Set("styles", Palettes); Set("style", 0);
         Set("movements", Motions); Set("movement", 0);
         Set("lengths", FrameCounts.Select(x => $"{x / 8.0:0.#} s · {x} frames").ToArray()); Set("length", 0);
         Set("durations", TitleLengths.Select(x => $"{x} seconds").ToArray()); Set("duration", 1);
@@ -141,7 +141,7 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICu
         Set("right", compact ? 0 : 1); Set("lower", compact ? 1 : 0);
     }
 
-    private static string Name(MotionGeneratedSource source)
+    private static string SequenceName(MotionGeneratedSource source)
     {
         var value = string.Join(' ', source.Prompt.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         if (value.Length <= 43) return value;
@@ -161,7 +161,7 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICu
             "Uses Frame’s optional SDXS model. Download 981 MB from Hugging Face · CreativeML Open RAIL++-M. Generation runs locally.");
         Set("available", Count > 0); Set("empty", Count == 0);
         Set("idle", !_busy); Set("cancellable", _job is { IsCancellationRequested: false });
-        Set("title", _session?.Project.Generated is { } source ? $"{Name(source)}  ·  Saved v{_session.Project.Revision + 1}" : "New sequence");
+        Set("title", _session?.Project.Generated is { } source ? $"{SequenceName(source)}  ·  Saved v{_session.Project.Revision + 1}" : "New sequence");
         Set("canUndo", _session?.CanUndo == true); Set("canRedo", _session?.CanRedo == true);
         Set("range", Count > 0 ? $"{_first + 1} – {_last + 1}" : "");
         Set("canTrim", Count > 1 && _last >= _first && (_first != 0 || _last != Count - 1));
@@ -170,7 +170,7 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICu
         Set("projects", _recent.Select(p => new Row
         {
             ["id"] = p.ProjectId, ["selected"] = p.ProjectId == _session?.Project.ProjectId,
-            ["name"] = Name(p.Generated!), ["meta"] = $"{p.Generated!.Style} · {p.ModifiedAt.ToLocalTime():d MMM HH:mm}"
+            ["name"] = SequenceName(p.Generated!), ["meta"] = $"{p.Generated!.Style} · {p.ModifiedAt.ToLocalTime():d MMM HH:mm}"
         }).ToArray());
         Set("noRecent", _recent.Count == 0);
         Position();
@@ -347,7 +347,7 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICu
         if (source.Kind == "title")
         {
             Set("heading", source.Prompt); Set("subtitle", source.Ending);
-            Set("style", Array.IndexOf(Styles, source.Style));
+            Set("style", Array.IndexOf(Palettes, source.Style));
             Set("duration", Array.IndexOf(TitleLengths, frames.Length / Rate));
             _panel = "Titles";
         }
@@ -420,7 +420,7 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICu
         if (_panel == "Titles")
         {
             var title = Field("heading"); var sub = Field("subtitle");
-            var style = Choice("style", Styles);
+            var style = Choice("style", Palettes);
             metadata = new(Guid.NewGuid(), "title", title, sub, style, seed, "motion-ribbons", "1", []);
             fps = MotionTitles.Rate; width = MotionTitles.Width; height = MotionTitles.Height;
             var count = fps * Choice("duration", TitleLengths);
