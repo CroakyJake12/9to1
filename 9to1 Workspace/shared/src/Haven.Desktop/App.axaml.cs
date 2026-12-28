@@ -305,11 +305,48 @@ public sealed partial class App : Avalonia.Application
         void Stage(string name) => WriteStartupStageDiagnostic(name + ": +" + stageClock.ElapsedMilliseconds + "ms");
         try
         {
+#if !ANDROID
+            if (_originalLinuxRecoveryHome is null) Stage("chain-begin");
+#else
             Stage("chain-begin");
+#endif
             var services = _services ?? throw new InvalidOperationException("9to1 services have not been initialized.");
             var recovery = _startupRecovery ?? services.GetRequiredService<IStartupRecoveryCoordinator>();
-            var recoveryState = await original.AwaitAsync(AcquireOriginalAppSynchronous(original,
-                () => recovery.BeginStartupAsync(CancellationToken.None)));
+#if !ANDROID
+            // An original process-local Linux host must hold its SAME genuine
+            // Home lease before changing the durable recovery run or ledger.
+            // Another live host is expected refusal, not an unclean startup.
+            if (!await TryAdmitOriginalLinuxRecoveryAsync(original))
+            {
+                Console.Error.WriteLine("[9to1 startup] Actual Home lease refused before recovery admission; no recovery run started.");
+                var refusal = new UnauthorizedAccessException("The original Home lease is unavailable; another live host must not be replaced.");
+                if (!TryInvokeOriginalStartupContinuation(original, () => shell?.SetStartupError(refusal.Message))) return;
+                if (shell is null && _actualUnifiedWorkspace is not null)
+                    TryInvokeOriginalStartupContinuation(original,
+                        () => _actualUnifiedWorkspace.ShowStartupFailureForHost(correlationId, refusal));
+                return; // No recovery write, ledger start, or persistent failure report in another host's run.
+            }
+            if (_originalLinuxRecoveryHome is not null)
+            {
+                Stage("chain-begin-after-home-lease");
+                Stage("home-lease-admitted-before-recovery");
+            }
+#endif
+            var recoveryState = await original.AwaitAsync(AcquireOriginalAppSynchronous(original, () =>
+            {
+#if !ANDROID
+                if (_originalLinuxRecoveryHome is not null) Volatile.Write(ref _originalLinuxRecoveryBeginIssued, true);
+#endif
+                return recovery.BeginStartupAsync(CancellationToken.None);
+            }));
+#if !ANDROID
+            if (_originalLinuxRecoveryHome is not null)
+                AcquireOriginalAppSynchronous(original, () =>
+                {
+                    services.GetRequiredService<WorkspaceSessionCoordinator>().AdmitOriginalSavesAfterHomeRecovery();
+                    return true;
+                });
+#endif
             if (services.GetService<IRuntimeRecoveryLedger>() is { } recoveryLedger)
                 await original.AwaitAsync(AcquireOriginalAppSynchronous(original,
                     () => recoveryLedger.BeginRunAsync(recoveryState.RecentUncleanStarts > 0, CancellationToken.None)));

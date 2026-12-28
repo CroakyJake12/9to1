@@ -14,6 +14,10 @@ internal sealed class HomeNativeLinuxProcessBootstrap : IAsyncDisposable
     private readonly HomeNativeCoreApiSessions _sessions;
     private readonly IAppPaths _paths;
     private readonly IHomeNativeInstalledPeerOriginalActorVerifier? _installedVerifier;
+    // A native App which pre-admitted its original recovery run keeps the SAME
+    // genuine OS lease until its actual final recovery marker has settled. The
+    // bootstrapped Home only borrows it; direct standalone Home bootstraps own theirs.
+    private readonly HomeNativeSessionLease? _applicationLease;
     private readonly CancellationTokenSource _lifetime;
     private readonly object _sync = new();
     private readonly Task _start;
@@ -26,10 +30,12 @@ internal sealed class HomeNativeLinuxProcessBootstrap : IAsyncDisposable
 
     private HomeNativeLinuxProcessBootstrap(HomeNativeServiceSession original,
         HomeNativeCoreApiSessions sessions, IAppPaths paths,
-        IHomeNativeInstalledPeerOriginalActorVerifier? installedVerifier, CancellationToken processLifetime)
+        IHomeNativeInstalledPeerOriginalActorVerifier? installedVerifier, CancellationToken processLifetime,
+        HomeNativeSessionLease? applicationLease)
     {
         _original = original; _sessions = sessions; _paths = paths;
         _installedVerifier = installedVerifier;
+        _applicationLease = applicationLease;
         _lifetime = CancellationTokenSource.CreateLinkedTokenSource(processLifetime);
         var begin = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _start = StartOriginalAsync(begin.Task);
@@ -37,7 +43,7 @@ internal sealed class HomeNativeLinuxProcessBootstrap : IAsyncDisposable
     }
 
     internal static HomeNativeLinuxProcessBootstrap Start(HomeNativeServiceSession original,
-        IAppPaths trustedPaths, CancellationToken processLifetime)
+        IAppPaths trustedPaths, CancellationToken processLifetime, HomeNativeSessionLease? applicationLease = null)
     {
         ArgumentNullException.ThrowIfNull(original);
         ArgumentNullException.ThrowIfNull(trustedPaths);
@@ -54,7 +60,9 @@ internal sealed class HomeNativeLinuxProcessBootstrap : IAsyncDisposable
         var installed = provider.GetService(typeof(IHomeNativeInstalledPeerVerifier)) as IHomeNativeInstalledPeerOriginalActorVerifier;
         if (installed is not null && !sessions.HasOriginalLinuxHostComposition(original.Actors, installed))
             throw new UnauthorizedAccessException("The configured Linux installed-peer verifier must belong to the SAME canonical session issuer and actor source.");
-        return new(original, sessions, trustedPaths, installed, processLifetime);
+        if (applicationLease is not null && !applicationLease.IsHeld)
+            throw new UnauthorizedAccessException("The original application Home lease is no longer held.");
+        return new(original, sessions, trustedPaths, installed, processLifetime, applicationLease);
     }
 
     internal Task OriginalStartTask => _start;
@@ -81,10 +89,19 @@ internal sealed class HomeNativeLinuxProcessBootstrap : IAsyncDisposable
                 ?? throw new UnauthorizedAccessException("The original OS-local Home profile is unavailable.");
             if (actor.AccountId is not null || actor.OrganisationId is not null || string.IsNullOrWhiteSpace(actor.ProfileId))
                 throw new UnauthorizedAccessException("Linux process-local Home requires its actual local OS profile.");
-            _leaseAcquisition = HomeNativeSessionLease.TryAcquireAsync(_original.Actors, _paths, token).AsTask();
-            _lease = await _leaseAcquisition.ConfigureAwait(false)
-                ?? throw new UnauthorizedAccessException("The original Home lease is unavailable; another live host must not be replaced.");
-            if (_lease.ProfileId != actor.ProfileId || actor != await _original.Actors.GetCurrentAsync(token).ConfigureAwait(false))
+            if (_applicationLease is not null)
+            {
+                if (!_applicationLease.IsHeldForOriginal(_original.Actors, _paths, actor))
+                    throw new UnauthorizedAccessException("The application lease is not the actual original Home actor and trusted path.");
+                _lease = _applicationLease; // No reacquisition, different paths, or permission transfer.
+            }
+            else
+            {
+                _leaseAcquisition = HomeNativeSessionLease.TryAcquireAsync(_original.Actors, _paths, token).AsTask();
+                _lease = await _leaseAcquisition.ConfigureAwait(false)
+                    ?? throw new UnauthorizedAccessException("The original Home lease is unavailable; another live host must not be replaced.");
+            }
+            if (!_lease.IsHeld || _lease.ProfileId != actor.ProfileId || actor != await _original.Actors.GetCurrentAsync(token).ConfigureAwait(false))
                 throw new UnauthorizedAccessException("Home profile changed during process lease acquisition.");
             lock (_sync)
             {
@@ -190,7 +207,10 @@ internal sealed class HomeNativeLinuxProcessBootstrap : IAsyncDisposable
         catch (Exception error) { HomeUnixCoreTransport.Add(failures, error); }
         try { await _original.Runtime.DisposeAsync().ConfigureAwait(false); }
         catch (Exception error) { HomeUnixCoreTransport.Add(failures, error); }
-        try { _lease?.Dispose(); } catch (Exception error) { HomeUnixCoreTransport.Add(failures, error); }
+        // The App-level original handle outlives Home shutdown and the provider:
+        // its owner releases only after the real recovery-final acknowledgement.
+        if (_applicationLease is null)
+            try { _lease?.Dispose(); } catch (Exception error) { HomeUnixCoreTransport.Add(failures, error); }
         HomeUnixCoreTransport.Throw(failures);
     }
 }

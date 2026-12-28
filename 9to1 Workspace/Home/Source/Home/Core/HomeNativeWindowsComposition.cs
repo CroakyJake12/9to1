@@ -267,6 +267,19 @@ public sealed partial class HomeNativeWindowsComposition : IAsyncDisposable
         using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(this);
         var actor = await Profiles.GetCurrentAsync(RunOriginalHomeProcessSource, RetainOriginalHomeProcessSource, _process.Token).ConfigureAwait(false)
             ?? throw new UnauthorizedAccessException("The original OS-local Home profile is unavailable.");
+        HomeNativeSessionLease? applicationLease = null;
+        Task<bool>? appAdmission; lock (_sync) appAdmission = _originalLinuxApplicationRecoveryAdmission;
+        if (appAdmission is not null)
+        {
+            if (!await appAdmission.ConfigureAwait(false))
+                throw new UnauthorizedAccessException("The original application Home lease was not admitted.");
+            lock (_sync)
+            {
+                applicationLease = _originalLinuxApplicationRecoveryLease;
+                if (applicationLease is null || !applicationLease.IsHeld || _originalLinuxApplicationRecoveryActor != actor)
+                    throw new UnauthorizedAccessException("The original application Home lease or its exact actor changed.");
+            }
+        }
         Task bootstrapStart;
         lock (_sync)
         {
@@ -275,7 +288,7 @@ public sealed partial class HomeNativeWindowsComposition : IAsyncDisposable
             if (OperatingSystem.IsLinux())
             {
                 _linuxBootstrap = HomeNativeLinuxProcessBootstrap.Start(
-                    new(Services, Runtime, Profiles), _paths, _process.Token);
+                    new(Services, Runtime, Profiles), _paths, _process.Token, applicationLease);
                 bootstrapStart = _originalBootstrapStart = _linuxBootstrap.OriginalStartTask;
             }
             else
@@ -327,6 +340,10 @@ public sealed partial class HomeNativeWindowsComposition : IAsyncDisposable
         if (_originalBootstrapClose is null)
             try { _process.Cancel(); } catch (Exception error) { Add(error); }
         try { if (_start is not null) await _start.ConfigureAwait(false); } catch (Exception error) { Add(error); }
+        // An admitted early application lease remains the original App owner even
+        // after this close. Join acquisition, but never release before final clean.
+        try { if (_originalLinuxApplicationRecoveryAdmission is { } admission) await admission.ConfigureAwait(false); }
+        catch (Exception error) { Add(error); }
         try { if (_originalBootstrapStart is not null) await _originalBootstrapStart.ConfigureAwait(false); }
         catch (Exception error) { Add(error); }
         try { if (_originalBootstrapClose is not null) await _originalBootstrapClose.ConfigureAwait(false); }
