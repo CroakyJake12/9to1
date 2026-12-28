@@ -4,7 +4,7 @@ using Haven.Core.Media;
 namespace Haven.Infrastructure.Media;
 
 /// <summary>GStreamer playback adapter. It binds the native application API directly; it never shells out to gst-launch.</summary>
-public sealed class GStreamerMediaEngine : IMediaEngine
+public sealed partial class GStreamerMediaEngine : IMediaEngine
 {
     private readonly GStreamerNative? _native;
 
@@ -94,7 +94,7 @@ public sealed class GStreamerMediaEngine : IMediaEngine
     private static MediaEngineError Error(MediaEngineErrorCode code, string message, string id, bool retry = false) =>
         new(code, message, "Check the media source and installed GStreamer components, then retry.", id, retry, retry);
 
-    private sealed class GStreamerNative : IDisposable
+    private sealed partial class GStreamerNative : IDisposable
     {
         internal static readonly string[] GesLibraryNames = ["libges-1.0-0.dll", "libges-1.0.so.0", "libges-1.0.dylib"];
         private static readonly string[] LibraryNames = ["gstreamer-1.0-0.dll", "libgstreamer-1.0.so.0", "libgstreamer-1.0.dylib"];

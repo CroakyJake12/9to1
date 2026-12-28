@@ -10,11 +10,13 @@ using SkiaSharp;
 
 namespace Haven.Desktop.Services;
 
+internal sealed record SdxsRequest(string Prompt, string Ending, int Count, string Movement, IProgress<string>? Progress);
+
 /// <summary>CPU adapter for the specific three-graph release in PinnedModelPackage.
 /// Model card and sampling manifest are pinned alongside the graphs. No Python,
 /// custom operators, executable model scripts or external tensor paths are loaded.</summary>
 internal sealed class DulcheSdxs(DulcheMediaPackages packages) :
-    EmbeddedMediaAdapter<ImagineGenerationRequest, byte[]>(new("dulche-onnx", PinnedModelPackage.Sdxs.Id, PinnedModelPackage.Sdxs.Revision), "image"),
+    EmbeddedMediaAdapter<SdxsRequest, byte[][]>(new("dulche-onnx", PinnedModelPackage.Sdxs.Id, PinnedModelPackage.Sdxs.Revision), "image"),
     IImagineGenerationService
 {
     internal static PinnedModelPackage Package => PinnedModelPackage.Sdxs;
@@ -28,12 +30,22 @@ internal sealed class DulcheSdxs(DulcheMediaPackages packages) :
         if (string.IsNullOrWhiteSpace(request.Prompt) || request.Prompt.Length > 1500)
             throw new ArgumentException("Enter a short image description.");
         var seed = request.Seed ?? RandomNumberGenerator.GetInt32(int.MaxValue);
-        var bytes = await SubmitAsync(request, seed, token).ConfigureAwait(false);
+        var frames = await SubmitAsync(new(request.Prompt, "", 1, "Gentle", request.Progress), seed, token).ConfigureAwait(false);
+        var bytes = frames.Single();
         return new(true, "Generated on this device.", ProviderId, Model.ModelId, bytes)
             { Width = 512, Height = 512, Seed = seed, Revision = Model.ArtifactRevision };
     }
 
-    protected override async Task<byte[]> RenderAsync(ImagineGenerationRequest request, int seed, CancellationToken token)
+    internal Task<byte[][]> AnimateAsync(string opening, string ending, int seed, int count, string movement,
+        IProgress<string> progress, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(opening) || opening.Length > 1500 || ending.Length > 1500 ||
+            count is < 2 or > 32 || movement is not ("Gentle" or "Expressive" or "Loop"))
+            throw new ArgumentException("Choose a short opening prompt and a supported animation length.");
+        return SubmitAsync(new(opening.Trim(), ending.Trim(), count, movement, progress), seed, token);
+    }
+
+    protected override async Task<byte[][]> RenderAsync(SdxsRequest request, int seed, CancellationToken token)
     {
         void Stage(string state) { token.ThrowIfCancellationRequested(); request.Progress?.Report(state); }
         Stage("Checking model and memory");
@@ -48,41 +60,79 @@ internal sealed class DulcheSdxs(DulcheMediaPackages packages) :
         var residualScale = sampling.GetProperty("outputCoefficient").GetSingle();
         var timestep = sampling.GetProperty("timestep").GetSingle();
         Stage("Reading the prompt");
-        var tokens = Tokenize(request.Prompt, await packages.ReadAsync(Package, "tokenizer.json", token).ConfigureAwait(false));
-        using var ids = OrtValue.CreateTensorValueFromMemory(tokens, [1, 77]);
-        var states = await InferAsync<float>("text_encoder_fp16.onnx", new() { ["input_ids"] = ids },
-            "encoder_hidden_states", 77 * 768, token).ConfigureAwait(false);
-
-        Stage("Generating the image");
-        var random = new Random(seed);
-        var noise = new Float16[4 * 64 * 64];
-        for (var i = 0; i < noise.Length; i += 2)
+        var tokenizer = await packages.ReadAsync(Package, "tokenizer.json", token).ConfigureAwait(false);
+        float[] start, end;
+        using (var encoder = await LoadAsync("text_encoder_fp16.onnx", token).ConfigureAwait(false))
         {
-            var radius = Math.Sqrt(-2 * Math.Log(1 - random.NextDouble()));
-            var angle = Math.Tau * random.NextDouble();
-            noise[i] = (Float16)(float)(radius * Math.Cos(angle));
-            noise[i + 1] = (Float16)(float)(radius * Math.Sin(angle));
+            float[] Condition(string input)
+            {
+                using var ids = OrtValue.CreateTensorValueFromMemory(Tokenize(input, tokenizer), [1, 77]);
+                return Infer<float>(encoder, new() { ["input_ids"] = ids }, "encoder_hidden_states", 77 * 768, token);
+            }
+            start = Condition(request.Prompt);
+            end = string.IsNullOrWhiteSpace(request.Ending) ? start : Condition(request.Ending);
         }
-        using var sample = OrtValue.CreateTensorValueFromMemory(noise, [1, 4, 64, 64]);
-        using var t = OrtValue.CreateTensorValueFromMemory(new[] { timestep }, [1]);
-        using var embeddings = OrtValue.CreateTensorValueFromMemory(Array.ConvertAll(states, x => (Float16)x), [1, 77, 768]);
-        var predicted = await InferAsync<Float16>("unet_fp16.onnx", new()
-        {
-            ["sample"] = sample, ["timestep"] = t, ["encoder_hidden_states"] = embeddings
-        }, "noise_pred", noise.Length, token).ConfigureAwait(false);
-        var clean = new Float16[noise.Length];
-        for (var i = 0; i < clean.Length; i++)
-            clean[i] = (Float16)(sampleScale * (float)noise[i] + residualScale * (float)predicted[i]);
 
-        Stage("Rendering the full-resolution PNG");
-        using var latent = OrtValue.CreateTensorValueFromMemory(clean, [1, 4, 64, 64]);
-        var image = await InferAsync<Float16>("vae_large_decoder_fp16.onnx", new() { ["latent"] = latent },
-            "image", 512 * 512 * 3, token).ConfigureAwait(false);
-        return Encode(image, token);
+        Stage(request.Count == 1 ? "Generating the image" : "Preparing the sequence");
+        var random = new Random(seed);
+        Float16[] Field()
+        {
+            var field = new Float16[4 * 64 * 64];
+            for (var i = 0; i < field.Length; i += 2)
+            {
+                var radius = Math.Sqrt(-2 * Math.Log(1 - random.NextDouble()));
+                var angle = Math.Tau * random.NextDouble();
+                field[i] = (Float16)(float)(radius * Math.Cos(angle));
+                field[i + 1] = (Float16)(float)(radius * Math.Sin(angle));
+            }
+            return field;
+        }
+        var initial = Field();
+        var drift = Field();
+        var orbit = Field();
+        var frames = new byte[request.Count][];
+        // Reuse the immutable model sessions, not the rendered pixels. Each
+        // time sample runs the UNet and VAE with its own conditioning and a
+        // correlated unit-variance Gaussian field. A loop follows a closed
+        // path and omits the duplicate endpoint.
+        using var unet = await LoadAsync("unet_fp16.onnx", token).ConfigureAwait(false);
+        using var decoder = await LoadAsync("vae_large_decoder_fp16.onnx", token).ConfigureAwait(false);
+        using var t = OrtValue.CreateTensorValueFromMemory(new[] { timestep }, [1]);
+        for (var frame = 0; frame < request.Count; frame++)
+        {
+            if (request.Count > 1) Stage($"Generating frame {frame + 1} of {request.Count} · CPU");
+            token.ThrowIfCancellationRequested();
+            var loop = request.Movement == "Loop";
+            var u = frame / (double)(loop ? request.Count : Math.Max(1, request.Count - 1));
+            var phase = (loop ? Math.Tau : Math.PI) * u;
+            var fade = (float)(.5 - .5 * Math.Cos(phase));
+            var strength = request.Movement == "Expressive" ? .33 : .12;
+            var x = (float)(strength * Math.Sin(phase));
+            var y = (float)(strength * (1 - Math.Cos(phase)));
+            var z = MathF.Sqrt(1 - x * x - y * y);
+            var noise = new Float16[initial.Length];
+            for (var i = 0; i < noise.Length; i++)
+                noise[i] = (Float16)(z * (float)initial[i] + x * (float)drift[i] + y * (float)orbit[i]);
+            var state = new Float16[start.Length];
+            for (var i = 0; i < state.Length; i++) state[i] = (Float16)(start[i] + fade * (end[i] - start[i]));
+            using var sample = OrtValue.CreateTensorValueFromMemory(noise, [1, 4, 64, 64]);
+            using var embeddings = OrtValue.CreateTensorValueFromMemory(state, [1, 77, 768]);
+            var predicted = Infer<Float16>(unet, new()
+            {
+                ["sample"] = sample, ["timestep"] = t, ["encoder_hidden_states"] = embeddings
+            }, "noise_pred", noise.Length, token);
+            var clean = new Float16[noise.Length];
+            for (var i = 0; i < clean.Length; i++)
+                clean[i] = (Float16)(sampleScale * (float)noise[i] + residualScale * (float)predicted[i]);
+            if (request.Count == 1) Stage("Rendering the full-resolution PNG");
+            using var latent = OrtValue.CreateTensorValueFromMemory(clean, [1, 4, 64, 64]);
+            var image = Infer<Float16>(decoder, new() { ["latent"] = latent }, "image", 512 * 512 * 3, token);
+            frames[frame] = Encode(image, token);
+        }
+        return frames;
     }
 
-    private async Task<T[]> InferAsync<T>(string name, Dictionary<string, OrtValue> inputs, string output,
-        int length, CancellationToken token) where T : unmanaged
+    private async Task<InferenceSession> LoadAsync(string name, CancellationToken token)
     {
         var weights = await packages.ReadAsync(Package, name, token).ConfigureAwait(false);
         using var settings = new SessionOptions
@@ -92,7 +142,13 @@ internal sealed class DulcheSdxs(DulcheMediaPackages packages) :
             GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_EXTENDED,
             LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR
         };
-        using var model = new InferenceSession(weights, settings);
+        token.ThrowIfCancellationRequested();
+        return new InferenceSession(weights, settings);
+    }
+
+    private static T[] Infer<T>(InferenceSession model, Dictionary<string, OrtValue> inputs, string output,
+        int length, CancellationToken token) where T : unmanaged
+    {
         token.ThrowIfCancellationRequested();
         using var options = new RunOptions();
         using var registration = token.Register(() => options.Terminate = true);

@@ -540,6 +540,9 @@ public sealed partial class App
                     .Append(ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
                         "wave", "Wave", HavenAppRouteKind.ModeWorkspace, (actor, run) =>
                             new Views.Pages.Wave.WaveGenerator(_services, _home, actor, run)))
+                    .Append(ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
+                        "motion", "Motion", HavenAppRouteKind.ModeWorkspace, (actor, run) =>
+                            new Views.Pages.Motion.MotionGenerator(_services, _home, actor, run)))
                     .Append(ModelWorkspaceAppContentFactory.Voice(_services, _home, _appLifetime, _windowLifetime))
                     .Append(ModelWorkspaceAppContentFactory.Train(_services, _home, _appLifetime, _windowLifetime)), () => IsCurrent);
             var catalogue = _app.RetainOriginalModelCatalogueRegistry(_services.GetRequiredService<IServiceProvider>());
