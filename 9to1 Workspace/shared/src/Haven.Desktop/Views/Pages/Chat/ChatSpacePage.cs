@@ -58,10 +58,12 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         RemediationCoordinator? remediations = null)
     {
         _collaborativeRoster = collaborativeRoster;
-        _clipboard = clipboard;
+        _clipboard = clipboard is null or Haven.Infrastructure.PlatformShellService
+            ? new AvaloniaTopLevelClipboardService(this, clipboard)
+            : clipboard;
         _teamEditor = teamEditor;
         _teamEditor?.SetConversationId(conversationId);
-        _controller = new ChatSpaceController(backend ?? throw new ArgumentNullException(nameof(backend)), clipboard, avatarResolver, remediations);
+        _controller = new ChatSpaceController(backend ?? throw new ArgumentNullException(nameof(backend)), _clipboard, avatarResolver, remediations);
         _readiness = readiness ?? throw new ArgumentNullException(nameof(readiness));
         _work = new(StopOriginalPresentationAsync, DetachOriginalPresentationAsync);
         _bindings = new ChatSpaceCuiBindings(
@@ -489,7 +491,10 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 ShowBranch: true, CanBranch: canBranch && !message.IsStreaming,
                 ShowSources: false, CanSources: false,
                 ShowDelete: true, CanDelete: canDelete && !message.IsStreaming,
-                ShowForget: true, CanForget: canForget && !message.IsStreaming);
+                ShowForget: true, CanForget: canForget && !message.IsStreaming)
+            {
+                ScopeKey = $"team:{_bindings.Snapshot.Conversation?.Id:N}:{_bindings.Snapshot.Conversation?.CurrentBranchId:N}:{message.Id:N}:{speaker}"
+            };
         }
         _transcriptView.SetMessages(projected);
     }
@@ -515,13 +520,56 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     {
         if (request.Request.Action != CuiMarkdownCodeAction.Copy || string.IsNullOrEmpty(request.Request.Code))
             return;
-        if (_clipboard is { } service)
+        _ = CopyCodeAsync(request.Request.Code);
+    }
+
+    private async Task CopyCodeAsync(string code)
+    {
+        try
         {
-            _ = service.SetClipboardTextAsync(request.Request.Code, CancellationToken.None);
-            return;
+            if (_clipboard is { } service)
+                await service.SetClipboardTextAsync(code, CancellationToken.None).ConfigureAwait(false);
         }
-        if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
-            _ = clipboard.SetTextAsync(request.Request.Code);
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            System.Diagnostics.Debug.WriteLine("Team Chat code copy failed: " + error.Message);
+        }
+    }
+
+    /// <summary>Bridges <see cref="IPlatformShellService"/> clipboard operations to this control's
+    /// live Avalonia <see cref="TopLevel.Clipboard"/> instead of the no-op infrastructure stub,
+    /// throwing truthfully when no native clipboard exists so callers never announce fake success.</summary>
+    private sealed class AvaloniaTopLevelClipboardService(Control owner, IPlatformShellService? fallback) : IPlatformShellService
+    {
+        public Task OpenExternalAsync(string url, CancellationToken cancellationToken) =>
+            fallback is not null
+                ? fallback.OpenExternalAsync(url, cancellationToken)
+                : throw new NotSupportedException("Opening external links is unavailable in this host.");
+
+        public Task<string> GetClipboardTextAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Dispatcher.UIThread.InvokeAsync<Task<string>>(async () =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var clipboard = TopLevel.GetTopLevel(owner)?.Clipboard
+                    ?? throw new NotSupportedException("Clipboard access is unavailable in this host.");
+                return await Avalonia.Input.Platform.ClipboardExtensions.TryGetTextAsync(clipboard)
+                    ?? string.Empty;
+            }).GetTask().Unwrap();
+        }
+
+        public Task SetClipboardTextAsync(string text, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Dispatcher.UIThread.InvokeAsync<Task>(async () =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var clipboard = TopLevel.GetTopLevel(owner)?.Clipboard
+                    ?? throw new NotSupportedException("Clipboard access is unavailable in this host.");
+                await clipboard.SetTextAsync(text ?? string.Empty);
+            }).GetTask().Unwrap();
+        }
     }
 
     private void OnBindingsPropertyChanged(object? sender, PropertyChangedEventArgs args) =>

@@ -3,38 +3,60 @@ using Haven.Core;
 
 namespace Haven.Application;
 
+/// <summary>One independently expandable public progress step. Never holds raw hidden
+/// reasoning, prompts, command arguments, file paths or tool payloads.</summary>
+public sealed record ChatProgressStep(
+    string OccurrenceKey,
+    ChatExecutionStage Stage,
+    string Icon,
+    string Title,
+    string? Detail,
+    bool IsActive,
+    bool Succeeded,
+    long Milliseconds);
+
 /// <summary>Only public stage names and elapsed time cross into a view.</summary>
 public sealed class ChatProgressClock
 {
-    private sealed record Reading(ChatExecutionStage Stage, DateTimeOffset At, ChatStageDuration[] Times);
+    private sealed record Reading(Guid OperationId, ChatExecutionStage Stage, DateTimeOffset At, ChatStageDuration[] Times);
     private Reading? _current;
 
     internal void Observe(ChatExecutionSnapshot snapshot)
     {
         var at = DateTimeOffset.UtcNow;
-        Volatile.Write(ref _current, new(snapshot.Stage, at, ChatStageDuration.Capture(snapshot, at)));
+        Volatile.Write(ref _current, new(snapshot.OperationId, snapshot.Stage, at, ChatStageDuration.Capture(snapshot, at)));
     }
 
     public ChatResponseProgress Read(string content)
     {
         if (Volatile.Read(ref _current) is not { } current) return default;
         var elapsed = Math.Max(0, (long)(DateTimeOffset.UtcNow - current.At).TotalMilliseconds);
-        return ChatResponseProgress.Format(current.Times, current.Stage, content, elapsed);
+        return ChatResponseProgress.Format(current.Times, current.Stage, content, elapsed, $"op:{current.OperationId:N}");
     }
 }
 
 public readonly record struct ChatResponseProgress(string? History, string? Symbol, string? Current, string? Rate = null)
 {
+    /// <summary>Ordered per-occurrence public progress steps with stable keys.</summary>
+    public IReadOnlyList<ChatProgressStep>? Steps { get; init; }
+
     public bool Active => !string.IsNullOrEmpty(Current);
 
     public static ChatResponseProgress For(ChatMessage message, ChatExecutionSnapshot? live = null,
         bool streaming = false, long? elapsed = null)
     {
         if (live != null)
-            return Format(ChatStageDuration.Capture(live, DateTimeOffset.UtcNow), live.Stage, message.Content);
+            return Format(ChatStageDuration.Capture(live, DateTimeOffset.UtcNow), live.Stage, message.Content, 0,
+                $"op:{live.OperationId:N}");
 
         if (streaming)
-            return new(null, "💻", Label("Working", Math.Max(0, elapsed ?? 0)));
+        {
+            var title = Label("Working", Math.Max(0, elapsed ?? 0));
+            return new(null, "💻", title)
+            {
+                Steps = [new ChatProgressStep($"msg:{message.Id:N}:live", ChatExecutionStage.Preparing, "💻", title, null, true, true, Math.Max(0, elapsed ?? 0) * 1000)]
+            };
+        }
 
         var result = default(ChatResponseProgress);
         try
@@ -42,7 +64,8 @@ public readonly record struct ChatResponseProgress(string? History, string? Symb
             var data = message.Metadata;
             if (data.TryGetValue("stages", out var value) && value.ValueKind == JsonValueKind.Array &&
                 value.GetArrayLength() <= 128)
-                result = Format(value.Deserialize<ChatStageDuration[]>() ?? [], null, message.Content);
+                result = Format(value.Deserialize<ChatStageDuration[]>() ?? [], null, message.Content, 0,
+                    $"msg:{message.Id:N}");
             if (data.TryGetValue("tokensPerSecond", out var rate) && rate.ValueKind == JsonValueKind.Number &&
                 rate.TryGetDouble(out var speed) && speed is > 0 and < 1_000_000)
                 result = result with { Rate = speed < .05 ? "<0.1 t/s" : $"{speed:0.0} t/s" };
@@ -61,10 +84,18 @@ public readonly record struct ChatResponseProgress(string? History, string? Symb
     private static string Label(string verb, long seconds) => seconds == 0 ? verb : $"{verb} · {Duration(seconds)}";
 
     internal static ChatResponseProgress Format(IReadOnlyList<ChatStageDuration> stages,
-        ChatExecutionStage? current, string content, long elapsed = 0)
+        ChatExecutionStage? current, string content, long elapsed = 0, string scopePrefix = "stages")
     {
         var done = new List<string>();
+        var steps = new List<ChatProgressStep>(stages.Count + 1);
         string? symbol = null, title = null;
+        if (stages.Count >= 128)
+        {
+            const string limitText = "Showing up to the most recent 128 stages.";
+            done.Add(limitText);
+            steps.Add(new ChatProgressStep($"{scopePrefix}:limit-128", ChatExecutionStage.Preparing, string.Empty,
+                limitText, null, false, true, 0));
+        }
         for (var index = 0; index < stages.Count; index++)
         {
             var stage = stages[index];
@@ -95,12 +126,19 @@ public readonly record struct ChatResponseProgress(string? History, string? Symb
                 _ => ("", "", "")
             };
             if (icon.Length == 0) continue;
-            if (active) { symbol = icon; title = Label(action, seconds); }
+            var stepTitle = active ? Label(action, seconds) : $"{past} · {Duration(seconds)}";
+            // Prefer the monotonic per-tracker sequence so bounded 128-entry rollover
+            // never shifts disclosure identity onto a sibling occurrence.
+            var key = stage.OccurrenceSequence > 0
+                ? $"{scopePrefix}:seq:{stage.OccurrenceSequence}"
+                : $"{scopePrefix}:s:{(int)stage.Stage}:i:{index}";
+            var safeDetail = ChatStageDuration.SanitizePublicDetail(stage.Stage, stage.SafeDetail, stage.SafeDetail);
+            steps.Add(new ChatProgressStep(key, stage.Stage, icon, stepTitle, safeDetail, active, stage.Succeeded ?? true,
+                stage.Milliseconds + (active ? elapsed : 0)));
+            if (active) { symbol = icon; title = stepTitle; }
             else done.Add($"{icon} {past} {Duration(seconds)}");
         }
-        if (stages.Count >= 128)
-            done.Insert(0, "Showing up to the most recent 128 stages.");
-        return new(string.Join("\n", done), symbol, title);
+        return new(string.Join("\n", done), symbol, title) { Steps = steps };
     }
 
     private static bool InsideCode(string content)

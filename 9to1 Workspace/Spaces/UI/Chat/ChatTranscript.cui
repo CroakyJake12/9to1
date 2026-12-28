@@ -1,6 +1,6 @@
 <Cui id="spaces.chat.transcript" version="1">
   <Actions>
-    <Action name="transcript.toggle-progress" command="chat.transcript.toggle-progress" parameter="{Binding message.Id}" />
+    <Action name="transcript.toggle-progress-step" command="chat.transcript.toggle-progress-step" parameter="{Binding step.ToggleKey}" />
     <Action name="transcript.toggle-activity" command="chat.transcript.toggle-activity" parameter="{Binding message.Id}" />
     <Action name="transcript.copy" command="chat.transcript.copy" parameter="{Binding message.Id}" />
     <Action name="transcript.edit" command="chat.transcript.edit" parameter="{Binding message.Id}" />
@@ -11,7 +11,7 @@
     <Action name="transcript.forget" command="chat.transcript.forget" parameter="{Binding message.Id}" />
     <Action name="transcript.delete" command="chat.transcript.delete" parameter="{Binding message.Id}" />
   </Actions>
-  <Container id="chat-transcript-root" Type="Vertical Stack" OwnsBackdrop="True" Background="{Resource CuiTransparentBrush}" AccessibleName="Conversation transcript">
+  <Container id="chat-transcript-root" Type="Grid" ColumnSizes="1fr" RowSizes="1fr" OwnsBackdrop="True" Background="{Resource CuiTransparentBrush}" AccessibleName="Conversation transcript">
     <Container id="chat-transcript-scroll" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" FollowAtEnd="True" Padding="0 8 0 0" AccessibleName="Conversation messages">
       <Container id="chat-transcript-column" Type="Vertical Stack" CellGap="18" MaxWidth="{Binding ContentMaxWidth}" HorizontalAlignment="Stretch">
         <Repeat Source="{Binding Messages}" As="message" Key="{Binding message.Id}">
@@ -34,28 +34,50 @@
             </Container>
 
             <Container id="chat-message-body-stack" Type="Vertical Stack" CellGap="10" MaxWidth="{Binding message.MessageMaxWidth}" HorizontalAlignment="{Binding message.MessageAlignment}">
-              <If Condition="{Binding message.HasProgressHistory}">
-                <Container id="chat-message-progress-group" Type="Vertical Stack" CellGap="6">
-                  <Button id="chat-message-progress-toggle" Action="transcript.toggle-progress" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="{Binding ActionHeight}" Padding="8 4" CornerRadius="10" HorizontalAlignment="Left" AccessibleName="{Binding message.ProgressAccessibleName}" Tooltip="Show or hide observed response stages">
-                    <Container Type="Horizontal Stack" CellGap="6" IsHitTestVisible="False">
-                      <Image Source="{Binding message.ProgressIcon}" Width="14" Height="14" VerticalAlignment="Center" />
-                      <Text Text="{Binding message.ProgressToggleLabel}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+              <If Condition="{Binding message.HasProgressSteps}">
+                <Container id="chat-message-progress-steps" Type="Vertical Stack" CellGap="2" Margin="0" HorizontalAlignment="Stretch" AccessibleName="Observed response stages">
+                  <Repeat Source="{Binding message.ProgressSteps}" As="step" Key="{Binding step.Id}">
+                    <Container id="chat-progress-step-row" Type="Vertical Stack" CellGap="2" HorizontalAlignment="Stretch">
+                      <If Condition="{Binding step.HasDetail}">
+                        <Button id="chat-progress-step-toggle" Action="transcript.toggle-progress-step" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="24" Padding="0 2" CornerRadius="6" HorizontalAlignment="Left" AccessibleName="{Binding step.AccessibleName}" Tooltip="Show or hide stage details">
+                          <Container Type="Horizontal Stack" CellGap="6" IsHitTestVisible="False">
+                            <Image Source="{Binding step.ChevronIcon}" Width="12" Height="12" VerticalAlignment="Center" />
+                            <If Condition="{Binding step.HasIcon}">
+                              <Text Text="{Binding step.Icon}" FontSize="12" VerticalAlignment="Center" />
+                            </If>
+                            <Text Text="{Binding step.Title}" FontSize="12" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                          </Container>
+                        </Button>
+                        <If Condition="{Binding step.Expanded}">
+                          <Container id="chat-progress-step-detail" Type="Grid" ColumnSizes="2 1fr" CellGap="8" Margin="5 0 0 2" HorizontalAlignment="Stretch">
+                            <Container Width="2" Background="{Resource CuiLineBrush}" CornerRadius="1" />
+                            <Text Column="1" Text="{Binding step.Detail}" FontSize="12" FontWeight="400" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Stage detail" />
+                          </Container>
+                        </If>
+                      </If>
+                      <If Condition="!{Binding step.HasDetail}">
+                        <Container id="chat-progress-step-static" Type="Horizontal Stack" CellGap="6" Padding="0 2" HorizontalAlignment="Left" AccessibleName="{Binding step.Title}">
+                          <If Condition="{Binding step.HasIcon}">
+                            <Text Text="{Binding step.Icon}" FontSize="12" VerticalAlignment="Center" />
+                          </If>
+                          <Text Text="{Binding step.Title}" FontSize="12" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        </Container>
+                      </If>
                     </Container>
-                  </Button>
-                  <If Condition="{Binding message.ProgressExpanded}">
-                    <Container id="chat-message-progress-detail" Type="Vertical Stack" Padding="10 8" CornerRadius="10" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
-                      <Text Text="{Binding message.ProgressHistory}" FontSize="13" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Observed response stages" />
-                    </Container>
-                  </If>
+                  </Repeat>
                 </Container>
               </If>
 
-              <If Condition="{Binding message.HasLiveStage}">
-                <Container id="chat-message-stage" Type="Horizontal Stack" CellGap="8" AccessibleName="Current response stage">
+              <If Condition="{Binding message.HasLegacyProgressHistory}">
+                <Text id="chat-message-progress-summary" Text="{Binding message.ProgressHistory}" FontSize="12" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Response status" />
+              </If>
+
+              <If Condition="{Binding message.HasStandaloneLiveStage}">
+                <Container id="chat-message-stage" Type="Horizontal Stack" CellGap="6" Padding="0 2" AccessibleName="Current response stage">
                   <If Condition="{Binding message.HasStageIcon}">
-                    <Text Text="{Binding message.StageIcon}" FontSize="14" VerticalAlignment="Center" />
+                    <Text Text="{Binding message.StageIcon}" FontSize="13" VerticalAlignment="Center" />
                   </If>
-                  <Text Text="{Binding message.StageText}" FontSize="13" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Text Text="{Binding message.StageText}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
                 </Container>
               </If>
 

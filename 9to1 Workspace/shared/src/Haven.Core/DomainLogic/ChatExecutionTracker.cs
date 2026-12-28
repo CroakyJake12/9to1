@@ -35,7 +35,12 @@ public sealed record ChatExecutionLogEntry(
     ChatExecutionStage Stage,
     string Summary,
     string? Detail = null,
-    bool Succeeded = true);
+    bool Succeeded = true)
+{
+    /// <summary>Monotonic per-tracker sequence assigned under the tracker gate so
+    /// disclosure identity stays stable across repeated titles and 128-entry rollover.</summary>
+    public long OccurrenceSequence { get; init; }
+}
 
 /// <summary>
 /// Current response progress. The status is hidden for fast responses and becomes visible after two seconds.
@@ -173,11 +178,60 @@ public static class ChatExecutionStageText
 /// command arguments, file paths or tool results enter the timing record.</summary>
 public readonly record struct ChatStageDuration(ChatExecutionStage Stage, long Milliseconds)
 {
+    /// <summary>Stable monotonic per-operation occurrence identity (0 on legacy aggregate-only records).</summary>
+    public long OccurrenceSequence { get; init; }
+
+    /// <summary>Observed stage outcome when recorded; null on legacy aggregate-only records.</summary>
+    public bool? Succeeded { get; init; }
+
+    /// <summary>Explicitly sanitized public product summary/detail only; never raw command args,
+    /// file paths, prompts, tool output or hidden reasoning. Null when unavailable.</summary>
+    public string? SafeDetail { get; init; }
+
+    public static string? SanitizePublicDetail(ChatExecutionStage stage, string? summary, string? detail)
+    {
+        static string? Clean(string? candidate, int maxLength)
+        {
+            if (string.IsNullOrWhiteSpace(candidate)) return null;
+            var text = candidate.Trim().Replace('\r', ' ').Replace('\n', ' ');
+            // Exclude raw command invocations, file paths, or serialized payloads.
+            if (text.StartsWith("Running command:", StringComparison.OrdinalIgnoreCase) ||
+                text.Contains('/', StringComparison.Ordinal) ||
+                text.Contains('\\', StringComparison.Ordinal) ||
+                text.Contains('{', StringComparison.Ordinal) ||
+                text.Contains('}', StringComparison.Ordinal))
+                return null;
+            return text.Length <= maxLength ? text : text[..maxLength] + "…";
+        }
+
+        if (Clean(detail, 160) is { } safeDetail &&
+            safeDetail.StartsWith("Started ", StringComparison.Ordinal) &&
+            !safeDetail.Contains(':', StringComparison.Ordinal))
+            return safeDetail;
+
+        var defaultLabel = ChatExecutionStageText.Get(stage);
+        if (Clean(summary, 200) is { } safeSummary &&
+            !string.Equals(safeSummary, defaultLabel, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(safeSummary, "Writing Response", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(safeSummary, "Loading Model", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(safeSummary, "Loading Context", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(safeSummary, "Selecting Capabilities", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(safeSummary, "Inspecting Code", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(safeSummary, "Running Command", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(safeSummary, "Editing Files", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(safeSummary, "Using Browser", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(safeSummary, "Using Tool", StringComparison.OrdinalIgnoreCase))
+            return safeSummary;
+
+        return null;
+    }
+
     public static ChatStageDuration[] Capture(ChatExecutionSnapshot snapshot, DateTimeOffset now)
     {
         // Keep a bounded sequence rather than aggregating by stage: a second
         // search or tool step is a new observation and must not be merged into
-        // an earlier one. Only public stage IDs and timings are retained.
+        // an earlier one. Retain stable sequence identity and sanitized public
+        // detail only — never command arguments, paths, prompts or reasoning.
         const int maxEntries = 128;
         var durations = new List<ChatStageDuration>();
         var first = Math.Max(0, snapshot.Log.Count - maxEntries);
@@ -189,7 +243,12 @@ public readonly record struct ChatStageDuration(ChatExecutionStage Stage, long M
             if (stage is ChatExecutionStage.Completed or ChatExecutionStage.Cancelled or ChatExecutionStage.Failed)
                 continue;
             var elapsed = Math.Max(0, (long)(end - entry.Timestamp).TotalMilliseconds);
-            durations.Add(new(stage, elapsed));
+            durations.Add(new(stage, elapsed)
+            {
+                OccurrenceSequence = entry.OccurrenceSequence,
+                Succeeded = entry.Succeeded,
+                SafeDetail = SanitizePublicDetail(stage, entry.Summary, entry.Detail)
+            });
         }
         return durations.ToArray();
     }

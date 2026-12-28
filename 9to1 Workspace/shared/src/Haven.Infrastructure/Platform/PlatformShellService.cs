@@ -37,13 +37,15 @@ public sealed class PlatformShellService : IPlatformShellService
 
     /// <summary>
     /// Retrieves clipboard text async for the current operation.
+    /// Infrastructure has no native window clipboard; desktop hosts supply an Avalonia adapter.
     /// </summary>
     public Task<string> GetClipboardTextAsync(CancellationToken cancellationToken) =>
-        Task.FromResult(string.Empty);
+        Task.FromException<string>(new NotSupportedException("Clipboard access is unavailable in this host."));
 
     /// <summary>
     /// Performs set clipboard text asynchronously so I/O does not block the caller's thread.
+    /// Infrastructure has no native window clipboard; desktop hosts supply an Avalonia adapter.
     /// </summary>
     public Task SetClipboardTextAsync(string text, CancellationToken cancellationToken) =>
-        Task.CompletedTask;
+        Task.FromException(new NotSupportedException("Clipboard access is unavailable in this host."));
 }

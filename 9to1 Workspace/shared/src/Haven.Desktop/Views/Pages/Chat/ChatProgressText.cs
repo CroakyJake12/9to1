@@ -10,17 +10,30 @@ internal static class ChatProgressText
     {
         var progress = ChatResponseProgress.For(message, live, streaming, elapsed);
         var rows = new List<string>();
+        var steps = progress.Steps is { Count: > 0 } existing ? new List<ChatProgressStep>(existing) : [];
         if (progress.History is { Length: > 0 } history) rows.Add(history);
         if (live is null && message.Metadata.TryGetValue("chatMemory", out var memory) && memory.ValueKind == JsonValueKind.Object)
         {
+            string? note = null;
+            string? key = null;
             if (memory.TryGetProperty("Unavailable", out var unavailable) && unavailable.ValueKind == JsonValueKind.True)
-                rows.Add("Couldn’t save memory · Check Personalisation");
+            { note = "Couldn’t save memory · Check Personalisation"; key = "unavailable"; }
             else if (memory.TryGetProperty("Saved", out var saved) && saved.ValueKind == JsonValueKind.Object)
-                rows.Add("Memory updated · Settings → Personalisation");
+            { note = "Memory updated · Settings → Personalisation"; key = "saved"; }
             else if (memory.TryGetProperty("Context", out var used) && used.ValueKind == JsonValueKind.Array && used.GetArrayLength() > 0)
-                rows.Add("Used Chat memory");
+            { note = "Used Chat memory"; key = "used"; }
+            if (note is not null && key is not null)
+            {
+                rows.Add(note);
+                steps.Add(new ChatProgressStep($"msg:{message.Id:N}:memory:{key}", ChatExecutionStage.LoadingContext,
+                    string.Empty, note, null, false, key != "unavailable", 0));
+            }
         }
-        return progress with { History = string.Join("\n", rows) };
+        return progress with
+        {
+            History = string.Join("\n", rows),
+            Steps = steps.Count > 0 ? steps : progress.Steps
+        };
     }
 
     // Provider reasoning remains owned by the response stream. Public progress is

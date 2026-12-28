@@ -1011,6 +1011,15 @@ internal sealed partial class ChatHavenScene : IDisposable
                     activity.Detail,
                     activity.Succeeded,
                     activity.HasDeferredInvocations)).ToArray();
+            var progressSteps = !isAssistant || message.Progress.Steps is not { Count: > 0 } rawSteps
+                ? Array.Empty<ChatTranscriptProgressStep>()
+                : rawSteps.Select(step => new ChatTranscriptProgressStep(
+                    step.OccurrenceKey,
+                    step.Icon,
+                    step.Title,
+                    step.Detail ?? string.Empty,
+                    step.IsActive,
+                    step.Succeeded)).ToArray();
             var hasGenerated = _generatedContent.TryGetValue(id, out var elements) && elements.Count > 0;
             projected.Add(new ChatTranscriptMessage(
                 id,
@@ -1036,7 +1045,11 @@ internal sealed partial class ChatHavenScene : IDisposable
                 ShowBranch: true, CanBranch: CanRequestMessageAction(id, ChatMessageAction.Branch),
                 ShowSources: true, CanSources: CanRequestMessageAction(id, ChatMessageAction.Sources),
                 ShowDelete: !isAssistant, CanDelete: CanRequestMessageAction(id, ChatMessageAction.Delete),
-                ShowForget: false, CanForget: false));
+                ShowForget: false, CanForget: false)
+            {
+                ScopeKey = $"ordinary:{id:N}:{speaker}",
+                ProgressSteps = progressSteps
+            });
         }
         TranscriptView.SetMessages(projected);
     }
@@ -1122,16 +1135,16 @@ internal sealed partial class ChatHavenScene : IDisposable
                   <Button Name="ResolveProblems" Column="1" Variant="Ghost" IconKey="life-ring" Width="36px" Height="36px" MinHeight="36px" Padding="0px" Radius="18px" VerticalAlignment="Center" Visibility="Collapsed" />
                   <NativeHost Name="ConversationToolsHost" Column="2" Width="124px" Height="36px" VerticalAlignment="Center" />
                 </Container>
-                <Container Name="ConversationBody" Row="1" Layout="Overlay" Width="100%" Height="100%">
-                  {{(_content is null ? "" : "<NativeHost Name=\"OwnerTranscript\" Width=\"100%\" Height=\"100%\" />")}}
-                  <Container Name="ConversationViewport" Layout="Overlay" Width="100%" Height="100%" Margin="8px 0px 0px 0px" Clip="true">
+                <Container Name="ConversationBody" Row="1" Layout="Grid" Rows="1fr Auto" Width="100%" Height="100%" Gap="8px">
+                  {{(_content is null ? "" : "<NativeHost Name=\"OwnerTranscript\" Row=\"0\" Width=\"100%\" Height=\"100%\" />")}}
+                  <Container Name="ConversationViewport" Row="0" Layout="Overlay" Width="100%" Height="100%" Margin="8px 0px 0px 0px" Clip="true">
                     {{(_content is null ? "<NativeHost Name=\"TranscriptHost\" Width=\"100%\" Height=\"100%\" />" : "")}}
                   </Container>
-                  <Container Name="EmptyState" Layout="Vertical" LayoutParticipation="Overlay" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0px 0px 212px 0px" Gap="8px">
+                  <Container Name="EmptyState" Row="0" Layout="Vertical" LayoutParticipation="Overlay" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0px 0px 48px 0px" Gap="8px">
                     <Text Content="How can I help?" Level="H1" FontSize="24" FontWeight="650" HorizontalAlignment="Center" />
                     <Text Content="" FontSize="13" FontWeight="500" Foreground="TextSecondary" HorizontalAlignment="Center" Visibility="Collapsed" />
                   </Container>
-                  <Container Name="Footer" Layout="Vertical" LayoutParticipation="Overlay" Width="100%" MaxWidth="736px" HorizontalAlignment="Center" VerticalAlignment="End" Gap="6px" ZIndex="10">
+                  <Container Name="Footer" Row="1" Layout="Vertical" Width="100%" MaxWidth="736px" HorizontalAlignment="Center" VerticalAlignment="End" Gap="6px" ZIndex="10">
                   <Container Name="ContextCard" Layout="Vertical" Width="100%" HorizontalAlignment="Center" Gap="6px" Padding="12px 14px" Visibility="Collapsed">
                     <Container Name="ContextHeaderRow" Layout="Horizontal" Width="100%" Gap="8px">
                       <Button Name="ContextToggle" Variant="Ghost" Content="Show context" MinHeight="30px" />
