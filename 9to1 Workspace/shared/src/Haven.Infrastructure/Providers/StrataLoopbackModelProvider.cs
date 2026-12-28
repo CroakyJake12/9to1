@@ -92,8 +92,9 @@ public sealed class StrataLoopbackModelProvider(
         foreach (var item in data.EnumerateArray())
         {
             var id = Text(item, "id");
+            var aliasOf = Text(item, "alias_of");
             if (string.IsNullOrWhiteSpace(id) || id.Length > 1024 ||
-                id != status.Model && Text(item, "alias_of") != status.Model) continue;
+                (!status.AllowsModel(id) && (aliasOf is null || !status.AllowsModel(aliasOf)))) continue;
             if (item.TryGetProperty("status", out var state) && Text(state, "value") is { } value && value != "loaded") continue;
             int? context = null;
             if (item.TryGetProperty("meta", out var meta) && meta.TryGetProperty("n_ctx", out var window) && window.ValueKind == JsonValueKind.Number && window.TryGetInt32(out var actual) && actual > 0) context = actual;
@@ -164,8 +165,11 @@ public sealed class StrataLoopbackModelProvider(
         catch (JsonException) { return false; }
     }
 
-    private sealed record Status(string Endpoint, string Model, bool Loaded, long Started, int? Context, int? InFlight)
-    { public string? Fingerprint => Started > 0 ? Endpoint + "|" + Started + ":" + Model : null; }
+    private sealed record Status(string Endpoint, string Model, bool Loaded, long Started, int? Context, int? InFlight, IReadOnlySet<string> Models)
+    {
+        public string? Fingerprint => Started > 0 ? Endpoint + "|" + Started + ":" + Model : null;
+        public bool AllowsModel(string id) => id == Model || Models.Contains(id);
+    }
     private static async Task<Status> ReadStatusAsync(HttpClient client, CancellationToken token)
     {
         using var response = await client.GetAsync("status", token).ConfigureAwait(false);
@@ -177,7 +181,16 @@ public sealed class StrataLoopbackModelProvider(
         long started = root.TryGetProperty("started", out var start) && start.ValueKind == JsonValueKind.Number && start.TryGetInt64(out var time) ? time : 0;
         int? context = root.TryGetProperty("context", out var ctx) && ctx.TryGetProperty("native", out var native) && native.ValueKind == JsonValueKind.Number && native.TryGetInt32(out var count) && count > 0 ? count : null;
         int? inFlight = root.TryGetProperty("activity", out var activity) && activity.TryGetProperty("in_flight", out var flight) && flight.ValueKind == JsonValueKind.Number && flight.TryGetInt32(out var requests) && requests >= 0 ? requests : null;
-        return new(client.BaseAddress!.AbsoluteUri, model, loaded.GetBoolean(), started, context, inFlight);
+        var extraModels = new HashSet<string>(StringComparer.Ordinal) { model };
+        if (root.TryGetProperty("models", out var modelsEl) && modelsEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var entry in modelsEl.EnumerateArray())
+            {
+                if (entry.ValueKind == JsonValueKind.String && entry.GetString() is { Length: > 0 and <= 1024 } extra)
+                    extraModels.Add(extra);
+            }
+        }
+        return new(client.BaseAddress!.AbsoluteUri, model, loaded.GetBoolean(), started, context, inFlight, extraModels);
     }
     private static string? Text(JsonElement element, string property) => element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 }
