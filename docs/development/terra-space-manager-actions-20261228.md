@@ -98,3 +98,64 @@ route receipts. No model/provider calls or live data. This is source-only, not
 runtime/compile verified. An old standalone synthetic scene test assumes rows can
 render before a selected Space and therefore is not an acceptance model for the
 new exact-scoped behavior; no code-test suite was edited or run.
+
+## Ordinary native details use the canonical Builder draft (third source increment)
+
+The old `NativeSpacesPage.OnSaveRequested` copied an entire cached record into
+unconditional `UpdateAsync`. It now submits only the exact captured local editor
+projection and original registered Space/draft/active revisions to the same
+`SpaceRegistry.SaveDraftAsync` / `ActivateDraftAsync` used by
+`SpaceBuilderController` and its CUI host. Existing saved Builder drafts are loaded
+into the native editor explicitly; unrepresented configuration fields are
+preserved. A deliberate local model edit updates the historical model identifier
+and canonical model policy while preserving provider/capability constraints; an
+unrelated edit does not overwrite those identifiers. Saving an ordinary draft
+never activates it. The explicit Activate action uses the same exact actor's
+registered `OriginalSpaceDraftActivationValidator` when actually composed via
+`MainView.OpenSpacesAsync`; otherwise only the registry's existing restrictive
+dependency-free activation pathway is offered. No new grant or validation override.
+
+The remaining legacy native generated-surface and built-in details are retained
+as an explicitly labeled **Save active legacy configuration**, not falsely
+presented as canonical activation. Their new narrow existing-store write method
+accepts only seven original editor fields, exact Space, draft and active revision,
+no saved Builder draft, no archived/shared record, original built-in protections,
+and an actual selected legacy route. The generated surface owner must be present
+for a non-null legacy surface. Registry, canonical activation, and actual template
+owner checks are not relaxed. Canonical activation of shares/generated surfaces is
+still refused truthfully; a saved draft with those features is retained, not
+published by a direct active fallback. The old raw Save observer is retained only
+for internal source compatibility; the production page subscribes exclusively to
+the exact typed `SaveObservedRequested`. Legacy layout/graph and generated-surface
+validator parity remain required before retirement. Legacy active file or layout
+operations refuse an already observed pending canonical draft; no cross-process
+exclusive ownership fence has been invented (concurrent other hosts remain the
+scope of the broader membership/retirement work).
+
+Local details now track the actual editor baseline, uncommitted example/suggestion
+inputs and exact edit revision. Refresh, Space selection, catalogue/create/fork,
+archive and active file/layout mutation do not silently replace dirty local fields.
+Deactivation retains the local draft; reactivation doesn't reload over it. Save or
+Activate publishes only the receipt for the exact selected editor; later local
+keystrokes are preserved and remain dirty. The explicit local Discard action reloads
+the saved version only if the original editor revision is still current; it does
+not erase a persisted canonical draft. Only an isolated, exact scoped typed revision
+conflict is classified as a reversible stale-draft refusal; mixed/unexpected original
+failures remain retained. Native manager joins the same retained document pre-close
+cohort including inactive/retained page identities. A dirty or unsettled manager
+refuses close and guides the user back to explicit Save/Discard; no early implicit
+save/discard, automatic close, or duplicate close modal. This is the no-loss
+preflight prerequisite, not a claim of full CUI Builder Save/Discard/Cancel decision
+host parity. The native manager's prior public constructor remains compatible.
+
+Future actual disposable acceptance: normal native custom edit → Save draft (active
+unchanged) → cold reopen/real Builder shows exact same draft → explicit Activate
+with exact active/draft revisions and no provider dispatch; old/stale edit refusal;
+new keystrokes during actual save retained; A→B selection/archive/refresh/close
+refuses dirty replacement, then explicit local Discard reloads only original saved
+version; failed/unsupported activation keeps both saved draft/active version;
+legacy already-supported generated-surface/built-in edit preserves protections and
+functional preview; actual shell tab/window preflight refuses dirty inactive page
+and permits a clean closed original. Unavailable alternate host should show honest
+refusal. No code-test suite added or run; no SDK/runtime/UI verification in this
+source-only checkpoint.

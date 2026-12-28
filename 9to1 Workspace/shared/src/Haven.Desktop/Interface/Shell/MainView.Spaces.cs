@@ -19,6 +19,13 @@ public sealed partial class MainView
 
     private async Task OpenSpacesAsync()
     {
+        var services = Haven.Desktop.App.Services;
+        // Native and authored Builder share the exact registered owner. An
+        // alternate host with no such owner keeps the same restricted
+        // dependency-free activation path, never a substituted validator.
+        ISpaceDraftActivationValidator? validator = services is not null &&
+            ReferenceEquals(services.GetService<SpaceRegistry>(), SpacesRegistry)
+            ? new OriginalSpaceDraftActivationValidator(services, SpacesRegistry) : null;
         _spacesPage ??= new NativeSpacesPage(
             SpacesRegistry,
             new SpaceGeneratedSurfaceRenderer(
@@ -35,7 +42,9 @@ public sealed partial class MainView
             launchSpace: LaunchSpaceAsync,
             manageLayout: OpenSpaceLayoutAsync,
             conversations: _conversations,
-            openConversation: OpenSpaceConversationAsync);
+            openConversation: OpenSpaceConversationAsync,
+            activationValidator: validator,
+            reportCloseRefusal: reason => _notifications.Show("Space details", reason, ToastKind.Warning, TimeSpan.FromSeconds(6)));
 
         AddOrSelectTab("spaces", "Spaces", _spacesPage, false, HavenSurface.Spaces);
         await _spacesPage.ActivateAsync(CancellationToken.None);
