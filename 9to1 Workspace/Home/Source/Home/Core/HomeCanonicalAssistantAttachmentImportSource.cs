@@ -22,6 +22,9 @@ public sealed partial class HomeCanonicalAssistantAttachmentImportSource : ICano
     private readonly HomeLocalProfileIdentity _profiles;
     private readonly ResourceAuthorizationService _resources;
     private readonly HomeResourceOperationBroker _broker;
+    /// <summary>Optional presentation of the exact pending request. Only
+    /// the subsequent observation from the issuing broker can grant it.</summary>
+    public Func<string, string, CancellationToken, Task>? PresentReview { private get; init; }
     private readonly HomePermissionTrustService _permissions;
     private readonly ICanonicalAttachmentImportSource _creator;
     private readonly object _gate = new();
@@ -280,6 +283,14 @@ public sealed partial class HomeCanonicalAssistantAttachmentImportSource : ICano
             }
             finally { _originalReviewPrepared.TrySetResult(null); }
             await DemandReviewNotWithdrawn(sources).ConfigureAwait(false);
+            if (observed.Request is { State: HomePermissionRequestState.PendingApproval } pending &&
+                pending.RequestId == _review.RequestId && owner.PresentReview is { } present)
+            {
+                await sources.Read(() => present(pending.RequestId, _originalMutation.Attachment.OriginalName, token)).ConfigureAwait(false);
+                await DemandReviewNotWithdrawn(sources).ConfigureAwait(false);
+                observed = await sources.Read(() => owner._broker.ObservePreparedReviewWithinOriginalSourceAsync(
+                    _review, sources.Scope, sources.Retain, token, originalPermissionSources: true)).ConfigureAwait(false);
+            }
             for (var poll = 0; observed.Request?.State == HomePermissionRequestState.PendingApproval && poll < 300; poll++)
             {
                 DemandLive(); await sources.Read(() => Task.Delay(TimeSpan.FromSeconds(1), token)).ConfigureAwait(false);

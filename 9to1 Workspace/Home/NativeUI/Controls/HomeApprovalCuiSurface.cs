@@ -504,6 +504,9 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             _ when localTools => "Connect this device’s 9to1 library?",
             { TargetAppId: "assistants", ActionName: HomeCapabilityCatalogueInitializationWriteSource.WriteAction }
                 => "Add built-in tools?",
+            { TargetAppId: "assistants", ActionName: HomeCanonicalAssistantAttachmentReadSource.ReadAction } => "Read this file for your Assistant?",
+            { TargetAppId: "assistants", ActionName: HomeCanonicalAssistantAttachmentImportSource.ImportAction } => "Attach this file to the draft?",
+            { TargetAppId: "assistants", ActionName: HomeCanonicalAssistantAttachmentImportSource.DetachAction } => "Remove this attachment?",
             { TargetAppId: "write", ActionName: "write.library.read" } => "Show Write documents?",
             { TargetAppId: "boards", ActionName: "boards.library.read" } when selected is null => "Show Boards notebooks?",
             { TargetAppId: "boards", ActionName: "boards.library.read" } => "Open this notebook?",
@@ -524,6 +527,9 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             "home.profile.importStore" => "Link the existing Write and Boards library on this device to the current profile.",
             "write.library.read" => "Show titles and document details in this Library tab. Document contents require a separate decision.",
             "boards.library.read" when selected is null => "Show notebook titles and details in this Library tab. Contents require a separate decision.",
+            HomeCanonicalAssistantAttachmentReadSource.ReadAction or HomeCanonicalAssistantAttachmentImportSource.ImportAction
+                or HomeCanonicalAssistantAttachmentImportSource.DetachAction =>
+                    selected is null ? preview : "“" + selected + "”\n" + preview,
             _ when selected is not null => "Open “" + selected + "” in " + (request.Scope.TargetAppId == "write" ? "Write." : "Boards."),
             _ => preview
         });

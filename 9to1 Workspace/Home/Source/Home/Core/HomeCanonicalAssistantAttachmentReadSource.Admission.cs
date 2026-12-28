@@ -78,6 +78,15 @@ public sealed partial class HomeCanonicalAssistantAttachmentReadSource
                     }).ConfigureAwait(false);
                 }
                 finally { _prepared.TrySetResult(null); }
+                if (observed.Request is { State: HomePermissionRequestState.PendingApproval } pending &&
+                    pending.RequestId == _review!.RequestId && owner.PresentReview is { } present)
+                {
+                    await DemandNotWithdrawn().ConfigureAwait(false);
+                    await ReadVoid(_sources, () => present(pending.RequestId, _file!.OriginalName, token)).ConfigureAwait(false);
+                    await DemandNotWithdrawn().ConfigureAwait(false);
+                    observed = await _sources.ReadAsync(() => owner._broker.ObservePreparedReviewWithinOriginalSourceAsync(
+                        _review, _sources.Run, _sources.Retain, token, originalPermissionSources: true)).ConfigureAwait(false);
+                }
                 for (var poll = 0; observed.Request?.State == HomePermissionRequestState.PendingApproval && poll < 300; poll++)
                 {
                     await DemandNotWithdrawn().ConfigureAwait(false);

@@ -41,15 +41,20 @@ public sealed partial class AssistantsNativeCuiSurface
         var picker = _attachmentPicker ?? throw new InvalidOperationException("File selection is unavailable in this window.");
         var binding = _controller.Snapshot.ConversationBinding ?? throw new InvalidOperationException("Open a conversation first.");
         var generation = PresentationGeneration;
-        PublishSynchronous(() => { Bindings.SetAttachmentBusy(true); Bindings.SetAttachmentStatus("Choose a registered text, DOCX, PPTX or XLSX file from Files."); });
+        PublishSynchronous(() => { Bindings.SetConversationStatus(""); Bindings.SetAttachmentBusy(true); Bindings.SetAttachmentStatus("Choose a registered text, DOCX, PPTX or XLSX file from Files."); });
         try
         {
             await SaveDraftAsync(token);
             if (!IsPresentationCurrent(binding, generation)) return;
             var path = drop?.Path ?? await SourceAsync(() => picker.PickOriginalAttachmentWithinSourceAsync(
                 AttachmentPickerScope, RetainOriginalAttachmentPickerTask, token));
-            if (!IsPresentationCurrent(binding, generation) || path is null) return;
-            PublishSynchronous(() => Bindings.SetAttachmentStatus("Review access and attachment import in Home. Your draft is saved."));
+            if (!IsPresentationCurrent(binding, generation)) return;
+            if (path is null)
+            {
+                PublishSynchronous(() => Bindings.SetAttachmentStatus(""));
+                return;
+            }
+            PublishSynchronous(() => Bindings.SetAttachmentStatus("Your draft is saved. Review the file in Home."));
             await SourceAsync(() => _controller.ImportAttachmentAsync(path,
                 AssistantDraftAttachmentProjection.CurrentBranch(_controller.Snapshot.Conversation), token));
             if (!IsPresentationCurrent(binding, generation)) return;
@@ -73,7 +78,7 @@ public sealed partial class AssistantsNativeCuiSurface
         if (row is null) return;
         var binding = _controller.Snapshot.ConversationBinding ?? throw new InvalidOperationException("Open a conversation first.");
         var generation = PresentationGeneration;
-        PublishSynchronous(() => { Bindings.SetAttachmentBusy(true); Bindings.SetAttachmentStatus("Review removal from this draft in Home. The original file will be kept."); });
+        PublishSynchronous(() => { Bindings.SetConversationStatus(""); Bindings.SetAttachmentBusy(true); Bindings.SetAttachmentStatus("Review removal from this draft in Home. The original file will be kept."); });
         try
         {
             await SaveDraftAsync(token);
@@ -83,6 +88,11 @@ public sealed partial class AssistantsNativeCuiSurface
             await SourceAsync(() => _controller.RemoveAttachmentAsync(row.Original.Id, token));
             if (!IsPresentationCurrent(binding, generation)) return;
             await RefreshOriginalAttachmentsAsync(binding, generation, "Attachment removed from the saved draft. Original file kept.", token);
+        }
+        catch
+        {
+            if (IsPresentationCurrent(binding, generation)) PublishSynchronous(() => Bindings.SetAttachmentStatus(""));
+            throw;
         }
         finally
         {

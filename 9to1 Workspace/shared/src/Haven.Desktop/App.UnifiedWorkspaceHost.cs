@@ -1917,8 +1917,20 @@ public sealed partial class App
             }).ConfigureAwait(false);
         }
 
-        private async Task PresentHomeLibraryReviewAsync(HomeNativeApprovalWindowOwner approvals,
-            HomePermissionAuthorization authorization, CancellationToken token, string? title = null)
+        private Task PresentHomeLibraryReviewAsync(HomeNativeApprovalWindowOwner approvals,
+            HomePermissionAuthorization authorization, CancellationToken token, string? title = null) =>
+            PresentExactFileReviewAsync(approvals, authorization.RequestId, token, title);
+
+        internal Task PresentAttachmentReviewAsync(string id, string name, CancellationToken token)
+        {
+            var approvals = _services.GetRequiredService<HomeNativeApprovalWindowOwner>();
+            if (!approvals.IsBoundToOriginalComposition(_home))
+                throw new UnauthorizedAccessException("The original Home approval surface is unavailable.");
+            return PresentExactFileReviewAsync(approvals, id, token, name);
+        }
+
+        private async Task PresentExactFileReviewAsync(HomeNativeApprovalWindowOwner approvals,
+            string requestId, CancellationToken token, string? title)
         {
             var originals = new CloudflareOriginalTaskLedger(); originals.BindOriginalOwner(this);
             originals.BindOriginalCallerCallback(body => CloudflareOriginalExecutionGuard.InvokeOriginal(this,
@@ -1929,15 +1941,15 @@ public sealed partial class App
                     () =>
                     {
                         DemandCurrent();
-                        return approvals.PresentLibraryReviewAsync(_actualWindow, authorization.RequestId, token,
-                            _homeTheme?.Context ?? throw new InvalidOperationException("Library needs its original theme."), title);
+                        return approvals.PresentLibraryReviewAsync(_actualWindow, requestId, token,
+                            _homeTheme?.Context ?? throw new InvalidOperationException("File review needs its original theme."), title);
                     }).GetTask());
                 var actual = await originals.AwaitAsync(dispatch).ConfigureAwait(false);
                 var decision = await originals.AwaitAsync(actual).ConfigureAwait(false);
-                if (_actor is not { } current || !decision.MatchesRequest(authorization.RequestId, current))
+                if (_actor is not { } current || !decision.MatchesRequest(requestId, current))
                     throw new InvalidDataException("The Home review belongs to another request or profile.");
-                // This records no grant: the original Notes admission still checks the broker
-                // decision through BeginLibrarySnapshot, including dismissal or explicit denial.
+                // The original Notes or attachment owner checks the broker
+                // decision separately, including dismissal or explicit denial.
                 return true;
             }).ConfigureAwait(false);
         }

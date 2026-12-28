@@ -81,8 +81,13 @@ public sealed partial class App
             processing.BindOriginalContentSource(content);
             var source = _actualAssistantAttachments = new(factory, conversations, provider.GetRequiredService<ConversationProductionRepository>(),
                 _actualAssistantSqliteStore!, home.Profiles, home.Ownership, files, content, processing);
-            var reads = _actualAssistantAttachmentReads = new(home.StateStore, home.Profiles, home.Resources, home.Broker, home.Permissions, files);
-            var imports = _actualAssistantAttachmentImports = new(home.StateStore, home.Profiles, home.Resources, home.Broker, home.Permissions, source);
+            Task Review(string id, string name, CancellationToken token) =>
+                (_actualUnifiedWorkspace ?? throw new InvalidOperationException("Open Haven to review this file."))
+                    .PresentAttachmentReviewAsync(id, name, token);
+            var reads = _actualAssistantAttachmentReads = new(home.StateStore, home.Profiles, home.Resources, home.Broker, home.Permissions, files)
+                { PresentReview = Review };
+            var imports = _actualAssistantAttachmentImports = new(home.StateStore, home.Profiles, home.Resources, home.Broker, home.Permissions, source)
+                { PresentReview = Review };
             source.BindOriginalHomeSources(reads, imports);
             var chat = provider.GetRequiredService<ChatSessionService>();
             var tasks = provider.GetRequiredService<TaskExecutionCoordinator>();

@@ -15,6 +15,9 @@ public sealed partial class HomeCanonicalAssistantAttachmentReadSource : ICanoni
     private readonly FileHomeCoreStateStore _store;
     private readonly HomeLocalProfileIdentity _profiles;
     private readonly HomeResourceOperationBroker _broker;
+    /// <summary>Optional presentation of the exact pending request. Only
+    /// the subsequent observation from the issuing broker can grant it.</summary>
+    public Func<string, string, CancellationToken, Task>? PresentReview { private get; init; }
     private readonly HomePermissionTrustService _permissions;
     private readonly ICanonicalAttachmentOriginalSelectionSource _selections;
     private readonly object _gate = new();
