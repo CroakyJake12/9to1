@@ -34,7 +34,25 @@ public sealed partial class WritePage
         AppAiRequestState.CapturingContext or AppAiRequestState.Generating or AppAiRequestState.WaitingForApproval
         or AppAiRequestState.ExecutingAction;
 
+    internal InvalidDataException? AssistantStartupError { get; private set; }
+
     internal async Task BindDocumentAssistantAsync(IAppAiCoordinatorFactory factory, DesktopCloudModels cloud,
+        ICuiSceneReadiness readiness, CuiThemePreferenceContext? theme, CancellationToken token)
+    {
+        try { await MountDocumentAssistantAsync(factory, cloud, readiness, theme, token); }
+        catch (InvalidDataException failure) when (ReferenceEquals(Content, Scene) && !token.IsCancellationRequested)
+        {
+            // An invalid optional scene never obtained the document or an
+            // action. Drain its actual owners before continuing without it.
+            AssistantStartupError = failure;
+            StopDocumentAssistant();
+            await CloseDocumentAssistantAsync(failure);
+            token.ThrowIfCancellationRequested();
+            System.Diagnostics.Trace.TraceWarning("Write opened without the optional assistant after a scene load failure.");
+        }
+    }
+
+    private async Task MountDocumentAssistantAsync(IAppAiCoordinatorFactory factory, DesktopCloudModels cloud,
         ICuiSceneReadiness readiness, CuiThemePreferenceContext? theme, CancellationToken token)
     {
         Dispatcher.UIThread.VerifyAccess();
@@ -195,24 +213,37 @@ public sealed partial class WritePage
         _assistantLife?.Cancel();
     }
 
-    private async Task CloseDocumentAssistantAsync()
+    private Task CloseDocumentAssistantAsync() => CloseDocumentAssistantAsync(null);
+
+    private async Task CloseDocumentAssistantAsync(InvalidDataException? startup)
     {
         Dispatcher.UIThread.VerifyAccess();
         if (_assistantLife is null) return;
         Scene.SizeChanged -= OnEditorWidthChanged;
         SizeChanged -= OnAssistantSizeChanged;
         _route.PresentationChanged -= DocumentPresentationChanged;
+        List<Exception> failures = [];
         try { if (_documentComposer is not null) await _documentComposer.CloseAsync(); }
-        finally
+        catch (Exception error) { failures.Add(error); }
+        try { if (_documentBar is not null) await _documentBar.CloseOriginalAsync(); }
+        catch (Exception error)
         {
-            try { if (_documentBar is not null) await _documentBar.CloseOriginalAsync(); }
-            finally
-            {
-                _documentBridge?.Dispose();
-                _documentAi?.Dispose();
-                _assistantLife.Dispose();
-                _assistantLife = null;
-            }
+            // The guarded host rethrows its originally recorded Show error.
+            // Only acknowledge that exact object. Preserve every other failure.
+            if (!ReferenceEquals(error, startup)) failures.Add(error);
+        }
+        _documentBridge?.Dispose();
+        _documentAi?.Dispose();
+        _assistantLife.Dispose();
+        _documentComposer = null;
+        _documentBridge = null;
+        _documentAi = null;
+        _documentBar = null;
+        _assistantLife = null;
+        if (failures.Count != 0)
+        {
+            if (startup is not null) failures.Insert(0, startup);
+            throw new AggregateException("Write could not close the assistant.", failures);
         }
     }
 }

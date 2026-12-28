@@ -542,6 +542,14 @@ internal sealed partial class WordWriteHavenScene
     private void ShowPopup(HavenElement anchor, IReadOnlyList<PopupMenuItem> items, string name, string accessibleName)
     {
         var popup = new PopupMenu(anchor, Root, items, menuWidth: 258, accessibleName: accessibleName, scale: .86) { Name = name };
+        // A tall menu should scroll beneath its toolbar button in a
+        // short window, never move up to cover the button that opened it.
+        if (anchor.Bounds.Y - Root.Bounds.Y < 56)
+        {
+            var top = anchor.Bounds.Bottom - Root.Bounds.Y + 6;
+            popup.Card.SetValue(HavenProperties.Top, HavenLength.Px(top));
+            popup.Card.SetValue(HavenProperties.MaxHeight, HavenLength.Px(Math.Max(70, Root.Bounds.Height - top - 8)));
+        }
         popup.Dismissed += (_, _) =>
         {
             if (ReferenceEquals(_openPopup, popup))

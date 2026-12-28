@@ -262,6 +262,8 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
             if (!CanPublishOriginal) return;
             Publish(_autosaveTimer.Start);
             Publish(() => _bus.Fire("Write.Opened"));
+            if (AssistantStartupError is not null)
+                Publish(() => _route.SetStatus("The assistant couldn't open. You can still edit and save your document."));
 
             // Refresh AI models on the UI owner with a bounded timeout so local Write opens immediately offline.
             RunOriginalEvent(async () =>
