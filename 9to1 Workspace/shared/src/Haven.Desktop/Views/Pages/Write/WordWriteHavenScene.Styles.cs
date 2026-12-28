@@ -87,6 +87,8 @@ internal sealed partial class WordWriteHavenScene
         }
         var bold = Flag("Write.Styles.Bold", "Bold", face.Bold);
         var italic = Flag("Write.Styles.Italic", "Italic", face.Italic);
+        var underline = Flag("Write.Styles.Underline", "Underline", face.Underline);
+        var strike = Flag("Write.Styles.StrikeThrough", "Strikethrough", face.StrikeThrough);
         var note = Caption("Individual overrides stay in place.");
         var apply = Btn("Write.Styles.Apply", "Apply to document", ButtonVariant.Primary);
         bool Read(out double points, out double spacing)
@@ -123,8 +125,10 @@ internal sealed partial class WordWriteHavenScene
             line.Text = (editor.SelectedBlock?.Paragraph.LineSpacing ?? 1.25).ToString("0.##", CultureInfo.InvariantCulture);
             bold.IsChecked = current.Bold;
             italic.IsChecked = current.Italic;
+            underline.IsChecked = current.Underline;
+            strike.IsChecked = current.StrikeThrough;
             Preview();
-            note.Content = "Previewing font, size, bold, italic and spacing.";
+            note.Content = "Selection formatting loaded; underline and strikethrough are applied to the document.";
         });
         RightPaneBody.Add(adopt);
         RightPaneBody.Add(note);
@@ -132,7 +136,7 @@ internal sealed partial class WordWriteHavenScene
         {
             if (editor != _editor || _hostReadOnly || !Read(out var points, out var spacing)) return;
             if (!editor.UpdateStyle(selected.Id, family.SelectedItem ?? face.FontFamily, points,
-                    bold.IsChecked, italic.IsChecked, spacing)) return;
+                    bold.IsChecked, italic.IsChecked, spacing, underline.IsChecked, strike.IsChecked)) return;
             RebuildAll();
             SetStatus($"Updated {selected.Name} in this document. Undo to restore.");
         });

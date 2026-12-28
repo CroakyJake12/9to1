@@ -32,7 +32,8 @@ public sealed partial class WriteDocumentEditor
 
     /// <summary>Rebase inherited properties in one history entry. Explicit
     /// marks, links, colours, custom spacing and unrelated styles survive.</summary>
-    public bool UpdateStyle(string id, string family, double size, bool bold, bool italic, double spacing)
+    public bool UpdateStyle(string id, string family, double size, bool bold, bool italic, double spacing,
+        bool? underline = null, bool? strikeThrough = null)
     {
         if (!AllowsDirectEdit || PageScopeId is not null || string.IsNullOrWhiteSpace(family)
             || family.Length > 256 || family.Any(char.IsControl) || !double.IsFinite(size)
@@ -53,6 +54,8 @@ public sealed partial class WriteDocumentEditor
                     if (run.FontSize == old.FontSize) run.FontSize = size;
                     if (run.Bold == old.Bold) run.Bold = bold;
                     if (run.Italic == old.Italic) run.Italic = italic;
+                    if (underline is { } underlineValue && run.Underline == old.Underline) run.Underline = underlineValue;
+                    if (strikeThrough is { } strikeValue && run.StrikeThrough == old.StrikeThrough) run.StrikeThrough = strikeValue;
                 }
                 if (block.Paragraph.LineSpacing == style.Paragraph.LineSpacing)
                     block.Paragraph.LineSpacing = spacing;
@@ -61,6 +64,8 @@ public sealed partial class WriteDocumentEditor
             old.FontSize = size;
             old.Bold = bold;
             old.Italic = italic;
+            if (underline is { } underlineValue) old.Underline = underlineValue;
+            if (strikeThrough is { } strikeValue) old.StrikeThrough = strikeValue;
             style.Paragraph.LineSpacing = spacing;
         }, "Updated " + style.Name);
         return true;
