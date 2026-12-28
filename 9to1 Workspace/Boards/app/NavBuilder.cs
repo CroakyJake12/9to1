@@ -9,6 +9,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using CakeOS.Cui.Runtime;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 
 namespace CakeOS.Apps.Boards.App;
 
@@ -26,6 +27,9 @@ public static class NavBuilder
         private IRichBoardSession? _session;
         private RichBoardDocument? _document;
         private bool _released;
+        private readonly List<CuiControlLoader> _rowLoaders = [];
+        internal string? RenderKey;
+        internal Control? ActiveRenameView;
         internal HashSet<string> CollapsedSections { get; } = new(StringComparer.Ordinal);
         internal HashSet<string> CollapsedPages { get; } = new(StringComparer.Ordinal);
         internal (string SectionId, string PageId)? LastRevealedSelection;
@@ -38,13 +42,21 @@ public static class NavBuilder
             if (IsOwner(vm)) return;
             // Retire the old draft and callback capabilities BEFORE clearing old controls; removing a
             // focused old TextBox can synchronously produce LostFocus and must not rename a new board.
+            var sameSession = !_released && ReferenceEquals(_vm, vm) && ReferenceEquals(_session, vm.Session);
             Epoch++;
             _released = false;
             ActiveRename = null;
+            ActiveRenameView = null;
             PendingRename = null;
-            CollapsedSections.Clear();
-            CollapsedPages.Clear();
-            LastRevealedSelection = null;
+            RetireRows();
+            // The local in-memory session replaces its document projection on undo/redo. Keep the
+            // same session's UI state, but retire the old draft and row capabilities above.
+            if (!sameSession)
+            {
+                CollapsedSections.Clear();
+                CollapsedPages.Clear();
+                LastRevealedSelection = null;
+            }
             _vm = vm;
             _session = vm.Session;
             _document = vm.Session.Document;
@@ -54,8 +66,16 @@ public static class NavBuilder
             ReferenceEquals(_session, vm.Session) && ReferenceEquals(_document, vm.Session.Document);
 
         internal bool IsCurrent(BoardsViewModel vm, long epoch) => epoch == Epoch && IsOwner(vm);
-        internal void BeginRebuild() { Epoch++; ActiveRename = null; }
-        internal void Release() { _released = true; Epoch++; PendingRename = null; ActiveRename = null; }
+        internal void Track(CuiControlLoader loader) => _rowLoaders.Add(loader);
+        private void RetireRows()
+        {
+            RenderKey = null;
+            foreach (var loader in _rowLoaders) loader.Dispose();
+            _rowLoaders.Clear();
+        }
+        internal void BeginRebuild() { Epoch++; ActiveRename = null; ActiveRenameView = null; RetireRows(); }
+        internal void Release()
+        { _released = true; Epoch++; PendingRename = null; ActiveRename = null; ActiveRenameView = null; RetireRows(); }
 
         internal bool TargetExists(BoardsViewModel vm, RenameTarget target)
         {
@@ -63,7 +83,8 @@ public static class NavBuilder
             return section is not null && (target.IsSection || section.Pages.Any(p => p.Id == target.PageId));
         }
 
-        internal bool KeepRename(BoardsViewModel vm) => ActiveRename is { } target &&
+        internal bool KeepRename(StackPanel host, BoardsViewModel vm) => ActiveRename is { } target &&
+            ActiveRenameView is { } view && host.Children.Contains(view) &&
             vm.CanEdit && vm.IsEditMode && TargetExists(vm, target);
 
         internal void RequestRename(BoardsViewModel vm, long epoch, RenameTarget target)
@@ -77,6 +98,8 @@ public static class NavBuilder
         {
             if (!IsCurrent(vm, epoch) || !ReferenceEquals(ActiveRename, target)) return false;
             ActiveRename = null;
+            ActiveRenameView = null;
+            RenderKey = null;
             return true;
         }
     }
@@ -89,12 +112,8 @@ public static class NavBuilder
         owner.Admit(vm);
         // Actual generic Haven and standalone hosts use the same gate. An unrelated content, toolbar
         // or theme render must not replace the focused rename field and implicitly commit its draft.
-        if (owner.KeepRename(vm)) return;
+        if (owner.KeepRename(host, vm)) return;
         RevealSelectedPageOnNavigation(owner, vm);
-        owner.BeginRebuild();
-        var epoch = owner.Epoch;
-        host.Children.Clear();
-
         var filter = vm.SearchText?.Trim() ?? string.Empty;
         var sections = vm.Session.Document.Sections.Select(section => new RichBoardSection
         {
@@ -104,54 +123,88 @@ public static class NavBuilder
                 !section.Pages.Any(parent => parent.Blocks.Any(block => block.Id == page.TabberOwnerBlockId &&
                     block.Tabber?.Panes.Any(pane => pane.PageId == page.Id) == true))).ToList()
         }).ToList();
-        if (sections.Count == 0)
-        {
-            host.Children.Add(Hint("No sections yet — add one below."));
+        // Do not rebuild a compiled navigation tree for a body keystroke. The key contains only the
+        // actual visible navigation data, interaction/collapse state and owning theme, not document blocks.
+        var key = NavigationRenderKey(owner, vm, filter, sections);
+        if (owner.ActiveRename is null && owner.PendingRename is null && owner.RenderKey == key && host.Children.Count > 0)
             return;
-        }
-        var anyMatch = false;
-        foreach (var section in sections)
+        owner.BeginRebuild();
+        var epoch = owner.Epoch;
+        host.Children.Clear();
+        try
         {
-            var matchCache = new Dictionary<string, bool>(StringComparer.Ordinal);
-            bool HasMatch(RichBoardPage page)
+            if (sections.Count == 0)
             {
-                if (matchCache.TryGetValue(page.Id, out var cached)) return cached;
-                matchCache[page.Id] = false; // Defensive cycle stop even for an in-memory malformed draft.
-                var matched = Matches(section.Title, filter) || Matches(page.Title, filter) ||
-                    section.Pages.Where(child => child.ParentPageId == page.Id).Any(HasMatch);
-                matchCache[page.Id] = matched;
-                return matched;
+                host.Children.Add(Hint("No sections yet — add one below."));
+                owner.PendingRename = null;
+                owner.RenderKey = key;
+                return;
             }
-            var showSection = Matches(section.Title, filter)
-                || section.Pages.Where(p => p.ParentPageId is null).Any(HasMatch);
-            if (!showSection)
-                continue;
-            anyMatch = true;
-            var collapsed = owner.CollapsedSections.Contains(section.Id) && string.IsNullOrEmpty(filter);
-            host.Children.Add(BuildSectionHeader(owner, epoch, vm, section, collapsed));
-            if (collapsed)
-                continue;
-            if (section.Pages.Count == 0)
-                host.Children.Add(Hint("No pages — add one below."));
-            foreach (var page in section.Pages.Where(page => page.ParentPageId is null))
-                AddPageTree(page, 0);
+            var anyMatch = false;
+            foreach (var section in sections)
+            {
+                var matchCache = new Dictionary<string, bool>(StringComparer.Ordinal);
+                bool HasMatch(RichBoardPage page)
+                {
+                    if (matchCache.TryGetValue(page.Id, out var cached)) return cached;
+                    matchCache[page.Id] = false; // Defensive cycle stop even for an in-memory malformed draft.
+                    var matched = Matches(section.Title, filter) || Matches(page.Title, filter) ||
+                        section.Pages.Where(child => child.ParentPageId == page.Id).Any(HasMatch);
+                    matchCache[page.Id] = matched;
+                    return matched;
+                }
+                var showSection = Matches(section.Title, filter)
+                    || section.Pages.Where(p => p.ParentPageId is null).Any(HasMatch);
+                if (!showSection)
+                    continue;
+                anyMatch = true;
+                var collapsed = owner.CollapsedSections.Contains(section.Id) && string.IsNullOrEmpty(filter);
+                host.Children.Add(BuildSectionHeader(owner, epoch, vm, section, collapsed));
+                if (collapsed)
+                    continue;
+                if (section.Pages.Count == 0)
+                    host.Children.Add(Hint("No pages — add one below."));
+                foreach (var page in section.Pages.Where(page => page.ParentPageId is null))
+                    AddPageTree(page, 0);
 
-            void AddPageTree(RichBoardPage page, int depth)
-            {
-                var children = section.Pages.Where(child => child.ParentPageId == page.Id).ToArray();
-                var matches = Matches(page.Title, filter) || children.Any(HasMatch);
-                if (matches)
-                    host.Children.Add(BuildPageRow(owner, epoch, vm, section, page, depth, children.Length > 0,
-                        owner.CollapsedPages.Contains(page.Id) && string.IsNullOrEmpty(filter)));
-                if (matches && (string.IsNullOrEmpty(filter) && !owner.CollapsedPages.Contains(page.Id) ||
-                                !string.IsNullOrEmpty(filter)))
-                    foreach (var child in children) AddPageTree(child, depth + 1);
+                void AddPageTree(RichBoardPage page, int depth)
+                {
+                    var children = section.Pages.Where(child => child.ParentPageId == page.Id).ToArray();
+                    var matches = Matches(page.Title, filter) || children.Any(HasMatch);
+                    if (matches)
+                        host.Children.Add(BuildPageRow(owner, epoch, vm, section, page, depth, children.Length > 0,
+                            owner.CollapsedPages.Contains(page.Id) && string.IsNullOrEmpty(filter)));
+                    if (matches && (string.IsNullOrEmpty(filter) && !owner.CollapsedPages.Contains(page.Id) ||
+                                    !string.IsNullOrEmpty(filter)))
+                        foreach (var child in children) AddPageTree(child, depth + 1);
+                }
             }
+            if (!anyMatch)
+                host.Children.Add(Hint($"No matches for “{filter}”."));
+            owner.RenderKey = key;
+            TakePendingRename(host, owner, epoch, vm);
         }
-        if (!anyMatch)
-            host.Children.Add(Hint($"No matches for “{filter}”."));
-        TakePendingRename(host, owner, epoch, vm);
+        catch
+        {
+            owner.BeginRebuild();
+            host.Children.Clear();
+            throw;
+        }
     }
+
+    private static string NavigationRenderKey(NavigationOwner owner, BoardsViewModel vm, string filter, IReadOnlyList<RichBoardSection> sections) =>
+        JsonSerializer.Serialize(new
+        {
+            Filter = filter, vm.CanEdit, vm.IsEditMode, vm.SelectedSectionId, vm.SelectedPageId,
+            Theme = BoardsTheme.Current, StrongAccent = BoardsTheme.SharedPalette.AccentStrong,
+            CollapsedSections = owner.CollapsedSections.OrderBy(id => id, StringComparer.Ordinal).ToArray(),
+            CollapsedPages = owner.CollapsedPages.OrderBy(id => id, StringComparer.Ordinal).ToArray(),
+            Sections = sections.Select(section => new
+            {
+                section.Id, section.Title, section.IconKey, section.IconColor, section.IconEmoji, section.GeneratedIcon,
+                Pages = section.Pages.Select(page => new { page.Id, page.ParentPageId, page.Title, page.IconKey, page.IconColor, page.IconEmoji }).ToArray(),
+            }).ToArray(),
+        });
 
     private static void RevealSelectedPageOnNavigation(NavigationOwner owner, BoardsViewModel vm)
     {
@@ -186,38 +239,7 @@ public static class NavBuilder
     private static Control BuildSectionHeader(
         NavigationOwner owner, long epoch, BoardsViewModel vm, RichBoardSection section, bool collapsed)
     {
-        var row = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("24,20,*,Auto"),
-            // Same 32-unit row rule as the page rows: the section row is part of the nested-page tree, so
-            // the tree has one row pitch rather than two.
-            Height = 32,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-        };
-        var chevron = new Button
-        {
-            Content = BoardsIcons.Glyph(collapsed ? BoardsIcons.ChevronRight : BoardsIcons.ChevronDown, 11),
-            Width = 24,
-            Height = 30,
-            Padding = new Thickness(2),
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        SetNavigationButtonPresentation(chevron, "Boards section disclosure", new CornerRadius(6));
-        ToolTip.SetTip(chevron, collapsed ? "Expand section" : "Collapse section");
-        Avalonia.Automation.AutomationProperties.SetName(chevron, (collapsed ? "Expand " : "Collapse ") + section.Title);
         bool Current() => owner.IsCurrent(vm, epoch);
-        chevron.Click += (_, _) =>
-        {
-            if (!Current()) return;
-            if (collapsed)
-                owner.CollapsedSections.Remove(section.Id);
-            else
-                owner.CollapsedSections.Add(section.Id);
-            vm.RequestNavRebuild();
-        };
-        row.Children.Add(chevron);
         Control sectionIcon;
         if (BoardsCuiIconResolver.TryCreateIdentityIcon(section.IconKey, section.IconEmoji,
                 section.IconColor, 20, "Section icon") is { } sectionEmoji)
@@ -260,29 +282,16 @@ public static class NavBuilder
         }
         sectionIcon = ActivatableIcon(sectionIcon, "Choose section icon",
             () => { if (Current()) vm.OpenSectionIconPicker(section.Id); }, vm.CanEdit && vm.IsEditMode);
-        Grid.SetColumn(sectionIcon, 1);
-        row.Children.Add(sectionIcon);
-        var title = new Button
+        var mount = NavCuiRows.LoadSection(section, collapsed, sectionIcon);
+        owner.Track(mount.Loader);
+        var title = mount.Title;
+        mount.Disclosure.Click += (_, _) =>
         {
-            Content = new TextBlock
-            {
-                Text = section.Title,
-                FontSize = 13,
-                FontWeight = FontWeight.SemiBold,
-                Foreground = BoardsTheme.TextBrush,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-            },
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Left,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            Padding = new Thickness(4, 0),
+            if (!Current()) return;
+            if (collapsed) owner.CollapsedSections.Remove(section.Id);
+            else owner.CollapsedSections.Add(section.Id);
+            vm.RequestNavRebuild();
         };
-        SetNavigationButtonPresentation(title, "Boards section row label", new CornerRadius(6));
-        Grid.SetColumn(title, 2);
-        ToolTip.SetTip(title, "Open first page of " + section.Title);
-        Avalonia.Automation.AutomationProperties.SetName(title, "Section " + section.Title);
         title.Click += (_, _) => { if (Current()) vm.SelectSection(section.Id); };
         void Rename() => owner.RequestRename(vm, epoch, new RenameTarget(true, section.Id, null));
         title.DoubleTapped += (_, _) => Rename();
@@ -305,19 +314,7 @@ public static class NavBuilder
             AddMenuItem(menu, "Delete", async () => await vm.DeleteSectionAsync(section.Id), Current);
             title.ContextMenu = menu;
         }
-        row.Children.Add(title);
-        var header = new Border
-        {
-            Child = row,
-            Margin = new Thickness(0, 1, 0, 1),
-            CornerRadius = new CornerRadius(6),
-            Background = Brushes.Transparent,
-        };
-        CuiPropertyPresentation.Set(header, "Background", Brushes.Transparent,
-            CuiPropertyLevel.Instance, "Boards section row surface");
-        CuiPropertyPresentation.Set(header, "CornerRadius", new CornerRadius(6),
-            CuiPropertyLevel.Instance, "Boards section row shape");
-        return header;
+        return mount.Root;
     }
 
     private static Control BuildPageRow(
@@ -326,60 +323,6 @@ public static class NavBuilder
     {
         bool Current() => owner.IsCurrent(vm, epoch);
         var selected = vm.SelectedPageId == page.Id && vm.SelectedSectionId == section.Id;
-        var rowRadius = new CornerRadius(selected ? 8 : 4);
-        var row = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("3,24,20,*,Auto"),
-            // The Boards reference fixes the nested-page tree at 32-unit rows with 16-unit nesting
-            // ("Sidebar is 256 logical units by default, with 32-unit rows and 16-unit nesting"), and the
-            // disclosure/selection controls are sized to sit inside that row without growing it.
-            Height = 32,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-        };
-        var disclosure = new Button
-        {
-            Width = 24,
-            Height = 30,
-            Padding = new Thickness(2),
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        SetNavigationButtonPresentation(disclosure, "Boards page disclosure", rowRadius);
-        if (hasChildren)
-        {
-            disclosure.Content = BoardsIcons.Glyph(collapsed ? BoardsIcons.ChevronRight : BoardsIcons.ChevronDown, 10);
-            ToolTip.SetTip(disclosure, collapsed ? "Expand subpages" : "Collapse subpages");
-            Avalonia.Automation.AutomationProperties.SetName(disclosure,
-                (collapsed ? "Expand subpages of " : "Collapse subpages of ") + page.Title);
-            disclosure.Click += (_, _) =>
-            {
-                if (!Current()) return;
-                if (collapsed) owner.CollapsedPages.Remove(page.Id); else owner.CollapsedPages.Add(page.Id);
-                vm.RequestNavRebuild();
-            };
-        }
-        else
-        {
-            disclosure.IsEnabled = false;
-            ToolTip.SetTip(disclosure, "No subpages");
-            Avalonia.Automation.AutomationProperties.SetName(disclosure, "No subpages for " + page.Title);
-        }
-        var selectedMarker = new Border
-        {
-            Width = 3,
-            Height = 18,
-            CornerRadius = new CornerRadius(1),
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center,
-        };
-        CuiPropertyPresentation.Set(selectedMarker, "Background",
-            selected ? new SolidColorBrush(BoardsTheme.SharedPalette.AccentStrong) : Brushes.Transparent,
-            CuiPropertyLevel.Instance, "Boards selected page marker");
-        Grid.SetColumn(selectedMarker, 0);
-        row.Children.Add(selectedMarker);
-        row.Children.Add(disclosure);
-        Grid.SetColumn(disclosure, 1);
         // UX27-BOARD-012 requires "an actual page/section icon" in every tree row. Until the page icon field
         // existed this row could only ever draw the one generic mark; it now draws whatever the owner chose,
         // and falls back to exactly that mark when they chose nothing.
@@ -403,32 +346,22 @@ public static class NavBuilder
         ToolTip.SetTip(pageIcon, page.Title);
         pageIcon = ActivatableIcon(pageIcon, "Choose page icon",
             () => { if (Current()) vm.OpenPageIconPicker(section.Id, page.Id); }, vm.CanEdit && vm.IsEditMode);
-        Grid.SetColumn(pageIcon, 2);
-        row.Children.Add(pageIcon);
-        var button = new Button
-        {
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Left,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            Padding = new Thickness(4, 0),
-        };
-        SetNavigationButtonPresentation(button, "Boards page row label", rowRadius);
-        var pageTitle = new TextBlock
-        {
-            Text = page.Title,
-            FontSize = 13,
-            Foreground = BoardsTheme.TextBrush,
-            FontWeight = FontWeight.SemiBold,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        };
-        CuiPropertyPresentation.Set(pageTitle, "Foreground", pageTitle.Foreground,
-            CuiPropertyLevel.Instance, "Boards page title text");
-        button.Content = pageTitle;
-        Grid.SetColumn(button, 3);
-        ToolTip.SetTip(button, page.Title);
-        Avalonia.Automation.AutomationProperties.SetName(button, "Page " + page.Title);
+        var mount = NavCuiRows.LoadPage(page, depth, hasChildren, collapsed, selected, pageIcon);
+        owner.Track(mount.Loader);
+        var button = mount.Title;
+        if (hasChildren)
+            mount.Disclosure.Click += (_, _) =>
+            {
+                if (!Current()) return;
+                if (collapsed) owner.CollapsedPages.Remove(page.Id); else owner.CollapsedPages.Add(page.Id);
+                vm.RequestNavRebuild();
+            };
+        CuiPropertyPresentation.Set(mount.Marker!, "Background",
+            selected ? new SolidColorBrush(BoardsTheme.SharedPalette.AccentStrong) : Brushes.Transparent,
+            CuiPropertyLevel.Instance, "Boards selected page marker");
+        CuiPropertyPresentation.Set(mount.Root, "Background",
+            selected ? BoardsTheme.CardBrush : Brushes.Transparent,
+            CuiPropertyLevel.Instance, "Boards page row surface");
         button.Click += (_, _) => { if (Current()) vm.SelectPage(section.Id, page.Id); };
         void Rename() => owner.RequestRename(vm, epoch, new RenameTarget(false, section.Id, page.Id));
         button.DoubleTapped += (_, _) => Rename();
@@ -460,40 +393,7 @@ public static class NavBuilder
                 AddMenuItem(menu, "Nest under previous page", async () => await vm.SetPageParentAsync(section.Id, page.Id, section.Pages[pageIndex - 1].Id), Current);
             button.ContextMenu = menu;
         }
-        row.Children.Add(button);
-        var pageRow = new Border
-        {
-            Child = row,
-            Margin = new Thickness((depth + 1) * 16, 1, 0, 1),
-            CornerRadius = rowRadius,
-            Background = selected ? BoardsTheme.CardBrush : Brushes.Transparent,
-        };
-        CuiPropertyPresentation.Set(pageRow, "Background",
-            selected ? BoardsTheme.CardBrush : Brushes.Transparent,
-            CuiPropertyLevel.Instance, "Boards page row surface");
-        CuiPropertyPresentation.Set(pageRow, "CornerRadius", rowRadius,
-            CuiPropertyLevel.Instance, "Boards page row shape");
-        return pageRow;
-    }
-
-    private static void SetNavigationButtonPresentation(Button button, string source, CornerRadius rowRadius)
-    {
-        CuiPropertyPresentation.Set(button, "Background", Brushes.Transparent,
-            CuiPropertyLevel.Instance, source + " surface");
-        CuiPropertyPresentation.Set(button, "BorderWidth", new Thickness(0),
-            CuiPropertyLevel.Instance, source + " border");
-        // The canonical button template binds its hover frame to this property.
-        // Share the owning row's geometry rather than painting square interaction states.
-        CuiPropertyPresentation.Set(button, "CornerRadius", rowRadius,
-            CuiPropertyLevel.Instance, source + " shape");
-        CuiPropertyPresentation.Set(button, "HorizontalAlignment", HorizontalAlignment.Stretch,
-            CuiPropertyLevel.Instance, source + " width");
-        CuiPropertyPresentation.Set(button, "HorizontalContentAlignment", HorizontalAlignment.Left,
-            CuiPropertyLevel.Instance, source + " text alignment");
-        CuiPropertyPresentation.Set(button, "VerticalContentAlignment", VerticalAlignment.Center,
-            CuiPropertyLevel.Instance, source + " vertical alignment");
-        CuiPropertyPresentation.Set(button, "Padding", new Thickness(4, 0),
-            CuiPropertyLevel.Instance, source + " padding");
+        return mount.Root;
     }
 
     private static void TakePendingRename(StackPanel host, NavigationOwner owner, long epoch, BoardsViewModel vm)
@@ -506,15 +406,12 @@ public static class NavBuilder
             ? vm.Session.Document.Sections.FirstOrDefault(s => s.Id == sectionId)?.Title ?? string.Empty
             : vm.Session.Document.Sections.FirstOrDefault(s => s.Id == sectionId)?.Pages
                 .FirstOrDefault(p => p.Id == pageId)?.Title ?? string.Empty;
-        var box = BoardsTextUndoOwner.SingleUndoOwner(new TextBox
-        {
-            Text = current,
-            FontSize = 13,
-            Margin = new Thickness(24, 2, 4, 2),
-        });
-        Avalonia.Automation.AutomationProperties.SetName(box, "Rename to");
+        var mount = NavCuiRows.LoadRename(current);
+        owner.Track(mount.Loader);
+        var box = mount.Field;
         owner.ActiveRename = target;
-        host.Children.Add(box);
+        owner.ActiveRenameView = mount.Root;
+        host.Children.Add(mount.Root);
         box.Focus();
         box.SelectAll();
         async Task CommitAsync(bool save)

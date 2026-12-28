@@ -521,6 +521,8 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
         await _embeddedArtifacts.DisposeAsync().ConfigureAwait(false);
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
+            if (BoardsCuiControlFinder.FindByAutomationId<StackPanel>(Content, "NavHost") is { } nav)
+                NavBuilder.Release(nav);
             ViewModel.Dispose();
             _loader.Dispose();
         });

@@ -1,0 +1,25 @@
+<Cui>
+  <!-- The same original 32-DIP row and 16-DIP nesting rules now belong to the authored row. -->
+  <Page ID="NavPageRow" Margin="{Binding RowMargin}" CornerRadius="{Binding RowRadius}" Background="Transparent"
+        BorderWidth="0" Padding="0">
+    <Container Type="Grid" ID="NavPageGrid" ColumnSizes="3 24 20 1fr Auto" Height="32" HorizontalAlignment="Stretch">
+      <Container Type="Overlay" ID="NavPageMarker" Column="0" Width="3" Height="18" CornerRadius="1"
+                 VerticalAlignment="Center" HorizontalAlignment="Center" Background="Transparent" />
+      <Button ID="NavPageDisclosure" Column="1" Width="24" Height="30" Padding="4 0" Background="Transparent"
+              BorderWidth="0" CornerRadius="{Binding RowRadius}" VerticalAlignment="Center" HorizontalAlignment="Stretch"
+              HorizontalContentAlignment="Left" VerticalContentAlignment="Center" IsEnabled="{Binding HasChildren}"
+              AccessibleName="{Binding DisclosureName}" Tooltip="{Binding DisclosureHint}">
+        <If Condition="{Binding HasChildren}">
+          <Image Source="{Binding DisclosureIcon}" Width="10" Height="10" VerticalAlignment="Center" />
+        </If>
+      </Button>
+      <Container Type="Overlay" ID="NavPageIconSlot" Column="2" />
+      <Button ID="NavPageTitle" Column="3" Background="Transparent" BorderWidth="0" CornerRadius="{Binding RowRadius}" Padding="4 0"
+              HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Center"
+              AccessibleName="{Binding TitleName}" Tooltip="{Binding TitleHint}">
+        <Text Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" Foreground="{Resource CuiTextBrush}"
+              TextTrimming="CharacterEllipsis" />
+      </Button>
+    </Container>
+  </Page>
+</Cui>
