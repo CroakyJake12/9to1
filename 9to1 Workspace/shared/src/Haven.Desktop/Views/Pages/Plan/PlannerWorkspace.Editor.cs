@@ -1,5 +1,8 @@
 using System.ComponentModel;
 using System.Globalization;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Haven.Application;
 using Haven.Core;
 
@@ -23,7 +26,7 @@ internal sealed partial class PlannerWorkspace
             case "Event":
                 var item = await _store.GetEventAsync(pick.Id, token);
                 if (item is null || item.DeletedAt is not null) throw Changed();
-                if (!_calendars.Any(c => c.Id == item.CalendarId && c.IsVisible))
+                if (!_calendars.Any(c => c.Id == item.CalendarId && (c.IsVisible || _selectedCalendar == c.Id)))
                     throw new InvalidOperationException("Show the source calendar to open this event.");
                 if (item.IsReadOnly || !_calendars.Any(c => c.Id == item.CalendarId && CanEdit(c)))
                 {
@@ -58,6 +61,8 @@ internal sealed partial class PlannerWorkspace
 
     private void Begin(string kind, string name, bool existing, string context)
     {
+        if (!Editing)
+            _editorReturnFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
         _setting = true;
         _editor = kind;
         _changed = _confirm = false;
@@ -77,6 +82,7 @@ internal sealed partial class PlannerWorkspace
         EditorVisibility();
         Present();
         _setting = false;
+        Dispatcher.UIThread.Post(FocusEditor, DispatcherPriority.Input);
     }
 
     private void EditorVisibility()
@@ -134,7 +140,7 @@ internal sealed partial class PlannerWorkspace
             (repeating ? "Editing the entire series. " : "") + "Local calendar · " + Zone.Id +
             (item is not null && item.TimeZoneId != Zone.Id ? " · Original timezone " + item.TimeZoneId : ""));
         Set("writable", writable.Select(c => c.Name + (c.IsVisible ? "" : " · hidden")).ToArray());
-        Set("calendarIndex", Math.Max(0, Array.FindIndex(writable, c => c.Id == (item?.CalendarId ?? PlannerDefaults.LocalCalendarId))));
+        Set("calendarIndex", Math.Max(0, Array.FindIndex(writable, c => c.Id == (item?.CalendarId ?? _selectedCalendar ?? PlannerDefaults.LocalCalendarId))));
         Set("repeatIndex", index);
         Set("date", Iso(DateOnly.FromDateTime(start))); Set("start", start.ToString("HH:mm"));
         Set("endDate", Iso(last)); Set("end", end.ToString("HH:mm"));
@@ -263,9 +269,17 @@ internal sealed partial class PlannerWorkspace
     private void CloseEditor()
     {
         _editor = "";
+        Set("editing", false); Set("browsing", true);
         _changed = _confirm = _setting = false;
         _event = null; _task = null; _burrow = null; _schedule = null;
+        var previous = _editorReturnFocus;
+        _editorReturnFocus = null;
         Notice("");
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_disposed && !Editing && previous?.IsAttachedToVisualTree() == true && previous.IsEffectivelyEnabled)
+                previous.Focus();
+        }, DispatcherPriority.Input);
     }
 
     private string TitleValue() => Field("name") is { Length: > 0 and <= 300 } title ? title :

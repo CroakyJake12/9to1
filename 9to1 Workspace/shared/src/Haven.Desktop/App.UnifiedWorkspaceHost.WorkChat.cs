@@ -124,7 +124,10 @@ public sealed partial class App
                 if (_closed) return;
                 var left = _writer != null && _owner.Bounds.Width > 1020 ? 220 : 0;
                 Width = _expanded ? Math.Clamp(_owner.Bounds.Width - left - 44, 210, 750) : 138;
-                Margin = new Thickness(left, 0, 0, _writer == null ? 22 : 49);
+                // Canvas owns a bottom tool strip. Keep the shared assistant above it.
+                // Other Work surfaces retain their existing spacing.
+                var bottom = _address?.Authority == "canvas" ? 84 : _writer == null ? 22 : 49;
+                Margin = new Thickness(left, 0, 0, bottom);
                 MaxHeight = Math.Max(108, _owner.Bounds.Height - 192);
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
             }

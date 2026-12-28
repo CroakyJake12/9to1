@@ -142,13 +142,13 @@
           </Container>
           <Container Type="Menu" Row="4" HorizontalAlignment="Center" Margin="0 8 0 4" Padding="0">
             <Button Type="Menu Item" Content="Add to board" IconSource="icon:plus" IconSize="17" Width="170" HorizontalAlignment="Center" HorizontalContentAlignment="Center" Interactive="{Binding IsEditingMode}" FontWeight="SemiBold" FontSize="13" AccessibleName="Add page or section" ID="AddNewButton" Padding="16 10" Background="{Resource CuiAccentBrush}" Foreground="{Resource CuiAccentInkBrush}" BorderWidth="0" CornerRadius="18">
-              <Button Type="Menu Item" Content="New page in this section" Action="AddPage" AccessibleName="Create a page in the current section" />
-              <Button Type="Menu Item" Content="New section" Action="AddSection" AccessibleName="Create a new section in this Board" />
-              <Button Type="Menu Item" Content="Attach existing Write document…" Action="AddWritePage" Interactive="{Binding CanAddWritePage}" AccessibleName="Attach an existing Write document as a page" />
-              <Button Type="Menu Item" Content="New Write document…" Action="CreateWritePage" Interactive="{Binding CanAddWritePage}" AccessibleName="Create a Write document as a page" />
-              <Button Type="Menu Item" Content="Attach existing Canvas…" Action="AddCanvasPage" Interactive="{Binding CanAddCanvasPage}" AccessibleName="Attach an existing Canvas as a page" />
-              <Button Type="Menu Item" Content="New Canvas…" Action="CreateCanvasPage" Interactive="{Binding CanAddCanvasPage}" AccessibleName="Create a Canvas as a page" />
-              <Button Type="Menu Item" Content="{Binding LinkCreatedEmbeddedPageLabel}" Action="LinkCreatedEmbeddedPage" Interactive="{Binding CanLinkCreatedEmbeddedPage}" AccessibleName="Link the created owner page to its original Board section" />
+              <Button Type="Menu Item" Content="New page in this section" IconSource="icon:file" IconSize="16" Action="AddPage" AccessibleName="Create a page in the current section" />
+              <Button Type="Menu Item" Content="New section" IconSource="icon:section" IconSize="16" Action="AddSection" AccessibleName="Create a new section in this Board" />
+              <Button Type="Menu Item" Content="Attach existing Write document…" IconSource="icon:paperclip" IconSize="16" Action="AddWritePage" Interactive="{Binding CanAddWritePage}" AccessibleName="Attach an existing Write document as a page" />
+              <Button Type="Menu Item" Content="New Write document…" IconSource="icon:edit" IconSize="16" Action="CreateWritePage" Interactive="{Binding CanAddWritePage}" AccessibleName="Create a Write document as a page" />
+              <Button Type="Menu Item" Content="Attach existing Canvas…" IconSource="icon:paperclip" IconSize="16" Action="AddCanvasPage" Interactive="{Binding CanAddCanvasPage}" AccessibleName="Attach an existing Canvas as a page" />
+              <Button Type="Menu Item" Content="New Canvas…" IconSource="icon:image" IconSize="16" Action="CreateCanvasPage" Interactive="{Binding CanAddCanvasPage}" AccessibleName="Create a Canvas as a page" />
+              <Button Type="Menu Item" Content="{Binding LinkCreatedEmbeddedPageLabel}" IconSource="icon:link" IconSize="16" Action="LinkCreatedEmbeddedPage" Interactive="{Binding CanLinkCreatedEmbeddedPage}" AccessibleName="Link the created owner page to its original Board section" />
             </Button>
           </Container>
         </Container>
