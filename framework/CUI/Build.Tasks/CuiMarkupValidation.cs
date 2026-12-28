@@ -56,10 +56,9 @@ public static class CuiMarkupValidation
     {
         ArgumentNullException.ThrowIfNull(document);
         var issues = new List<CuiMarkupValidationIssue>();
-        var root = document.Components.FirstOrDefault(component => !component.IsDefinition);
         var firstById = new Dictionary<string, CuiSourceSpan>(StringComparer.Ordinal);
 
-        void CheckComponent(CuiComponent component)
+        void CheckComponent(CuiComponent component, bool hasControlParent)
         {
             var id = component.AuthoredId;
             if (!string.IsNullOrWhiteSpace(id) && !id.StartsWith('{'))
@@ -82,7 +81,7 @@ public static class CuiMarkupValidation
             foreach (var (name, value) in component.Properties)
             {
                 if (value is not CuiLiteralValue literal) continue;
-                if (!ReferenceEquals(component, root) && !component.IsDefinition &&
+                if (hasControlParent && !component.IsDefinition &&
                     name.Replace("-", "", StringComparison.Ordinal).Equals("OwnsBackdrop", StringComparison.OrdinalIgnoreCase) &&
                     bool.TryParse(literal.Value, out var enabled) && enabled)
                     issues.Add(new CuiMarkupValidationIssue(NestedBackdropCode,
@@ -115,13 +114,20 @@ public static class CuiMarkupValidation
             }
         }
 
-        void Visit(IReadOnlyList<CuiComponent> components)
+        void Visit(IReadOnlyList<CuiComponent> components, bool hasControlParent = false)
         {
             foreach (var component in components)
             {
-                CheckComponent(component);
-                Visit(component.Children);
-                Visit(component.ElseChildren);
+                CheckComponent(component, hasControlParent);
+                // Match CuiControlLoader.LoadComponent. Theme scopes and
+                // structural expressions do not consume a control depth.
+                // Definitions and templates may themselves mount at the root.
+                bool scope = component.IsThemeScope && component.DefaultTheme is not null ||
+                    component.Type.Equals("Repeat", StringComparison.OrdinalIgnoreCase) ||
+                    component.Type.Equals("If", StringComparison.OrdinalIgnoreCase);
+                var nested = !component.IsDefinition && (hasControlParent || !scope);
+                Visit(component.Children, nested);
+                Visit(component.ElseChildren, nested);
             }
         }
 
