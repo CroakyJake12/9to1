@@ -17,7 +17,7 @@ internal sealed partial class IntegrationsCuiView
     private McpServerDiscovery? _snapshot;
     private McpExternalTool? _tool;
     private CancellationTokenSource? _request;
-    private bool _remove;
+    private bool _remove, _history;
     private string _filter = "";
     private ConnectorPreset[] MatchingServices => ConnectorCatalogue.All.Where(p =>
         (p.Name + " " + p.Label + " " + p.Host).Contains(_filter.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
@@ -32,7 +32,7 @@ internal sealed partial class IntegrationsCuiView
         _name.Text = _target.Text = _secret.Text = _input.Text = "";
         _secret.RevealPassword = false;
         _selected = null; _preset = null; _snapshot = null; _tool = null; _data = null;
-        _remove = false; _page = "list"; _output = ""; _filter = "";
+        _history = _remove = false; _page = "list"; _output = ""; _filter = "";
     }
 
     private void Overview() => _status = _tab == "packages" ? "Installed actions and skills." :
@@ -109,6 +109,10 @@ internal sealed partial class IntegrationsCuiView
         "Links.Catalogue" => _page == "list" && _saved.Length > 0,
         "Links.ListLabel" => _saved.Length == 0 ? "Available services" : "Saved connections",
         "Links.Remove" => _remove,
+        "Links.HistoryOpen" => _history,
+        "Links.HasHistory" => _selected != null && ConnectorCatalogue.Access(_selected)?.History.Length > 0,
+        "Links.History" => !_history || _selected == null ? "" : string.Join("\n", ConnectorCatalogue.Access(_selected)!.History
+            .Select(e => e.At.ToLocalTime().ToString("dd MMM  HH:mm") + "   " + e.Label)),
         "Links.Normal" => !_remove,
         "Links.Running" => _request != null,
         "Links.Ready" => _snapshot != null && _selected?.State == ExternalConnectionState.Ready && !_remove,
@@ -251,6 +255,7 @@ internal sealed partial class IntegrationsCuiView
                     _snapshot = null; _data = null; _status = "Connection stopped.";
                     break;
                 case "connector.remove": _remove = true; _status = "Remove this setup and its local credentials?"; return;
+                case "connector.history": _history = !_history; return;
                 case "connector.keep": _remove = false; Overview(); return;
                 case "connector.confirm" when selected != null && _remove:
                     await registry.DeleteForProfileAsync(host.Owner, selected, ct);

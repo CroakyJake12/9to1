@@ -11,6 +11,20 @@ public sealed record ConnectorCheck(ExternalConnection Connection, ConnectorObse
 /// are transient. Saved credentials are opaque references in the provider store.</summary>
 public sealed partial class ExternalConnectionRegistryService
 {
+    // Keep a bounded list of local transitions on this exact record. No
+    // request data, endpoint parameters, tokens or remote results go here.
+    private static ExternalConnection Record(ExternalConnection row, string label)
+    {
+        var access = ConnectorCatalogue.Access(row)!;
+        var next = access with { History = [new(row.UpdatedAt, label), .. access.History.Take(7)] };
+        return row with
+        {
+            ConfigurationJson = row.Kind == ExternalConnectionKind.Mcp
+                ? JsonSerializer.Serialize(JsonSerializer.Deserialize<McpConnectionConfiguration>(row.ConfigurationJson)! with { Access = next })
+                : JsonSerializer.Serialize(JsonSerializer.Deserialize<ServiceConnectionConfiguration>(row.ConfigurationJson)! with { Access = next })
+        };
+    }
+
     private async Task DemandAsync(AuthenticatedResourceActor owner, CancellationToken token,
         ExternalConnection? current = null, bool request = false)
     {
@@ -61,7 +75,10 @@ public sealed partial class ExternalConnectionRegistryService
             throw new InvalidDataException("Enter the connector key again for a different local address.");
         if (preset.RequiresToken && slot == null)
             throw new InvalidDataException("Enter a personal token for this service.");
-        var access = new ConnectorScope(owner.ProfileId, slot, []);
+        var access = new ConnectorScope(owner.ProfileId, slot, [])
+        {
+            History = previous == null ? [] : ConnectorCatalogue.Access(previous)!.History
+        };
         var json = preset.IsMcp ? JsonSerializer.Serialize(ConnectorCatalogue.Server(preset, target, access)) :
             JsonSerializer.Serialize(new ServiceConnectionConfiguration(ConnectorCatalogue.Target(preset, target), access));
         var now = DateTimeOffset.UtcNow;
@@ -70,6 +87,7 @@ public sealed partial class ExternalConnectionRegistryService
             preset.Key, false, ExternalConnectionState.Stopped, "Saved. Connect when ready.",
             json, null, null, null, previous?.CreatedAt ?? now, now);
         ConnectorCatalogue.Check(item, owner.ProfileId);
+        item = Record(item, previous == null ? "Setup saved" : "Setup changed");
         if (slot != old)
             await secrets!.SetAsync(ExternalConnectionNaming.SecretProviderId(id),
                 ConnectorCatalogue.SecretName(slot!.Value), key!, token).ConfigureAwait(false);
@@ -99,6 +117,7 @@ public sealed partial class ExternalConnectionRegistryService
             State = item.IsEnabled ? ExternalConnectionState.Reconnecting : ExternalConnectionState.Connecting,
             IsEnabled = true, Status = "Checking connection…", UpdatedAt = DateTimeOffset.UtcNow
         };
+        pending = Record(pending, item.IsEnabled ? "Reconnecting" : "Connecting");
         if (!await repository.CompareExchangeAsync(item, pending, token).ConfigureAwait(false))
             throw new InvalidDataException("Refresh the connection and try again.");
         McpServerDiscovery? discovery = null;
@@ -109,7 +128,7 @@ public sealed partial class ExternalConnectionRegistryService
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(preset.Access == ConnectorAccess.OAuth ? 310 : preset.HasEndpoint ? 14 : 35));
             var ct = deadline.Token;
-            var config = item.ConfigurationJson;
+            var config = pending.ConfigurationJson;
             if (preset.IsMcp)
             {
                 discovery = await mcp.DiscoverCapabilitiesAsync(pending, ct).ConfigureAwait(false);
@@ -160,11 +179,13 @@ public sealed partial class ExternalConnectionRegistryService
                 _ => "Couldn’t read this service. Check the connection and access."
             };
             var failed = pending with { State = ExternalConnectionState.Failed, Status = status, UpdatedAt = DateTimeOffset.UtcNow };
+            failed = Record(failed, token.IsCancellationRequested ? "Check cancelled" : "Connection failed");
             if (!await repository.CompareExchangeAsync(pending, failed, CancellationToken.None).ConfigureAwait(false))
                 throw new InvalidDataException("This connection changed. Refresh before trying again.");
             token.ThrowIfCancellationRequested();
             return new(failed, null, null);
         }
+        next = Record(next, "Access verified");
         if (!await repository.CompareExchangeAsync(pending, next, CancellationToken.None).ConfigureAwait(false))
             throw new InvalidDataException("The connection changed. Refresh before continuing.");
         return new(next, result, discovery);
@@ -179,6 +200,7 @@ public sealed partial class ExternalConnectionRegistryService
             IsEnabled = false, State = ExternalConnectionState.Stopped,
             UpdatedAt = DateTimeOffset.UtcNow, Status = "Reconnect to use this service."
         };
+        stopped = Record(stopped, "Stopped");
         if (!await repository.CompareExchangeAsync(item, stopped, token).ConfigureAwait(false))
             throw new InvalidDataException("The connection changed before stopping.");
         return stopped;
@@ -212,6 +234,7 @@ public sealed partial class ExternalConnectionRegistryService
             UpdatedAt = DateTimeOffset.UtcNow,
             ConfigurationJson = JsonSerializer.Serialize(config with { Access = access with { EnabledTools = selected.Order().ToArray() } })
         };
+        updated = Record(updated, selected.Contains(tool) ? "Tool enabled" : "Tool disabled");
         if (!await repository.CompareExchangeAsync(item, updated, token).ConfigureAwait(false))
             throw new InvalidDataException("The server changed. Review the current tools.");
         return updated;

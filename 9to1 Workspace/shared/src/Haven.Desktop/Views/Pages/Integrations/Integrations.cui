@@ -115,7 +115,12 @@
 
             <Container Type="Vertical Stack" CellGap="11" IsVisible="{Binding Links.Details}">
               <Text Text="{Binding Links.Label}" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
-              <Text Text="{Binding Links.Metadata}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
+                <Text Text="{Binding Links.Metadata}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                <Button Column="1" Action="connector.history" Content="History" IsVisible="{Binding Links.HasHistory}" Selected="{Binding Links.HistoryOpen}" Padding="10 5" FontSize="12" MinHeight="28" CornerRadius="14" />
+              </Container>
+              <Text Text="{Binding Links.History}" IsVisible="{Binding Links.HistoryOpen}" TextWrapping="Wrap" FontSize="12" />
+
               <Text Text="{Binding Links.Help}" FontSize="13" TextWrapping="Wrap" />
               <Text Text="{Binding Links.Address}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               <Container Type="Wrap" CellGap="6" IsVisible="{Binding Links.Normal}">

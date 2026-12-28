@@ -74,7 +74,11 @@ public sealed record McpConnectionConfiguration(
         TimeoutSeconds: 30);
 }
 
-public sealed record ConnectorScope(string Profile, Guid? TokenSlot, string[] EnabledTools);
+public sealed record ConnectorEvent(DateTimeOffset At, string Label);
+public sealed record ConnectorScope(string Profile, Guid? TokenSlot, string[] EnabledTools)
+{
+    public ConnectorEvent[] History { get; init; } = [];
+}
 public sealed record ServiceConnectionConfiguration(string Target, ConnectorScope Access);
 
 public sealed record McpServerIdentity(string? Name, string? Version, string? ProtocolVersion, string CapabilitiesJson);
