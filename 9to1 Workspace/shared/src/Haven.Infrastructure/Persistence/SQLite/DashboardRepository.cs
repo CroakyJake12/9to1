@@ -72,8 +72,10 @@ public sealed class DashboardRepository(ISqliteConnectionFactory factory) : IDas
               (SELECT COUNT(*) FROM containers WHERE mode=3 AND is_archived=0),
               (SELECT COUNT(*) FROM containers WHERE mode=0 AND is_archived=0),
               (SELECT COUNT(*) FROM containers WHERE mode=1 AND is_archived=0),
-              (SELECT COUNT(*) FROM planner_tasks WHERE status NOT IN (3,4) AND due_at >= $dayStart AND due_at < $dayEnd),
-              (SELECT COUNT(*) FROM planner_tasks WHERE status NOT IN (3,4) AND due_at IS NOT NULL AND due_at < $dayStart),
+              (SELECT COUNT(*) FROM planner_tasks t JOIN planner_collections c ON c.id=t.collection_id
+                 WHERE c.is_archived=0 AND t.status NOT IN (3,4) AND t.due_at >= $dayStart AND t.due_at < $dayEnd),
+              (SELECT COUNT(*) FROM planner_tasks t JOIN planner_collections c ON c.id=t.collection_id
+                 WHERE c.is_archived=0 AND t.status NOT IN (3,4) AND t.due_at IS NOT NULL AND t.due_at < $dayStart),
               (SELECT COUNT(*) FROM planner_task_completions WHERE completed_at >= $weekStart),
               (SELECT COUNT(*) FROM planner_events WHERE deleted_at IS NULL AND ends_at >= $dayStart AND starts_at < $sevenDays),
               (SELECT COUNT(*) FROM automations WHERE is_enabled=1),
@@ -104,11 +106,11 @@ public sealed class DashboardRepository(ISqliteConnectionFactory factory) : IDas
     {
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT id,'task',title,
-                   CASE WHEN due_at < $now THEN 'Overdue' ELSE COALESCE(NULLIF(notes,''),'Task') END,
-                   due_at,CASE WHEN due_at < $now THEN 1 ELSE 0 END,'plan'
-              FROM planner_tasks
-             WHERE status NOT IN (3,4) AND due_at IS NOT NULL AND due_at < $dayEnd
+            SELECT t.id,'task',t.title,
+                   CASE WHEN t.due_at < $now THEN 'Overdue' ELSE COALESCE(NULLIF(t.notes,''),'Task') END,
+                   t.due_at,CASE WHEN t.due_at < $now THEN 1 ELSE 0 END,'plan'
+              FROM planner_tasks t JOIN planner_collections c ON c.id=t.collection_id
+             WHERE c.is_archived=0 AND t.status NOT IN (3,4) AND t.due_at IS NOT NULL AND t.due_at < $dayEnd
             UNION ALL
             SELECT id,'event',title,COALESCE(NULLIF(location,''),'Calendar event'),starts_at,0,'plan'
               FROM planner_events

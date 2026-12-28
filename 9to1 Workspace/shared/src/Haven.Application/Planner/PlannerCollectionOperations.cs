@@ -24,6 +24,16 @@ public static class PlannerCollectionOperations
         repository as IPlannerCollectionMutationRepository ??
         throw new InvalidOperationException("The current Planner store does not support safe list management.");
 
+    /// <summary>Active planning projections exclude archived lists without
+    /// filtering or deleting the underlying task/history records. Explicit
+    /// archived detail/restore callers still read the full existing repository.</summary>
+    public static IReadOnlyList<PlannerTask> ActiveTasks(IEnumerable<PlannerTask> tasks,
+        IEnumerable<PlannerCollection> collections)
+    {
+        var activeListIds = collections.Where(list => !list.IsArchived).Select(list => list.Id).ToHashSet();
+        return tasks.Where(task => activeListIds.Contains(task.CollectionId)).ToArray();
+    }
+
     public static string ValidateName(string name)
     {
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Enter a list name.", nameof(name));

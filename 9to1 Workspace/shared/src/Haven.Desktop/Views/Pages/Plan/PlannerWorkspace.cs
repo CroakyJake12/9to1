@@ -362,9 +362,8 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
         _allCollections = loaded.collections;
         _collections = loaded.collections.Where(list => !list.IsArchived).ToArray();
         _allTasks = loaded.tasks;
-        var activeListIds = _collections.Select(list => list.Id).ToHashSet();
-        _tasks = loaded.tasks.Where(task => task.Status != PlannerTaskStatus.Cancelled &&
-            activeListIds.Contains(task.CollectionId)).ToArray();
+        _tasks = PlannerCollectionOperations.ActiveTasks(loaded.tasks, _allCollections)
+            .Where(task => task.Status != PlannerTaskStatus.Cancelled).ToArray();
         if (_selectedTaskList.HasValue && SelectedTaskList is null)
         {
             _selectedTaskList = null;
