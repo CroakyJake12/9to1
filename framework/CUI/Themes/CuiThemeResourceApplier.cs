@@ -373,7 +373,11 @@ public static class CuiThemeResourceApplier
         // Tooltips are transient, non-interactive reading surfaces. Keep the
         // whole shadow in the popup and the label legible over both appearances.
         var scale = settings.DisplayScale;
-        var hintSurface = settings.HighContrast ? palette.Panel : Blend(palette.Panel2, palette.Text, dark ? .08 : .015);
+        // Professional dark tooltips should sit above their panel without the
+        // bright grey lift used by more expressive themes. Keep high-contrast
+        // and light appearances on their existing accessible paths.
+        var tooltipLift = dark ? (professional ? .035 : .08) : .015;
+        var hintSurface = settings.HighContrast ? palette.Panel : Blend(palette.Panel2, palette.Text, tooltipLift);
         resources["CuiTooltipBrush"] = new SolidColorBrush(WithAlpha(hintSurface, 255));
         resources["CuiTooltipTextBrush"] = new SolidColorBrush(CuiContrast.EnsureForegroundContrast(palette.Text, hintSurface, 7));
         resources["CuiTooltipMaxWidth"] = 332d * scale;
