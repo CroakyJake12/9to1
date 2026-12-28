@@ -337,7 +337,7 @@
           <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
             <Text Text="Presentation" FontSize="14" FontWeight="600" VerticalAlignment="Center" />
             <Container Type="Menu" Column="1" Background="Transparent">
-              <Button id="options-presentation" Type="Menu Item" Content="{Binding Composer.ResponseLabel}" MinWidth="160" MinHeight="36"
+              <Button id="options-presentation" Type="Menu Item" Content="{Binding Composer.ResponseLabel}" IconSource="icon:layout" IconSize="16" MinWidth="160" MinHeight="36"
                       Padding="10 6" FontSize="14" FontWeight="600" Background="{Resource CuiInputSurfaceBrush}"
                       accessible-name="{Binding Composer.ResponseAccessibleLabel}">
                 <Button id="options-response-auto" Type="Menu Item" action="composer.set-response-mode.Auto" Content="Automatic" ToggleType="Radio" Checked="{Binding Composer.ResponseChoice.Auto}" />
