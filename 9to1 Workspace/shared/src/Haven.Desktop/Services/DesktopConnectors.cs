@@ -8,6 +8,7 @@ using HavenOS.Home.Core;
 using HavenOS.Home.NativeUI;
 using HavenOS.Home.PermissionsTrustNotifications;
 using Microsoft.Extensions.DependencyInjection;
+using HomePermissionRisk = HavenOS.Home.PermissionsTrustNotifications.HomePermissionRisk;
 
 namespace Haven.Desktop.Services;
 
