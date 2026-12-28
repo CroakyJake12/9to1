@@ -174,6 +174,11 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
             case "Conversation.Messages": value = snapshot.Conversation?.Messages ?? []; return true;
             case "Conversation.Branches": value = snapshot.Conversation?.Branches ?? []; return true;
             case "Conversation.CurrentBranchId": value = snapshot.Conversation?.CurrentBranchId; return true;
+            case "Conversation.CurrentBranchName":
+                value = snapshot.Conversation?.Branches.FirstOrDefault(item => item.Id == snapshot.Conversation.CurrentBranchId)?.Name
+                    ?? snapshot.Conversation?.Branches.FirstOrDefault(item => item.IsCurrent)?.Name
+                    ?? string.Empty;
+                return true;
             case "Composer.Draft": value = snapshot.Composer.Draft; return true;
             case "Composer.Attachments": value = snapshot.Composer.Attachments; return true;
             case "Composer.SelectedModelName": value = snapshot.Composer.SelectedModelName; return true;

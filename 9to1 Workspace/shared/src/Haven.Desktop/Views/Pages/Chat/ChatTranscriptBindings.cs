@@ -1,0 +1,335 @@
+using System.ComponentModel;
+using CakeOS.Cui;
+using CakeOS.Cui.Runtime;
+using Haven.Core;
+
+namespace Haven.Desktop.Views.Pages.Chat;
+
+/// <summary>
+/// Typed CUI binding and action owner for <c>UI/Chat/ChatTranscript.cui</c>.
+/// Preserves reference-equality repeat indexing, per-response disclosure state, and
+/// closed admission checks so stale buttons or retired scenes cannot dispatch.
+/// </summary>
+internal sealed class ChatTranscriptBindings :
+    ICuiBindingContext, ICuiRepeatItemBindingContext, ICuiActionDispatcher,
+    ICuiActionAvailability, INotifyPropertyChanged
+{
+    private const string ToggleProgressCommand = "chat.transcript.toggle-progress";
+    private const string ToggleActivityCommand = "chat.transcript.toggle-activity";
+
+    private static readonly IReadOnlyDictionary<string, ChatTranscriptAction> ActionCommands =
+        new Dictionary<string, ChatTranscriptAction>(StringComparer.Ordinal)
+        {
+            ["chat.transcript.copy"] = ChatTranscriptAction.Copy,
+            ["chat.transcript.edit"] = ChatTranscriptAction.Edit,
+            ["chat.transcript.read-aloud"] = ChatTranscriptAction.ReadAloud,
+            ["chat.transcript.regenerate"] = ChatTranscriptAction.Regenerate,
+            ["chat.transcript.branch"] = ChatTranscriptAction.Branch,
+            ["chat.transcript.sources"] = ChatTranscriptAction.Sources,
+            ["chat.transcript.delete"] = ChatTranscriptAction.Delete,
+            ["chat.transcript.forget"] = ChatTranscriptAction.Forget
+        };
+
+    private sealed class DisclosureState
+    {
+        internal bool? UserExpanded;
+        internal bool DefaultExpanded;
+        internal bool Expanded(int count) => count > 0 && (UserExpanded ?? DefaultExpanded);
+    }
+
+    private readonly Func<ChatTranscriptActionRequest, ValueTask> _dispatch;
+    private readonly Dictionary<Guid, ChatTranscriptMessage> _byId = [];
+    private readonly Dictionary<Guid, DisclosureState> _activityDisclosures = [];
+    private readonly HashSet<Guid> _progressExpanded = [];
+    private HashSet<ChatTranscriptMessage> _messages = new(ReferenceEqualityComparer.Instance);
+    private HashSet<ChatTranscriptAttachment> _attachments = new(ReferenceEqualityComparer.Instance);
+    private HashSet<ChatTranscriptCitation> _citations = new(ReferenceEqualityComparer.Instance);
+    private HashSet<ChatTranscriptToolActivity> _activities = new(ReferenceEqualityComparer.Instance);
+    private IReadOnlyList<ChatTranscriptMessage> _published = [];
+    private double _contentMaxWidth = 736d;
+    private double _readingInset = 108d;
+    private bool _compactActions;
+    private bool _retired;
+
+    internal ChatTranscriptBindings(Func<ChatTranscriptActionRequest, ValueTask> dispatch)
+    {
+        _dispatch = dispatch ?? throw new ArgumentNullException(nameof(dispatch));
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    internal void SetMessages(IReadOnlyList<ChatTranscriptMessage> messages)
+    {
+        if (_retired) return;
+        var nextMessages = new HashSet<ChatTranscriptMessage>(ReferenceEqualityComparer.Instance);
+        var nextAttachments = new HashSet<ChatTranscriptAttachment>(ReferenceEqualityComparer.Instance);
+        var nextCitations = new HashSet<ChatTranscriptCitation>(ReferenceEqualityComparer.Instance);
+        var nextActivities = new HashSet<ChatTranscriptToolActivity>(ReferenceEqualityComparer.Instance);
+        var nextIds = new HashSet<Guid>();
+        _byId.Clear();
+        foreach (var message in messages)
+        {
+            nextIds.Add(message.Id);
+            _byId[message.Id] = message;
+            nextMessages.Add(message);
+            nextAttachments.UnionWith(message.Attachments);
+            nextCitations.UnionWith(message.Citations);
+            nextActivities.UnionWith(message.ToolActivities);
+            if (message.ToolActivities.Count > 0)
+            {
+                if (!_activityDisclosures.TryGetValue(message.Id, out var state))
+                    _activityDisclosures[message.Id] = state = new DisclosureState();
+                var failed = message.ToolActivities.Any(item => !item.Succeeded);
+                var deferred = message.ToolActivities.Any(item => item.HasDeferredInvocations);
+                state.DefaultExpanded = message.IsStreaming || failed || deferred;
+            }
+        }
+        foreach (var stale in _activityDisclosures.Keys.Where(id => !nextIds.Contains(id)).ToArray())
+            _activityDisclosures.Remove(stale);
+        _progressExpanded.RemoveWhere(id => !nextIds.Contains(id));
+
+        _messages = nextMessages;
+        _attachments = nextAttachments;
+        _citations = nextCitations;
+        _activities = nextActivities;
+        _published = messages;
+        NotifyAll();
+    }
+
+    internal void SetContentMaxWidth(double maxWidth)
+    {
+        if (_retired || maxWidth <= 0 || Math.Abs(_contentMaxWidth - maxWidth) < 0.5) return;
+        _contentMaxWidth = maxWidth;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("ContentMaxWidth"));
+    }
+
+    internal void SetReadingInset(double height)
+    {
+        if (_retired || height < 0 || Math.Abs(_readingInset - height) < 0.5) return;
+        _readingInset = height;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("ReadingInset"));
+    }
+
+    internal void SetCompactActions(bool compact)
+    {
+        if (_retired || _compactActions == compact) return;
+        _compactActions = compact;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("ActionHeight"));
+    }
+
+    internal void Retire()
+    {
+        if (_retired) return;
+        _retired = true;
+        _published = [];
+        _byId.Clear();
+        _messages.Clear();
+        _attachments.Clear();
+        _citations.Clear();
+        _activities.Clear();
+        _activityDisclosures.Clear();
+        _progressExpanded.Clear();
+        NotifyAll();
+    }
+
+    public bool TryGetValue(string path, out object? value)
+    {
+        switch (path)
+        {
+            case "Messages": value = _retired ? Array.Empty<ChatTranscriptMessage>() : _published; return true;
+            case "ContentMaxWidth": value = _contentMaxWidth; return true;
+            case "ReadingInset": value = _readingInset; return true;
+            case "ActionHeight": value = _compactActions ? 44d : 30d; return true;
+            default: value = null; return false;
+        }
+    }
+
+    public bool TryGetItemValue(object item, string path, out object? value)
+    {
+        value = null;
+        if (_retired) return false;
+
+        if (item is ChatTranscriptMessage message && _messages.Contains(message))
+        {
+            var isUser = message.Role == MessageRole.User;
+            var layout = new global::Haven.UI.ConversationMessageLayout(isUser);
+            var hasProgressHistory = !string.IsNullOrWhiteSpace(message.ProgressHistory);
+            var progressExpanded = hasProgressHistory && _progressExpanded.Contains(message.Id);
+            var hasLiveStage = !string.IsNullOrWhiteSpace(message.StageText);
+            var hasTools = message.ToolActivities.Count > 0;
+            var activityExpanded = hasTools && _activityDisclosures.TryGetValue(message.Id, out var state) && state.Expanded(message.ToolActivities.Count);
+            var activityOutcome = hasTools ? FormatActivityOutcome(message.ToolActivities) : string.Empty;
+
+            value = path switch
+            {
+                "Id" => message.Id,
+                "IdText" => message.Id.ToString("N"),
+                "IsUser" => isUser,
+                "IsAssistant" => !isUser,
+                "AccessibleLabel" => $"{message.SpeakerLabel} message",
+                "IdentityAlignment" => layout.ActionAlignment,
+                "MessageAlignment" => layout.MessageAlignment,
+                "BubbleAlignment" => isUser ? "Right" : "Stretch",
+                "ActionAlignment" => layout.ActionAlignment,
+                "ActionsAccessibleName" => isUser ? "Your message actions" : "Response actions",
+                "MessageMaxWidth" => isUser ? Math.Max(220d, _contentMaxWidth * 0.82d) : _contentMaxWidth,
+                "ContentPadding" => layout.Padding,
+                "SpeakerLabel" => message.SpeakerLabel,
+                "HasModelByline" => !string.IsNullOrWhiteSpace(message.ModelByline),
+                "ModelByline" => message.ModelByline ?? string.Empty,
+                "AvatarVisible" => message.AvatarVisible && !string.IsNullOrWhiteSpace(message.AvatarSource),
+                "AvatarSource" => message.AvatarSource ?? string.Empty,
+                "Content" => message.Content,
+                "HasProgressHistory" => hasProgressHistory,
+                "ProgressExpanded" => progressExpanded,
+                "ProgressHistory" => message.ProgressHistory ?? string.Empty,
+                "ProgressToggleLabel" => progressExpanded ? "Hide progress" : "Show progress",
+                "ProgressIcon" => progressExpanded ? "icon:chevron-up" : "icon:chevron-down",
+                "ProgressAccessibleName" => progressExpanded ? "Hide progress" : "Show progress",
+                "HasLiveStage" => hasLiveStage,
+                "HasStageIcon" => !string.IsNullOrWhiteSpace(message.StageIcon),
+                "StageIcon" => message.StageIcon ?? string.Empty,
+                "StageText" => message.StageText ?? string.Empty,
+                "HasGeneratedContent" => message.HasGeneratedContent,
+                "HasAttachments" => message.Attachments.Count > 0,
+                "Attachments" => message.Attachments,
+                "HasCitations" => message.Citations.Count > 0,
+                "Citations" => message.Citations,
+                "HasTools" => hasTools,
+                "ToolActivities" => message.ToolActivities,
+                "ActivityExpanded" => activityExpanded,
+                "ActivityToggleLabel" => activityExpanded ? "Hide activity" : "Show activity",
+                "ActivityIcon" => activityExpanded ? "icon:chevron-up" : "icon:chevron-down",
+                "ActivityOutcome" => activityOutcome,
+                "ActivityAccessibleName" => (activityExpanded ? "Hide activity: " : "Show activity: ") + activityOutcome,
+                "ShowCopy" => message.ShowCopy,
+                "CanCopy" => message.CanCopy,
+                "ShowEdit" => message.ShowEdit,
+                "CanEdit" => message.CanEdit,
+                "ShowReadAloud" => message.ShowReadAloud,
+                "CanReadAloud" => message.CanReadAloud,
+                "ReadAloudTooltip" => message.ReadAloudTooltip ?? "Read aloud",
+                "ShowRegenerate" => message.ShowRegenerate,
+                "CanRegenerate" => message.CanRegenerate,
+                "ShowBranch" => message.ShowBranch,
+                "CanBranch" => message.CanBranch,
+                "ShowSources" => message.ShowSources,
+                "CanSources" => message.CanSources,
+                "ShowDelete" => message.ShowDelete,
+                "CanDelete" => message.CanDelete,
+                "ShowForget" => message.ShowForget,
+                "CanForget" => message.CanForget,
+                "HasRate" => !string.IsNullOrWhiteSpace(message.Rate),
+                "Rate" => message.Rate ?? string.Empty,
+                _ => null
+            };
+            return value is not null;
+        }
+
+        if (item is ChatTranscriptAttachment attachment && _attachments.Contains(attachment))
+        {
+            value = path switch
+            {
+                "Id" => attachment.Id,
+                "OriginalName" => attachment.OriginalName,
+                _ => null
+            };
+            return value is not null;
+        }
+
+        if (item is ChatTranscriptCitation citation && _citations.Contains(citation))
+        {
+            value = path switch
+            {
+                "Number" => citation.Number,
+                "NumberLabel" => $"[{citation.Number}]",
+                "Title" => citation.Title,
+                "Source" => citation.Source,
+                _ => null
+            };
+            return value is not null;
+        }
+
+        if (item is ChatTranscriptToolActivity activity && _activities.Contains(activity))
+        {
+            value = path switch
+            {
+                "Id" => activity.Id,
+                "Status" => activity.Status,
+                "Title" => activity.Title,
+                "HasMeta" => !string.IsNullOrWhiteSpace(activity.Meta),
+                "Meta" => activity.Meta,
+                "HasDetail" => !string.IsNullOrWhiteSpace(activity.Detail),
+                "Detail" => activity.Detail,
+                "AccessibleLabel" => $"{activity.Status}: {activity.Title}",
+                _ => null
+            };
+            return value is not null;
+        }
+
+        return false;
+    }
+
+    public bool TrySetItemValue(object item, string path, object? value) => false;
+
+    public bool? IsActionAvailable(string command)
+    {
+        if (command is ToggleProgressCommand or ToggleActivityCommand || ActionCommands.ContainsKey(command))
+            return !_retired;
+        return null;
+    }
+
+    public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
+    {
+        if (_retired || parameter is not Guid messageId || !_byId.TryGetValue(messageId, out var message))
+            return ValueTask.CompletedTask;
+
+        if (command == ToggleProgressCommand)
+        {
+            if (string.IsNullOrWhiteSpace(message.ProgressHistory)) return ValueTask.CompletedTask;
+            if (!_progressExpanded.Add(messageId)) _progressExpanded.Remove(messageId);
+            NotifyAll();
+            return ValueTask.CompletedTask;
+        }
+
+        if (command == ToggleActivityCommand)
+        {
+            if (message.ToolActivities.Count == 0) return ValueTask.CompletedTask;
+            if (!_activityDisclosures.TryGetValue(messageId, out var state))
+                _activityDisclosures[messageId] = state = new DisclosureState();
+            state.UserExpanded = !state.Expanded(message.ToolActivities.Count);
+            NotifyAll();
+            return ValueTask.CompletedTask;
+        }
+
+        if (!ActionCommands.TryGetValue(command, out var action) || !IsAllowed(message, action))
+            return ValueTask.CompletedTask;
+
+        return _dispatch(new ChatTranscriptActionRequest(messageId, action));
+    }
+
+    private static bool IsAllowed(ChatTranscriptMessage message, ChatTranscriptAction action) => action switch
+    {
+        ChatTranscriptAction.Copy => message.ShowCopy && message.CanCopy,
+        ChatTranscriptAction.Edit => message.ShowEdit && message.CanEdit,
+        ChatTranscriptAction.ReadAloud => message.ShowReadAloud && message.CanReadAloud,
+        ChatTranscriptAction.Regenerate => message.ShowRegenerate && message.CanRegenerate,
+        ChatTranscriptAction.Branch => message.ShowBranch && message.CanBranch,
+        ChatTranscriptAction.Sources => message.ShowSources && message.CanSources,
+        ChatTranscriptAction.Delete => message.ShowDelete && message.CanDelete,
+        ChatTranscriptAction.Forget => message.ShowForget && message.CanForget,
+        _ => false
+    };
+
+    private static string FormatActivityOutcome(IReadOnlyList<ChatTranscriptToolActivity> activities)
+    {
+        var parts = new List<string> { activities.Count == 1 ? "1 tool result" : $"{activities.Count} tool results" };
+        var failed = activities.Count(item => !item.Succeeded);
+        var deferred = activities.Count(item => item.HasDeferredInvocations);
+        if (failed > 0) parts.Add($"{failed} failed");
+        if (deferred > 0) parts.Add(deferred == 1 ? "1 follow-up registered" : $"{deferred} follow-ups registered");
+        return string.Join(" · ", parts);
+    }
+
+    private void NotifyAll() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+}

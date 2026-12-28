@@ -16,24 +16,24 @@ internal sealed partial class ChatHavenScene
     private double _toolsHostWidth, _toolsHostHeight;
     internal ChatConversationHeaderCuiView HeaderView { get; private set; } = null!;
     internal ChatConversationToolsCuiView ToolsView { get; private set; } = null!;
+    internal ChatTranscriptCuiView? TranscriptView { get; private set; }
     internal global::Haven.UI.Components.NativeHost HeaderHost { get; private set; } = null!;
     internal global::Haven.UI.Components.NativeHost ToolsHost { get; private set; } = null!;
+    internal global::Haven.UI.Components.NativeHost? TranscriptHost { get; private set; }
     internal Container ConversationViewport { get; private set; } = null!;
     internal Container ConversationBody { get; private set; } = null!;
-    private Container _readingInset = null!;
     private double _readingClearance = 108d;
     internal void UseHostModelPicker() => _headerBindings.UseHostModelPicker();
     internal Task HeaderInitialization => _headerInitialization!;
-    internal bool IsFollowingLatest => ChatTranscriptScrollPolicy.ShouldFollow(
+    internal bool IsFollowingLatest => TranscriptView?.IsFollowingLatest ?? ChatTranscriptScrollPolicy.ShouldFollow(
         ConversationViewport.MaxScrollY, ConversationViewport.ScrollY);
 
-    private void InitializeConversationPresentation()
+    private void InitializeConversationPresentation(CakeOS.Cui.Themes.CuiThemePreferenceContext? interfaceTheme = null)
     {
         HeaderHost = Root.DescendantsAndSelf().OfType<global::Haven.UI.Components.NativeHost>().Single(item => item.Name == "ConversationHeaderHost");
         ToolsHost = Root.DescendantsAndSelf().OfType<global::Haven.UI.Components.NativeHost>().Single(item => item.Name == "ConversationToolsHost");
         ConversationViewport = Root.DescendantsAndSelf().OfType<Container>().Single(item => item.Name == "ConversationViewport");
         ConversationBody = Root.DescendantsAndSelf().OfType<Container>().Single(item => item.Name == "ConversationBody");
-        _readingInset = Root.DescendantsAndSelf().OfType<Container>().Single(item => item.Name == "ReadingInset");
         HeaderView = new ChatConversationHeaderCuiView(_headerBindings);
         ToolsView = new ChatConversationToolsCuiView(_headerBindings, ComposerView);
         _headerBindings.ReturnToLatest = ScrollToEnd;
@@ -42,10 +42,22 @@ internal sealed partial class ChatHavenScene
             _headerBindings.BindTaskControls(owner.Composer, owner.HasTask);
             _headerBindings.OpenOwnerDetails = owner.OpenDetails;
         }
-        else _headerBindings.BindTaskControls(_composerSource, () => _composerSource.TaskActions is { IsApplicable: true });
+        else
+        {
+            TranscriptHost = Root.DescendantsAndSelf().OfType<global::Haven.UI.Components.NativeHost>().Single(item => item.Name == "TranscriptHost");
+            TranscriptView = new ChatTranscriptCuiView(DispatchTranscriptActionAsync, interfaceTheme, ResolveGeneratedContentControl);
+            TranscriptView.SetContentMaxWidth(_contentMaxWidth);
+            TranscriptView.SetReadingInset(_readingClearance);
+            TranscriptView.CodeActionRequested += OnTranscriptCodeActionRequested;
+            TranscriptView.ScrollPositionChanged += OnTranscriptInvalidated;
+            _nativeResolver.Register(TranscriptHost, TranscriptView);
+            _headerBindings.BindTaskControls(_composerSource, () => _composerSource.TaskActions is { IsApplicable: true });
+        }
         ComposerView.Bindings.SetFloatingOptionsEntryPoint(true);
         ComposerView.Bindings.PropertyChanged += OnComposerTaskPresentationChanged;
-        _headerInitialization = Task.WhenAll(HeaderView.InitializeAsync(), ToolsView.InitializeAsync());
+        _headerInitialization = TranscriptView is null
+            ? Task.WhenAll(HeaderView.InitializeAsync(), ToolsView.InitializeAsync())
+            : Task.WhenAll(HeaderView.InitializeAsync(), ToolsView.InitializeAsync(), TranscriptView.InitializeAsync());
         _nativeResolver.Register(HeaderHost, HeaderView);
         _nativeResolver.Register(ToolsHost, ToolsView);
         ToolsView.LayoutObserved += OnToolsLayoutObserved;
@@ -95,7 +107,7 @@ internal sealed partial class ChatHavenScene
         if (_readingClearance != clearance)
         {
             _readingClearance = clearance;
-            _readingInset.SetValue(HavenProperties.Height, HavenLength.Px(clearance));
+            TranscriptView?.SetReadingInset(clearance);
             // Both the welcome block and composer are centred independently.
             // Move the welcome block up as language controls or a draft expand.
             if (EmptyState is { } empty)
@@ -104,7 +116,7 @@ internal sealed partial class ChatHavenScene
         }
         // A restored tab can publish its history before its first finite
         // measure. Use the measured tail once, then respect manual scrolling.
-        if (_followRestoredTranscript && _content is null && bounds.Height > 0 && Messages.Items.Count > 0)
+        if (_followRestoredTranscript && _content is null && bounds.Height > 0 && _messageOrder.Count > 0)
         {
             _followRestoredTranscript = false;
             ScrollToEnd();
@@ -129,6 +141,11 @@ internal sealed partial class ChatHavenScene
         {
             if (_headerClose is not null) return _headerClose;
             ConversationViewport.Invalidated -= OnTranscriptInvalidated;
+            if (TranscriptView is { } transcript)
+            {
+                transcript.ScrollPositionChanged -= OnTranscriptInvalidated;
+                transcript.CodeActionRequested -= OnTranscriptCodeActionRequested;
+            }
             ComposerView.Bindings.PropertyChanged -= OnComposerTaskPresentationChanged;
             ToolsView.LayoutObserved -= OnToolsLayoutObserved;
             var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -144,6 +161,8 @@ internal sealed partial class ChatHavenScene
         var originals = new List<Task>();
         try { originals.Add(ToolsView.CloseAsync()); } catch (Exception cause) { originals.Add(Task.FromException(cause)); }
         try { originals.Add(HeaderView.CloseAsync()); } catch (Exception cause) { originals.Add(Task.FromException(cause)); }
+        if (TranscriptView is { } transcript)
+            try { originals.Add(transcript.CloseAsync()); } catch (Exception cause) { originals.Add(Task.FromException(cause)); }
         var joined = Task.WhenAll(originals);
         try { await joined.ConfigureAwait(false); }
         catch { if (joined.Exception is { } failures) throw failures; throw; }
@@ -172,6 +191,11 @@ internal sealed partial class ChatHavenScene
             ToolsView.Dispose();
             _nativeResolver.Unregister(HeaderHost, HeaderView);
             HeaderView.Dispose();
+            if (TranscriptHost is { } transcriptHost && TranscriptView is { } transcriptView)
+            {
+                _nativeResolver.Unregister(transcriptHost, transcriptView);
+                transcriptView.Dispose();
+            }
             _headerReleased = true;
         }).GetTask().ConfigureAwait(false);
     }

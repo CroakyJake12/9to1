@@ -51,22 +51,21 @@ internal sealed record ChatSceneContextEntry(Guid EntryId, string CategoryLabel,
 internal sealed partial class ChatHavenScene : IDisposable
 {
     private readonly HavenPrefabCatalog _prefabs;
-    private readonly HavenDynamicUITemplateCatalog _templates;
-    private readonly DynamicUI _dynamicUi;
-    private readonly Dictionary<Guid, DynamicUIItem> _messageItems = [];
-    private readonly Dictionary<Guid, DynamicUIItem> _toolItems = [];
-    private readonly Dictionary<Guid, Guid> _toolOwners = [];
     private readonly Dictionary<Guid, IReadOnlyList<HavenElement>> _generatedContent = [];
+    private readonly Dictionary<Guid, HavenSceneControl> _generatedHosts = [];
     private readonly ChatAttachmentMenu _addMenu;
     private readonly IHavenNativeControlRegistrar _nativeResolver;
     private readonly HavenComposerSource _composerSource;
     private PopupMenu? _activeMessagePopup;
+    private Avalonia.Controls.Primitives.Popup? _activeChoicePopup;
+    private readonly Dictionary<Container, Avalonia.Controls.Primitives.Popup> _modalPopups = [];
     private bool _isSending;
     private bool _safetyLocked;
     private bool _modelAvailable = true;
     private bool _isContextExpanded;
     private bool _contextDismissed;
     private bool _disposed;
+    private double _contentMaxWidth = 736d;
     private readonly Task _composerInit;
     private Task? _composerClose;
     private Task? _composerReleaseTask;
@@ -110,9 +109,7 @@ internal sealed partial class ChatHavenScene : IDisposable
         _nativeResolver = nativeResolver;
         _content = content;
         _prefabs = HavenPrefabCatalog.FromAssembly(typeof(ChatHavenScene).Assembly);
-        _templates = HavenDynamicUITemplateCatalog.FromAssembly(typeof(ChatHavenScene).Assembly);
         Root = BuildRoot();
-        _dynamicUi = new DynamicUI(Root, _templates, _prefabs);
 
         // The composer is the single shared CUI component transported through a narrow native
         // control. The NativeHost element only supplies native measurement/placement/lifetime;
@@ -129,8 +126,7 @@ internal sealed partial class ChatHavenScene : IDisposable
                 Content = ComposerView
             };
         _nativeResolver.Register(ComposerHost, _composerSlot ?? (Avalonia.Controls.Control)ComposerView);
-        Messages = (DynamicUIRuntime)Root.DescendantsAndSelf().Single(element => element.Name == "Messages");
-        InitializeConversationPresentation();
+        InitializeConversationPresentation(interfaceTheme);
         ToolsView.LayoutObserved += OnMessageActionLayoutObserved;
         EmptyState = Root.DescendantsAndSelf().Single(element => element.Name == "EmptyState");
         Status = (HavenText)Root.DescendantsAndSelf().Single(element => element.Name == "Status");
@@ -211,7 +207,6 @@ internal sealed partial class ChatHavenScene : IDisposable
     public IChatComposerInputPort Input => ComposerView.Input;
 
     internal HavenComposerSource ComposerSource => _composerSource;
-    public DynamicUIRuntime Messages { get; }
     public HavenElement EmptyState { get; }
     public HavenText Status { get; }
     internal HavenButton TemporaryToggle { get; }
@@ -496,8 +491,9 @@ internal sealed partial class ChatHavenScene : IDisposable
     private void SetContentWidth(HavenLayoutPreferences<ConversationLayout>.Snapshot current)
     {
         if (_disposed) return;
-        var width = HavenLength.Px(current.Value.ColumnWidth);
-        Messages.SetValue(HavenProperties.MaxWidth, width);
+        _contentMaxWidth = current.Value.ColumnWidth;
+        var width = HavenLength.Px(_contentMaxWidth);
+        TranscriptView?.SetContentMaxWidth(_contentMaxWidth);
         ComposerHost.Parent!.SetValue(HavenProperties.MaxWidth, width);
         if (_content is not null)
         {
@@ -527,7 +523,7 @@ internal sealed partial class ChatHavenScene : IDisposable
         var footer = ComposerHost.Parent!;
         footer.SetValue(HavenProperties.VerticalAlignment, hasMessages ? HavenVerticalAlignment.End : HavenVerticalAlignment.Center);
         EmptyState.SetValue(HavenProperties.Visibility, hasMessages || _floatingWork ? HavenVisibility.Collapsed : HavenVisibility.Visible);
-        Messages.SetValue(HavenProperties.Visibility, hasMessages ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        ConversationViewport.SetValue(HavenProperties.Visibility, _content is null && hasMessages ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         ResolveProblems.SetValue(HavenProperties.Visibility, hasMessages ? HavenVisibility.Visible : HavenVisibility.Collapsed);
     }
 
@@ -554,112 +550,74 @@ internal sealed partial class ChatHavenScene : IDisposable
         ComposerView.RefreshSurface();
     }
 
-    private CakeOS.Cui.Runtime.CuiActivityMotion? _stageMotion;
-    private Guid? _activeIndicator;
-    private HavenText? _activeGlyph;
-
-    private void ShowIndicator(ChatSceneMessage message, DynamicUIItem item)
-    {
-        if (!message.Progress.Active)
-        {
-            if (_activeIndicator == message.Id) ClearIndicator();
-            return;
-        }
-        _activeIndicator = message.Id;
-        _activeGlyph = item.GetComponent<HavenText>("StageIcon");
-        _stageMotion ??= new(ComposerView, value =>
-        {
-            _activeGlyph?.SetValue(HavenProperties.TranslationY, HavenLength.Px(-2 * value));
-        });
-        _stageMotion.SetActive(true);
-    }
-
-    private void ClearIndicator()
-    {
-        _stageMotion?.SetActive(false);
-        _activeIndicator = null;
-        _activeGlyph = null;
-    }
-
     public void SyncMessages(IReadOnlyList<ChatSceneMessage> messages)
     {
+        _messageOrder.Clear();
         var expectedMessages = messages.Select(message => message.Id).ToHashSet();
-        foreach (var stale in _messageItems.Keys.Where(id => !expectedMessages.Contains(id)).ToArray())
+        foreach (var stale in _presentedMessages.Keys.Where(id => !expectedMessages.Contains(id)).ToArray())
         {
-            _dynamicUi.DeleteItem("Messages", stale.ToString("N"));
-            if (_activeIndicator == stale) ClearIndicator();
-            _messageItems.Remove(stale);
             _presentedMessages.Remove(stale);
             _generatedContent.Remove(stale);
-            _activityDisclosures.Remove(stale);
-            _progressExpanded.Remove(stale);
+            _generatedHosts.Remove(stale);
         }
-
         var expectedTools = messages.SelectMany(message => message.ToolActivities ?? []).Select(activity => activity.Id).ToHashSet();
-        foreach (var stale in _toolItems.Keys.Where(id => !expectedTools.Contains(id)).ToArray()) DeleteToolActivity(stale);
+        foreach (var stale in _presentedActivities.Keys.Where(id => !expectedTools.Contains(id)).ToArray())
+            _presentedActivities.Remove(stale);
 
-        var transcriptIndex = 0;
         foreach (var message in messages)
         {
-            if (!_messageItems.TryGetValue(message.Id, out var item))
-            {
-                item = CreateMessage(message, transcriptIndex);
-                _messageItems[message.Id] = item;
-            }
-            else
-            {
-                UpdateMessage(item, message);
-                // The target slot is already known; stable rows need no copied list or scan.
-                if (transcriptIndex >= Messages.Items.Count || !ReferenceEquals(Messages.Items[transcriptIndex], item))
-                    _dynamicUi.MoveItem("Messages", item.InstanceID, transcriptIndex);
-            }
-            transcriptIndex++;
-            transcriptIndex = SyncToolActivities(message, transcriptIndex);
-            RestoreGeneratedContent(message.Id, item);
+            _messageOrder.Add(message.Id);
+            _presentedMessages[message.Id] = message;
+            foreach (var activity in message.ToolActivities ?? [])
+                _presentedActivities[activity.Id] = activity;
         }
+        PublishTranscript();
         SetHasMessages(messages.Count > 0);
         RefreshHeaderActivities();
     }
 
     public void UpdateMessage(ChatSceneMessage message)
     {
-        if (!_messageItems.TryGetValue(message.Id, out var item))
-        {
-            item = CreateMessage(message, Messages.Items.Count);
-            _messageItems[message.Id] = item;
-        }
-        else UpdateMessage(item, message);
-        var messageIndex = FindTranscriptItemIndex(item);
-        SyncToolActivities(message, Math.Max(0, messageIndex + 1));
-        RestoreGeneratedContent(message.Id, item);
+        if (!_presentedMessages.ContainsKey(message.Id))
+            _messageOrder.Add(message.Id);
+        _presentedMessages[message.Id] = message;
+        foreach (var activity in message.ToolActivities ?? [])
+            _presentedActivities[activity.Id] = activity;
+        PublishTranscript();
         SetHasMessages(true);
         RefreshHeaderActivities();
-    }
-
-    private int FindTranscriptItemIndex(DynamicUIItem item)
-    {
-        var items = Messages.Items;
-        for (var index = 0; index < items.Count; index++)
-            if (ReferenceEquals(items[index], item)) return index;
-        return -1;
     }
 
     public void SetGeneratedContent(Guid messageId, IReadOnlyList<HavenElement> elements)
     {
         _generatedContent[messageId] = elements;
-        if (_messageItems.TryGetValue(messageId, out var item)) RestoreGeneratedContent(messageId, item);
+        if (elements.Count == 0)
+        {
+            _generatedHosts.Remove(messageId);
+        }
+        else
+        {
+            var host = new Container { Layout = HavenLayout.Vertical };
+            host.SetValue(HavenProperties.Gap, HavenLength.Px(10));
+            foreach (var element in elements) host.Add(element);
+            _generatedHosts[messageId] = new HavenSceneControl(new HavenDesktopImageResolver(), _nativeResolver) { Root = host };
+        }
+        PublishTranscript();
     }
 
     public void ClearGeneratedContent(Guid messageId)
     {
         _generatedContent.Remove(messageId);
-        if (!_messageItems.TryGetValue(messageId, out var item)) return;
-        RestoreGeneratedContent(messageId, item);
+        _generatedHosts.Remove(messageId);
+        PublishTranscript();
     }
+
+    private Avalonia.Controls.Control? ResolveGeneratedContentControl(Guid messageId) =>
+        _generatedHosts.TryGetValue(messageId, out var control) ? control : null;
 
     public void ScrollToEnd()
     {
-        ConversationViewport.ScrollY = ConversationViewport.MaxScrollY;
+        TranscriptView?.ScrollToEnd();
         RefreshTranscriptPosition();
     }
 
@@ -671,15 +629,78 @@ internal sealed partial class ChatHavenScene : IDisposable
 
     public void ShowMessageChoiceMenu(Guid messageId, string title, IReadOnlyList<(string Label, Action Action)> choices)
     {
-        if (!_messageItems.TryGetValue(messageId, out var item)) return;
-        ShowAnchoredChoiceMenu(item.GetComponent<HavenButton>("MessageMenu"), title, choices, 260d);
+        if (!_presentedMessages.ContainsKey(messageId)) return;
+        ShowAnchoredChoiceMenu(TranscriptHost ?? (HavenElement)ConversationBody, title, choices, 260d);
     }
 
     private void ShowAnchoredChoiceMenu(HavenElement anchor, string title, IReadOnlyList<(string Label, Action Action)> choices, double width)
     {
         ArgumentNullException.ThrowIfNull(choices);
         _activeMessagePopup?.Dismiss();
+        CloseChoicePopup();
         foreach (var existing in Root.Children.OfType<PopupMenu>().ToArray()) existing.Dismiss();
+        if (TranscriptView is { } transcript)
+        {
+            var stack = new Avalonia.Controls.StackPanel { Spacing = 4 };
+            var border = new Avalonia.Controls.Border
+            {
+                Width = width,
+                CornerRadius = new Avalonia.CornerRadius(14),
+                BorderThickness = new Avalonia.Thickness(1),
+                Padding = new Avalonia.Thickness(8),
+                Child = stack
+            };
+            BindResource(border, Avalonia.Controls.Border.BackgroundProperty, "CuiPanelBrush");
+            BindResource(border, Avalonia.Controls.Border.BorderBrushProperty, "CuiLineBrush");
+            if (!string.IsNullOrWhiteSpace(title))
+            {
+                var heading = new Avalonia.Controls.TextBlock
+                {
+                    Text = title,
+                    FontSize = 12,
+                    FontWeight = Avalonia.Media.FontWeight.SemiBold,
+                    Margin = new Avalonia.Thickness(8, 4, 8, 2),
+                    TextWrapping = Avalonia.Media.TextWrapping.Wrap
+                };
+                BindResource(heading, Avalonia.Controls.TextBlock.ForegroundProperty, "CuiTextSoftBrush");
+                stack.Children.Add(heading);
+            }
+            var hostPopup = new Avalonia.Controls.Primitives.Popup
+            {
+                PlacementTarget = transcript,
+                Placement = Avalonia.Controls.PlacementMode.Center,
+                ShouldUseOverlayLayer = OperatingSystem.IsLinux(),
+                IsLightDismissEnabled = true,
+                WindowManagerAddShadowHint = false,
+                Child = border
+            };
+            CakeOS.Cui.Runtime.CuiPopupPresentation.RequestTransparency(hostPopup);
+            foreach (var (label, action) in choices)
+            {
+                var item = new Avalonia.Controls.Button
+                {
+                    Content = label,
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+                    Padding = new Avalonia.Thickness(10, 7),
+                    CornerRadius = new Avalonia.CornerRadius(10),
+                    BorderThickness = new Avalonia.Thickness(0)
+                };
+                BindResource(item, Avalonia.Controls.Button.BackgroundProperty, "CuiTransparentBrush");
+                BindResource(item, Avalonia.Controls.Button.ForegroundProperty, "CuiTextBrush");
+                item.Click += (_, _) => { CloseChoicePopup(); action(); };
+                stack.Children.Add(item);
+            }
+            hostPopup.Closed += (_, _) =>
+            {
+                ((Avalonia.Controls.ISetLogicalParent)hostPopup).SetParent(null);
+                if (ReferenceEquals(_activeChoicePopup, hostPopup)) _activeChoicePopup = null;
+            };
+            _activeChoicePopup = hostPopup;
+            ((Avalonia.Controls.ISetLogicalParent)hostPopup).SetParent(transcript);
+            hostPopup.Open();
+            return;
+        }
         var actions = choices.Select(choice => new PopupMenuItem(choice.Label, choice.Action)).ToArray();
         var popup = new PopupMenu(anchor, Root, actions, width, title, ToolsView.InterfaceScale);
         popup.Dismissed += (_, _) =>
@@ -704,7 +725,7 @@ internal sealed partial class ChatHavenScene : IDisposable
             card.Add(button);
         }
         card.Add(CancelButton(overlay));
-        Root.Add(overlay);
+        ShowModal(overlay);
     }
 
     public void ShowTextPrompt(string title, string description, string initialValue, string confirmLabel, Func<string, Task> confirm)
@@ -738,7 +759,53 @@ internal sealed partial class ChatHavenScene : IDisposable
         };
         card.Add(confirmButton);
         card.Add(CancelButton(overlay));
-        Root.Add(overlay);
+        ShowModal(overlay);
+    }
+
+    private static void BindResource(Avalonia.Controls.Control target, Avalonia.AvaloniaProperty property, string key) =>
+        target.Bind(property, Avalonia.Controls.ResourceNodeExtensions.GetResourceObservable(target, key));
+
+    private void CloseChoicePopup()
+    {
+        if (_activeChoicePopup is not { } popup) return;
+        _activeChoicePopup = null;
+        popup.IsOpen = false;
+        ((Avalonia.Controls.ISetLogicalParent)popup).SetParent(null);
+    }
+
+    private void ShowModal(Container overlay)
+    {
+        if (TranscriptView is not { } transcript)
+        {
+            Root.Add(overlay);
+            return;
+        }
+        var width = Math.Max(460d, transcript.Bounds.Width);
+        var height = Math.Max(320d, transcript.Bounds.Height);
+        var sceneControl = new HavenSceneControl(new HavenDesktopImageResolver(), _nativeResolver)
+        {
+            Root = overlay,
+            Width = width,
+            Height = height
+        };
+        var popup = new Avalonia.Controls.Primitives.Popup
+        {
+            PlacementTarget = transcript,
+            Placement = Avalonia.Controls.PlacementMode.Center,
+            ShouldUseOverlayLayer = OperatingSystem.IsLinux(),
+            IsLightDismissEnabled = true,
+            WindowManagerAddShadowHint = false,
+            Child = sceneControl
+        };
+        CakeOS.Cui.Runtime.CuiPopupPresentation.RequestTransparency(popup);
+        popup.Closed += (_, _) =>
+        {
+            ((Avalonia.Controls.ISetLogicalParent)popup).SetParent(null);
+            _modalPopups.Remove(overlay);
+        };
+        _modalPopups[overlay] = popup;
+        ((Avalonia.Controls.ISetLogicalParent)popup).SetParent(transcript);
+        popup.Open();
     }
 
     private HavenButton CancelButton(Container overlay)
@@ -786,57 +853,73 @@ internal sealed partial class ChatHavenScene : IDisposable
 
     private void CloseModal(Container overlay)
     {
+        if (_modalPopups.Remove(overlay, out var popup))
+        {
+            popup.IsOpen = false;
+            ((Avalonia.Controls.ISetLogicalParent)popup).SetParent(null);
+            return;
+        }
         if (ReferenceEquals(overlay.Parent, Root)) Root.Remove(overlay);
     }
 
-    private int SyncToolActivities(ChatSceneMessage message, int startIndex)
+    private void PublishTranscript()
     {
-        var activities = message.ToolActivities ?? [];
-        var expected = activities.Select(activity => activity.Id).ToHashSet();
-        foreach (var stale in _toolOwners.Where(pair => pair.Value == message.Id && !expected.Contains(pair.Key)).Select(pair => pair.Key).ToArray())
-            DeleteToolActivity(stale);
-
-        var index = startIndex;
-        foreach (var activity in activities)
+        if (_disposed || TranscriptView is null) return;
+        var projected = new List<ChatTranscriptMessage>(_messageOrder.Count);
+        foreach (var id in _messageOrder)
         {
-            _presentedActivities[activity.Id] = activity;
-            if (!_toolItems.TryGetValue(activity.Id, out var item))
-            {
-                item = _dynamicUi.CreateItem("ChatToolActivity", "Messages", "tool-" + activity.Id.ToString("N"), ValuesFor(activity), index);
-                _toolItems[activity.Id] = item;
-                _toolOwners[activity.Id] = message.Id;
-            }
-            else
-            {
-                item.SetVariables(ValuesFor(activity));
-                _toolOwners[activity.Id] = message.Id;
-                if (index >= Messages.Items.Count || !ReferenceEquals(Messages.Items[index], item))
-                    _dynamicUi.MoveItem("Messages", item.InstanceID, index);
-            }
-            index++;
+            if (!_presentedMessages.TryGetValue(id, out var message)) continue;
+            var isAssistant = message.Role == MessageRole.Assistant;
+            var (avatarVisible, avatarSource) = ResolveAvatar(message.Role);
+            var model = message.ModelName?.Trim();
+            var agent = message.AgentName?.Trim();
+            var namedAssistant = isAssistant && !string.IsNullOrWhiteSpace(agent) &&
+                !string.Equals(agent, "Haven", StringComparison.OrdinalIgnoreCase);
+            var byline = namedAssistant && !string.Equals(model, agent, StringComparison.OrdinalIgnoreCase)
+                ? model : null;
+            var speaker = !isAssistant ? "You"
+                : namedAssistant ? agent!
+                : string.IsNullOrWhiteSpace(model) ? "Assistant" : model!;
+            var tools = (message.ToolActivities ?? []).Select(activity =>
+                new ChatTranscriptToolActivity(
+                    activity.Id,
+                    ToolActivityStatus(activity),
+                    activity.Title,
+                    ToolActivityMeta(activity),
+                    activity.Detail,
+                    activity.Succeeded,
+                    activity.HasDeferredInvocations)).ToArray();
+            var hasGenerated = _generatedContent.TryGetValue(id, out var elements) && elements.Count > 0;
+            projected.Add(new ChatTranscriptMessage(
+                id,
+                message.Role,
+                message.Content,
+                speaker,
+                byline,
+                avatarVisible,
+                avatarSource,
+                message.IsStreaming,
+                isAssistant ? message.Progress.History : null,
+                isAssistant && message.Progress.Active ? message.Progress.Symbol : null,
+                isAssistant && message.Progress.Active ? message.Progress.Current : null,
+                isAssistant ? message.Progress.Rate : null,
+                [],
+                [],
+                tools,
+                hasGenerated,
+                ShowCopy: true, CanCopy: CanRequestMessageAction(id, ChatMessageAction.Copy),
+                ShowEdit: !isAssistant, CanEdit: CanRequestMessageAction(id, ChatMessageAction.Edit),
+                ShowReadAloud: isAssistant, CanReadAloud: false, ReadAloudTooltip: isAssistant ? ReadAloudUnavailableReason : null,
+                ShowRegenerate: isAssistant, CanRegenerate: CanRequestMessageAction(id, ChatMessageAction.Regenerate),
+                ShowBranch: true, CanBranch: CanRequestMessageAction(id, ChatMessageAction.Branch),
+                ShowSources: true, CanSources: CanRequestMessageAction(id, ChatMessageAction.Sources),
+                ShowDelete: !isAssistant, CanDelete: CanRequestMessageAction(id, ChatMessageAction.Delete),
+                ShowForget: false, CanForget: false));
         }
-        if (_messageItems.TryGetValue(message.Id, out var messageItem))
-            RefreshActivityDisclosure(message, messageItem);
-        return index;
+        TranscriptView.SetMessages(projected);
     }
 
-    private void DeleteToolActivity(Guid activityId)
-    {
-        if (_toolItems.Remove(activityId, out var item))
-            _dynamicUi.DeleteItem("Messages", item.InstanceID);
-        _toolOwners.Remove(activityId);
-        _presentedActivities.Remove(activityId);
-    }
-
-    private static Dictionary<string, object?> ValuesFor(ToolActivity activity) => new()
-    {
-        ["STATUS"] = ToolActivityStatus(activity),
-        ["TITLE"] = activity.Title,
-        ["DETAIL"] = activity.Detail,
-        ["META"] = ToolActivityMeta(activity)
-    };
-
-    private static string ToolActivityMeta(ToolActivity activity)
+    internal static string ToolActivityMeta(ToolActivity activity)
     {
         var parts = new List<string>();
         if (activity.Duration > TimeSpan.Zero) parts.Add($"{activity.Duration.TotalSeconds:0.#}s");
@@ -844,100 +927,15 @@ internal sealed partial class ChatHavenScene : IDisposable
         return string.Join(" · ", parts);
     }
 
-    private DynamicUIItem CreateMessage(ChatSceneMessage message, int index)
-    {
-        _presentedMessages[message.Id] = message;
-        var values = ValuesFor(message);
-        var template = message.Role == MessageRole.Assistant ? "ChatAssistantMessage" : "ChatUserMessage";
-        var item = _dynamicUi.CreateItem(template, "Messages", message.Id.ToString("N"), values, index);
-        WireMessageActions(item, message.Id, message.Role);
-        RefreshMessageActionState(item, message);
-        ShowIndicator(message, item);
-        if (message.Role == MessageRole.Assistant)
-        {
-            WireActivityDisclosure(item, message.Id);
-            WireProgressDisclosure(item, message.Id);
-            ApplyProgressDisclosure(item, message);
-        }
-        return item;
-    }
-
-    private void UpdateMessage(DynamicUIItem item, ChatSceneMessage message)
-    {
-        _presentedMessages[message.Id] = message;
-        item.SetVariables(ValuesFor(message));
-        if (message.Role == MessageRole.Assistant) ApplyProgressDisclosure(item, message);
-        RefreshMessageActionState(item, message);
-        ShowIndicator(message, item);
-    }
-
-    private static Dictionary<string, object?> ValuesFor(ChatSceneMessage message)
-    {
-        if (message.Role != MessageRole.Assistant)
-        {
-            var userValues = new Dictionary<string, object?> { ["CONTENT"] = message.Content };
-            ApplyAvatarValues(userValues, MessageRole.User);
-            return userValues;
-        }
-        var model = message.ModelName?.Trim();
-        var agent = message.AgentName?.Trim();
-        var namedAssistant = !string.IsNullOrWhiteSpace(agent) &&
-            !string.Equals(agent, "Haven", StringComparison.OrdinalIgnoreCase);
-        var byline = namedAssistant && !string.Equals(model, agent, StringComparison.OrdinalIgnoreCase)
-            ? model : null;
-        var values = new Dictionary<string, object?>
-        {
-            ["CONTENT"] = message.Content,
-            ["AGENT"] = namedAssistant ? agent : string.IsNullOrWhiteSpace(model) ? "Assistant" : model,
-            ["MODEL"] = byline ?? string.Empty,
-            ["MODELVISIBILITY"] = string.IsNullOrWhiteSpace(byline) ? "Collapsed" : "Visible",
-            ["THINKING"] = message.Progress.History ?? "",
-            ["PROGRESSVISIBILITY"] = string.IsNullOrWhiteSpace(message.Progress.History) ? "Collapsed" : "Visible",
-            ["STAGEICON"] = message.Progress.Symbol ?? "",
-            ["STAGE"] = message.Progress.Current ?? "",
-            ["STAGEVISIBILITY"] = message.Progress.Active ? "Visible" : "Collapsed",
-            ["RATE"] = message.Progress.Rate ?? "",
-            ["RATEVISIBILITY"] = message.Progress.Rate == null ? "Collapsed" : "Visible"
-        };
-        ApplyAvatarValues(values, MessageRole.Assistant);
-        return values;
-    }
-
-    private static void ApplyAvatarValues(Dictionary<string, object?> values, MessageRole role)
+    private static (bool Visible, string? Source) ResolveAvatar(MessageRole role)
     {
         var havenSide = role == MessageRole.Assistant;
         var enabled = havenSide ? HavenPersonalisation.HavenAvatarEnabled : HavenPersonalisation.UserAvatarEnabled;
         var available = AvatarStore.Current?.Has(havenSide ? HavenAvatarKind.Haven : HavenAvatarKind.User) == true;
-        values["AVATAR"] = havenSide
+        var source = havenSide
             ? Haven.Desktop.HavenUI.Backend.HavenDesktopImageResolver.HavenAvatarSource
             : Haven.Desktop.HavenUI.Backend.HavenDesktopImageResolver.UserAvatarSource;
-        values["AVATARVISIBILITY"] = enabled && available ? "Visible" : "Collapsed";
-    }
-
-    private void RestoreGeneratedContent(Guid messageId, DynamicUIItem item)
-    {
-        if (!TryGeneratedHost(item, out var host)) return;
-        var expected = _generatedContent.TryGetValue(messageId, out var content) ? content : [];
-        // A missing interactive block should not add another stack gap
-        // between the text and the actions.
-        host.SetValue(HavenProperties.Visibility, expected.Count == 0 ? HavenVisibility.Collapsed : HavenVisibility.Visible);
-        if (host.Children.SequenceEqual(expected)) return;
-        foreach (var child in host.Children.ToArray()) host.Remove(child);
-        foreach (var child in expected) host.Add(child);
-    }
-
-    private static bool TryGeneratedHost(DynamicUIItem item, out Container host)
-    {
-        try
-        {
-            host = item.GetComponent<Container>("GeneratedContent");
-            return true;
-        }
-        catch (KeyNotFoundException)
-        {
-            host = null!;
-            return false;
-        }
+        return (enabled && available, source);
     }
 
     private static HavenButton RowButton(string label)
@@ -1004,9 +1002,8 @@ internal sealed partial class ChatHavenScene : IDisposable
                 </Container>
                 <Container Name="ConversationBody" Row="1" Layout="Overlay" Width="100%" Height="100%">
                   {{(_content is null ? "" : "<NativeHost Name=\"OwnerTranscript\" Width=\"100%\" Height=\"100%\" />")}}
-                  <Container Name="ConversationViewport" Layout="Vertical" Width="100%" Height="100%" Margin="8px 0px 0px 0px" Overflow="Scroll" Clip="true">
-                    <DynamicUIRuntime Name="Messages" Width="100%" MaxWidth="736px" HorizontalAlignment="Center" />
-                    <Container Name="ReadingInset" Height="108px" PointerEvents="None" />
+                  <Container Name="ConversationViewport" Layout="Overlay" Width="100%" Height="100%" Margin="8px 0px 0px 0px" Clip="true">
+                    {{(_content is null ? "<NativeHost Name=\"TranscriptHost\" Width=\"100%\" Height=\"100%\" />" : "")}}
                   </Container>
                   <Container Name="EmptyState" Layout="Vertical" LayoutParticipation="Overlay" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0px 0px 212px 0px" Gap="8px">
                     <Text Content="How can I help?" Level="H1" FontSize="24" FontWeight="650" HorizontalAlignment="Center" />
@@ -1186,19 +1183,23 @@ internal sealed partial class ChatHavenScene : IDisposable
         BindContentWidth(null);
         _activeMessagePopup?.Dismiss();
         _activeMessagePopup = null;
+        CloseChoicePopup();
+        foreach (var popup in _modalPopups.Values.ToArray())
+        {
+            popup.IsOpen = false;
+            ((Avalonia.Controls.ISetLogicalParent)popup).SetParent(null);
+        }
+        _modalPopups.Clear();
         ToolsView.LayoutObserved -= OnMessageActionLayoutObserved;
         if (_content is not null)
         {
             _nativeResolver.Unregister(ContentSlot("OwnerTranscript"), _content.Transcript);
             _nativeResolver.Unregister(ContentSlot("OwnerAvatar"), _content.Avatar);
         }
-        _stageMotion?.Dispose();
-        _activeGlyph = null;
-        _messageItems.Clear();
+        _messageOrder.Clear();
         _presentedMessages.Clear();
-        _activityDisclosures.Clear();
-        _progressExpanded.Clear();
         _generatedContent.Clear();
+        _generatedHosts.Clear();
         _presentedActivities.Clear();
         ResolveProblems.Invoked -= OnResolveInvoked;
         ContextToggle.Invoked -= OnContextToggleInvoked;
