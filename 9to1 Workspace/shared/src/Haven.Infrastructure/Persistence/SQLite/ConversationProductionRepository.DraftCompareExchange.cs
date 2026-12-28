@@ -46,13 +46,12 @@ public sealed partial class ConversationProductionRepository
         var current = await ReadConversationDraftAsync(connection, transaction, actual.Id, branchId, cancellationToken).ConfigureAwait(false);
         // An untouched stale view may leave without overwriting a newer draft, but
         // never receives the newer value or silently adopts its revision.
-        if (ConversationDraftWriteValue.From(expected).SameContent(desired) && remove.Length == 0)
+        var unchanged = ConversationDraftWriteValue.From(expected).SameContent(desired) && remove.Length == 0;
+        if (unchanged && current != expected)
         {
             await demandExternalAdmission(cancellationToken).ConfigureAwait(false);
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-            return current == expected
-                ? new(ConversationDraftWriteDisposition.Unchanged, expected, [])
-                : new(ConversationDraftWriteDisposition.UnchangedSuperseded, expected, []);
+            return new(ConversationDraftWriteDisposition.UnchangedSuperseded, expected, []);
         }
         if (current != expected) throw new ConversationDraftConflictException();
 
@@ -63,6 +62,15 @@ public sealed partial class ConversationProductionRepository
         if (ids.Concat(remove).Any(id => !attachments.Any(item => item.Id == id && item.ConversationId == actual.Id &&
                 item.MessageId is null && (item.BranchId is null || item.BranchId == branchId))))
             throw new InvalidOperationException("A pending attachment changed or is not owned by the original draft branch.");
+        // An unchanged current draft is acknowledged only if its pending sources
+        // are still actually owned. A superseded unchanged view above claims no
+        // such receipt and exposes no newer row.
+        if (unchanged)
+        {
+            await demandExternalAdmission(cancellationToken).ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return new(ConversationDraftWriteDisposition.Unchanged, expected, []);
+        }
 
         ConversationDraft? next = null;
         if (!desired.IsEmpty)

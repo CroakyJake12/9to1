@@ -378,7 +378,9 @@ public sealed partial class ChatSpaceController
         return state with
         {
             Composer = state.Composer with { Draft = recovery.Composer.Draft, Attachments = recovery.Composer.Attachments },
-            Status = new(new ConversationDraftConflictException().Message, ChatSpaceStatusTone.Error, true)
+            // The destination itself loaded; its retained local draft was not saved.
+            // Do not make a hosted route receipt depend on a fake successful save.
+            Status = new(new ConversationDraftConflictException().Message, ChatSpaceStatusTone.Neutral, true)
         };
     }
 
