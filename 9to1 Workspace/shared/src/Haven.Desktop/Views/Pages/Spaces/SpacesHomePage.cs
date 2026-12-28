@@ -64,7 +64,6 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
     // The authored `space-app-content` region inside the Spaces rail layout. Root owns whatever
     // workspace is mounted here; this page only hosts the control and reports its presence.
     private ContentControl? _spaceWorkspace;
-    private IDisposable? _spaceWidth;
     // The contextual sidebar's recent conversations for the selected Space. The owning surface
     // supplies them from the real conversation store; this page caches the latest projection.
     private readonly Func<Guid, CancellationToken, Task<IReadOnlyList<SpacesHomeConversationRow>>>? _conversationsProvider;
@@ -859,11 +858,7 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
         return InvokeOriginalSource(() =>
         {
             mount.Content = workspace;
-            _spaceWidth?.Dispose();
-            _spaceWidth = null;
             // The Assistant owns a second rail and its own authored columns.
-            if (!WorkspaceOwnsContextualNavigation)
-                _spaceWidth = CuiContentWidth.BindWorkspace(mount);
             _bindings.Refresh();
             return true;
         });
@@ -896,8 +891,6 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
             if (expected is not null && !ReferenceEquals(mount.Content, expected)) return false;
             if (mount.Content is null) return false;
             mount.Content = null;
-            _spaceWidth?.Dispose();
-            _spaceWidth = null;
         }
         InvokeOriginalSource(() => { _bindings.Refresh(); return true; });
         return true;

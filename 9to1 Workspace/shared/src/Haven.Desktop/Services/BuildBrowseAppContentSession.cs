@@ -559,7 +559,6 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         var previousView = _view.Child;
         try
         {
-            CuiContentWidth.BindWorkspace(page);
             _view.Child = page;
             DemandCurrentProjectOpen(generation, token);
             lock (_gate)
