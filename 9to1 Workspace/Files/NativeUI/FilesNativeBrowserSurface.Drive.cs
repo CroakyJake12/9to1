@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
@@ -6,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Avalonia.Threading;
+using Haven.Application;
 using HavenOS.Files.NativeHost;
 
 namespace HavenOS.Files.NativeUI;
@@ -26,6 +28,24 @@ public sealed partial class FilesNativeBrowserSurface
     private const int DrivePageSize = 200;
 
     private sealed record DriveAccount(string RefreshToken, string Scope, DateTimeOffset ConnectedAt);
+
+    // Serialize the existing account file's session handoffs across views in this
+    // process. No second credential store, token cache or remote authority is here.
+    // The persisted exact account tuple is still the identity rechecked at use.
+    private sealed class DriveConnectionEpoch
+    {
+        internal readonly SemaphoreSlim Actions = new(1, 1);
+        private long _generation;
+        internal long Generation => Interlocked.Read(ref _generation);
+        internal long Advance() => Interlocked.Increment(ref _generation);
+    }
+    private static readonly ConcurrentDictionary<string, DriveConnectionEpoch> DriveConnections =
+        new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    private sealed record DriveInvocation(string Command, object? Parameter,
+        FilesNativeBrowserPage? Page, HostedItemMetadata? Selection, string Name, string Search,
+        DriveConnectionEpoch Connection, long Generation, long ObservationVersion,
+        long AccountGeneration, bool AccountLoaded, bool ReopenRequired);
+
     private sealed record DriveFolder(string GoogleId, string Name)
     { public static DriveFolder Root { get; } = new("", "Google Drive"); }
 
@@ -33,16 +53,36 @@ public sealed partial class FilesNativeBrowserSurface
     private readonly List<List<DriveFolder>> _driveBack = [];
     private DriveAccount? _driveAccount;
     private bool _driveAccountLoaded;
+    private bool _driveReopenRequired;
+    private bool _driveBusy;
+    private long _driveAccountGeneration = -1;
+    private long _driveObservationVersion;
+    private FilesNativeBrowserPage? _issuedDrivePage;
+    private long _issuedDrivePageGeneration = -1;
+    private string? _driveAccountPath;
+    private readonly IOAuthBrowserLauncher? _driveBrowserLauncher;
     private DateTimeOffset _driveTokenExpiry;
 
     private bool InDrive => _page?.StoreID == DriveStoreId;
     private static bool IsDriveCommand(string command) =>
         command is "9to1.Files.Drive" or "9to1.Files.Drive.Connect" or "9to1.Files.Drive.Disconnect"
             or "9to1.Files.Drive.Server" or "9to1.Files.Drive.SelfHosted";
-    private string DriveAccountPath => Path.Combine(
+    private string DriveAccountPath => _driveAccountPath ??= Path.GetFullPath(Path.Combine(
         Environment.GetEnvironmentVariable("HAVEN_DATA_DIR") ??
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share", "9to1-development", "profile"),
-        "google-drive-account.json");
+        "google-drive-account.json"));
+    private DriveConnectionEpoch DriveConnection =>
+        DriveConnections.GetOrAdd(DriveAccountPath, static _ => new DriveConnectionEpoch());
+    private bool DriveGrantViewCurrent => _driveAccountLoaded && !_driveReopenRequired &&
+        _driveAccount is not null && _driveAccountGeneration == DriveConnection.Generation;
+    private bool DrivePageGrantCurrent => InDrive && DriveGrantViewCurrent &&
+        _issuedDrivePage is not null && ReferenceEquals(_issuedDrivePage, _page) &&
+        _issuedDrivePageGeneration == _driveAccountGeneration;
+    private void WithdrawDrivePageGrant()
+    {
+        _issuedDrivePage = null;
+        _issuedDrivePageGeneration = -1;
+    }
 
     private static string DriveClientId() =>
         (Environment.GetEnvironmentVariable("HAVEN_GOOGLE_DRIVE_CLIENT_ID")?.Trim() is { Length: > 10 } fromEnvironment
@@ -64,8 +104,9 @@ public sealed partial class FilesNativeBrowserSurface
     {
         // A local Drive sign-in already stored in this profile opens without a new consent.
         "9to1.Files.Drive" => Available && _pendingMutation is null,
-        "9to1.Files.Drive.Connect" => Available && _pendingMutation is null,
-        "9to1.Files.Drive.Disconnect" => Available && _pendingMutation is null && _driveAccount is not null,
+        "9to1.Files.Drive.Connect" => Available && _pendingMutation is null &&
+            (_driveBrowserLauncher is not null || File.Exists(DriveAccountPath)),
+        "9to1.Files.Drive.Disconnect" => Available && _pendingMutation is null && DriveGrantViewCurrent,
         // Truthful availability (V3-FILES-FEA-01): the chooser lists every provider kind;
         // the ones not wired in this build answer honestly when selected.
         // These commands only described future providers and never connected anything.
@@ -76,9 +117,10 @@ public sealed partial class FilesNativeBrowserSurface
 
     // In Drive mode the shared browser commands operate the remote provider; the
     // local mutation review, move chooser, sharing and tab commands never apply.
-    private bool? DriveInPageActionAvailable(string command) => command switch
+    private bool? DriveInPageActionAvailable(string command) =>
+        command == "9to1.Files.Home" ? Available : !DrivePageGrantCurrent ? false : command switch
     {
-        "9to1.Files.Home" or "9to1.Files.Trash" or "9to1.Files.Refresh" or "9to1.Files.Search" => Available,
+        "9to1.Files.Trash" or "9to1.Files.Refresh" or "9to1.Files.Search" => Available,
         "9to1.Files.OpenSidebarFolder" => Available,
         "9to1.Files.Up" => Available && _drivePath.Count > 1,
         "9to1.Files.Back" => Available && _driveBack.Count > 0,
@@ -101,42 +143,189 @@ public sealed partial class FilesNativeBrowserSurface
     {
         switch (path)
         {
-            case "DriveConnectVisible": value = !_driveAccountLoaded || _driveAccount is null; return true;
-            case "DriveConnected": value = _driveAccountLoaded && _driveAccount is not null; return true;
-            case "CanDrive": value = DriveActionAvailable("9to1.Files.Drive") && (_driveAccountLoaded ? _driveAccount is not null : File.Exists(DriveAccountPath)); return true;
+            case "DriveConnectVisible": value = !DriveGrantViewCurrent; return true;
+            case "DriveConnected": value = DriveGrantViewCurrent; return true;
+            case "CanDrive": value = DriveActionAvailable("9to1.Files.Drive") && (DriveGrantViewCurrent || File.Exists(DriveAccountPath)); return true;
             case "CanDriveConnect": value = DriveActionAvailable("9to1.Files.Drive.Connect"); return true;
             default: value = null; return false;
         }
     }
 
-    private async Task InvokeDriveAsync(string command, object? parameter, CancellationToken token)
+    // Capture the actual visible request before acquiring the shared account
+    // gate. A waiting stale click may not use a later page, row, input or grant.
+    private DriveInvocation CaptureDriveInvocation(string command, object? parameter)
     {
         Dispatcher.UIThread.VerifyAccess();
-        EnsureDriveAccountLoaded();
+        var connection = DriveConnection;
+        return new(command, parameter, _page, _items.SelectedItem as HostedItemMetadata,
+            _editName.Text ?? "", _search.Text ?? "", connection, connection.Generation,
+            _driveObservationVersion, _driveAccountGeneration, _driveAccountLoaded, _driveReopenRequired);
+    }
+
+    private bool IsDriveInvocationCurrent(DriveInvocation original) =>
+        ReferenceEquals(original.Connection, DriveConnection) && original.Generation == original.Connection.Generation &&
+        ReferenceEquals(original.Page, _page) && ReferenceEquals(original.Selection, _items.SelectedItem) &&
+        original.Name == (_editName.Text ?? "") && original.Search == (_search.Text ?? "") &&
+        original.ObservationVersion == _driveObservationVersion && original.AccountGeneration == _driveAccountGeneration &&
+        original.AccountLoaded == _driveAccountLoaded && original.ReopenRequired == _driveReopenRequired &&
+        _pendingMutation is null && !_busy;
+
+    private bool TryRetainDriveInvocation(DriveInvocation original)
+    {
+        if (IsDriveInvocationCurrent(original)) return true;
+        if (_driveAccountLoaded && _driveAccountGeneration != DriveConnection.Generation)
+            WithdrawDriveGrant();
+        _status = "The original Files view or Drive connection changed. Choose the current item and try again.";
+        Changed();
+        return false;
+    }
+
+    private void WithdrawDriveGrant()
+    {
+        WithdrawDrivePageGrant();
+        // A draft belonging to an old cloud page may not become the next
+        // connection's item name. Never discard an unrelated local draft.
+        if (InDrive) { _editName.Text = ""; _nameEditorVisible = false; _nameWarning = null; }
+        _driveAccount = null;
+        _accessToken = null;
+        _driveTokenExpiry = default;
+        _driveAccountLoaded = true;
+        _driveReopenRequired = true;
+        _driveAccountGeneration = DriveConnection.Generation;
+        _driveObservationVersion++;
+    }
+
+    private void ObserveDriveGrant(DriveAccount? account)
+    {
+        WithdrawDrivePageGrant();
+        if (InDrive) { _editName.Text = ""; _nameEditorVisible = false; _nameWarning = null; }
+        _driveAccount = account;
+        _accessToken = null;
+        _driveTokenExpiry = default;
+        _driveAccountLoaded = true;
+        _driveReopenRequired = false;
+        _driveAccountGeneration = DriveConnection.Generation;
+        _driveObservationVersion++;
+    }
+
+    // No file or provider operation during retirement. The original drive
+    // requests have drained before their borrowed view cache is released.
+    private void ReleaseDriveViewAfterDrain()
+    {
+        WithdrawDrivePageGrant();
+        _driveAccount = null;
+        _accessToken = null;
+        _driveTokenExpiry = default;
+        _driveAccountLoaded = false;
+        _driveReopenRequired = true;
+        _driveAccountGeneration = -1;
+        _driveObservationVersion++;
+    }
+
+    private const string DriveReopenStatus = "The Google Drive connection changed. Choose Google Drive again before opening or changing any items.";
+
+    private bool TryAdmitDriveInvocation(string command)
+    {
+        var opensRoot = command is "9to1.Files.Drive" or "9to1.Files.Drive.Connect";
+        DriveAccount? current;
+        try { current = ReadPersistedDriveAccount(); }
+        catch { WithdrawDriveGrant(); throw; }
+        if (_driveAccountLoaded && !_driveReopenRequired &&
+            (_driveAccountGeneration != DriveConnection.Generation || _driveAccount != current))
+        {
+            WithdrawDriveGrant();
+            _status = DriveReopenStatus; Changed(); return false;
+        }
+        if (!_driveAccountLoaded || _driveReopenRequired)
+        {
+            if (!opensRoot) { _status = DriveReopenStatus; Changed(); return false; }
+            // A deliberate root entry is the only consumer of a new connection.
+            // Never adopt its token to finish an old displayed-row operation.
+            ObserveDriveGrant(current);
+        }
+        return true;
+    }
+
+    private DriveAccount RequireCurrentDriveGrant(CancellationToken token)
+    {
+        RequireOriginalAlive(token);
+        DriveAccount? actual;
+        try { actual = ReadPersistedDriveAccount(); }
+        catch { WithdrawDriveGrant(); throw; }
+        if (!DriveGrantViewCurrent || _driveAccount is not { } expected || expected != actual)
+        {
+            WithdrawDriveGrant();
+            throw new InvalidOperationException(DriveReopenStatus);
+        }
+        return expected;
+    }
+
+    private async Task InvokeDriveAsync(DriveInvocation original, CancellationToken caller)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (!Available || _pendingMutation is not null) return;
+        var command = original.Command;
+        var parameter = original.Parameter;
+        // Withdrawing a Drive page for the actual local Home path is not a
+        // Drive command. It uses the existing local owner and never waits for
+        // someone else's OAuth/remote operation or inherits a cached grant.
+        if (command == "9to1.Files.Home" && InDrive)
+        {
+            RequireOriginalAlive(caller);
+            if (!ReferenceEquals(original.Page, _page)) return;
+            WithdrawDrivePageGrant();
+            _drivePath.Clear(); _driveBack.Clear(); _page = null; _items.ItemsSource = null;
+            await InvokeAsync("9to1.Files.Home", caller); return;
+        }
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(caller, _lifetime.Token);
+        var token = linked.Token;
+        var acquired = false;
+        _driveBusy = true;
         try
         {
-            if (command == "9to1.Files.Drive.Server")
-            { _status = "Server drives (Cloudflare R2, S3-compatible) will connect here; that provider is not wired in this build yet, so nothing was changed. Google Drive connects now."; return; }
-            if (command == "9to1.Files.Drive.SelfHosted")
-            { _status = "Self-hosted drives (WebDAV) will connect here; that provider is not wired in this build yet, so nothing was changed. Google Drive connects now."; return; }
+            Changed();
+            // Per-account only. The actual OAuth path is bounded and tied to this
+            // view's lifetime, so a later disconnect cannot run ahead of a grant
+            // but other account roots and local Files work are never locked here.
+            await original.Connection.Actions.WaitAsync(token);
+            acquired = true;
+            RequireOriginalAlive(token);
+            if (!TryRetainDriveInvocation(original)) return;
+            await RequireReadyAsync(token);
+            RequireOriginalAlive(token);
+            if (!TryRetainDriveInvocation(original)) return;
+            if (command == "9to1.Files.Drive.Server" || command == "9to1.Files.Drive.SelfHosted")
+                return; // Not implemented; no remote operation or account read.
+            if (!TryAdmitDriveInvocation(command)) return;
             if (command == "9to1.Files.Drive.Connect")
             {
-                // The chooser's Google Drive entry reopens an already-connected drive
-                // instead of asking for consent again.
+                // Existing exact grant opens root only. A new authorization is
+                // never inferred from a stale row or disconnected cache.
                 if (_driveAccount is not null) { _drivePath.Clear(); _drivePath.Add(DriveFolder.Root); _driveBack.Clear(); _query = ""; _search.Text = ""; await DrivePublishAsync(false, token); return; }
                 await DriveConnectAsync(token); return;
             }
             if (command == "9to1.Files.Drive.Disconnect")
             {
-                _accessToken = null;
-                File.Delete(DriveAccountPath); _driveAccount = null;
+                // A stale view must not remove a replacement connection. Other
+                // views' already admitted operations have settled before we own
+                // this same path gate; they cannot reuse the grant after advance.
+                _ = RequireCurrentDriveGrant(token);
+                File.Delete(DriveAccountPath);
+                DriveConnection.Advance();
+                WithdrawDriveGrant();
                 _drivePath.Clear(); _driveBack.Clear();
-                if (InDrive) { _page = null; _originalPageCurrent = null; _items.ItemsSource = null; _items.SelectedItem = null; }
-                _status = "Google Drive disconnected. Your Drive files and authorisation remain untouched.";
+                if (InDrive)
+                {
+                    _page = null; _originalPageCurrent = null; _items.ItemsSource = null; _items.SelectedItem = null;
+                }
+                _status = "Google Drive disconnected from Files. Your Drive files and Google-side authorisation remain untouched.";
                 Changed(); return;
             }
-            if (_driveAccount is null) { _status = "Connect Google Drive first (the browser will ask for permission once)."; return; }
+            if (_driveAccount is null) { _status = "Connect Google Drive first (the browser will ask for permission once)."; Changed(); return; }
+            _ = RequireCurrentDriveGrant(token);
             if (command == "9to1.Files.Drive") { _drivePath.Clear(); _drivePath.Add(DriveFolder.Root); _driveBack.Clear(); _query = ""; _search.Text = ""; await DrivePublishAsync(false, token); return; }
+            if (!DrivePageGrantCurrent)
+            { _status = DriveReopenStatus; Changed(); return; }
 
             // A local name draft never supplies an input to a different provider.
             if (_localRenameDraft is not null && command is ("9to1.Files.CreateFolder" or "9to1.Files.Rename"))
@@ -145,9 +334,6 @@ public sealed partial class FilesNativeBrowserSurface
             // Commands below only reach here while the displayed page is the Drive provider.
             switch (command)
             {
-                case "9to1.Files.Home":
-                    _drivePath.Clear(); _driveBack.Clear(); _page = null; _items.ItemsSource = null;
-                    await InvokeAsync("9to1.Files.Home", token); return;
                 case "9to1.Files.Trash":
                     _query = ""; _search.Text = ""; await DrivePublishAsync(true, token); return;
                 case "9to1.Files.Refresh":
@@ -214,12 +400,17 @@ public sealed partial class FilesNativeBrowserSurface
                 }
             }
         }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested || token.IsCancellationRequested)
-        { _status = "The Google Drive operation was cancelled."; Changed(); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        { if (OriginalAlive()) { _status = "The Google Drive operation was cancelled."; Changed(); } }
         catch (Exception error)
         {
-            _status = "Google Drive: " + DriveErrorText(error);
-            Changed();
+            if (OriginalAlive()) { _status = "Google Drive: " + DriveErrorText(error); Changed(); }
+        }
+        finally
+        {
+            if (acquired) original.Connection.Actions.Release();
+            _driveBusy = false;
+            if (OriginalAlive()) Changed();
         }
     }
 
@@ -237,6 +428,9 @@ public sealed partial class FilesNativeBrowserSurface
 
     private async Task DrivePublishAsync(bool trash, CancellationToken token)
     {
+        // Never leave old displayed rows actionable if root/account/folder
+        // navigation failed. Only the newly published current page is reissued.
+        WithdrawDrivePageGrant();
         var folder = CurrentDriveFolder;
         // Trash is a flat provider view in Drive; browsing scopes to the current folder.
         var clauses = new List<string> { trash ? "trashed = true" :
@@ -271,11 +465,15 @@ public sealed partial class FilesNativeBrowserSurface
                     "Google account", trash ? "Google Drive Trash" : "Google Drive", size, created, modified,
                     null, SyncAvailability.CloudOnly, false, googleId));
             }
+        _ = RequireCurrentDriveGrant(token);
         _page = new FilesNativeBrowserPage(DriveStoreId, "google-drive-v1",
             folder.GoogleId.Length == 0 ? null : DriveItemId(folder.GoogleId).Value, items, null, trash,
             trash ? "Google Drive — Trash" : folder.GoogleId.Length == 0 ? "Google Drive" : "Google Drive — " + folder.Name);
         _items.SelectedItem = null;
         ApplyDisplayedNameSort();
+        _ = RequireCurrentDriveGrant(token);
+        _issuedDrivePage = _page;
+        _issuedDrivePageGeneration = _driveAccountGeneration;
         _status = items.Count == 0 ? (string.IsNullOrWhiteSpace(query) ? "No items here." : $"No Drive items match ‘{query}’ in this folder.")
             : ItemCount(items.Count) + (string.IsNullOrWhiteSpace(query) ? "" : $" matching ‘{query}’") + (trash ? " in Drive Trash" : $" in {folder.Name}");
         Changed();
@@ -286,44 +484,57 @@ public sealed partial class FilesNativeBrowserSurface
         _status = $"Downloading ‘{item.Name}’ from Google Drive…"; Changed();
         using var request = new HttpRequestMessage(HttpMethod.Get,
             "https://www.googleapis.com/drive/v3/files/" + Uri.EscapeDataString(DriveGoogleId(item)) + "?alt=media&supportsAllDrives=true");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await DriveAccessTokenAsync(token));
+        var access = await DriveAccessTokenAsync(token);
+        _ = RequireCurrentDriveGrant(token);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access);
         using var response = await DriveHttp.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+        _ = RequireCurrentDriveGrant(token);
         if (!response.IsSuccessStatusCode) { _status = $"Google Drive could not open ‘{item.Name}’ ({(int)response.StatusCode})."; Changed(); return; }
         await using var content = await response.Content.ReadAsStreamAsync(token);
         var path = await FilesDriveDownload.SaveAsync(content, item.Name,
             Path.Combine(Path.GetTempPath(), "9to1-drive"), response.Content.Headers.ContentLength, token);
-        token.ThrowIfCancellationRequested();
+        _ = RequireCurrentDriveGrant(token);
         _status = $"Downloaded ‘{item.Name}’ from Google Drive. Opening with the system default application…"; Changed();
         try { Process.Start(FilesDriveDownload.CreateOpenRequest(path)); }
         catch (Exception error) { _status = $"‘{item.Name}’ is saved at {path}, but no system application opened it: {error.Message}"; }
     }
 
-    private void EnsureDriveAccountLoaded()
+    private DriveAccount? ReadPersistedDriveAccount()
     {
-        // A credential created after startup (the usual first-connect order: the app
-        // offers Connect, the owner consents in the browser, the token lands later)
-        // must be picked up without restarting Files, so an empty cache is re-checked
-        // against the file every time rather than latched to "not connected".
-        if (_driveAccountLoaded && _driveAccount is not null) return;
-        _driveAccountLoaded = true;
-        if (!File.Exists(DriveAccountPath)) { _driveAccount = null; return; }
         try
         {
-            if (File.Exists(DriveAccountPath))
-            {
-                using var document = JsonDocument.Parse(File.ReadAllText(DriveAccountPath));
-                var root = document.RootElement;
-                _driveAccount = new DriveAccount(root.GetProperty("refreshToken").GetString() ?? "",
-                    root.GetProperty("scope").GetString() ?? DriveScope,
-                    DateTimeOffset.TryParse(root.TryGetProperty("connectedAt", out var at) ? at.GetString() : null, out var connected) ? connected : DateTimeOffset.UtcNow);
-                if (_driveAccount.RefreshToken.Length == 0) _driveAccount = null;
-            }
+            using var stream = File.OpenRead(DriveAccountPath);
+            using var document = JsonDocument.Parse(stream);
+            var root = document.RootElement;
+            var refresh = root.GetProperty("refreshToken").GetString();
+            if (string.IsNullOrEmpty(refresh))
+                throw new InvalidOperationException("The stored Google Drive connection is invalid.");
+            var scope = root.GetProperty("scope").GetString() ?? DriveScope;
+            // Older records without a timestamp have a stable comparison value;
+            // never rewrite their file/migrate credentials merely to compare.
+            var connected = DateTimeOffset.TryParse(root.TryGetProperty("connectedAt", out var at)
+                ? at.GetString() : null, out var value) ? value : DateTimeOffset.MinValue;
+            return new DriveAccount(refresh, scope, connected);
         }
-        catch (Exception error) { AddOriginalFailure(error); _driveAccount = null; }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+            JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+            // Never carry raw credential JSON or error details into UI/logs.
+            throw new InvalidOperationException("The stored Google Drive connection could not be read. No operation was started.");
+        }
     }
 
     private async Task DriveConnectAsync(CancellationToken token)
     {
+        var browserLauncher = _driveBrowserLauncher;
+        if (browserLauncher is null)
+        { _status = "This host cannot open the system browser for Google Drive sign-in."; Changed(); return; }
+        RequireOriginalAlive(token);
+        var originalGeneration = DriveConnection.Generation;
+        if (ReadPersistedDriveAccount() is not null)
+        { WithdrawDriveGrant(); _status = DriveReopenStatus; Changed(); return; }
         var clientId = DriveClientId();
         if (clientId.Length == 0)
         {
@@ -346,14 +557,17 @@ public sealed partial class FilesNativeBrowserSurface
                 ["prompt"] = "consent", ["state"] = state, ["code_challenge"] = challenge, ["code_challenge_method"] = "S256",
             });
             _status = "Opening your browser for one-time Google Drive permission…"; Changed();
-            // Some sandboxed desktop sessions cannot launch a browser from inside apps;
-            // the same link is always left in the private temp file so consent can proceed
-            // by opening it manually. The listener is identical either way.
-            try { File.WriteAllText("/tmp/9to1-drive-auth-url.txt", authorize); } catch (IOException) { }
-            try { Process.Start(new ProcessStartInfo(authorize) { UseShellExecute = true }); }
-            catch (Exception) { _status = "No browser could be opened from Files. Open the link saved at /tmp/9to1-drive-auth-url.txt, then return here."; Changed(); }
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
             timeout.CancelAfter(TimeSpan.FromMinutes(5));
+            try { await browserLauncher.LaunchAsync(new Uri(authorize, UriKind.Absolute), timeout.Token); }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested) { throw; }
+            catch (Exception)
+            {
+                // No global temp URL, clipboard or alternative browser path.
+                // In particular do not report an exception containing the URL.
+                _status = "Could not open the system browser. No Google Drive connection was saved.";
+                Changed(); return;
+            }
             var code = await WaitForDriveCodeAsync(listener, state, timeout.Token);
             var exchangeForm = new Dictionary<string, string>
             {
@@ -366,12 +580,16 @@ public sealed partial class FilesNativeBrowserSurface
             if (!tokenResponse.IsSuccessStatusCode || !json.TryGetProperty("refresh_token", out var refresh) ||
                 refresh.GetString() is not { Length: > 0 } issuedToken)
             { _status = "Google Drive sign-in did not return a lasting permission. Try once more."; Changed(); return; }
+            RequireOriginalAlive(timeout.Token);
+            if (DriveConnection.Generation != originalGeneration || ReadPersistedDriveAccount() is not null)
+            { WithdrawDriveGrant(); _status = DriveReopenStatus; Changed(); return; }
             var account = new DriveAccount(issuedToken, DriveScope, DateTimeOffset.UtcNow);
             Directory.CreateDirectory(Path.GetDirectoryName(DriveAccountPath)!);
             File.WriteAllText(DriveAccountPath, JsonSerializer.Serialize(new { refreshToken = account.RefreshToken, scope = account.Scope, connectedAt = account.ConnectedAt }));
+            DriveConnection.Advance();
             if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
                 File.SetUnixFileMode(DriveAccountPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            _driveAccount = account; _accessToken = null;
+            ObserveDriveGrant(account);
             _status = "Google Drive connected."; Changed();
             _drivePath.Clear(); _drivePath.Add(DriveFolder.Root); _driveBack.Clear();
             await DrivePublishAsync(false, token);
@@ -407,17 +625,17 @@ public sealed partial class FilesNativeBrowserSurface
 
     private async Task<string> DriveAccessTokenAsync(CancellationToken token)
     {
-        EnsureDriveAccountLoaded();
-        if (_driveAccount is null) throw new InvalidOperationException("Google Drive is not connected.");
+        var account = RequireCurrentDriveGrant(token);
         if (_accessToken is not null && DateTimeOffset.UtcNow < _driveTokenExpiry) return _accessToken;
         var clientId = DriveClientId();
         if (clientId.Length == 0) throw new InvalidOperationException("The Google OAuth client id is no longer configured.");
-        var refreshForm = new Dictionary<string, string> { ["client_id"] = clientId, ["grant_type"] = "refresh_token", ["refresh_token"] = _driveAccount.RefreshToken };
+        var refreshForm = new Dictionary<string, string> { ["client_id"] = clientId, ["grant_type"] = "refresh_token", ["refresh_token"] = account.RefreshToken };
         DriveApplyClientSecret(refreshForm);
         var response = await DriveHttp.PostAsync("https://oauth2.googleapis.com/token", new FormUrlEncodedContent(refreshForm), token);
         var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token)).RootElement;
         if (!response.IsSuccessStatusCode || json.GetProperty("access_token").GetString() is not { Length: > 0 } issued)
             throw new InvalidOperationException("Google refused the saved Drive permission; reconnect in Files.");
+        _ = RequireCurrentDriveGrant(token);
         _accessToken = issued;
         // Google has returned expires_in both as a number and as a string across clients.
         var expiry = json.TryGetProperty("expires_in", out var expiresIn)
@@ -430,9 +648,12 @@ public sealed partial class FilesNativeBrowserSurface
     private async Task<JsonDocument> DriveGetDocumentAsync(string relativeUrl, CancellationToken token)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, "https://www.googleapis.com/drive/v3" + relativeUrl);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await DriveAccessTokenAsync(token));
+        var access = await DriveAccessTokenAsync(token);
+        _ = RequireCurrentDriveGrant(token);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access);
         using var response = await DriveHttp.SendAsync(request, token);
         var body = await response.Content.ReadAsStringAsync(token);
+        _ = RequireCurrentDriveGrant(token);
         if (!response.IsSuccessStatusCode) throw new InvalidOperationException(DriveErrorText(body, (int)response.StatusCode));
         return JsonDocument.Parse(body);
     }
@@ -441,9 +662,12 @@ public sealed partial class FilesNativeBrowserSurface
     {
         using var request = new HttpRequestMessage(method, "https://www.googleapis.com/drive/v3" + relativeUrl)
         { Content = new StringContent(json, Encoding.UTF8, "application/json") };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await DriveAccessTokenAsync(token));
+        var access = await DriveAccessTokenAsync(token);
+        _ = RequireCurrentDriveGrant(token);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access);
         using var response = await DriveHttp.SendAsync(request, token);
         var body = await response.Content.ReadAsStringAsync(token);
+        _ = RequireCurrentDriveGrant(token);
         if (!response.IsSuccessStatusCode) throw new InvalidOperationException(DriveErrorText(body, (int)response.StatusCode));
         return string.IsNullOrWhiteSpace(body) ? default : JsonDocument.Parse(body).RootElement.Clone();
     }
