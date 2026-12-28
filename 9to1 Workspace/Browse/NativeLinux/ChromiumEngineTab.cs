@@ -737,7 +737,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
                     _lastStreamViewport = expected;
                     _lastStreamGeneration = _documentGeneration;
                 }
-                surface.PresentFrame(frame, expected);
+                surface.PresentFrame(frame, expected, checkDamage: true);
             }
             else _view.PresentFrame(data.GetBytesFromBase64());
             // Do not recursively request another still on every compositor event.

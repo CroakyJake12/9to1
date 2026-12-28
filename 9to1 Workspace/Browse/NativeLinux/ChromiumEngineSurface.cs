@@ -1,4 +1,7 @@
+using System.Buffers;
+using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Platform;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
@@ -96,6 +99,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
     {
         Dispatcher.UIThread.VerifyAccess();
         ClearRegion();
+        _canCrop = false;
         _frameViewport.Acknowledge(value);
         InvalidateVisual();
     }
@@ -132,6 +136,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         if (next == _requestedViewport) return;
         Volatile.Write(ref _requestedViewport, next);
         ClearRegion();
+        _canCrop = false;
         _frameViewport.Request(next);
         ViewportChanged?.Invoke(this, next);
     }
@@ -154,6 +159,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
     // a complete frame for the same document and viewport. The next complete
     // image retires it even if the rest of the page did not change.
     private readonly InputRegion _region = new();
+    private volatile bool _canCrop;
 
     // Keep this a non-input visual. A small native repaint must not force
     // Avalonia to redraw and upload the entire 4K image underneath it.
@@ -175,7 +181,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
                 context.DrawImage(_image, new Rect(_image.Size), new Rect(Bounds.Size));
         }
     }
-    private sealed record PendingFrame(byte[] Encoded, ChromiumViewport? Viewport, long Epoch, Rect? Region);
+    private sealed record PendingFrame(byte[] Encoded, ChromiumViewport? Viewport, long Epoch, Rect? Region, bool CheckDamage);
     private PendingFrame? _latestFrame;
     private Task? _decoder;
     private long _frameEpoch;
@@ -236,7 +242,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
     /// queue so notifications never accumulate unboundedly.</summary>
     public void PresentFrame(byte[] encoded) => PresentFrame(encoded, null);
 
-    internal void PresentFrame(byte[] encoded, ChromiumViewport? viewport, Rect? region = null)
+    internal void PresentFrame(byte[] encoded, ChromiumViewport? viewport, Rect? region = null, bool checkDamage = false)
     {
         if (encoded is null || encoded.Length == 0) return;
         if (region == null) FramePresented?.Invoke(encoded);
@@ -250,7 +256,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         {
             if (_decoderClosed) return;
             if (region != null && _latestFrame is { Region: null }) return;
-            _latestFrame = new(encoded, viewport, _frameEpoch, region);
+            _latestFrame = new(encoded, viewport, _frameEpoch, region, checkDamage);
             if (_attached) _decoder ??= Task.Run(DecodeFramesAsync);
         }
     }
@@ -268,6 +274,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
             lock (_gate) { old = _current; _current = null; }
             (old as IDisposable)?.Dispose();
             ClearRegion();
+            _canCrop = false;
             _frameViewport.Publish(null);
             InvalidateVisual();
         }, DispatcherPriority.Send);
@@ -296,6 +303,12 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
             {
                 using var stream = new MemoryStream(frame.Encoded, writable: false);
                 decoded = new Bitmap(stream);
+                if (frame.CheckDamage && CropChange(frame, decoded, out var regionBounds) is { } crop)
+                {
+                    decoded.Dispose();
+                    decoded = crop;
+                    frame = frame with { Region = regionBounds };
+                }
                 var image = decoded;
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
@@ -327,6 +340,78 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
                 if (!_reportedDecoded) { _reportedDecoded = true; EmitDiagnostic("surface decode skipped " + error.GetType().Name); }
             }
             finally { decoded?.Dispose(); }
+        }
+    }
+
+    // Chromium frames are complete images. For a large display, compare
+    // horizontal strips with the last full image, never with a previous
+    // patch. Replacing the patch therefore also restores any unchanged rows.
+    // The comparison and crop both happen on the single decoding worker.
+    private Bitmap? CropChange(PendingFrame frame, Bitmap image, out Rect bounds)
+    {
+        bounds = default;
+        const int rows = 32;
+        var size = image.PixelSize;
+        if (frame.Viewport is not { } view || (long)size.Width * size.Height < 2_000_000 ||
+            size.Width != view.CaptureWidth || size.Height != view.CaptureHeight ||
+            image.Format is not { } format || image.AlphaFormat is not { } alpha ||
+            format != PixelFormat.Bgra8888 && format != PixelFormat.Rgba8888) return null;
+        Bitmap baseline;
+        lock (_gate)
+        {
+            if (!_canCrop || _frameEpoch != frame.Epoch || _current is not Bitmap current || current.PixelSize != size ||
+                current.Format != format || current.AlphaFormat != alpha) return null;
+            baseline = current;
+        }
+        var stride = checked(size.Width * 4);
+        var block = rows * stride;
+        var storage = ArrayPool<byte>.Shared.Rent(block * 2);
+        var pinned = GCHandle.Alloc(storage, GCHandleType.Pinned);
+        try
+        {
+            var data = pinned.AddrOfPinnedObject();
+            var first = -1;
+            var end = 0;
+            for (var y = 0; y < size.Height; y += rows)
+            {
+                var strip = new PixelRect(0, y, size.Width, Math.Min(rows, size.Height - y));
+                var length = strip.Height * stride;
+                image.CopyPixels(strip, data, length, stride);
+                lock (_gate)
+                {
+                    if (_frameEpoch != frame.Epoch || !ReferenceEquals(_current, baseline) || _decoderClosed) return null;
+                    baseline.CopyPixels(strip, data + block, length, stride);
+                }
+                if (storage.AsSpan(0, length).SequenceEqual(storage.AsSpan(block, length))) continue;
+                if (first < 0) first = y;
+                end = y + strip.Height;
+                if (end - first > size.Height / 3) return null;
+            }
+            if (first < 0 || end <= first) return null;
+            var changed = new PixelRect(0, first, size.Width, end - first);
+            var bytes = changed.Height * stride;
+            if (bytes > storage.Length)
+            {
+                var larger = ArrayPool<byte>.Shared.Rent(bytes);
+                pinned.Free();
+                ArrayPool<byte>.Shared.Return(storage, clearArray: true);
+                storage = larger;
+                pinned = GCHandle.Alloc(storage, GCHandleType.Pinned);
+                data = pinned.AddrOfPinnedObject();
+            }
+            image.CopyPixels(changed, data, bytes, stride);
+            if (alpha != AlphaFormat.Opaque)
+                for (var i = 3; i < bytes; i += 4)
+                    if (storage[i] != 255) return null;
+            bounds = new Rect(0, (double)first * view.Height / size.Height, view.Width,
+                (double)changed.Height * view.Height / size.Height);
+            return new Bitmap(format, alpha, data, new PixelSize(changed.Width, changed.Height), image.Dpi, stride);
+        }
+        catch (NotSupportedException) { return null; }
+        finally
+        {
+            if (pinned.IsAllocated) pinned.Free();
+            ArrayPool<byte>.Shared.Return(storage, clearArray: true);
         }
     }
 
@@ -362,6 +447,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         IImage? previous;
         lock (_gate) { previous = _current; _current = image; }
         _frameViewport.Publish(frame.Viewport);
+        _canCrop = _frameViewport.CanAcceptInput;
         (previous as IDisposable)?.Dispose();
         InvalidateVisual();
     }
@@ -546,6 +632,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         _contextMenu?.Close();
         ReleaseHeldButtons((-1d, -1d));
         lock (_gate) { _attached = false; _frameEpoch++; _latestFrame = null; }
+        _canCrop = false;
         _frameViewport.Publish(null);
         ClearRegion();
         LayoutUpdated -= OnLayoutRetryTopLevel;
