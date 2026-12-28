@@ -95,13 +95,21 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         controlRegistry.BindAuthoredControl("composer-mount", _ => _composerView);
         controlRegistry.BindAuthoredControl("permission-card-mount", _ => _permissionCard);
         if (_teamEditor is not null)
-            controlRegistry.BindAuthoredControl("team-editor-mount", _ => _teamEditor);
+            controlRegistry.BindAuthoredControl("team-editor-mount", _ =>
+            {
+                if (_teamEditor.Parent is Decorator decorator) decorator.Child = null;
+                else if (_teamEditor.Parent is ContentControl content) content.Content = null;
+                else if (_teamEditor.Parent is Panel panel) panel.Children.Remove(_teamEditor);
+                return _teamEditor;
+            });
+        InitializeModeExtensions();
         _host = new CuiSceneHost(controlRegistry);
         AutomationProperties.SetAutomationId(this, "ChatSpacePage");
         AutomationProperties.SetName(this, "Chat Space (CUI)");
         SizeChanged += (_, _) =>
         {
             _bindings.UpdateViewportWidth(Bounds.Width);
+            UpdateModeHeaderWidth(Bounds.Width);
             _transcriptView.SetCompactActions(Bounds.Width > 0 && Bounds.Width / Math.Max(0.5, _transcriptView.InterfaceScale) <= 640);
         };
         Content = _host;
@@ -192,6 +200,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         {
             original.DemandPublication();
             _bindings.Refresh();
+            SyncModeAndRosterState(_controller.State);
             RefreshTranscript();
             _composerView.RefreshSurface();
             RefreshCurrentNavigation();
@@ -216,6 +225,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 {
                     if (!IsCurrent(generation)) return;
                     _bindings.Refresh();
+                    SyncModeAndRosterState(state);
                     RefreshTranscript();
                     _composerView.RefreshSurface();
                     RefreshCurrentNavigation();
@@ -320,12 +330,22 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             case "chat.send-collaborative":
                 {
                     var collaboration = await ResolveCollaborativeRosterAsync(parameter, token).ConfigureAwait(false);
-                    IReadOnlyList<string>? directed = parameter is string text && text.Trim().Length > 0
-                        ? text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                        : null;
+                    var (directed, toAll) = ResolveCollaborativeTargets(collaboration, parameter);
                     await original.AwaitAsync(InvokeOriginalSource(() =>
-                        _controller.SendCollaborativeAsync(collaboration, directed, directed is null, token))).ConfigureAwait(false);
+                        _controller.SendCollaborativeAsync(collaboration, directed, toAll, token))).ConfigureAwait(false);
                 }
+                break;
+            case "chat.set-mode" when parameter is string modeKey:
+                await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() => ApplyConversationMode(modeKey))).GetTask()).ConfigureAwait(false);
+                break;
+            case "chat.toggle-roster":
+                await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() => { _rosterOpen = !_rosterOpen; _bindings.Refresh(); })).GetTask()).ConfigureAwait(false);
+                break;
+            case "chat.toggle-advanced-editor":
+                await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() => { _advancedEditorOpen = !_advancedEditorOpen; _bindings.Refresh(); })).GetTask()).ConfigureAwait(false);
+                break;
+            case "chat.insert-mention" when parameter is string participantId:
+                await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() => InsertMention(participantId))).GetTask()).ConfigureAwait(false);
                 break;
             case "chat.execute-assignment":
                 {

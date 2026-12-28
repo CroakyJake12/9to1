@@ -36,7 +36,8 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
         "chat.copy", "chat.delete", "chat.forget", "chat.edit", "chat.cancel-edit",
         "chat.set-action-mode", "chat.set-response-mode",
         "chat.toggle-dual", "chat.select-second-model", "chat.select-dual-mode", "chat.send-collaborative",
-        "chat.execute-assignment", "chat.execute-procedure"
+        "chat.execute-assignment", "chat.execute-procedure",
+        "chat.set-mode", "chat.toggle-roster", "chat.toggle-advanced-editor", "chat.insert-mention"
     };
 
     private readonly Func<string, object?, CancellationToken, ValueTask> _dispatch;
@@ -53,6 +54,21 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
     private string _recentSearchQuery = string.Empty;
     private bool _narrow;
     private bool _hostedNavigation;
+    private Func<string, (bool Handled, object? Value)>? _extensionValues;
+    private Func<object, string, (bool Handled, object? Value)>? _extensionItemValues;
+    private Func<string, bool?>? _extensionAvailability;
+
+    /// <summary>Optional read-only presentation extensions owned by the desktop host
+    /// (mode switcher, visual roster setup, and roster-scoped mention suggestions).</summary>
+    public void BindHostExtensions(
+        Func<string, (bool Handled, object? Value)> values,
+        Func<object, string, (bool Handled, object? Value)> itemValues,
+        Func<string, bool?> availability)
+    {
+        _extensionValues = values;
+        _extensionItemValues = itemValues;
+        _extensionAvailability = availability;
+    }
 
     public ChatSpaceCuiBindings(
         Func<ChatSpaceViewState> state,
@@ -162,14 +178,19 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
         {
             case "Layout.StandaloneNavigation": value = !_hostedNavigation; return true;
             case "RecentChats": value = !_hostedNavigation && ReferenceEquals(snapshot, _snapshot) ? _filteredRecentChats : Array.Empty<ChatSpaceRecentChat>(); return true;
-            case "Layout.Columns": value = _narrow ? "1fr" : "220 1fr"; return true;
-            case "Layout.Rows": value = _narrow ? "Auto 1fr" : "1fr"; return true;
-            case "Layout.ConversationColumn": value = _narrow ? 0 : 1; return true;
-            case "Layout.ConversationRow": value = _narrow ? 1 : 0; return true;
+            case "Layout.Columns": value = _narrow || _hostedNavigation ? "1fr" : "220 1fr"; return true;
+            case "Layout.Rows": value = _narrow && !_hostedNavigation ? "Auto 1fr" : "1fr"; return true;
+            case "Layout.ConversationColumn": value = _narrow || _hostedNavigation ? 0 : 1; return true;
+            case "Layout.ConversationRow": value = _narrow && !_hostedNavigation ? 1 : 0; return true;
             case "Layout.RecentHeight": value = _narrow ? 160d : 100000d; return true;
             case "RecentSearchQuery": value = _recentSearchQuery; return true;
             case "Models": value = snapshot.Models; return true;
             case "Status.Message": value = snapshot.Status.Message; return true;
+            case "Status.Visible":
+                value = !string.IsNullOrWhiteSpace(snapshot.Status.Message) &&
+                    !string.Equals(snapshot.Status.Message, "Ready", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(snapshot.Status.Message, "Chat Space ready", StringComparison.OrdinalIgnoreCase);
+                return true;
             case "Conversation.Title": value = snapshot.Conversation?.Title ?? string.Empty; return true;
             case "Conversation.Messages": value = snapshot.Conversation?.Messages ?? []; return true;
             case "Conversation.Branches": value = snapshot.Conversation?.Branches ?? []; return true;
@@ -195,7 +216,14 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
             case "DualModel.SecondModelIndex": value = Array.FindIndex(snapshot.Models.ToArray(), model => model.Name.Equals(snapshot.DualModel?.SecondModelName, StringComparison.OrdinalIgnoreCase)); return true;
             case "DualModel.IsRunning": value = snapshot.DualModel?.IsRunning ?? false; return true;
             case "DualModel.Mode": value = snapshot.DualModel?.Mode ?? DuoMode.Solo; return true;
-            default: value = null; return false;
+            default:
+                if (_extensionValues?.Invoke(path) is { Handled: true } ext)
+                {
+                    value = ext.Value;
+                    return value is not null;
+                }
+                value = null;
+                return false;
         }
     }
 
@@ -260,6 +288,8 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
             "chat.cancel-edit" => snapshot.Composer.IsEditing,
             "chat.toggle-dual" => !snapshot.Composer.IsSending && snapshot.Models.Count >= 2,
             "chat.select-second-model" => snapshot.DualModel?.IsActive == true,
+            "chat.set-mode" or "chat.toggle-roster" or "chat.toggle-advanced-editor" or "chat.insert-mention" =>
+                _extensionAvailability?.Invoke(command) ?? true,
             _ => true
         };
     }
@@ -362,6 +392,12 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
                 "Meta" => BuildToolActivityMeta(activity),
                 _ => null
             };
+            return value is not null;
+        }
+
+        if (_extensionItemValues?.Invoke(item, path) is { Handled: true } extItem)
+        {
+            value = extItem.Value;
             return value is not null;
         }
 
