@@ -1,0 +1,17 @@
+Isolated closed synthetic profile copy
+Production AppPaths points to isolated copy
+Infrastructure MVID 9b071ffb-8364-4417-8c2d-f5ab0a4c3ce4
+Two actual UI-created active registered Chat rows
+Stale timestamp rename: Conflict
+Exact originals retained after stale timestamp refusal
+Full-row metadata mismatch delete: Conflict
+Exact originals retained after full-row mismatch
+Wrong Space archive: Conflict
+Exact originals retained after wrong Space refusal
+Ambiguous null-Space request: Refused
+Exact originals retained after null-Space refusal
+Exact rename A: Applied; full receipt matches DB; B untouched
+Confirmation carrying old A snapshot: Conflict; renamed A and B retained
+Exact archive A: Applied; full receipt matches DB; B untouched
+Exact delete B: Applied; B absent; archived A untouched
+Old deleted B snapshot rename: Conflict; no row recreation

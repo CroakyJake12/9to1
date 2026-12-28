@@ -1,0 +1,74 @@
+{
+  "closed_ui_source": {
+    "sha256": "d6e4c1f1d8e1414613c304afb25806c420c5e3e5714909ca4ff7eb592d13e2fa",
+    "counts": {
+      "conversations": 2,
+      "conversation_branches": 2,
+      "conversation_drafts": 2,
+      "messages": 0
+    },
+    "rows": [
+      {
+        "conversation_id": "18f7e2d4-621f-421f-ba6a-540afa5543ce",
+        "title": "New chat",
+        "mode": 0,
+        "kind": 0,
+        "is_temporary": 0,
+        "is_archived": 0,
+        "space_id": "b1000000-0000-0000-0000-000000000005",
+        "branch_id": "fa2d4ec6-4911-4449-94ce-958cbccc24d0",
+        "branch_name": "Main",
+        "branch_current": 1,
+        "synthetic_draft": "Synthetic organisation draft B",
+        "message_count": 0
+      },
+      {
+        "conversation_id": "4fcfbedd-d0c6-40f2-8f3a-5fbc63d191fe",
+        "title": "New chat",
+        "mode": 0,
+        "kind": 0,
+        "is_temporary": 0,
+        "is_archived": 0,
+        "space_id": "b1000000-0000-0000-0000-000000000005",
+        "branch_id": "5818e934-8a83-4c19-baee-7091ec8adeee",
+        "branch_name": "Main",
+        "branch_current": 1,
+        "synthetic_draft": "Synthetic organisation draft A",
+        "message_count": 0
+      }
+    ],
+    "integrity_check": "ok",
+    "foreign_key_checks": [],
+    "wal_absent": true
+  },
+  "diagnostic_copy_after_production_operations": {
+    "sha256": "5f125d701b38b8e9d7b0293233c07908d5eef6a36c6f173d3299ad09f343fbd4",
+    "counts": {
+      "conversations": 1,
+      "conversation_branches": 1,
+      "conversation_drafts": 1,
+      "messages": 0
+    },
+    "rows": [
+      {
+        "conversation_id": "4fcfbedd-d0c6-40f2-8f3a-5fbc63d191fe",
+        "title": "Synthetic organisation renamed A",
+        "mode": 0,
+        "kind": 0,
+        "is_temporary": 0,
+        "is_archived": 1,
+        "space_id": "b1000000-0000-0000-0000-000000000005",
+        "branch_id": "5818e934-8a83-4c19-baee-7091ec8adeee",
+        "branch_name": "Main",
+        "branch_current": 1,
+        "synthetic_draft": "Synthetic organisation draft A",
+        "message_count": 0
+      }
+    ],
+    "integrity_check": "ok",
+    "foreign_key_checks": [],
+    "wal_absent": true
+  },
+  "source_unchanged_by_diagnostic": true,
+  "diagnostic_one_off_source_sha256": "b73b33db4696b7357a7cb31cac7f7ea788464d83baed516f150f043f5203c90c"
+}
