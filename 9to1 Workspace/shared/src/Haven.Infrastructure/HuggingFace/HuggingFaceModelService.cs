@@ -435,8 +435,14 @@ public sealed partial class HuggingFaceModelService : IHuggingFaceModelService, 
         throw Error(HuggingFaceModelError.DownloadRejected);
     }
 
+    // Explicit download origins published by https://huggingface.co/.well-known/meta.json.
+    // Metadata and credentials remain limited to huggingface.co in SendAsync.
     private static bool Allowed(Uri uri) => uri.Scheme == "https" && uri.IsDefaultPort && uri.UserInfo.Length == 0 && uri.Fragment.Length == 0 &&
-        uri.Host is "huggingface.co" or "cdn-lfs.huggingface.co" or "cdn-lfs-us-1.hf.co" or "cdn-lfs-eu-1.hf.co" or "cdn-lfs.hf.co" or "cas-bridge.xethub.hf.co" or "transfer.xethub.hf.co";
+        uri.Host is "huggingface.co" or "cdn-lfs.huggingface.co" or "cdn-lfs-us-1.hf.co" or "cdn-lfs-eu-1.hf.co" or "cdn-lfs.hf.co" or "cas-bridge.xethub.hf.co" or "transfer.xethub.hf.co"
+            or "aws.cdn.hf.co" or "us.aws.cdn.hf.co" or "us-east-1.aws.cdn.hf.co" or "us-west-2.aws.cdn.hf.co"
+            or "eu-west-3.aws.cdn.hf.co" or "ap-southeast-1.aws.cdn.hf.co" or "us.gcp.cdn.hf.co"
+            or "us-east1.us.gcp.cdn.hf.co" or "us-central1.us.gcp.cdn.hf.co" or "us-west4.us.gcp.cdn.hf.co"
+            or "europe-west4.us.gcp.cdn.hf.co" or "asia-southeast1.us.gcp.cdn.hf.co";
 
     private string CreateStaging()
     {
