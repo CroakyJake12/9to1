@@ -591,14 +591,14 @@
                   <Button id="settings-model-context" Action="ToggleCompactContext" AccessibleName="{Binding CompactContextDisclosureName}" HorizontalContentAlignment="Stretch"
                           Background="Transparent" Padding="8 6" MinHeight="34" CornerRadius="10" BorderWidth="0">
                     <Container Type="Grid" ColumnSizes="1fr 1fr 17" CellGap="10" VerticalAlignment="Center" IsHitTestVisible="False">
-                      <Text Text="Context" FontWeight="650" FontSize="14" TextWrapping="Wrap" VerticalAlignment="Center" />
+                      <Text id="settings-model-context-caption" Text="Context" FontWeight="650" FontSize="14" TextWrapping="Wrap" VerticalAlignment="Center" />
                       <Text id="settings-model-context-value" Column="1" Text="{Binding CompactContextCapacity}" Foreground="{Resource CuiTextSoftBrush}" FontWeight="650" FontSize="14" TextAlignment="Right" TextWrapping="Wrap" VerticalAlignment="Center" />
-                      <Image Column="2" Source="{Binding CompactContextChevron}" Width="16" Height="16" VerticalAlignment="Center" />
+                      <Image id="settings-model-context-chevron" Column="2" Source="{Binding CompactContextChevron}" Width="16" Height="16" VerticalAlignment="Center" />
                     </Container>
                   </Button>
                   <If condition="{Binding CompactContextOpen}">
                     <Container Type="Vertical Stack" Padding="10 4" CellGap="4">
-                      <Text Text="{Binding CompactContextDetails}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                      <Text id="settings-model-context-details" Text="{Binding CompactContextDetails}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                       <Text id="settings-model-context-configured" Text="{Binding CompactConversationContext}" TextWrapping="Wrap" />
                       <Text id="settings-model-context-availability" Text="{Binding CompactContextChangeMessage}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                     </Container>
@@ -608,7 +608,7 @@
                     <Container Type="Grid" ColumnSizes="1fr 1fr 17" CellGap="10" VerticalAlignment="Center" IsHitTestVisible="False">
                       <Text Text="Default Assistant/Specialist" FontWeight="650" FontSize="14" TextWrapping="Wrap" VerticalAlignment="Center" />
                       <Text id="settings-model-participant-value" Column="1" Text="{Binding CompactParticipantName}" Foreground="{Resource CuiTextSoftBrush}" FontWeight="650" FontSize="14" TextAlignment="Right" TextWrapping="Wrap" VerticalAlignment="Center" />
-                      <Image Column="2" Source="{Binding CompactParticipantChevron}" Width="16" Height="16" VerticalAlignment="Center" />
+                      <Image id="settings-model-participant-chevron" Column="2" Source="{Binding CompactParticipantChevron}" Width="16" Height="16" VerticalAlignment="Center" />
                     </Container>
                   </Button>
                   <If condition="{Binding CompactParticipantOpen}">
@@ -623,15 +623,15 @@
                         <Button id="settings-model-specialist-none" Action="ChooseNoCompactSpecialist" Content="None"
                                 AccentRole="{Binding CompactSpecialistNoneAccent}" IsEnabled="{Binding CanChooseCompactSpecialist, fallback=false}"
                                 HorizontalAlignment="Left" AccessibleName="Remove the Specialist from this Chat" />
-                        <Text IsVisible="{Binding CompactSpecialistsEmpty, fallback=false}" Text="{Binding CompactSpecialistEmptyMessage}"
+                        <Text id="settings-model-specialists-empty" IsVisible="{Binding CompactSpecialistsEmpty, fallback=false}" Text="{Binding CompactSpecialistEmptyMessage}"
                               Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                        <Repeat Source="{Binding CompactSpecialists}" As="specialist" Key="{Binding specialist.Identity}">
-                          <Button Action="ChooseCompactSpecialist" AccessibleName="{Binding specialist.Name}"
+                        <Repeat id="settings-model-specialists-list" Source="{Binding CompactSpecialists}" As="specialist" Key="{Binding specialist.Identity}">
+                          <Button id="settings-model-specialist-choose" Action="ChooseCompactSpecialist" AccessibleName="{Binding specialist.Name}"
                                   IsEnabled="{Binding CanChooseCompactSpecialist, fallback=false}" AccentRole="{Binding specialist.Accent}"
                                   HorizontalContentAlignment="Stretch" Padding="9 6">
-                            <Container Type="Vertical Stack" CellGap="3">
-                              <Text Text="{Binding specialist.Name}" FontWeight="600" TextWrapping="Wrap" />
-                              <Text Text="{Binding specialist.Description}" TextWrapping="Wrap" />
+                            <Container id="settings-model-specialist-info" Type="Vertical Stack" CellGap="3">
+                              <Text id="settings-model-specialist-name" Text="{Binding specialist.Name}" FontWeight="600" TextWrapping="Wrap" />
+                              <Text id="settings-model-specialist-description" Text="{Binding specialist.Description}" TextWrapping="Wrap" />
                             </Container>
                           </Button>
                         </Repeat>

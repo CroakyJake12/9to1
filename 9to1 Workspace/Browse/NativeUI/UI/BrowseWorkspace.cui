@@ -473,7 +473,7 @@
           <Button action="RemoveAskReference" Interactive="{Binding Can.AskRemove}" AccessibleName="{Binding refItem.Hint}" Tooltip="{Binding refItem.Hint}" MaxWidth="294" Height="32" MinHeight="32" Margin="0 0 5 0" Padding="12 0 10 0" CornerRadius="16" Background="{Resource CuiAccentSoftBrush}">
             <Container Type="Horizontal Stack" CellGap="8">
               <Text Text="{Binding refItem.Label}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="240" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
-              <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+              <Image id="BrowseReferenceCloseIcon" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
             </Container>
           </Button>
         </Repeat>
@@ -501,7 +501,7 @@
           <Text Text="Open tabs" FontSize="18" FontRole="SectionTitle" Foreground="{Resource CuiTextBrush}" />
           <Text Text="{Binding TabSearchSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
-        <Button id="BrowseTabSearchClose" Column="1" action="9to1.Browse.CloseTabSearch" AccessibleName="Close tab search" Tooltip="Close tab search (Escape)" Interactive="{Binding Can.CloseTabSearch}" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="4" Background="Transparent" BorderWidth="0" Color="{Resource CuiTextBrush}"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
+        <Button id="BrowseTabSearchClose" Column="1" action="9to1.Browse.CloseTabSearch" AccessibleName="Close tab search" Tooltip="Close tab search (Escape)" Interactive="{Binding Can.CloseTabSearch}" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="4" Background="Transparent" BorderWidth="0" Color="{Resource CuiTextBrush}"><Image id="BrowseTabSearchCloseIcon" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
       </Container>
       <Input id="BrowseTabSearchQuery" Row="1" Type="Text" Value="{Binding TabSearchQuery, mode=TwoWay}" PlaceholderText="Search tab titles or destinations" AccessibleName="Search tab titles or destinations" Interactive="{Binding Can.ToggleTabSearch}" MinHeight="40" Margin="20 0 20 0" />
       <Container Type="Overlay" Row="2" VerticalScrolling="True" HorizontalScrolling="False" Margin="10 0">
@@ -524,7 +524,7 @@
                   <Button Type="Menu Item" Content="{Binding searchTab.CloseLabel}" action="CloseSearchTab" Interactive="{Binding Can.CloseTabRow}" IsVisible="{Binding searchTab.CanClose}" />
                 </Container>
               </Button>
-              <Button id="BrowseTabSearchCloseResult" Column="1" action="CloseSearchTab" IsVisible="{Binding searchTab.CanClose}" Interactive="{Binding Can.CloseTabRow}" AccessibleName="{Binding searchTab.CloseLabel}" Tooltip="Close this tab without selecting it" Width="24" MinWidth="24" Height="24" MinHeight="24" VerticalAlignment="Center" Margin="0 6 0 0" Padding="0" CornerRadius="6" Background="Transparent" Color="{Binding searchTab.CloseForeground}" BorderWidth="0"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
+              <Button id="BrowseTabSearchCloseResult" Column="1" action="CloseSearchTab" IsVisible="{Binding searchTab.CanClose}" Interactive="{Binding Can.CloseTabRow}" AccessibleName="{Binding searchTab.CloseLabel}" Tooltip="Close this tab without selecting it" Width="24" MinWidth="24" Height="24" MinHeight="24" VerticalAlignment="Center" Margin="0 6 0 0" Padding="0" CornerRadius="6" Background="Transparent" Color="{Binding searchTab.CloseForeground}" BorderWidth="0"><Image id="BrowseTabSearchCloseResultIcon" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
             </Container>
           </Repeat>
           <Container Type="Vertical Stack" IsVisible="{Binding TabSearchEmpty}" CellGap="8" Padding="4 10">
@@ -571,7 +571,7 @@
               </Container>
             </Container>
           </Button>
-          <Button id="BrowseCloseProfileMenuButton" Column="1" action="9to1.Browse.CloseProfileMenu" AccessibleName="Close menu" Tooltip="Close menu" Width="28" Height="28" MinWidth="28" MinHeight="28" Padding="0" CornerRadius="14" VerticalAlignment="Top" Chromeless="True"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
+          <Button id="BrowseCloseProfileMenuButton" Column="1" action="9to1.Browse.CloseProfileMenu" AccessibleName="Close menu" Tooltip="Close menu" Width="28" Height="28" MinWidth="28" MinHeight="28" Padding="0" CornerRadius="14" VerticalAlignment="Top" Chromeless="True"><Image id="BrowseCloseProfileMenuButtonIcon" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
         </Container>
 
         <Button id="BrowseSwitchUsersButton" action="9to1.Browse.OpenManageUsers" Interactive="{Binding Can.OpenManageUsers}" AccessibleName="Switch &amp; Manage Users" HorizontalContentAlignment="Stretch" Height="38" MinHeight="38" Padding="10 0" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
@@ -785,7 +785,7 @@
         </Container>
         <Button id="BrowseIntegrationsToolItem" Action="9to1.Browse.ToggleIntegrations" IsVisible="{Binding Haven.IntegrationsAvailable}" Selected="{Binding Haven.IntegrationsOpen}" Interactive="{Binding Can.ToggleIntegrations}" HorizontalContentAlignment="Stretch" MinHeight="38" Padding="10 0" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
           <Container Type="Grid" ColumnSizes="24 1fr" VerticalAlignment="Center">
-            <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/menu-tools.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
+            <Image id="BrowseIntegrationsIcon" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/menu-tools.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
             <Text Column="1" Text="Integrations" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
           </Container>
         </Button>
@@ -814,11 +814,11 @@
           <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
             <Image Source="avares://Haven/Assets/haven-model.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
             <Text Column="1" Text="AI &amp; models" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
-            <Image Column="2" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-right.svg" Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+            <Image id="BrowseAiModelsChevron" Column="2" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-right.svg" Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
           </Container>
         </Button>
 
-        <Container Type="Grid" Height="1" Margin="8 6 8 4" Background="{Resource CuiLineBrush}" IsVisible="{Binding Haven.Embedded}"/>
+        <Container id="BrowsePreferencesDivider" Type="Grid" Height="1" Margin="8 6 8 4" Background="{Resource CuiLineBrush}" IsVisible="{Binding Haven.Embedded}"/>
         <Text Text="Preferences" FontSize="12" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" Margin="10 5 0 2" IsVisible="{Binding Haven.Embedded}"/>
         <Button id="BrowseCustomiseToolbar" action="9to1.Browse.OpenLayout" IsVisible="{Binding Haven.Embedded}" Interactive="{Binding Can.OpenLayout}" HorizontalContentAlignment="Stretch" Height="38" MinHeight="38" Padding="10 0" Background="Transparent" BorderWidth="0" CornerRadius="9" AccessibleName="Customise toolbar">
           <Container Type="Grid" ColumnSizes="18 1fr" CellGap="11" VerticalAlignment="Center" IsHitTestVisible="False">
@@ -830,7 +830,7 @@
           <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
             <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/menu-appearance.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
             <Text Column="1" Text="Appearance" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
-            <Image Column="2" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-right.svg" Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+            <Image id="BrowseAppearanceChevron" Column="2" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-right.svg" Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
           </Container>
         </Button>
 
@@ -859,7 +859,7 @@
           <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
             <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/menu-settings.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
             <Text Column="1" Text="All settings" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
-            <Image Column="2" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-right.svg" Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+            <Image id="BrowseSettingsChevron" Column="2" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-right.svg" Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
           </Container>
         </Button>
       </Container>
