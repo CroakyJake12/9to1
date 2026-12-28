@@ -19,6 +19,7 @@ internal sealed partial class UnifiedHomePage
         _briefingLinks = [];
         _railBindings.Set("briefing.messages", Array.Empty<object>());
         _railBindings.Set("briefing.agenda", Array.Empty<object>());
+        _railBindings.Set("briefing.canOpenPlanner", false);
         _railBindings.Set("briefing.messageNote", string.Empty);
         _railBindings.Set("briefing.agendaNote", string.Empty);
     }
@@ -88,19 +89,36 @@ internal sealed partial class UnifiedHomePage
                             .OrderBy(entry => entry.StartsAt).Take(8))
                             events.Add(new()
                             {
-                                ["Key"] = item.Id.ToString("D"), ["Title"] = item.Title,
-                                ["When"] = item.StartsAt.ToLocalTime().ToString("ddd d MMM, HH:mm", CultureInfo.CurrentCulture) + " · " + visible[item.CalendarId].Name
+                                // Each occurrence of a series shares the event ID.
+                                ["Key"] = $"{item.Id:D}:{item.StartsAt.UtcTicks}", ["Title"] = item.Title,
+                                ["When"] = (item.IsAllDay ?
+                                    TimeZoneInfo.ConvertTime(item.StartsAt, TimeZoneInfo.FindSystemTimeZoneById(item.TimeZoneId))
+                                        .ToString("ddd d MMM", CultureInfo.CurrentCulture) + " · All day" :
+                                    item.StartsAt.ToLocalTime().ToString("ddd d MMM, HH:mm", CultureInfo.CurrentCulture)) +
+                                    " · " + visible[item.CalendarId].Name
                             });
                         agendaNote = events.Count == 0 ? "No events in the next seven days." : "Next seven days · Planner";
                     }
                 }
-                catch (Exception error) when (error is IOException or System.Data.Common.DbException or NotSupportedException)
+                catch (Exception error) when (error is IOException or System.Data.Common.DbException or NotSupportedException
+                    or TimeZoneNotFoundException or InvalidTimeZoneException)
                 {
                     agendaNote = "Couldn’t load your calendar. Refresh to try again.";
                 }
             }
             await original.AwaitAsync(source.Admit(token));
             if (!original.IsAcceptedPublicationCurrent) return;
+            var planId = BuiltInModeSeed.Modes.Single(item => item.Key == "plan").Id;
+            var registered = await original.AwaitAsync(_modes.GetModeByIdAsync(planId, token));
+            if (!original.IsAcceptedPublicationCurrent) return;
+            if (source.Calendar is not null && registered is { Key: "plan", IsEnabled: true } &&
+                _shortcutAppAvailable?.Invoke(registered) == true)
+            {
+                var plannerAddress = AppContentAddress.Parse("9to1://plan");
+                links.Add(plannerAddress);
+                _railBindings.Set("briefing.planner", plannerAddress);
+                _railBindings.Set("briefing.canOpenPlanner", true);
+            }
             _briefingLinks = links;
             _railBindings.Set("briefing.messages", messages);
             _railBindings.Set("briefing.messageNote", messageNote);

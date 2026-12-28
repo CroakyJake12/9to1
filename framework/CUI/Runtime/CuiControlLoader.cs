@@ -1915,6 +1915,7 @@ public sealed partial class CuiControlLoader : IDisposable
         if (source is null)
         {
             ReplaceRepeatItems(state, []);
+            if (_repeats.Contains(state)) state.SetSource(null, () => RequestRepeatRefresh(state));
             return;
         }
         if (source is string || source is not System.Collections.IEnumerable items)
@@ -2614,6 +2615,20 @@ public sealed partial class CuiControlLoader : IDisposable
             ApplyObservedBinding(binding.Control, binding.PropertyName, binding.Binding, context, binding.Span);
         }
         RefreshLiveConditionals(propertyName, context);
+        // Replacing a keyed row publishes its properties on the row scope,
+        // not on the root. Reconcile lists sourced from that row after
+        // conditionals retire their controls. Keep other rows untouched.
+        if (context is not RepeatItemScope { Nested: { Count: > 0 } children } scope) return;
+        foreach (var repeat in children.ToArray())
+        {
+            if (repeat.Component.Repeat?.Source is not CuiBindingValue binding) continue;
+            var path = binding.Path;
+            if (string.IsNullOrEmpty(propertyName) ||
+                path.Equals(propertyName, StringComparison.OrdinalIgnoreCase) ||
+                path.Equals(scope.ItemName + "." + propertyName, StringComparison.OrdinalIgnoreCase) ||
+                path.StartsWith(scope.ItemName + "." + propertyName + ".", StringComparison.OrdinalIgnoreCase))
+                RequestRepeatRefresh(repeat);
+        }
     }
 
     private void InvalidateContextIndexes()
@@ -4910,6 +4925,9 @@ public sealed partial class CuiControlLoader : IDisposable
             HostControl = hostControl;
             Component = component;
             Layer = layer; Context = context; IdentityPrefix = identityPrefix; ThemeName = themeName;
+            if (context is RepeatItemScope scope && component.Repeat?.Source is CuiBindingValue source &&
+                (source.Path == scope.ItemName || source.Path.StartsWith(scope.ItemName + ".", StringComparison.Ordinal)))
+                (scope.Nested ??= []).Add(this);
         }
 
         public ICuiBindingContext? Context { get; }
@@ -4925,7 +4943,7 @@ public sealed partial class CuiControlLoader : IDisposable
         public bool RefreshRequested { get; set; }
         public Dictionary<string, RepeatItemInstance> Items { get; } = new(StringComparer.Ordinal);
 
-        public void SetSource(object source, Action changed)
+        public void SetSource(object? source, Action changed)
         {
             if (ReferenceEquals(source, _source))
                 return;
@@ -4940,6 +4958,7 @@ public sealed partial class CuiControlLoader : IDisposable
 
         public void Dispose()
         {
+            if (Context is RepeatItemScope scope) scope.Nested?.Remove(this);
             if (_observableSource is not null && _handler is not null)
                 _observableSource.CollectionChanged -= _handler;
             _observableSource = null;
@@ -4965,6 +4984,7 @@ public sealed partial class CuiControlLoader : IDisposable
         }
 
         public string ItemName { get; }
+        public List<CuiRepeatState>? Nested { get; set; }
         public event PropertyChangedEventHandler? PropertyChanged;
 
         // Key/template probes use the same binding context but own no live row. Only a

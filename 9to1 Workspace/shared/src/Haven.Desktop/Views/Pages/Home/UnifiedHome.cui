@@ -1,5 +1,6 @@
 <Cui id="home.unified" version="1">
   <Actions>
+    <Action name="OpenBriefingCalendar" command="home.briefing-open" parameter="{Binding briefing.planner}" />
     <Action name="OpenBriefingMessage" command="home.briefing-open" parameter="{Binding update.Target}" />
     <Action name="HomeDestination" command="home.navigate" parameter="{Binding destination.Key}" />
     <Action name="OpenExploreRecent" command="home.recent" parameter="{Binding recent.Target}" />
@@ -321,7 +322,11 @@
               </Repeat>
             </Container>
             <Container id="briefing-agenda" Type="Vertical Stack" CellGap="12">
-              <Text id="briefing-agenda-title" Text="Calendar" FontSize="17" FontWeight="750" FontRole="SectionTitle" />
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                <Text id="briefing-agenda-title" Text="Calendar" FontSize="17" FontWeight="750" FontRole="SectionTitle" VerticalAlignment="Center"/>
+                <Button Column="1" Action="OpenBriefingCalendar" Content="Open Planner" FontSize="13" Padding="14 7"
+                        IsVisible="{Binding briefing.canOpenPlanner, fallback=false}" CornerRadius="17" MinHeight="34"/>
+              </Container>
               <Text id="briefing-agenda-status" Text="{Binding briefing.agendaNote}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Repeat id="briefing-agenda-items" Source="{Binding briefing.agenda}" As="meeting" Key="{Binding meeting.Key}">
                 <Container id="briefing-event" Type="Grid" ColumnSizes="20 1fr" CellGap="14" Padding="10 12">
