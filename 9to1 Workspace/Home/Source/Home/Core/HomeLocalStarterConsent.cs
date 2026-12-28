@@ -86,6 +86,19 @@ public sealed class HomeLocalStarterConsent : IDisposable
 
 public sealed partial class HomeResourceOperationBroker
 {
+    internal async Task<HomePreparedReviewObservation> ConfirmManualExplorerReadAsync(
+        HomeResourcePreparedReview review, CancellationToken token)
+    {
+        if (review.IssuedBy(this) && review.CanonicalAdmission && review.BoundOnce &&
+            review.Actor is { AccountId: null, OrganisationId: null } &&
+            review.Submission.Scope is { TargetAppId: "dev", ActionName:
+                HomeDeveloperProjectReadAdmissionSource.RegisteredReadAction or
+                HomeDeveloperProjectReadAdmissionSource.ExactFileReadAction } &&
+            review.Scopes is [{ Kind: "dev.project.source", Access: ResourceAccess.Read }])
+            await permissions.ConfirmBuildStepAsync(review, token).ConfigureAwait(false);
+        return await ObservePreparedReviewAsync(review, token).ConfigureAwait(false);
+    }
+
     internal async Task<HomePreparedReviewObservation> AuthorizeStarterStepAsync(HomeResourcePreparedReview review,
         string? root, CancellationToken token, string? file = null, string? after = null)
     {
@@ -96,7 +109,7 @@ public sealed partial class HomeResourceOperationBroker
 
         // Record a separate one-time decision for each validated owner step.
         // The caller still has to claim the exact capability and complete the audit.
-        await permissions.ConfirmStarterStepAsync(review, token).ConfigureAwait(false);
+        await permissions.ConfirmBuildStepAsync(review, token).ConfigureAwait(false);
         return await ObservePreparedReviewAsync(review, token).ConfigureAwait(false);
     }
 }

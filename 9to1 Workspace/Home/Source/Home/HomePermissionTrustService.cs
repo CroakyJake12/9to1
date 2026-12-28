@@ -394,9 +394,9 @@ public sealed partial class HomePermissionTrustService
         DecideCoreAsync(requestId, HomeApprovalChoice.AcceptOnce, false, null, null, token,
             (actor, "spaces:" + storeId, digest));
 
-    internal Task<HomePermissionOperationResult> ConfirmStarterStepAsync(HomeResourcePreparedReview review,
+    internal Task<HomePermissionOperationResult> ConfirmBuildStepAsync(HomeResourcePreparedReview review,
         CancellationToken token) => DecideCoreAsync(review.RequestId, HomeApprovalChoice.AcceptOnce, false,
-            null, null, token, starter: review);
+            null, null, token, localBuildStep: review);
 
     private async Task<HomePermissionOperationResult> DecideCoreAsync(
         string requestId, HomeApprovalChoice choice, bool userConfirmedAlwaysTrustWarning,
@@ -404,7 +404,7 @@ public sealed partial class HomePermissionTrustService
         (Haven.Application.AuthenticatedResourceActor Actor, string ObjectId, string Digest)? exactRegisteredDecision,
         CancellationToken cancellationToken,
         (Haven.Application.AuthenticatedResourceActor Actor, string ObjectId, string Digest)? exactSpacesLink = null,
-        HomeResourcePreparedReview? starter = null)
+        HomeResourcePreparedReview? localBuildStep = null)
     {
         if (string.IsNullOrWhiteSpace(requestId)) return Failure("HOME_REQUEST_ID_INVALID", "A request ID is required.");
         var now = _timeProvider.GetUtcNow();
@@ -415,7 +415,7 @@ public sealed partial class HomePermissionTrustService
             var request = FindPending(state, requestId);
             if (request is null) return Failure("HOME_REQUEST_NOT_PENDING", "The permission request is no longer awaiting approval.");
 
-            if (starter is not null && (choice != HomeApprovalChoice.AcceptOnce ||
+            if (localBuildStep is { } starter && (choice != HomeApprovalChoice.AcceptOnce ||
                 starter.Actor.AccountId is not null || starter.Actor.OrganisationId is not null ||
                 !request.Caller.IsVerified || request.Caller.CallerId != starter.Actor.ActorId ||
                 request.Caller.Origin != starter.Actor.ProfileId ||
@@ -423,10 +423,14 @@ public sealed partial class HomePermissionTrustService
                 state.BlockedCallerIds.Contains(request.Caller.CallerId, StringComparer.Ordinal) ||
                 request.Scope is not { TargetAppId: "dev", IncludesAllObjects: false, Objects.Count: 1 } ||
                 request.Policy.HasExternalSideEffects || request.Impact.IsUnknown ||
+                request.Scope.ActionName is not (HomeDeveloperProjectReadAdmissionSource.ReadAction or
+                    HomeDeveloperProjectReadAdmissionSource.RegisteredReadAction or
+                    HomeDeveloperProjectReadAdmissionSource.ExactFileReadAction or
+                    HomeDeveloperProjectSetupPermissionSource.SetupAction or HomeDeveloperProjectEditAdmissionSource.CreateAction) ||
                 request.AppliedGrantId != null || request.AppliedTrustLevel != null ||
                 ResolveTrustedActionPolicy("dev", request.Scope.ActionName) != request.Policy ||
                 !HomeResourceOperationBroker.MatchesPrepared(starter.Submission, request)))
-                return Failure("HOME_STARTER_CHANGED", "Check the project before creating it.");
+                return Failure("HOME_BUILD_TARGET_CHANGED", "Check the selected project again.");
             // Check the exact operation under the decision lock. A screen label, local
             // caller name or another pending import can never authorise this action.
             if (exactSpacesLink is { } link &&

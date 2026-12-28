@@ -343,6 +343,15 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
                 var observed = await _stages.AwaitAsync(_stages.Invoke(() => folder == null
                     ? owner._broker.AuthorizeStarterStepAsync(_review, exactFile is null ? projectPath : null, _stop.Token)
                     : owner._broker.AuthorizeSelectedProjectFileAsync(_review, folder, _stop.Token))).ConfigureAwait(false);
+                // Optional manual Explorer admissions have a live, issuer-checked
+                // registration. An exact file is bounded and held by that same
+                // directory admission. General READs (including agent reads) are separate.
+                if (allowDeclinedOutcome && presentReview is not null && (registeredDescriptor is not null ||
+                    exactFile is not null && folder is not null) &&
+                    observed is { State: HomePreparedReviewState.RequestObserved,
+                        Request.State: HomePermissionRequestState.PendingApproval })
+                    observed = await _stages.AwaitAsync(_stages.Invoke(() =>
+                        owner._broker.ConfirmManualExplorerReadAsync(_review, _stop.Token))).ConfigureAwait(false);
                 var deadline = DateTimeOffset.UtcNow.AddMinutes(5);
                 if (observed.State == HomePreparedReviewState.RequestObserved
                     && observed.Request?.State == HomePermissionRequestState.PendingApproval && presentReview is not null)

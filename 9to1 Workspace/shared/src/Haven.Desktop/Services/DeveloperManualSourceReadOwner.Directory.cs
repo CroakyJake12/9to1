@@ -69,9 +69,10 @@ public sealed partial class DeveloperManualSourceReadOwner
         if (!selections.HasOriginalRegisteredReadTrustIdentity(selection, descriptor))
             throw new NotSupportedException("The project does not have an original registered directory identity.");
 
-        var admission = restored
-            ? await home.TryAcquireRestoredExplorerReadAsync(selection, descriptor, token, presentReview).ConfigureAwait(false)
-            : await home.AcquireOriginalRegisteredProjectReadAsync(selection, descriptor, token, presentReview).ConfigureAwait(false);
+        // Both freshly opened and restored directory views are optional. A
+        // declined review cannot become a retained source failure on close.
+        var admission = await home.TryAcquireRestoredExplorerReadAsync(selection, descriptor, token, presentReview)
+            .ConfigureAwait(false);
         if (admission is null) return null;
         try
         {
