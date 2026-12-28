@@ -41,6 +41,14 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     internal Func<Guid, bool>? SharedInkIsMounted { get; set; }
 
     private IWriteSpellChecker? _spellChecker;
+    private readonly HashSet<string> _ignoredWords = new(StringComparer.OrdinalIgnoreCase);
+    internal bool ShowProofMark(WriteProofMark mark) => !mark.Spelling || !_ignoredWords.Contains(mark.Original);
+    internal void IgnoreWord(string word)
+    {
+        _ignoredWords.Add(word);
+        _spellCache.Clear();
+        Invalidate();
+    }
     private readonly Dictionary<Guid, (string Text, string? Language, WriteProofMark[] Issues)> _spellCache = [];
 
     internal void SetSpellChecker(IWriteSpellChecker? checker)
@@ -55,7 +63,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         var language = _editor?.Document.Language;
         if (_spellCache.TryGetValue(block.Id, out var cached) && cached.Text == text && cached.Language == language)
             return cached.Issues;
-        var issues = WriteProofreader.Inspect(block, text, language, _spellChecker).ToArray();
+        var issues = WriteProofreader.Inspect(block, text, language, _spellChecker).Where(ShowProofMark).ToArray();
         _spellCache[block.Id] = (text, language, issues);
         return issues;
     }
@@ -120,7 +128,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
 
     public void SetEditor(WriteDocumentEditor editor)
     {
-        if (!ReferenceEquals(editor, _editor)) _spellCache.Clear();
+        if (!ReferenceEquals(editor, _editor)) { _spellCache.Clear(); _ignoredWords.Clear(); }
         _editor = editor ?? throw new ArgumentNullException(nameof(editor));
         Accessibility.Description = $"Document editor. {editor.Statistics.Words} words.";
         InvalidateDocument();

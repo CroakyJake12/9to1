@@ -115,7 +115,7 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         _inkCommands.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Center);
         Root.Add(_inkCommands);
 
-        Scroller = new Container { Name = "Write.Word.Scroller", Layout = HavenLayout.Grid, Columns = "240px 1fr 0px", Rows = "1fr" };
+        Scroller = new Container { Name = "Write.Word.Scroller", Layout = HavenLayout.Grid, Columns = "256px 1fr 0px", Rows = "1fr" };
         Scroller.SetValue(HavenProperties.Row, 2);
         Scroller.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         Scroller.SetValue(HavenProperties.Height, HavenLength.Percent(100));
@@ -123,13 +123,17 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         Scroller.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
         Scroller.SetValue(HavenProperties.Background, "Surface");
         SectionsPane = new Container { Name = "Write.SectionsPane", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "Auto Auto 1fr Auto" };
-        SectionsPane.SetValue(HavenProperties.Width, HavenLength.Px(240));
+        SectionsPane.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        SectionsPane.SetValue(HavenProperties.Margin, HavenThickness.Parse("6px 4px 12px 12px"));
+        SectionsPane.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(18)));
+        SectionsPane.SetValue(HavenProperties.Shadow, "Card");
         SectionsPane.SetValue(HavenProperties.Height, HavenLength.Percent(100));
         SectionsPane.SetValue(HavenProperties.Responsive, true);
         SectionsPane.SetValue(HavenProperties.Background, "SurfaceRaised");
         SectionsPane.SetValue(HavenProperties.BorderColor, "Border");
         SectionsPane.SetValue(HavenProperties.BorderWidth, HavenLength.Px(0));
-        SectionsPane.SetValue(HavenProperties.Padding, HavenThickness.Parse("12px 10px"));
+        SectionsPane.SetValue(HavenProperties.Padding, HavenThickness.Parse("10px"));
+        SectionsPane.SetValue(HavenProperties.Gap, HavenLength.Px(4));
         SectionsPane.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         var sectionsHeader = new Container { Name = "Write.Sections.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
         var sectionsTitle = new HavenText("Sections") { Name = "Write.Sections.Title", Level = TextLevel.Paragraph };
@@ -151,7 +155,7 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         SectionsPane.Add(SectionFormHost);
         SectionsRows = new Container { Name = "Write.Sections.Rows", Layout = HavenLayout.Vertical };
         SectionsRows.SetValue(HavenProperties.Row, 2);
-        SectionsRows.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        SectionsRows.SetValue(HavenProperties.Gap, HavenLength.Px(2));
         SectionsRows.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
         SectionsPane.Add(SectionsRows);
         var sectionsFooter = new Container { Name = "Write.Sections.Footer", Layout = HavenLayout.Vertical };
@@ -169,6 +173,7 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         sectionsFooter.Add(sectionsViewRow);
         SectionsFooterCounts = Caption(string.Empty);
         SectionsFooterCounts.Name = "Write.Sections.Footer.Counts";
+        SectionsFooterCounts.SetValue(HavenProperties.Margin, HavenThickness.Parse("2px 8px 4px 8px"));
         sectionsFooter.Add(SectionsFooterCounts);
         SectionsPane.Add(sectionsFooter);
         Scroller.Add(SectionsPane);
@@ -192,7 +197,10 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         Scroller.Add(DocumentScroller);
         RightPane = new Container { Name = "Write.RightPane", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "Auto 1fr" };
         RightPane.SetValue(HavenProperties.Column, 2);
-        RightPane.SetValue(HavenProperties.Width, HavenLength.Px(320));
+        RightPane.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        RightPane.SetValue(HavenProperties.Margin, HavenThickness.Parse("6px 12px 12px 4px"));
+        RightPane.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(18)));
+        RightPane.SetValue(HavenProperties.Shadow, "Card");
         RightPane.SetValue(HavenProperties.Height, HavenLength.Percent(100));
         RightPane.SetValue(HavenProperties.Responsive, true);
         RightPane.SetValue(HavenProperties.Background, "SurfaceRaised");
@@ -204,6 +212,7 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         RightPaneTitle = new HavenText("Properties") { Name = "Write.RightPane.Title", Level = TextLevel.Paragraph };
         RightPaneTitle.SetValue(HavenProperties.Foreground, "TextPrimary");
         RightPaneTitle.SetValue(HavenProperties.FontWeight, 700);
+        RightPaneTitle.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         RightPaneHeader.Add(RightPaneTitle);
         RightPaneCloseButton = Btn("Write.RightPane.Close", "X");
         DocumentOmnibar.ConfigureCommand(RightPaneCloseButton, "close", "Close pane");
@@ -266,6 +275,8 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         _paneError = null;
         _rightPaneMode = WriteRightPaneMode.None;
         _rightDrawerOpen = _sectionsDrawerOpen = false;
+        _foldedSections.Clear();
+        _sectionTarget = null;
         _versions = [];
         _comment = _aiInstruction = string.Empty;
         _allowAiDocumentContext = false;
@@ -282,6 +293,7 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         _libraryRecentTable = null;
         _libraryTemplatesButton = null;
         if (_editor is not null) _editor.Changed -= OnEditorChanged;
+        DocumentScroller.ScrollY = 0;
         _editor = new WriteDocumentEditor(document);
         _editor.InitializeSharedInkTracking();
         _editor.Changed += OnEditorChanged;
@@ -336,10 +348,11 @@ internal sealed partial class WordWriteHavenScene : IDisposable
     private void OnTitleInvalidated(object? sender, EventArgs e) => OwnOriginalCallback(() => OnTitleInvalidatedCore(sender, e));
     private void OnTitleInvalidatedCore(object? sender, EventArgs e) { if (_suppress || _editor is null || _editMode != WriteEditMode.Edit || TitleInput.Text == _editor.Document.Title) return; _editor.SetTitle(TitleInput.Text); }
     private void OnEditorChanged(object? sender, EventArgs e) => OwnOriginalCallback(() => OnEditorChangedCore(sender, e));
-    private void OnEditorChangedCore(object? sender, EventArgs e) { if (_editor is null) return; _suppress = true; try { if (TitleInput.Text != _editor.Document.Title) TitleInput.Text = _editor.Document.Title; } finally { _suppress = false; } DocumentSurface.InvalidateDocument(); // Word counts over the whole document are expensive: settle for 300ms while typing.
+    private void OnEditorChangedCore(object? sender, EventArgs e) { if (_editor is null) return; DocumentSurface.RecordEdit(); _suppress = true; try { if (TitleInput.Text != _editor.Document.Title) TitleInput.Text = _editor.Document.Title; } finally { _suppress = false; } DocumentSurface.InvalidateDocument(); // Word counts over the whole document are expensive: settle for 300ms while typing.
 if (_scheduleOriginalStats is { } schedule) schedule(UpdateAfterTyping);
 else _statsDebouncer.Schedule(() => OwnOriginalCallback(UpdateAfterTyping));
 if (_rightPaneMode != WriteRightPaneMode.None) RebuildRightPane();
+FollowInput();
 RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationChanged?.Invoke(this, EventArgs.Empty); }
     private void RebuildAll() { RebuildRibbon(); RebuildDocument(); RebuildSectionsPane(); RebuildRightPane(); UpdateStats(); RefreshCommands(); PresentationChanged?.Invoke(this, EventArgs.Empty); }
     private void RefreshCommands() { if (_pendingCompact is not null) ApplyPaneLayout(); if (_editor is null) return; UndoButton.SetValue(HavenProperties.Enabled, _editor.CanUndo); RedoButton.SetValue(HavenProperties.Enabled, _editor.CanRedo); PenButton?.SetValue(HavenProperties.Enabled, _sharedInkConfigured);  ReviewButton.Variant = _rightPaneMode == WriteRightPaneMode.Review ? ButtonVariant.Primary : ButtonVariant.Ghost; UpdatePagePosition(); ApplyEditModeGating(); }
@@ -372,6 +385,11 @@ RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationC
         if (_editor.SelectedBlock is { } block && IsObjectSelection(block)) AddContextualAuthoringControls(block);
         HomeModern();
         AddSharedInkControls();
+        foreach (var control in Chrome.DescendantsAndSelf().Where(c => c is HavenButton or Select or Input))
+        {
+            control.SetValue(HavenProperties.Hover, true);
+            control.SetValue(HavenProperties.OutlineOnHover, true);
+        }
         RefreshCommands();
     }
 
@@ -643,7 +661,10 @@ RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationC
     {
         var button = Btn("Write.Home." + (key == "strikethrough" ? "Strike" : label), label);
         button.Invoked += (_, _) => OwnOriginalCallback(() =>
-            Apply(editor => { editor.ToggleSelectionCharacter(format); return true; }));
+        {
+            Apply(editor => { editor.ToggleSelectionCharacter(format); return true; });
+            FocusDocumentRequested?.Invoke();
+        });
         FormatCommand(button, key, label, selected);
     }
     private Input NumberField(string name, string accessible, double value, Action<double> apply, double width) { var input = Field(name, accessible, value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)); input.Text = value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture); input.SetValue(HavenProperties.Width, HavenLength.Px(width)); input.TextChanged += (_, _) => OwnOriginalCallback(() => { if (_suppress || !double.TryParse(input.Text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed)) return; apply(parsed); }); return input; }
@@ -656,7 +677,17 @@ RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationC
         PresentationChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void UpdateStats() { if (_editor is null) return; var stats = _editor.Statistics; StatusText.Content = $"{stats.Words} words · {stats.Characters} characters · {stats.ReadingMinutes} min read · autosave on"; ZoomStatusText.Content = $"{Math.Round(DocumentSurface.Zoom * 100)}%"; UpdatePagePosition(); UpdateSectionsFooter(); }
+    private void UpdateStats()
+    {
+        if (_editor is null) return;
+        var stats = _editor.Statistics;
+        var words = SectionsPane.GetValue(HavenProperties.Visibility) == HavenVisibility.Visible
+            ? "" : $"{stats.Words} {(stats.Words == 1 ? "word" : "words")} · ";
+        StatusText.Content = $"{words}{stats.Characters} characters · {stats.ReadingMinutes} min read";
+        ZoomStatusText.Content = $"{Math.Round(DocumentSurface.Zoom * 100)}%";
+        UpdatePagePosition();
+        UpdateSectionsFooter();
+    }
     private void SetDocumentZoom(double zoom) { DocumentSurface.SetZoom(zoom); UpdateStats(); }
     private static string Label(NotesBlock block) => block.Kind switch { NotesBlockKind.Heading => $"Heading {NotesNamedStyle.HeadingLevel(block.StyleId)}", NotesBlockKind.List when block.List is not null => block.List.Kind + " list", _ => block.Kind.ToString() };
     private static Container Bar(string name, int row) { var bar = new Container { Name = name, Layout = HavenLayout.Horizontal }; bar.SetValue(HavenProperties.Row, row); bar.SetValue(HavenProperties.Gap, HavenLength.Px(6)); bar.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll); bar.SetValue(HavenProperties.Padding, HavenThickness.Parse("4px 18px")); return bar; }

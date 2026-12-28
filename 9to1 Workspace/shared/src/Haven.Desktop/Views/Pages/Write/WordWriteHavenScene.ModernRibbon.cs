@@ -17,7 +17,10 @@ internal sealed partial class WordWriteHavenScene
     private void OnDocumentSelectionChangedCore(object? sender, EventArgs e)
     {
         if (_editor is null) return;
+        _sectionTarget = null;
         RebuildRibbon();
+        if (_outlineSelection != _editor.SelectedBlockId) RebuildSectionsPane();
+        FollowInput();
         if (_rightPaneMode == WriteRightPaneMode.Properties ||
             _rightPaneMode == WriteRightPaneMode.Review && _reviewFilter == "Comments") RebuildRightPane();
         RefreshCommands();
@@ -42,7 +45,7 @@ internal sealed partial class WordWriteHavenScene
             style.SelectionChanged += (_, _) => OwnOriginalCallback(() =>
             {
                 if (_editor == editor && style.SelectedIndex >= 0 && style.SelectedIndex < styles.Count)
-                { editor.ApplyStyle(styles[style.SelectedIndex].Id); DocumentSurface.InvalidateDocument(); }
+                { editor.ApplyStyle(styles[style.SelectedIndex].Id); DocumentSurface.RefreshAfterEdit(); FocusDocumentRequested?.Invoke(); }
             });
             RibbonContent.Add(style);
         }
@@ -58,7 +61,7 @@ internal sealed partial class WordWriteHavenScene
             var familyChoice = Choice("Write.Home.Font", "Font family", families, Math.Max(0, fontIndex));
             DocumentOmnibar.ConfigureChoice(familyChoice, 136);
             familyChoice.SelectionChanged += (_, _) => OwnOriginalCallback(() =>
-            { if (_editor == editor && familyChoice.SelectedItem is { } family) editor.SetFontFamily(family); });
+            { if (_editor == editor && familyChoice.SelectedItem is { } family) { editor.SetFontFamily(family); FocusDocumentRequested?.Invoke(); } });
             RibbonContent.Add(familyChoice);
         }
         if (room >= 202)
@@ -70,7 +73,7 @@ internal sealed partial class WordWriteHavenScene
             fontSize.SelectionChanged += (_, _) => OwnOriginalCallback(() =>
             {
                 if (_editor == editor && double.TryParse(fontSize.SelectedItem, System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture, out var size)) editor.SetFontSize(size);
+                    System.Globalization.CultureInfo.InvariantCulture, out var size)) { editor.SetFontSize(size); FocusDocumentRequested?.Invoke(); }
             });
             RibbonContent.Add(fontSize);
         }

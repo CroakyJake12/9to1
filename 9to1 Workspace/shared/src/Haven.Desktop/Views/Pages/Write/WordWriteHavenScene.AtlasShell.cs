@@ -71,6 +71,8 @@ internal sealed partial class WordWriteHavenScene
         if (mode == WriteEditMode.View && _rightPaneMode == WriteRightPaneMode.Review) OpenReview("Comments");
         if (mode == WriteEditMode.Suggest)
             OpenReview("Suggestions");
+        RebuildSectionsPane();
+        RebuildRibbon();
         RefreshCommands();
         // Typing in Suggest records proposals through the editor (s8.B.b.iv.2);
         // nothing is applied until accepted in Review. View freezes authored
@@ -196,12 +198,29 @@ internal sealed partial class WordWriteHavenScene
             _sectionsVisible = !_sectionsVisible;
         }
         ApplyPaneLayout();
+        UpdateStats();
     }
 
     private void ApplySectionsPaneLayout() => ApplyPaneLayout();
 
     private readonly Dictionary<Guid, HavenElement> _sectionRowElements = [];
     private string? _dragStatus;
+    private readonly HashSet<Guid> _foldedSections = [];
+    private Guid? _sectionTarget, _outlineSelection;
+
+    private static void OutlineLabel(HavenButton button, int column, bool selected)
+    {
+        button.SetValue(HavenProperties.Column, column);
+        button.SetValue(HavenProperties.Responsive, true);
+        button.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Stretch);
+        button.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+        button.SetValue(HavenProperties.Height, HavenLength.Px(32));
+        button.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 7px"));
+        button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(10)));
+        button.SetValue(HavenProperties.FontWeight, selected ? 700 : 550);
+        button.Variant = selected ? ButtonVariant.Primary : ButtonVariant.Ghost;
+    }
+
 
     private void RebuildSectionsPane()
     {
@@ -211,6 +230,7 @@ internal sealed partial class WordWriteHavenScene
             return;
 
         var selectedId = _editor.SelectedBlockId;
+        _outlineSelection = selectedId;
         var sectionIndex = 0;
         foreach (var section in _editor.Document.Sections)
         {
@@ -218,56 +238,75 @@ internal sealed partial class WordWriteHavenScene
             var title = string.IsNullOrWhiteSpace(section.Title) ? $"Section {sectionIndex + 1}" : section.Title;
             sectionIndex++;
             var containsSelected = selectedId is { } selected && blocks.Any(block => block.Id == selected);
-            var row = Btn(
-                $"Write.Sections.Section.{section.Id:N}",
-                title,
-                containsSelected ? ButtonVariant.Primary : ButtonVariant.Ghost);
-            row.Accessibility.AccessibleName = $"Section {title}";
-            row.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Stretch);
-            var firstBlockId = blocks.FirstOrDefault()?.Id;
-            row.Invoked += (_, _) => OwnOriginalCallback(() => RevealSectionBlock(firstBlockId));
-            _sectionRowElements[section.Id] = row;
-            var rowHost = new Container { Name = $"Write.Sections.RowHost.{section.Id:N}", Layout = HavenLayout.Horizontal };
-            rowHost.SetValue(HavenProperties.Gap, HavenLength.Px(2));
-            if (_editMode == WriteEditMode.Edit)
+            bool folded = _foldedSections.Contains(section.Id);
+            bool hasHeadings = blocks.Any(b => b.Kind == NotesBlockKind.Heading);
+            var activeHeading = !folded && containsSelected && _sectionTarget != section.Id
+                && blocks.Any(b => b.Id == selectedId && b.Kind == NotesBlockKind.Heading);
+            var rowHost = new Container
+            {
+                Name = $"Write.Sections.RowHost.{section.Id:N}", Layout = HavenLayout.Grid,
+                Columns = $"{(_editMode == WriteEditMode.Edit && !_hostReadOnly ? 18 : 0)}px {(hasHeadings ? 24 : 0)}px 1fr 34px",
+                Rows = "36px"
+            };
+            if (_editMode == WriteEditMode.Edit && !_hostReadOnly)
             {
                 var grip = new SectionGripElement(section.Id, OnSectionDragMoved, OnSectionDragEnded)
                 {
                     Name = $"Write.Sections.Grip.{section.Id:N}"
                 };
-                grip.Accessibility.AccessibleName = $"Drag to reorder section {title}; hold Alt while dragging to nest inside a section";
+                grip.SetValue(HavenProperties.Column, 0);
+                grip.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+                grip.Accessibility.AccessibleName = $"Drag to reorder section {title}. Hold Alt to nest inside a section.";
                 rowHost.Add(grip);
             }
-            row.SetValue(HavenProperties.Width, HavenLength.Px(158));
-            row.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
-            row.SetValue(HavenProperties.Height, HavenLength.Px(34));
-            row.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(10)));
+            if (hasHeadings)
+            {
+                var disclosure = Btn($"Write.Sections.Fold.{section.Id:N}", "");
+                DocumentOmnibar.ConfigureCommand(disclosure, folded ? "chevron-right" : "chevron-down",
+                    $"{(folded ? "Expand" : "Collapse")} {title}");
+                disclosure.SetValue(HavenProperties.Column, 1);
+                disclosure.SetValue(HavenProperties.Width, HavenLength.Px(24));
+                disclosure.Invoked += (_, _) => OwnOriginalCallback(() =>
+                {
+                    if (!_foldedSections.Add(section.Id)) _foldedSections.Remove(section.Id);
+                    RebuildSectionsPane();
+                });
+                rowHost.Add(disclosure);
+            }
+            var row = Btn($"Write.Sections.Section.{section.Id:N}", title);
+            row.Accessibility.AccessibleName = $"Section {title}";
+            OutlineLabel(row, 2, containsSelected && !activeHeading);
+            var firstBlockId = blocks.FirstOrDefault()?.Id;
+            row.Invoked += (_, _) => OwnOriginalCallback(() => RevealSectionBlock(firstBlockId, section.Id));
+            _sectionRowElements[section.Id] = row;
             rowHost.Add(row);
             var sectionMenu = Btn($"Write.Sections.SectionMenu.{section.Id:N}", "");
             DocumentOmnibar.ConfigureCommand(sectionMenu, "more", $"Section actions for {title}");
-            sectionMenu.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.End);
-            var menuSectionId = section.Id;
-            sectionMenu.Invoked += (_, _) => OwnOriginalCallback(() => OpenSectionMenu(menuSectionId, sectionMenu));
+            sectionMenu.SetValue(HavenProperties.Column, 3);
+            sectionMenu.Invoked += (_, _) => OwnOriginalCallback(() => OpenSectionMenu(section.Id, sectionMenu));
             rowHost.Add(sectionMenu);
             SectionsRows.Add(rowHost);
 
+            if (folded) continue;
             foreach (var heading in blocks.Where(block => block.Kind == NotesBlockKind.Heading))
             {
                 var label = HeadingLabel(heading);
-                var headingRow = Btn(
-                    $"Write.Sections.Heading.{heading.Id:N}",
-                    label,
-                    heading.Id == selectedId ? ButtonVariant.Primary : ButtonVariant.Ghost);
+                var headingRow = Btn($"Write.Sections.Heading.{heading.Id:N}", label);
                 headingRow.Accessibility.AccessibleName = $"Heading {label}";
+                OutlineLabel(headingRow, 0, activeHeading && heading.Id == selectedId);
                 var headingId = heading.Id;
                 headingRow.Invoked += (_, _) => OwnOriginalCallback(() => RevealSectionBlock(headingId));
-                var headingMenu = Btn($"Write.Sections.HeadingMenu.{heading.Id:N}", "");
+                var headingMenu = Btn($"Write.Sections.HeadingMenu.{headingId:N}", "");
                 DocumentOmnibar.ConfigureCommand(headingMenu, "more", $"Heading actions for {label}");
                 headingMenu.SetValue(HavenProperties.Column, 1);
                 headingMenu.Invoked += (_, _) => OwnOriginalCallback(() => OpenHeadingMenu(headingId, headingMenu));
-                var headingHost = new Container { Name = $"Write.Sections.HeadingHost.{headingId:N}",
-                    Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
-                headingHost.SetValue(HavenProperties.Margin, HavenThickness.Parse("0px 0px 0px 18px"));
+                var headingHost = new Container
+                {
+                    Name = $"Write.Sections.HeadingHost.{headingId:N}", Layout = HavenLayout.Grid,
+                    Columns = "1fr 34px", Rows = "34px"
+                };
+                var indent = 18 + 4 * (NotesNamedStyle.HeadingLevel(heading.StyleId) - 1);
+                headingHost.SetValue(HavenProperties.Margin, HavenThickness.Parse($"0px 0px 0px {indent}px"));
                 headingHost.Add(headingRow);
                 headingHost.Add(headingMenu);
                 SectionsRows.Add(headingHost);
@@ -372,32 +411,29 @@ internal sealed partial class WordWriteHavenScene
         }
     }
 
-    private void RevealSectionBlock(Guid? blockId)
+    private void RevealSectionBlock(Guid? blockId, Guid? sectionId = null)
     {
-        if (_editor is null || blockId is not { } id)
-            return;
+        if (_editor is null || blockId is not { } id) return;
+        _sectionTarget = sectionId;
         _editor.SelectBlock(id);
+        if (_compact && _sectionsDrawerOpen)
+        {
+            _sectionsDrawerOpen = false;
+            ApplyPaneLayout();
+        }
         DocumentSurface.InvalidateDocument();
-        RevealBlock(id);
+        RebuildRibbon();
         RebuildSectionsPane();
+        if (_rightPaneMode != WriteRightPaneMode.None) RebuildRightPane();
         RefreshCommands();
+        FocusDocumentRequested?.Invoke();
+        RevealBlock(id);
         PresentationChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void RevealBlock(Guid blockId)
     {
-        if (!DocumentSurface.TryGetBlockBounds(blockId, out var blockBounds)
-            || DocumentScroller.ViewportSize.Height <= 0)
-            return;
-
-        var contentTop = DocumentScroller.ScrollY + DocumentSurface.Bounds.Y - DocumentScroller.Bounds.Y + blockBounds.Y;
-        var contentBottom = contentTop + blockBounds.Height;
-        var visibleTop = DocumentScroller.ScrollY;
-        var visibleBottom = visibleTop + DocumentScroller.ViewportSize.Height;
-        if (contentTop < visibleTop)
-            DocumentScroller.ScrollY = Math.Max(0, contentTop - 18);
-        else if (contentBottom > visibleBottom)
-            DocumentScroller.ScrollY = Math.Max(0, contentBottom - DocumentScroller.ViewportSize.Height + 18);
+        if (DocumentSurface.TryGetBlockBounds(blockId, out var block)) RevealRect(block, alignTop: true);
     }
 
     private void UpdateSectionsFooter()

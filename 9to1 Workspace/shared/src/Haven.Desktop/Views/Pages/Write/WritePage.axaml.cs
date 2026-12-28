@@ -109,6 +109,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         InitializeSharedInkMount();
         Scene.Root = _route.Root;
         Scene.ContextRequested += OnDocumentContext;
+        _route.FocusDocumentRequested += FocusDocument;
         SizeChanged += OnWriteSizeChanged;
         _route.LibraryRequested += OnLibraryRequested;
         _route.DocumentOpenRequested += OnDocumentOpenRequested;
@@ -2136,6 +2137,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         _route.ClipboardTextRequested -= OnClipboardTextRequested;
         _route.DocumentSurface.ClipboardRequested -= OnDocumentClipboard;
         Scene.ContextRequested -= OnDocumentContext;
+        _route.FocusDocumentRequested -= FocusDocument;
         _route.RecoverDraftRequested -= OnRecoverDraftRequested;
         _route.DiscardDraftRequested -= OnDiscardDraftRequested;
         _route.SaveTemplateRequested -= OnSaveTemplateRequested;

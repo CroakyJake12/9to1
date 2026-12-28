@@ -88,16 +88,23 @@ internal sealed partial class WordWriteHavenScene
                 foreach (var replacement in mark.Choices(_spellChecker))
                     Add(CorrectionLabel(replacement), () => ApplyCorrection(mark, replacement));
                 if (mark.Spelling && !_hostReadOnly)
+                {
+                    Add("Ignore in this document", () =>
+                    {
+                        DocumentSurface.IgnoreWord(mark.Original);
+                        RebuildRightPane();
+                    });
                     Add("Add to dictionary", () => RememberWord(mark.Original));
+                }
             }
             if (DocumentSurface.SelectedText.Length > 0)
             {
-                if (!target.Frozen) Add("Cut", () => DocumentSurface.RequestClipboard(WriteClipboardCommand.Cut), "scissors");
+                if (!target.Frozen) Add("Cut", () => DocumentSurface.RequestClipboard(WriteClipboardCommand.Cut), "cut");
                 Add("Copy", () => DocumentSurface.RequestClipboard(WriteClipboardCommand.Copy), "copy");
             }
             if (!target.Frozen)
             {
-                Add("Paste", () => DocumentSurface.RequestClipboard(WriteClipboardCommand.Paste), "clipboard");
+                Add("Paste", () => DocumentSurface.RequestClipboard(WriteClipboardCommand.Paste), "paste");
                 if (target.Formatted) Add("Paste as plain text", () => DocumentSurface.RequestClipboard(WriteClipboardCommand.PasteText));
             }
             if (!_hostReadOnly) Add("Comment", () => OpenReview("Comments"), "chat");

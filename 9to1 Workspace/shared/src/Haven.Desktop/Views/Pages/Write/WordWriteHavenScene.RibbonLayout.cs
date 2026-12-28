@@ -65,7 +65,8 @@ internal sealed partial class WordWriteHavenScene
         static void Show(HavenElement element, bool visible) => element.SetValue(HavenProperties.Visibility,
             visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         Show(StatusBar, editing || !string.IsNullOrWhiteSpace(StatusText.Content));
-        Show(PagePositionText, editing && _windowWidth >= 860);
+        Show(PagePositionText, editing && _windowWidth >= 860 &&
+            (_editor?.View != WriteDocumentView.Continuous || SectionsPane.GetValue(HavenProperties.Visibility) != HavenVisibility.Visible));
         Show(GoToPageButton, editing && _windowWidth >= 940);
         Show(SectionsToggleButton, editing);
         Show(ReviewButton, editing && _windowWidth >= 560);

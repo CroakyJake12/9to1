@@ -91,8 +91,8 @@ internal sealed partial class WordWriteHavenScene
         if (_windowWidth > 0) return;
         // Before the first host size, estimate the width from the visible columns.
         var approx = surfaceWidth
-            + (SectionsPane.GetValue(HavenProperties.Visibility) == HavenVisibility.Visible ? 240 : 0)
-            + (_rightPaneMode != WriteRightPaneMode.None ? 320 : 0);
+            + (SectionsPane.GetValue(HavenProperties.Visibility) == HavenVisibility.Visible ? 256 : 0)
+            + (_rightPaneMode != WriteRightPaneMode.None ? 336 : 0);
         var next = _compact ? approx <= 1180 : approx < 980;
         // Never mutate layout here: this runs inside the surface's layout pass,
         // and invalidating measure during Avalonia's render pass throws.
@@ -126,15 +126,16 @@ internal sealed partial class WordWriteHavenScene
         }
 
         var sectionsColumn = _compact
-            ? (_sectionsDrawerOpen ? 240 : 0)
-            : (_sectionsVisible ? 240 : 0);
+            ? (_sectionsDrawerOpen ? 256 : 0)
+            : (_sectionsVisible ? 256 : 0);
         var rightShown = _rightPaneMode != WriteRightPaneMode.None && (!_compact || _rightDrawerOpen);
-        var rightColumn = rightShown ? Math.Min(320, (int)Math.Max(1, _windowWidth)) : 0;
+        var rightColumn = rightShown ? Math.Min(336, _windowWidth > 0 ? (int)_windowWidth : 336) : 0;
         SectionsPane.SetValue(HavenProperties.Visibility,
             sectionsColumn > 0 ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         RightPane.SetValue(HavenProperties.Visibility,
             rightShown ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         Scroller.Columns = $"{sectionsColumn}px 1fr {rightColumn}px";
+        UpdateStatusLayout();
         SectionsToggleButton.Variant = sectionsColumn > 0 ? ButtonVariant.Primary : ButtonVariant.Ghost;
         PropertiesButton.Variant = _rightPaneMode == WriteRightPaneMode.Properties ? ButtonVariant.Primary : ButtonVariant.Ghost;
     }
@@ -162,6 +163,8 @@ internal sealed partial class WordWriteHavenScene
         RightPaneTitle.Content = _rightPaneMode switch
         {
             WriteRightPaneMode.Properties => "Properties",
+            WriteRightPaneMode.Review when _editor is { } owner =>
+                $"Review · {owner.Document.Comments.Count + owner.Document.Suggestions.Count(s => s.Status == WriteSuggestionStatus.Proposed)}",
             WriteRightPaneMode.Review => "Review",
             WriteRightPaneMode.Layout => "Document layout",
             WriteRightPaneMode.Versions => "Version history",
@@ -629,7 +632,7 @@ internal sealed partial class WordWriteHavenScene
     {
         if (_spellChecker?.IsAvailable != true)
             RightPaneBody.Add(Caption("Spelling is unavailable. Install a local dictionary to enable it."));
-        var marks = editor.Proofing(_spellChecker).Take(21).ToList();
+        var marks = editor.Proofing(_spellChecker).Where(DocumentSurface.ShowProofMark).Take(21).ToList();
         RightPaneBody.Add(Caption(marks.Count switch
         {
             0 => "No spelling or grammar flags.",
@@ -820,7 +823,10 @@ internal sealed partial class WordWriteHavenScene
             RebuildAll();
         });
         actions.Add(toggle);
+        var more = Btn($"Write.ReviewPane.Comment.{comment.Id:N}.More", "");
+        DocumentOmnibar.ConfigureCommand(more, "more", "Comment actions");
         var editField = Field($"Write.ReviewPane.Comment.{comment.Id:N}.EditText", "Edit comment", "Comment text");
+        editField.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         editField.Text = comment.Text;
         card.Add(editField);
         var saveEdit = Btn($"Write.ReviewPane.Comment.{comment.Id:N}.SaveEdit", "Save edit");
@@ -833,14 +839,32 @@ internal sealed partial class WordWriteHavenScene
             }
             else SetStatus("Comment text was unchanged or empty; nothing was saved.");
         });
-        actions.Add(saveEdit);
-        var copyLink = Btn($"Write.ReviewPane.Comment.{comment.Id:N}.CopyLink", "Copy link");
-        copyLink.Invoked += (_, _) => OwnOriginalCallback(() =>
+        saveEdit.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+        card.Add(saveEdit);
+        more.Invoked += (_, _) => OwnOriginalCallback(() =>
         {
-            ClipboardTextRequested?.Invoke($"9to1-write://document/{editor.Document.Id:N}/comment/{comment.Id:N}");
-            SetStatus("Comment link copied.");
+            DismissPopup();
+            ShowPopup(more,
+            [
+                new("Edit comment", () => OwnOriginalCallback(() =>
+                {
+                    editField.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
+                    saveEdit.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
+                }), IconKey: "pen"),
+                new("Copy link", () => OwnOriginalCallback(() =>
+                {
+                    ClipboardTextRequested?.Invoke($"9to1-write://document/{editor.Document.Id:N}/comment/{comment.Id:N}");
+                    SetStatus("Comment link copied.");
+                }), IconKey: "copy"),
+                new("Delete comment", () => OwnOriginalCallback(() =>
+                {
+                    editor.DeleteComment(comment.Id);
+                    RebuildAll();
+                    SetStatus("Comment deleted. Undo to restore.");
+                }), Destructive: true)
+            ], $"Write.ReviewPane.Comment.{comment.Id:N}.Menu", "Comment actions");
         });
-        actions.Add(copyLink);
+        actions.Add(more);
         if (block is null)
         {
             var reattach = Btn($"Write.ReviewPane.Comment.{comment.Id:N}.Reattach", "Reattach to selection");
@@ -862,16 +886,8 @@ internal sealed partial class WordWriteHavenScene
                 RebuildAll();
                 SetStatus(ok ? "Comment reattached to your selection." : "Reattachment refused: the selected text could not be verified. Nothing changed.");
             });
-            actions.Add(reattach);
+            card.Add(reattach);
         }
-        var delete = Btn($"Write.ReviewPane.Comment.{comment.Id:N}.Delete", "Delete", ButtonVariant.Danger);
-        delete.Invoked += (_, _) => OwnOriginalCallback(() =>
-        {
-            editor.DeleteComment(comment.Id);
-            SetStatus("Comment deleted.");
-            RebuildAll();
-        });
-        actions.Add(delete);
         card.Add(actions);
         RightPaneBody.Add(card);
     }

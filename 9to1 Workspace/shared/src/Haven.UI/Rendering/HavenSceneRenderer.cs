@@ -41,6 +41,12 @@ public sealed class HavenSceneRenderer
         DrawAnimatedGlow(element, context, opacity, radius);
         DrawAnimatedFill(element, HavenProperties.Background, context, element.Bounds, radius, opacity);
         var hoverOpacity = 0d;
+        var outlineHover = element.GetValue(HavenProperties.OutlineOnHover);
+        if (outlineHover && focusAllowed && element.State.HasFlag(HavenElementState.Hover))
+        {
+            context.Add(new HavenStrokeRoundedRectCommand(element.Bounds,
+                new HavenPen(new HavenTokenBrush(element.GetValue(HavenProperties.Foreground)), 1.5d), radius, opacity * .72d));
+        }
         if (element is Button hoverButton && !element.State.HasFlag(HavenElementState.Disabled))
         {
             var background = hoverButton.GetValue(HavenProperties.Background);
@@ -55,7 +61,7 @@ public sealed class HavenSceneRenderer
                     new HavenPen(new HavenTokenBrush("Accent"), 1d), radius, opacity * .72d));
             }
             var hoverProgress = Math.Clamp(hoverButton.GetValue(HavenProperties.HoverProgress), 0d, 1d);
-            if (hoverButton.GetValue(HavenProperties.Hover) != false && (pressed || hoverProgress > 0d))
+            if (!outlineHover && hoverButton.GetValue(HavenProperties.Hover) != false && (pressed || hoverProgress > 0d))
             {
                 hoverOpacity = opacity * (pressed ? .16d : (clear ? .085d : .12d) * hoverProgress);
                 HavenBrush tint = clear
