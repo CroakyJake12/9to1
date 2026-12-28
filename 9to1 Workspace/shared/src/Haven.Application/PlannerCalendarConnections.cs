@@ -82,16 +82,28 @@ public sealed class PlannerCalendarConnections(IPlannerRepository planner, ICale
 
     /// <summary>The already permission-admitted Connection tool submits its exact bounded request
     /// rather than inheriting the UI's default window. This method does not issue tool permission.</summary>
-    public Task<CalendarSyncResult> SyncAdmittedWindowAsync(CalendarProviderKind kind, CalendarSyncRequest request,
-        DateTimeOffset expectedUpdatedAt, CancellationToken token) => InProviderAsync(kind, async provider =>
+    public async Task<CalendarSyncResult> SyncAdmittedWindowAsync(CalendarProviderKind kind, CalendarSyncRequest request,
+        DateTimeOffset expectedUpdatedAt, CancellationToken token)
     {
         if (request.WindowEnd <= request.WindowStart || request.WindowEnd - request.WindowStart > TimeSpan.FromDays(366))
             throw new ArgumentException("Calendar Connection requests require a positive window of at most 366 days.");
-        var account = await ReadAccountAsync(kind, request.AccountId, expectedUpdatedAt, token);
-        if (account is null || account.Status is CalendarSyncStatus.NotConfigured or CalendarSyncStatus.Disconnected)
-            return new CalendarSyncResult(false, CalendarSyncStatus.Disconnected, 0, 0, 0, 0, "Calendar account must be reconnected.");
-        return await provider.SyncAsync(request, token);
-    }, token);
+        token.ThrowIfCancellationRequested();
+        var provider = providers.Get(kind);
+        var operation = _operations.GetOrAdd(kind, _ => new SemaphoreSlim(1, 1));
+        // Do not queue a one-action-approved tool request behind an unrelated OAuth flow. A busy
+        // provider refuses now so a later attempt must pass the original tool's permission checks again.
+        if (!await operation.WaitAsync(0, token))
+            return new(false, CalendarSyncStatus.Syncing, 0, 0, 0, 0, "Calendar provider is busy; retry with current approval.");
+        try
+        {
+            var account = await ReadAccountAsync(kind, request.AccountId, expectedUpdatedAt, token);
+            if (account is null || account.Status is CalendarSyncStatus.NotConfigured or CalendarSyncStatus.Disconnected)
+                return new(false, CalendarSyncStatus.Disconnected, 0, 0, 0, 0, "Calendar account must be reconnected.");
+            token.ThrowIfCancellationRequested();
+            return await provider.SyncAsync(request, token);
+        }
+        finally { operation.Release(); }
+    }
 
     public Task DisconnectAsync(CalendarProviderKind kind, Guid accountId, DateTimeOffset? expectedUpdatedAt,
         CancellationToken token) => InProviderAsync(kind, async provider =>
