@@ -147,7 +147,7 @@
               </Container>
               <Container Column="1" Type="Vertical Stack" CellGap="3">
                 <Text Text="Open your work" FontSize="15" FontWeight="750" />
-                <Text Text="Open a saved project or an existing folder in place." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text Text="Open a saved project or folder in Files." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
               <Image Column="2" Source="icon:arrow-right" Width="17" Height="17" VerticalAlignment="Center" id="landing-icon-11" />
             </Container>
