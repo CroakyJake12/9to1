@@ -11,13 +11,22 @@ public sealed record SpaceDeletionWorkflowResult(SpaceDeletionWorkflowStatus Sta
 /// for this Space until release, and settle the exact current drafts/sends before
 /// returning true. Reconciliation may update/retire only the same original
 /// owners after the acknowledged SQL detach. There is no empty/fake fallback.
-/// Disposing releases admission on a refused or completed attempt, while a
-/// pending registry operation continues to prevent canonical re-activation.</summary>
+/// Dispose releases only reversible preparation before a durable operation.
+/// After retaining an operation it must not re-enable an unreconciled stale
+/// page (including unknown SQL commit outcome or failed cleanup). Such pages
+/// remain refused/retired until exact current recovery; the durable registry
+/// stage also prevents canonical re-activation.</summary>
 public interface ISpaceDeletionRetainedOwnerLease : IAsyncDisposable
 {
     Guid SpaceId { get; }
     bool IsCurrent { get; }
     Task<bool> PrepareAsync(SpaceDefinition space, IReadOnlyList<Conversation> rows, CancellationToken token);
+    // Synchronous private custody before the writer enters. It must retain
+    // even if later publication/currentness is withdrawn.
+    void RetainOperation(SpaceDeletionOperation operation);
+    // Once the actual durable SQL receipt is acquired, record it before
+    // attempting any page publication or conditional reconciliation.
+    void RetainCommittedDetach(SpaceConversationDetachReceipt receipt);
     Task<bool> ReconcileAsync(SpaceConversationDetachReceipt receipt, CancellationToken token);
 }
 
@@ -117,7 +126,12 @@ public sealed class SpaceDeletionWorkflow
     private async Task<SpaceDeletionWorkflowResult> FinishAsync(SpaceDeletionOperation operation,
         IReadOnlyList<Conversation> rows, ISpaceDeletionRetainedOwnerLease retained, CancellationToken token)
     {
-        if (operation.Authority != _binding || !Owns(operation.SpaceId, retained))
+        if (operation.Authority != _binding)
+            return Pending(operation, null, "The original deletion owner changed. Recover this exact pending operation.");
+        // From this point Dispose must never reopen a stale retained original
+        // if the writer/receipt outcome becomes uncertain.
+        retained.RetainOperation(operation);
+        if (!Owns(operation.SpaceId, retained))
             return Pending(operation, null, "The original deletion owner changed. Recover this exact pending operation.");
         // The physical source revalidates the actual durable operation through
         // its bound pre/publication authority, and returns the SAME durable
@@ -127,6 +141,7 @@ public sealed class SpaceDeletionWorkflow
         if (detach.Status != ConversationSpaceCommitStatus.Committed || receipt is null ||
             !MatchesReceipt(receipt, operation))
             return Pending(operation, null, "The exact conversation detach was not acknowledged. Recover without deleting or moving other conversations.");
+        retained.RetainCommittedDetach(receipt);
         if (!Owns(operation.SpaceId, retained) ||
             !await retained.ReconcileAsync(receipt, token).ConfigureAwait(false) ||
             !Owns(operation.SpaceId, retained))

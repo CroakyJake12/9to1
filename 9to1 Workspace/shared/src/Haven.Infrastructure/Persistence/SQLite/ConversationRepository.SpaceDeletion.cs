@@ -54,11 +54,11 @@ public sealed partial class ConversationRepository
                 if (!Matches(lease))
                     return new(ConversationSpaceReadStatus.StoreMismatch, expectedStore, spaceId, [], false);
                 if (!await Admit(source, spaceId, null, [], null, ConversationSpaceCommitPhase.Admission, token).ConfigureAwait(false))
-                    throw new UnauthorizedAccessException("The current Space history admission is unavailable.");
+                    return new(ConversationSpaceReadStatus.AdmissionRejected, expectedStore, spaceId, [], false);
                 var rows = await ReadRowsAsync(lease, source, spaceId, token).ConfigureAwait(false);
                 await source.Read(() => lease.RevalidateWithinSourceAsync(source.Run, source.Retain, token)).ConfigureAwait(false);
                 if (!await Admit(source, spaceId, null, [], null, ConversationSpaceCommitPhase.Publication, token).ConfigureAwait(false))
-                    throw new UnauthorizedAccessException("Space history admission changed before publication.");
+                    return new(ConversationSpaceReadStatus.AdmissionRejected, expectedStore, spaceId, [], false);
                 return new ConversationSpaceMembershipPage(ConversationSpaceReadStatus.Available,
                     expectedStore, spaceId, Array.AsReadOnly(rows.Take(MaximumRows).ToArray()), rows.Count > MaximumRows);
             }, token);
