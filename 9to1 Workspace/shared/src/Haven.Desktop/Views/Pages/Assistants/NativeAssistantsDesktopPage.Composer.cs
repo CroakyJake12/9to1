@@ -40,6 +40,7 @@ internal sealed partial class NativeAssistantsDesktopPage
                     or TaskExecutionLifecycle.WaitingSafeBoundary or TaskExecutionLifecycle.Blocked });
             var scene = _conversation = new ChatHavenScene(resolver, content: content);
             scene.BindContentWidth(_provider.GetService<ConversationLayoutService>()?.For(_den.Actor));
+            scene.ComposerView.BindFileDrop(paths => surface.AttachDroppedFileAsync(paths.Single(), _window.Token), single: true);
             scene.BindScopedTaskSummary(() => binding.CurrentTask);
             scene.BindTaskWorkspaceNavigation(_ => binding.DispatchAsync("assistants.workspace.toggle",
                 binding.Snapshot.SelectedAssistant?.Identity, _window.Token));

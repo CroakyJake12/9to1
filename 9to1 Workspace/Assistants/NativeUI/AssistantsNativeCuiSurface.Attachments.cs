@@ -25,7 +25,18 @@ public sealed partial class AssistantsNativeCuiSurface
     }
     private void RetainOriginalAttachmentPickerTask(Task actual)
     { ArgumentNullException.ThrowIfNull(actual); lock (_gate) _originals.Add(actual); }
-    private async Task PickOriginalAttachmentAsync(CancellationToken token)
+    private sealed record DroppedFile(string Path);
+
+    // The native gesture replaces the picker only. Its observed path is no
+    // authority to read a file, register it or include it in a model turn.
+    public ValueTask AttachDroppedFileAsync(string path, CancellationToken token)
+    {
+        if (!Path.IsPathFullyQualified(path)) throw new ArgumentException("Choose a local file.");
+        var command = Bindings.ProfileVisible ? "assistants.profile.attach" : "assistants.attachment.pick";
+        return Bindings.DispatchAsync(command, new DroppedFile(path), token);
+    }
+
+    private async Task PickOriginalAttachmentAsync(CancellationToken token, DroppedFile? drop)
     {
         var picker = _attachmentPicker ?? throw new InvalidOperationException("File selection is unavailable in this window.");
         var binding = _controller.Snapshot.ConversationBinding ?? throw new InvalidOperationException("Open a conversation first.");
@@ -35,7 +46,7 @@ public sealed partial class AssistantsNativeCuiSurface
         {
             await SaveDraftAsync(token);
             if (!IsPresentationCurrent(binding, generation)) return;
-            var path = await SourceAsync(() => picker.PickOriginalAttachmentWithinSourceAsync(
+            var path = drop?.Path ?? await SourceAsync(() => picker.PickOriginalAttachmentWithinSourceAsync(
                 AttachmentPickerScope, RetainOriginalAttachmentPickerTask, token));
             if (!IsPresentationCurrent(binding, generation) || path is null) return;
             PublishSynchronous(() => Bindings.SetAttachmentStatus("Review access and attachment import in Home. Your draft is saved."));

@@ -72,6 +72,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             () => _controller.State, DispatchAsync, () => composerView!.Input,
             () => _controller.CanStopActiveResponse));
         _composerView = composerView;
+        _composerView.BindFileDrop(files => DispatchAsync("chat.attach", new DroppedFiles(files)));
         var controlRegistry = new CuiControlRegistry();
         controlRegistry.BindAuthoredControl("composer-mount", _ => _composerView);
         if (_teamEditor is not null)
@@ -213,6 +214,8 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         });
     }
 
+    private sealed record DroppedFiles(string[] Paths);
+
     private async Task DispatchOriginalAsync(DesktopOriginalWorkLifetime.Original original, long generation,
         string command, object? parameter, CancellationToken token)
     {
@@ -243,9 +246,12 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 await original.AwaitAsync(InvokeOriginalSource(() => _controller.RegenerateAsync(messageId, token))).ConfigureAwait(false);
                 break;
             case "chat.attach":
-                var paths = parameter is string supplied && !string.IsNullOrWhiteSpace(supplied)
-                    ? new[] { supplied }
-                    : await PickOriginalAttachmentPathsAsync(original, token).ConfigureAwait(false);
+                var paths = parameter switch
+                {
+                    DroppedFiles files => files.Paths,
+                    string supplied when !string.IsNullOrWhiteSpace(supplied) => new[] { supplied },
+                    _ => await PickOriginalAttachmentPathsAsync(original, token).ConfigureAwait(false)
+                };
                 foreach (var candidate in paths)
                     await original.AwaitAsync(InvokeOriginalSource(() => _controller.AddAttachmentAsync(candidate, token))).ConfigureAwait(false);
                 break;

@@ -338,6 +338,9 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 value = !_source.IsSafetyLocked && !_source.IsSending && _source.HasPendingMessage && _source.CanSend;
                 return true;
             case "Composer.HasAdd": value = _source.HasAdd; return true;
+            case "Composer.FileDropTarget": value = _fileTarget; return true;
+            case "Composer.FileDropNotice": value = CurrentFileNotice; return true;
+            case "Composer.HasFileDropNotice": value = CurrentFileNotice.Length > 0; return true;
             case "Composer.IsAttachOpen": value = _source.IsAttachOpen; return true;
             case "Composer.HasSettings": value = _source.HasSettings && !_floatingOptionsEntryPoint; return true;
             case "Composer.HasPermissionSummary": value = _source.HasSettings && _floatingOptionsEntryPoint; return true;
@@ -416,6 +419,8 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         if (path == "Composer.Draft")
         {
             if (_source.IsSafetyLocked) return false;
+            _fileNotice = "";
+            _noticeOwner = null;
             _source.Draft = Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
             return true;
@@ -1013,6 +1018,7 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
         _bindings.OptionsVisibilityChanged += ShowOptions;
         DetachedFromVisualTree += (_, _) =>
         {
+            EndFileDrop();
             StopComposerMotion();
             _bindings.DismissOptions();
             DismissLinkFormatting(restoreFocus: false);

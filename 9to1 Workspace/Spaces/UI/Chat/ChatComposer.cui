@@ -60,6 +60,7 @@
         BorderColor="{Resource CuiControlBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}" accessible-name="Message composer"
         compound-focus="true" owns-backdrop="true">
     <Container id="composer-body" Type="Vertical Stack" CellGap="0">
+      <Text id="composer-file-notice" Text="{Binding Composer.FileDropNotice}" IsVisible="{Binding Composer.HasFileDropNotice}" Role="status" FontSize="13" TextWrapping="Wrap" Margin="10 6" />
     <If Condition="{Binding Translate.Visible}">
       <Container id="translation-targets" Type="Vertical Stack" CellGap="7" Margin="9 6 9 5" AccessibleName="Target languages">
         <Container id="translation-pills" Type="Wrap" CellGap="6" HorizontalAlignment="Center" MaxHeight="100" VerticalScrolling="True" HorizontalScrolling="False">
@@ -493,6 +494,9 @@
           </Container>
         </Container>
       </Container>
+    </Container>
+    <Container id="composer-drop-guide" Type="Overlay" Layer="15" Background="{Resource CuiPanelBrush}" CornerRadius="{Binding Composer.SurfaceRadius}" BorderWidth="2" BorderColor="{Resource CuiAccentTextForegroundBrush}" IsVisible="{Binding Composer.FileDropTarget}" IsHitTestVisible="False">
+      <Text id="composer-drop-label" Text="Drop to attach" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{Resource CuiAccentTextForegroundBrush}" FontSize="14" FontWeight="650" Role="status" />
     </Container>
   </Container>
 </Cui>

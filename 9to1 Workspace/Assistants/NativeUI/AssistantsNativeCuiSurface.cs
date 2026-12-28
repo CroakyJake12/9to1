@@ -606,7 +606,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
                 var profileOutcome = SelectedOutcome;
                 var startTask = profileOutcome?.StartsTask() ?? command == "assistants.profile.task";
                 if (!await MaterialiseProfileDraftAsync(startTask, token, profileOutcome)) break;
-                if (command == "assistants.profile.attach") await PickOriginalAttachmentAsync(token);
+                if (command == "assistants.profile.attach") await PickOriginalAttachmentAsync(token, parameter as DroppedFile);
                 else if (Bindings.IsActionAvailable(startTask ? "assistants.task.start" : "assistants.send") == true)
                     await SendAsync(startTask, profileOutcome, token);
                 break;
@@ -710,7 +710,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
             case "assistants.conversation.find.show": ShowOriginalConversationSearchResult(parameter); break;
             case "assistants.branch.create": await ChangeOriginalConversationBranchAsync(parameter, true, token); break;
             case "assistants.branch.switch": await ChangeOriginalConversationBranchAsync(parameter, false, token); break;
-            case "assistants.attachment.pick": await PickOriginalAttachmentAsync(token); break;
+            case "assistants.attachment.pick": await PickOriginalAttachmentAsync(token, parameter as DroppedFile); break;
             case "assistants.attachment.detach": await DetachOriginalAttachmentAsync(parameter, token); break;
             case "assistants.draft.save": await SaveDraftAsync(token); break;
             case "assistants.send":

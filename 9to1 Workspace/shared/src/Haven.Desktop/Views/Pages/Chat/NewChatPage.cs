@@ -204,6 +204,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _originalWork = new NewChatOriginalWorkLifetime(StopOriginalPageAsync, CleanupOriginalPageAsync);
         Content = Scene;
         WireScene();
+        _scene.ComposerView.BindFileDrop(AttachDroppedFiles);
 
         _sendProgressTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _sendProgressTimer.Tick += (_, _) => RunOriginalChatNotification(() =>
@@ -935,6 +936,37 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
 
     public Task AddFileAsync() => RunChatOriginalAsync(AddFileOriginalBodyAsync);
 
+    private ValueTask AttachDroppedFiles(string[] paths) => new(RunChatOriginalAsync(async () =>
+    {
+        if (_choosingFiles || _safetyLocked || _isSending)
+        {
+            _scene.SetStatus("Wait until the current action finishes, then drop your files again.");
+            return;
+        }
+        if (_conversation.IsTemporary)
+        {
+            _scene.SetStatus("Turn off Temporary chat to keep files in this conversation.");
+            return;
+        }
+        _choosingFiles = true;
+        try
+        {
+            _scene.HideAddMenu();
+            await AwaitChatOriginalAsync(ImportComposerSelectionAsync(paths, _activeMention, _composerInput.Text));
+        }
+        finally { _choosingFiles = false; }
+    }));
+
+    private async Task ImportComposerSelectionAsync(string[] paths, ChatMentionQuery? mention, string draft)
+    {
+        var previousCount = _pendingAttachmentIds.Count + _taskAttachments.Files.Count();
+        await AwaitChatOriginalAsync(AddFilesAsync(paths));
+        DemandOriginalChatPublication();
+        if (mention is not null && _activeMention == mention && _composerInput.Text == draft &&
+            _pendingAttachmentIds.Count + _taskAttachments.Files.Count() > previousCount)
+            ConsumeActiveMention();
+    }
+
     private async Task AddFileOriginalBodyAsync()
     {
         if (_choosingFiles) return;
@@ -986,12 +1018,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                     _scene.SetStatus("Choose a file that’s available on this device.");
                     return;
                 }
-                var previousCount = _pendingAttachmentIds.Count + _taskAttachments.Files.Count();
-                await AwaitChatOriginalAsync(AddFilesAsync(paths));
-                DemandOriginalChatPublication();
-                if (mention is not null && _activeMention == mention && _composerInput.Text == draft &&
-                    _pendingAttachmentIds.Count + _taskAttachments.Files.Count() > previousCount)
-                    ConsumeActiveMention();
+                await AwaitChatOriginalAsync(ImportComposerSelectionAsync(paths, mention, draft));
                 if (paths.Length != files.Count)
                     _scene.SetStatus("Some selections weren’t available locally. Review the attached files before sending.");
             }
