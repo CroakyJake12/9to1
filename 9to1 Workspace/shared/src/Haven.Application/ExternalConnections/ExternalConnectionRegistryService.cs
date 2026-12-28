@@ -5,9 +5,12 @@ using Haven.Core;
 namespace Haven.Application;
 
 /// <summary>Single source of truth for persisted protocol/API connections owned by Haven.</summary>
-public sealed class ExternalConnectionRegistryService(IExternalConnectionRepository repository, IMcpConnectionClient mcp, IProviderSecretStore? secrets = null)
+public sealed partial class ExternalConnectionRegistryService(IExternalConnectionRepository repository, IMcpConnectionClient mcp, IProviderSecretStore? secrets = null,
+    IAuthenticatedResourceActorSource? profiles = null, IPrivacyPreferenceStore? privacy = null, IConnectorReadClient? readClient = null)
 {
-    public Task<IReadOnlyList<ExternalConnection>> GetAllAsync(CancellationToken cancellationToken) => repository.GetAllAsync(cancellationToken);
+    public async Task<IReadOnlyList<ExternalConnection>> GetAllAsync(CancellationToken cancellationToken) =>
+        (await repository.GetAllAsync(cancellationToken).ConfigureAwait(false))
+            .Where(item => item.Kind != ExternalConnectionKind.ReadOnlyService && ConnectorCatalogue.Access(item) == null).ToArray();
 
     public async Task<ExternalConnection> ConnectUefnAsync(string? endpoint, CancellationToken cancellationToken)
     {
@@ -17,7 +20,7 @@ public sealed class ExternalConnectionRegistryService(IExternalConnectionReposit
         };
         ValidateMcpConfiguration(config, requireLoopback: true);
         var existing = (await repository.GetAllAsync(cancellationToken).ConfigureAwait(false))
-            .FirstOrDefault(item => item.Kind == ExternalConnectionKind.Mcp && item.PresetKey.Equals("uefn", StringComparison.OrdinalIgnoreCase));
+            .FirstOrDefault(item => item.Kind == ExternalConnectionKind.Mcp && item.PresetKey.Equals("uefn", StringComparison.OrdinalIgnoreCase) && ConnectorCatalogue.Access(item) == null);
         var now = DateTimeOffset.UtcNow;
         var candidate = existing is null
             ? new ExternalConnection(Guid.NewGuid(), "UEFN", "epic.uefn", ExternalConnectionKind.Mcp, "uefn", true, ExternalConnectionState.Connecting,
@@ -44,6 +47,8 @@ public sealed class ExternalConnectionRegistryService(IExternalConnectionReposit
         var current = await repository.GetAsync(connection.Id, cancellationToken).ConfigureAwait(false);
         if (current is null)
             return connection with { IsEnabled = false, State = ExternalConnectionState.Disconnected, Status = "This connection was removed.", UpdatedAt = DateTimeOffset.UtcNow };
+        if (current.Kind != ExternalConnectionKind.Mcp || ConnectorCatalogue.Access(current) != null)
+            throw new InvalidOperationException("Use Integrations to manage this saved connection.");
         if (!current.IsEnabled) return current;
 
         var previousState = current.State;
@@ -116,6 +121,9 @@ public sealed class ExternalConnectionRegistryService(IExternalConnectionReposit
 
     public async Task RemoveAsync(Guid id, CancellationToken cancellationToken)
     {
+        if (await repository.GetAsync(id, cancellationToken).ConfigureAwait(false) is { } owned &&
+            ConnectorCatalogue.Access(owned) != null)
+            throw new InvalidOperationException("Use Integrations to remove this connection and its saved credential.");
         // Remove canonical eligibility before credential cleanup. Cleanup failure must not leave a usable saved connection.
         await repository.DeleteAsync(id, cancellationToken).ConfigureAwait(false);
         if (secrets is not null)

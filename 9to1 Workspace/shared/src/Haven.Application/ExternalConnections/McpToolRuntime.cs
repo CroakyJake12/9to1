@@ -23,6 +23,7 @@ public sealed class McpToolRuntime(IExternalConnectionRepository connections, IM
                 var discovery = await client.DiscoverCapabilitiesAsync(connection, cancellationToken).ConfigureAwait(false);
                 foreach (var tool in discovery.Tools)
                 {
+                    if (!ConnectorCatalogue.ToolSelected(connection, tool.Name, discovery.SnapshotVersion)) continue;
                     var localName = LocalToolName(connection.Id, tool.Name);
                     var risk = Classify(tool.Name);
                     if (!SupportsSchema(tool.InputSchema, out _)) continue;
@@ -89,7 +90,8 @@ public sealed class McpToolRuntime(IExternalConnectionRepository connections, IM
         try
         {
             var dispatchSnapshot = await client.DiscoverCapabilitiesAsync(connection, cancellationToken).ConfigureAwait(false);
-            if (dispatchSnapshot.SnapshotVersion != route.SnapshotVersion)
+            if (dispatchSnapshot.SnapshotVersion != route.SnapshotVersion ||
+                !ConnectorCatalogue.ToolSelected(connection, route.RemoteToolName, dispatchSnapshot.SnapshotVersion))
                 return Failure(call.Name, "The MCP capability schema changed while approval was pending; refresh and review the action again.", started);
             var result = await client.InvokeAsync(connection, route.RemoteToolName, call.Arguments, cancellationToken).ConfigureAwait(false);
             if (result.Succeeded && result.StructuredContent is { } structured && route.OutputSchema is { } outputSchema &&
@@ -174,6 +176,8 @@ public sealed class McpToolRuntime(IExternalConnectionRepository connections, IM
     public async Task<McpOperationResult<McpResourceReadResult>> ReadResourceAsync(Guid connectionId, string resourceUri, IReadOnlyCollection<ActiveCapability> activeCapabilities, CancellationToken cancellationToken)
     {
         var connection = await GetActiveConnectionAsync(connectionId, activeCapabilities, cancellationToken).ConfigureAwait(false);
+        if (connection != null && ConnectorCatalogue.Access(connection) != null)
+            return Error<McpResourceReadResult>("SCOPE_REQUIRED", "Discovery does not grant permission to read server resources.", connectionId, false);
         if (connection is null) return Error<McpResourceReadResult>("CONNECTION_UNAVAILABLE", "The MCP connection is not attached, enabled, or ready.", connectionId, false);
         McpServerDiscovery discovery;
         try { discovery = await client.DiscoverCapabilitiesAsync(connection, cancellationToken).ConfigureAwait(false); }
@@ -196,6 +200,8 @@ public sealed class McpToolRuntime(IExternalConnectionRepository connections, IM
     public async Task<McpOperationResult<McpPromptGetResult>> GetPromptAsync(Guid connectionId, string promptName, IReadOnlyDictionary<string, string>? arguments, IReadOnlyCollection<ActiveCapability> activeCapabilities, CancellationToken cancellationToken)
     {
         var connection = await GetActiveConnectionAsync(connectionId, activeCapabilities, cancellationToken).ConfigureAwait(false);
+        if (connection != null && ConnectorCatalogue.Access(connection) != null)
+            return Error<McpPromptGetResult>("SCOPE_REQUIRED", "Discovery does not grant permission to retrieve server prompts.", connectionId, false);
         if (connection is null) return Error<McpPromptGetResult>("CONNECTION_UNAVAILABLE", "The MCP connection is not attached, enabled, or ready.", connectionId, false);
         McpServerDiscovery discovery;
         try { discovery = await client.DiscoverCapabilitiesAsync(connection, cancellationToken).ConfigureAwait(false); }

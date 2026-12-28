@@ -54,6 +54,20 @@ public sealed class ExternalConnectionRepository(ISqliteConnectionFactory factor
         return true;
     }
 
+    public async Task<bool> CompareDeleteAsync(ExternalConnection expected, CancellationToken cancellationToken)
+    {
+        await using var db = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await db.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        if (await ReadAsync(db, transaction, expected.Id, cancellationToken).ConfigureAwait(false) != expected) return false;
+        await using var command = db.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "DELETE FROM external_connections WHERE id=$id;";
+        command.Parameters.AddWithValue("$id", expected.Id.ToString());
+        if (await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1) return false;
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken)
     {
         await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);

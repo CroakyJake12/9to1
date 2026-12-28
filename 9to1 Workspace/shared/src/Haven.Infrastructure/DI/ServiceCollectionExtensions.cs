@@ -125,6 +125,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<McpConnectionClient>();
         services.AddSingleton<IMcpConnectionClient>(provider => provider.GetRequiredService<McpConnectionClient>());
         services.AddSingleton<ExternalConnectionRegistryService>();
+        services.AddSingleton<IConnectorReadClient, ConnectorReadClient>();
         services.AddSingleton<IMcpInvocationAuthorizer, HomeMcpInvocationAuthorizer>();
         services.AddSingleton<McpToolRuntime>(provider => new(
             provider.GetRequiredService<IExternalConnectionRepository>(),

@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Haven.Core;
 
-public enum ExternalConnectionKind { Calendar = 0, Mcp = 1 }
+public enum ExternalConnectionKind { Calendar = 0, Mcp = 1, ReadOnlyService = 2 }
 public enum McpTransportKind { StreamableHttp = 0, Stdio = 1 }
 public enum ExternalConnectionState
 {
@@ -61,6 +61,11 @@ public sealed record McpConnectionConfiguration(
     IReadOnlyList<string>? OAuthScopes = null,
     string OAuthRedirectUri = "http://127.0.0.1:52117/mcp-oauth/")
 {
+    // Optional for pre-existing connections. New interactive connections have
+    // an exact profile and start with no tools enabled.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ConnectorScope? Access { get; init; }
+
     public static McpConnectionConfiguration UefnDefault { get; } = new(
         McpTransportKind.StreamableHttp,
         "http://127.0.0.1:8000/mcp",
@@ -68,6 +73,9 @@ public sealed record McpConnectionConfiguration(
         SerializeInvocations: true,
         TimeoutSeconds: 30);
 }
+
+public sealed record ConnectorScope(string Profile, Guid? TokenSlot, string[] EnabledTools);
+public sealed record ServiceConnectionConfiguration(string Target, ConnectorScope Access);
 
 public sealed record McpServerIdentity(string? Name, string? Version, string? ProtocolVersion, string CapabilitiesJson);
 

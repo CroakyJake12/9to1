@@ -10,7 +10,9 @@ using ModelContextProtocol.Protocol;
 namespace Haven.Infrastructure;
 
 /// <summary>Adapter over the maintained MCP C# SDK; SDK types do not escape Infrastructure.</summary>
-public sealed partial class McpConnectionClient(IProviderSecretStore secrets) : IMcpConnectionClient, ICloudflareMcpInvocationClient
+public sealed partial class McpConnectionClient(IProviderSecretStore secrets,
+    IAuthenticatedResourceActorSource? profiles = null, IPrivacyPreferenceStore? privacy = null,
+    IExternalConnectionRepository? connections = null) : IMcpConnectionClient, ICloudflareMcpInvocationClient
 {
     private const int MaxSchemaCharacters = 256_000;
     private const int MaxResultCharacters = 2_000_000;
@@ -27,6 +29,11 @@ public sealed partial class McpConnectionClient(IProviderSecretStore secrets) : 
         var configuration = ReadConfiguration(connection);
         await using var client = await CreateClientAsync(connection, configuration, cancellationToken).ConfigureAwait(false);
         var tools = await client.ListToolsAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+        return await InspectAsync(client, tools, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<McpServerDiscovery> InspectAsync(McpClient client, IList<McpClientTool> tools, CancellationToken cancellationToken)
+    {
         var mapped = tools.Select(tool => MapTool(tool.Name, tool.Description, tool.JsonSchema)).ToArray();
         IReadOnlyList<McpExternalResource>? resources = null;
         IReadOnlyList<McpExternalPrompt>? prompts = null;
@@ -63,6 +70,16 @@ public sealed partial class McpConnectionClient(IProviderSecretStore secrets) : 
         {
             await using var client = await CreateClientAsync(connection, configuration, cancellationToken).ConfigureAwait(false);
             var tools = await client.ListToolsAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (configuration.Access != null)
+            {
+                // Verify on the same session used for the actual call, after
+                // Home approval. A change of schema or service revokes access.
+                var actual = await InspectAsync(client, tools, cancellationToken).ConfigureAwait(false);
+                if (connection.State != ExternalConnectionState.Ready ||
+                    !ConnectorCatalogue.ToolSelected(connection, toolName, actual.SnapshotVersion))
+                    throw new UnauthorizedAccessException();
+                await DemandOwnerAsync(connection, cancellationToken).ConfigureAwait(false);
+            }
             var tool = tools.FirstOrDefault(item => item.Name.Equals(toolName, StringComparison.Ordinal))
                 ?? throw new InvalidOperationException($"MCP tool '{toolName}' is no longer advertised by this server. Refresh the connection.");
             var values = arguments.ToDictionary(pair => pair.Key, pair => (object?)JsonSerializer.Deserialize<object>(pair.Value.GetRawText()), StringComparer.Ordinal);
@@ -134,10 +151,24 @@ public sealed partial class McpConnectionClient(IProviderSecretStore secrets) : 
         if (missing is not null) throw new ArgumentException($"Required MCP prompt argument '{missing.Name}' is missing.", nameof(arguments));
     }
 
+    private async Task<ConnectorPreset> DemandOwnerAsync(ExternalConnection connection, CancellationToken token)
+    {
+        if (profiles == null || connections == null || privacy == null || !connection.IsEnabled ||
+            await profiles.GetCurrentAsync(token).ConfigureAwait(false) is not { } actor ||
+            await connections.GetAsync(connection.Id, token).ConfigureAwait(false) != connection)
+            throw new UnauthorizedAccessException();
+        var preset = ConnectorCatalogue.Check(connection, actor.ProfileId);
+        if (!preset.IsMcp || privacy.Current.LocalOnlyMode && preset.Access != ConnectorAccess.Local)
+            throw new UnauthorizedAccessException();
+        return preset;
+    }
+
     private async Task<McpClient> CreateClientAsync(ExternalConnection connection, McpConnectionConfiguration configuration, CancellationToken cancellationToken,
         CloudflareOriginalTaskLedger? originalStages = null, Action<McpClient>? retainActualClient = null)
     {
         ExternalConnectionRegistryService.ValidateMcpConfiguration(configuration, connection.PresetKey.Equals("uefn", StringComparison.OrdinalIgnoreCase));
+        var preset = configuration.Access == null ? null :
+            await DemandOwnerAsync(connection, cancellationToken).ConfigureAwait(false);
         IClientTransport transport;
         if (configuration.Transport == McpTransportKind.StreamableHttp)
         {
@@ -145,7 +176,7 @@ public sealed partial class McpConnectionClient(IProviderSecretStore secrets) : 
             {
                 Name = ExternalConnectionNaming.PluginName(connection.Name),
                 Endpoint = new Uri(configuration.Endpoint!, UriKind.Absolute),
-                TransportMode = HttpTransportMode.AutoDetect,
+                TransportMode = preset == null ? HttpTransportMode.AutoDetect : HttpTransportMode.StreamableHttp,
                 ConnectionTimeout = TimeSpan.FromSeconds(configuration.TimeoutSeconds),
                 EnableStandaloneGetStream = false
             };
@@ -161,7 +192,31 @@ public sealed partial class McpConnectionClient(IProviderSecretStore secrets) : 
                     AuthorizationCallbackHandler = McpOAuthBrowserAuthorization.AuthorizeAsync
                 };
             }
-            transport = new HttpClientTransport(options);
+            if (preset == null || configuration.UseOAuth)
+                transport = new HttpClientTransport(options);
+            else
+            {
+                var http = new HttpClient(new SocketsHttpHandler
+                {
+                    AllowAutoRedirect = false, UseCookies = false, UseProxy = !configuration.LocalOnly,
+                    ConnectTimeout = TimeSpan.FromSeconds(configuration.TimeoutSeconds)
+                });
+                try
+                {
+                    if (configuration.Access?.TokenSlot is { } slot)
+                    {
+                        if (preset.Key != "github-tools") throw new UnauthorizedAccessException();
+                        var secret = await secrets.GetAsync(ExternalConnectionNaming.SecretProviderId(connection.Id),
+                            ConnectorCatalogue.SecretName(slot), cancellationToken).ConfigureAwait(false)
+                            ?? throw new UnauthorizedAccessException();
+                        http.DefaultRequestHeaders.Authorization = new("Bearer", secret);
+                        http.DefaultRequestHeaders.Add("X-MCP-Readonly", "true");
+                    }
+                    await DemandOwnerAsync(connection, cancellationToken).ConfigureAwait(false);
+                    transport = new HttpClientTransport(options, http, ownsHttpClient: true);
+                }
+                catch { http.Dispose(); throw; }
+            }
         }
         else if (configuration.Transport == McpTransportKind.Stdio)
         {

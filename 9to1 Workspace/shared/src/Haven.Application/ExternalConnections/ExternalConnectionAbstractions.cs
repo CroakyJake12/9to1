@@ -9,6 +9,7 @@ public interface IExternalConnectionRepository
     Task<ExternalConnection?> GetAsync(Guid id, CancellationToken cancellationToken);
     Task UpsertAsync(ExternalConnection connection, CancellationToken cancellationToken);
     Task DeleteAsync(Guid id, CancellationToken cancellationToken);
+    Task<bool> CompareDeleteAsync(ExternalConnection expected, CancellationToken cancellationToken) => Task.FromResult(false);
 
     /// <summary>Publishes only while the complete expected canonical record still matches.</summary>
     Task<bool> CompareExchangeAsync(ExternalConnection? expected, ExternalConnection replacement, CancellationToken cancellationToken) =>
@@ -43,4 +44,10 @@ public interface IDynamicCapabilityProvider
     Task<IReadOnlyList<CapabilityDefinition>> GetCapabilitiesAsync(CapabilityPlatform platform, CancellationToken cancellationToken);
 }
 
+/// <summary>Transient, scoped result for one user-requested, read-only service operation.</summary>
+public sealed record ConnectorObservation(string Summary, IReadOnlyList<string> Lines);
 
+public interface IConnectorReadClient
+{
+    Task<ConnectorObservation> ReadAsync(ExternalConnection connection, CancellationToken token);
+}

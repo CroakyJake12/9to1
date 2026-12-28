@@ -15,7 +15,8 @@ public sealed class ConnectionCapabilityProvider(IExternalConnectionRepository c
         IReadOnlyList<CalendarConnectionCapabilityMetadata> originalAccounts, CapabilityPlatform platform)
     {
         var result = new List<CapabilityDefinition>();
-        foreach (var connection in originalConnections) result.Add(FromExternalMetadata(connection, platform));
+        foreach (var connection in originalConnections)
+            if (connection.Kind != ExternalConnectionKind.ReadOnlyService) result.Add(FromExternalMetadata(connection, platform));
         foreach (var account in originalAccounts)
         {
             if (FromCalendarMetadata(account, platform) is { } definition) result.Add(definition);
@@ -27,7 +28,7 @@ public sealed class ConnectionCapabilityProvider(IExternalConnectionRepository c
         var result = new List<CapabilityDefinition>();
         foreach (var connection in await connections.GetAllAsync(cancellationToken).ConfigureAwait(false))
         {
-            result.Add(FromExternal(connection, platform));
+            if (connection.Kind != ExternalConnectionKind.ReadOnlyService) result.Add(FromExternal(connection, platform));
         }
 
         foreach (var account in await planner.GetCalendarAccountsAsync(cancellationToken).ConfigureAwait(false))
