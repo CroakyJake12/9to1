@@ -159,6 +159,8 @@ public sealed partial class NewDashboardPage
                 "CloseModelReview" => CloseReview(),
                 "OpenBriefingLibrary" => owner.OpenBriefingDestination(DashboardBriefingDestination.Library),
                 "OpenBriefingTasks" => owner.OpenBriefingDestination(DashboardBriefingDestination.Tasks),
+                "OpenBriefingPlannerTask" when parameter is PlannerTaskTarget target =>
+                    new(owner.RunHomeWorkAsync(token => owner.OpenBriefingPlannerTaskAsync(target, token), cancellationToken)),
                 "OpenBriefingStudy" => owner.OpenBriefingDestination(DashboardBriefingDestination.Study),
                 "ReviewDashboardAttention" when parameter is string requestKey => owner.ReviewDashboardAttentionAsync(requestKey, cancellationToken),
                 "RefreshDashboardAttention" => new(owner.RunHomeWorkAsync(owner.RefreshDashboardAttentionAsync, cancellationToken)),

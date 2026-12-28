@@ -2,6 +2,7 @@
   <Actions>
     <Action name="ReviewModel" command="ReviewRecommendedModel" parameter="{Binding model.Key}" />
     <Action name="ReviewAttention" command="ReviewDashboardAttention" parameter="{Binding DashboardAttentionKey}" />
+    <Action name="OpenBriefingPlannerTask" command="OpenBriefingPlannerTask" parameter="{Binding agenda.TaskTarget}" />
   </Actions>
   <Theme Name="user_preference">
     <Page id="home-dashboard" AccessibleName="Home dashboard">
@@ -107,7 +108,15 @@
                       <Text Text="{Binding agenda.Time}" FontSize="13" FontWeight="700" Foreground="{Resource CuiAccentTextForegroundBrush}"
                             TextWrapping="Wrap" VerticalAlignment="Center" />
                       <Container Column="1" Type="Vertical Stack" CellGap="3" VerticalAlignment="Center">
-                        <Text Text="{Binding agenda.Title}" FontWeight="700" TextWrapping="Wrap" />
+                        <Text Text="{Binding agenda.Title}" FontWeight="700" TextWrapping="Wrap" IsVisible="{Binding agenda.PlainTitle, fallback=true}" />
+                        <Button id="dashboard-today-open-planner-task" Action="OpenBriefingPlannerTask" AccessibleName="{Binding agenda.Title}"
+                                ToolTip="Open this task in Planner" IsVisible="{Binding agenda.CanOpenTask, fallback=false}"
+                                Chromeless="True" Padding="0 3" HorizontalContentAlignment="Stretch">
+                          <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsHitTestVisible="False">
+                            <Text Text="{Binding agenda.Title}" FontWeight="700" TextWrapping="Wrap" />
+                            <Image Column="1" Source="icon:chevron-right" Width="14" Height="14" VerticalAlignment="Center" />
+                          </Container>
+                        </Button>
                         <Text Text="{Binding agenda.Kind}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                       </Container>
                     </Container>

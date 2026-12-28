@@ -5,14 +5,22 @@ using Haven.Desktop.Views.Pages.Study;
 namespace Haven.Desktop.Views.Pages.Home;
 
 internal enum DashboardBriefingDestination { Library, Tasks, Study }
+internal sealed record DashboardPlannerTaskDestination(Guid TaskId, Task Settlement);
 
 public sealed partial class NewDashboardPage
 {
     private bool _homeBriefingEnabled, _briefingLibraryAvailable, _publishedBriefingVisibility;
     private IPlannerRepository? _briefingPlanner;
     private IContainerRepository? _briefingStudy;
+    private Func<CancellationToken, Task<bool>>? _briefingTaskAdmission;
+    private IReadOnlyList<PlannerTaskTarget> _briefingTaskLinks = [];
+    private long _briefingTaskRead;
 
     internal event EventHandler<DashboardBriefingDestination>? BriefingDestinationRequested;
+    internal event EventHandler<DashboardPlannerTaskDestination>? BriefingPlannerTaskRequested;
+
+    internal void ConfigureHomeBriefingTaskLinks(Func<CancellationToken, Task<bool>> admit) =>
+        _briefingTaskAdmission = admit ?? throw new ArgumentNullException(nameof(admit));
 
     internal void EnableHomeBriefing(IPlannerRepository? planner, IContainerRepository? study)
     {
@@ -58,7 +66,12 @@ public sealed partial class NewDashboardPage
         _dashboardBindings.Set("ShowHomeBriefing", show);
         _dashboardBindings.Set("ShowDashboardGreeting", !show);
         PublishAttentionBindings();
-        if (!show) _briefingLibraryPage?.Deactivate();
+        if (!show)
+        {
+            _briefingTaskLinks = [];
+            _briefingTaskRead++;
+            _briefingLibraryPage?.Deactivate();
+        }
     }
 
     private ValueTask OpenBriefingDestination(DashboardBriefingDestination destination)
@@ -84,6 +97,9 @@ public sealed partial class NewDashboardPage
 
     private async Task RefreshTodayAsync(DashboardSnapshot snapshot, CancellationToken token)
     {
+        var activation = _activationGeneration;
+        var read = ++_briefingTaskRead;
+        _briefingTaskLinks = [];
         var agenda = snapshot.Agenda.Where(entry => entry.Kind == "task").ToList();
         var status = string.Empty;
         if (_briefingPlanner is { } planner)
@@ -110,16 +126,103 @@ public sealed partial class NewDashboardPage
         else status = "Calendar details are unavailable.";
 
         token.ThrowIfCancellationRequested();
-        if (_disposed || !_dashboardActive || !ShowsHomeBriefing) return;
-        var visibleRows = agenda.OrderBy(entry => entry.StartsAt).Take(4).Select(entry => new Dictionary<string, object?>
+        if (!IsCurrentBriefingTaskRead(activation, read)) return;
+        var visibleEntries = agenda.OrderBy(entry => entry.StartsAt).Take(4).ToArray();
+        var links = new List<PlannerTaskTarget>();
+        var visibleRows = new List<Dictionary<string, object?>>();
+        try
         {
-            ["Key"] = $"{entry.Kind}:{entry.Id}:{entry.StartsAt?.UtcTicks}",
-            ["Time"] = entry.IsOverdue ? "Overdue" : entry.StartsAt?.ToLocalTime().ToString("t") ?? string.Empty,
-            ["Title"] = entry.Title,
-            ["Kind"] = entry.Kind == "event" ? "Calendar event" : "Planner task"
-        }).ToArray();
-        _dashboardBindings.Set("BriefingTodayItems", visibleRows);
-        SetBriefingTodayStatus(visibleRows.Length == 0 && status.Length == 0 ? "Nothing scheduled for today." : status);
+            var canLink = _briefingPlanner is not null && _briefingTaskAdmission is { } admit &&
+                await AwaitHomeSourceAsync(admit(token));
+            foreach (var entry in visibleEntries)
+            {
+                if (!IsCurrentBriefingTaskRead(activation, read)) return;
+                PlannerTaskTarget? target = null;
+                if (canLink && entry is { Kind: "task", ActionKey: "plan" } && Guid.TryParseExact(entry.Id, "D", out var id))
+                {
+                    var current = await AwaitHomeSourceAsync(PlannerTaskTargets.ReadAsync(_briefingPlanner!, id,
+                        includeArchived: false, token));
+                    if (current is not null && IsOpenAgendaTask(current.Task) && current.Task.Title == entry.Title &&
+                        current.Task.DueAt == entry.StartsAt)
+                        target = current;
+                }
+                if (target is not null) links.Add(target);
+                visibleRows.Add(new()
+                {
+                    ["Key"] = $"{entry.Kind}:{entry.Id}:{entry.StartsAt?.UtcTicks}",
+                    ["Time"] = entry.IsOverdue ? "Overdue" : entry.StartsAt?.ToLocalTime().ToString("t") ?? string.Empty,
+                    ["Title"] = entry.Title,
+                    ["Kind"] = entry.Kind == "event" ? "Calendar event" : "Planner task",
+                    ["TaskTarget"] = target,
+                    ["CanOpenTask"] = target is not null,
+                    ["PlainTitle"] = target is null
+                });
+            }
+            if (_briefingPlanner is not null && _briefingTaskAdmission is { } readmission &&
+                !await AwaitHomeSourceAsync(readmission(token)))
+            {
+                // Planner was disabled during the read; retain the existing plain agenda information.
+                links.Clear();
+                foreach (var row in visibleRows)
+                {
+                    row["TaskTarget"] = null;
+                    row["CanOpenTask"] = false;
+                    row["PlainTitle"] = true;
+                }
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+            if (IsCurrentBriefingTaskRead(activation, read)) ReportBriefingSnapshotUnavailable();
+            return;
+        }
+        token.ThrowIfCancellationRequested();
+        if (!IsCurrentBriefingTaskRead(activation, read)) return;
+        _briefingTaskLinks = links.ToArray();
+        _dashboardBindings.Set("BriefingTodayItems", visibleRows.ToArray());
+        SetBriefingTodayStatus(visibleRows.Count == 0 && status.Length == 0 ? "Nothing scheduled for today." : status);
+    }
+
+    private bool IsCurrentBriefingTaskRead(long activation, long read) =>
+        !_disposed && _dashboardActive && !_homeWork.IsRetiring && ShowsHomeBriefing &&
+        activation == _activationGeneration && read == _briefingTaskRead;
+
+    private static bool IsOpenAgendaTask(PlannerTask task) =>
+        task.Status is not (PlannerTaskStatus.Completed or PlannerTaskStatus.Cancelled);
+
+    private async Task OpenBriefingPlannerTaskAsync(PlannerTaskTarget target, CancellationToken token)
+    {
+        var activation = _activationGeneration;
+        var read = _briefingTaskRead;
+        bool Current() => IsCurrentBriefingTaskRead(activation, read) &&
+            _briefingTaskLinks.Any(link => ReferenceEquals(link, target));
+        if (!Current() || _briefingPlanner is not { } planner || _briefingTaskAdmission is not { } admit) return;
+        try
+        {
+            var available = await AwaitHomeSourceAsync(admit(token));
+            if (!Current()) return;
+            if (!available) { SetBriefingTodayStatus("Planner is unavailable. Refresh Dashboard to try again."); return; }
+            var current = await AwaitHomeSourceAsync(PlannerTaskTargets.ReadAsync(planner, target.Task.Id,
+                includeArchived: false, token));
+            available = await AwaitHomeSourceAsync(admit(token));
+            if (!Current()) return;
+            if (!available) { SetBriefingTodayStatus("Planner is unavailable. Refresh Dashboard to try again."); return; }
+            token.ThrowIfCancellationRequested();
+            if (current != target || !IsOpenAgendaTask(target.Task))
+            {
+                SetBriefingTodayStatus("That task is no longer current. Refresh Dashboard to open the saved task.");
+                return;
+            }
+            var original = _homeWork.Executing ?? throw new InvalidOperationException("Dashboard action ownership is unavailable.");
+            // Retain the actual child action and its CUI dispatch settlement until
+            // Haven has finished admitting the new original tab.
+            BriefingPlannerTaskRequested?.Invoke(this, new(target.Task.Id,
+                Task.WhenAll(original.Task, _dashboardLoader?.WhenActionsIdleAsync() ?? Task.CompletedTask)));
+        }
+        catch (Exception error) when (error is UnauthorizedAccessException or IOException or InvalidOperationException)
+        {
+            if (Current()) SetBriefingTodayStatus("Planner task unavailable. Refresh Dashboard to try again.");
+        }
     }
 
     private async Task RefreshStudyWeekAsync(CancellationToken token)
@@ -154,6 +257,8 @@ public sealed partial class NewDashboardPage
     private void ReportBriefingSnapshotUnavailable()
     {
         if (!ShowsHomeBriefing) return;
+        _briefingTaskLinks = [];
+        _briefingTaskRead++;
         _dashboardBindings.Set("BriefingTodayItems", Array.Empty<Dictionary<string, object?>>());
         SetBriefingTodayStatus("Today’s schedule is unavailable.");
         _dashboardBindings.Set("HasBriefingStudyTime", false);

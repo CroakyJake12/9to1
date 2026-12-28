@@ -584,6 +584,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
                     _dashboard.ConversationRequested += OnConversation;
                     _dashboard.ConfigureHomeBriefingLibrary(_createLibrary);
                     _dashboard.BriefingDestinationRequested += OnDashboardBriefingDestination;
+                    _dashboard.BriefingPlannerTaskRequested += OnDashboardBriefingPlannerTask;
                 });
             }
             if (!original.IsAcceptedPublicationCurrent) return;
@@ -786,6 +787,22 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
             _ => null
         };
         if (address is not null) StartNavigation(address);
+    }
+
+    private void OnDashboardBriefingPlannerTask(object? sender, DashboardPlannerTaskDestination destination)
+    {
+        if (!IsAlive || _section != "dashboard" || !ReferenceEquals(sender, _dashboard) ||
+            destination.TaskId == Guid.Empty) return;
+        var selection = _selection;
+        _ = _work.RunAsync(original =>
+        {
+            original.BindPublicationGuard(() => IsAlive && _section == "dashboard" &&
+                _selection == selection && ReferenceEquals(sender, _dashboard));
+            if (original.IsAcceptedPublicationCurrent)
+                Queue(PlannerTaskAddress.ForTask(destination.TaskId), original, newTab: true,
+                    additionalSettlement: destination.Settlement);
+            return Task.CompletedTask;
+        });
     }
 
     private void OnDashboardWidget(object? sender, string key)
@@ -1194,6 +1211,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
             _dashboard.DashboardActionRequested -= OnDashboardWidget;
             _dashboard.DiscoverRequested -= OnDiscover; _dashboard.ConversationRequested -= OnConversation;
             _dashboard.BriefingDestinationRequested -= OnDashboardBriefingDestination;
+            _dashboard.BriefingPlannerTaskRequested -= OnDashboardBriefingPlannerTask;
         }
         if (_discover is not null)
         {

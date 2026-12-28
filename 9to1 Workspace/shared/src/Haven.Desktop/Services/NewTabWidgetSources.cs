@@ -91,11 +91,13 @@ internal sealed class NewTabWidgetSources(
         try
         {
             await admit(token).ConfigureAwait(false);
-            var target = await PlannerTaskTargets.ReadAsync(planner, taskId, includeArchived: false, token).ConfigureAwait(false);
-            if (target is null || target.Collection.Id != list || !IsOpen(target.Task))
+            var collections = await planner.GetCollectionsAsync(false, token).ConfigureAwait(false);
+            var task = await planner.GetTaskAsync(taskId, token).ConfigureAwait(false);
+            if (!collections.Any(collection => collection.Id == list && !collection.IsArchived) ||
+                task is null || task.CollectionId != list || !IsOpen(task))
                 return "This task is no longer available in the selected Planner list.";
             await admit(token).ConfigureAwait(false);
-            await planner.CompleteTaskAsync(target.Task.Id, DateTimeOffset.UtcNow, token).ConfigureAwait(false);
+            await planner.CompleteTaskAsync(task.Id, DateTimeOffset.UtcNow, token).ConfigureAwait(false);
             return null;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -178,11 +180,10 @@ internal sealed class NewTabWidgetSources(
             .FirstOrDefault(collection => collection.Id == id && !collection.IsArchived);
         if (list is null) return new("The selected Planner list is unavailable.", []);
         var tasks = await planner.GetTasksAsync(new PlannerTaskQuery(CollectionId: id), token).ConfigureAwait(false);
-        var rows = tasks.Where(task => task.Id != Guid.Empty && task.CollectionId == id && IsOpen(task))
-            .OrderBy(task => task.DueAt ?? DateTimeOffset.MaxValue)
+        var rows = tasks.Where(task => task.CollectionId == id && IsOpen(task)).OrderBy(task => task.DueAt ?? DateTimeOffset.MaxValue)
             .ThenBy(task => task.SortOrder).Take(4).Select(task => new NewTabWidgetItem(task.Title,
                 task.DueAt is { } due ? $"Due {due.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)}" : list.Name,
-                Address: PlannerTaskAddress.ForTask(task.Id), TaskId: task.Id)).ToArray();
+                TaskId: task.Id)).ToArray();
         return new(rows.Length == 0 ? $"{list.Name} has no open tasks." : list.Name, rows);
     }
 

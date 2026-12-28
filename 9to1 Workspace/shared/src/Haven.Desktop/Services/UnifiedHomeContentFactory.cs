@@ -32,7 +32,6 @@ internal sealed class UnifiedHomeContentFactory : IBrowseInternalContentFactory
     private readonly Func<BrowseAppContentRequest, HomeExploreDestinationPage>? _explore;
     private readonly Func<BrowseAppContentRequest, HomeSpecialistsDestinationPage>? _specialists;
     private readonly Func<BrowseAppContentRequest, NewTabLayoutPreferences>? _newTabLayout;
-    private readonly Func<BrowseAppContentRequest, NewTabWidgetSources>? _newTabWidgets;
     private readonly IPinRepository? _appPins;
     private readonly Func<BrowseAppContentRequest, HomeAppHubPreferences>? _appHubs;
     private readonly Func<BrowseAppContentRequest, HomeSavedModelPreferences>? _savedModels;
@@ -68,7 +67,9 @@ internal sealed class UnifiedHomeContentFactory : IBrowseInternalContentFactory
         if (!hostLifetime.CanBeCanceled) throw new ArgumentException("Retain the original host lifetime.", nameof(hostLifetime));
         _hostLifetime = hostLifetime; _aiAvailable = aiAvailable; _events = events; _settings = settings; _library = library;
         _newTabLayout = newTabLayout;
-        _newTabWidgets = newTabWidgets;
+        // Compatibility for historical callers only. New Tab widgets are retired
+        // (s3.B.b.ii.4); the production factory does not acquire or retain this source.
+        _ = newTabWidgets;
         _assistantsAvailable = assistantsAvailable;
         _shortcutAppAvailable = shortcutAppAvailable;
         _interfaceTheme = interfaceTheme;
