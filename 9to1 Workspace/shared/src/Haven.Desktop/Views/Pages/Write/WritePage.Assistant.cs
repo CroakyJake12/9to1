@@ -25,6 +25,7 @@ public sealed partial class WritePage
     private CancellationTokenSource? _assistantLife;
     private Guid? _assistantDocument;
     private bool _shareSelection = true;
+    private bool PassageAttached => _documentBridge?.Team.SharedPassage ?? _shareSelection;
     private bool _needsAssistantReset;
     private bool _assistantRefreshQueued;
     private bool DocumentAssistantAvailable => CanPublishOriginal && _initialized && !_busy && !_closePreparing
@@ -169,12 +170,12 @@ public sealed partial class WritePage
     private sealed class SelectionChip(WritePage owner) : IEditorAssistantSelection
     {
         private const string Key = "app:write-selection";
-        public bool CanAttach => !owner._shareSelection && !string.IsNullOrWhiteSpace(owner._route.SelectedText);
+        public bool CanAttach => owner._documentBridge?.Team.SharedPassage is null && !owner._shareSelection && !string.IsNullOrWhiteSpace(owner._route.SelectedText);
         public IReadOnlyList<ChatComposerChip> Chips
         {
             get
             {
-                if (owner._documentAi?.Mode == FloatingAiBarMode.Collapsed || !owner._shareSelection ||
+                if (owner._documentAi?.Mode == FloatingAiBarMode.Collapsed || !owner.PassageAttached ||
                     owner._documentBridge?.Team.Locked == true || owner.CapturePassage()?.Text is not { } text) return [];
                 var shortText = text.ReplaceLineEndings(" ").Trim();
                 var length = System.Globalization.StringInfo.ParseCombiningCharacters(shortText);
@@ -192,6 +193,7 @@ public sealed partial class WritePage
         {
             if (id != Key) return;
             owner._shareSelection = false;
+            owner._documentBridge?.Team.RemoveSharedPassage();
             owner._documentBridge?.NotifyTeam();
         }
         public void Attach()

@@ -42,6 +42,13 @@ internal sealed partial class DeveloperWorkforceSession(
     private IEnumerable<Seat> Participants => QuickEdit ? [Developer] : _seats.Where(s => s.Enabled);
     private bool _source;
     private bool Writing => scene?.IsDocument == true;
+    internal bool? SharedPassage => Writing && Active && !QuickEdit ? _source : null;
+    internal void RemoveSharedPassage()
+    {
+        if (SharedPassage != true || Locked) return;
+        _source = false;
+        Publish("");
+    }
     // Only the local, user-requested single passage can skip the external
     // disclosure confirmation. The body stays unchanged pending acceptance.
     internal bool CanSuggestOnDevice => Writing && QuickEdit && Active && _source && _target != null &&

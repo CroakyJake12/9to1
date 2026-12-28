@@ -26,7 +26,7 @@ public sealed partial class WritePage
         var caret = editor.DocumentCaret;
         var anchor = editor.DocumentAnchor;
         var revision = $"{id:N}:{_editGeneration}:{editor.Mode}:{anchor?.BlockId:N}:{anchor?.Offset}:{caret.BlockId:N}:{caret.Offset}";
-        var text = _shareSelection ? editor.SelectedDocumentText : string.Empty;
+        var text = PassageAttached ? editor.SelectedDocumentText : string.Empty;
         if (text.Length > 12000 || string.IsNullOrWhiteSpace(text) || DeveloperWorkforceRedaction.ContainsSecret(text))
             text = string.Empty;
         return new(id, id.ToString("N"), revision, text.Length == 0 ? null : $"Selected passage · {text.Length} characters",
@@ -36,7 +36,7 @@ public sealed partial class WritePage
     private string PassageLabel()
     {
         var text = _route.SelectedText;
-        if (!_shareSelection) return "Ask AI";
+        if (!PassageAttached) return "Ask AI";
         if (string.IsNullOrWhiteSpace(text)) return "Ask AI";
         if (text.Length > 12000) return "Write · Selection too long";
         if (DeveloperWorkforceRedaction.ContainsSecret(text)) return "Write · Selection withheld";
