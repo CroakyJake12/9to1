@@ -4,7 +4,15 @@
                BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiFloatingSurfaceMaterial}"
                MinWidth="353" MaxWidth="444" AccessibleName="Insert a block">
       <Container Type="Vertical Stack" CellGap="6">
-        <Container Type="Vertical Stack" ID="InsertMenuContents" CellGap="0" />
+        <Container Type="Grid" ID="InsertMenuBody" RowSizes="Auto 1fr" CellGap="0"
+                   MinWidth="329" MaxWidth="420" Height="384" MaxHeight="384" Background="Transparent">
+          <Input ID="InsertSearchField" Row="0" Type="Text" PlaceholderText="Search blocks and styles…"
+                 AccessibleName="Search insert menu" Height="36" MinHeight="36" MaxHeight="36" Margin="0 0 0 8" />
+          <!-- Native Popup/keyboard custody remains with InsertMenuContext; each actual stage is compiled CUI. -->
+          <Container Type="Vertical Stack" ID="InsertMenuContents" Row="1" CellGap="0"
+                     VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="6"
+                     VerticalAlignment="Stretch" Background="Transparent" />
+        </Container>
         <Container Type="Separator" Height="1" Background="{Resource CuiLineBrush}" />
         <Container Type="Horizontal Stack" CellGap="15" Padding="8 4 8 3">
           <Text Text="↑ ↓ Choose" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
