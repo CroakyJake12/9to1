@@ -1,6 +1,8 @@
 # Open native Files through the Windows desktop host
 
-Haven supplies the original Home session, profile, provider and window lifetime. The Files route should select the existing Files app implementation and keep the same provider identity when the user navigates away and returns.
+Haven supplies the original Home session, profile, provider and window lifetime. The Files route selects the existing Files app implementation and keeps the same provider identity when the user navigates away and returns.
+
+The current unified host opens the Files tab through `FilesBrowseAppContentFactory` and `FilesBrowseAppContentSession`, borrowing the authenticated actor, store and lifetime through `NativeFilesDesktopRoute` and rendering `FilesNativeBrowserSurface`. The compiled Windows Files product continues to enter through `App.InitialProductRoute` and the actual Windows shell configured by `App.OriginalWindowsNativeRoutes`, retaining the existing `MainView.OpenFilesAsync` publication path. Both paths use the same canonical Files route and view, including their original permission, readiness and retirement checks. The historical unreferenced separate-window bootstrap was retired; it must not be used as an alternate entry point. The dated delivery record below remains historical evidence.
 
 For a route change, start the actual Windows desktop candidate, open Files, navigate a directory, switch tabs and return. Check cancellation or a denied provider without losing the prior location. Native shell and account access depend on the installed Windows foundation and the current actor.
 
