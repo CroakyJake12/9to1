@@ -328,10 +328,10 @@
               <Container id="files-folder-colors" Type="Vertical Stack" CellGap="6" IsVisible="{Binding CanColorFolder}" AccessibleName="Folder colour">
                 <Text Text="Folder colour" FontWeight="SemiBold" />
                 <Container Type="Wrap" CellGap="5">
-                  <Button Content="Blue" Action="9to1.Files.FolderColor.Blue" Interactive="{Binding CanColorFolder}" />
-                  <Button Content="Green" Action="9to1.Files.FolderColor.Green" Interactive="{Binding CanColorFolder}" />
-                  <Button Content="Purple" Action="9to1.Files.FolderColor.Purple" Interactive="{Binding CanColorFolder}" />
-                  <Button Content="Red" Action="9to1.Files.FolderColor.Red" Interactive="{Binding CanColorFolder}" />
+                  <Button Action="9to1.Files.FolderColor.Blue" Interactive="{Binding CanColorFolder}" AccessibleName="Blue"><Container Type="Horizontal Stack" CellGap="5"><Image Source="files:swatch:#3978D4" Width="16" Height="16" /><Text Text="Blue" /></Container></Button>
+                  <Button Action="9to1.Files.FolderColor.Green" Interactive="{Binding CanColorFolder}" AccessibleName="Green"><Container Type="Horizontal Stack" CellGap="5"><Image Source="files:swatch:#258B57" Width="16" Height="16" /><Text Text="Green" /></Container></Button>
+                  <Button Action="9to1.Files.FolderColor.Purple" Interactive="{Binding CanColorFolder}" AccessibleName="Purple"><Container Type="Horizontal Stack" CellGap="5"><Image Source="files:swatch:#8652C8" Width="16" Height="16" /><Text Text="Purple" /></Container></Button>
+                  <Button Action="9to1.Files.FolderColor.Red" Interactive="{Binding CanColorFolder}" AccessibleName="Red"><Container Type="Horizontal Stack" CellGap="5"><Image Source="files:swatch:#C74747" Width="16" Height="16" /><Text Text="Red" /></Container></Button>
                   <Button Content="Default" Action="9to1.Files.FolderColor.Default" Interactive="{Binding CanColorFolder}" />
                 </Container>
               </Container>

@@ -1603,6 +1603,13 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     private Avalonia.Media.Imaging.Bitmap? _folderIcon;
     private Avalonia.Media.IImage? ResolveFilesImage(string source, Control target)
     {
+        if (source.StartsWith("files:swatch:", StringComparison.Ordinal) &&
+            Avalonia.Media.Color.TryParse(source["files:swatch:".Length..], out var swatch))
+            return new Avalonia.Media.DrawingImage(new Avalonia.Media.GeometryDrawing
+            {
+                Geometry = new Avalonia.Media.RectangleGeometry(new Avalonia.Rect(3, 3, 18, 18), 4, 4),
+                Brush = new Avalonia.Media.SolidColorBrush(swatch)
+            }) { Viewbox = new Avalonia.Rect(0, 0, 24, 24) };
         if (source.StartsWith("files:folder-color:", StringComparison.Ordinal))
         {
             var parts = source["files:folder-color:".Length..].Split(':', 2);
