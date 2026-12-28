@@ -1283,28 +1283,33 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     {
         DemandOriginalChatCurrent();
         if (!MayOrganizeSavedChat("rename it")) return;
+        var target = CaptureOriginalConversationTarget();
         _scene.ShowTextPrompt(
             "Rename chat",
             "Give this conversation a clear title.",
             _conversation.Title,
             "Rename chat",
-            title => RunChatOriginalAsync(async () =>
-            {
-                if (!MayOrganizeSavedChat("rename it")) return;
-                _conversation = _conversation with { Title = title.Trim(), UpdatedAt = DateTimeOffset.UtcNow };
-                await AwaitChatOriginalAsync(_conversations.UpsertConversationAsync(_conversation, RequireChatOriginal().Token));
-                ConversationStateChanged?.Invoke(this, EventArgs.Empty);
-            }));
+            title => RenameOriginalConversationAsync(target, title));
     }
 
     public void ShowDeleteConfirmation()
     {
         DemandOriginalChatCurrent();
+        var target = CaptureOriginalConversationTarget();
+        var temporary = _conversation.IsTemporary;
         _scene.ShowChoicePrompt(
-            _conversation.IsTemporary ? "Discard this Temporary Chat?" : "Delete this chat?",
-            _conversation.IsTemporary ? "Discard the current session and its messages."
+            temporary ? "Discard this Temporary Chat?" : "Delete this chat?",
+            temporary ? "Discard the current session and its messages."
                 : "This permanently deletes the saved conversation and its messages.",
-            [("Delete chat", () => _ = DeleteConversationAsync())]);
+            [("Delete chat", () =>
+            {
+                if (!IsOriginalPromptTarget(target) || _conversation.IsTemporary != temporary) return;
+                _ = RunChatOriginalAsync(async () =>
+                {
+                    if (!IsOriginalPromptTarget(target) || _conversation.IsTemporary != temporary) return;
+                    await DeleteConversationOriginalBodyAsync();
+                });
+            })]);
     }
 
     private readonly bool _enableFreshChatTemporaryLifecycle;

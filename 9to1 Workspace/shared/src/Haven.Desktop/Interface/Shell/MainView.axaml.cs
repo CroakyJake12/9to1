@@ -344,7 +344,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         });
         NewProjectChatCommand = new AsyncRelayCommand(() => StartProjectChatAsync(string.Empty));
         NavigateProjectHomeCommand = new RelayCommand(OpenActiveProjectHome);
-        ToggleTemporaryCommand = new AsyncRelayCommand(ToggleTemporaryActiveConversationAsync);
+        ToggleTemporaryCommand = new AsyncRelayCommand(ToggleTemporaryActiveConversationAsync, CanRunShellConversationCommand);
         RefreshModelsCommand = new AsyncRelayCommand(RefreshActiveModelsAsync);
         ToggleSidebarCommand = new RelayCommand(() => IsSidebarOpen = !IsSidebarOpen);
         SelectContainerCommand = new AsyncRelayCommand<ContainerItemViewModel>(SelectContainerAsync);
@@ -355,18 +355,18 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         AddNewTabCommand = new RelayCommand(AddNewTab);
         NavigateBackCommand = new RelayCommand(NavigateBack, () => SelectedTab?.CanGoBack == true || CurrentPage is Haven.Desktop.Views.Pages.Mesh.MeshPage);
         NavigateForwardCommand = new RelayCommand(NavigateForward, () => SelectedTab?.CanGoForward == true);
-        BranchCurrentCommand = new AsyncRelayCommand(BranchActiveConversationAsync);
-        CompactCurrentCommand = new AsyncRelayCommand(CompactActiveConversationAsync);
-        ArchiveCurrentCommand = new AsyncRelayCommand(ArchiveActiveConversationAsync);
-        TogglePinCurrentCommand = new AsyncRelayCommand(TogglePinCurrentAsync);
-        BeginRenameCurrentCommand = new RelayCommand(BeginRenameCurrent);
-        SaveRenameCurrentCommand = new AsyncRelayCommand(SaveRenameCurrentAsync, () => !string.IsNullOrWhiteSpace(RenameDraft));
-        CancelRenameCurrentCommand = new RelayCommand(() => IsRenameOpen = false);
-        RequestDeleteCurrentCommand = new RelayCommand(RequestDeleteCurrent);
-        ConfirmDeleteCurrentCommand = new AsyncRelayCommand(DeleteCurrentAsync);
-        CancelDeleteCurrentCommand = new RelayCommand(() => IsDeleteConfirmationOpen = false);
+        BranchCurrentCommand = new AsyncRelayCommand(BranchActiveConversationAsync, CanRunShellConversationCommand);
+        CompactCurrentCommand = new AsyncRelayCommand(CompactActiveConversationAsync, CanRunShellConversationCommand);
+        ArchiveCurrentCommand = new AsyncRelayCommand(ArchiveActiveConversationAsync, CanRunShellConversationCommand);
+        TogglePinCurrentCommand = new AsyncRelayCommand(TogglePinCurrentAsync, CanRunShellConversationCommand);
+        BeginRenameCurrentCommand = new RelayCommand(BeginRenameCurrent, CanRunShellConversationCommand);
+        SaveRenameCurrentCommand = new AsyncRelayCommand(SaveRenameCurrentAsync, CanSaveClassicRename);
+        CancelRenameCurrentCommand = new RelayCommand(CancelClassicRename);
+        RequestDeleteCurrentCommand = new RelayCommand(RequestDeleteCurrent, CanRunShellConversationCommand);
+        ConfirmDeleteCurrentCommand = new AsyncRelayCommand(DeleteCurrentAsync, CanConfirmClassicDelete);
+        CancelDeleteCurrentCommand = new RelayCommand(CancelClassicDelete);
         ConfigureModelCommand = new RelayCommand(ShowModelSelector);
-        CopyLastResponseCommand = new RelayCommand(CopyLastResponse);
+        CopyLastResponseCommand = new RelayCommand(CopyLastResponse, CanRunShellConversationCommand);
         DictateCommand = new RelayCommand(() => DictateRequested?.Invoke(this, EventArgs.Empty));
         UndoCurrentCommand = new AsyncRelayCommand(UndoActiveAsync);
         RedoCurrentCommand = new AsyncRelayCommand(RedoActiveAsync);
@@ -438,6 +438,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
 
         if (edition == HavenShellEdition.New)
         {
+            ClearClassicRecentProjection();
             SidebarControl.IsVisible = false;
             ShellContextBar.IsVisible = false;
             StoredChatDropdown.IsVisible = false;
@@ -686,7 +687,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
 
     public bool IsSidebarClosed => !IsSidebarOpen;
     public bool SupportsConversationSidebar => CurrentSurface is HavenSurface.Chat or HavenSurface.Study or HavenSurface.Tasks or HavenSurface.Studio;
-    public bool SupportsConversationCommands => SupportsConversationSidebar;
+    public bool SupportsConversationCommands => CanRunShellConversationCommand();
     public bool SupportsEditingCommands => SupportsConversationCommands || CurrentPage is WorkspaceEditorPage;
     public bool IsSidebarVisible => SupportsConversationSidebar;
     public bool HasFullSidebar => IsSidebarOpen && SupportsConversationSidebar;
@@ -1685,10 +1686,12 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         foreach (var command in AllCommandItems.Take(30))
         {
             var captured = command;
+            var conversationOnly = IsConversationOnlyAction(captured.Name);
+            var target = conversationOnly ? CaptureShellConversation() : null;
             var enabled = captured.RunCommand.CanExecute(null);
             items.Add(new UniversalSearchItem(
                 "Commands", captured.Name, captured.Description, ActionIcon(captured.Name), "Command",
-                () => Invoke(captured.RunCommand), enabled,
+                () => { if (!conversationOnly || IsCurrentShellConversation(target)) Invoke(captured.RunCommand); }, enabled,
                 enabled ? null : "Unavailable in the current context or permission state.", captured.Shortcut));
         }
 
@@ -2578,8 +2581,11 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
 
     private async Task OpenConversationAsync(RecentConversationViewModel? item)
     {
-        if (item is null) return;
-        await OpenConversationDefinitionAsync(item.Definition);
+        if (item is null || !IsPublishedClassicRecent(item)) return;
+        var expected = item.Definition;
+        var actual = await _conversations.GetAsync(expected.Id, CancellationToken.None);
+        if (actual is null || !IsPublishedClassicRecent(item) || !SameConversationScope(actual, expected)) return;
+        await OpenConversationDefinitionAsync(actual);
     }
 
     private async Task OpenConversationDefinitionAsync(Conversation definition)
@@ -2624,70 +2630,167 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
 
     private async Task RenameConversationAsync(RecentConversationViewModel? item)
     {
-        if (item is null || string.IsNullOrWhiteSpace(item.DraftTitle)) return;
-        var updated = item.Definition with { Title = item.DraftTitle.Trim(), UpdatedAt = DateTimeOffset.UtcNow };
-        await _conversations.UpsertConversationAsync(updated, CancellationToken.None);
-        item.FinishRename(updated);
+        if (item is null || !IsPublishedClassicRecent(item) || string.IsNullOrWhiteSpace(item.DraftTitle)) return;
+        var expected = item.Definition;
+        var title = item.DraftTitle.Trim();
+        var actual = await _conversations.GetAsync(expected.Id, CancellationToken.None);
+        if (actual is null || !IsPublishedClassicRecent(item) || !SameConversationScope(actual, expected) ||
+            !string.Equals(item.DraftTitle.Trim(), title, StringComparison.Ordinal)) return;
+        var target = CaptureShellConversation();
+        if (target?.Id == actual.Id && target.New is { } newChat)
+        {
+            if (!SameConversationScope(newChat.CurrentConversation, actual) ||
+                newChat.CurrentConversation != actual) return;
+            await newChat.RenameOriginalShellConversationAsync(target.NewTarget, title);
+            var saved = await _conversations.GetAsync(actual.Id, CancellationToken.None);
+            if (saved is not null && SameConversationScope(saved, actual) && saved.Title == title &&
+                IsPublishedClassicRecent(item)) item.FinishRename(saved);
+        }
+        else
+        {
+            var updated = actual with { Title = title, UpdatedAt = DateTimeOffset.UtcNow };
+            await _conversations.UpsertConversationAsync(updated, CancellationToken.None);
+            if (target?.Id == updated.Id && target.Classic is { } classic && IsCurrentShellConversation(target))
+                classic.AdoptSavedOrganisation(updated);
+            if (IsPublishedClassicRecent(item)) item.FinishRename(updated);
+        }
         await RefreshRecentsAsync(CancellationToken.None);
     }
 
     private async Task TogglePinAsync(RecentConversationViewModel? item)
     {
-        if (item is null) return;
-        await _conversations.UpsertConversationAsync(item.Definition with { IsPinned = !item.Definition.IsPinned, UpdatedAt = DateTimeOffset.UtcNow }, CancellationToken.None);
+        if (item is null || !IsPublishedClassicRecent(item)) return;
+        var expected = item.Definition;
+        var actual = await _conversations.GetAsync(expected.Id, CancellationToken.None);
+        if (actual is null || !IsPublishedClassicRecent(item) || !SameConversationScope(actual, expected) ||
+            actual.IsPinned != expected.IsPinned) return;
+        var target = CaptureShellConversation();
+        if (target?.Id == actual.Id && target.New is { } newChat)
+        {
+            if (newChat.CurrentConversation != actual) return;
+            await newChat.TogglePinAsync();
+        }
+        else
+        {
+            var updated = actual with { IsPinned = !actual.IsPinned, UpdatedAt = DateTimeOffset.UtcNow };
+            await _conversations.UpsertConversationAsync(updated, CancellationToken.None);
+            if (target?.Id == updated.Id && target.Classic is { } classic && IsCurrentShellConversation(target))
+                classic.AdoptSavedOrganisation(updated);
+        }
         await RefreshRecentsAsync(CancellationToken.None);
     }
 
     private async Task BranchConversationAsync(RecentConversationViewModel? item)
     {
-        if (item is null) return;
-        await OpenConversationAsync(item);
-        await CurrentChat.BranchCurrentAsync();
+        if (item is null || !IsPublishedClassicRecent(item)) return;
+        var expected = item.Definition;
+        var actual = await _conversations.GetAsync(expected.Id, CancellationToken.None);
+        if (actual is null || !IsPublishedClassicRecent(item) || !SameConversationScope(actual, expected)) return;
+        var target = CaptureShellConversation();
+        if (target?.Id != actual.Id)
+        {
+            await OpenConversationDefinitionAsync(actual);
+            target = CaptureShellConversation();
+        }
+        if (target is null || target.Id != expected.Id || target.Edition != HavenShellEdition.Classic) return;
+        if (target.New is { } newChat && SameConversationScope(newChat.CurrentConversation, expected))
+            await newChat.BranchLatestAsync();
+        else if (target.Classic is { } classic && classic.Mode == actual.Mode)
+            await classic.BranchCurrentAsync();
         await RefreshRecentsAsync(CancellationToken.None);
     }
 
     private async Task ArchiveConversationAsync(RecentConversationViewModel? item)
     {
-        if (item is null) return;
-        await _conversations.UpsertConversationAsync(item.Definition with { IsArchived = true, UpdatedAt = DateTimeOffset.UtcNow }, CancellationToken.None);
-        if (CurrentChat.ConversationId == item.Definition.Id) CurrentChat.NewChat();
+        if (item is null || !IsPublishedClassicRecent(item)) return;
+        var expected = item.Definition;
+        var actual = await _conversations.GetAsync(expected.Id, CancellationToken.None);
+        if (actual is null || !IsPublishedClassicRecent(item) || !SameConversationScope(actual, expected)) return;
+        var target = CaptureShellConversation();
+        if (target?.Id == actual.Id && target.New is { } newChat)
+        {
+            if (!SameConversationScope(newChat.CurrentConversation, expected)) return;
+            if (!newChat.HasStarted)
+            {
+                _notifications.Show("Draft-only chat", "Use the saved chat history after leaving this draft; it cannot be safely archived in this compatibility view.", ToastKind.Warning, TimeSpan.FromSeconds(5));
+                return;
+            }
+            await newChat.ArchiveAsync();
+        }
+        else
+        {
+            await _conversations.UpsertConversationAsync(actual with { IsArchived = true, UpdatedAt = DateTimeOffset.UtcNow }, CancellationToken.None);
+            if (target?.Id == actual.Id && target.Classic is { } classic && IsCurrentShellConversation(target)) classic.NewChat();
+        }
         await RefreshRecentsAsync(CancellationToken.None);
     }
 
     private async Task DeleteConversationAsync(RecentConversationViewModel? item)
     {
-        if (item is null) return;
-        await _conversations.DeleteConversationAsync(item.Definition.Id, CancellationToken.None);
-        if (CurrentChat.ConversationId == item.Definition.Id) CurrentChat.NewChat();
+        if (item is null || !IsPublishedClassicRecent(item)) return;
+        var expected = item.Definition;
+        var actual = await _conversations.GetAsync(expected.Id, CancellationToken.None);
+        if (actual is null || !IsPublishedClassicRecent(item) || !SameConversationScope(actual, expected)) return;
+        var target = CaptureShellConversation();
+        if (target?.Id == actual.Id && target.New is { } newChat)
+        {
+            if (!SameConversationScope(newChat.CurrentConversation, expected)) return;
+            if (!newChat.HasStarted)
+            {
+                _notifications.Show("Draft-only chat", "Use the saved chat history after leaving this draft; it cannot be safely deleted in this compatibility view.", ToastKind.Warning, TimeSpan.FromSeconds(5));
+                return;
+            }
+            await newChat.DeleteConversationAsync();
+        }
+        else
+        {
+            await _conversations.DeleteConversationAsync(actual.Id, CancellationToken.None);
+            if (target?.Id == actual.Id && target.Classic is { } classic && IsCurrentShellConversation(target)) classic.NewChat();
+        }
         await RefreshRecentsAsync(CancellationToken.None);
     }
 
     private async Task RefreshRecentsAsync(CancellationToken cancellationToken)
     {
-        IEnumerable<Conversation> items;
-        if (CurrentMode is HavenMode.Chat or HavenMode.Study)
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_edition == HavenShellEdition.New)
         {
-            var scope = CurrentChat.CurrentScope ?? (CurrentMode == HavenMode.Study
-                ? ConversationScope.StudyQuickChat
-                : ConversationScope.GeneralChat);
-            items = await _conversations.GetRecentInScopeAsync(scope, 120, cancellationToken);
+            // New has the actual scoped NativeChatSidebar history owner. Never
+            // project a second, unscoped history from the hidden Classic page.
+            ClearClassicRecentProjection();
+            await RefreshNativeChatSidebarAsync();
+            return;
         }
-        else
-        {
-            items = await _conversations.GetRecentAsync(CurrentMode, 120, cancellationToken);
-        }
-        if (CurrentMode == HavenMode.Studio)
-        {
-            items = ActiveProject is not null ? items.Where(item => item.ContainerId == ActiveProject.Id) : items.Where(item => item.ContainerId is null);
-        }
-        if (!string.IsNullOrWhiteSpace(SearchQuery)) items = items.Where(item => item.Title.Contains(SearchQuery, StringComparison.OrdinalIgnoreCase));
+
+        // Keep Classic's actual sidebar and project behavior. A late query for
+        // an old mode/project/search cannot publish rows after a route change.
+        var classic = CurrentChat;
+        var mode = classic.Mode;
+        var id = classic.ConversationId;
+        var scope = mode is HavenMode.Chat or HavenMode.Study
+            ? classic.CurrentScope ?? (mode == HavenMode.Study ? ConversationScope.StudyQuickChat : ConversationScope.GeneralChat)
+            : null;
+        var projectId = ActiveProject?.Id;
+        var query = SearchQuery;
+        IEnumerable<Conversation> items = scope is not null
+            ? await _conversations.GetRecentInScopeAsync(scope, 120, cancellationToken)
+            : await _conversations.GetRecentAsync(mode, 120, cancellationToken);
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (IsDisposed || _edition != HavenShellEdition.Classic ||
+            !ReferenceEquals(CurrentChat, classic) || classic.Mode != mode || classic.ConversationId != id ||
+            ActiveProject?.Id != projectId || !string.Equals(SearchQuery, query, StringComparison.Ordinal))
+            return;
+        if (mode == HavenMode.Studio)
+            items = items.Where(item => item.ContainerId == projectId);
+        if (!string.IsNullOrWhiteSpace(query)) items = items.Where(item => item.Title.Contains(query, StringComparison.OrdinalIgnoreCase));
         PinnedConversations.Clear();
         RecentConversations.Clear();
         foreach (var conversation in items)
         {
             var viewModel = new RecentConversationViewModel(conversation, OpenConversationAsync, RenameConversationAsync, TogglePinAsync,
                 BranchConversationAsync, ArchiveConversationAsync, DeleteConversationAsync);
-            viewModel.IsActive = conversation.Id == CurrentChat.ConversationId;
+            viewModel.IsActive = conversation.Id == id;
             if (conversation.IsPinned) PinnedConversations.Add(viewModel); else RecentConversations.Add(viewModel);
         }
         RaisePropertyChanged(nameof(HasPinnedConversations));
@@ -2697,39 +2800,46 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
 
     private async Task TogglePinCurrentAsync()
     {
-        if (CurrentPage is NewChatPage newChat)
+        var target = CaptureShellConversation();
+        if (target?.New is { } newChat)
         {
             await newChat.TogglePinAsync();
             return;
         }
-
-        var item = await _conversations.GetAsync(CurrentChat.ConversationId, CancellationToken.None);
-        if (item is null) return;
-        await _conversations.UpsertConversationAsync(item with { IsPinned = !item.IsPinned, UpdatedAt = DateTimeOffset.UtcNow }, CancellationToken.None);
+        if (target?.Classic is not { } classic) return;
+        var item = await _conversations.GetAsync(target.Id, CancellationToken.None);
+        if (item is null || !IsCurrentShellConversation(target)) return;
+        var updated = item with { IsPinned = !item.IsPinned, UpdatedAt = DateTimeOffset.UtcNow };
+        await _conversations.UpsertConversationAsync(updated, CancellationToken.None);
+        if (IsCurrentShellConversation(target)) classic.AdoptSavedOrganisation(updated);
         await RefreshRecentsAsync(CancellationToken.None);
     }
 
     private async Task ToggleTemporaryActiveConversationAsync()
     {
-        if (CurrentPage is NewChatPage newChat)
+        var target = CaptureShellConversation();
+        if (target?.New is { } newChat)
         {
             await newChat.ToggleTemporaryAsync();
             return;
         }
-
-        if (CurrentChat.ToggleTemporaryCommand.CanExecute(null))
-            CurrentChat.ToggleTemporaryCommand.Execute(null);
+        if (target?.Classic is { } classic && classic.ToggleTemporaryCommand.CanExecute(null))
+            classic.ToggleTemporaryCommand.Execute(null);
     }
 
-    private Task BranchActiveConversationAsync() =>
-        CurrentPage is NewChatPage newChat
-            ? newChat.BranchLatestAsync()
-            : CurrentChat.BranchCurrentAsync();
+    private Task BranchActiveConversationAsync() => CaptureShellConversation() switch
+    {
+        { New: { } page } => page.BranchLatestAsync(),
+        { Classic: { } page } => page.BranchCurrentAsync(),
+        _ => Task.CompletedTask
+    };
 
-    private Task CompactActiveConversationAsync() =>
-        CurrentPage is NewChatPage newChat
-            ? newChat.CompactContextAsync()
-            : CurrentChat.CompactContextAsync();
+    private Task CompactActiveConversationAsync() => CaptureShellConversation() switch
+    {
+        { New: { } page } => page.CompactContextAsync(),
+        { Classic: { } page } => page.CompactContextAsync(),
+        _ => Task.CompletedTask
+    };
 
     private async Task UndoActiveAsync()
     {
@@ -2757,74 +2867,88 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
 
     private void BeginRenameCurrent()
     {
-        if (CurrentPage is NewChatPage newChat)
+        var target = CaptureShellConversation();
+        if (target?.New is { } newChat)
         {
             newChat.ShowRenameFlyout();
             return;
         }
-
-        RenameDraft = CurrentChat.ConversationTitle;
+        if (target?.Classic is not { } classic) return;
+        _classicRenameTarget = target;
+        RenameDraft = classic.ConversationTitle;
         IsRenameOpen = true;
+        SaveRenameCurrentCommand.RaiseCanExecuteChanged();
     }
 
     private async Task SaveRenameCurrentAsync()
     {
-        var item = await _conversations.GetAsync(CurrentChat.ConversationId, CancellationToken.None);
-        if (item is null) return;
-        await _conversations.UpsertConversationAsync(item with { Title = RenameDraft.Trim(), UpdatedAt = DateTimeOffset.UtcNow }, CancellationToken.None);
-        IsRenameOpen = false;
-        await CurrentChat.LoadConversationAsync(item.Id, CancellationToken.None);
+        var target = _classicRenameTarget;
+        if (target?.Classic is not { } classic || !CanSaveClassicRename()) return;
+        var title = RenameDraft.Trim();
+        var item = await _conversations.GetAsync(target.Id, CancellationToken.None);
+        if (item is null || !ReferenceEquals(_classicRenameTarget, target) || !CanSaveClassicRename() ||
+            !string.Equals(RenameDraft.Trim(), title, StringComparison.Ordinal)) return;
+        CancelClassicRename();
+        if (!IsCurrentShellConversation(target)) return;
+        var updated = item with { Title = title, UpdatedAt = DateTimeOffset.UtcNow };
+        await _conversations.UpsertConversationAsync(updated, CancellationToken.None);
+        if (IsCurrentShellConversation(target)) classic.AdoptSavedOrganisation(updated);
         await RefreshRecentsAsync(CancellationToken.None);
     }
 
     private async Task DeleteCurrentAsync()
     {
-        if (CurrentPage is NewChatPage newChat)
-        {
-            await newChat.DeleteConversationAsync();
-            return;
-        }
-
-        IsDeleteConfirmationOpen = false;
-        await _conversations.DeleteConversationAsync(CurrentChat.ConversationId, CancellationToken.None);
-        CurrentChat.NewChat();
+        // Only the retained Classic prompt calls this command. New's own prompt
+        // submits its exact lifetime-bound page operation directly.
+        var target = _classicDeleteTarget;
+        if (target?.Classic is not { } classic || !CanConfirmClassicDelete()) return;
+        CancelClassicDelete();
+        if (!IsCurrentShellConversation(target)) return;
+        await _conversations.DeleteConversationAsync(target.Id, CancellationToken.None);
+        if (IsCurrentShellConversation(target)) classic.NewChat();
         await RefreshRecentsAsync(CancellationToken.None);
     }
 
     private void CopyLastResponse()
     {
-        var content = CurrentPage is NewChatPage newChat
-            ? newChat.GetLastAssistantResponse()
-            : CurrentChat.Messages.LastOrDefault(item => item.Role == MessageRole.Assistant)?.Content;
+        var content = CaptureShellConversation() switch
+        {
+            { New: { } page } => page.GetLastAssistantResponse(),
+            { Classic: { } page } => page.Messages.LastOrDefault(item => item.Role == MessageRole.Assistant)?.Content,
+            _ => null
+        };
         if (!string.IsNullOrWhiteSpace(content)) CopyRequested?.Invoke(this, content);
     }
 
     private async Task ArchiveActiveConversationAsync()
     {
-        if (CurrentPage is NewChatPage newChat)
+        var target = CaptureShellConversation();
+        if (target?.New is { } newChat)
         {
             await newChat.ArchiveAsync();
             return;
         }
-
-        var item = await _conversations.GetAsync(CurrentChat.ConversationId, CancellationToken.None);
-        if (item is null) return;
+        if (target?.Classic is not { } classic) return;
+        var item = await _conversations.GetAsync(target.Id, CancellationToken.None);
+        if (item is null || !IsCurrentShellConversation(target)) return;
         await _conversations.UpsertConversationAsync(
-            item with { IsArchived = true, UpdatedAt = DateTimeOffset.UtcNow },
-            CancellationToken.None);
-        CurrentChat.NewChat();
+            item with { IsArchived = true, UpdatedAt = DateTimeOffset.UtcNow }, CancellationToken.None);
+        if (IsCurrentShellConversation(target)) classic.NewChat();
         await RefreshRecentsAsync(CancellationToken.None);
     }
 
     private void RequestDeleteCurrent()
     {
-        if (CurrentPage is NewChatPage newChat)
+        var target = CaptureShellConversation();
+        if (target?.New is { } newChat)
         {
             newChat.ShowDeleteConfirmation();
             return;
         }
-
-        IsDeleteConfirmationOpen = CurrentChat.HasMessages;
+        if (target?.Classic is not { HasMessages: true }) return;
+        _classicDeleteTarget = target;
+        IsDeleteConfirmationOpen = true;
+        ConfirmDeleteCurrentCommand.RaiseCanExecuteChanged();
     }
 
     private void AddOrSelectTab(
@@ -2967,8 +3091,9 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
     private void RefreshContextualActions()
     {
         if (TopRail is null) return;
-        var hasConversation = CurrentPage is NewChatPage newChat && newChat.HasStarted
-                              || CurrentPage is ChatPage && CurrentChat.HasMessages;
+        var conversationTarget = CaptureShellConversation();
+        var hasConversation = conversationTarget?.New?.HasStarted == true ||
+                              conversationTarget?.Classic?.HasMessages == true;
 
         var pinned = new DynamicActionToolbar.ToolbarAction[]
         {
@@ -2990,9 +3115,9 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
             AddCapabilityActions(contextual, activeChat);
             if (hasConversation)
             {
-                contextual.Add(new("Branch chat", "branch", () => _ = activeChat.BranchLatestAsync(),
+                contextual.Add(new("Branch chat", "branch", () => { if (IsCurrentShellConversation(conversationTarget)) _ = activeChat.BranchLatestAsync(); },
                     Category: "Chat", Description: "Create an independent branch from the current chat."));
-                contextual.Add(new("Regenerate last response", "refresh", () => _ = activeChat.RegenerateLatestAsync(),
+                contextual.Add(new("Regenerate last response", "refresh", () => { if (IsCurrentShellConversation(conversationTarget)) _ = activeChat.RegenerateLatestAsync(); },
                     Category: "Chat", Description: "Generate a fresh response from the most recent user message."));
                 contextual.Add(new("Undo last message", "chevron-left", () => Invoke(UndoCurrentCommand),
                     Category: "Chat", Description: "Undo the most recent editable chat change."));
@@ -3008,7 +3133,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
                 Category: "Recommended", Description: "Choose the active agent for this conversation."));
             if (hasConversation)
             {
-                contextual.Add(new("Branch chat", "branch", () => _ = CurrentChat.BranchCurrentAsync(),
+                contextual.Add(new("Branch chat", "branch", () => { if (IsCurrentShellConversation(conversationTarget)) _ = BranchActiveConversationAsync(); },
                     Category: "Chat", Description: "Create an independent branch from the current chat."));
             }
             if (CurrentSurface == HavenSurface.Study)
@@ -3128,11 +3253,12 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         contextual.Add(new("Action Graph", "commands", OpenActionGraph, Category: "View", Description: "Inspect what 9to1 actually did for a request in Graph or List form."));
 
         var catalogue = AllCommandItems
-            .Where(item => !IsConversationOnlyAction(item.Name) || hasConversation)
+            .Where(item => !IsConversationOnlyAction(item.Name) ||
+                conversationTarget is not null && (hasConversation || item.Name == "Temporary chat"))
             .Select(item => new DynamicActionToolbar.ToolbarAction(
                 item.Name,
                 ActionIcon(item.Name),
-                () => Invoke(item.RunCommand),
+                () => { if (!IsConversationOnlyAction(item.Name) || IsCurrentShellConversation(conversationTarget)) Invoke(item.RunCommand); },
                 Tooltip: item.Description,
                 Category: ContextCategory(item.Name),
                 Description: item.Description,
@@ -3238,7 +3364,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
     }
 
     private static bool IsConversationOnlyAction(string name) => name is
-        "Branch chat" or "Compact context" or "Archive current chat" or "Rename chat"
+        "Branch chat" or "Temporary chat" or "Compact context" or "Archive current chat" or "Rename chat"
         or "Delete current chat" or "Pin or unpin chat" or "Copy last response";
 
     private string ContextCategory(string name)
@@ -3297,8 +3423,10 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
     private void FilterCommands()
     {
         CommandItems.Clear();
-        foreach (var item in AllCommandItems.Where(item => string.IsNullOrWhiteSpace(CommandSearch) ||
-                     item.Name.Contains(CommandSearch, StringComparison.OrdinalIgnoreCase) || item.Description.Contains(CommandSearch, StringComparison.OrdinalIgnoreCase)))
+        foreach (var item in AllCommandItems.Where(item =>
+                     (!IsConversationOnlyAction(item.Name) || CanRunShellConversationCommand()) &&
+                     (string.IsNullOrWhiteSpace(CommandSearch) ||
+                      item.Name.Contains(CommandSearch, StringComparison.OrdinalIgnoreCase) || item.Description.Contains(CommandSearch, StringComparison.OrdinalIgnoreCase))))
             CommandItems.Add(item);
     }
 
@@ -3949,6 +4077,8 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         CheckPendingOriginalFilesPublication();
         if (PageContent is null) return;
         PageContent.Content = CurrentPage;
+        CheckPendingOriginalFilesPublication();
+        RefreshShellConversationCommandAvailability();
         CheckPendingOriginalFilesPublication();
         SidebarControl.IsVisible = _edition == HavenShellEdition.Classic && HasFullSidebar && !IsSplitView;
         CheckPendingOriginalFilesPublication();
