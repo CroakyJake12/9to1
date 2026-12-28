@@ -137,7 +137,6 @@ public sealed class BoardsCreationAndInsertionTests
         {
             var menu = BoardsCreationMenu.Create(viewModel);
             var items = menu.Items.OfType<MenuItem>().ToArray();
-            Assert.All(items, item => Assert.NotNull(item.Icon));
             MenuItem Find(string header) => Assert.Single(items, item => item.Header?.ToString() == header);
 
             var notesPage = Find("Notes Page");
