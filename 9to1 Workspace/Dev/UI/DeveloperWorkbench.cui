@@ -294,15 +294,15 @@
               <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding LayoutReviewVisible}">
                 <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding HasSavedSourceConflict}" AccessibleName="Saved file changed while you worked">
                   <Text text="Saved version when last checked" font-weight="750" text-wrapping="Wrap" />
-                  <Object type="ReadOnlyText" id="dev-conflicting-saved-source" text="{Binding ConflictingSavedSource}" font-family="monospace" min-height="100" max-height="280" accessible-name="Latest authoritatively read saved source, separate from your editor draft" />
+                  <Object type="ReadOnlyText" id="dev-conflicting-saved-source" TextWrapping="Wrap" FontSize="12" text="{Binding ConflictingSavedSource}" font-family="monospace" min-height="100" max-height="280" accessible-name="Latest authoritatively read saved source, separate from your editor draft" />
                   <Text text="Merge in the editor, then choose this version as the review base. This does not save." text-wrapping="Wrap" />
                   <Button id="dev-use-saved-source-base" action="dev.use-saved-source-base" content="Use saved version as base" Interactive="{Binding CanUseSavedSourceBase}" />
                 </Container>
                 <Text text="{Binding ReviewSummary}" text-wrapping="Wrap" accessible-name="This edit pass only" />
                 <Text text="Original" FontWeight="SemiBold" />
-                <Object type="ReadOnlyText" id="dev-pass-before" text="{Binding BeforeText}" font-family="monospace" min-height="80" max-height="200" accessible-name="Exact source before this pass" />
+                <Object type="ReadOnlyText" id="dev-pass-before" TextWrapping="Wrap" FontSize="12" text="{Binding BeforeText}" font-family="monospace" min-height="80" max-height="200" accessible-name="Exact source before this pass" />
                 <Text text="Proposed" FontWeight="SemiBold" />
-                <Object type="ReadOnlyText" id="dev-pass-after" text="{Binding AfterText}" font-family="monospace" min-height="80" max-height="200" accessible-name="Exact proposed source after this pass" />
+                <Object type="ReadOnlyText" id="dev-pass-after" TextWrapping="Wrap" FontSize="12" text="{Binding AfterText}" font-family="monospace" min-height="80" max-height="200" accessible-name="Exact proposed source after this pass" />
               </Container>
             </Container>
             <Container id="dev-empty-editor-state" Type="Vertical Stack" Column="0" Row="0" CellGap="10" MaxWidth="380" Padding="26" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{Resource CuiPanelBrush}" CornerRadius="20" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" IsVisible="{Binding LayoutEmptyEditor}" Role="status">

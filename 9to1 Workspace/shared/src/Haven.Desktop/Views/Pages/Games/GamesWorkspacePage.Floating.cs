@@ -301,7 +301,11 @@ internal sealed partial class GamesWorkspacePage
         _canonicalStage = await store.StageAsync(root, token);
         _canonicalNotice = action == "level.place" ? "Blockout saved in the 9to1 scene." :
             action == "level.delete" ? "Entity deleted. Use Undo to restore it." : "Scene saved.";
-        if (action == "level.place") _levelView.FitToScene();
+        if (action == "level.place" || isHistory && before.Entities.Length != after.Entities.Length)
+        {
+            BindSceneViewport(_canonicalPreviewScene);
+            _levelView.FitToScene();
+        }
     }
 
     private void RecordLevelChange(string root, string path, GamesCanonicalScene before, GamesCanonicalScene after)

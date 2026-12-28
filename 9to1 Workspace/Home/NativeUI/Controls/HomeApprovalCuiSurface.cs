@@ -460,7 +460,11 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             : !InlinePresentation ? "Review the caller, action and affected objects before deciding." : "");
         SetOriginalModel("PendingCount", $"Pending requests: {snapshot.PendingRequests.Count}");
         SetOriginalModel("HasPending", request is not null);
-        SetOriginalModel("Caller", request is null ? "" : "Requested by " + CallerName(request.Caller));
+        var workforce = request?.Scope is { TargetAppId: "dev", ActionName: "dev.workforce.apply" or "dev.workforce.publish" }
+            or { TargetAppId: "games", ActionName: "games.workforce.scene" };
+        SetOriginalModel("Caller", request is null ? "" : "Requested by " +
+            (workforce && request.Caller.CallerId == _actor?.ActorId
+                ? request.Scope.TargetAppId == "dev" ? "Build Workforce" : "Games Workforce" : CallerName(request.Caller)));
         SetOriginalModel("Identity", request is null ? "" : "Caller identity: " + request.Caller.CallerId +
             (request.Caller.Origin is { } origin ? " — origin: " + origin : "") +
             (request.Caller.IdentityVersion is { } version ? " — identity version: " + version : ""));
@@ -562,6 +566,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             "dev.project.source.read" or "dev.project.registered.source.read" => "Read project files",
             "dev.workforce.apply" => "Apply the reviewed Workforce edits",
             "dev.workforce.publish" => "Run a guarded desktop build",
+            "games.workforce.scene" => "Apply the reviewed scene changes",
             "dev.workforce.suggest" => "Save the assistant’s brief for review",
             "dev.project.selected-file.read" => "Open this source file",
             "dev.project.stacks-virtual.read" when readStacksFile => "Read this file once",

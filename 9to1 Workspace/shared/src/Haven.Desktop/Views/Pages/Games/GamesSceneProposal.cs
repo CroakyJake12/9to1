@@ -31,6 +31,17 @@ internal static class GamesSceneProposal
         return JsonSerializer.Serialize(new Graph(scene.Dimension, selected == null ? null : map.GetValueOrDefault(selected), nodes));
     }
 
+    internal static string Summary(string contents)
+    {
+        var graph = JsonSerializer.Deserialize<Graph>(contents)!;
+        var lines = graph.Nodes.Select(n => $"#{n.Index}  {n.Name} · {n.Kind}" +
+            (n.Index == graph.Selected ? " · selected" : "") +
+            (n.Parent == null ? "" : $" · parent #{n.Parent}") +
+            $"\nPosition {JsonSerializer.Serialize(n.Transform.Position)}  Rotation {JsonSerializer.Serialize(n.Transform.Rotation)}  Scale {JsonSerializer.Serialize(n.Transform.Scale)}");
+        return graph.Dimension.ToUpperInvariant() + " · " + graph.Nodes.Length +
+            (graph.Nodes.Length == 1 ? " entity\n" : " entities\n") + string.Join("\n", lines);
+    }
+
     internal static Proposal? Validate(Target target, string answer, CancellationToken token) =>
         Read(target, answer, token) is { } batch ? new(answer, batch.Review) : null;
 

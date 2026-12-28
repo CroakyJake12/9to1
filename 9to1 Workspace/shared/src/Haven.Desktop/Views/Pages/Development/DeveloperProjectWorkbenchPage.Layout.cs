@@ -66,7 +66,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
         var compactEditorHeader = editorWidth < 460;
         var preview = _workbenchPanel == "preview";
         var details = _workbenchFind || _workbenchLineEndings || _workbenchReview || _manualRecoveryCandidates.Count != 0;
-        var detailsBesideEditor = details && !split && _workbenchWidth - (explorer ? WorkbenchExplorerWidth : 0) >= 900;
+        var detailsBesideEditor = details && !split && _workbenchWidth - (explorer ? WorkbenchExplorerWidth : 0) >= 900
+            && (!_workbenchReview || !_workspaceActive && editorWidth >= 1180);
         var outputVisible = _workspaceActive || ShowsWorkbenchOutput;
         if (TryGetWorkspaceLayoutValue(path, out value)) return true;
         value = path switch
@@ -139,7 +140,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "LayoutFindVisible" => _workbenchFind,
             "LayoutLineEndingsVisible" => _workbenchLineEndings,
             "LayoutReviewVisible" => _workbenchReview,
-            "LayoutEditorBodyColumns" => detailsBesideEditor ? "1fr 320" : "1fr",
+            "LayoutEditorBodyColumns" => detailsBesideEditor ? _workbenchReview ? "1fr 1fr" : "1fr 320" : "1fr",
             "LayoutEditorBodyRows" => details && !detailsBesideEditor ? "1fr 1fr" : "1fr",
             "LayoutEditorDetailsVisible" => details,
             "LayoutEditorDetailsColumn" => detailsBesideEditor ? 1 : 0,

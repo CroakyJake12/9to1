@@ -15,7 +15,8 @@ internal sealed partial class DeveloperWorkforceSession(
     Func<Func<CancellationToken, Task>, CancellationToken, Task> run, Action changed, DesktopCloudModels? cloud,
     DeveloperWorkforceSession.SceneEditor? scene = null)
 {
-    internal sealed record SceneEditor(string Assignment, Func<Target, string, CancellationToken, Proposal?> Validate);
+    internal sealed record SceneEditor(string Assignment, Func<string, string> Describe,
+        Func<Target, string, CancellationToken, Proposal?> Validate);
     internal sealed record Target(Guid? TabId, string Project, string Revision, string? EditablePath, string? Text);
     internal sealed record Seat(Role Role, AppAiModelOption? Model = null, bool Enabled = true)
     {
@@ -161,7 +162,8 @@ internal sealed partial class DeveloperWorkforceSession(
         "WorkforceHasNotice" => _notice.Length > 0,
         "WorkforceReview" => _target != null && !Busy && !_finished,
         "WorkforceSummary" => _target == null ? "" : Summary(),
-        "WorkforceValues" => _source && _target != null ? _target.EditablePath + "\n" + _target.Text :
+        "WorkforceValues" => _source && _target != null ? _target.EditablePath + "\n" +
+            (scene == null ? _target.Text : scene.Describe(_target.Text!)) :
             _draft == null ? "" : string.Join("\n", _draft.Values.Select(v => $"#{v.Id} · {v.Property}   {v.Value}")),
         "WorkforceShowValues" => (_draft != null || _source) && _target != null && !Busy && !_finished,
         "WorkforceBrief" => _brief,
@@ -408,7 +410,8 @@ internal sealed partial class DeveloperWorkforceSession(
                         { message = $"Paused after {step.Title}. {_reports.Count} of {_steps.Length} turns complete."; return; }
                     }
                     _finished = true;
-                    message = _proposal != null ? "Awaiting your review. The draft is unchanged." :
+                    message = _proposal != null ? scene == null ? "Awaiting your review. The draft is unchanged." :
+                        "Review the changes below. The scene is unchanged." :
                         _draft == null && !_source ? "Review complete. No files changed." :
                         "No valid edits to apply. Try a smaller change or a more specific brief.";
                 }

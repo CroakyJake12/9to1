@@ -38,7 +38,7 @@ internal sealed partial class GamesWorkspacePage
         var state = _levelAiState = owner.Factory.Create(context, context);
         var team = new DeveloperWorkforceSession(state, owner.Factory, context, CaptureLevelTarget, ApplyLevelProposalAsync,
             RunLevelTurnAsync, () => _levelAi?.NotifyTeam(), owner.Cloud,
-            new(GamesSceneProposal.Assignment, GamesSceneProposal.Validate));
+            new(GamesSceneProposal.Assignment, GamesSceneProposal.Summary, GamesSceneProposal.Validate));
         _levelAi = new DeveloperSharedAiBarBinding(state, team);
         _levelAi.Attach();
         _levelAi.PropertyChanged += RefreshLevelAssistant;
@@ -181,6 +181,9 @@ internal sealed partial class GamesWorkspacePage
             _canonicalSelectedEntity = _canonicalEntities.FirstOrDefault(e => e.EntityId == pick);
             _hasPicked = _canonicalSelectedEntity != null;
             _canonicalStage = await store.StageAsync(root, _lifetime.Token);
+            // RefreshCanonicalAsync re-reads the project. Present() normally
+            // binds these nodes later, after this action has returned.
+            BindSceneViewport(_canonicalPreviewScene);
             _levelView.FitToScene();
             _canonicalNotice = "Scene saved and staged. Undo restores the previous scene.";
             return (true, _canonicalNotice);
