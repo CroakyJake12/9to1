@@ -108,6 +108,10 @@ internal sealed class InsertMenuContext(BoardsViewModel vm, Popup popup, TextBox
         return _types.Root;
     }
 
+    // Null means the actual destination stage owns the choices. In the type stage, only the
+    // exact retained typed rows participate; Change remains a normal tab-focusable action.
+    internal IEnumerable<Control>? TypeKeyboardChoices => _types?.KeyboardChoices;
+
     internal Control CreateDestination()
     {
         if (Owner is not { } owner) throw new InvalidOperationException("The insert destination has no active owner.");

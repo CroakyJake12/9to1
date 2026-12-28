@@ -109,6 +109,7 @@ internal sealed class InsertTypeCatalogue : ICuiBindingContext, ICuiActionDispat
         value = path switch
         {
             "Rows" => _rows,
+            "HasNoMatches" => !_rows.Any(row => !row.IsHeading),
             "HasPlacement" => _menu.AnchorBlockId is not null && _placement is not null,
             "PlacementLabel" => _placement switch
             {
@@ -150,7 +151,7 @@ internal sealed class InsertTypeCatalogue : ICuiBindingContext, ICuiActionDispat
             void Reconcile()
             {
                 if (_disposed) return;
-                var chosen = row.IsKeyboardFocusWithin || row.IsPointerOver;
+                var chosen = row.IsEffectivelyEnabled && (row.IsKeyboardFocusWithin || row.IsPointerOver);
                 ToolbarBuilder.SetQuietToolbarControl(row, chosen, "Boards insertion type state", _paletteOwner);
                 CuiPropertyPresentation.SetSelected(row, chosen);
             }
@@ -159,11 +160,30 @@ internal sealed class InsertTypeCatalogue : ICuiBindingContext, ICuiActionDispat
             row.LostFocus += (_, _) => Reconcile();
             row.PointerEntered += (_, _) => Reconcile();
             row.PointerExited += (_, _) => Reconcile();
-            InsertMenuContext.AttachRowCues(row);
+            // Unavailable types remain disabled, but the real unavailable reason is still discoverable.
+            if (!row.IsEnabled) ToolTip.SetShowOnDisabled(row, true);
+            else InsertMenuContext.AttachRowCues(row);
         }
         foreach (var change in buttons.Where(button => AutomationProperties.GetName(button) == "Change the insert destination"))
-            ToolbarBuilder.SetQuietToolbarControl(change, false, "Boards insert destination change", _paletteOwner);
+        {
+            // A separate destination action is reachable with Tab/click, not mistaken for the first
+            // keyboard type choice. Keep its focus legible without resizing the inline header.
+            void Reconcile()
+            {
+                if (_disposed) return;
+                var chosen = change.IsKeyboardFocusWithin || change.IsPointerOver;
+                ToolbarBuilder.SetQuietToolbarControl(change, chosen, "Boards insert destination change", _paletteOwner);
+                CuiPropertyPresentation.SetSelected(change, chosen);
+            }
+            Reconcile();
+            change.GotFocus += (_, _) => Reconcile();
+            change.LostFocus += (_, _) => Reconcile();
+            change.PointerEntered += (_, _) => Reconcile();
+            change.PointerExited += (_, _) => Reconcile();
+        }
     }
+
+    internal IReadOnlyList<Button> KeyboardChoices => _disposed ? [] : _choiceControls;
 
     internal Task WhenActionsIdleAsync() => _loader.WhenActionsIdleAsync();
 

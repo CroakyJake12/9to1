@@ -112,7 +112,7 @@ public static class ToolbarBuilder
         {
             if (args.Handled || !popup.IsOpen || args.KeyModifiers != KeyModifiers.None) return;
             if (args.Key == Key.Escape) { context.Close(); button.Focus(); args.Handled = true; return; }
-            var choices = list.GetVisualDescendants().OfType<Control>()
+            var choices = (context.TypeKeyboardChoices ?? list.GetVisualDescendants().OfType<Control>())
                 .Where(item => item is Button or MenuItem && item.IsEffectivelyEnabled &&
                     item.IsEffectivelyVisible && item.IsHitTestVisible && item.Focusable).ToArray();
             if (choices.Length == 0) return;

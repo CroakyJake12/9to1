@@ -8,10 +8,14 @@
       <If Condition="{Binding HasPlacement}">
         <Container Type="Horizontal Stack" ID="InsertTypePlacement" CellGap="8" Margin="0 0 0 6" Background="Transparent">
           <Text Text="{Binding PlacementLabel}" FontSize="11" FontWeight="SemiBold"
-                Foreground="{Resource CuiAccentBrush}" VerticalAlignment="Center" />
+                Foreground="{Resource CuiTextBrush}" VerticalAlignment="Center" />
           <Button ID="InsertTypeChange" Content="Change" AccessibleName="Change the insert destination"
                   Action="ChangeInsertDestination" Background="Transparent" BorderWidth="0" Padding="6 2" FontSize="11" />
         </Container>
+      </If>
+      <If Condition="{Binding HasNoMatches}">
+        <Text ID="InsertTypeEmpty" Text="No matching blocks or styles." FontSize="12"
+              Foreground="{Resource CuiTextSoftBrush}" Margin="8 8 8 4" TextWrapping="Wrap" />
       </If>
       <!-- Each row is a typed immutable admission snapshot. The owning host retains and checks its
            exact opening, content version, document/page, anchor owner, and placement at activation. -->
