@@ -73,7 +73,7 @@ public sealed partial class WritePage
         PublishSharedInkStyle();
         if (!_sharedInkEntries.TryGetValue(page.Id, out var entry) || !entry.Page || !entry.Input.CanDraw)
         {
-            var reason = entry?.Input.Status ?? "This page is unavailable for drawing.";
+            var reason = entry is null ? "This page is unavailable for drawing." : DrawingStatus(entry.Input);
             StopInk();
             _route.SetStatus(reason);
             return;
@@ -168,7 +168,7 @@ public sealed partial class WritePage
         {
             if (!probe.Refresh())
             {
-                LastSharedInkError = probe.LastError; _route.SetStatus(probe.Status); return;
+                LastSharedInkError = probe.LastError; _route.SetStatus(DrawingStatus(probe)); return;
             }
         }
         if (!CanEditSharedInk || !ReferenceEquals(editor, _route.SharedInkEditor)
@@ -176,6 +176,12 @@ public sealed partial class WritePage
         if (!_route.InsertSharedInkDrawing()) return;
         await SaveAsync("Inserted shared drawing");
     });
+
+    // Keep the actual native exception in LastSharedInkError; the status bar is
+    // a short user-facing message, not a place for a full loader search trace.
+    private static string DrawingStatus(CanvasSharedInkInput input) => input.LastError is DllNotFoundException
+        ? "Drawing is unavailable: the native drawing library could not be loaded."
+        : input.Status;
 
     private bool CanEditSharedInk => CanPublishOriginal && _route.CanDraw && !_busy && !_closePreparing && Document is not null
         && Volatile.Read(ref _saveRunning) == 0;
@@ -263,8 +269,9 @@ public sealed partial class WritePage
                         // a later successful stroke must not erase that original failure.
                         if (input.PendingSubmission is { } actual && _sharedInkSubmissions.Add(actual))
                             RunOriginalEvent(() => actual);
+                        if (input.LastError is { } originalError) LastSharedInkError = originalError;
                         if (ReferenceEquals(editor, _route.SharedInkEditor) && (pageLayer ? _route.PageDrawingId == id : editor.SelectedBlockId == id))
-                            _route.SetStatus(input.Status);
+                            _route.SetStatus(DrawingStatus(input));
                         _sharedInkToolBindings?.Notify();
                     });
                     entry = new(editor, host, input, pageLayer);
