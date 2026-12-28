@@ -47,6 +47,7 @@
     <Action name="NewChat" command="spaces.new-chat" parameter="{Binding selection.id}" />
     <Action name="OpenConversation" command="spaces.open-conversation" parameter="{Binding conversation.openIntent}" />
     <Action name="OpenSidebarItem" command="spaces.open-sidebar-item" parameter="{Binding item.sidebarItemId}" />
+    <Action name="OpenTeamChat" command="spaces.open-team-chat" parameter="{Binding selection.id}" />
     <Action name="OpenGroups" command="spaces.open-groups" parameter="{Binding selection.id}" />
     <Action name="OpenSpecialists" command="spaces.open-specialists" parameter="{Binding selection.id}" />
     <Action name="ToggleSidebar" command="spaces.toggle-sidebar" />
@@ -156,6 +157,15 @@
               resolve stays visible but explicitly not actionable.
             -->
             <Container id="space-organisation-destinations" Type="Vertical Stack" CellGap="0" IsVisible="{Binding spaces.hasOrganisationDestinations}">
+              <Button id="space-team-chat" action="OpenTeamChat" accessible-name="Open multi-agent Team chat" Selected="{Binding spaces.teamChatSelected}" SelectionRole="Navigation" HorizontalContentAlignment="Stretch" MinHeight="{Binding spaces.navRowHeight}" Height="{Binding spaces.navRowHeight}" Padding="10 6" BorderWidth="0" CornerRadius="9" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}">
+                <Container id="space-team-chat-row" Type="Grid" ColumnSizes="16 1fr" CellGap="10">
+                  <Image id="space-team-chat-icon" Source="icon:space-chat" Width="16" Height="16" VerticalAlignment="Center" />
+                  <Container id="space-team-chat-label-host" Column="1" Type="Overlay">
+                    <If Condition="{Binding spaces.teamChatSelected}"><Text id="space-team-chat-label-selected" Text="Team chat" FontSize="14" FontRole="SelectedNavigation" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" /></If>
+                    <If Condition="!{Binding spaces.teamChatSelected}"><Text id="space-team-chat-label" Text="Team chat" FontSize="14" FontRole="Navigation" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" /></If>
+                  </Container>
+                </Container>
+              </Button>
               <Button id="space-chat-groups" action="OpenGroups" accessible-name="Inspect Chat groups in this Space" Selected="{Binding spaces.groupsSelected}" SelectionRole="Navigation" HorizontalContentAlignment="Stretch" MinHeight="{Binding spaces.navRowHeight}" Height="{Binding spaces.navRowHeight}" Padding="10 6" BorderWidth="0" CornerRadius="9" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}">
                 <Container Type="Grid" ColumnSizes="16 1fr" CellGap="10">
                   <Image Source="icon:messages-square" Width="16" Height="16" VerticalAlignment="Center" />

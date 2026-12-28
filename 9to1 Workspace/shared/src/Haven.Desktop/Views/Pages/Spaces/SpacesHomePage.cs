@@ -454,6 +454,8 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
         if (TryGetTaskSidebarValue(path, out value)) return true;
         if (path == "spaces.hasOrganisationDestinations")
         { value = _workspaceCommandHost is not null && _controller.State.Selection is { } selection && SupportsOrganisationDestinations(selection.Id); return true; }
+        if (path == "spaces.teamChatSelected")
+        { value = _spaceWorkspace?.Content is Haven.Desktop.Views.Pages.Chat.ChatSpacePage; return true; }
         if (path is "spaces.groupsSelected" or "spaces.specialistsSelected")
         { value = _spaceWorkspace?.Content is SpacesOrganisationPage organisation && organisation.Kind ==
             (path == "spaces.groupsSelected" ? SpacesOrganisationKind.Groups : SpacesOrganisationKind.Specialists); return true; }
@@ -557,7 +559,7 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
         lock (_gate)
             return command.StartsWith("spaces.tasks.", StringComparison.Ordinal) ? IsTaskSidebarActionAvailable(command) :
                 CanAdmitHomeMutation() && _bindings.IsActionAvailable(command) == true &&
-                (command is not ("spaces.open-groups" or "spaces.open-specialists") ||
+                (command is not ("spaces.open-team-chat" or "spaces.open-groups" or "spaces.open-specialists") ||
                  _workspaceCommandHost is not null && _controller.State.Selection is { } selected && SupportsOrganisationDestinations(selected.Id)) &&
                 (command is not ("spaces.search-conversations" or "spaces.clear-conversation-search") ||
                  (_conversationSearchProvider is not null && _controller.State.Selection is not null));
@@ -673,6 +675,7 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
                     throw new InvalidOperationException("No Spaces workspace host is available to start a conversation.");
                 await original.AwaitAsync(InvokeOriginalSource(() => newChatHost("spaces.new-chat", id, token, null))).ConfigureAwait(false);
                 break;
+            case "spaces.open-team-chat":
             case "spaces.open-groups":
             case "spaces.open-specialists":
                 if (_workspaceCommandHost is not { } organisationHost)
