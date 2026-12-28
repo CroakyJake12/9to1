@@ -17,7 +17,7 @@ internal sealed partial class DeveloperWorkforceSession
     internal sealed class WorktreePolicies : IHomeActionPolicySource
     {
         public HomePermissionActionPolicy? TryGet(string appId, string actionId) =>
-            appId == "dev" && actionId is "dev.workforce.apply" or "dev.workforce.publish"
+            appId == "dev" && actionId is "dev.workforce.apply" or "dev.workforce.publish" or "dev.workforce.suggest"
                 ? new(Risk.High, actionId == "dev.workforce.apply", false, RequiresPerActionApproval: true) : null;
     }
 
@@ -49,6 +49,7 @@ internal sealed partial class DeveloperWorkforceSession
         private Binding? Model => _selected > 0 && _selected <= _models.Length ? _models[_selected - 1] : null;
         private bool RouteCurrent => TaskState != null && Model?.Stamp == TaskState.RouteStamp && Model.Model.Id == TaskState.Model;
         internal Run? TaskState { get; private set; }
+        internal DeveloperWorkforceJournal.Suggestion? Suggestion { get; private set; }
         internal string Folder { get; set; } = "";
         internal string Files { get; set; } = "";
         internal string Brief { get; set; } = "";
@@ -80,6 +81,7 @@ internal sealed partial class DeveloperWorkforceSession
             return command switch
             {
                 "refresh" => true,
+                "adopt" => TaskState == null && Suggestion != null,
                 "inspect" => Loaded && TaskState == null && Model != null && !string.IsNullOrWhiteSpace(Brief) &&
                     !string.IsNullOrWhiteSpace(Folder) && !string.IsNullOrWhiteSpace(Files),
                 "start" => TaskState is { Phase: Phase.Scope or Phase.Plan or Phase.Built, Attempts: < 10 } && RouteCurrent,
@@ -122,6 +124,7 @@ internal sealed partial class DeveloperWorkforceSession
             await ActorAsync(token);
             _journal ??= new DeveloperWorkforceJournal(profile);
             TaskState = _journal.Read();
+            Suggestion = _journal.ReadSuggestion();
             var stamp = TaskState?.RouteStamp ?? Model?.Stamp;
             _models = local.Where(m => m.IsLocal && m.IsAvailable).Select(m => new Binding(m, null))
                 .Concat(remote.Select(r => new Binding(r.Option, r)))
@@ -159,6 +162,14 @@ internal sealed partial class DeveloperWorkforceSession
                 if (command == "refresh") { await RefreshAsync(token); return; }
                 await ActorAsync(token);
                 var journal = _journal!;
+                if (command == "adopt" && Suggestion is { } suggested && TaskState == null)
+                {
+                    journal.AcceptSuggestion(suggested);
+                    Brief = suggested.Brief;
+                    Suggestion = null;
+                    Status = "Review the proposed task and choose its source before sending.";
+                    return;
+                }
                 using var lease = journal.Acquire();
                 journal.DemandCurrent(TaskState);
                 if (command == "inspect")

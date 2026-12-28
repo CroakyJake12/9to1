@@ -80,7 +80,7 @@ public sealed partial record DeveloperWorkforceWorktree(string Root, string Bran
 
     private static string SourcePath(string root, string path)
     {
-        Require(path.Length is > 0 and <= 340 && (path.EndsWith(".cs", StringComparison.Ordinal) ||
+        Require(path.Length is > 0 and <= 340 && !Path.IsPathRooted(path) && !path.Contains('\\') && (path.EndsWith(".cs", StringComparison.Ordinal) ||
             path.EndsWith(".cui", StringComparison.Ordinal)) && !path.Any(char.IsControl) &&
             !path.Split('/').Any(p => p.StartsWith('.') || p.Equals("tests", StringComparison.OrdinalIgnoreCase)) &&
             path == NormalizeAndValidateRelativePath(root, path),
@@ -116,6 +116,7 @@ public sealed partial record DeveloperWorkforceWorktree(string Root, string Bran
             var spec = Regex.Match(row, @"^([^:]+)(?::([1-9][0-9]{0,6})-([1-9][0-9]{0,6}))?$", RegexOptions.CultureInvariant);
             Require(spec.Success, "Use a relative path or a line range such as View.cs:10-25.");
             var file = spec.Groups[1].Value;
+            _ = SourcePath(root, file);
             Require(parts.All(part => part.Path != file), "Give each source file one range.");
             Require(await GitAsync(root, token, "ls-files", "-v", "--", file) == "H " + file, "Choose an ordinary tracked file in the worktree.");
             var content = Read(root, file);

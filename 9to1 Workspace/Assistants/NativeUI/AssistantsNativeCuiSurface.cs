@@ -524,7 +524,13 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
                 if (_spaceChrome is { } chrome && ReferenceEquals(parameter, chrome))
                     await SourceAsync(() => chrome.BrowseAsync(token).AsTask());
                 break;
-            case "assistants.project.newtask": await BeginProjectSelectionAsync(false, token); break;
+            case "assistants.build.inspect" or "assistants.build.run" or "assistants.build.stop" or "assistants.build.save" or "assistants.build.close":
+                await UseBuildAsync(command, token);
+                break;
+            case "assistants.project.newtask":
+                if (Bindings.ProfileVisible) PublishSynchronous(Bindings.ShowWork);
+                await BeginProjectSelectionAsync(false, token);
+                break;
             case "assistants.resources.add": await BeginConfigurationProjectPreferenceAsync(null, token); break;
             case "assistant.library.advance": await AdvanceLibraryAsync(token); break;
             case "assistants.configuration.capabilities.read": await ReadConfigurationCapabilitiesAsync(token); break;

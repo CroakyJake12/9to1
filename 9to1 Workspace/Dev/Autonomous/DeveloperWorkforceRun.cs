@@ -98,7 +98,7 @@ public sealed record DeveloperWorkforceRun(Guid Id, long Revision, DeveloperWork
 
 /// <summary>Profile-local revisioned journal. Competing tabs may inspect a
 /// task, but a stale tab cannot dispatch another turn or overwrite the latest state.</summary>
-public sealed class DeveloperWorkforceJournal
+public sealed partial class DeveloperWorkforceJournal
 {
     private readonly string _root;
     private readonly string _file;

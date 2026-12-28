@@ -166,6 +166,12 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
             { actualSurface.BindOriginalGeneratedUiHost(generated); return true; });
             if (_attachmentPicker is { } picker) Acquire(original, () =>
             { actualSurface.BindOriginalAttachmentPicker(picker); return true; });
+            Acquire(original, () =>
+            {
+                actualSurface.BindBuildTools(OperatingSystem.IsLinux() ? BuildOperationAsync : null,
+                    _provider.GetService<HavenOS.Apps.Assistants.Contracts.IAssistantOriginalDevelopmentOwner>() != null);
+                return true;
+            });
             Acquire(original, () => { actualSurface.BindLibraryReview(ReviewLibraryAsync, PresentToolSetupAsync); return true; });
             await MountSetupBarAsync(original, actualSurface, token);
             var conversation = Acquire(original, () => AttachConversation(actualSurface));

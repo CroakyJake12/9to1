@@ -66,15 +66,21 @@
             <Text Text="{Binding TeamNotice}" IsVisible="{Binding TeamShowNotice}" Role="status" TextWrapping="Wrap" FontSize="13" FontWeight="600" VerticalAlignment="Center" />
             <Button Column="1" Content="Refresh" Action="dev.workforce.refresh" IsVisible="{Binding TeamIdle}" CornerRadius="18" MinHeight="34" />
           </Container>
+          <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding TeamHasSuggestion}" Padding="18" CornerRadius="18" Background="{Resource CuiPanelBrush}">
+            <Text Text="{Binding TeamSuggestionTitle}" FontSize="16" FontWeight="750" />
+            <Text Text="{Binding TeamSuggestion}" TextWrapping="Wrap" />
+            <Text Text="Archive the current task before using this brief." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding TeamSuggestionPending}" />
+            <Button Action="dev.workforce.adopt" Content="Use as brief" IsVisible="{Binding TeamCanAdopt}" HorizontalAlignment="Left" />
+          </Container>
           <Container Type="Vertical Stack" CellGap="13" IsVisible="{Binding TeamSetup}" Padding="22" CornerRadius="20" Background="{Resource CuiPanelBrush}">
             <Text Text="New task" FontSize="19" FontWeight="750" />
             <Text Text="Linked Git worktree" FontWeight="700" FontSize="13" />
             <Input id="team-tree" Type="Text" MinHeight="40" Padding="12 9" CornerRadius="11" Value="{Binding TeamPath}" IsEnabled="{Binding TeamIdle}" AccessibleName="Linked Git worktree path" PlaceholderText="Absolute path to a clean checkout on a feature branch" />
             <Text Text="Source files" FontSize="13" FontWeight="700" />
             <Text Text="One relative C# or CUI path per line. For a large file, add a range such as Main.cui:12-34." Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" FontSize="12" />
-            <Input id="team-scope" Type="Text" Multiline="True" MinHeight="72" Padding="12 9" CornerRadius="11" IsEnabled="{Binding TeamIdle}" Value="{Binding TeamFiles}" AccessibleName="Source files and line ranges" PlaceholderText="Choose up to five files" />
+            <Input id="team-scope" Type="Text" Multiline="True" TextWrapping="Wrap" MinHeight="72" Padding="12 9" CornerRadius="11" IsEnabled="{Binding TeamIdle}" Value="{Binding TeamFiles}" AccessibleName="Source files and line ranges" PlaceholderText="Choose up to five files" />
             <Text Text="Task" FontWeight="700" FontSize="13" />
-            <Input id="team-objective" Type="Text" Multiline="True" MinHeight="76" Padding="12 9" CornerRadius="11" IsEnabled="{Binding TeamIdle}" Value="{Binding TeamBrief}" AccessibleName="Workforce brief" PlaceholderText="What should change and how will you check it?" />
+            <Input id="team-objective" Type="Text" Multiline="True" TextWrapping="Wrap" MinHeight="76" Padding="12 9" CornerRadius="11" IsEnabled="{Binding TeamIdle}" Value="{Binding TeamBrief}" AccessibleName="Workforce brief" PlaceholderText="What should change and how will you check it?" />
             <Text Text="Team model" FontWeight="700" FontSize="13" />
             <Input id="team-route" Type="Select" ItemsSource="{Binding TeamModels}" SelectedIndex="{Binding TeamModel, mode=TwoWay, type=int}" IsEnabled="{Binding TeamIdle}" AccessibleName="Model for the coordinator, developer and reviewer" MinHeight="38" />
             <Container Type="Wrap" CellGap="14">

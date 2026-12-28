@@ -69,9 +69,11 @@ public sealed partial class AssistantConversationPresentation
             : new AssistantMessagePresentation(id, observed.Agent ?? "Assistant", "");
         var replacement = observed.Kind switch
         {
-            ChatStreamEventKind.AssistantStarted => current with { RoleLabel = observed.Agent ?? "Assistant" },
-            ChatStreamEventKind.AssistantDelta => current with { Content = current.Content + observed.Delta },
-            ChatStreamEventKind.ThinkingDelta => current with { Thinking = current.Thinking + observed.Thinking },
+            ChatStreamEventKind.AssistantStarted => current with { RoleLabel = observed.Agent ?? "Assistant", Activity = "Thinking…" },
+            ChatStreamEventKind.AssistantDelta => current with { Content = current.Content + observed.Delta,
+                Activity = current.Activity == "Thinking…" ? "" : current.Activity },
+            ChatStreamEventKind.ThinkingDelta => current with { Thinking = current.Thinking + observed.Thinking,
+                Activity = current.Activity == "Thinking…" ? "" : current.Activity },
             ChatStreamEventKind.ToolActivity when observed.ToolActivity is { } activity => current with
             { Activity = $"{activity.Title}: {activity.Detail}" },
             ChatStreamEventKind.PermissionRequired => current with { Activity = "Waiting for an authorized approval." },

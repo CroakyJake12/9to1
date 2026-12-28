@@ -104,6 +104,9 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         var previous = _snapshot.SelectedAssistant;
         var selectionChanged = previous?.Identity != snapshot.SelectedAssistant?.Identity ||
             previous?.Configuration.Model != snapshot.SelectedAssistant?.Configuration.Model;
+        if (selectionChanged || previous?.Revision != snapshot.SelectedAssistant?.Revision ||
+            !ReferenceEquals(_snapshot.ConversationBinding, snapshot.ConversationBinding))
+            _buildReview = null;
         _snapshot = snapshot;
         if (previous?.Identity != snapshot.SelectedAssistant?.Identity || previous?.Revision != snapshot.SelectedAssistant?.Revision ||
             !ReferenceEquals(_compatiblePending, snapshot.DeclinedPendingConversations))
@@ -197,6 +200,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     public void SelectModel(AssistantModelChoice choice)
     {
         if (!_snapshot.Models.Contains(choice)) throw new InvalidOperationException("Choose a currently available model.");
+        if (_selectedModel != choice) _buildReview = null;
         _selectedModel = choice; Refresh();
     }
 
@@ -298,7 +302,9 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         _publish(() =>
         {
             if (!Current || _branchBusy) return;
-            if (path == "Prompt" && ProfileVisible && value is string input)
+            if (path == "BuildGoal" && value is string goal && !_buildBusy && _buildReview is { Disclosure: not null })
+            { BuildGoal = goal; Set("BuildGoal", goal); accepted = true; }
+            else if (path == "Prompt" && ProfileVisible && value is string input)
             {
                 if (_startingProfile) return;
                 _profilePrompt = input;
@@ -347,7 +353,12 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         "assistants.spaces.browse" => _spaceNavigationTarget?.CanBrowse == true,
         "assistants.navigation.close" => IsAssistantNavigationOpen,
         "assistants.workspace.toggle" => _route == "work" && _snapshot.SelectedAssistant is not null,
-        "assistants.project.newtask" => CanNewConversation && !_projectBusy,
+        "assistants.build.inspect" => _hasBuildTools && CanNewConversation && _snapshot.ConversationBinding != null && _selectedModel != null,
+        "assistants.build.run" => _hasBuildTools && CanNewConversation && _buildReview is { Disclosure: not null, Proposal: null },
+        "assistants.build.save" => _hasBuildTools && CanNewConversation && _buildReview?.Proposal != null,
+        "assistants.build.stop" => _buildBusy,
+        "assistants.build.close" => !_buildBusy && _buildReview != null,
+        "assistants.project.newtask" => _hasProjectOwner && CanNewConversation && !_projectBusy,
         "assistants.development.open" => _hasDevelopmentRoute && _snapshot.ConversationBinding is not null && _snapshot.Work?.Controls?.CanonicalTaskContext is not null && !Busy && !_projectBusy,
         "assistants.project.choose" => !_hasPendingProjectSubmission && _projectChooserVisible && _projectRows.Count != 0 &&
             _publishedProjectSearchRevision == _projectSearchRevision && !_projectBusy && !Busy,
@@ -555,7 +566,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         });
     }
 
-    private bool Busy => _libraryBusy || _startingProfile || _conversationSearchBusy || _branchBusy || _attachmentBusy || _snapshot.IsLoading || _snapshot.IsSaving || _configurationInitializationBusy || _configurationModelsBusy;
+    private bool Busy => _buildBusy || _libraryBusy || _startingProfile || _conversationSearchBusy || _branchBusy || _attachmentBusy || _snapshot.IsLoading || _snapshot.IsSaving || _configurationInitializationBusy || _configurationModelsBusy;
     private bool CanNewConversation => _snapshot.SelectedAssistant is { Configuration.Enabled: true, Configuration.Archived: false } && !Busy && !_streaming;
     private bool CanStopOriginalReply => _streaming && !_replyStopPending && !Busy &&
         _originalChatStopObservation is { } actual && _snapshot.ConversationBinding is { } current &&
@@ -711,6 +722,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     {
         RefreshTaskProgress();
         RefreshAttachments();
+        RefreshBuild();
         var selected = _snapshot.SelectedAssistant;
         var configuration = _draft?.Configuration;
         var usable = !_unavailable && Current && !_snapshot.IsRetiring;

@@ -107,9 +107,10 @@ public sealed partial class AssistantsCuiBindings
                 {
                     "Id" => row.Id,
                     "Label" => row.Label,
+                    "Selected" => _selectedModel != null && SameModelIdentity(row.Original, _selectedModel),
                     _ => null
                 };
-                return path is "Id" or "Label";
+                return path is "Id" or "Label" or "Selected";
             case EffortRow row when ContainsOriginalRow(row, "EffortChoices"):
                 value = path switch
                 {

@@ -122,7 +122,7 @@
             <Text Text="Conversation model" FontSize="14" FontWeight="SemiBold" />
             <Container Type="Wrap" VerticalScrolling="True" HorizontalScrolling="False" MaxHeight="160" CellGap="6" Active="{Binding HasModels}">
               <Repeat Source="{Binding Models}" As="model" Key="{Binding model.Id}">
-                <Button action="ChooseModel" Text="{Binding model.Label}" Interactive="{Binding CanChooseModel}" Padding="10,7" CornerRadius="12" FontSize="12" FontWeight="SemiBold" />
+                <Button action="ChooseModel" Text="{Binding model.Label}" Selected="{Binding model.Selected}" Interactive="{Binding CanChooseModel}" Padding="10,7" CornerRadius="12" FontSize="12" FontWeight="SemiBold" />
               </Repeat>
             </Container>
           </Container>
@@ -141,13 +141,26 @@
           <Container id="assistant-work-tools-card" Type="Vertical Stack" CellGap="8" Padding="4,8">
             <Text FontSize="16" FontRole="SectionTitle" Text="Tools and resources" Margin="0,12,0,0" />
             <Container Orientation="Horizontal" AccessibleName="Assistant actions" Type="Wrap">
-              <Button id="new-project-task" action="assistants.project.newtask" Margin="0,0,8,8" Interactive="{Binding CanNewProjectTask}">New project Task</Button>
+              <Button id="new-assistant-task" action="assistants.task.new" Margin="0,0,8,8" Interactive="{Binding CanNewConversation}">New task</Button>
+              <Button id="assistant-build-check" action="assistants.build.inspect" Active="{Binding ShowBuildTools}" Interactive="{Binding CanCheckBuild}" Margin="0,0,8,8">Check Build</Button>
+              <Button id="new-project-task" Active="{Binding ShowProjectTasks}" action="assistants.project.newtask" Margin="0,0,8,8" Interactive="{Binding CanNewProjectTask}">New project Task</Button>
               <Button id="open-assistant-dev" Active="{Binding CanOpenDevelopment}" action="assistants.development.open" Margin="0,0,8,8" Interactive="{Binding CanOpenDevelopment}">Open current Task in Dev</Button>
               <Button action="assistants.work.refresh" Margin="0,0,8,8" Interactive="{Binding CanRefreshWork}">Current work</Button>
               <Button action="assistants.proactivity.configure" Active="{Binding CanConfigureProactivity}" Margin="0,0,8,8" Interactive="{Binding CanConfigureProactivity}">Check-ins</Button>
               <Button action="assistants.computer.open" Margin="0,0,8,8" Interactive="{Binding CanOpenMiniComputer}">Mini Computer</Button>
             </Container>
-            <Button action="assistants.project.pending.read" Interactive="{Binding CanReadCompatiblePending}">Saved pending project creations</Button>
+            <Container id="build-tools" Type="Vertical Stack" Active="{Binding BuildCheckOpen}" Padding="14" CornerRadius="16" CellGap="10" Background="{Resource CuiPanelBrush}">
+              <Text Text="Workforce checkpoint" FontSize="15" FontWeight="750" />
+              <Text Text="{Binding BuildStatus}" TextWrapping="Wrap" FontSize="13" Role="status" />
+              <Text Text="{Binding BuildScope}" Active="{Binding BuildHasScope}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+              <Input id="assistant-build-goal" Type="Text" Value="{Binding BuildGoal}" Multiline="True" TextWrapping="Wrap" MinHeight="84" AccessibleName="Task for this assistant" Active="{Binding BuildCanRun}" />
+              <Text Text="{Binding BuildNext}" Active="{Binding BuildHasNext}" TextWrapping="Wrap" FontSize="13" />
+              <Button Action="assistants.build.run" Active="{Binding BuildCanRun}" Content="{Binding BuildRoute}" AccentRole="Primary" />
+              <Button Action="assistants.build.save" Active="{Binding BuildCanSend}" Content="Send brief to Build" AccentRole="Primary" />
+              <Button Action="assistants.build.stop" Active="{Binding BuildCanStop}" Content="Stop" />
+              <Button Action="assistants.build.close" Active="{Binding BuildCanClose}" Content="Close check" Chromeless="True" />
+            </Container>
+            <Button Active="{Binding ShowProjectTasks}" action="assistants.project.pending.read" Interactive="{Binding CanReadCompatiblePending}">Saved pending project creations</Button>
           </Container>
           <Container Type="Vertical Stack" CellGap="8" Padding="4,8" Active="{Binding HasCompatiblePendingCreations}">
             <Text FontSize="16" FontWeight="850">Paused project creation</Text>
