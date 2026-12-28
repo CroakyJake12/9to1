@@ -65,8 +65,42 @@ public sealed class HomeAppAiServices : IAppAiCoordinatorFactory, IDulcheAppClie
             client, this, null, this, client, _invocations));
     }
 
+    // This single function records a proposed diff. It cannot edit files or
+    // dispatch arbitrary app tools. The worktree owner validates every hunk
+    // and separately obtains an exact action decision before applying it.
+    public sealed class WorkforceProposal
+    {
+        public bool Called { get; internal set; }
+        internal static OllamaToolDefinition Definition => new("propose_source_edits",
+            "Send exact replacements for human review. No file will change.",
+            new Dictionary<string, object>(), ["edits"], JsonSerializer.SerializeToElement(new
+            {
+                type = "object", additionalProperties = false, required = new[] { "edits" },
+                properties = new { edits = new
+                {
+                    type = "array", minItems = 1, maxItems = 12,
+                    items = new
+                    {
+                        type = "object", additionalProperties = false, required = new[] { "file", "before", "after" },
+                        properties = new { file = new { type = "integer", minimum = 1, maximum = 5 },
+                            before = new { type = "string" }, after = new { type = "string" } }
+                    }
+                } }
+            }));
+    }
+
+    public FloatingAiBarState CreateWorktreeTurn(IAppAiContext context, IAppAiActions actions,
+        AppAiModelOption option, string modelName, string reviewedPrompt, Func<CancellationToken, Task<IDisposable>> admit,
+        int budget, WorkforceProposal? proposal)
+    {
+        if (budget is < 128 or > 2048) throw new ArgumentOutOfRangeException(nameof(budget));
+        var client = new ReviewedTurn(_providers, option, modelName, reviewedPrompt, admit, budget, proposal);
+        return new(new AppAiCoordinator(new RegisteringContext(this, context, actions), actions, this,
+            client, this, null, this, client, _invocations));
+    }
+
     private sealed class ReviewedTurn(IModelProviderRegistry providers, AppAiModelOption selected, string name,
-        string reviewed, Func<CancellationToken, Task<IDisposable>> admit) : IDulcheAppClient, IAppAiModelPicker
+        string reviewed, Func<CancellationToken, Task<IDisposable>> admit, int? budget = null, WorkforceProposal? proposal = null) : IDulcheAppClient, IAppAiModelPicker
     {
         private int _used;
         public ValueTask<IReadOnlyList<AppAiModelOption>> GetModelsAsync(CancellationToken token) =>
@@ -88,9 +122,29 @@ public sealed class HomeAppAiServices : IAppAiCoordinatorFactory, IDulcheAppClie
             var provider = providers.GetRequired(selected.ProviderId);
             if (provider.IsLocal || provider.Id != selected.ProviderId) throw new UnauthorizedAccessException();
             var effort = Enum.TryParse<EffortLevel>(prompt.ModelSelection.Effort, true, out var value) ? value : EffortLevel.Medium;
-            var answer = await provider.CompleteAsync(new OllamaChatRequest(name,
-                [new OllamaMessage("user", reviewed)], effort, prompt.SystemInstructions), token).ConfigureAwait(false);
-            yield return new(answer);
+            var options = budget is null ? null : new GenerationOptions(Temperature: .15) { OutputTokenLimit = budget };
+            if (options != null && prompt.Context.SurfaceId != "build-workforce")
+                throw new UnauthorizedAccessException();
+            if (proposal is null)
+            {
+                var answer = await provider.CompleteAsync(new OllamaChatRequest(name,
+                    [new OllamaMessage("user", reviewed)], effort, prompt.SystemInstructions, Options: options), token).ConfigureAwait(false);
+                yield return new(answer);
+            }
+            else
+            {
+                var tool = WorkforceProposal.Definition;
+                var answer = await provider.ChatWithToolsAsync(new OllamaToolRequest(name,
+                    [new OllamaToolTurn("user", reviewed)], [tool], effort, prompt.SystemInstructions, options), token).ConfigureAwait(false);
+                if (answer.ToolCalls.Count == 0) yield return new(answer.Content);
+                else if (answer.ToolCalls is [{ } call] && call.Name == tool.Name && call.Arguments.Count == 1 &&
+                    call.Arguments.TryGetValue("edits", out var edits) && edits.ValueKind == JsonValueKind.Array)
+                {
+                    proposal.Called = true;
+                    yield return new(JsonSerializer.Serialize(new { edits }));
+                }
+                else throw new InvalidDataException("Only a single proposal is expected from the developer.");
+            }
             yield return new(string.Empty, IsFinal: true);
         }
     }

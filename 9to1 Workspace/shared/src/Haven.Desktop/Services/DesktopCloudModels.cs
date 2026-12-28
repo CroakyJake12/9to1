@@ -85,7 +85,26 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
         return capacity is > 0 ? Math.Min(capacity.Value, requested) : requested;
     }
 
-    internal sealed record Choice(AppAiModelOption Option, string Name, string Endpoint, DateTimeOffset Revision);
+    internal sealed record Choice(AppAiModelOption Option, string Name, string Endpoint, DateTimeOffset Revision)
+    {
+        internal int? Capacity { get; init; }
+        internal int? Budget { get; init; }
+    }
+
+    internal async Task CheckBudgetAsync(Choice choice, string prompt, int outputTokens, CancellationToken ct)
+    {
+        await CheckAsync(ct, true);
+        var key = HomeModelContextPolicyRepository.ProfileKey(profile,
+            new ModelIdentity(choice.Option.ProviderId, choice.Name).StableKey);
+        var repository = new HomeModelContextPolicyRepository(services.GetRequiredService<IHomeCoreStateStore>());
+        var saved = await repository.GetAsync(key, ct);
+        var limit = saved is not null && HomeModelContextPolicy.AppliesTo(saved, choice.Capacity, true)
+            ? saved.EffectiveTokens : choice.Budget ?? choice.Capacity;
+        // A conservative byte bound also reserves space for instructions and
+        // the function schema. Do not infer the provider maximum from a budget.
+        if (limit.HasValue && (long)System.Text.Encoding.UTF8.GetByteCount(prompt) + outputTokens + 1800 > limit.Value)
+            throw new InvalidDataException("Choose shorter excerpts or review this model’s context limit.");
+    }
 
     private async Task<IReadOnlyList<Choice>> ModelsAsync(ProviderConfiguration cfg, CancellationToken ct)
     {
@@ -98,7 +117,8 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
                 !string.IsNullOrWhiteSpace(m.Name) && m.Name.Length <= 256 && !UnsafeLabel(m.Name) && !UnsafeLabel(m.Label))
             .DistinctBy(m => m.Key).OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
             .Select(m => new Choice(new(m.Key, m.Label + " · " + host, m.ProviderId, false, true),
-                m.Name, cfg.Endpoint, cfg.UpdatedAt)).ToArray();
+                m.Name, cfg.Endpoint, cfg.UpdatedAt)
+                { Capacity = m.ContextWindow, Budget = m.Model.InitialCloudBudget }).ToArray();
     }
 
     internal async Task<int> SaveAsync(string id, string endpoint, string key, string model, string title, string contextBudget, bool forget, CancellationToken ct)

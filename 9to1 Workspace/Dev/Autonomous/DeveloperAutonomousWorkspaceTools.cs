@@ -26,6 +26,8 @@ public sealed class DeveloperAutonomousWorkspaceTools
         @"(?i)(#pragma\s+warning\s+disable|DllImport|Environment\.Exit|Directory\.Delete\s*\(\s*""/)",
         RegexOptions.Compiled);
 
+    internal static bool IsProhibitedWorkforceReplacement(string replacement) => PrivilegedPatternRegex.IsMatch(replacement);
+
     public static async Task<string> RunGitAsync(
         string workingDirectory,
         IReadOnlyList<string> arguments,

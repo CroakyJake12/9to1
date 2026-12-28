@@ -270,6 +270,10 @@
       <CopyToPublishDirectory>Always</CopyToPublishDirectory>
     </Content>
   </ItemGroup>
+  <ItemGroup Condition="$([MSBuild]::IsOsPlatform('Linux'))">
+    <Content Include="$(MSBuildThisFileDirectory)../../../../eng/development/guarded_lowmem_build.py"
+             Link="Tools/guarded_lowmem_build.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
   <!-- Games project scaffolding ships its Unreal Editor bridge and Verse extension as
        standalone content under the app's Games/Unreal directory. These are required
        to create a canonical project outside the source checkout without environment

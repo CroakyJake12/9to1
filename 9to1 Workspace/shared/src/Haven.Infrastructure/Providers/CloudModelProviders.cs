@@ -381,6 +381,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
             ["stream"] = stream,
             ["temperature"] = Math.Clamp(request.Options?.Temperature ?? 0.7, 0, 2)
         };
+        if (request.Options?.OutputTokenLimit is > 0 and var budget) payload["max_tokens"] = budget;
         if (stream) payload["stream_options"] = new { include_usage = true };
         return payload;
     }
@@ -388,19 +389,24 @@ public abstract class OpenAiCompatibleModelProviderBase(
     /// <summary>
     /// Builds tool payload from the currently available inputs.
     /// </summary>
-    protected virtual object BuildToolPayload(OllamaToolRequest request) => new
+    protected virtual object BuildToolPayload(OllamaToolRequest request)
     {
-        model = request.Model,
-        messages = BuildToolMessages(request.Messages, request.SystemPrompt),
-        tools = request.Tools.Select(tool => new
+        var payload = new Dictionary<string, object?>
         {
-            type = "function",
-            function = new { name = tool.Name, description = tool.Description, parameters = ProviderHttp.ConvertToolSchema(tool) }
-        }),
-        tool_choice = "auto",
-        stream = false,
-        temperature = Math.Clamp(request.Options?.Temperature ?? 0.7, 0, 2)
-    };
+            ["model"] = request.Model,
+            ["messages"] = BuildToolMessages(request.Messages, request.SystemPrompt),
+            ["tools"] = request.Tools.Select(tool => new
+            {
+                type = "function",
+                function = new { name = tool.Name, description = tool.Description, parameters = ProviderHttp.ConvertToolSchema(tool) }
+            }),
+            ["tool_choice"] = "auto",
+            ["stream"] = false,
+            ["temperature"] = Math.Clamp(request.Options?.Temperature ?? 0.7, 0, 2)
+        };
+        if (request.Options?.OutputTokenLimit is > 0 and var budget) payload["max_tokens"] = budget;
+        return payload;
+    }
 
     /// <summary>
     /// Performs the capture usage step owned by this component.
