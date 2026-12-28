@@ -89,7 +89,7 @@ public sealed class AndroidEncryptedPreferenceStore
     }
 }
 
-public sealed class AndroidProviderSecretStore(AndroidEncryptedPreferenceStore store) : IProviderSecretStore
+public sealed class AndroidProviderSecretStore(AndroidEncryptedPreferenceStore store) : IAndroidKeystoreProviderSecretStore
 {
     public Task SetAsync(string providerId, string secretName, string secret, CancellationToken cancellationToken) =>
         store.SetAsync(ProviderKey(providerId, secretName), secret, cancellationToken);
