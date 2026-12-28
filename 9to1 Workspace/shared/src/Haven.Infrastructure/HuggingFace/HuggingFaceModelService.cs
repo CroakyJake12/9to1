@@ -330,10 +330,13 @@ public sealed partial class HuggingFaceModelService : IHuggingFaceModelService, 
                 foreach (var file in package.Files)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (file.Path != Path.GetFileName(file.Path) || file.Path is "." or "..")
+                    var parts = file.Path.Split('/');
+                    if (parts.Length > 2 || parts.Any(p => p.Length == 0 || p is "." or ".." ||
+                        p.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-' or '.'))))
                         throw Error(HuggingFaceModelError.InvalidMetadata);
+                    if (parts.Length == 2) PrivateDirectory(Path.Combine(staging, parts[0]), true);
                     var url = "https://huggingface.co/" + RepoRoute(package.Repository) + "/resolve/" +
-                        package.Revision + "/" + Uri.EscapeDataString(file.Path);
+                        package.Revision + "/" + string.Join('/', parts.Select(Uri.EscapeDataString));
                     // Pinned public packages never read the profile's Hub token.
                     using var response = await SendAsync(new Uri(url), null, token);
                     if (response.Content.Headers.ContentEncoding.Count != 0 ||

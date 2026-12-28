@@ -35,6 +35,7 @@
     <AssemblyMetadata Include="9to1.InitialApp" Value="$(ProductInitialApp)" Condition="'$(ProductInitialApp)' != ''" />
     <ProjectReference Include="..\Haven.Core\Haven.Core.csproj" />
     <ProjectReference Include="..\Haven.Application\Haven.Application.csproj" />
+    <ProjectReference Include="../../../Wave/HavenOS.Wave.csproj" />
     <ProjectReference Include="../../../Data/RecordsUI/HavenOS.Data.RecordsUI.csproj" />
     <ProjectReference Include="../../../Spaces/HavenOS.Spaces.csproj" />
     <ProjectReference Include="../../../../framework/CUI/Runtime/CakeOS.Cui.Runtime.csproj" />

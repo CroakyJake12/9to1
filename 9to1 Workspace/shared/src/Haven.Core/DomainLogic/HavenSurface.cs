@@ -50,6 +50,7 @@ public enum HavenSurface
     Assistants = 31,
     Flow = 32,
     Cards = 33,
+    Wave = 34,
     // UI aliases retained for saved layout JSON written before the rename.
     Teach = Study,
     Do = Tasks

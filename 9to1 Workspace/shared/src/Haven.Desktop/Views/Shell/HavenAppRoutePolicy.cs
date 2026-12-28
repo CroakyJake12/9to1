@@ -103,6 +103,7 @@ public static class HavenAppRoutePolicy
             "maps" => new(HavenAppRouteKind.Maps, HavenSurface.Maps),
             "forms" => new(HavenAppRouteKind.Forms, HavenSurface.Forms),
             "files" => new(HavenAppRouteKind.Files, HavenSurface.Files),
+            "wave" => new(HavenAppRouteKind.ModeWorkspace, HavenSurface.Wave),
             "motion" => new(HavenAppRouteKind.ModeWorkspace, HavenSurface.Motion),
             "flow" => new(HavenAppRouteKind.ModeWorkspace, HavenSurface.Flow),
             "cards" => new(HavenAppRouteKind.ModeWorkspace, HavenSurface.Cards),

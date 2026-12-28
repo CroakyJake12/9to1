@@ -258,6 +258,13 @@ public sealed class BuiltInModeSeed
             HavenMode.Studio, "[\"Train\"]", "[]", "[]", "[]", "",
             ModeSource.BuiltIn, ModeInstallState.BuiltIn, "Haven", "1.0.0", "[\"developer\"]",
             DateTimeOffset.MinValue, DateTimeOffset.MinValue)
+        { InvocationOperability = new(AppOperabilityClassification.OrdinaryApplication, AppOperabilityPath.TypedApi) },
+        new ModeDefinition(
+            Guid.Parse("a0000000-0000-0000-0000-000000000035"),
+            "wave", "Wave", "Generate, arrange and export audio", "wave",
+            HavenMode.Studio, "[\"Wave\"]", "[]", "[]", "[]", "",
+            ModeSource.BuiltIn, ModeInstallState.BuiltIn, "Haven", "1.0.0", "[\"create\"]",
+            DateTimeOffset.MinValue, DateTimeOffset.MinValue)
         { InvocationOperability = new(AppOperabilityClassification.OrdinaryApplication, AppOperabilityPath.TypedApi) }
     ];
 }

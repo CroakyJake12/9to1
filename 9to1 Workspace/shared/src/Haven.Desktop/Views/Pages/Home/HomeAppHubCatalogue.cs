@@ -108,7 +108,7 @@ public static class HomeAppHubCatalogue
          new("train", "Train", "Fine-tuning, evaluation and checkpoints", "train", 34)]),
         new("create", "Create", "Images, audio, video and 3D", "palette",
         [new("frame", "Frame", "Images and visual creation", "imagine", 8, "imagine"),
-         new("wave", "Wave", "Audio and sound", "wave"),
+         new("wave", "Wave", "Speech, sound effects and mixing", "wave", 35),
          new("motion", "Motion", "Video and animation", "motion", 25),
          new("sculpt", "Sculpt", "3D models and scenes", "box")]),
         new("develop", "Develop", "Projects, source and execution", "code",
