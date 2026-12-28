@@ -17,6 +17,8 @@ internal sealed record SpaceEditorDraft(
     IReadOnlyList<SpaceExamplePair> ExamplePairs,
     SpaceGeneratedSurface? GeneratedSurface);
 
+internal sealed record SpaceFileRemovalRequest(Guid SpaceId, long Revision, long SelectionEpoch, string Path);
+
 internal sealed class SpacesHavenScene : IDisposable
 {
     private static readonly IReadOnlyList<string> ThinkingChoices = ["Default", "Fast", "Balanced", "Deep"];
@@ -171,7 +173,7 @@ internal sealed class SpacesHavenScene : IDisposable
     // exact revisioned request and acknowledge its durable detach receipt.
     public event EventHandler<Guid>? DeleteRequested;
     public event EventHandler<SpaceFilePermission>? AddFileRequested;
-    public event EventHandler<string>? RemoveFileRequested;
+    public event EventHandler<SpaceFileRemovalRequest>? RemoveFileRequested;
     public event EventHandler<Guid>? ManageLayoutRequested;
     public event EventHandler<string>? EditWithHavenRequested;
 
@@ -301,7 +303,7 @@ internal sealed class SpacesHavenScene : IDisposable
         RenderExamples();
         Write(() => SurfaceTemplate.SelectedIndex = SurfaceIndex(space.GeneratedSurface?.TemplateKey));
         Write(() => SurfaceInputs.Text = space.GeneratedSurface?.InputsJson ?? "{}");
-        RenderFiles(space.Files);
+        RenderFiles(space);
         Write(() => Launch.Content = space.Kind == SpaceKind.Study ? "Open Study" : "Open Space");
         Write(() => Archive.Content = space.IsArchived ? "Restore" : "Archive");
         SetDeletionUnavailable(space);
@@ -419,8 +421,10 @@ internal sealed class SpacesHavenScene : IDisposable
         }
     }
 
-    private void RenderFiles(IReadOnlyList<SpaceFileReference> files)
+    private void RenderFiles(SpaceDefinition space)
     {
+        var files = space.Files;
+        var selectionEpoch = SelectionEpoch;
         foreach (var child in Files.Children.ToArray()) Write(() => Files.Remove(child));
         if (files.Count == 0)
         {
@@ -434,8 +438,14 @@ internal sealed class SpacesHavenScene : IDisposable
             Write(() => row.Add(Muted(file.Permission == SpaceFilePermission.ReadWrite ? "Read & write" : "Read-only")));
             var remove = new HavenButton { Content = "Remove", Variant = ButtonVariant.Text };
             remove.Accessibility.AccessibleName = $"Remove {file.DisplayName} from Space";
-            var path = file.Path;
-            remove.Invoked += (_, _) => OwnOriginalCallback(() => RemoveFileRequested?.Invoke(this, path));
+            var request = new SpaceFileRemovalRequest(space.Id, space.Revision, selectionEpoch, file.Path);
+            remove.Invoked += (_, _) => OwnOriginalCallback(() =>
+            {
+                if (_selected is not { } selected || selected.Id != request.SpaceId ||
+                    selected.Revision != request.Revision || SelectionEpoch != request.SelectionEpoch)
+                    return; // The old rendered file row cannot act on a replacement selection.
+                RemoveFileRequested?.Invoke(this, request);
+            });
             Write(() => row.Add(remove));
             Write(() => Files.Add(row));
         }

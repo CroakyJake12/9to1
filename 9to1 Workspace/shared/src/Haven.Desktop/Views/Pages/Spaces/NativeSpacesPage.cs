@@ -188,14 +188,18 @@ public sealed class NativeSpacesPage : UserControl, IActivatablePage, IDisposabl
 
     private async void OnCreateRequested(object? sender, EventArgs e)
     {
+        var selected = _selectedId;
+        var epoch = _scene.SelectionEpoch;
         await RunMutationAsync(async () =>
         {
-            var all = await ObserveAsync(() => _registry.GetAllAsync(includeArchived: true, CancellationToken.None));
-            var names = all.Select(space => space.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var name = "New Space";
-            for (var suffix = 2; names.Contains(name); suffix++) name = $"New Space {suffix}";
-            var created = await ObserveAsync(() => _registry.CreateAsync(name, "Describe what you want this Space to help with.", CancellationToken.None));
-            _selectedId = created.Id;
+            var created = await ObserveAsync(() => _registry.CreateDefaultWithDescriptionAsync(
+                "Describe what you want this Space to help with.", CancellationToken.None));
+            // The created record has its own durable identity. Redirect only
+            // while the original manager selection has not been superseded.
+            await PublishAsync(() =>
+            {
+                if (_selectedId == selected && _scene.SelectionEpoch == epoch) _selectedId = created.Id;
+            });
             await RefreshAsync();
         }, "create Space");
     }
@@ -281,23 +285,43 @@ public sealed class NativeSpacesPage : UserControl, IActivatablePage, IDisposabl
 
     private async void OnForkRequested(object? sender, Guid id)
     {
+        var current = CurrentSpace();
+        if (current is null || current.Id != id) return;
+        var epoch = _scene.SelectionEpoch;
         await RunMutationAsync(async () =>
         {
-            var fork = await ObserveAsync(() => _registry.ForkAsync(id, cancellationToken: CancellationToken.None));
-            _selectedId = fork.Id;
+            if (!await IsObservedSelectionAsync(current.Id, current.Revision, epoch)) return;
+            var fork = await ObserveAsync(() => _registry.ForkObservedAsync(id, current.Revision,
+                cancellationToken: CancellationToken.None));
+            await PublishAsync(() =>
+            {
+                if (_selectedId == id && _scene.SelectionEpoch == epoch) _selectedId = fork.Id;
+            });
             await RefreshAsync();
-            await PublishAsync(() => _scene.SetStatus($"Forked as {fork.Name}."));
+            await PublishAsync(() =>
+            {
+                if (_selectedId == fork.Id) _scene.SetStatus($"Forked as {fork.Name}.");
+            });
         }, "fork Space");
     }
 
     private async void OnArchiveRequested(object? sender, Guid id)
     {
-        var current = _spaces.FirstOrDefault(space => space.Id == id);
-        if (current is null) return;
+        var current = CurrentSpace();
+        if (current is null || current.Id != id) return;
+        var epoch = _scene.SelectionEpoch;
         await RunMutationAsync(async () =>
         {
-            await ObserveAsync(() => _registry.SetArchivedAsync(id, !current.IsArchived, CancellationToken.None));
-            if (!current.IsArchived && !_scene.IncludeArchived) _selectedId = null;
+            if (!await IsObservedSelectionAsync(current.Id, current.Revision, epoch)) return;
+            if (current.IsArchived)
+                await ObserveAsync(() => _registry.RestoreAsync(id, current.Revision, CancellationToken.None));
+            else
+                await ObserveAsync(() => _registry.SetArchivedAsync(id, true, current.Revision, CancellationToken.None));
+            await PublishAsync(() =>
+            {
+                if (!current.IsArchived && !_scene.IncludeArchived && _selectedId == id && _scene.SelectionEpoch == epoch)
+                    _selectedId = null;
+            });
             await RefreshAsync();
         }, current.IsArchived ? "restore Space" : "archive Space");
     }
@@ -309,6 +333,7 @@ public sealed class NativeSpacesPage : UserControl, IActivatablePage, IDisposabl
     {
         var current = CurrentSpace();
         if (current is null) return;
+        var epoch = _scene.SelectionEpoch;
         var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
         if (storage is null)
         {
@@ -331,26 +356,59 @@ public sealed class NativeSpacesPage : UserControl, IActivatablePage, IDisposabl
             await PublishAsync(() => _scene.SetStatus($"Could not open the file picker: {exception.Message}"));
             return;
         }
-        var paths = files.Select(file => file.TryGetLocalPath()).OfType<string>().Where(path => !string.IsNullOrWhiteSpace(path)).ToArray();
-        if (paths.Length == 0) return;
+        if (files.Count == 0) return;
+        var paths = files.Select(file => file.TryGetLocalPath()).ToArray();
+        if (paths.Any(string.IsNullOrWhiteSpace))
+        {
+            await PublishAsync(() => _scene.SetStatus("Some selected items are not local file references. Nothing was added."));
+            return;
+        }
+        var localPaths = paths.Select(path => path!).ToArray();
 
         await RunMutationAsync(async () =>
         {
-            foreach (var path in paths) await ObserveAsync(() => _registry.AddFileAsync(current.Id, path, permission, CancellationToken.None));
+            if (!await IsObservedSelectionAsync(current.Id, current.Revision, epoch))
+            {
+                await PublishAsync(() => _scene.SetStatus("The Space selection changed while the picker was open. Nothing was added."));
+                return;
+            }
+            // One actual registry CAS for the complete explicitly selected
+            // batch; do not partially attach paths or expand their permission.
+            var saved = await ObserveAsync(() => _registry.AddFilesAsync(current.Id, localPaths, permission,
+                current.Revision, CancellationToken.None));
+            var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            var addedPaths = localPaths.Select(path => Path.GetFullPath(path)).ToHashSet(comparer);
+            var count = saved.Files.Count(file => addedPaths.Contains(file.Path) && file.Permission == permission);
             await RefreshAsync();
-            await PublishAsync(() => _scene.SetStatus($"Added {paths.Length} file{(paths.Length == 1 ? string.Empty : "s")} as {(permission == SpaceFilePermission.ReadWrite ? "read & write" : "read-only")}.") );
+            await PublishAsync(() =>
+            {
+                if (_selectedId == current.Id)
+                    _scene.SetStatus($"Added {count} file reference{(count == 1 ? string.Empty : "s")} as {(permission == SpaceFilePermission.ReadWrite ? "read & write" : "read-only")}.");
+            });
         }, "add files");
     }
 
-    private async void OnRemoveFileRequested(object? sender, string path)
+    private async void OnRemoveFileRequested(object? sender, SpaceFileRemovalRequest request)
     {
         var current = CurrentSpace();
-        if (current is null) return;
+        if (current is null || current.Id != request.SpaceId || current.Revision != request.Revision ||
+            _scene.SelectionEpoch != request.SelectionEpoch)
+            return;
         await RunMutationAsync(async () =>
         {
-            await ObserveAsync(() => _registry.RemoveFileAsync(current.Id, path, CancellationToken.None));
+            if (!await IsObservedSelectionAsync(request.SpaceId, request.Revision, request.SelectionEpoch)) return;
+            await ObserveAsync(() => _registry.RemoveFileAsync(request.SpaceId, request.Path,
+                request.Revision, CancellationToken.None));
             await RefreshAsync();
         }, "remove file");
+    }
+
+    private async Task<bool> IsObservedSelectionAsync(Guid id, long revision, long epoch)
+    {
+        bool current = false;
+        await PublishAsync(() => current = _scene.SelectionEpoch == epoch && _selectedId == id &&
+            CurrentSpace()?.Revision == revision);
+        return current;
     }
 
     private async void OnEditWithHavenRequested(object? sender, string instruction)

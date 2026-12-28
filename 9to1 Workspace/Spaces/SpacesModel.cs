@@ -262,6 +262,13 @@ public sealed class SpacesModel
         return FromRegisteredSpace(await _spaces.ForkAsync(space.Id, name, cancellationToken).ConfigureAwait(false));
     }
 
+    public async Task<SpacesSpaceDefinition> ForkObservedSpaceAsync(
+        SpaceScope scope, long expectedRevision, string? name = null, CancellationToken cancellationToken = default)
+    {
+        var space = await RequireRegisteredSpaceAsync(scope, cancellationToken).ConfigureAwait(false);
+        return FromRegisteredSpace(await _spaces.ForkObservedAsync(space.Id, expectedRevision, name, cancellationToken).ConfigureAwait(false));
+    }
+
     public async Task ArchiveCustomSpaceAsync(SpaceScope scope, CancellationToken cancellationToken = default)
     {
         var space = await RequireRegisteredSpaceAsync(scope, cancellationToken).ConfigureAwait(false);

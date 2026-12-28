@@ -730,16 +730,35 @@ public sealed class SpacesHomeController
 
     public async Task ForkSpaceAsync(Guid spaceId, CancellationToken cancellationToken = default)
     {
+        var admittedState = State;
+        var admittedRequest = Volatile.Read(ref _requestVersion);
+        // Admission uses the exact published catalogue, not backing fields
+        // that may still belong to the preceding view during publication.
+        var item = (admittedState.NavigationCustomSpaces ?? admittedState.CustomSpaces)
+            .FirstOrDefault(space => space.Id == spaceId)
+            ?? (admittedState.NavigationBuiltIns ?? admittedState.BuiltIns).FirstOrDefault(space => space.Id == spaceId)
+            ?? admittedState.ArchivedSpaces.FirstOrDefault(space => space.Id == spaceId);
+        if (admittedState.IsLoading || item is null)
+        {
+            PublishStatus("This Space is no longer available to copy. Refresh Spaces.");
+            return;
+        }
         try
         {
-            var registered = await _registry.GetAsync(spaceId, cancellationToken).ConfigureAwait(false)
-                ?? throw new KeyNotFoundException("Space was not found.");
-            var fork = await _model.ForkSpaceAsync(SpaceScope.ForCustom(spaceId), cancellationToken: cancellationToken).ConfigureAwait(false);
-            await SelectSpaceAsync(fork.Scope.RegisteredSpaceId!.Value, cancellationToken).ConfigureAwait(false);
+            var fork = await _model.ForkObservedSpaceAsync(SpaceScope.ForCustom(spaceId),
+                item.Revision, cancellationToken: cancellationToken).ConfigureAwait(false);
+            // The fork owns its own actual record from the registry. A newer
+            // selection may not be redirected by this completed old action.
+            if (!ReferenceEquals(State, admittedState) || admittedRequest != Volatile.Read(ref _requestVersion))
+                return;
+            var id = fork.Scope.RegisteredSpaceId
+                ?? throw new InvalidOperationException("Copied Space did not receive an identifier.");
+            await SelectSpaceAsync(id, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            PublishStatus($"Could not copy Space: {exception.Message}");
+            if (ReferenceEquals(State, admittedState) && admittedRequest == Volatile.Read(ref _requestVersion))
+                PublishStatus($"Could not copy Space: {exception.Message}");
         }
     }
 
@@ -867,39 +886,45 @@ public sealed class SpacesHomeController
 
     public async Task AddContextAsync(Guid spaceId, string? path, CancellationToken cancellationToken = default)
     {
-        var item = _fullCustomSpaces.FirstOrDefault(space => space.Id == spaceId)
-            ?? _fullBuiltIns.FirstOrDefault(space => space.Id == spaceId);
-        if (item is null)
+        var admittedState = State;
+        var admittedRequest = Volatile.Read(ref _requestVersion);
+        var item = (admittedState.NavigationCustomSpaces ?? admittedState.CustomSpaces)
+            .FirstOrDefault(space => space.Id == spaceId)
+            ?? (admittedState.NavigationBuiltIns ?? admittedState.BuiltIns).FirstOrDefault(space => space.Id == spaceId);
+        if (admittedState.IsLoading || item is null)
         {
             PublishStatus("Space was not found.");
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            if (_pickFileAsync is null)
-            {
-                PublishStatus("File picker is not available.");
-                return;
-            }
-            path = await _pickFileAsync("Add a source to this Space", cancellationToken).ConfigureAwait(false);
-        }
-        if (string.IsNullOrWhiteSpace(path)) return;
+        bool IsCurrentAdmission() => ReferenceEquals(State, admittedState) &&
+            admittedRequest == Volatile.Read(ref _requestVersion);
 
-        var expectedRevision = item.Revision;
         try
         {
-            var registered = await _registry.GetAsync(spaceId, cancellationToken).ConfigureAwait(false)
-                ?? throw new KeyNotFoundException("Space was not found.");
-            if (registered.Revision != expectedRevision)
-                throw new SpaceRevisionConflictException(spaceId, expectedRevision, registered.Revision);
-            await _registry.AddFileAsync(spaceId, path, SpaceFilePermission.ReadOnly, expectedRevision, cancellationToken).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                if (_pickFileAsync is null)
+                {
+                    PublishStatus("File picker is not available.");
+                    return;
+                }
+                if (admittedState.Selection?.Id != spaceId) return;
+                path = await _pickFileAsync($"Add a source to {item.Name}", cancellationToken).ConfigureAwait(false);
+            }
+            if (string.IsNullOrWhiteSpace(path) || !IsCurrentAdmission()) return;
+
+            // Same atomic registry operation as native multi-file selection;
+            // the ordinary CUI picker keeps its existing read-only policy.
+            await _registry.AddFileAsync(spaceId, path, SpaceFilePermission.ReadOnly, item.Revision, cancellationToken).ConfigureAwait(false);
+            if (!IsCurrentAdmission()) return;
             await LoadAsync(cancellationToken).ConfigureAwait(false);
-            PublishStatus($"Added source {System.IO.Path.GetFileName(path)}.");
+            if (State.Selection?.Id == spaceId)
+                PublishStatus($"Added source {System.IO.Path.GetFileName(path)}.");
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            PublishStatus($"Could not add source: {exception.Message}");
+            if (IsCurrentAdmission()) PublishStatus($"Could not add source: {exception.Message}");
         }
     }
 

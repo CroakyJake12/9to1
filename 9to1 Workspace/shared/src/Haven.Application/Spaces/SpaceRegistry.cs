@@ -124,7 +124,14 @@ public sealed partial class SpaceRegistry
 
     /// <summary>Creates a new empty Space using an available default name in the same registry mutation.</summary>
     public Task<SpaceDefinition> CreateDefaultAsync(CancellationToken cancellationToken = default) =>
-        CreateCoreAsync("New Space", null, null, allocateDefault: true, cancellationToken);
+        CreateDefaultWithDescriptionAsync(null, cancellationToken);
+
+    /// <summary>The same atomic default-name owner for every manager host.
+    /// An existing host may preserve its initial description; allocation is
+    /// never a separate read-then-create operation.</summary>
+    public Task<SpaceDefinition> CreateDefaultWithDescriptionAsync(string? description,
+        CancellationToken cancellationToken = default) =>
+        CreateCoreAsync("New Space", description, null, allocateDefault: true, cancellationToken);
 
     private Task<SpaceDefinition> CreateCoreAsync(
         string name, string? description, Guid? parentSpaceId, bool allocateDefault, CancellationToken cancellationToken)
@@ -479,13 +486,30 @@ public sealed partial class SpaceRegistry
         }
     }
 
-    public async Task<SpaceDefinition> ForkAsync(Guid id, string? name = null, CancellationToken cancellationToken = default)
+    public Task<SpaceDefinition> ForkAsync(Guid id, string? name = null, CancellationToken cancellationToken = default) =>
+        ForkCoreAsync(id, null, name, cancellationToken);
+
+    /// <summary>Fork the exact active configuration revision the manager
+    /// presented, not a newer source discovered after its command.</summary>
+    public Task<SpaceDefinition> ForkObservedAsync(Guid id, long expectedRevision,
+        string? name = null, CancellationToken cancellationToken = default)
     {
-        return await MutateAsync(state =>
+        if (expectedRevision < 1) throw new ArgumentOutOfRangeException(nameof(expectedRevision));
+        return ForkCoreAsync(id, expectedRevision, name, cancellationToken);
+    }
+
+    private Task<SpaceDefinition> ForkCoreAsync(Guid id, long? expectedRevision,
+        string? name, CancellationToken cancellationToken) =>
+        MutateAsync(state =>
         {
             var source = FindRequired(state.Spaces, id);
+            if (expectedRevision is { } revision && source.Revision != revision)
+                throw new SpaceRevisionConflictException(source.Id, revision, source.Revision);
+            if ((state.Deletions ?? []).Any(operation => operation.SpaceId == source.Id &&
+                    operation.Stage == SpaceDeletionStage.AwaitingConversationDetach))
+                throw new InvalidOperationException("Finish recovering the pending Space deletion before forking it.");
             var requested = string.IsNullOrWhiteSpace(name) ? $"{source.Name} copy" : name!;
-            var forkName = MakeUniqueName(state.Spaces, NormalizeName(requested));
+            var forkName = MakeUniqueName(state.Spaces, NormalizeName(requested), includeSavedDrafts: true);
             var now = _clock();
             var fork = source with
             {
@@ -508,9 +532,10 @@ public sealed partial class SpaceRegistry
                 UpdatedAt = now
             };
             var initializedFork = InitializeConfigurationHistory(fork);
+            ValidateParent(state.Spaces, initializedFork.Id, initializedFork.ParentSpaceId);
+            ValidateDefinition(initializedFork, state.Spaces);
             return (state with { Spaces = [.. state.Spaces, initializedFork] }, initializedFork);
-        }, cancellationToken).ConfigureAwait(false);
-    }
+        }, cancellationToken);
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
@@ -548,17 +573,44 @@ public sealed partial class SpaceRegistry
         long? expectedRevision, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("A file path is required.", nameof(path));
-        var fullPath = Path.GetFullPath(path);
+        return AddFilesAsync(id, [path], permission, expectedRevision, cancellationToken);
+    }
+
+    /// <summary>Add only the explicitly selected file-reference metadata in
+    /// one registry mutation. Does not read files or grant Home/OS access.
+    /// All paths are validated before changing a Space; a stale selection or
+    /// invalid path leaves the entire original set unchanged.</summary>
+    public Task<SpaceDefinition> AddFilesAsync(Guid id, IReadOnlyList<string> paths,
+        SpaceFilePermission permission, long? expectedRevision, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        if (paths.Count is < 1 or > 1000)
+            throw new ArgumentException("Choose from 1 to 1000 file references for one Space update.", nameof(paths));
+        if (!Enum.IsDefined(permission)) throw new ArgumentOutOfRangeException(nameof(permission));
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var fullPaths = new List<string>();
+        var unique = new HashSet<string>(comparer);
+        var observed = 0;
+        foreach (var path in paths)
+        {
+            if (++observed > 1000) throw new ArgumentException("Choose from 1 to 1000 file references for one Space update.", nameof(paths));
+            if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("A file path is required.", nameof(paths));
+            var fullPath = Path.GetFullPath(path);
+            if (string.IsNullOrWhiteSpace(Path.GetFileName(fullPath)))
+                throw new ArgumentException("Choose an individual named file reference.", nameof(paths));
+            if (unique.Add(fullPath)) fullPaths.Add(fullPath);
+        }
+        if (fullPaths.Count == 0) throw new ArgumentException("Choose file references.", nameof(paths));
         return MutateSpaceAsync(id, (space, _) =>
         {
             if (expectedRevision is { } revision && space.Revision != revision)
                 throw new SpaceRevisionConflictException(id, revision, space.Revision);
             if (space.IsArchived) throw new InvalidOperationException("Restore this Space before adding sources.");
-            var files = space.Files
-                .Where(file => !file.Path.Equals(fullPath, LocalPathComparison))
-                .Append(new SpaceFileReference(fullPath, Path.GetFileName(fullPath), permission, _clock()))
+            var now = _clock();
+            var files = space.Files.Where(file => !unique.Contains(file.Path))
+                .Concat(fullPaths.Select(path => new SpaceFileReference(path, Path.GetFileName(path), permission, now)))
                 .ToArray();
-            return space with { Files = files, UpdatedAt = _clock() };
+            return space with { Files = files, UpdatedAt = now };
         }, cancellationToken);
     }
 
