@@ -260,6 +260,20 @@ internal static class NotesDocxFormatService
         setup.MarginRightPoints = Math.Clamp(ParseDouble(Attr(margins, "right"), setup.MarginRightPoints * 20) / 20d, 0, 1000);
         setup.MarginBottomPoints = Math.Clamp(ParseDouble(Attr(margins, "bottom"), setup.MarginBottomPoints * 20) / 20d, 0, 1000);
         setup.MarginLeftPoints = Math.Clamp(ParseDouble(Attr(margins, "left"), setup.MarginLeftPoints * 20) / 20d, 0, 1000);
+        if (section.Element(W + "cols") is { } columns)
+        {
+            var count = ParseInt(Attr(columns, "num"), 1, 1, 6);
+            if (count <= 1) return;
+            var widths = columns.Elements(W + "col").Take(count).Select(col => ParseDouble(Attr(col, "w"), 0) / 20d).ToArray();
+            var gap = ParseDouble(Attr(columns, "space") ?? Attr(columns.Element(W + "col"), "space"), 360) / 20d;
+            setup.ColumnWeights = widths.Length == count && widths.All(w => w > 0) ? widths : Enumerable.Repeat(1d, count).ToArray();
+            setup.ColumnGapPoints = gap;
+            if (Haven.Application.WritePageLayout.From(setup).Error() is not null)
+            {
+                setup.ColumnWeights = null;
+                setup.ColumnGapPoints = null;
+            }
+        }
     }
 
     private static async Task ReadHeaderFooterAsync(ZipArchive archive, XElement? sectionProperties, IReadOnlyDictionary<string, RelationshipInfo> relationships, NotesSection section, NotesPageSetup setup, CancellationToken cancellationToken)
@@ -413,7 +427,17 @@ internal static class NotesDocxFormatService
 
     private static XElement WriteSectionProperties(NotesPageSetup setup, WriteContext context, NotesSection? section)
     {
-        context.Header = string.IsNullOrWhiteSpace(section?.Header) ? null : section!.Header; context.Footer = string.IsNullOrWhiteSpace(section?.Footer) ? null : section!.Footer; var properties = new XElement(W + "sectPr"); if (context.Header is not null) properties.Add(new XElement(W + "headerReference", A("type", "default"), new XAttribute(R + "id", "rIdHeader"))); if (context.Footer is not null || setup.ShowPageNumbers) properties.Add(new XElement(W + "footerReference", A("type", "default"), new XAttribute(R + "id", "rIdFooter"))); var size = new XElement(W + "pgSz", A("w", Twips(setup.WidthPoints)), A("h", Twips(setup.HeightPoints))); if (setup.Orientation.Equals("Landscape", StringComparison.OrdinalIgnoreCase)) size.Add(A("orient", "landscape")); properties.Add(size); properties.Add(new XElement(W + "pgMar", A("top", Twips(setup.MarginTopPoints)), A("right", Twips(setup.MarginRightPoints)), A("bottom", Twips(setup.MarginBottomPoints)), A("left", Twips(setup.MarginLeftPoints)), A("header", 720), A("footer", 720), A("gutter", 0))); return properties;
+        context.Header = string.IsNullOrWhiteSpace(section?.Header) ? null : section!.Header; context.Footer = string.IsNullOrWhiteSpace(section?.Footer) ? null : section!.Footer; var properties = new XElement(W + "sectPr"); if (context.Header is not null) properties.Add(new XElement(W + "headerReference", A("type", "default"), new XAttribute(R + "id", "rIdHeader"))); if (context.Footer is not null || setup.ShowPageNumbers) properties.Add(new XElement(W + "footerReference", A("type", "default"), new XAttribute(R + "id", "rIdFooter"))); var size = new XElement(W + "pgSz", A("w", Twips(setup.WidthPoints)), A("h", Twips(setup.HeightPoints))); if (setup.Orientation.Equals("Landscape", StringComparison.OrdinalIgnoreCase)) size.Add(A("orient", "landscape")); properties.Add(size); properties.Add(new XElement(W + "pgMar", A("top", Twips(setup.MarginTopPoints)), A("right", Twips(setup.MarginRightPoints)), A("bottom", Twips(setup.MarginBottomPoints)), A("left", Twips(setup.MarginLeftPoints)), A("header", 720), A("footer", 720), A("gutter", 0)));
+        var layout = Haven.Application.WritePageLayout.From(setup);
+        if (layout.Weights.Length > 1 && layout.Error() is null)
+        {
+            var widths = layout.ColumnWidths();
+            var cols = new XElement(W + "cols", A("num", widths.Length), A("equalWidth", 0), A("space", Twips(layout.Gap)));
+            for (int index = 0; index < widths.Length; index++)
+                cols.Add(new XElement(W + "col", A("w", Twips(widths[index])), A("space", index == widths.Length - 1 ? 0 : Twips(layout.Gap))));
+            properties.Add(cols);
+        }
+        return properties;
     }
 
     private static XDocument StylesDocument()

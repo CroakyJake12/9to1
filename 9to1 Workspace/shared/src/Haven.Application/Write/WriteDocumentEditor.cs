@@ -538,6 +538,8 @@ public sealed partial class WriteDocumentEditor
         MarginBottomPoints = source.MarginBottomPoints,
         MarginLeftPoints = source.MarginLeftPoints,
         Orientation = source.Orientation,
+        ColumnWeights = source.ColumnWeights?.ToArray(),
+        ColumnGapPoints = source.ColumnGapPoints,
         Background = source.Background,
         ShowPageNumbers = source.ShowPageNumbers,
         PageNumberFormat = source.PageNumberFormat,

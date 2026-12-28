@@ -12,7 +12,9 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     private readonly List<HavenRect> _pages = [];
     private WriteDocumentEditor? _editor;
     private bool _pointerSelecting;
-    private double _zoom = 1;
+    private double _userZoom = 1;
+    private double _paperScale = 1;
+    private double _zoom => _userZoom * _paperScale;
     private HavenBrush? _workspaceForeground;
     private bool _readOnly;
     private bool _frozen;
@@ -69,7 +71,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     }
 
     public event EventHandler? SelectionChanged;
-    public double Zoom => _zoom;
+    public double Zoom => _userZoom;
     public string SelectedText => SelectedTableText ?? _editor?.SelectedDocumentText ?? string.Empty;
 
     /// <summary>Opt-in seamless shared-object presentation. This never changes stored page setup.</summary>
@@ -138,23 +140,24 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     public void ZoomToFitWidth()
     {
         if (_editor is null || Bounds.Width <= 1) return;
-        var pageWidth = Math.Max(72, _editor.Document.PageSetup.WidthPoints);
-        SetZoom(Math.Clamp((Bounds.Width - 80) / pageWidth, .5, 2.5));
+        var pageWidth = Math.Max(72, _editor.Document.PageSetup.WidthPoints) * (96d / 72d);
+        var spread = _editor.View == WriteDocumentView.Book ? 2 * pageWidth + 26 : pageWidth;
+        SetZoom(Math.Clamp((Bounds.Width - 24) / Math.Max(1, spread * _paperScale), .5, 2.5));
     }
 
     /// <summary>Zooms so an authored page fits a typical 900px-tall reading viewport (s8.B.b.ii.6).</summary>
     public void ZoomToFitPage()
     {
         if (_editor is null) return;
-        var pageHeight = Math.Max(72, _editor.Document.PageSetup.HeightPoints);
+        var pageHeight = Math.Max(72, _editor.Document.PageSetup.HeightPoints) * (96d / 72d) * _paperScale;
         SetZoom(Math.Clamp(820 / pageHeight, .5, 2.5));
     }
 
     public void SetZoom(double zoom)
     {
         var next = Math.Clamp(zoom, .5, 2.5);
-        if (Math.Abs(next - _zoom) < .001) return;
-        _zoom = next;
+        if (Math.Abs(next - _userZoom) < .001) return;
+        _userZoom = next;
         InvalidateDocument();
     }
 
@@ -511,10 +514,10 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             if (section is null) continue;
             var setup = _editor.EffectivePageSetup(section);
             var absolute = Absolute(page);
-            var marginLeft = Math.Clamp(setup.MarginLeftPoints * _zoom, 18 * _zoom, page.Width * .32);
-            var marginRight = Math.Clamp(setup.MarginRightPoints * _zoom, 18 * _zoom, page.Width * .32);
-            var marginTop = Math.Clamp(setup.MarginTopPoints * _zoom, 18 * _zoom, page.Height * .25);
-            var marginBottom = Math.Clamp(setup.MarginBottomPoints * _zoom, 18 * _zoom, page.Height * .25);
+            var marginLeft = setup.MarginLeftPoints * (96d / 72d) * _zoom;
+            var marginRight = setup.MarginRightPoints * (96d / 72d) * _zoom;
+            var marginTop = setup.MarginTopPoints * (96d / 72d) * _zoom;
+            var marginBottom = setup.MarginBottomPoints * (96d / 72d) * _zoom;
             var textWidth = Math.Max(60, page.Width - marginLeft - marginRight);
             if (!string.IsNullOrWhiteSpace(section.Header))
             {
@@ -745,6 +748,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     {
         _layouts.Clear();
         _pages.Clear();
+        _paperScale = 1;
         if (Math.Abs(Bounds.Width - _lastReportedWidth) > 2)
         {
             _lastReportedWidth = Bounds.Width;
@@ -778,11 +782,19 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         // setup lays out with that setup and starts on a fresh page slot when
         // its setup differs from the preceding section or StartOnNewPage is set.
         var view = _editor.View;
-        var pageGap = 26 * _zoom;
         var viewportWidth = Math.Max(160, Bounds.Width);
         var twoUp = view == WriteDocumentView.Book;
         var paginated = view is WriteDocumentView.Pages or WriteDocumentView.Book;
 
+        const double pointsToDip = 96d / 72d;
+        if (paginated)
+        {
+            var widest = _editor.Document.Sections.Select(s => _editor.EffectivePageSetup(s).WidthPoints)
+                .Where(double.IsFinite).DefaultIfEmpty(595).Max();
+            var spread = Math.Clamp(widest, 72, 5760) * pointsToDip * (twoUp ? 2 : 1) + (twoUp ? 26 : 0);
+            _paperScale = Math.Clamp((viewportWidth - 24) / spread, .05, 1);
+        }
+        var pageGap = 26 * _zoom;
         SectionGeometry GeometryFor(NotesSection section)
         {
             // Continuous editing reflows to the space left by both panes.
@@ -793,25 +805,23 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
                 var inset = Math.Clamp(column * .056, 10, 46);
                 return new SectionGeometry(section, column, 480, inset, inset, 36, 54, column - 2 * inset);
             }
-            const double pointsToDip = 96d / 72d;
-            var setup = _editor!.EffectivePageSetup(section);
-            var authoredWidth = Math.Max(360, setup.WidthPoints * pointsToDip * _zoom);
-            var height = Math.Max(480, setup.HeightPoints * pointsToDip * _zoom);
-            var width = twoUp
-                ? Math.Min(authoredWidth, Math.Max(260, (viewportWidth - pageGap - 24) / 2))
-                : authoredWidth;
-            var ml = Math.Clamp(setup.MarginLeftPoints * pointsToDip * _zoom, 18 * _zoom, width * .32);
-            var mr = Math.Clamp(setup.MarginRightPoints * pointsToDip * _zoom, 18 * _zoom, width * .32);
-            var mt = Math.Clamp(setup.MarginTopPoints * pointsToDip * _zoom, 18 * _zoom, height * .25);
-            var mb = Math.Clamp(setup.MarginBottomPoints * pointsToDip * _zoom, 18 * _zoom, height * .25);
-            return new SectionGeometry(section, width, height, ml, mr, mt, mb, Math.Max(120, width - ml - mr));
+            var draft = WritePageLayout.From(_editor!.EffectivePageSetup(section));
+            if (draft.Error() is not null) draft = WritePageLayout.From(new NotesPageSetup());
+            double scale = pointsToDip * _zoom;
+            return new SectionGeometry(section, draft.Width * scale, draft.Height * scale,
+                draft.Left * scale, draft.Right * scale, draft.Top * scale, draft.Bottom * scale,
+                (draft.Width - draft.Left - draft.Right) * scale)
+            {
+                Columns = draft.ColumnWidths().Select(width => width * scale).ToArray(),
+                Gap = draft.Weights.Length == 1 ? 0 : draft.Gap * scale
+            };
         }
 
         var entries = new List<(NotesBlock Block, SectionGeometry Geom, NotesSection Section)>();
         foreach (var section in _editor.Document.Sections)
         {
             var geom = GeometryFor(section);
-            foreach (var block in section.Pages.SelectMany(page => page.Blocks).OrderBy(block => block.Order))
+            foreach (var block in section.Pages.SelectMany(page => page.Blocks.OrderBy(block => block.Order)))
                 entries.Add((block, geom, section));
         }
         // Editor page scope may filter blocks; keep surface order identical when scoped.
@@ -823,6 +833,8 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         }
 
         var pageY = 4d;
+        var occupiedBottom = pageY;
+        var columnIndex = 0;
         var cursorY = entries.Count > 0 ? entries[0].Geom.MarginTop : 0;
         var slot = 0; // Book slot within the current spread: 0 = left page, 1 = right page.
         NotesSection? currentSection = null;
@@ -831,17 +843,19 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         {
             var rect = new HavenRect(geom.PageXFor(slotIndex, viewportWidth, twoUp, pageGap), y, geom.PageWidth, geom.PageHeight);
             if (!_pages.Contains(rect)) _pages.Add(rect);
+            occupiedBottom = Math.Max(occupiedBottom, rect.Bottom);
         }
         void AdvancePage(SectionGeometry geom)
         {
-            if (twoUp && slot == 0)
+            columnIndex = 0;
+            if (twoUp && slot == 0 && currentGeom?.PageWidth == geom.PageWidth)
             {
                 slot = 1;
             }
             else
             {
                 slot = 0;
-                pageY += geom.PageHeight + pageGap;
+                pageY = occupiedBottom + pageGap;
             }
             cursorY = geom.MarginTop;
             if (paginated) EnsurePage(slot, pageY, geom);
@@ -853,7 +867,8 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             var (block, geom, section) = entries[index];
             if (!ReferenceEquals(section, currentSection))
             {
-                var setupChanged = currentGeom is not null && !ReferenceEquals(geom, currentGeom);
+                var setupChanged = currentSection is not null &&
+                    !ReferenceEquals(_editor.EffectivePageSetup(currentSection), _editor.EffectivePageSetup(section));
                 if (paginated && currentSection is not null && cursorY > (currentGeom?.MarginTop ?? 0) + 2
                     && (setupChanged || section.StartOnNewPage))
                 {
@@ -864,21 +879,34 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
                 if (!paginated) cursorY = Math.Max(cursorY, geom.MarginTop);
             }
 
-            var measure = Measure(block, geom.ContentWidth);
+            if (paginated && block.Paragraph.PageBreakBefore && (cursorY > geom.MarginTop + 2 || columnIndex > 0))
+                AdvancePage(geom);
+
+            var available = geom.Columns[columnIndex];
+            var measure = Measure(block, available);
             var pageLimit = geom.PageHeight - geom.MarginBottom;
             var blockFits = cursorY + measure.Height <= pageLimit;
-            // Keep-with-next (s8.B.b.ii.8): when this block fits but its successor
-            // would strand on the next page, move both together. Atomic blocks
-            // already move whole, so blocks > one page simply flow as before.
             var keepWithNext = paginated && blockFits && block.Paragraph.KeepWithNext && index + 1 < entries.Count
                 && ReferenceEquals(entries[index + 1].Section, section)
-                && cursorY + measure.Height + 7 * _zoom + Measure(entries[index + 1].Block, entries[index + 1].Geom.ContentWidth).Height > pageLimit;
+                && cursorY + measure.Height + 7 * _zoom + Measure(entries[index + 1].Block, available).Height > pageLimit;
             if (paginated && (!blockFits || keepWithNext) && cursorY > geom.MarginTop + 2)
             {
-                AdvancePage(geom);
+                if (columnIndex + 1 < geom.Columns.Length)
+                {
+                    columnIndex++;
+                    cursorY = geom.MarginTop;
+                }
+                else AdvancePage(geom);
+                // Wrapping can change when a paragraph flows into a column
+                // with a different width, including the first on a new page.
+                if (available != geom.Columns[columnIndex])
+                {
+                    available = geom.Columns[columnIndex];
+                    measure = Measure(block, available);
+                }
             }
-            var left = geom.PageXFor(slot, viewportWidth, twoUp, pageGap) + geom.MarginLeft + measure.Indent;
-            var width = Math.Max(80, geom.ContentWidth - measure.Indent);
+            var left = geom.PageXFor(slot, viewportWidth, twoUp, pageGap) + geom.ColumnStart(columnIndex) + measure.Indent;
+            var width = Math.Max(1, available - measure.Indent);
             var rect = new HavenRect(left, pageY + cursorY, width, measure.Height);
             var content = new HavenRect(rect.X, rect.Y + measure.TopInset, rect.Width, Math.Max(1, rect.Height - measure.TopInset));
             _layouts.Add(new BlockLayout(block, rect, content, measure.Paragraph, measure.Table));
@@ -942,7 +970,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     private MeasureResult Measure(NotesBlock block, double width)
     {
         var indent = Math.Clamp(block.Paragraph.IndentLeft * _zoom, 0, width * .65);
-        var available = Math.Max(80, width - indent);
+        var available = Math.Max(1, width - indent);
         var paragraph = IsTextBlock(block) ? ShapeTextBlock(block, available) : null;
         var table = block.Kind == NotesBlockKind.Table ? MeasureTable(block, available) : null;
         var topInset = Math.Max(0, block.Paragraph.SpaceBefore * _zoom);
@@ -1077,8 +1105,8 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
                 candidate.Pages.Any(pg => pg.Blocks.Any(block => block.Id == firstLayout.Block.Id)));
             if (section is null) return false;
             var setup = _editor.EffectivePageSetup(section);
-            var marginTop = Math.Clamp(setup.MarginTopPoints * _zoom, 18 * _zoom, page.Height * .25);
-            var marginBottom = Math.Clamp(setup.MarginBottomPoints * _zoom, 18 * _zoom, page.Height * .25);
+            var marginTop = setup.MarginTopPoints * (96d / 72d) * _zoom;
+            var marginBottom = setup.MarginBottomPoints * (96d / 72d) * _zoom;
             if (point.Y < page.Y + marginTop)
             {
                 sectionId = section.Id; isHeader = true; return true;

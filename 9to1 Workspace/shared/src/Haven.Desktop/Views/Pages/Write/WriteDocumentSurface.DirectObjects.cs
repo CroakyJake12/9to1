@@ -375,7 +375,7 @@ internal sealed partial class WriteDocumentSurface
         var rect = layout.ContentRect;
         if (layout.Block.Media is { } media)
         {
-            rect = new HavenRect(rect.X, rect.Y, Math.Clamp(media.Width * _zoom, 80 * _zoom, rect.Width), Math.Clamp(media.Height * _zoom, 80 * _zoom, Math.Max(80 * _zoom, layout.ContentRect.Height)));
+            rect = new HavenRect(rect.X, rect.Y, Math.Min(rect.Width, Math.Max(media.Width * _zoom, 80 * _zoom)), Math.Clamp(media.Height * _zoom, 80 * _zoom, Math.Max(80 * _zoom, layout.ContentRect.Height)));
         }
         else if (layout.Block.VectorShape is { } shape)
         {

@@ -281,6 +281,8 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         _comment = _aiInstruction = string.Empty;
         _allowAiDocumentContext = false;
         _reviewFilter = "Comments";
+        _layoutPage = 0;
+        _layoutScopeSection = false;
         _bulkEnumerated = [];
         _reviewSelectedIndex = -1;
         _lastFindMatch = null;

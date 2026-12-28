@@ -16,7 +16,7 @@ internal sealed partial class WriteDocumentSurface
         }];
         var runs = source.Select(run => new HavenParagraphRun(run.Text,
             string.IsNullOrWhiteSpace(run.FontFamily) ? "Montserrat" : run.FontFamily,
-            Math.Max(8, run.FontSize * _zoom), run.Bold ? 700 : 400,
+            Math.Max(4, run.FontSize * _zoom), run.Bold ? 700 : 400,
             run.Italic, DocumentTextColour(run.Foreground, run.Background), Colour(run.Background, transparentFallback: true),
             run.Underline, run.StrikeThrough)).ToArray();
         var alignment = block.Paragraph.Alignment switch
@@ -72,6 +72,9 @@ internal sealed partial class WriteDocumentSurface
         NotesSection Section, double PageWidth, double PageHeight,
         double MarginLeft, double MarginRight, double MarginTop, double MarginBottom, double ContentWidth)
     {
+        public double[] Columns { get; init; } = [ContentWidth];
+        public double Gap { get; init; }
+        public double ColumnStart(int index) => MarginLeft + Columns.Take(index).Sum() + index * Gap;
         public double PageXFor(int slotIndex, double viewport, bool book, double gap)
         {
             if (!book) return Math.Max(10, (viewport - PageWidth) / 2);

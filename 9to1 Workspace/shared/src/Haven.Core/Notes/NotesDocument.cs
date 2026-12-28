@@ -157,6 +157,12 @@ public sealed class NotesPageSetup
     /// Gets or sets the page orientation.
     /// </summary>
     public string Orientation { get; set; } = "Portrait";
+    /// <summary>Relative widths of the print columns. Absent for a single column and earlier documents.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public double[]? ColumnWeights { get; set; }
+    /// <summary>Distance between adjacent columns, in points.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public double? ColumnGapPoints { get; set; }
     /// <summary>
     /// Gets or sets the background colour.
     /// </summary>

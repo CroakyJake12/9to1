@@ -10,6 +10,7 @@ public static class WriteNamedStyleOperations
         ArgumentNullException.ThrowIfNull(block);
         ArgumentNullException.ThrowIfNull(style);
         block.StyleId = style.Id;
+        block.Metadata.Remove("docxParagraphStyle");
         block.Kind = style.Id switch
         {
             "heading-1" or "heading-2" or "heading-3" or "heading-4" or "heading-5" or "heading-6" => NotesBlockKind.Heading,
