@@ -106,7 +106,9 @@ internal sealed class DulcheKokoro(DulcheMediaPackages packages) : EmbeddedMedia
                 if (!_ready && espeak_Initialize(2, 0, 0, 0x8000) <= 0)
                     throw new NotSupportedException("The system speech pronunciation data is unavailable.");
                 _ready = true;
-                if (espeak_SetVoiceByName(british ? "en-gb" : "en-us") != 0)
+                // eSpeak's British voice file is gmw/en. en-gb is its
+                // language tag, not a voice identifier on some Linux releases.
+                if (espeak_SetVoiceByName(british ? "en" : "en-us") != 0)
                     throw new NotSupportedException("The selected pronunciation is unavailable.");
                 var chunks = new List<long[]>();
                 var sentence = new List<long>();

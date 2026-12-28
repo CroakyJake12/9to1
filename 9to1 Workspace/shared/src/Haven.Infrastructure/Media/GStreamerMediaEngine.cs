@@ -147,6 +147,14 @@ public sealed class GStreamerMediaEngine : IMediaEngine
             ObjectDisposedException.ThrowIf(_disposed, this);
             var escaped = uri.AbsoluteUri.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);
             var description = $"playbin uri=\"{escaped}\"";
+            // Keep a local preview on the user session's audio server.
+            // If that sink fails, do not fall through to an unrelated ALSA
+            // device. Preserve explicit PulseAudio routing chosen by the user.
+            if (released is not null && OperatingSystem.IsLinux() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PULSE_SERVER")) &&
+                Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") is { } runtime && Path.IsPathFullyQualified(runtime) &&
+                runtime.All(c => char.IsAsciiLetterOrDigit(c) || c is '/' or '-' or '_' or '.') &&
+                File.Exists(Path.Combine(runtime, "pulse/native")) && HasFactory("pulsesink"))
+                description += $" audio-sink=\"pulsesink server=unix:{runtime}/pulse/native\"";
             var pipeline = _parseLaunch(description, out var error);
             if (error != 0)
             {

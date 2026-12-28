@@ -87,6 +87,11 @@ internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceConten
             throw new InvalidDataException("Couldn’t open Wave.");
         }
         _loader.WireBindings(view.Root);
+        _vm.PropertyChanged += (_, args) =>
+        {
+            if (!_busy && args.PropertyName is "voice" or "script" or "effect" or "speed" or "length" or "placement")
+                Status("");
+        };
         Content = view.Root;
         SizeChanged += (_, _) => Adapt();
         _poll.Tick += Tick;
@@ -117,7 +122,7 @@ internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceConten
         Set("fadeout", Seconds(clip?.FadeOutFrames ?? 0));
         Set("selected", track is null ? "" : "Mix · " + track.Name);
         Set("mixNote", clip?.Generated is { } g && g.Kind == "speech"
-            ? $"{g.Voice} · {g.Speed:0.##}×   {g.Text}" : "Use Apply mix to save the values. The source recording stays unchanged.");
+            ? $"{DulcheKokoro.Voices.FirstOrDefault(s => s.Key == g.Voice).Name ?? g.Voice} · {g.Speed:0.##}×   {g.Text}" : "Use Apply mix to save the values. The source recording stays unchanged.");
     }
 
     private void Present()
@@ -157,7 +162,8 @@ internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceConten
         {
             ["id"] = project.ProjectId, ["active"] = project.ProjectId == _shown?.ProjectId,
             ["title"] = project.Tracks[0].Name,
-            ["date"] = $"{project.ModifiedAt.ToLocalTime():d MMM, HH:mm}  ·  {project.Tracks.Count} track(s)"
+            ["date"] = $"{project.ModifiedAt.ToLocalTime():d MMM, HH:mm}  ·  {project.Tracks.Count} " +
+                (project.Tracks.Count == 1 ? "track" : "tracks")
         }).ToArray());
         Set("noRecent", _projects.Count == 0);
         InvalidateTimeline();

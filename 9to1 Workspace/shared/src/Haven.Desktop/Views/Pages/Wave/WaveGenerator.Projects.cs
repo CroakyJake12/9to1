@@ -83,7 +83,11 @@ internal sealed partial class WaveGenerator
         else return;
         await DemandAsync(token);
         Update("Saving your track");
-        var session = await _store.AddAsync(_session, title, info, samples, overlay, token);
+        // End cancellation before the revision write. From this point Save
+        // owns the result and its receipt, even if the tab is being retired.
+        _work = null;
+        Present();
+        var session = await _store.AddAsync(_session, title, info, samples, overlay, _life.Token);
         await ShowAsync(session, session.Project.Tracks[^1].TrackId, _life.Token);
         Status("Track saved. Use Play to hear the mix.");
     }
