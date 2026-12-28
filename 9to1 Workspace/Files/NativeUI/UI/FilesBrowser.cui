@@ -325,8 +325,8 @@
               <Text id="files-selected-location" Text="{Binding SelectedLocation}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               <Text id="files-selected-details" TextWrapping="Wrap" text="{Binding SelectedDetails}" accessible-name="Selected item displayed details" />
               <Container id="files-details-actions" Type="Wrap" CellGap="8">
-                <Button id="files-details-rename" Content="Rename…" Action="9to1.Files.Name.Rename" IsVisible="{Binding CanBeginRename}" Interactive="{Binding CanBeginRename}" IconSource="icon:rename" AccessibleName="Rename the selected item" />
-                <Button id="files-details-favourite" Content="{Binding FavouriteLabel}" Action="9to1.Files.ToggleFavourite" IsVisible="{Binding CanFavourite}" Interactive="{Binding CanFavourite}" IconSource="icon:star" AccessibleName="{Binding FavouriteLabel}" />
+                <Button id="files-details-rename" Action="9to1.Files.Name.Rename" IsVisible="{Binding CanBeginRename}" Interactive="{Binding CanBeginRename}" AccessibleName="Rename the selected item"><Container id="files-details-rename-content" Type="Horizontal Stack" CellGap="5"><Image id="files-details-rename-icon" Source="icon:rename" Width="16" Height="16" /><Text id="files-details-rename-text" Text="Rename…" /></Container></Button>
+                <Button id="files-details-favourite" Action="9to1.Files.ToggleFavourite" IsVisible="{Binding CanFavourite}" Interactive="{Binding CanFavourite}" AccessibleName="{Binding FavouriteLabel}"><Container id="files-details-favourite-content" Type="Horizontal Stack" CellGap="5"><Image id="files-details-favourite-icon" Source="icon:star" Width="16" Height="16" /><Text id="files-details-favourite-text" Text="{Binding FavouriteLabel}" /></Container></Button>
               </Container>
               <Container id="files-folder-colors" Type="Vertical Stack" CellGap="6" IsVisible="{Binding CanColorFolder}" AccessibleName="Folder colour">
                 <Text id="files-folder-colors-label" Text="Folder colour" FontWeight="SemiBold" />
