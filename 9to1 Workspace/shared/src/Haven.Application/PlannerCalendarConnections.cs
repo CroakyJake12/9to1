@@ -5,10 +5,13 @@ namespace Haven.Application;
 
 /// <summary>One read projection of the same registered provider and persisted Planner account records.
 /// No credentials or second connection store are retained by the presentation.</summary>
-public sealed record PlannerCalendarProviderState(ICalendarSyncProvider Provider, IReadOnlyList<CalendarAccount> Accounts)
+public sealed record PlannerCalendarProviderState(CalendarProviderKind Kind, bool IsConfigured, string ConfigurationStatus,
+    IReadOnlyList<CalendarAccount> Accounts)
 {
     public CalendarAccount? LatestAccount => Accounts.FirstOrDefault();
-    public PlannerCalendarProviderStatus Status => PlannerCalendarConnections.Describe(Provider, LatestAccount);
+    public PlannerCalendarProviderStatus Status => PlannerCalendarConnections.Describe(IsConfigured, ConfigurationStatus, LatestAccount);
+    public PlannerCalendarProviderStatus Describe(CalendarAccount account) =>
+        PlannerCalendarConnections.Describe(IsConfigured, ConfigurationStatus, account);
 }
 
 public sealed record PlannerCalendarProviderStatus(CalendarSyncStatus SyncStatus, string Message,
@@ -26,20 +29,27 @@ public sealed class PlannerCalendarConnections(IPlannerRepository planner, ICale
     public async Task<IReadOnlyList<PlannerCalendarProviderState>> ReadAsync(CancellationToken token)
     {
         var accounts = await planner.GetCalendarAccountsAsync(token);
-        return providers.Providers.OrderBy(provider => provider.Kind).Select(provider => new PlannerCalendarProviderState(
-            provider, accounts.Where(account => account.Provider == provider.Kind)
-                .OrderByDescending(account => account.UpdatedAt).ToArray())).ToArray();
+        return RegisteredProviders.Select(provider => provider with { Accounts = accounts.Where(account => account.Provider == provider.Kind)
+            .OrderByDescending(account => account.UpdatedAt).ToArray() }).ToArray();
     }
 
-    public static PlannerCalendarProviderStatus Describe(ICalendarSyncProvider provider, CalendarAccount? account)
+    // A consumer gets data, never the transport handle. The owner is the only code in this workflow
+    // that acquires provider operations from the registry.
+    public IReadOnlyList<PlannerCalendarProviderState> RegisteredProviders => providers.Providers.OrderBy(provider => provider.Kind)
+        .Select(provider => new PlannerCalendarProviderState(provider.Kind, provider.IsConfigured, provider.ConfigurationStatus, [])).ToArray();
+
+    public static PlannerCalendarProviderStatus Describe(ICalendarSyncProvider provider, CalendarAccount? account) =>
+        Describe(provider.IsConfigured, provider.ConfigurationStatus, account);
+
+    public static PlannerCalendarProviderStatus Describe(bool configured, string configurationStatus, CalendarAccount? account)
     {
         var reconnect = account is { Status: CalendarSyncStatus.Error, StatusMessage: { } message } &&
             !string.IsNullOrWhiteSpace(message) && new[] { "connect again", "connected again", "session expired",
                 "refresh token", "token refresh", "authorization expired" }
                 .Any(text => message.Contains(text, StringComparison.OrdinalIgnoreCase));
-        var status = account?.Status ?? (provider.IsConfigured ? CalendarSyncStatus.Disconnected : CalendarSyncStatus.NotConfigured);
+        var status = account?.Status ?? (configured ? CalendarSyncStatus.Disconnected : CalendarSyncStatus.NotConfigured);
         var connected = account is not null && status is not (CalendarSyncStatus.NotConfigured or CalendarSyncStatus.Disconnected);
-        var label = !provider.IsConfigured ? "Not configured" : account is null ? "Disconnected" : status switch
+        var label = !configured ? "Not configured" : account is null ? "Disconnected" : status switch
         {
             CalendarSyncStatus.Ready => "Connected",
             CalendarSyncStatus.Syncing => "Syncing",
@@ -48,7 +58,7 @@ public sealed class PlannerCalendarConnections(IPlannerRepository planner, ICale
             CalendarSyncStatus.Error => "Needs attention",
             _ => "Disconnected"
         };
-        return new(status, account?.StatusMessage ?? provider.ConfigurationStatus, provider.IsConfigured,
+        return new(status, account?.StatusMessage ?? configurationStatus, configured,
             connected, reconnect, label);
     }
 

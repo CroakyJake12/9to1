@@ -20,7 +20,7 @@ internal sealed partial class PlannerWorkspace
         if (!_active) return;
         _providerStates = states;
         _calendarConflicts = conflicts;
-        if (_providerDisconnect is { } pending && !_providerStates.Any(state => state.Provider.Kind == pending.Kind &&
+        if (_providerDisconnect is { } pending && !_providerStates.Any(state => state.Kind == pending.Kind &&
             state.Accounts.Any(account => account.Id == pending.AccountId && account.UpdatedAt == pending.UpdatedAt)))
             _providerDisconnect = null;
     }
@@ -37,7 +37,7 @@ internal sealed partial class PlannerWorkspace
         var rows = new List<Row>();
         foreach (var state in _providerStates)
         {
-            var provider = state.Provider;
+            var provider = state;
             var name = provider.Kind == CalendarProviderKind.Microsoft ? "Microsoft Calendar / Outlook" : provider.Kind + " Calendar";
             var status = state.Status;
             rows.Add(new Row
@@ -49,7 +49,7 @@ internal sealed partial class PlannerWorkspace
             });
             foreach (var account in state.Accounts)
             {
-                var accountStatus = PlannerCalendarConnections.Describe(provider, account);
+                var accountStatus = provider.Describe(account);
                 var target = new ProviderTarget(provider.Kind, account.Id, account.UpdatedAt);
                 var confirming = _providerDisconnect == target;
                 rows.Add(new Row
@@ -105,10 +105,10 @@ internal sealed partial class PlannerWorkspace
             return;
         }
         if (parameter is not ProviderTarget target ||
-            _providerStates.SingleOrDefault(state => state.Provider.Kind == target.Kind) is not { } provider)
+            _providerStates.SingleOrDefault(state => state.Kind == target.Kind) is not { } provider)
             throw Changed();
         var account = provider.Accounts.SingleOrDefault(item => item.Id == target.AccountId && item.UpdatedAt == target.UpdatedAt);
-        if (action == "ProviderConnect" && target.AccountId is null && provider.Provider.IsConfigured && _providerDisconnect is null)
+        if (action == "ProviderConnect" && target.AccountId is null && provider.IsConfigured && _providerDisconnect is null)
         {
             var result = await _calendarConnections.ConnectAsync(target.Kind, true, update => Notice(update.Message), token);
             await RefreshAsync(token);
@@ -116,7 +116,7 @@ internal sealed partial class PlannerWorkspace
             return;
         }
         if (account is null) throw Changed();
-        var status = PlannerCalendarConnections.Describe(provider.Provider, account);
+        var status = provider.Describe(account);
         if (action == "ProviderSync" && _providerDisconnect is null && status.IsConfigured && status.IsConnected && !status.RequiresReconnect)
         {
             var result = await _calendarConnections.SyncAsync(target.Kind, account.Id, account.UpdatedAt, token);

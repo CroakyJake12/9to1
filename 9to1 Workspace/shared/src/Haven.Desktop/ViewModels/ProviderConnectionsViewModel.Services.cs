@@ -28,9 +28,9 @@ public sealed partial class ProviderConnectionsViewModel
             var refreshed = new List<ServiceConnectionItemViewModel>();
             foreach (var state in await _calendarConnections.ReadAsync(CancellationToken.None))
             {
-                if (!existing.TryGetValue(state.Provider.Kind, out var item))
-                    item = new ServiceConnectionItemViewModel(state.Provider.Kind);
-                item.Apply(state.Provider, state.LatestAccount);
+                if (!existing.TryGetValue(state.Kind, out var item))
+                    item = new ServiceConnectionItemViewModel(state.Kind);
+                item.Apply(state.Status, state.LatestAccount);
                 refreshed.Add(item);
             }
 
@@ -132,9 +132,11 @@ public sealed class ServiceConnectionItemViewModel : ObservableObject
     public bool CanConnect => !IsBusy && IsConfigured && (!IsConnected || RequiresReconnect);
     public bool CanDisconnect => !IsBusy && IsConnected && AccountId.HasValue;
 
-    public void Apply(ICalendarSyncProvider provider, CalendarAccount? account)
+    public void Apply(ICalendarSyncProvider provider, CalendarAccount? account) =>
+        Apply(PlannerCalendarConnections.Describe(provider, account), account);
+
+    public void Apply(PlannerCalendarProviderStatus state, CalendarAccount? account)
     {
-        var state = PlannerCalendarConnections.Describe(provider, account);
         IsConfigured = state.IsConfigured;
         AccountId = account?.Id;
         IsConnected = state.IsConnected;

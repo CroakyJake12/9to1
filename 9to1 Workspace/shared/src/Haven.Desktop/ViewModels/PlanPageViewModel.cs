@@ -141,15 +141,16 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
     private double _progressPercent;
     private string _progressLabel = "No tasks yet";
 
-    public PlanPageViewModel(
-        IPlannerRepository repository,
-        IPlannerProposalService proposals,
-        ICalendarSyncProviderRegistry syncProviders,
-        IOllamaClient ollama, PlannerCalendarConnections? calendarConnections = null)
+    public PlanPageViewModel(IPlannerRepository repository, IPlannerProposalService proposals,
+        ICalendarSyncProviderRegistry syncProviders, IOllamaClient ollama)
+        : this(repository, proposals, new PlannerCalendarConnections(repository, syncProviders), ollama) { }
+
+    internal PlanPageViewModel(IPlannerRepository repository, IPlannerProposalService proposals,
+        PlannerCalendarConnections calendarConnections, IOllamaClient ollama)
     {
         _repository = repository;
         _proposals = proposals;
-        _calendarConnections = calendarConnections ?? new(repository, syncProviders);
+        _calendarConnections = calendarConnections;
         _ollama = ollama;
         RefreshCommand = new AsyncRelayCommand(RefreshAsync);
         SelectViewCommand = new RelayCommand<PlannerViewOption>(option => { if (option is not null) SelectedView = option.Kind; });
@@ -188,7 +189,7 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
         ShowAiPanelCommand = new RelayCommand(() => ActiveSidePanel = ActiveSidePanel == PlannerSidePanel.Ai ? PlannerSidePanel.None : PlannerSidePanel.Ai);
         ShowCalendarPanelCommand = new RelayCommand(() => ActiveSidePanel = ActiveSidePanel == PlannerSidePanel.Calendars ? PlannerSidePanel.None : PlannerSidePanel.Calendars);
         CloseSidePanelCommand = new RelayCommand(() => ActiveSidePanel = PlannerSidePanel.None);
-        foreach (var provider in syncProviders.Providers) Providers.Add(new(provider));
+        foreach (var provider in _calendarConnections.RegisteredProviders) Providers.Add(new(provider));
         _calendarSyncTimer = new DispatcherTimer(TimeSpan.FromMinutes(5), DispatcherPriority.Background,
             async (_, _) => await SyncConnectedCalendarsAsync());
         _ = RefreshAsync();
@@ -697,8 +698,7 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
             foreach (var conflict in conflicts) Conflicts.Add(new(conflict));
             RaisePropertyChanged(nameof(HasConflicts));
             foreach (var state in await _calendarConnections.ReadAsync(cancellationToken))
-                Providers.FirstOrDefault(provider => provider.Provider.Kind == state.Provider.Kind)
-                    ?.Update(state.Status.SyncStatus, state.Status.Message);
+                Providers.FirstOrDefault(provider => provider.Kind == state.Kind)?.Apply(state.Status);
             BuildProjections();
             RaisePropertyChanged(nameof(ShowsEmptyState));
             Status = $"{Tasks.Count} task{(Tasks.Count == 1 ? string.Empty : "s")} · {Events.Count} event{(Events.Count == 1 ? string.Empty : "s")}";
@@ -971,7 +971,7 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
         if (item is null) return;
         try
         {
-            var result = await _calendarConnections.ConnectAsync(item.Provider.Kind, true,
+            var result = await _calendarConnections.ConnectAsync(item.Kind, true,
                 update => { item.Update(update.Status, update.Message); Status = update.Message; }, CancellationToken.None);
             if (result.SyncAttempted) await RefreshAsync();
             Status = result.Message;
@@ -987,7 +987,7 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
         if (item is null) return;
         try
         {
-            var result = await _calendarConnections.SyncAsync(item.Provider.Kind, null, null, CancellationToken.None);
+            var result = await _calendarConnections.SyncAsync(item.Kind, null, null, CancellationToken.None);
             if (result is null) { Status = $"Connect {item.Name} before synchronising."; return; }
             item.Update(result.Status, result.Message);
             await RefreshAsync();
@@ -1004,7 +1004,7 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
         if (item is null) return;
         try
         {
-            await _calendarConnections.DisconnectProviderAccountsAsync(item.Provider.Kind, CancellationToken.None);
+            await _calendarConnections.DisconnectProviderAccountsAsync(item.Kind, CancellationToken.None);
             item.Update(CalendarSyncStatus.Disconnected, $"{item.Name} disconnected. Local calendar data is retained.");
             Status = item.Status;
             await RefreshAsync();
@@ -1026,7 +1026,7 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
         try
         {
             var lastMessage = await _calendarConnections.SyncDueAsync((kind, update) =>
-                Providers.FirstOrDefault(candidate => candidate.Provider.Kind == kind)?.Update(update.Status, update.Message), cancellationToken);
+                Providers.FirstOrDefault(candidate => candidate.Kind == kind)?.Update(update.Status, update.Message), cancellationToken);
             if (_isActive) await RefreshAsync(cancellationToken);
             if (!string.IsNullOrWhiteSpace(lastMessage)) Status = lastMessage;
         }
@@ -1904,20 +1904,18 @@ public sealed class CalendarProviderItemViewModel : ObservableObject
     private CalendarSyncStatus _syncStatus;
 
     public CalendarProviderItemViewModel(ICalendarSyncProvider provider)
+        : this(new PlannerCalendarProviderState(provider.Kind, provider.IsConfigured, provider.ConfigurationStatus, [])) { }
+
+    public CalendarProviderItemViewModel(PlannerCalendarProviderState provider)
     {
-        Provider = provider;
-        _status = provider.ConfigurationStatus;
-        _syncStatus = provider.IsConfigured ? CalendarSyncStatus.Disconnected : CalendarSyncStatus.NotConfigured;
+        Kind = provider.Kind;
+        _status = provider.Status.Message;
+        _syncStatus = provider.Status.SyncStatus;
+        IsConfigured = provider.IsConfigured;
     }
 
-    /// <summary>
-    /// Gets or updates provider, the bindable or domain state represented by this property.
-    /// </summary>
-    public ICalendarSyncProvider Provider { get; }
-    /// <summary>
-    /// Gets or updates name, the bindable or domain state represented by this property.
-    /// </summary>
-    public string Name => Provider.Kind + " Calendar";
+    public CalendarProviderKind Kind { get; }
+    public string Name => Kind + " Calendar";
     /// <summary>
     /// Gets or updates status, the bindable or domain state represented by this property.
     /// </summary>
@@ -1929,7 +1927,13 @@ public sealed class CalendarProviderItemViewModel : ObservableObject
     /// <summary>
     /// Reports whether configured applies to the current state.
     /// </summary>
-    public bool IsConfigured => Provider.IsConfigured;
+    public bool IsConfigured { get; private set; }
+    public void Apply(PlannerCalendarProviderStatus state)
+    {
+        IsConfigured = state.IsConfigured;
+        RaisePropertyChanged(nameof(IsConfigured));
+        Update(state.SyncStatus, state.Message);
+    }
 
     /// <summary>
     /// Performs the update step owned by this component.

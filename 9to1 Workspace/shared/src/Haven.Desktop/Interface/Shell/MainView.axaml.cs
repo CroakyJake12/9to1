@@ -114,7 +114,6 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
     private readonly ICallCoordinator _callCoordinator;
     private readonly IPlannerRepository _planner;
     private readonly IPlannerProposalService _plannerProposals;
-    private readonly ICalendarSyncProviderRegistry _calendarProviders;
     private readonly PlannerCalendarConnections _calendarConnections;
     private readonly SurfaceOrchestrationService _surfaceOrchestration;
     private readonly IModeRegistry _modeRegistry;
@@ -299,7 +298,6 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         _ = speechModels; // Retained in the composition signature while the retired Call surface is removed.
         _planner = planner;
         _plannerProposals = plannerProposals;
-        _calendarProviders = calendarProviders;
         _calendarConnections = calendarConnections ?? new(planner, calendarProviders);
         _surfaceOrchestration = surfaceOrchestration;
         _modeRegistry = modeRegistry;
@@ -1181,7 +1179,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
 
     private void OpenLegacyPlan()
     {
-        _planPage ??= new PlanPageViewModel(_planner, _plannerProposals, _calendarProviders, _ollama, _calendarConnections);
+        _planPage ??= new PlanPageViewModel(_planner, _plannerProposals, _calendarConnections, _ollama);
         AddOrSelectTab("plan", "Plan", _planPage, false, HavenSurface.Plan);
     }
 
