@@ -462,6 +462,8 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
         { value = _workspaceCommandHost is not null && _controller.State.Selection is { } selection && SupportsTeamChatDestination(selection.Id); return true; }
         if (path == "spaces.teamChatSelected")
         { value = _spaceWorkspace?.Content is Haven.Desktop.Views.Pages.Chat.ChatSpacePage; return true; }
+        if (_spaceWorkspace?.Content is Haven.Desktop.Views.Pages.Chat.ChatSpacePage && (path is "spaces.newConversationLabel" or "spaces.newConversationAccessibleLabel"))
+        { value = path == "spaces.newConversationLabel" ? "New team chat" : "Start a new Team chat"; return true; }
         if (path is "spaces.groupsSelected" or "spaces.specialistsSelected")
         { value = _spaceWorkspace?.Content is SpacesOrganisationPage organisation && organisation.Kind ==
             (path == "spaces.groupsSelected" ? SpacesOrganisationKind.Groups : SpacesOrganisationKind.Specialists); return true; }

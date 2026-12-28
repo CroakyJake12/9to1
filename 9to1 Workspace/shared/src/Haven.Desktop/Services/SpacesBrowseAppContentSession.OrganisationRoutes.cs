@@ -191,20 +191,28 @@ internal sealed partial class SpacesBrowseAppContentSession
     {
         var parts = _request.Address.ResourceSegments;
         if (parts.Count < 3 || parts[0] != "selected" || parts[2] is not ("groups" or "specialists" or "team-chat")) return false;
-        if (parts.Count != 3 || !Guid.TryParseExact(parts[1], "D", out var spaceId) || spaceId == Guid.Empty)
+        if (!Guid.TryParseExact(parts[1], "D", out var spaceId) || spaceId == Guid.Empty)
             throw new FormatException("The saved Spaces organisation address is invalid.");
         if (parts[2] == "team-chat")
         {
             if (!SpacesHomePage.SupportsTeamChatDestination(spaceId))
                 throw new SavedConversationUnavailable("Team chat is only available in the built-in Chat Space.", spaceTarget: true);
-            await OpenTeamChatOnUiAsync(spaceId, token);
+            Guid? conversationId = null;
+            if (parts.Count == 4 && Guid.TryParseExact(parts[3], "D", out var requested) && requested != Guid.Empty)
+                conversationId = requested;
+            else if (parts.Count != 3)
+                throw new SavedConversationUnavailable("The saved Team chat address is invalid.", spaceTarget: true);
+            await OpenTeamChatOnUiAsync(spaceId, token, conversationId);
         }
         else
+        {
+            if (parts.Count != 3) throw new FormatException("The saved Spaces organisation address is invalid.");
             await OpenOrganisationOnUiAsync(spaceId, parts[2] == "groups" ? SpacesOrganisationKind.Groups : SpacesOrganisationKind.Specialists, token);
+        }
         return true;
     }
 
-    private async Task OpenTeamChatOnUiAsync(Guid spaceId, CancellationToken token)
+    private async Task OpenTeamChatOnUiAsync(Guid spaceId, CancellationToken token, Guid? conversationId = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         var home = _spacesPage ?? throw new SpacesWorkspaceActionRefusal("The original Spaces sidebar is unavailable.");
@@ -215,14 +223,24 @@ internal sealed partial class SpacesBrowseAppContentSession
         if (_publishedAssistantRoute is not null)
             throw new SpacesWorkspaceActionRefusal("Return from the Assistant workspace before opening Team chat.");
 #endif
-        // Admit the actual actor and registry record, not the sidebar's display projection.
-        // The scoped backend will also re-read active membership and model policy on its operations.
+        if (ActiveTeamNavigation(spaceId) is { } current)
+        {
+            if (conversationId is { } target && current.Navigation.Observe().ConversationId != target)
+                await NavigateTeamChatOnUiAsync(current, target, null, token);
+            return; // the exact existing page is already mounted
+        }
         var epoch = _routeEpoch;
         var registry = _services.GetRequiredService<SpaceRegistry>();
         var authority = await ReadHistoryHomeAuthorityAsync(token);
         var registered = await registry.ReadExistingAsync(spaceId, token);
         if (registered is not { IsBuiltIn: true, IsArchived: false })
             throw new SpacesWorkspaceActionRefusal("The built-in Chat Space is unavailable.");
+        if (conversationId is { } id)
+        {
+            var row = await _services.GetRequiredService<IConversationRepository>().GetAsync(id, token);
+            if (row is null || !IsTeamHistoryMember(row, spaceId))
+                throw new SavedConversationUnavailable("The saved Team conversation is unavailable in this Chat Space.", spaceTarget: true);
+        }
         var outgoing = _chatPage;
         if (outgoing is not null) await outgoing.PrepareWorkspaceNavigationAsync();
         var confirmed = await registry.ReadExistingAsync(spaceId, token);
@@ -233,13 +251,27 @@ internal sealed partial class SpacesBrowseAppContentSession
             !ReferenceEquals(home, _spacesPage) || !ReferenceEquals(home.Controller.State.Selection, selected) ||
             !ReferenceEquals(outgoing, _chatPage) || _routeEpoch != epoch || authority != finalAuthority)
             throw new SpacesWorkspaceActionRefusal("The Chat Space or profile changed before Team chat could open.");
-        // Repeated clicks keep the already-open Team chat's draft and active work.
-        if (home.SpaceWorkspaceContent is ChatSpacePage current && _ownedTeamChats.Contains(current)) return;
-        var context = new SpacesContext(SpacesModel.BuiltIns.Single(item => item.Scope == SpaceScope.Chat), confirmed);
-        var page = TeamChatPageFactory.CreateScoped(_services, context, registry);
 
-        _ownedTeamChats.Add(page);
-        var address = AppContentAddress.Parse($"9to1://spaces/selected/{spaceId:D}/team-chat");
+        var acquired = _retainedTeamRoute;
+        var created = acquired is null;
+        if (acquired is null)
+        {
+            var context = new SpacesContext(SpacesModel.BuiltIns.Single(item => item.Scope == SpaceScope.Chat), confirmed);
+            var actualPage = TeamChatPageFactory.CreateScoped(_services, context, registry, conversationId);
+            _ownedTeamChats.Add(actualPage);
+            var navigation = actualPage.BindHostedNavigation();
+            acquired = new(actualPage, navigation, confirmed, finalAuthority);
+            navigation.Changed += OnTeamNavigationChanged;
+            _retainedTeamRoute = acquired;
+        }
+        else if (acquired.Space.Id != spaceId || acquired.Space.Revision != confirmed.Revision ||
+            acquired.Authority != finalAuthority ||
+            conversationId is { } target && acquired.Navigation.Observe().ConversationId != target)
+            throw new SpacesWorkspaceActionRefusal("The retained Team workspace no longer matches this Chat Space or saved target. Reopen this tab.");
+
+        var route = acquired;
+        var page = route.Page;
+        _teamNavigationInFlight = true;
         try
         {
             if (!home.TryMountSpaceWorkspace(page))
@@ -252,22 +284,39 @@ internal sealed partial class SpacesBrowseAppContentSession
                 _chatPage = null;
                 _publishedDetailsRoute = null;
                 _publishedBuilderRoute = null;
-                _address = address;
+                _publishedAtlasRoute = null;
+                _publishedTaskRoute = null;
+                _publishedResearchRoute = null;
+                _publishedShoppingRoute = null;
+                _publishedTeamRoute = route;
                 _routeEpoch++;
+                epoch = _routeEpoch;
             }
-            home.NotifyNavigationPublished();
-            PublishStateChanged();
             await page.ActivateAsync(token);
+            var receipt = route.Navigation.Observe();
+            if (page.Controller.State.Status.Tone == HavenOS.Apps.Spaces.Chat.ChatSpaceStatusTone.Error ||
+                page.Controller.State.IsLoading || conversationId is { } expected && receipt.ConversationId != expected ||
+                receipt.ConversationId is not null && receipt.BranchId is null)
+                throw new SavedConversationUnavailable("The requested Team conversation could not be restored.", spaceTarget: true);
+            await DemandTeamHistoryTargetAsync(route, receipt.ConversationId, selected, epoch, token);
+            PublishTeamNavigation(route, receipt.ConversationId, initial: true);
+            await RefreshSpacesConversationsAsync(token);
         }
         catch (Exception failure)
         {
             if (ReferenceEquals(home.SpaceWorkspaceContent, page)) home.ClearSpaceWorkspace(page);
-            // A failed retirement is still an owned page; do not lose its original close custody.
-            try { await page.CloseAndDrainAsync(); }
-            catch (Exception cleanupFailure)
-            { throw new AggregateException("Team chat failed and its original cleanup also failed.", failure, cleanupFailure); }
-            _ownedTeamChats.Remove(page);
+            if (ReferenceEquals(_publishedTeamRoute, route)) DeactivatePublishedTeamNavigation();
+            if (created)
+            {
+                route.Navigation.Changed -= OnTeamNavigationChanged;
+                // Failed retirement stays owned by the original host.
+                try { await page.CloseAndDrainAsync(); }
+                catch (Exception cleanupFailure) { throw new AggregateException("Team chat failed and its original cleanup also failed.", failure, cleanupFailure); }
+                _ownedTeamChats.Remove(page);
+                _retainedTeamRoute = null;
+            }
             throw;
         }
+        finally { _teamNavigationInFlight = false; }
     }
 }

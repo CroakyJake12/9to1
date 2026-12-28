@@ -53,6 +53,7 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
     private IReadOnlyList<ChatSpaceRecentChat> _filteredRecentChats = [];
     private string _recentSearchQuery = string.Empty;
     private bool _narrow;
+    private bool _hostedNavigation;
 
     public ChatSpaceCuiBindings(
         Func<ChatSpaceViewState> state,
@@ -106,6 +107,14 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
     }
 
+    /// <summary>The authenticated desktop host supplies the single navigation pane.
+    /// Standalone/extension consumers retain their own authored navigation.</summary>
+    public void UseHostedNavigation()
+    {
+        _hostedNavigation = true;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    }
+
     public void UpdateViewportWidth(double width)
     {
         var narrow = width > 0 && width < 720;
@@ -152,7 +161,8 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
         var snapshot = Snapshot;
         switch (path)
         {
-            case "RecentChats": value = ReferenceEquals(snapshot, _snapshot) ? _filteredRecentChats : Array.Empty<ChatSpaceRecentChat>(); return true;
+            case "Layout.StandaloneNavigation": value = !_hostedNavigation; return true;
+            case "RecentChats": value = !_hostedNavigation && ReferenceEquals(snapshot, _snapshot) ? _filteredRecentChats : Array.Empty<ChatSpaceRecentChat>(); return true;
             case "Layout.Columns": value = _narrow ? "1fr" : "220 1fr"; return true;
             case "Layout.Rows": value = _narrow ? "Auto 1fr" : "1fr"; return true;
             case "Layout.ConversationColumn": value = _narrow ? 0 : 1; return true;
@@ -201,7 +211,7 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
         var snapshot = Snapshot;
         switch (path)
         {
-            case "RecentSearchQuery":
+            case "RecentSearchQuery" when !_hostedNavigation:
                 SetRecentSearch(Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty);
                 return true;
             case "Composer.Draft":
@@ -236,6 +246,7 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
         if (snapshot.IsLoading) return false;
         return command switch
         {
+            "chat.new" or "chat.open" or "chat.clear-search" => !_hostedNavigation,
             "chat.send" => !snapshot.IsSafetyLocked && snapshot.Composer.CanSend,
             "chat.send-collaborative" => snapshot.Conversation is not null && !snapshot.IsSafetyLocked && snapshot.Composer.CanSend,
             "chat.execute-assignment" => snapshot.Conversation is not null && !snapshot.IsSafetyLocked && !snapshot.Composer.IsSending,

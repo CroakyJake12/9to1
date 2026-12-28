@@ -296,7 +296,8 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                     requestedSegments[2] == "team-chat";
                 // Refuse old wrong-scope links before changing the selected Space. Restore only
                 // the admitted built-in Chat destination, never ordinary Chat under another Space.
-                if (teamChatTarget && (requestedSegments.Count != 3 ||
+                if (teamChatTarget && (requestedSegments.Count is not (3 or 4) ||
+                    requestedSegments.Count == 4 && (!Guid.TryParseExact(requestedSegments[3], "D", out var teamConversation) || teamConversation == Guid.Empty) ||
                     !TryParseSelectedSpace(_request.Address, out var teamSpace) ||
                     !SpacesHomePage.SupportsTeamChatDestination(teamSpace)))
                     throw new SavedConversationUnavailable("Team chat is only available in the built-in Chat Space.", spaceTarget: true);
@@ -505,6 +506,8 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             foreach (var organisation in _ownedOrganisations.ToArray())
                 try { await organisation.CloseAndDrainAsync(); _ownedOrganisations.Remove(organisation); }
                 catch (Exception error) { failures.Add(error); }
+            if (_retainedTeamRoute is { } retainedTeam)
+                retainedTeam.Navigation.Changed -= OnTeamNavigationChanged;
             foreach (var teamChat in _ownedTeamChats.ToArray())
                 try { await teamChat.CloseAndDrainAsync(); _ownedTeamChats.Remove(teamChat); }
                 catch (Exception error) { failures.Add(error); }
@@ -671,7 +674,9 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
     {
         lock (_gate)
         {
-            if (_publishedOrganisationRoute is { } organisation)
+            if (_publishedTeamRoute is { } team && ReferenceEquals(_spacesPage?.SpaceWorkspaceContent, team.Page))
+                _address = TeamConversationAddress(team.Space.Id, team.PublishedConversationId);
+            else if (_publishedOrganisationRoute is { } organisation)
                 _address = organisation.Address;
 #if !ANDROID
             else if (_publishedAssistantRoute is { } assistant)
@@ -758,6 +763,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         var home = _spacesPage;
         if (home is not null) home.ClearSpaceWorkspace();
         DeactivatePublishedOrganisation();
+        DeactivatePublishedTeamNavigation();
         _publishedChatRoute = null;
         _publishedAtlasRoute = null;
         _publishedTaskRoute = null;
@@ -793,6 +799,11 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         if (_publishedOrganisationRoute is { } organisation &&
             (!ReferenceEquals(content, _spacesPage) || !ReferenceEquals(_spacesPage?.SpaceWorkspaceContent, organisation.Page)))
             DeactivatePublishedOrganisation();
+        // The close cohort can temporarily show an existing editor's decision surface
+        // and then restore the original Team view. Do not retire that retained mount.
+        if (_activeDetailsPreparation is null && _publishedTeamRoute is { } team &&
+            (!ReferenceEquals(content, _spacesPage) || !ReferenceEquals(_spacesPage?.SpaceWorkspaceContent, team.Page)))
+            DeactivatePublishedTeamNavigation();
         CloudflareOriginalExecutionGuard.InvokeOriginal(this, () =>
         {
             _root.Content = content;
@@ -846,7 +857,13 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                     await RetireAssistantPresentationOnUiAsync();
 #endif
                     if (_studyPage?.HasDraft == true) { ReportWorkspaceActionRefusal("Save or clear the Study draft before leaving this view."); return; }
-                    await ExecuteActionOnUiAsync(action, linked.Token);
+                    try
+                    {
+                        await PrepareMountedTeamDepartureAsync(linked.Token);
+                        await ExecuteActionOnUiAsync(action, linked.Token);
+                    }
+                    catch (SpacesWorkspaceActionRefusal refusal) { ReportWorkspaceActionRefusal(refusal.Message); }
+                    catch (SpacesHistoryAuthorityRefusal refusal) { ReportWorkspaceActionRefusal(refusal.Message); }
                 }
                 finally { ExecutingCommand.Value = previous; }
             }).ConfigureAwait(false);
@@ -1107,17 +1124,23 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         if (!IsPublicationCurrent || selection?.Id != spaceId ||
             !ReferenceEquals(_spacesPage?.Controller.State.Selection, selection) || _routeEpoch != epoch)
             throw new SpacesHistoryAuthorityRefusal("The selected history context changed before reading.");
+        var team = ActiveTeamNavigation(spaceId);
         IReadOnlyList<Conversation> rows;
         try
         {
-            rows = await _services.GetRequiredService<IConversationRepository>()
-                .GetBySpaceAsync(spaceId, 20, token).ConfigureAwait(false);
+            rows = team is null
+                ? await _services.GetRequiredService<IConversationRepository>()
+                    .GetBySpaceAsync(spaceId, 20, token).ConfigureAwait(false)
+                : await team.Navigation.ReadRecentAsync(token).ConfigureAwait(false);
         }
-        catch (NotSupportedException) { rows = []; }
+        catch (NotSupportedException) when (team is null) { rows = []; }
+        if (team is not null && !ReferenceEquals(ActiveTeamNavigation(spaceId), team))
+            throw new SpacesHistoryAuthorityRefusal("The Team history owner changed during the read.");
         Guid? current;
-        lock (_gate) current = _publishedChatRoute?.Page.CurrentConversation.Id;
+        lock (_gate) current = team?.Navigation.Observe().ConversationId ?? _publishedChatRoute?.Page.CurrentConversation.Id;
         var projection = rows
-            .Where(row => row.SpaceId == spaceId && !row.IsArchived && !row.IsTemporary)
+            .Where(row => team is null ? row.SpaceId == spaceId && !row.IsArchived && !row.IsTemporary
+                : IsTeamHistoryMember(row, spaceId))
             .Select(row => new SpacesHomeConversationRow(row.Id,
                 string.IsNullOrWhiteSpace(row.Title) ? "Untitled conversation" : row.Title,
                 row.UpdatedAt.LocalDateTime.ToString("d MMM yyyy HH:mm"),
@@ -1150,8 +1173,19 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         if (await ReadHistoryHomeAuthorityAsync(token).ConfigureAwait(false) != authority ||
             !ReferenceEquals(_spacesPage?.Controller.State.Selection, selection) || _routeEpoch != epoch)
             throw new SpacesHistoryAuthorityRefusal("Home or Space authority changed before the title query.");
-        var matches = await search.FindSavedTitlesBySpaceAsync(spaceId, query, 50, token).ConfigureAwait(false);
-        if (await ReadHistoryHomeAuthorityAsync(token).ConfigureAwait(false) != authority)
+        var team = ActiveTeamNavigation(spaceId);
+        IReadOnlyList<Conversation> matches = await search.FindSavedTitlesBySpaceAsync(spaceId, query, 50, token).ConfigureAwait(false);
+        if (team is not null)
+        {
+            // The old inner search filtered the backend's recent 24, including
+            // compatible unassigned general chats. Preserve them alongside the
+            // outer saved-title search, without changing their saved Space IDs.
+            var recent = await team.Navigation.ReadRecentAsync(token).ConfigureAwait(false);
+            matches = recent.Where(row => row.Title.Contains(query, StringComparison.OrdinalIgnoreCase))
+                .Concat(matches).DistinctBy(row => row.Id).OrderByDescending(row => row.UpdatedAt).Take(50).ToArray();
+        }
+        if (await ReadHistoryHomeAuthorityAsync(token).ConfigureAwait(false) != authority ||
+            team is not null && !ReferenceEquals(ActiveTeamNavigation(spaceId), team))
             throw new SpacesHistoryAuthorityRefusal("Home authority changed during chat history search.");
         var currentRows = new List<Conversation>();
         foreach (var match in matches.Take(50).DistinctBy(row => row.Id))
@@ -1159,7 +1193,8 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             // Membership/title may have changed during the query. Read the maintained row again
             // before exposing its metadata; opening still uses the existing typed route validation.
             var current = await repository.GetAsync(match.Id, token).ConfigureAwait(false);
-            if (current is { IsArchived: false, IsTemporary: false } && current.SpaceId == spaceId &&
+            if (current is { IsArchived: false, IsTemporary: false } &&
+                (team is null ? current.SpaceId == spaceId : IsTeamHistoryMember(current, spaceId)) &&
                 current.Title.Contains(query, StringComparison.OrdinalIgnoreCase))
                 currentRows.Add(current);
         }
@@ -1170,7 +1205,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             finalSpace is null || finalSpace.IsArchived || finalSpace.Revision != originalSpace.Revision)
             throw new SpacesHistoryAuthorityRefusal("The selected Space changed during chat history search.");
         Guid? activeConversation;
-        lock (_gate) activeConversation = _publishedChatRoute?.Page.CurrentConversation.Id;
+        lock (_gate) activeConversation = team?.Navigation.Observe().ConversationId ?? _publishedChatRoute?.Page.CurrentConversation.Id;
         var projection = currentRows.Select(row => new SpacesHomeConversationRow(row.Id,
             string.IsNullOrWhiteSpace(row.Title) ? "Untitled conversation" : row.Title,
             row.UpdatedAt.LocalDateTime.ToString("d MMM yyyy HH:mm"), row.Id == activeConversation)).ToArray();
@@ -1835,6 +1870,11 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         Dispatcher.UIThread.VerifyAccess();
         token.ThrowIfCancellationRequested();
         DemandAlive();
+        if (ActiveTeamNavigation(spaceId) is { } team)
+        {
+            await NavigateTeamChatOnUiAsync(team, null, null, token);
+            return;
+        }
         var space = await _services.GetRequiredService<SpaceRegistry>().ReadExistingAsync(spaceId, token)
             ?? throw new SpacesWorkspaceActionRefusal("The selected Space is unavailable.");
         if (space.IsArchived) throw new SpacesWorkspaceActionRefusal("The selected Space is archived.");
@@ -1920,7 +1960,8 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         DemandCurrentHistoryOpen(ticket);
         if (await ReadHistoryHomeAuthorityAsync(token) != originalAuthority)
             throw new SpacesHistoryAuthorityRefusal("Home authority changed before opening that conversation.");
-        if (row.IsArchived || row.IsTemporary || row.SpaceId != spaceId)
+        var team = ActiveTeamNavigation(spaceId);
+        if (team is null ? row.IsArchived || row.IsTemporary || row.SpaceId != spaceId : !IsTeamHistoryMember(row, spaceId))
             throw new SpacesWorkspaceActionRefusal("That conversation is not available in this Space.");
         var registry = _services.GetRequiredService<SpaceRegistry>();
         var originalSpace = await registry.ReadExistingAsync(spaceId, token);
@@ -1930,6 +1971,13 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         if (await ReadHistoryHomeAuthorityAsync(token) != originalAuthority)
             throw new SpacesHistoryAuthorityRefusal("Home authority changed before restoring that conversation.");
         DemandCurrentHistoryOpen(ticket);
+        if (team is not null)
+        {
+            await NavigateTeamChatOnUiAsync(team, conversationId, ticket, token);
+            return;
+        }
+        if (_retainedTeamRoute?.Navigation.HasConversationWork(conversationId) == true)
+            throw new SpacesWorkspaceActionRefusal("Finish this conversation's Team response before opening it in ordinary Chat.");
         var chat = await NewChatSessionFactory().RestoreAsync(conversationId, token)
             ?? throw new SpacesWorkspaceActionRefusal("The selected conversation is no longer available.");
         _ownedChats.Add(chat);
@@ -2050,8 +2098,13 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                 {
                     linked.Token.ThrowIfCancellationRequested();
                     DemandAlive();
-                    try { await OpenSidebarItemOnUiAsync(sidebarItemId, linked.Token, originatingSettlement); }
+                    try
+                    {
+                        await PrepareMountedTeamDepartureAsync(linked.Token);
+                        await OpenSidebarItemOnUiAsync(sidebarItemId, linked.Token, originatingSettlement);
+                    }
                     catch (SpacesWorkspaceActionRefusal refusal) { ReportWorkspaceActionRefusal(refusal.Message); }
+                    catch (SpacesHistoryAuthorityRefusal refusal) { ReportWorkspaceActionRefusal(refusal.Message); }
                 }
                 finally
                 {
@@ -2245,6 +2298,8 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                     {
                         if (_studyPage?.HasDraft == true)
                             throw new SpacesWorkspaceActionRefusal("Save or clear the Study draft before leaving this view.");
+                        if (command is not ("spaces.new-chat" or "spaces.open-conversation" or "spaces.open-team-chat"))
+                            await PrepareMountedTeamDepartureAsync(linked.Token);
                         if (command == "spaces.new-chat") await NewConversationOnUiAsync((Guid)target, linked.Token);
                         else if (command == "spaces.return-to-activity" && target is ReturnToModelWork work)
                             await WithCurrentEditorPreparationAsync(() => OpenModelWorkAsync(work, linked.Token), linked.Token);
@@ -2264,6 +2319,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                         // permanently unclosable.
                         ReportWorkspaceActionRefusal(refusal.Message);
                     }
+                    catch (SpacesHistoryAuthorityRefusal refusal) { ReportWorkspaceActionRefusal(refusal.Message); }
                 }
                 finally
                 {

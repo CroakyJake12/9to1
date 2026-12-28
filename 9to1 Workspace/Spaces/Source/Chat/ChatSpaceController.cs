@@ -43,39 +43,105 @@ public sealed partial class ChatSpaceController
         }
         StateChanged?.Invoke(next);
     }
-    private long BeginNavigation()
+    private long BeginNavigation(NavigationReceipt? expected, bool create, out ChatSpaceViewState previous)
     {
         long version;
-        lock (_gate) { version = ++_navigationVersion; _composerVersion++; }
-        Change(state => state with { IsLoading = true, Status = new("Loading Chat Space", ChatSpaceStatusTone.Progress, true) });
+        ChatSpaceViewState next;
+        lock (_gate)
+        {
+            previous = _state;
+            if (expected is not null && (ObserveNavigation() != expected || previous.IsLoading || _composerCreation is not null))
+                throw new InvalidOperationException("The Team chat changed before navigation.");
+            if (expected is not null && previous.Conversation is null && !create &&
+                (!string.IsNullOrWhiteSpace(previous.Composer.Draft) || previous.Composer.Attachments.Count > 0))
+                throw new InvalidOperationException("Start a Team chat or clear this unsent draft before opening another chat.");
+            version = ++_navigationVersion;
+            _composerVersion++;
+            next = previous with { IsLoading = true, Status = new("Loading Chat Space", ChatSpaceStatusTone.Progress, true),
+                Revision = previous.Revision + 1 };
+            Volatile.Write(ref _state, next);
+        }
+        StateChanged?.Invoke(next);
         return version;
     }
-    public async Task InitializeAsync(Guid? conversationId = null, CancellationToken cancellationToken = default)
+    /// <summary>Exact publication receipt; not a resource grant. The host must retain its own
+    /// profile, selected-Space and route admission while consuming this result.</summary>
+    public sealed record NavigationReceipt(long Version, Guid? ConversationId, Guid? BranchId);
+    public bool HasConversationWork(Guid conversationId)
     {
-        var previous = State;
-        var version = BeginNavigation();
+        lock (_gate) return _turns.ContainsKey(conversationId) || _mutations.Contains(conversationId);
+    }
+    public NavigationReceipt ObserveNavigation()
+    {
+        lock (_gate) return new(_navigationVersion, _state.Conversation?.Id, _state.Conversation?.CurrentBranchId);
+    }
+
+    public async Task InitializeAsync(Guid? conversationId = null, CancellationToken cancellationToken = default)
+        => _ = await NavigateAsync(conversationId, create: false, null, null, cancellationToken).ConfigureAwait(false);
+    public Task OpenChatAsync(Guid conversationId, CancellationToken cancellationToken = default)
+        => InitializeAsync(conversationId, cancellationToken);
+    public async Task NewChatAsync(CancellationToken cancellationToken = default)
+        => _ = await NavigateAsync(null, create: true, null, null, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>One read path for the controller and its authenticated hosted navigation.
+    /// The backend retains the actual Space membership and legacy Chat compatibility.</summary>
+    public Task<IReadOnlyList<Conversation>> ReadNavigationRecentAsync(CancellationToken token)
+        => _backend.GetRecentChatsAsync(RecentLimit, token);
+
+    /// <summary>Reuses the same controller navigation as the standalone presentation.
+    /// A caught load/save failure, stale generation, or wrong ID never produces a receipt.</summary>
+    public sealed record NavigationOutcome(NavigationReceipt? Receipt, string? Refusal);
+
+    public async Task<NavigationOutcome> NavigateHostedAsync(Guid? conversationId, bool create,
+        NavigationReceipt expected, Func<CancellationToken, Task> admit, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(admit);
+        if (create == conversationId.HasValue) throw new ArgumentException("Choose New or one exact conversation.");
         try
         {
-            if (previous.Conversation is { } conversation)
-                await SaveDraftSnapshotAsync(conversation.Id, conversation.CurrentBranchId, previous.Composer, cancellationToken).ConfigureAwait(false);
-            await LoadAsync(conversationId, version, cancellationToken).ConfigureAwait(false);
+            var receipt = await NavigateAsync(conversationId, create, expected, admit, token).ConfigureAwait(false);
+            return receipt is null ? new(null, State.Status.Message) : new(receipt, null);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException) { FailNavigation(exception, version); }
+        catch (InvalidOperationException refusal) { return new(null, refusal.Message); }
     }
-    public Task OpenChatAsync(Guid conversationId, CancellationToken cancellationToken = default) => InitializeAsync(conversationId, cancellationToken);
-    public async Task NewChatAsync(CancellationToken cancellationToken = default)
+
+    private async Task<NavigationReceipt?> NavigateAsync(Guid? conversationId, bool create,
+        NavigationReceipt? expected, Func<CancellationToken, Task>? admit, CancellationToken token)
     {
-        var previous = State;
-        var version = BeginNavigation();
+        if (admit is not null) await admit(token).ConfigureAwait(false);
+        var version = BeginNavigation(expected, create, out var previous);
         try
         {
             if (previous.Conversation is { } current)
-                await SaveDraftSnapshotAsync(current.Id, current.CurrentBranchId, previous.Composer, cancellationToken).ConfigureAwait(false);
-            var conversation = await _backend.CreateChatAsync(cancellationToken).ConfigureAwait(false);
-            lock (_gate) if (_navigationVersion != version) return;
-            await LoadAsync(conversation.Id, version, cancellationToken).ConfigureAwait(false);
+                await SaveDraftSnapshotAsync(current.Id, current.CurrentBranchId, previous.Composer, token).ConfigureAwait(false);
+            if (admit is not null) await admit(token).ConfigureAwait(false);
+            if (create)
+            {
+                var conversation = await _backend.CreateChatAsync(token).ConfigureAwait(false);
+                conversationId = conversation.Id;
+            }
+            lock (_gate) if (_navigationVersion != version) return null;
+            // A hosted New from the original empty composer may already have authored text.
+            // Keep it in the first actual conversation instead of silently dropping it.
+            var preserveInitialDraft = expected is not null && create && previous.Conversation is null &&
+                !string.IsNullOrWhiteSpace(previous.Composer.Draft);
+            await LoadAsync(conversationId, version, token, preserveComposer: preserveInitialDraft, admit: admit).ConfigureAwait(false);
+            NavigationReceipt result;
+            lock (_gate)
+            {
+                if (_navigationVersion != version || _state.IsLoading || _state.Status.Tone == ChatSpaceStatusTone.Error ||
+                    _state.Conversation?.Id != conversationId || conversationId is not null && _state.Conversation?.CurrentBranchId is null)
+                    return null;
+                result = ObserveNavigation();
+            }
+            if (preserveInitialDraft)
+                await SaveCurrentDraftAsync(new(result.Version, result.ConversationId, result.BranchId), token).ConfigureAwait(false);
+            return result;
         }
-        catch (Exception exception) when (exception is not OperationCanceledException) { FailNavigation(exception, version); }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        { FailNavigation(exception, version); return null; }
+        catch (OperationCanceledException exception)
+        { FailNavigation(exception, version); throw; }
     }
     private async Task<View?> EnsureComposerConversationAsync(CancellationToken token)
     {
@@ -91,7 +157,7 @@ public sealed partial class ChatSpaceController
     }
     private async Task<View?> CreateForComposerAsync(CancellationToken token)
     {
-        var version = BeginNavigation();
+        var version = BeginNavigation(null, create: true, out _);
         try
         {
             var conversation = await _backend.CreateChatAsync(token).ConfigureAwait(false);
@@ -103,7 +169,8 @@ public sealed partial class ChatSpaceController
         catch (Exception exception) when (exception is not OperationCanceledException)
         { FailNavigation(exception, version); return null; }
     }
-    private async Task LoadAsync(Guid? conversationId, long version, CancellationToken token, bool preserveComposer = false)
+    private async Task LoadAsync(Guid? conversationId, long version, CancellationToken token, bool preserveComposer = false,
+        Func<CancellationToken, Task>? admit = null)
     {
         try
         {
@@ -123,6 +190,8 @@ public sealed partial class ChatSpaceController
             {
                 modelFailure = exception;
             }
+            token.ThrowIfCancellationRequested();
+            if (admit is not null) await admit(token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             ChatSpaceViewState next;
             lock (_gate)

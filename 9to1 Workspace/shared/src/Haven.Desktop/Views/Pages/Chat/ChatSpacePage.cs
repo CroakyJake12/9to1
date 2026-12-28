@@ -144,6 +144,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             original.DemandPublication();
             _bindings.Refresh();
             _composerView.RefreshSurface();
+            RefreshCurrentNavigation();
         }).GetTask()).ConfigureAwait(false);
     }
 
@@ -165,6 +166,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                     if (!IsCurrent(generation)) return;
                     _bindings.Refresh();
                     _composerView.RefreshSurface();
+                    RefreshCurrentNavigation();
                 }).GetTask()).ConfigureAwait(false);
             }
             catch (InvalidOperationException)
