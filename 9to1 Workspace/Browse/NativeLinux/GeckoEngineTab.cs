@@ -157,11 +157,19 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         internal long Generation { get; } = generation;
     }
     private Motion? _motion;
-    private Task Enqueue(Func<Task> action, Motion? motion = null)
+    private sealed class KeyStrokeBatch(long generation)
+    {
+        internal long Generation { get; } = generation;
+        internal readonly List<object> Items = [];
+        internal bool Navigates;
+    }
+    private KeyStrokeBatch? _keys;
+    private Task Enqueue(Func<Task> action, Motion? motion = null, KeyStrokeBatch? keys = null)
     {
         lock (_queueGate)
         {
             _motion = motion;
+            _keys = keys;
             var previous = _queueTail;
             var next = RunAfterAsync(previous, action);
             _queueTail = next;
@@ -375,7 +383,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         Interlocked.Increment(ref _documentGeneration);
         _surface.InvalidateDocument();
         var allowed = GeckoNavigationPolicy.Assess(uri).IsAllowed;
-        lock (_gate) _completedMainFrame = null;
+        lock (_gate) { _completedMainFrame = null; _presentationGeneration++; }
         if (!allowed)
         {
             Publish(State with { IsLoading = false, Status = "Firefox blocked that address." });
@@ -495,7 +503,9 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
     private readonly SemaphoreSlim _captureWake = new(0, 1);
     private Task? _frames;
     private long _lastInteraction;
-    private bool _motionFormatUnavailable;
+    private bool _clipUnavailable;
+    private sealed record FocusRegion(double X, double Y, long Generation, long Presentation);
+    private FocusRegion? _focusRegion;
 
     private void InputSettled()
     {
@@ -519,14 +529,16 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         byte[]? previous = null;
         long presented = -1;
         var idle = 0;
+        long firstRegion = 0;
         while (true)
         {
             token.ThrowIfCancellationRequested();
             ChromiumViewport viewport;
             string? context;
-            long generation;
+            long generation, presentation;
             lock (_gate)
             {
+                presentation = _presentationGeneration;
                 viewport = _viewport;
                 context = _pageVisible && _viewportReady && !_retiring && _completedMainFrame != null ? _context : null;
                 generation = Interlocked.Read(ref _documentGeneration);
@@ -541,11 +553,26 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             // An idle capture requested at pointer-down can complete before
             // Firefox has dispatched the action. Wake on its acknowledgement
             // and stay responsive through the next paints, including key-up.
-            var pause = Interactive ? 15 : idle > 6 ? 680 : idle > 2 ? 176 : 34;
-            await _captureWake.WaitAsync(pause, token).ConfigureAwait(false);
+            var pause = firstRegion != 0 ? 64 : Interactive ? 22 : idle > 6 ? 680 : idle > 2 ? 176 : 34;
+            var requested = await _captureWake.WaitAsync(pause, token).ConfigureAwait(false);
             if (!Current(generation)) { previous = null; continue; }
-            var live = Interactive && !_motionFormatUnavailable && (long)viewport.CaptureWidth * viewport.CaptureHeight > 2_000_000;
-            var frame = await CaptureFrameAsync(context, live, token).ConfigureAwait(false);
+            var focus = Volatile.Read(ref _focusRegion);
+            Avalonia.Rect? clip = null;
+            // For a large display, paint the area of direct interaction first.
+            // Keep full captures for scrolling, animation and changed documents,
+            // and always reconcile the whole frame after the short burst.
+            if (requested && !_clipUnavailable && Interactive && presented == presentation &&
+                focus != null && focus.Generation == generation && focus.Presentation == presentation &&
+                (long)viewport.CaptureWidth * viewport.CaptureHeight > 2_000_000 &&
+                (firstRegion == 0 || Stopwatch.GetElapsedTime(firstRegion).TotalMilliseconds < 360))
+            {
+                var width = Math.Min(viewport.Width, 968);
+                var height = Math.Min(viewport.Height, 222);
+                var x = Math.Clamp((int)focus.X - width / 2, 0, viewport.Width - width);
+                var y = Math.Clamp((int)focus.Y - height / 2, 0, viewport.Height - height);
+                clip = new Avalonia.Rect(x, y, width, height);
+            }
+            var frame = await CaptureFrameAsync(context, clip, token).ConfigureAwait(false);
             if (frame == null)
             {
                 previous = null;
@@ -554,11 +581,20 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             }
             lock (_gate)
             {
-                if (!Current(generation) || viewport != _viewport)
+                if (!Current(generation) || viewport != _viewport || presentation != _presentationGeneration)
                 {
+                    firstRegion = 0;
                     previous = null;
                     continue;
                 }
+                if (clip != null)
+                {
+                    if (firstRegion == 0) firstRegion = Stopwatch.GetTimestamp();
+                    previous = null;
+                    _surface.PresentFrame(frame, viewport, clip);
+                    continue;
+                }
+                firstRegion = 0;
                 if (previous != null && presented == _presentationGeneration && previous.AsSpan().SequenceEqual(frame))
                 {
                     idle = Interactive ? 0 : Math.Min(idle + 1, 8);
@@ -572,22 +608,22 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         }
     }
 
-    private async Task<byte[]?> CaptureFrameAsync(string context, bool live, CancellationToken cancellationToken)
+    private async Task<byte[]?> CaptureFrameAsync(string context, Avalonia.Rect? clip, CancellationToken cancellationToken)
     {
         try
         {
-            var result = await SendCommandAsync("browsingContext.captureScreenshot", new Dictionary<string, object?>
-            {
-                ["context"] = context,
-                ["format"] = live ? new { type = "image/jpeg", quality = .90 } : (object)new { type = "image/png" }
-            }, cancellationToken).ConfigureAwait(false);
+            var request = new Dictionary<string, object?> { ["context"] = context, ["origin"] = "viewport" };
+            if (clip is { } rect)
+                request["clip"] = new { type = "box", x = rect.X, y = rect.Y, width = rect.Width, height = rect.Height };
+            var result = await SendCommandAsync("browsingContext.captureScreenshot", request, cancellationToken).ConfigureAwait(false);
             if (!result.TryGetProperty("data", out var dataEl) || dataEl.ValueKind != JsonValueKind.String) return null;
             return dataEl.GetBytesFromBase64();
         }
-        catch (GeckoBiDiException) when (live)
+        catch (GeckoBiDiException) when (clip != null)
         {
-            _motionFormatUnavailable = true;
-            return await CaptureFrameAsync(context, false, cancellationToken).ConfigureAwait(false);
+            _clipUnavailable = true;
+            RequestCapture();
+            return null;
         }
         catch (GeckoBiDiException) { return null; }
         catch (FormatException) { return null; }
@@ -744,6 +780,9 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         }
         if (syntheticDrop is { } drop)
             await TrySyntheticDragDropAsync(drop.X, drop.Y, drop.X2, drop.Y2).ConfigureAwait(false);
+        lock (_gate)
+            Volatile.Write(ref _focusRegion, args.Type == "mouseWheel" || args.X < 0 || args.Y < 0 || syntheticDrop != null
+                ? null : new FocusRegion(args.X, args.Y, _documentGeneration, _presentationGeneration));
         InputSettled();
     }
 
@@ -795,24 +834,46 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             var value = GeckoKeyMap.ToWebDriverKey(args);
             _pressedKeys[args.Key] = value;
             if (args.Text is not null) _lastKeyText = args.Text;
-            FireAndForget(() => SendKeyActionAsync("keyDown", value));
+            QueueKeyAction("keyDown", value, args.Key);
         }
         else if (args.Type == "keyUp")
         {
             if (_suppressedKeyUps.Remove(args.Key)) return;
             var value = _pressedKeys.Remove(args.Key, out var stored) ? stored : GeckoKeyMap.ToWebDriverKey(args);
-            FireAndForget(() => SendKeyActionAsync("keyUp", value));
+            QueueKeyAction("keyUp", value, args.Key);
         }
     }
 
-    private async Task SendKeyActionAsync(string type, string value)
+    private void QueueKeyAction(string type, string value, string key)
     {
-        await SendVoidAsync("input.performActions", new
+        // A large screenshot can occupy the BiDi transport for several key
+        // strokes. Preserve every down/up and modifier in the same order,
+        // issuing one command for the waiting strokes, never simulated text.
+        var generation = Interlocked.Read(ref _documentGeneration);
+        var navigates = key is "Tab" or "Enter" or "PageDown" or "PageUp" or "Home" or "End";
+        lock (_queueGate)
         {
-            context = RequireContext(),
-            actions = new[] { new { type = "key", id = "keyboard", actions = new[] { new { type, value } } } }
-        }, _lifetime.Token).ConfigureAwait(false);
-        InputSettled();
+            if (_keys is { } batch && batch.Generation == generation && !batch.Navigates && batch.Items.Count < 32)
+            {
+                batch.Items.Add(new { type, value });
+                batch.Navigates = navigates;
+                return;
+            }
+            var next = new KeyStrokeBatch(generation) { Navigates = navigates };
+            next.Items.Add(new { type, value });
+            _ = ObserveAsync(Enqueue(async () =>
+            {
+                lock (_queueGate) if (ReferenceEquals(_keys, next)) _keys = null;
+                if (next.Navigates) Volatile.Write(ref _focusRegion, null);
+                if (generation != Interlocked.Read(ref _documentGeneration)) return;
+                await SendVoidAsync("input.performActions", new
+                {
+                    context = RequireContext(),
+                    actions = new[] { new { type = "key", id = "keyboard", actions = next.Items } }
+                }, _lifetime.Token).ConfigureAwait(false);
+                InputSettled();
+            }, keys: next));
+        }
     }
 
     private static bool TryGetClipboardAction(ChromiumKeyArgs args, out ChromiumContextAction action)

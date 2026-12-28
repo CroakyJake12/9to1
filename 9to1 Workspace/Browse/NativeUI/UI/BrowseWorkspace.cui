@@ -11,6 +11,7 @@
     <Action name="RunPageCommand" command="9to1.Browse.RunPageCommand" parameter="{Binding PageCommandTarget}" />
     <Action name="SelectTab" command="9to1.Browse.SelectTab" parameter="{Binding tab.Target}" />
     <Action name="CloseTabRow" command="9to1.Browse.CloseTabRow" parameter="{Binding tab.Target}" />
+    <Action name="OpenGoogleAccount" command="9to1.Browse.OpenGoogleAccount" parameter="{Binding SelectedTabTarget}" />
     <Action name="ToggleTabPinned" command="9to1.Browse.ToggleTabPinned" parameter="{Binding SelectedTabTarget}" />
     <Action name="MoveTabLeft" command="9to1.Browse.MoveTabLeft" parameter="{Binding SelectedTabTarget}" />
     <Action name="MoveTabRight" command="9to1.Browse.MoveTabRight" parameter="{Binding SelectedTabTarget}" />
@@ -195,14 +196,20 @@
         </Container>
       </Container>
       <Container id="BrowseContentLayout" Type="Grid" Row="2" Column="0" ColumnSizes="1fr" RowSizes="Auto 1fr" MinHeight="180">
-        <Container id="BrowseExploreBrief" Type="Vertical Stack" CellGap="8" Padding="16 10" Background="{Resource CuiPanel2Brush}" IsVisible="{Binding ExploreBriefVisible}" AccessibleName="Original Explore brief">
-          <Container Type="Wrap" CellGap="12">
-            <Text Text="Your brief" FontWeight="750" FontSize="13" VerticalAlignment="Center" />
-            <Button id="BrowseBackToExplore" Action="BackToExplore" Interactive="{Binding Can.BackToExplore}" Tooltip="{Binding ExploreBriefReturnHint}" MinHeight="32" Padding="10 5">Back to Explore</Button>
-            <Button id="BrowseDismissExploreBrief" Action="DismissExploreBrief" Interactive="{Binding Can.DismissExploreBrief}" MinHeight="32" Padding="10 5">Dismiss brief</Button>
+        <Container id="BrowsePageNotices" Type="Vertical Stack">
+          <Container id="BrowseExploreBrief" Type="Vertical Stack" CellGap="8" Padding="16 10" Background="{Resource CuiPanel2Brush}" IsVisible="{Binding ExploreBriefVisible}" AccessibleName="Original Explore brief">
+            <Container Type="Wrap" CellGap="12">
+              <Text Text="Your brief" FontWeight="750" FontSize="13" VerticalAlignment="Center" />
+              <Button id="BrowseBackToExplore" Action="BackToExplore" Interactive="{Binding Can.BackToExplore}" Tooltip="{Binding ExploreBriefReturnHint}" MinHeight="32" Padding="10 5">Back to Explore</Button>
+              <Button id="BrowseDismissExploreBrief" Action="DismissExploreBrief" Interactive="{Binding Can.DismissExploreBrief}" MinHeight="32" Padding="10 5">Dismiss brief</Button>
+            </Container>
+            <Container Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" MaxHeight="100">
+              <Text id="BrowseExploreBriefText" Text="{Binding ExploreBriefText}" FontSize="13" TextWrapping="Wrap" />
+            </Container>
           </Container>
-          <Container Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" MaxHeight="100">
-            <Text id="BrowseExploreBriefText" Text="{Binding ExploreBriefText}" FontSize="13" TextWrapping="Wrap" />
+          <Container id="BrowseGoogleAccountNotice" IsVisible="{Binding GoogleAccountPage}" Type="Wrap" CellGap="12" Padding="16 8" Background="{Resource CuiPanel2Brush}">
+            <Text Text="{Binding GoogleAccountHint}" MaxWidth="628" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Button id="BrowseGoogleAccountButton" IsVisible="{Binding GoogleAccountHandoff}" Action="OpenGoogleAccount" Interactive="{Binding Can.OpenGoogleAccount}" Content="Open Google in system browser" AccessibleName="Open accounts.google.com in the system browser" Padding="13 7" MinHeight="34" CornerRadius="17" />
           </Container>
         </Container>
       <Container id="BrowseContentViewport" Type="Grid" Row="1" Column="0" ColumnSizes="1fr Auto" RowSizes="1fr" MinHeight="180">

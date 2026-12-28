@@ -148,7 +148,12 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
     private readonly object _gate = new();
     private readonly HashSet<Key> _pressedKeys = new();
     private IImage? _current;
-    private sealed record PendingFrame(byte[] Encoded, ChromiumViewport? Viewport, long Epoch);
+    // A BiDi input region is actual renderer output. It is usable only over
+    // a complete frame for the same document and viewport. The next complete
+    // image retires it even if the rest of the page did not change.
+    private Bitmap? _region;
+    private Rect _regionBounds;
+    private sealed record PendingFrame(byte[] Encoded, ChromiumViewport? Viewport, long Epoch, Rect? Region);
     private PendingFrame? _latestFrame;
     private Task? _decoder;
     private long _frameEpoch;
@@ -208,10 +213,10 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
     /// queue so notifications never accumulate unboundedly.</summary>
     public void PresentFrame(byte[] encoded) => PresentFrame(encoded, null);
 
-    internal void PresentFrame(byte[] encoded, ChromiumViewport? viewport)
+    internal void PresentFrame(byte[] encoded, ChromiumViewport? viewport, Rect? region = null)
     {
         if (encoded is null || encoded.Length == 0) return;
-        FramePresented?.Invoke(encoded);
+        if (region == null) FramePresented?.Invoke(encoded);
         var received = Interlocked.Increment(ref _framesReceived);
         if (!_reportedReceived)
         {
@@ -221,7 +226,8 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         lock (_gate)
         {
             if (_decoderClosed) return;
-            _latestFrame = new(encoded, viewport, _frameEpoch);
+            if (region != null && _latestFrame is { Region: null }) return;
+            _latestFrame = new(encoded, viewport, _frameEpoch, region);
             if (_attached) _decoder ??= Task.Run(DecodeFramesAsync);
         }
     }
@@ -238,6 +244,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
             IImage? old;
             lock (_gate) { old = _current; _current = null; }
             (old as IDisposable)?.Dispose();
+            ClearRegion();
             _frameViewport.Publish(null);
             InvalidateVisual();
         }, DispatcherPriority.Send);
@@ -274,6 +281,18 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
                         if (!_attached || _decoderClosed || frame.Epoch != _frameEpoch) return;
                         if (frame.Viewport is { } requested && (requested != _frameViewport.Requested ||
                             requested != _frameViewport.Acknowledged)) return;
+                        if (frame.Region is { } region)
+                        {
+                            if (!_frameViewport.CanAcceptInput || _current == null || frame.Viewport != _frameViewport.Displayed ||
+                                Math.Abs(image.PixelSize.Width - region.Width * _frameViewport.Displayed.Scale) > 1 ||
+                                Math.Abs(image.PixelSize.Height - region.Height * _frameViewport.Displayed.Scale) > 1) return;
+                            decoded = null;
+                            ClearRegion();
+                            _region = image;
+                            _regionBounds = region;
+                            InvalidateVisual();
+                            return;
+                        }
                         decoded = null; // the surface now owns this bitmap
                         PublishFrame(frame, image);
                     }
@@ -298,8 +317,15 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         }
     }
 
+    private void ClearRegion()
+    {
+        _region?.Dispose();
+        _region = null;
+    }
+
     private void PublishFrame(PendingFrame frame, Bitmap image)
     {
+        ClearRegion();
         var decoded = Interlocked.Increment(ref _framesDecoded);
         if (!_reportedDecoded)
         {
@@ -339,7 +365,16 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
             _reportedImageRender = true;
             EmitDiagnostic($"surface render image width={image.Size.Width} height={image.Size.Height} boundsW={Bounds.Width} boundsH={Bounds.Height} attached={_attached}");
         }
-        context.DrawImage(image, new Rect(image.Size), ChromiumViewport.Fit(image.Size, Bounds.Size));
+        var target = ChromiumViewport.Fit(image.Size, Bounds.Size);
+        context.DrawImage(image, new Rect(image.Size), target);
+        if (_region is { } recent && _frameViewport.CanAcceptInput)
+        {
+            var x = target.Width / _frameViewport.Displayed.Width;
+            var y = target.Height / _frameViewport.Displayed.Height;
+            context.DrawImage(recent, new Rect(recent.Size), new Rect(
+                target.X + _regionBounds.X * x, target.Y + _regionBounds.Y * y,
+                _regionBounds.Width * x, _regionBounds.Height * y));
+        }
     }
 
     private (double X, double Y) Scale(Point p)
@@ -500,6 +535,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         ReleaseHeldButtons((-1d, -1d));
         lock (_gate) { _attached = false; _frameEpoch++; _latestFrame = null; }
         _frameViewport.Publish(null);
+        ClearRegion();
         LayoutUpdated -= OnLayoutRetryTopLevel;
         if (_topLevel is not null) _topLevel.ScalingChanged -= OnScalingChanged;
         _topLevel = null;

@@ -348,6 +348,12 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "IsLoading" => selected.IsLoading,
             "IsNotLoading" => !selected.IsLoading,
             "IsWebPage" => selected.Address.IsWeb,
+            "GoogleAccountPage" => IsGoogleAccountPage(selected),
+            "GoogleAccountHandoff" => selected.Privacy == BrowserTabPrivacy.Standard && IsGoogleAccountPage(selected),
+            "GoogleAccountHint" => selected.Privacy == BrowserTabPrivacy.Private
+                ? "Google may block embedded sign-in. Open accounts.google.com in a private browser window."
+                : _googleLaunchTab == selected.Id ? _googleLaunchStatus :
+                    "Google may block embedded sign-in. Sign in and use Google in your system browser. The session stays there.",
             "IsNativePage" => selected.NativePage != BrowserNativePage.None,
             "UtilityNavigation" => IsUtility,
             "UtilityColumns" => !IsUtility ? "0 1fr" : _searchViewportWidth < 790 ? "60 1fr" : _searchViewportWidth < 1120 ? "226 1fr" : "260 1fr",
@@ -646,6 +652,37 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         }
         Changed(); return true;
     }
+    private Guid? _googleLaunchTab;
+    private string _googleLaunchStatus = "";
+    private static bool IsGoogleAccountPage(BrowseTabSnapshot tab) =>
+        tab.EngineState == BrowseEngineState.Ready && tab.Address.WebUri is
+            { Scheme: "https", IsDefaultPort: true, UserInfo.Length: 0, IdnHost: "accounts.google.com" };
+
+    // Start a fresh sign-in on the fixed Google origin. No redirect URI, OAuth
+    // query, cookies or private tab state are handed to the external browser.
+    private async Task OpenGoogleAccountAsync(object? parameter, CancellationToken token)
+    {
+        var tab = _snapshot.SelectedTab;
+        if (tab.Privacy != BrowserTabPrivacy.Standard || tab.IsLoading || !IsGoogleAccountPage(tab) ||
+            !IsCurrentSelectedTabTarget(parameter) ||
+            _chrome.ObserveOriginalEngine(tab.Id) is not IBrowseNativeEngineTab engine ||
+            engine is not IBrowseOriginalPageCommitSource { CompletedMainFrame: { } completed } ||
+            completed.AbsoluteUri != tab.Address.WebUri!.AbsoluteUri ||
+            !engine.OriginalNativeView.IsEffectivelyVisible ||
+            TopLevel.GetTopLevel(engine.OriginalNativeView) is not Window { IsActive: true } owner) return;
+        token.ThrowIfCancellationRequested();
+        const string fallback = "Open accounts.google.com in your system browser to sign in. The session stays there.";
+        _googleLaunchTab = tab.Id;
+        try
+        {
+            _googleLaunchStatus = await owner.Launcher.LaunchUriAsync(new Uri("https://accounts.google.com/"))
+                ? "Continue in your system browser. If it didn’t open, go to accounts.google.com there." : fallback;
+        }
+        catch (Exception error) when (error is InvalidOperationException or NotSupportedException or IOException
+            or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        { _googleLaunchStatus = fallback; }
+    }
+
     private static bool IsMeshAppTab(BrowseTabSnapshot tab) =>
         tab.EngineState == BrowseEngineState.NativeApp &&
         tab.Address.Namespace == AppContentNamespace.NativeApp &&
@@ -700,6 +737,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "9to1.Browse.ChromiumSite" => tab.Address.IsWeb && tab.Privacy == BrowserTabPrivacy.Standard && _chrome.QueryEngineCapability(BrowseEngineKind.Chromium),
             "9to1.Browse.ResetSiteEngine" => tab.Address.IsWeb && tab.Privacy == BrowserTabPrivacy.Standard,
             "9to1.Browse.Recover" => tab.EngineState == BrowseEngineState.Crashed,
+            "9to1.Browse.OpenGoogleAccount" => interactive && !tab.IsLoading && tab.Privacy == BrowserTabPrivacy.Standard &&
+                IsGoogleAccountPage(tab) && _chrome.ObserveOriginalEngine(tab.Id) is IBrowseOriginalPageCommitSource
+                    { CompletedMainFrame: { } committed } && committed.AbsoluteUri == tab.Address.WebUri!.AbsoluteUri,
             "9to1.Browse.FirefoxTab" => tab.Address.IsWeb && _chrome.QueryEngineCapability(BrowseEngineKind.Gecko),
             "9to1.Browse.ChromiumTab" => tab.Address.IsWeb && _chrome.QueryEngineCapability(BrowseEngineKind.Chromium),
             "9to1.Browse.ResetTabEngine" => tab.Address.IsWeb && tab.EngineState != BrowseEngineState.AwaitingChoice,
@@ -1289,6 +1329,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 case "9to1.Browse.AllowPopups": await Operation(() => _chrome.SetPermissionAsync(BrowserSitePermissionKind.WindowManagement, BrowserSitePermissionDecision.Allow, token)); break;
                 case "9to1.Browse.DenyPopups": await Operation(() => _chrome.SetPermissionAsync(BrowserSitePermissionKind.WindowManagement, BrowserSitePermissionDecision.Deny, token)); break;
                 case "9to1.Browse.Recover": await Operation(() => _chrome.RecoverSelectedTabAsync(token)); break;
+                case "9to1.Browse.OpenGoogleAccount": await OpenGoogleAccountAsync(parameter, token); break;
                 case "9to1.Browse.FirefoxTab": await Operation(() => _chrome.SetSelectedTabEngineAsync(BrowseEngineKind.Gecko, token)); break;
                 case "9to1.Browse.ChromiumTab": await Operation(() => _chrome.SetSelectedTabEngineAsync(BrowseEngineKind.Chromium, token)); break;
                 case "9to1.Browse.FirefoxSite": await Operation(() => _chrome.SetSiteEngineAsync(BrowseEngineKind.Gecko, token)); break;
@@ -1471,6 +1512,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     {
         Dispatcher.UIThread.VerifyAccess();
         if (_retiring || _disposed) return;
+        if (_googleLaunchTab != snapshot.SelectedTabId || !IsGoogleAccountPage(snapshot.SelectedTab) ||
+            snapshot.SelectedTab.Address != _snapshot.SelectedTab.Address) _googleLaunchTab = null;
         if (_snapshot.SelectedTabId != snapshot.SelectedTabId || _snapshot.SelectedTab.NativePage != snapshot.SelectedTab.NativePage) _find = snapshot.FindQuery;
         var contextChanged = _snapshot.SelectedTabId != snapshot.SelectedTabId ||
             _snapshot.SelectedTab.Address != snapshot.SelectedTab.Address ||

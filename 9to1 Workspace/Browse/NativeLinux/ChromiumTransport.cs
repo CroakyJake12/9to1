@@ -211,10 +211,11 @@ internal sealed class ChromiumClient : IChromiumEndpoint
                 }
                 while (!result.EndOfMessage);
 
-                var json = Encoding.UTF8.GetString(stream.GetBuffer(), 0, (int)stream.Length);
                 try
                 {
-                    using var document = JsonDocument.Parse(json);
+                    // Parse the incoming UTF-8 frame in place. The router copies
+                    // only the values it hands off beyond this receive iteration.
+                    using var document = JsonDocument.Parse(stream.GetBuffer().AsMemory(0, checked((int)stream.Length)));
                     _router.Route(document);
                 }
                 catch (JsonException) { /* malformed child frame is bounded and ignored */ }
