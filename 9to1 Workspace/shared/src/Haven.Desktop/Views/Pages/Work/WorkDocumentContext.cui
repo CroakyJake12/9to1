@@ -1,5 +1,13 @@
 <Cui id="work.document-context" version="1">
   <Actions>
+    <Action name="chart.copy" command="chart.copy" />
+    <Action name="chart.enable" command="chart.enable" />
+    <Action name="chart.disable" command="chart.disable" />
+    <Action name="chart.live" command="chart.live" />
+    <Action name="chart.pinned" command="chart.pinned" />
+    <Action name="chart.duplicate" command="chart.duplicate" />
+    <Action name="chart.remove" command="chart.remove" />
+    <Action name="chart.next" command="chart.next" />
     <Action name="work.close" command="work.close" />
     <Action name="work.refresh" command="work.refresh" />
     <Action name="work.start" command="work.start" />
@@ -27,6 +35,26 @@
         </Container>
 
         <Container id="work-body" Row="1" Type="Vertical Stack" CellGap="12" Padding="14 12" VerticalScrolling="True" HorizontalScrolling="False">
+          <Container id="work-chart-links" Type="Vertical Stack" CellGap="8" Padding="12" CornerRadius="16"
+                     IsVisible="{Binding Work.ShowCharts}" Background="{Resource CuiSurfaceMaterial}">
+            <Text Text="Data chart" FontSize="15" FontWeight="700" />
+            <Text Text="{Binding Work.ChartStatus}" Role="status" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Object id="work-chart-plot" Type="work.data-chart" HorizontalAlignment="Stretch" Height="212" IsVisible="{Binding Work.ShowPlot}" />
+            <Container id="work-chart-source" Type="Wrap" CellGap="6" IsVisible="{Binding Work.ChartSource}">
+              <Button Content="Copy chart link" Action="chart.copy" AccentRole="Primary" IsVisible="{Binding Work.CanCopyChart}" />
+              <Button Content="Disable links" Action="chart.disable" IsVisible="{Binding Work.CanDisable}" Tooltip="Hide this chart from all linked Work documents" />
+              <Button Content="Enable links" Action="chart.enable" IsVisible="{Binding Work.CanEnable}" />
+            </Container>
+            <Container id="work-chart-paste" Type="Wrap" CellGap="6" IsVisible="{Binding Work.CanPasteChart}">
+              <Button Content="Link live" Action="chart.live" AccentRole="Primary" Tooltip="Follow the latest saved Data revision" />
+              <Button Content="Pin revision" Action="chart.pinned" Tooltip="Keep the copied revision while access is available" />
+            </Container>
+            <Container id="work-chart-controls" Type="Wrap" CellGap="6" IsVisible="{Binding Work.HasPlacement}">
+              <Button Content="Next" Action="chart.next" IsVisible="{Binding Work.Multiple}" />
+              <Button Content="Duplicate" Action="chart.duplicate" Tooltip="Add another appearance of this chart" />
+              <Button Content="Remove" Action="chart.remove" Tooltip="Remove only this appearance" />
+            </Container>
+          </Container>
           <Container id="work-empty-state" Type="Vertical Stack" CellGap="8" Padding="18 24" Background="{Resource CuiSurfaceMaterial}"
                      BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14" IsVisible="{Binding Work.ShowEmptyState}" Role="status">
             <Text Text="Open a document to collaborate" FontSize="14" FontWeight="700" TextWrapping="Wrap" />

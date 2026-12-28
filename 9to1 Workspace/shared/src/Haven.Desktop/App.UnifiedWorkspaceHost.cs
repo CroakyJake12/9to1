@@ -788,7 +788,7 @@ public sealed partial class App
                     CaptureActiveCreateTarget),
                 workView: new Haven.Desktop.Views.Pages.Work.WorkDocumentContextCuiView(
                     _services.GetService<V10WorkDocumentContextService>(),
-                    CaptureActiveWorkDocument),
+                    CaptureActiveWorkDocument, CreateChartReferences(), task => Track(task)),
                 outputsView: new Haven.Desktop.Views.Pages.Outputs.EditableOutputsCuiView(
                     _services.GetService<V10EditableOutputService>()),
                 experimentsView: new Haven.Desktop.Views.Pages.Experiments.ExperimentsCuiView(
@@ -845,6 +845,21 @@ public sealed partial class App
             return new Haven.Desktop.Views.Pages.Create.CreateWorkspaceTarget(title, "current");
         }
 
+        private WorkChartReferences CreateChartReferences()
+        {
+            var actor = _actor ?? throw new UnauthorizedAccessException();
+            void Source(Action action) => CloudflareOriginalExecutionGuard.InvokeOriginal(this,
+                () => { DemandCurrent(); action(); return true; });
+            var data = new ProfileBoundDataServices(_services.GetRequiredService<IDataWorkbookRepository>(),
+                _services.GetRequiredService<IDataWorkbookFormatService>(), _services.GetRequiredService<IDataWorkbookQueryService>(),
+                _home.Profiles, actor, Source, task => Track(task), () => IsCurrent && _actor == actor);
+            return new(_services.GetRequiredService<V10FoundationService>(), actor.ProfileId,
+                data.LoadAsync, async token =>
+                {
+                    if (await ObserveActorAsync(token) != actor) throw new UnauthorizedAccessException();
+                });
+        }
+
         private Haven.Desktop.Views.Pages.Work.WorkDocumentSnapshot? CaptureActiveWorkDocument() =>
             _chrome is null ? null : CaptureWorkDocument(_chrome.State.SelectedTab);
 
@@ -855,13 +870,24 @@ public sealed partial class App
             var authority = tab.Address.Authority?.ToLowerInvariant() ?? string.Empty;
             var app = authority switch
             {
-                "write" or "present" or "boards" or "canvas" or "flow" or "decks" or "forms" => authority,
+                "data" or "write" or "present" or "boards" or "canvas" or "flow" or "decks" or "forms" => authority,
                 _ => string.Empty
             };
             if (app.Length == 0) return null;
 
             var appLabel = char.ToUpperInvariant(app[0]) + app[1..];
             var session = _chrome.ObserveOriginalAppContent(tab.Id);
+            if (app == "data" && session is DataBrowseAppContentSession { IsPublicationCurrent: true } data &&
+                data.OriginalNativeView is Haven.Desktop.Views.Pages.Data.DataPage { Workbook: { } book } page)
+            {
+                var chart = page.SavedChartForLink;
+                return new("data", "Data", book.Id.ToString("N"), book.Title, $"v{book.Version}",
+                    "workbook", "", "chart", chart?.Id.ToString("N") ?? "", chart?.Title ?? "Save a chart first", "", false);
+            }
+            if (app == "boards" && session is BoardsWritableRichDocumentBrowseAppContentSession
+                { ActiveChartHost: { } board })
+                return new("boards", "Boards", board.Document, tab.Title, "current", "board", "",
+                    "page", board.Page, "Current page", "", false);
             if (app == "present" && session is IBrowseNativeAppContentSession { IsPublicationCurrent: true } slides &&
                 slides.OriginalNativeView is Haven.Desktop.Views.Pages.Present.PresentPage present)
                 return present.CaptureActiveSlide();

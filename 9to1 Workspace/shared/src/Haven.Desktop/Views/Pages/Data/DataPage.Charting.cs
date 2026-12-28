@@ -177,6 +177,9 @@ public sealed partial class DataPage
     }
 
     private IReadOnlyList<DataChartDefinition> CurrentSheetCharts() => Workbook is null || CurrentSheet is null ? [] : Workbook.Charts.Where(chart => chart.SheetId == CurrentSheet.Id).ToArray();
+    internal DataChartDefinition? SavedChartForLink => !_disposed && !_busy && !_dirty && _chartDraft == null &&
+        Workbook is { Version: > 0 } && BrowseAllowsWork ? CurrentChart() : null;
+
     private DataChartDefinition? CurrentChart() { if (_chartDraft is not null) return IsCurrentChartDraft() ? _chartDraft : null; var charts = CurrentSheetCharts(); if (charts.Count == 0) return null; _chartIndex = Math.Clamp(_chartIndex, 0, charts.Count - 1); return charts[_chartIndex]; }
 
     private void MoveChart(int delta) { if (_chartDraft is not null) return; var charts = CurrentSheetCharts(); if (charts.Count == 0) return; _chartIndex = (_chartIndex + delta + charts.Count) % charts.Count; SyncChartUi(); }

@@ -42,7 +42,7 @@ internal sealed record WorkEditCardRow(
 /// Flow, Decks and Forms (R-0018 / V10-REQ-00520). Backed exclusively by canonical
 /// <see cref="IWorkDocumentContextService"/> via <see cref="V10WorkDocumentContextService"/>;
 /// automatically hydrates context pills from the active editor document and selection.</summary>
-internal sealed class WorkDocumentContextCuiView : ContentControl, IBrowseCompanionDrawer,
+internal sealed partial class WorkDocumentContextCuiView : ContentControl, IBrowseCompanionDrawer,
     ICuiWritableBindingContext, ICuiActionDispatcher, ICuiActionAvailability,
     ICuiRepeatItemBindingContext, INotifyPropertyChanged, IDisposable
 {
@@ -63,11 +63,15 @@ internal sealed class WorkDocumentContextCuiView : ContentControl, IBrowseCompan
 
     public WorkDocumentContextCuiView(
         V10WorkDocumentContextService? service,
-        Func<WorkDocumentSnapshot?>? captureActiveDocument = null)
+        Func<WorkDocumentSnapshot?>? captureActiveDocument = null,
+        WorkChartReferences? charts = null, Action<Task>? retain = null)
     {
         _service = service;
+        _charts = charts;
+        _retainChartTask = retain;
         _captureActiveDocument = captureActiveDocument;
         var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
+        registry.RegisterObjectRenderer("work.data-chart", _ => _plot);
         _host = new CuiSceneHost(registry);
         Content = _host;
         InitializeAsync();
@@ -76,7 +80,11 @@ internal sealed class WorkDocumentContextCuiView : ContentControl, IBrowseCompan
     public event EventHandler? CloseRequested;
     public new event PropertyChangedEventHandler? PropertyChanged;
 
-    public void OnDrawerOpened() => RefreshFromActiveDocument(tryRestoreExisting: true);
+    public void OnDrawerOpened()
+    {
+        _snapshot = null;
+        RefreshFromActiveDocument(tryRestoreExisting: true);
+    }
     public void OnActiveContextChanged() => RefreshFromActiveDocument(tryRestoreExisting: true);
 
     private async void InitializeAsync()
@@ -100,7 +108,7 @@ internal sealed class WorkDocumentContextCuiView : ContentControl, IBrowseCompan
     }
 
     private string Status { get => _status; set { _status = value; Notify(); } }
-    private bool HasDocument => _snapshot is not null;
+    private bool HasDocument => _snapshot is { App: not "data" };
     private bool ShowEmptyState => _snapshot is null;
     private bool HasActiveContext => _activeContext is not null;
     private bool NeedsStart => _snapshot is not null && _activeContext is null;
@@ -136,7 +144,9 @@ internal sealed class WorkDocumentContextCuiView : ContentControl, IBrowseCompan
             || !string.Equals(_snapshot?.DocumentId, next?.DocumentId, StringComparison.Ordinal)
             || next?.SelectionKind == "slide" && _snapshot != next;
 
+        var refreshChart = ChartKey(_snapshot) != ChartKey(next) || !tryRestoreExisting;
         _snapshot = next;
+        if (refreshChart) StartChartAction("load");
         if (next is null)
         {
             _activeContext = null;
@@ -171,7 +181,7 @@ internal sealed class WorkDocumentContextCuiView : ContentControl, IBrowseCompan
             : $"Reviewing “{_activeContext.DocumentTitle}” beside your document.";
         Notify();
 
-        if (tryRestoreExisting && docChanged && _service is not null)
+        if (tryRestoreExisting && docChanged && HasDocument && _service is not null)
             _ = TryOpenPersistedContextAsync(DeriveContextId(next));
     }
 
@@ -248,6 +258,16 @@ internal sealed class WorkDocumentContextCuiView : ContentControl, IBrowseCompan
     {
         value = path switch
         {
+            "Work.ShowCharts" => ChartKey(_snapshot) != null,
+            "Work.ChartStatus" => _chartPanel.Status,
+            "Work.ShowPlot" => _chartPanel.Image != null,
+            "Work.ChartSource" => _snapshot?.App == "data" && _snapshot.SelectionId.Length != 0,
+            "Work.CanCopyChart" => !_chartBusy && !_chartPanel.Disabled,
+            "Work.CanDisable" => !_chartBusy && _chartPanel.CanCopy,
+            "Work.CanEnable" => !_chartBusy && _chartPanel.Disabled,
+            "Work.CanPasteChart" => !_chartBusy && _chartPanel.CanPaste,
+            "Work.HasPlacement" => !_chartBusy && _chartPanel.Selected != null,
+            "Work.Multiple" => !_chartBusy && _chartPanel.Multiple,
             "Work.Subtitle" => Subtitle,
             "Work.Status" => _status,
             "Work.ShowEmptyState" => ShowEmptyState,
@@ -303,6 +323,7 @@ internal sealed class WorkDocumentContextCuiView : ContentControl, IBrowseCompan
     public bool? IsActionAvailable(string command) => command switch
     {
         "work.close" => true,
+        var id when id.StartsWith("chart.", StringComparison.Ordinal) => !_chartBusy && ChartKey(_snapshot) != null,
         "work.refresh" => CanRefresh,
         "work.start" => CanStart,
         "work.propose-edit" => CanPropose,
@@ -313,6 +334,11 @@ internal sealed class WorkDocumentContextCuiView : ContentControl, IBrowseCompan
 
     public async ValueTask DispatchAsync(string command, object? parameter, CancellationToken token = default)
     {
+        if (command.StartsWith("chart.", StringComparison.Ordinal))
+        {
+            if (!_chartBusy) await StartChartAction(command[6..]);
+            return;
+        }
         if (command == "work.close")
         {
             CloseRequested?.Invoke(this, EventArgs.Empty);
@@ -320,7 +346,7 @@ internal sealed class WorkDocumentContextCuiView : ContentControl, IBrowseCompan
         }
         if (command == "work.refresh")
         {
-            RefreshFromActiveDocument(tryRestoreExisting: true);
+            RefreshFromActiveDocument(tryRestoreExisting: false);
             return;
         }
         if (_service is null)
@@ -411,6 +437,8 @@ internal sealed class WorkDocumentContextCuiView : ContentControl, IBrowseCompan
     {
         if (_disposed) return;
         _disposed = true;
+        _chartLifetime?.Cancel();
+        _plot.Root = null;
         _host.Dispose();
     }
 }

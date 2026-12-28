@@ -98,6 +98,18 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
         : _published && _lease is { } lease
         ? _address.ForRestoration(lease.DocumentId, lease.RevisionId) : _request.Address;
     public string Title => _title;
+    internal (string Document, string Page)? ActiveChartHost
+    {
+        get
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            if (!IsPublicationCurrent || _presentation?.ViewModel is not { IsLanding: false, IsNativePage: true } vm ||
+                string.IsNullOrWhiteSpace(vm.SelectedPageId)) return null;
+            var id = _lease?.DocumentId ?? _localDocumentId;
+            return id != Guid.Empty ? (id.ToString("N"), vm.SelectedPageId) : null;
+        }
+    }
+
     public string IconKey => "boards";
     public event EventHandler? StateChanged;
     public Task? OriginalInitialization { get { lock (_gate) return _initialization; } }
