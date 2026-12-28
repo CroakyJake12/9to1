@@ -25,6 +25,8 @@ public sealed record FilesNativeBrowserPage(Guid StoreID, string StoreRevision, 
         new Dictionary<HostedItemId, string>();
     public IReadOnlyList<HostedItemMetadata> Ancestors { get; internal init; } = [];
     public IReadOnlyList<FilesArtifactReference> Artifacts { get; internal init; } = [];
+    // Presentation metadata is scoped to folders already present in this issued page.
+    public IReadOnlyDictionary<Guid, string> FolderColors { get; internal init; } = new Dictionary<Guid, string>();
 }
 
 /// <summary>Canonical metadata navigation bound to the actor captured at the original host click.
@@ -254,6 +256,9 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
             reviewedItemIds = (await PresentationStoreFor(workspace)
                 .ListReviewedStashItemIdsAsync(new(stashParentId), token).ConfigureAwait(false))
                 .Select(id => id.Value).ToArray();
+        var displayedFolderIds = page.Items.Concat(locations).Concat(ancestors)
+            .Where(item => item.Kind == HostedItemKind.Folder).Select(item => item.Id).Distinct();
+        var folderColors = await PresentationStoreFor(workspace).GetColorsAsync(displayedFolderIds, token).ConfigureAwait(false);
         var issued = new FilesNativeBrowserPage(before.StoreId, before.Revision, parentID, Array.AsReadOnly(page.Items.ToArray()),
             page.NextPageToken is { } next ? new(before.StoreId, before.Revision, parentID, search, next, originalActor, isTrash) : null, isTrash, folderTitle,
             isRecent ? "Recent" : isFavourites ? "Favourites" : "Folder", favouriteIds, organisation, itemSections, itemOrganisationTypes, reviewedItemIds)
@@ -262,7 +267,8 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
             Locations = locations,
             LibraryApps = LibraryAppsFor(workspace, locations),
             Ancestors = ancestors,
-            Artifacts = artifacts.AsReadOnly()
+            Artifacts = artifacts.AsReadOnly(),
+            FolderColors = folderColors
         };
         _originalPages.Add(issued, new(workspace, originalActor));
         return issued;
@@ -542,6 +548,21 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
             throw new UnauthorizedAccessException("Retain the SAME original displayed Files page, actor and selection.");
         await RevalidateAsync(page, actor, token).ConfigureAwait(false);
         await PresentationStoreFor(original.Workspace).SetFavouriteAsync(row.Id, favourite, token).ConfigureAwait(false);
+    }
+
+    /// <summary>Set personal folder colour only for the original displayed folder and actor.</summary>
+    public async Task SetNativeFolderColorAsync(FilesNativeBrowserPage page, HostedItemMetadata row,
+        AuthenticatedResourceActor actor, string? color, Func<Task> requireCurrentSelection, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(page); ArgumentNullException.ThrowIfNull(row); ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(requireCurrentSelection);
+        if (page.IsTrash || row.Kind != HostedItemKind.Folder || !_originalPages.TryGetValue(page, out var original)
+            || original.Actor != actor || !page.Items.Any(item => ReferenceEquals(item, row)))
+            throw new UnauthorizedAccessException("Retain the same displayed folder, Files page and actor.");
+        await RevalidateAsync(page, actor, token).ConfigureAwait(false);
+        await requireCurrentSelection().ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        await PresentationStoreFor(original.Workspace).SetAsync(row.Id, color, DateTimeOffset.UtcNow, actor.ActorId, token).ConfigureAwait(false);
     }
 
     /// <summary>Personal Stash reviewed toggle for an item displayed on the SAME

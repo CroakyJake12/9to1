@@ -936,14 +936,14 @@ public sealed partial class FilesNativeBrowserSurface
 
     private void PaintFileItem(ListBoxItem row)
     {
-        CuiPropertyPresentation.Set(row, "CornerRadius", new CornerRadius(_gridView ? 9 : 6), CuiPropertyLevel.Instance, FileItemPresentationSource);
+        CuiPropertyPresentation.Set(row, "CornerRadius", new CornerRadius(_gridView ? 14 : 6), CuiPropertyLevel.Instance, FileItemPresentationSource);
         CuiPropertyPresentation.Set(row, "BorderWidth", new Thickness(0), CuiPropertyLevel.Instance, FileItemPresentationSource);
         if (_fileItemPaint.TryGetValue(row, out var previous) && previous.Selected == row.IsSelected && previous.Grid == _gridView) return;
         if (_fileItemPaint.Remove(row, out previous)) previous.Dispose();
         // Resources remain live through the original scene/theme scope. Instance paint
         // still yields to CUI's selected/focus/disabled overlays and contrast resources.
         var background = new FileItemResourceBinding(row, "Background",
-            row.IsSelected ? "CuiSelectionBrush" : "CuiTransparentBrush");
+            row.IsSelected ? "CuiSelectionBrush" : _gridView ? "CuiPanel2Brush" : "CuiTransparentBrush");
         var border = new FileItemResourceBinding(row, "BorderColor", row.IsSelected ? "CuiPrimaryBrush" : "CuiLineBrush");
         _fileItemPaint.Add(row, new(row.IsSelected, _gridView, background, border));
     }
@@ -1311,19 +1311,15 @@ public sealed partial class FilesNativeBrowserSurface
             };
         }
         // A user's folder called "Boards" never acquires an app identity by name.
-        return _page?.LibraryApps.GetValueOrDefault(item.Id) switch
+        var symbol = _page?.LibraryApps.GetValueOrDefault(item.Id) switch
         {
-            "boards" => "files:folder-boards",
-            "canvas" => "files:folder-pen",
-            "games" => "files:folder-gamepad",
-            "media" => "files:folder-play",
-            "picture" => "files:folder-image",
-            "present" => "files:folder-present",
-            "sites" => "files:folder-globe",
-            "stacks" => "files:folder-layers",
-            "write" => "files:folder-document",
-            _ => "files:folder"
+            "boards" => "boards", "canvas" => "pen", "games" => "gamepad", "media" => "play",
+            "picture" => "image", "present" => "present", "sites" => "globe", "stacks" => "layers",
+            "write" => "document", _ => ""
         };
+        if (_page?.FolderColors.TryGetValue(item.Id.Value, out var color) == true)
+            return "files:folder-color:" + color + ":" + symbol;
+        return symbol.Length == 0 ? "files:folder" : "files:folder-" + symbol;
     }
 
     private static string ArtworkKey(string extension) => extension switch
