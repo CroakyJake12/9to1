@@ -78,3 +78,15 @@ A canceled/rejected input must not supply a receipt or accidentally create a row
 Report compile, actual storage proof and live UI proof separately. Any native normal
 send with a real provider requires separately authorized real provider testing; do not
 fabricate acceptance to fill that gap.
+
+### First guarded compilation (not admitted)
+
+Source `ad5b23a83904e75a6a6be5d2eb0b17371d59f4cc`, desktop Release, offline
+pinned XamlX/DBus, guard 8192 MiB, 197.3 seconds, min available 16045 MiB,
+exit 1. Exact compiler error CS7036: existing native Task follow-up caller
+`NewChatPage.TaskComposer.cs:322` did not specify the new private helper's
+`fencePersistedInput` argument. The correction explicitly passes false to
+preserve the Task follow-up path; no Task send permission, behavior or source
+ledger is changed. Both helper call sites audited. Guard released; no fixture
+compile, local app or provider execution yet. Corrected source requires a new
+serial guarded build.
