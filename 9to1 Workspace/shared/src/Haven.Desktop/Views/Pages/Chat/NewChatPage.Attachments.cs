@@ -74,7 +74,10 @@ public sealed partial class NewChatPage
             }
         }
         else if (TryReadGuid(id, "tab:", out var tabId))
+        {
             changed = _appReferences.RemoveAll(item => item.TabId == tabId) > 0;
+            if (changed && WorkContext != null) WorkContextDetached = true;
+        }
         else if (TryReadGuid(id, "capability:", out var capabilityId))
             changed = _taskAttachments.RemoveCapability(capabilityId);
         else if (TryReadGuid(id, "app:", out var appId))

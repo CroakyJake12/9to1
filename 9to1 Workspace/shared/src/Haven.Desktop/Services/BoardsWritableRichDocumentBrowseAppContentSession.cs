@@ -98,7 +98,7 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
         : _published && _lease is { } lease
         ? _address.ForRestoration(lease.DocumentId, lease.RevisionId) : _request.Address;
     public string Title => _title;
-    internal (string Document, string Page)? ActiveChartHost
+    internal (string Document, string Page, string Text)? ActiveChartHost
     {
         get
         {
@@ -106,7 +106,9 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
             if (!IsPublicationCurrent || _presentation?.ViewModel is not { IsLanding: false, IsNativePage: true } vm ||
                 string.IsNullOrWhiteSpace(vm.SelectedPageId)) return null;
             var id = _lease?.DocumentId ?? _localDocumentId;
-            return id != Guid.Empty ? (id.ToString("N"), vm.SelectedPageId) : null;
+            var text = string.Join("\n", vm.PageBlocks.Where(b => b.Kind is "heading" or "paragraph" or "bulleted" or "numbered" or "checklist")
+                .Select(b => b.Text).Where(t => !string.IsNullOrWhiteSpace(t)).Take(100));
+            return id != Guid.Empty ? (id.ToString("N"), vm.SelectedPageId, text) : null;
         }
     }
 

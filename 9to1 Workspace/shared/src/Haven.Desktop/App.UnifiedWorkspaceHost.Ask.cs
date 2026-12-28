@@ -55,7 +55,7 @@ public sealed partial class App
                     original.OriginalNativeView is CanvasHostSurface surface ? surface.ObserveSavedContext() : null;
                 var label = drawing is not null ? $"{drawing.File.Title} · saved summary" :
                     live is { HasLiveContent: true }
-                    ? $"{live.AppLabel} · {(live.SelectionKind == "slide" ? live.SelectionLabel : live.DocumentTitle)}"
+                    ? $"{live.AppLabel} · {(live.SelectionKind is "slide" or "text" or "cells" ? live.SelectionLabel : live.DocumentTitle)}"
                     : $"{tab.Title} · tab title";
                 return new AppSource(tab.Id, tab.Address, label, new(owner), live?.DocumentId, live?.SelectionId, drawing);
             }

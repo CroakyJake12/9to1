@@ -67,7 +67,7 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
         Guid tabId, string profileId, AppContentAddress previous) =>
         session is RegisteredSession owner ? owner.ResumeClosedDraft(tabId, profileId, previous) : null;
 
-    internal static (string Document, string Page)? CurrentBoardPage(IBrowseAppContentSession? session,
+    internal static (string Document, string Page, string Text)? CurrentBoardPage(IBrowseAppContentSession? session,
         Guid tabId, string profileId) => session is RegisteredSession owner
             ? owner.CurrentBoardPage(tabId, profileId) : null;
 
@@ -222,7 +222,7 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
             return spaces.ResumeClosedDraft(tabId, profileId, previous);
         }
 
-        internal (string Document, string Page)? CurrentBoardPage(Guid tabId, string profileId)
+        internal (string Document, string Page, string Text)? CurrentBoardPage(Guid tabId, string profileId)
         {
             Dispatcher.UIThread.VerifyAccess();
             using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(this);

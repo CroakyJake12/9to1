@@ -177,6 +177,16 @@ public sealed partial class DataPage
     }
 
     private IReadOnlyList<DataChartDefinition> CurrentSheetCharts() => Workbook is null || CurrentSheet is null ? [] : Workbook.Charts.Where(chart => chart.SheetId == CurrentSheet.Id).ToArray();
+    internal string SelectedTextForChat()
+    {
+        if (!BrowseAllowsWork || CurrentSheet is not { } sheet || SpreadsheetSurface() is not { } surface) return "";
+        var region = surface.Selection;
+        return string.Join("\n", sheet.Cells.Where(c => c.Row >= region.StartRow && c.Row <= region.EndRow &&
+            c.Column >= region.StartColumn && c.Column <= region.EndColumn && !string.IsNullOrWhiteSpace(c.Value))
+            .OrderBy(c => c.Row).ThenBy(c => c.Column).Take(100)
+            .Select(c => $"R{c.Row + 1}C{c.Column + 1} {c.Value}"));
+    }
+
     internal DataChartDefinition? SavedChartForLink => !_disposed && !_busy && !_dirty && _chartDraft == null &&
         Workbook is { Version: > 0 } && BrowseAllowsWork ? CurrentChart() : null;
 

@@ -205,18 +205,9 @@
                 background="Transparent" Chromeless="true" accessible-name="Preferred Space send action"
                 tooltip="Enter uses this Space's saved action; Alt+Enter uses the opposite action once" />
         <Button id="cancel-edit-button" action="composer.cancel-edit" content="Cancel" MinHeight="{Binding Composer.ControlSize}" IsVisible="{Binding Composer.IsEditing}" accessible-name="Cancel editing" />
-        <!-- Separate chevrons browse only. The smaller rear circle is a noninteractive
-             preview; the sole front button retains the original source command identity. -->
+        <!-- The two arrow targets only browse. Only the centre action executes. -->
         <Container id="conversation-actions" Type="ActionShelf" Source="{Binding Composer.ActionShelf}"
                    Width="{Binding Composer.ActionWidth}" Height="{Binding Composer.ControlSize}" IsVisible="{Binding Composer.HasActionShelf}" accessible-name="Conversation actions">
-          <Layer ZIndex="0" Interactive="false">
-            <Container id="action-shelf-preview" Type="Overlay" IsVisible="{Binding Shelf.HasNext}"
-                       Width="20" Height="20" TranslateX="{Binding Composer.PreviewInset}" TranslateY="{Binding Composer.PreviewTop}" Padding="0" CornerRadius="12" BorderWidth="1" BorderColor="{Resource CuiLineBrush}"
-                       HorizontalAlignment="Left" VerticalAlignment="Top" background="{Resource CuiPanelBrush}"
-                       tooltip="{Binding Shelf.RearAnnouncement}">
-              <Image Source="{Binding Shelf.RearIcon}" Width="11" Height="11" HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </Container>
-          </Layer>
           <Layer ZIndex="1">
             <Button id="action-shelf-previous" action="shelf.previous" IsVisible="{Binding Shelf.HasNext}"
                     Width="26" Height="{Binding Composer.ControlSize}" MinWidth="0" MinHeight="0" Padding="0" CornerRadius="12"
@@ -238,10 +229,6 @@
                     accessible-name="Next action" tooltip="Next action · Browse without activating">
               <Image Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Width="13" Height="13" />
             </Button>
-          </Layer>
-          <Layer ZIndex="2" Interactive="false">
-            <Text id="action-shelf-position" text="{Binding Shelf.Dots}" IsVisible="{Binding Shelf.HasNext}"
-                  Width="20" TranslateX="{Binding Composer.PreviewInset}" TranslateY="{Binding Composer.DotsTop}" font-size="9" TextAlignment="Center" HorizontalAlignment="Left" VerticalAlignment="Top" Foreground="{Resource CuiTextSoftBrush}" />
           </Layer>
         </Container>
       </Container>

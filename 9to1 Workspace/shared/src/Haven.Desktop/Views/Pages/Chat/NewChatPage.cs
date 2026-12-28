@@ -577,12 +577,22 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _composerInput.Focus();
     }
 
-    internal void ConfigureWorkComposer(string placeholder) => _scene.ConfigureFloatingWork(placeholder);
+    internal Func<CancellationToken, Task<ChatAppReference>>? WorkContext { get; set; }
+    internal bool WorkContextDetached { get; private set; }
+    internal double WorkComposerHeight => _scene.ComposerView.Bounds.Height;
+    internal event EventHandler? WorkLayoutChanged;
+    internal void ConfigureWorkComposer(string placeholder)
+    {
+        _scene.ConfigureFloatingWork(placeholder);
+        _scene.ComposerView.SizeChanged += (_, _) =>
+            Dispatcher.UIThread.Post(() => WorkLayoutChanged?.Invoke(this, EventArgs.Empty), DispatcherPriority.Loaded);
+    }
     internal bool HasWorkDraft => !string.IsNullOrWhiteSpace(_composerInput.Text);
     internal void AttachWorkReference(ChatAppReference reference)
     {
         DemandOriginalChatCurrent();
         if (IsSending || IsTemporary) throw new InvalidOperationException();
+        WorkContextDetached = false;
         _appReferences.RemoveAll(item => item.TabId == reference.TabId);
         _appReferences.Add(reference);
         RefreshAttachmentStatus();
@@ -1838,6 +1848,27 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         // Exact admitted model snapshot: a held retry or a later degraded refresh must not
         // swap the admitted model mid-send across awaits.
         var admittedModel = regeneration?.Model ?? _selectedModel!;
+        if (WorkContext is { } readContext && !WorkContextDetached)
+        {
+            if (admittedModel.ProviderIdentity is not { IsLocal: true } || _dual is { IsActive: true })
+            {
+                SetProjectionStatus("This document is local. Choose a local model in Haven or remove its chip.");
+                return;
+            }
+            try
+            {
+                var fresh = await AwaitChatOriginalAsync(readContext(RequireChatOriginal().Token));
+                if (WorkContextDetached || WorkContext != readContext || _isSending) return;
+                _appReferences.RemoveAll(reference => reference.TabId == fresh.TabId);
+                _appReferences.Add(fresh);
+                RefreshAttachmentStatus();
+            }
+            catch (Exception error) when (error is InvalidOperationException or UnauthorizedAccessException)
+            {
+                SetProjectionStatus("The document changed or closed. Check your attachment before sending.");
+                return;
+            }
+        }
 
         if (_dual is { IsActive: true })
         {

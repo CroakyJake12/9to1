@@ -8,6 +8,7 @@ using CakeOS.Cui;
 using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
 using Haven.Application;
+using Haven.Application.Haven;
 using Haven.Browser;
 using Haven.Core;
 using Haven.Desktop.Overlay;
@@ -122,7 +123,7 @@ public sealed partial class App
             {
                 if (_closed) return;
                 var left = _writer != null && _owner.Bounds.Width > 1020 ? 220 : 0;
-                Width = _expanded ? Math.Clamp(_owner.Bounds.Width - left - 44, 210, 750) : 112;
+                Width = _expanded ? Math.Clamp(_owner.Bounds.Width - left - 44, 210, 750) : 138;
                 Margin = new Thickness(left, 0, 0, _writer == null ? 22 : 49);
                 MaxHeight = Math.Max(108, _owner.Bounds.Height - 192);
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
@@ -135,19 +136,16 @@ public sealed partial class App
                 {
                     "Open" => _expanded,
                     "Closed" => !_expanded,
-                    "Suggestions" => _expanded && _chat != null && !Started,
-                    "Tools" => _more || Started || _notice.Length != 0,
+                    "Suggestion" => _suggestion,
+                    "Tools" => _more && _chat != null,
                     "Ready" => _chat != null,
                     "Notice" => _notice,
                     "HasNotice" => _notice.Length != 0,
-                    "ChatHeight" => Started ? Math.Clamp(_owner.Bounds.Height * .4, 148, 390) : 110d,
+                    "ChatHeight" => Started ? Math.Clamp(_owner.Bounds.Height * .4, 180, 390) :
+                        Math.Clamp((_chat?.WorkComposerHeight ?? 0) + 32, 105, Math.Max(170, _owner.Bounds.Height * .4)),
                     "Saved" => _chat?.HasSavedConversationRoute == true,
                     "CanReview" => _writer != null,
-                    "ReferenceLabel" => _address?.Authority switch
-                    {
-                        "write" => "Attach text", "present" => "Attach slide text", _ => "Attach saved summary"
-                    },
-                    "CanReference" => _address?.Authority is "write" or "present" or "canvas",
+                    "CanReference" => _chat is { WorkContextDetached: true },
                     _ => null
                 };
                 return value != null;
@@ -176,7 +174,12 @@ public sealed partial class App
                 try
                 {
                     if (command == "hide") { _expanded = false; return; }
-                    if (command == "more") { _more = !_more; return; }
+                    if (command == "more")
+                    {
+                        _more = !_more;
+                        if (_more) Suggest();
+                        return;
+                    }
                     if (command == "review" && _writer != null)
                     {
                         _expanded = false;
@@ -222,10 +225,23 @@ public sealed partial class App
                                 page.BindContentWidth(services.GetService<ConversationLayoutService>()?.For(actor));
                                 if (services.GetService<HomeModelOutcomes>() is { } outcomes)
                                     page.BindOutcomes(outcomes, actor, tab.Id);
+                                page.UseHostModelPicker();
                                 page.ConfigureWorkComposer(_writer != null ? "Write a paragraph about…" : "Ask about your work…");
                                 page.ConversationStateChanged += ChatChanged;
                                 page.ChangeModelRequested += ChangeModel;
                                 page.ManageLocalModelsRequested += ChangeModel;
+                                page.WorkLayoutChanged += ChatChanged;
+                                if (CanUseContext(tab))
+                                {
+                                    page.WorkContext = async cancellation =>
+                                    {
+                                        if (!Current() || _chat != page) throw new UnauthorizedAccessException();
+                                        return await new SharedHostContext(_owner).CaptureWorkReferenceAsync(tab, cancellation);
+                                    };
+                                    var initial = await new SharedHostContext(_owner).CaptureWorkReferenceAsync(tab, ct);
+                                    if (!Same()) return;
+                                    page.AttachWorkReference(initial);
+                                }
                                 _slot.Content = page;
                                 _chat = page;
                             }
@@ -248,28 +264,17 @@ public sealed partial class App
                         if (Same()) await _owner._chrome.OpenContentAsync(address, true, tab.Id, ct);
                         return;
                     }
-                    if (command == "attach")
+                    if (command == "attach" && chat.WorkContext != null)
                     {
-                        var reference = await new SharedHostContext(_owner).CaptureWorkReferenceAsync(tab, ct);
+                        var reference = await chat.WorkContext(ct);
                         if (Same() && chat == _chat) chat.AttachWorkReference(reference);
                         return;
                     }
-                    if (chat.HasWorkDraft) { _notice = "Finish or clear your draft before choosing a suggestion."; return; }
-                    var prompt = command switch
-                    {
-                        "format" => "Match the document’s heading, list and paragraph formatting. Draft the following section: ",
-                        "style" => "Match the voice and sentence structure of my writing. Draft a new paragraph about ",
-                        "notes" => "Turn these notes into a meeting summary with decisions, owners and next steps. Flag any missing details.\n\n",
-                        _ => ""
-                    };
-                    if (prompt.Length == 0) return;
-                    if (command is "format" or "style" && _address?.Authority is "write" or "present")
-                    {
-                        var reference = await new SharedHostContext(_owner).CaptureWorkReferenceAsync(tab, ct);
-                        if (!Same() || chat != _chat) return;
-                        chat.AttachWorkReference(reference);
-                    }
-                    chat.SetDraft(prompt);
+                    if (command != "suggest") return;
+                    if (chat.HasWorkDraft) { _notice = "Finish or clear your draft first."; return; }
+                    Suggest();
+                    chat.SetDraft(_instruction);
+                    _more = false;
                 }
                 catch (OperationCanceledException) when (!Same()) { }
                 catch (UnauthorizedAccessException)
@@ -284,6 +289,41 @@ public sealed partial class App
                 finally { _busy = false; Refresh(); }
             }
 
+            private string _suggestion = "Suggest a next step", _instruction = "";
+            private bool CanUseContext(BrowseTabSnapshot tab)
+            {
+                if (tab.Address.Authority == "canvas") return _owner._chrome?.ObserveOriginalAppContent(tab.Id)
+                    is IBrowseNativeAppContentSession { OriginalNativeView: HavenOS.Apps.Canvas.CanvasHostSurface canvas }
+                    && canvas.ObserveSavedContext() != null;
+                return _owner.CaptureWorkDocument(tab) is { HasLiveContent: true };
+            }
+
+            // Derive suggestions locally. No background model request and no
+            // document text is copied into the draft, history or UI logs.
+            private void Suggest()
+            {
+                var doc = _chat?.WorkContextDetached == false ? _owner.CaptureActiveWorkDocument() : null;
+                var selection = doc?.SelectionExcerpt?.Trim();
+                var text = !string.IsNullOrWhiteSpace(selection) ? selection : doc?.DocumentContent?.Trim() ?? "";
+                (_suggestion, _instruction) = text switch
+                {
+                    "" => ("Plan a first draft", "Help me outline a first draft. Ask what I want to achieve."),
+                    _ when doc?.App == "data" => ("Explain the selected data", "Describe the pattern in these selected cells and flag gaps. Do not edit the workbook."),
+                    _ when text.Contains('=') && text.Any(char.IsDigit) => ("Check the working", "Find the first step that needs attention and give one hint without revealing the answer."),
+                    _ when text.EndsWith('?') => ("Explore this question", "Explain how to approach this question and give one example."),
+                    _ when doc?.SelectionKind == "slide" => ("Draft speaker notes", "Draft short speaker notes using only the visible slide text."),
+                    _ when !string.IsNullOrWhiteSpace(selection) => ("Clarify the selection", "Suggest a clearer version of the selected passage, preserving its meaning and tone."),
+                    _ when text.Length > 700 => ("Summarise the document", "Summarise the main claims in the document excerpt and flag anything unclear."),
+                    _ => ("Suggest a next step", "Read this draft and suggest one useful next step.")
+                };
+            }
+
+            internal void ApplyRoute(HavenModelProjectionSnapshot? snapshot, AuthenticatedResourceActor actor)
+            {
+                if (_chat is { } page && Current())
+                    page.ApplyCommittedHomeModelRoute(snapshot, actor, page.ModelSelectionRevision);
+            }
+
             private void ChangeModel(object? sender, EventArgs args) => _ = DispatchAsync("model", null);
             private void ChatChanged(object? sender, EventArgs args)
             {
@@ -295,6 +335,8 @@ public sealed partial class App
                 if (_chat is not { } page) return Task.CompletedTask;
                 _chat = null;
                 _slot.Content = null;
+                page.WorkLayoutChanged -= ChatChanged;
+                page.WorkContext = null;
                 page.ConversationStateChanged -= ChatChanged;
                 page.ChangeModelRequested -= ChangeModel;
                 page.ManageLocalModelsRequested -= ChangeModel;

@@ -26,6 +26,7 @@ public sealed partial class App
                 string.IsNullOrWhiteSpace(snapshot.RouteId))) return;
 
             _services.GetService<UserPreferencesService>()?.ProjectHomeSelection(_homeSelectionOwner, name);
+            _workWidget?.ApplyRoute(snapshot, actor);
             foreach (var tab in chrome.State.Tabs.ToArray())
             {
                 if (!IsCurrent || _actor != actor || !ReferenceEquals(_chrome, chrome)) return;

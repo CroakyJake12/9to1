@@ -304,12 +304,9 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             case "Composer.IsExpanded": value = IsLayoutExpanded; return true;
             case "Composer.ControlSize": value = ControlSize; return true;
             case "Composer.ActionRadius": value = new CornerRadius(ControlSize / 2); return true;
-            case "Composer.ActionWidth": value = EligibleShelfActions().Count > 1 ? ControlSize + 78 : ControlSize; return true;
+            case "Composer.ActionWidth": value = EligibleShelfActions().Count > 1 ? ControlSize + 56 : ControlSize; return true;
             case "Composer.ActionInset": value = EligibleShelfActions().Count > 1 ? 28d : 0d; return true;
-            case "Composer.PreviewInset": value = ControlSize + 30; return true;
-            case "Composer.NextInset": value = ControlSize + 52; return true;
-            case "Composer.PreviewTop": value = (ControlSize - 26) / 2; return true;
-            case "Composer.DotsTop": value = ControlSize - 10; return true;
+            case "Composer.NextInset": value = ControlSize + 30; return true;
             case "Composer.InitialInsets": value = EditorInsets(IsLayoutExpanded ? 1 : 0,
                 _source.HasAdd ? ControlSize : 0, _compactPermissionSummary ? 88 : 210); return true;
             case "Composer.SurfacePadding": value = new Thickness(6, 4, 6, 4); return true;
