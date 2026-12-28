@@ -1141,15 +1141,17 @@ public sealed class PlanPageViewModel : ObservableObject, IActivatablePage, IDis
     {
         try
         {
-            var task = await _repository.GetTaskAsync(taskId, cancellationToken);
-            if (task is null)
+            // This older host still supports archived-list task details; use the
+            // same exact target resolver without applying the canonical active-list filter.
+            var target = await PlannerTaskTargets.ReadAsync(_repository, taskId, includeArchived: true, cancellationToken);
+            if (target is null)
             {
-                Status = "That task no longer exists.";
+                Status = "That task is unavailable.";
                 return false;
             }
 
-            OpenTaskEditor(new PlannerTaskItemViewModel(task, string.Empty));
-            Status = $"Opened {task.Title}.";
+            OpenTaskEditor(new PlannerTaskItemViewModel(target.Task, target.Collection.Name));
+            Status = $"Opened {target.Task.Title}.";
             return true;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

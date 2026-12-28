@@ -25,6 +25,7 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
     private readonly PlannerStructuredEntityService _entities;
     private readonly HavenLayoutPreferences<PlannerGroups> _groups;
     private readonly WorkspaceAction _run;
+    private Guid? _initialTask;
     private readonly CuiViewModel _vm = new();
     private readonly CuiControlLoader _loader = new(HomeAppsCuiDocument.CreateControlRegistry());
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(30) };
@@ -69,8 +70,9 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
     }
 
     internal PlannerWorkspace(IPlannerRepository store, PlannerStructuredEntityService entities, WorkspaceAction run,
-        HavenLayoutPreferences<PlannerGroups> groups, PlannerCalendarConnections calendarConnections)
+        HavenLayoutPreferences<PlannerGroups> groups, PlannerCalendarConnections calendarConnections, Guid? initialTask = null)
     {
+        _initialTask = initialTask;
         _store = store;
         _calendarConnections = calendarConnections;
         _entities = entities;
@@ -123,6 +125,12 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
             Present();
         };
         KeyDown += OnPlannerKey;
+        // A linked task can be prepared before the original tab is published.
+        // Focus the actual editor once this control is mounted as well.
+        AttachedToVisualTree += (_, _) =>
+        {
+            if (Editing) Dispatcher.UIThread.Post(FocusEditor, DispatcherPriority.Input);
+        };
     }
 
     bool ILocalWorkspaceContent.CanLeave => !_busy && !_changed && _loader.WhenActionsIdleAsync().IsCompletedSuccessfully;
@@ -135,7 +143,23 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
         await ObserveAsync(async ct =>
         {
             await Task.Run(() => _store.EnsureDefaultsAsync(ct), ct);
+            if (_initialTask.HasValue) _section = "Tasks";
             await RefreshAsync(ct);
+            if (_initialTask is { } taskId)
+            {
+                _initialTask = null;
+                // LocalWorkspaceContent has admitted the original profile before
+                // this callback. Resolve against that existing repository only.
+                var task = await ReadCurrentTaskAsync(taskId, ct);
+                ct.ThrowIfCancellationRequested();
+                if (!_active) return;
+                if (task is null)
+                {
+                    Notice("That Planner task is unavailable in this profile or active list. No task was opened.");
+                    return;
+                }
+                EditTask(task, false);
+            }
         }, token);
     }
 

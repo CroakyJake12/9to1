@@ -542,14 +542,14 @@ public sealed partial class App
                 NativeAppContentRegistry.NativeAppContentRegistrations.Build(files, spaces, stacks.Alongside(build), boards, canvas, present, write, mesh, games)
                     .Append(DataBrowseAppContentFactory.Registration(data))
                     .Append(AutomationsBrowseAppContentFactory.Registration(automations))
-                    .Append(ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
-                        "plan", "Planner", HavenAppRouteKind.Plan, (actor, run) =>
+                    .Append(ModelWorkspaceAppContentFactory.Planner(_services, _home, _appLifetime, _windowLifetime,
+                        (actor, run, taskId) =>
                             new Views.Pages.Plan.PlannerWorkspace(_services.GetRequiredService<IPlannerRepository>(),
                                 _services.GetRequiredService<PlannerStructuredEntityService>(), run,
                                 new HavenLayoutPreferences<Views.Pages.Plan.PlannerGroups>(
                                     _services.GetRequiredService<IVersionedSettingsStore>(), actor.ProfileId, "planner-groups",
                                     ObserveAppearanceAuthorityAsync, EnsureLayoutStoreAsync, new([]), groups => groups.Valid),
-                                _services.GetRequiredService<PlannerCalendarConnections>())))
+                                _services.GetRequiredService<PlannerCalendarConnections>(), taskId)))
                     .Append(ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
                         "imagine", "Frame", HavenAppRouteKind.Imagine, (actor, run) =>
                             new Views.Pages.Imagine.FrameWorkspace(_services, _home, actor, run)))
@@ -693,10 +693,6 @@ public sealed partial class App
                 {
                     PrepareFirstWrite = EnsureLayoutStoreAsync
                 },
-                newTabWidgets: request => new NewTabWidgetSources(
-                    _services.GetService<IPlannerRepository>(), _services.GetService<IConversationRepository>(),
-                    _services.GetService<IContainerRepository>(), _services.GetService<IBoardsWorkspaceService>(),
-                    token => AdmitHomeAsync(request, token), libraryAvailable: true),
                 assistantsAvailable: true, shortcutAppAvailable: apps.HasImplementation,
                 interfaceTheme: actualTheme.Context,
                 appPins: _services.GetRequiredService<IPinRepository>(),
@@ -1218,6 +1214,18 @@ public sealed partial class App
                 _services.GetRequiredService<IHuggingFaceModelService>(), async token => await ObserveActorAsync(token),
                 () => !_services.GetRequiredService<IPrivacyPreferenceStore>().Current.LocalOnlyMode));
             page.EnableHomeBriefing(_services.GetService<IPlannerRepository>(), _services.GetService<IContainerRepository>());
+            page.ConfigureHomeBriefingTaskLinks(async token =>
+            {
+                if (await ObserveActorAsync(token) != actor)
+                    throw new UnauthorizedAccessException("The original Home profile changed.");
+                var ready = await CheckAsync(token);
+                if (ready.State != CuiSceneAvailabilityState.Ready) throw new UnauthorizedAccessException(ready.Message);
+                var planId = BuiltInModeSeed.Modes.Single(mode => mode.Key == "plan").Id;
+                var plan = await _services.GetRequiredService<IModeRegistry>().GetModeByIdAsync(planId, token);
+                if (await ObserveActorAsync(token) != actor)
+                    throw new UnauthorizedAccessException("The original Home profile changed.");
+                return plan is { Key: "plan", IsEnabled: true };
+            });
             page.ConfigureHomeBriefingAttention(new HomeDashboardAttentionSource(
                 _home.Permissions, _home.Profiles, actor, ReviewDashboardAttentionAsync));
             return page;
