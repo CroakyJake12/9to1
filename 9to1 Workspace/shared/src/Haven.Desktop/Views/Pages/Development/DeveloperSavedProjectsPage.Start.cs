@@ -384,16 +384,7 @@ public sealed partial class DeveloperSavedProjectsPage
                     if (team != null)
                     {
                         if (team.Busy || team.TaskState != null || _startSurface != "workforce") return;
-                        if (path.Any(char.IsControl) || path != path.Trim() || !Path.IsPathFullyQualified(path))
-                        { Report("Choose a local folder without leading or trailing spaces."); return; }
-                        var changed = Path.TrimEndingDirectorySeparator(team.Folder.Trim()) != Path.TrimEndingDirectorySeparator(path);
-                        if (changed && !string.IsNullOrWhiteSpace(team.Files))
-                        {
-                            team.Files = "";
-                            Report("The folder changed. Choose files from this worktree.");
-                        }
-                        else Report("");
-                        team.Folder = path;
+                        team.SelectFolder(path);
                         return;
                     }
                     if (_templateInputRevision != revision) return; // Preserve a newer typed destination.

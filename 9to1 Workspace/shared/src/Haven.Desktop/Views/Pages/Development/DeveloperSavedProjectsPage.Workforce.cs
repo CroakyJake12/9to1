@@ -14,7 +14,8 @@ public sealed partial class DeveloperSavedProjectsPage
     private bool TeamAllowed(string action)
     {
         if (WorktreeTeam is not { } team || _operationLiveTestRoot != null || _startFolderPicking) return false;
-        if (action == "open") return !team.Busy && !_manualBusy && !_templateBusy;
+        if (action is "open" or "use-folder") return !team.Busy && !_manualBusy && !_templateBusy &&
+            (action == "open" || _startSurface == "open");
         if (_startSurface != "workforce") return false;
         if (action == "excerpts") return team.TaskState != null;
         if (team is { Busy: false, Loaded: true, TaskState: null })
@@ -52,7 +53,7 @@ public sealed partial class DeveloperSavedProjectsPage
             "TeamSuggestionPending" => task != null && team?.Suggestion != null,
             "TeamSetup" => active && task == null,
             "TeamRunning" => active && task != null,
-            "TeamIdle" => idle,
+            "TeamIdle" => idle && _lineRow == null,
             "TeamFolderLabel" => folder.Length == 0 ? "Choose folder…" : "Change folder…",
             "TeamFolderHint" => folder.Length == 0 ? "Choose a clean, linked Git worktree on a feature branch." : folder,
             "TeamCanPickFolder" => TeamAllowed("folder"),
@@ -179,11 +180,12 @@ public sealed partial class DeveloperSavedProjectsPage
             original.BindPublicationGuard(() => IsCurrent(generation));
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(original.Token, caller, _connectionLifetime, _windowLifetime);
             original.DemandPublication();
-            if (action == "open")
+            bool entering = action is "open" or "use-folder";
+            var selectedFolder = action == "use-folder" ? _manualFolderPath.Trim() : null;
+            if (entering)
             {
                 await PublishAsync(original, () =>
                 {
-                    if (team.TaskState == null && _startSurface == "open") team.Folder = _manualFolderPath;
                     _editPaths = false;
                     _lineRow = null;
                     _startSurface = "workforce";
@@ -193,8 +195,8 @@ public sealed partial class DeveloperSavedProjectsPage
             }
             if (action == "inspect") _showExcerpts = true;
             else if (action is "start" or "archive" or "revise") { _showExcerpts = false; _editPaths = false; }
-            await original.AwaitAsync(InvokeOriginalSource(() => team.DispatchAsync(action == "open" ? "refresh" : action,
-                () => PublishAsync(original, () => { }), linked.Token)));
+            await original.AwaitAsync(InvokeOriginalSource(() => team.DispatchAsync(entering ? "refresh" : action,
+                () => PublishAsync(original, () => { }), linked.Token, selectedFolder)));
         }));
     }
 }

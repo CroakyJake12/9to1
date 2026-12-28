@@ -1,5 +1,7 @@
 <Cui id="dev.saved-projects" version="1">
   <Actions>
+    <Action name="dev.workforce.lines" command="dev.workforce.lines" parameter="{Binding item.Key}" />
+    <Action name="dev.workforce.remove" command="dev.workforce.remove" parameter="{Binding item.Key}" />
     <Action name="dev.references.open-task" command="dev.references.open-task" parameter="{Binding item.SelectionKey}" />
     <Action name="dev.references.open-stacks" command="dev.references.open-stacks" parameter="{Binding item.SelectionKey}" />
     <Action name="dev.templates.select" command="dev.templates.select" parameter="{Binding item.SelectionKey}" />
@@ -237,7 +239,7 @@
             <Input id="dev-manual-folder" placeholdertext="Absolute path to an existing project folder" accessible-name="Existing project folder" Type="Text" Value="{Binding ManualFolderPath}" IsEnabled="{Binding StartInputsEnabled}" MinHeight="42" MinWidth="0" Padding="13 11" CornerRadius="10" FontSize="14" />
             <Container Type="Wrap" CellGap="8">
               <Button Content="Choose folder" Action="dev.start.browse-folder" id="dev-browse-project-folder" IsEnabled="{Binding StartCanBrowseFolder}" />
-              <Button id="dev-linked-worktree" Action="dev.workforce.open" Content="Open in Workforce" IsVisible="{Binding TeamAvailable}" />
+              <Button id="dev-linked-worktree" Action="dev.workforce.use-folder" Content="Open in Workforce" IsVisible="{Binding TeamAvailable}" />
               <Button id="dev-create-manual" action="dev.references.create-manual-project" content="Open project" Interactive="{Binding CanCreateManual}" HorizontalAlignment="Left" IsVisible="{Binding StartIsOpen}" AccentRole="Primary" />
             </Container>
             <Text text="{Binding ManualStatus}" text-wrapping="Wrap" accessible-name="Manual project operation status" font-weight="600" />

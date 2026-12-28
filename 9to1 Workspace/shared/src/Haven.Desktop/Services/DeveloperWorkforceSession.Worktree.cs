@@ -170,7 +170,26 @@ internal sealed partial class DeveloperWorkforceSession
             Status = notice;
         }
 
-        internal async Task DispatchAsync(string command, Func<Task> publish, CancellationToken caller)
+        internal void SelectFolder(string path)
+        {
+            if (TaskState != null || string.IsNullOrWhiteSpace(path)) return;
+            if (path.Any(char.IsControl) || path != path.Trim() || !Path.IsPathFullyQualified(path))
+            {
+                Status = "Choose a local folder without leading or trailing spaces.";
+                return;
+            }
+            bool changed = Path.TrimEndingDirectorySeparator(Folder.Trim()) != Path.TrimEndingDirectorySeparator(path);
+            if (changed && !string.IsNullOrWhiteSpace(Files))
+            {
+                Files = "";
+                Status = "The folder changed. Choose files from this worktree.";
+            }
+            else Status = "";
+            Folder = path;
+        }
+
+        internal async Task DispatchAsync(string command, Func<Task> publish, CancellationToken caller,
+            string? selectedFolder = null)
         {
             if (!Allows(command)) return;
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(caller);
@@ -187,7 +206,14 @@ internal sealed partial class DeveloperWorkforceSession
                     _ => "Checking the reviewed task…"
                 };
                 await publish();
-                if (command == "refresh") { await RefreshAsync(token); return; }
+                if (command == "refresh")
+                {
+                    await RefreshAsync(token);
+                    // Only Open in Workforce carries a folder. Ordinary sidebar
+                    // navigation must never replace a saved worktree selection.
+                    if (selectedFolder != null) SelectFolder(selectedFolder);
+                    return;
+                }
                 await ActorAsync(token);
                 var journal = _journal!;
                 if (command == "adopt" && Suggestion is { } suggested && TaskState == null)
