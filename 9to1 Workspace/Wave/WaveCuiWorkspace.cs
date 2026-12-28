@@ -275,16 +275,20 @@ public sealed partial class WaveCuiWorkspace : ICuiWritableBindingContext, ICuiA
         if (!result.IsSuccess) throw new IOException(result.Error!.Message);
         _status = "Rendered mix exported · " + result.Value + " audio frames. Native project retained.";
     }
-    private Task<T> CaptureExternal<T>(Func<Task<T>> producer)
+    // Preserve the original operation for result-bearing calls and the
+    // non-generic Task returned by the source audition's close method.
+    private TTask CaptureExternal<TTask>(Func<TTask> producer) where TTask : Task
     {
         lock (_originalExternalGate)
         {
-        _originalExternalSources.RemoveAll(task => task.IsCompletedSuccessfully);
-        if (_originalExternalSources.Count >= 128) throw new InvalidOperationException("Wave retains unresolved external sources. Recover this same workspace before more external work.");
-        var original = producer() ?? throw new InvalidOperationException("The external owner did not issue its original source task.");
-        _originalExternalSources.Add(original); return original;
+            _originalExternalSources.RemoveAll(task => task.IsCompletedSuccessfully);
+            if (_originalExternalSources.Count >= 128) throw new InvalidOperationException("Wave retains unresolved external sources. Recover this same workspace before more external work.");
+            var original = producer() ?? throw new InvalidOperationException("The external owner did not issue its original source task.");
+            _originalExternalSources.Add(original);
+            return original;
         }
     }
+
     private long Frame(string path) => long.TryParse(_drafts[path], NumberStyles.None, CultureInfo.InvariantCulture, out var value)
         ? value : throw new ArgumentException("Enter a non-negative whole audio-frame count for " + path + ".");
     private double Number(string path) => double.TryParse(_drafts[path], NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && double.IsFinite(value)
