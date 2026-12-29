@@ -45,7 +45,8 @@ public sealed partial class ChatSessionService
             throw new InvalidOperationException("The current host cannot verify this team and its tool permissions.");
         var recipients = directedParticipantIds?.ToArray();
         var grant = conversationToolGrant?.ToFrozenSet(StringComparer.Ordinal);
-        var intent = new PersistedChatInputIntent(conversation, expected.BranchId, turn.AttachmentIds) { Coordination = expected };
+        var intent = new PersistedChatInputIntent(conversation, expected.BranchId, turn.AttachmentIds)
+        { Coordination = expected, ExpectedComposerOptions = turn.ExpectedComposerOptions };
         turn = turn with { AttachmentIds = intent.AttachmentIds, EligibleModels = turn.EligibleModels.ToArray() };
         if (intent.AttachmentIds.Count > 0 && options.OriginalPrivateContext is not ChatBranchAttachmentGuard)
             throw new InvalidOperationException("The attachment selection is no longer live.");

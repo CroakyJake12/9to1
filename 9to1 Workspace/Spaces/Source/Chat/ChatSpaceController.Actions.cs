@@ -254,7 +254,12 @@ public sealed partial class ChatSpaceController
     public void SetThreadActionMode(ChatActionMode mode)
     {
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
-        Change(state => { _threadSettings = _threadSettings with { ActionMode = mode }; return state with { ThreadSettings = _threadSettings }; });
+        Change(state =>
+        {
+            if (CurrentSettings.Original is not null)
+                throw new InvalidOperationException("Use Save in this chat’s options.");
+            return state with { ThreadSettings = CurrentSettings with { ActionMode = mode } };
+        });
     }
 
     /// <summary>Resolves the exact current inline permission observation through the shared
@@ -307,7 +312,12 @@ public sealed partial class ChatSpaceController
     public void SetThreadResponseMode(GenerativeUiResponseMode mode)
     {
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
-        Change(state => { _threadSettings = _threadSettings with { ResponseMode = mode }; return state with { ThreadSettings = _threadSettings }; });
+        Change(state =>
+        {
+            if (CurrentSettings.Original is not null)
+                throw new InvalidOperationException("Use Save in this chat’s options.");
+            return state with { ThreadSettings = CurrentSettings with { ResponseMode = mode } };
+        });
     }
     public void ToggleDualModel() => Change(state =>
     { _dualModel = _dualModel with { IsActive = !_dualModel.IsActive }; return state with { DualModel = _dualModel }; });

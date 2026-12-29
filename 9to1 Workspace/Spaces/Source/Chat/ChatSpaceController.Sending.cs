@@ -113,7 +113,8 @@ public sealed partial class ChatSpaceController
                 if (queue.StopRequested) throw new InvalidOperationException("Wait for the stopping response to settle before sending.");
                 if (queue.Pending.Count >= MaxSendQueue) throw new InvalidOperationException($"Message queue is full ({MaxSendQueue}).");
                 submission = new(view, new(_conversations[id], composer.Draft.Trim(), model,
-                    composer.Attachments.Select(item => item.Id).ToArray(), _threadSettings.ActionMode, _threadSettings.ResponseMode, BranchId: view.BranchId),
+                    composer.Attachments.Select(item => item.Id).ToArray(), CurrentSettings.ActionMode, CurrentSettings.ResponseMode, BranchId: view.BranchId)
+                    { Options = CurrentSettings.Original },
                     composer, CaptureDraftOwner(view), team);
                 _composerVersion++;
                 queue.Pending.Enqueue(submission);
@@ -179,7 +180,8 @@ public sealed partial class ChatSpaceController
                     ?? throw new InvalidOperationException("Choose an available model before executing an assignment.");
                 request = new ChatSpaceCollaborativeTurnRequest(_conversations[state.Conversation.Id], next.Description, model,
                     null, false, view.BranchId,
-                    ToolGrant: CollaborativeToolGrant(collaboration), ActionMode: _threadSettings.ActionMode);
+                    ToolGrant: CollaborativeToolGrant(collaboration), ActionMode: CurrentSettings.ActionMode)
+                    { Options = CurrentSettings.Original };
                 return state with { Composer = state.Composer with { IsSending = true },
                     Status = new("Executing assigned team task", ChatSpaceStatusTone.Progress, true) };
             }, view);
@@ -198,7 +200,8 @@ public sealed partial class ChatSpaceController
         lock (_gate) queue!.ActiveCancellation = activeCancellation;
         try
         {
-            var outcome = await _backend.ExecuteAssignmentAsync(request!, collaboration, next.TaskId, next.ParticipantId,
+            await CheckTurnOptionsAsync(request!.Options, activeCancellation.Token).ConfigureAwait(false);
+            var outcome = await _backend.ExecuteAssignmentAsync(request, collaboration, next.TaskId, next.ParticipantId,
                 null, activeCancellation.Token).ConfigureAwait(false);
             lock (_gate) RemoveQueue(conversationId, queue!);
             await RefreshAsync(view,
@@ -249,7 +252,8 @@ public sealed partial class ChatSpaceController
                 var prompt = graph.TopologicalOrder()[0].Description;
                 request = new ChatSpaceCollaborativeTurnRequest(_conversations[state.Conversation.Id], prompt, model,
                     null, false, view.BranchId,
-                    ToolGrant: CollaborativeToolGrant(collaboration), ActionMode: _threadSettings.ActionMode);
+                    ToolGrant: CollaborativeToolGrant(collaboration), ActionMode: CurrentSettings.ActionMode)
+                    { Options = CurrentSettings.Original };
                 return state with { Composer = state.Composer with { IsSending = true },
                     Status = new("Executing procedure", ChatSpaceStatusTone.Progress, true) };
             }, view);
@@ -268,7 +272,8 @@ public sealed partial class ChatSpaceController
         lock (_gate) queue!.ActiveCancellation = activeCancellation;
         try
         {
-            var outcome = await _backend.ExecuteProcedureAsync(request!, collaboration, graph,
+            await CheckTurnOptionsAsync(request!.Options, activeCancellation.Token).ConfigureAwait(false);
+            var outcome = await _backend.ExecuteProcedureAsync(request, collaboration, graph,
                 null, activeCancellation.Token).ConfigureAwait(false);
             lock (_gate) RemoveQueue(conversationId, queue!);
             await RefreshAsync(view,
@@ -383,6 +388,7 @@ public sealed partial class ChatSpaceController
                 if (stopRequested) activeCancellation.Cancel();
                 // A queued operation must not erase text composed after its admission.
                 await SaveCurrentDraftAsync(item.View, operationToken).ConfigureAwait(false);
+                await CheckTurnOptionsAsync(item.Request.Options, operationToken).ConfigureAwait(false);
                 var originalRequest = item.Request with { OriginalSource = originalSource, InputAccepted = (message, _) =>
                 {
                     if (message.ConversationId != conversationId || message.Role != MessageRole.User)
@@ -406,7 +412,7 @@ public sealed partial class ChatSpaceController
                         // Only the current authenticated roster can resolve inherited permissions.
                         ActionMode: originalRequest.ActionMode)
                     {
-                        OriginalSource = originalSource, Coordination = team.Coordination,
+                        OriginalSource = originalSource, Coordination = team.Coordination, Options = originalRequest.Options,
                         SelectedTools = item.Composer.Tools, AttachmentIds = originalRequest.AttachmentIds,
                         InputAccepted = originalRequest.InputAccepted
                     };

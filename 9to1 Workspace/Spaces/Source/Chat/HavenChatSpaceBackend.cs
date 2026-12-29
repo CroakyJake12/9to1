@@ -341,6 +341,13 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
             throw new InvalidOperationException("The pending attachment or its conversation branch changed before removal.");
     }
 
+    private static void DemandOriginalOptions(ChatBranchOptions? expected, ChatSpaceConversationData actual)
+    {
+        if (expected is not null && (actual.PresentationSnapshot is not { } current ||
+            current.CurrentBranch != expected.Branch || current.ComposerOptions != expected.Saved))
+            throw new ConversationComposerOptionsConflictException();
+    }
+
     private static void RequirePendingAttachment(ChatSpaceConversationData actual, Guid? branchId, Guid attachmentId)
     {
         RequireCurrentBranch(actual, branchId);
@@ -380,6 +387,7 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
                 throw new InvalidOperationException("The team changed. Review its roster before sending.");
         }
         await RequireCurrentModelPolicyAsync(model, cancellationToken).ConfigureAwait(false);
+        DemandOriginalOptions(request.Options, actual);
         await turns.ExecuteAsync(request with
         {
             Conversation = actual.Conversation, Model = model,
@@ -409,6 +417,7 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         await EnsureMayActAsync(actual.Conversation.Id, "chat.collaborative-send", cancellationToken).ConfigureAwait(false);
         await RequireCurrentModelPolicyAsync(model, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+        DemandOriginalOptions(request.Options, actual);
         var expected = request.Coordination ?? throw new InvalidOperationException("Reopen the saved team before sending.");
         var current = await ReadCoordinationAsync(actual.Conversation, expected.BranchId, cancellationToken).ConfigureAwait(false);
         expected.DemandSameRevision(current);
@@ -453,6 +462,7 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         await EnsureMayActAsync(actual.Conversation.Id, "chat.collaborative-assignment", cancellationToken).ConfigureAwait(false);
         await RequireCurrentModelPolicyAsync(model, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+        DemandOriginalOptions(request.Options, actual);
         return await turns.ExecuteAssignmentAsync(request with { Conversation = actual.Conversation, Model = model },
             collaboration, taskId, participantId, progress, cancellationToken).ConfigureAwait(false);
     }
@@ -479,6 +489,7 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         await EnsureMayActAsync(actual.Conversation.Id, "chat.collaborative-procedure", cancellationToken).ConfigureAwait(false);
         await RequireCurrentModelPolicyAsync(model, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+        DemandOriginalOptions(request.Options, actual);
         return await turns.ExecuteProcedureAsync(request with { Conversation = actual.Conversation, Model = model },
             collaboration, graph, progress, cancellationToken).ConfigureAwait(false);
     }

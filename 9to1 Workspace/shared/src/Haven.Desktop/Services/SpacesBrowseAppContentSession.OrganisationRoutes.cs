@@ -264,6 +264,9 @@ internal sealed partial class SpacesBrowseAppContentSession
             var actualPage = TeamChatPageFactory.CreateScoped(_services, context, registry, conversationId);
             _ownedTeamChats.Add(actualPage);
             var navigation = actualPage.BindHostedNavigation();
+            actualPage.BindHostedOptions(CreateOptionsOwner(() => _publishedTeamRoute is { } active &&
+                ReferenceEquals(active.Page, actualPage) && navigation.IsCurrent &&
+                active.PublishedConversationId == navigation.Observe().ConversationId));
             actualPage.BindHostedSingleModelReturn(convId => ReturnToSingleModelFromTeamAsync(actualPage, convId));
             actualPage.BindHostedInitialCoordination((saveWithAdmit, scope) =>
                 ExecuteHostedInitialCoordinationAsync(actualPage, saveWithAdmit, scope));

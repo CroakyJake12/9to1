@@ -323,7 +323,7 @@
         <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="8">
           <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
             <Text Text="{Binding Composer.OptionsTitle}" FontSize="18" FontWeight="750" />
-            <Text Text="This conversation" IsVisible="{Binding Composer.ShowConversationOptions}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="{Binding Composer.OptionsScope}" IsVisible="{Binding Composer.ShowConversationOptions}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Text Column="1" Text="Sandbox · inherited" IsVisible="{Binding Composer.ShowApprovalMenu}" FontSize="12"
                 Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center"
@@ -379,7 +379,6 @@
               <Button action="composer.set-action-mode.AllowBasicActions" Content="Basic actions" MinHeight="44" Selected="{Binding Composer.ActionChoice.AllowBasicActions}" />
               <Button action="composer.set-action-mode.AllowAllActions" Content="All actions" MinHeight="44" Selected="{Binding Composer.ActionChoice.AllowAllActions}" />
             </Container>
-            <Text Text="Save to change which actions this conversation can request." FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             <Text Text="Account, Space, source and device restrictions still apply. Individual actions may require their own approval."
                   FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           </Container>
@@ -430,10 +429,10 @@
                 FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Margin="8 0" />
         </Container>
         <Container id="options-footer" Row="2" Type="Vertical Stack" CellGap="8" IsVisible="{Binding Composer.ShowPermissionFooter}">
-          <Text Text="Unsaved permissions are discarded on close." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          <Text Text="{Binding Composer.OptionsSaveNote}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           <Container Type="Wrap" HorizontalAlignment="Right" CellGap="8">
-            <Button id="options-cancel" action="composer.cancel-options" Content="Cancel" accessible-name="Cancel permissions" MinHeight="44" />
-            <Button id="options-save" action="composer.save-options" IsEnabled="{Binding Composer.HasPermissionChanges}" Content="Save permissions" MinHeight="44"
+            <Button id="options-cancel" action="composer.cancel-options" Content="Cancel" accessible-name="Cancel changes" MinHeight="44" />
+            <Button id="options-save" action="composer.save-options" IsEnabled="{Binding Composer.HasPermissionChanges}" Content="{Binding Composer.OptionsSaveLabel}" MinHeight="44"
                     AccentRole="Primary" />
           </Container>
         </Container>

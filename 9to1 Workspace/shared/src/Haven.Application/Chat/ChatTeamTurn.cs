@@ -24,4 +24,8 @@ public sealed record ChatTeamTurn(ChatCoordinationSnapshot Coordination, IReadOn
     ChatActionMode ActionMode,
     IReadOnlyList<ModelDescriptor> EligibleModels,
     Func<ChatMessage, CancellationToken, Task>? InputAccepted, IProgress<ChatStreamEvent>? Progress,
-    [property: System.Text.Json.Serialization.JsonIgnore] Action<Action> OriginalSource);
+    [property: System.Text.Json.Serialization.JsonIgnore] Action<Action> OriginalSource)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ConversationComposerOptions? ExpectedComposerOptions { get; init; }
+}

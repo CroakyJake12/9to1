@@ -21,7 +21,8 @@ public sealed partial class ChatSpaceController
     // action controls while the real remediation continuation is still running.
     private readonly HashSet<Guid> _submittedPermissionRequests = [];
     private Task<View?>? _composerCreation;
-    private ChatSpaceThreadSettings _threadSettings = new(ChatActionMode.AllowBasicActions, GenerativeUiResponseMode.Auto);
+    private static readonly ChatSpaceThreadSettings DefaultOptions = new(ChatActionMode.AllowBasicActions, GenerativeUiResponseMode.Auto);
+    private ChatSpaceThreadSettings CurrentSettings => _state.ThreadSettings ?? DefaultOptions;
     private ChatSpaceDualModelState _dualModel = new(false, null, false, DuoMode.Solo);
     private readonly record struct View(long Version, Guid? ConversationId, Guid? BranchId);
 
@@ -141,7 +142,8 @@ public sealed partial class ChatSpaceController
             // Keep it in the first actual conversation instead of silently dropping it.
             var preserveInitialDraft = expected is not null && create && previous.Conversation is null &&
                 !string.IsNullOrWhiteSpace(previous.Composer.Draft);
-            await LoadAsync(conversationId, version, token, preserveComposer: preserveInitialDraft, admit: admit).ConfigureAwait(false);
+            await LoadAsync(conversationId, version, token, preserveComposer: preserveInitialDraft,
+                admit: admit, bindNewComposer: create && previous.Conversation is null).ConfigureAwait(false);
             NavigationReceipt result;
             lock (_gate)
             {
@@ -178,7 +180,7 @@ public sealed partial class ChatSpaceController
         {
             var conversation = await _backend.CreateChatAsync(token).ConfigureAwait(false);
             lock (_gate) if (_navigationVersion != version) return null;
-            await LoadAsync(conversation.Id, version, token, preserveComposer: true).ConfigureAwait(false);
+            await LoadAsync(conversation.Id, version, token, preserveComposer: true, bindNewComposer: true).ConfigureAwait(false);
             lock (_gate) return _navigationVersion == version && _state.Conversation?.Id == conversation.Id
                 ? CurrentView() : null;
         }
@@ -186,7 +188,7 @@ public sealed partial class ChatSpaceController
         { FailNavigation(exception, version); return null; }
     }
     private async Task LoadAsync(Guid? conversationId, long version, CancellationToken token, bool preserveComposer = false,
-        Func<CancellationToken, Task>? admit = null)
+        Func<CancellationToken, Task>? admit = null, bool bindNewComposer = false)
     {
         try
         {
@@ -225,14 +227,14 @@ public sealed partial class ChatSpaceController
                         ? "Your previously selected model is no longer eligible under this Space's current policy. Choose an eligible model."
                         : "Chat Space ready");
                     next = Loaded(recent.Result, data, selected, status,
-                        safety?.State == ConversationSafetyState.Locked, prior is not null && selected is not null);
+                        safety?.State == ConversationSafetyState.Locked, prior is not null && selected is not null, bindNewComposer);
                 }
                 else
                 {
                     _modelDescriptors = [];
                     next = Loaded(recent.Result, data, null,
                         modelFailure?.Message ?? "Model inventory unavailable", safety?.State == ConversationSafetyState.Locked,
-                        modelSelectionExplicit: false);
+                        modelSelectionExplicit: false, bindNewComposer: bindNewComposer);
                 }
                 if (data is not null)
                 {
@@ -521,9 +523,10 @@ public sealed partial class ChatSpaceController
         }, view);
     }
     private ChatSpaceViewState Loaded(IReadOnlyList<Conversation> recent, ChatSpaceConversationData? data, string? model,
-        string status, bool locked, bool modelSelectionExplicit)
+        string status, bool locked, bool modelSelectionExplicit, bool bindNewComposer = false)
     {
         var conversation = data is null ? null : ChatSpaceProjection.Project(data);
+        var threadSettings = ResolveThreadSettings(data, locked, bindNewComposer);
         _presentedMessages = data?.PresentationSnapshot?.Messages ?? data?.Messages ?? [];
         if (conversation is not null && _avatarResolver is not null)
         {
@@ -551,7 +554,7 @@ public sealed partial class ChatSpaceController
                 { ProviderIdentity = item.ProviderIdentity }).ToArray(),
             new(data?.Draft?.Content ?? string.Empty, pending, modelIndex >= 0 ? model : null, conversation is not null && _turns.ContainsKey(conversation.Id),
                 modelIndex, IsModelSelectionExplicit: modelSelectionExplicit) { Tools = data?.Tools ?? [] },
-            new(status, ChatSpaceStatusTone.Success, true), false, _state.Revision + 1, new ChatSpaceLayout("280px 1fr", "1fr", 1, 0, null), locked, _threadSettings, _dualModel, branchIndex);
+            new(status, ChatSpaceStatusTone.Success, true), false, _state.Revision + 1, new ChatSpaceLayout("280px 1fr", "1fr", 1, 0, null), locked, threadSettings, _dualModel, branchIndex);
     }
     private void Fail(Exception exception, View view) => Change(state => state with
     { IsLoading = false, Status = new(exception.Message, ChatSpaceStatusTone.Error, true) }, view);
