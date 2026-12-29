@@ -14,8 +14,8 @@ using HavenOS.Apps.Spaces.Chat;
 namespace Haven.Desktop.Views.Pages.Chat;
 
 /// <summary>
-/// Native CUI host for the Chat Space. The live Chat surface remains <see cref="NewChatPage"/>;
-/// this page exists to validate the CUI Chat surface against real domain state before any swap.
+/// Native CUI host for Team and Swarm in Spaces. The ordinary Single Model
+/// route uses <see cref="NewChatPage"/> and shares the reading preference.
 ///
 /// The page owns one <see cref="ChatSpaceController"/>, one <see cref="ChatSpaceCuiBindings"/>
 /// and one <see cref="CuiSceneHost"/>. It follows the same lifetime patterns as
@@ -93,7 +93,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         _composerView.BindFileDrop(files => DispatchAsync("chat.attach", new DroppedFiles(files)));
         _permissionCard = new(new ChatPermissionCardBindings(CurrentTeamPermission, ResolveTeamPermissionAsync));
         _transcriptView = new ChatTranscriptCuiView(DispatchTranscriptActionAsync);
-        _transcriptView.SetContentMaxWidth(820d);
+        _transcriptView.SetContentMaxWidth(_readingWidth);
         _transcriptView.SetReadingInset(0d);
         _transcriptView.CodeActionRequested += OnTranscriptCodeActionRequested;
         var controlRegistry = new CuiControlRegistry();
@@ -127,6 +127,55 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     public ChatSpaceController Controller => _controller;
     internal CuiSceneHost OriginalHost => _host;
     public new event PropertyChangedEventHandler? PropertyChanged;
+
+    // Standalone hosts keep their authored width. Only the admitted Spaces
+    // route can supply the same profile preference as ordinary Chat.
+    private double _readingWidth = 820d;
+    private sealed record ReadingColumn(HavenLayoutPreferences<ConversationLayout> Layout, Func<bool> IsPublished);
+    private ReadingColumn? _readingColumn;
+    private Action<HavenLayoutPreferences<ConversationLayout>.Snapshot>? _widthChanged;
+
+    internal void BindHostedReadingWidth(HavenLayoutPreferences<ConversationLayout> layout, Func<bool> isPublished)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        lock (_gate)
+        {
+            _work.DemandAdmission();
+            if (_hostedNavigation is null || _active || _readingColumn is not null)
+                throw new InvalidOperationException("The original Team view must own its reading width.");
+            _readingColumn = new(layout, isPublished);
+        }
+    }
+
+    private void ObserveReadingWidth(long generation)
+    {
+        if (_readingColumn is not { } column) return;
+        void Apply(HavenLayoutPreferences<ConversationLayout>.Snapshot snapshot)
+        {
+            bool Current() => IsCurrent(generation) && column.IsPublished() &&
+                ReferenceEquals(column.Layout.Current, snapshot);
+            if (!Current() || _readingWidth == snapshot.Value.ColumnWidth) return;
+            _readingWidth = snapshot.Value.ColumnWidth;
+            _transcriptView.SetContentMaxWidth(_readingWidth);
+            if (Current()) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("ReadingWidth"));
+        }
+
+        lock (_gate)
+        {
+            if (!IsCurrent(generation)) return;
+            DetachReadingWidthLocked();
+            _widthChanged = Apply;
+            column.Layout.Committed += _widthChanged;
+        }
+        if (column.Layout.Current is { } current) Apply(current);
+    }
+
+    private void DetachReadingWidthLocked()
+    {
+        if (_readingColumn is { } column && _widthChanged is { } changed)
+            column.Layout.Committed -= changed;
+        _widthChanged = null;
+    }
 
     public Task ActivateAsync(CancellationToken cancellationToken)
     {
@@ -178,7 +227,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
 
     public void Deactivate()
     {
-        lock (_gate) { _active = false; _generation++; }
+        lock (_gate) { _active = false; _generation++; DetachReadingWidthLocked(); }
         if (_hostedNavigation is not null) _teamEditor?.SetConversationId(null);
         if (Dispatcher.UIThread.CheckAccess()) RefreshTeamPermission();
     }
@@ -204,6 +253,8 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         // any response completed while hidden. It does not reopen the construction-time chat.
         await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
         {
+            original.DemandPublication();
+            ObserveReadingWidth(generation);
             original.DemandPublication();
             SyncModeAndRosterState(_controller.State);
             _bindings.Refresh();
@@ -251,9 +302,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
 
     public bool TryGetValue(string path, out object? value)
     {
-        // The binding projection is owned by ChatSpaceCuiBindings; this surface only exposes
-        // values the authored document reads. Unknown paths render absent rather than silently
-        // matching a different property.
+        if (path == "ReadingWidth") { value = _readingWidth; return true; }
         return _bindings.TryGetValue(path, out value);
     }
 
@@ -740,7 +789,13 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
 
     private Task StopOriginalPresentationAsync()
     {
-        lock (_gate) { _active = false; _generation++; }
+        lock (_gate)
+        {
+            _active = false;
+            _generation++;
+            DetachReadingWidthLocked();
+            _readingColumn = null;
+        }
         // Withdraw the publications BEFORE the host close so no callback can republish into a
         // scene that is retiring, and a failed host close still leaves no live producer.
         _controller.StateChanged -= OnControllerStateChanged;
