@@ -3,6 +3,7 @@ using Haven.Desktop.ViewModels;
 using Haven.Desktop.Views.Pages.Present;
 using Haven.Desktop.Views.Pages.Write;
 using Haven.Desktop.Views.Pages.Spaces;
+using Haven.Desktop.Views.Pages.Tasks;
 #if !ANDROID
 using Haven.Desktop.Views.Pages.Assistants;
 #endif
@@ -80,6 +81,7 @@ internal sealed class OriginalDocumentClosePreflight
                 WritePage write => await write.PrepareToCloseAsync("Save before closing Write", caller),
                 PresentPage present => await present.PrepareToCloseAsync("Save before closing Present", caller),
                 NativeSpacesPage spaces => await spaces.PrepareToCloseAsync(caller),
+                NativeTasksSpacePage tasks => await tasks.PrepareToCloseAsync(caller),
 #if !ANDROID
                 NativeAssistantsDesktopPage assistants => await assistants.PrepareToCloseAsync(caller),
                 NativeAssistantsSetupDesktopPage setup => await setup.PrepareToCloseAsync(caller),
@@ -108,6 +110,7 @@ internal sealed class OriginalDocumentClosePreflight
                     WritePage write => !write.IsOriginalDocumentClosePrepared,
                     PresentPage present => !present.IsOriginalDocumentClosePrepared,
                     NativeSpacesPage spaces => !spaces.IsOriginalClosePrepared,
+                    NativeTasksSpacePage tasks => !tasks.IsOriginalClosePrepared,
 #if !ANDROID
                     NativeAssistantsDesktopPage assistants => !assistants.IsOriginalClosePrepared,
                     NativeAssistantsSetupDesktopPage setup => !setup.IsOriginalClosePrepared,
@@ -132,7 +135,7 @@ internal sealed class OriginalDocumentClosePreflight
         }
     }
 
-    private static bool IsPreflightDocument(object? document) => document is WritePage or PresentPage or NativeSpacesPage
+    private static bool IsPreflightDocument(object? document) => document is WritePage or PresentPage or NativeSpacesPage or NativeTasksSpacePage
 #if !ANDROID
         || document is NativeAssistantsDesktopPage or NativeAssistantsSetupDesktopPage
 #endif
@@ -143,6 +146,7 @@ internal sealed class OriginalDocumentClosePreflight
         WritePage write => write.OriginalClose,
         PresentPage present => present.OriginalClose,
         NativeSpacesPage spaces => spaces.OriginalClose,
+        NativeTasksSpacePage tasks => tasks.OriginalClose,
 #if !ANDROID
         NativeAssistantsDesktopPage assistants => assistants.OriginalClose,
         NativeAssistantsSetupDesktopPage setup => setup.OriginalClose,
