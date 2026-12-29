@@ -30,6 +30,31 @@ public sealed partial class HomeDiscoverPage
         _cloudGeneration++;
     }
 
+    private async Task CheckProfileToolsAsync(CancellationToken token)
+    {
+        if (_cloud is null || _profileModel is not { } model || _profileBusy || _cloudBusy ||
+            !IsProfileView || !ProfileModelCurrent || !CanSetRemoteBudget) return;
+        _profileBusy = true;
+        _profileStatus = "Checking tool calling…";
+        RefreshModelProfile();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        string message;
+        try
+        {
+            var verified = await _cloud.CheckToolsAsync(model.Identity.ProviderId, model.Identity.ModelId, timeout.Token);
+            message = verified ? "Tool calling verified. Refresh the model list before starting a new chat."
+                : "This model didn’t confirm tool calling. No action ran.";
+        }
+        catch (OperationCanceledException) { message = "Tool check stopped. No action ran."; }
+        catch (InvalidOperationException ex) when (ex.Message == "Local-only mode is on.") { message = ex.Message; }
+        catch { message = "Couldn’t verify tool calling. Check this model and its connection."; }
+        finally { _profileBusy = false; }
+        if (!ReferenceEquals(model, _profileModel) || _disposed || !_active || !IsProfileView) return;
+        _profileStatus = message;
+        RefreshModelProfile();
+    }
+
     private async Task CloudActionAsync(string command, CancellationToken ct)
     {
         if (_cloud is null || _cloudBusy || _view != "catalogue") return;

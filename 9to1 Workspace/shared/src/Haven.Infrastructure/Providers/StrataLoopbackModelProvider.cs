@@ -139,7 +139,8 @@ public sealed class StrataLoopbackModelProvider(
                 !serviceModels.Contains(id) && !ambiguous.Contains(id);
             if (primary || directAlias) context ??= status.Context;
             var capabilities = new HashSet<ToolCapability> { ToolCapability.Text, ToolCapability.Streaming };
-            if (primary && status.Fingerprint is { } fingerprint && Volatile.Read(ref _toolsFingerprint) == fingerprint)
+            if (primary && status.Fingerprint is { } fingerprint && (Volatile.Read(ref _toolsFingerprint) == fingerprint ||
+                ProviderConfigurationStore.HasToolCheck(configuration, id, fingerprint)))
                 capabilities.Add(ToolCapability.Tools);
             // ModelDescriptor's legacy zero-size sentinel means not reported by this HTTP catalogue.
             models.Add(new(Id, true, new(id, 0, "Strata", "", "", capabilities, DateTimeOffset.UtcNow), context, id));
@@ -153,6 +154,8 @@ public sealed class StrataLoopbackModelProvider(
     {
         var started = Stopwatch.GetTimestamp();
         using var client = await CreateClientAsync(cancellationToken).ConfigureAwait(false);
+        var store = ConfigurationStore as ProviderConfigurationStore;
+        var snapshot = store is null ? null : await store.ReadSnapshotAsync(Id, cancellationToken).ConfigureAwait(false);
         var before = await ReadStatusAsync(client, cancellationToken).ConfigureAwait(false);
         Volatile.Write(ref _toolsFingerprint, null);
         if (!before.Loaded || before.Fingerprint is null || before.InFlight != 0)
@@ -170,9 +173,13 @@ public sealed class StrataLoopbackModelProvider(
         await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false),
             new JsonDocumentOptions { AllowDuplicateProperties = false });
-        var valid = MatchesProbe(document.RootElement, nonce);
+        var valid = ProviderHttp.MatchesProbe(document.RootElement, nonce);
         var after = await ReadStatusAsync(client, cancellationToken).ConfigureAwait(false);
         valid = valid && after.Loaded && after.Fingerprint == before.Fingerprint;
+        if (store is not null && snapshot?.Configuration is { IsEnabled: true } current &&
+            current.Endpoint.TrimEnd('/') == before.Endpoint.TrimEnd('/') &&
+            ProviderConfigurationStore.HasToolCheck(current, before.Model, before.Fingerprint) != valid)
+            await store.RecordToolCheckAsync(snapshot, before.Model, before.Fingerprint, valid, cancellationToken).ConfigureAwait(false);
         if (valid) Volatile.Write(ref _toolsFingerprint, before.Fingerprint);
         return new(Id, valid, valid ? "Strata returned the exact correlated tool-call probe. No tool effect was executed; project permissions and development checks remain separate."
             : "Strata did not return the exact tool-call probe, or its service/model changed. Tools remain unavailable.", Stopwatch.GetElapsedTime(started), DateTimeOffset.UtcNow);
@@ -188,28 +195,6 @@ public sealed class StrataLoopbackModelProvider(
         if (!value.ContainsKey("reasoning_effort"))
             value["reasoning_effort"] = "none";
         return value;
-    }
-
-    private static bool MatchesProbe(JsonElement root, string nonce)
-    {
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("choices", out var choices) ||
-            choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() != 1) return false;
-        var choice = choices[0];
-        if (Text(choice, "finish_reason") != "tool_calls" || !choice.TryGetProperty("message", out var message) ||
-            message.ValueKind != JsonValueKind.Object || !message.TryGetProperty("tool_calls", out var calls) ||
-            calls.ValueKind != JsonValueKind.Array || calls.GetArrayLength() != 1) return false;
-        var call = calls[0];
-        // The live OpenAI-compatible reader requires an identified function
-        // call. A marker alone cannot correlate a result with this request.
-        if (Text(call, "id") is not { Length: > 0 and <= 512 } id || id.Trim() != id || id.Any(char.IsControl) ||
-            !call.TryGetProperty("function", out var function) || Text(function, "name") != "echo_probe" ||
-            Text(function, "arguments") is not { } arguments) return false;
-        try
-        {
-            using var parsed = JsonDocument.Parse(arguments); var args = parsed.RootElement;
-            return args.ValueKind == JsonValueKind.Object && args.EnumerateObject().Count() == 1 && Text(args, "marker") == nonce;
-        }
-        catch (JsonException) { return false; }
     }
 
     private sealed record Status(string Endpoint, string Model, bool Loaded, long Started, int? Context, int? InFlight, IReadOnlySet<string> Models)

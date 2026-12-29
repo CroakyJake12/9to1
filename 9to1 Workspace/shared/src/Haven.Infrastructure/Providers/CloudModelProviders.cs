@@ -29,6 +29,30 @@ internal static class ProviderHttp
     internal static bool CanReportUpdates(OllamaToolRequest request) =>
         request.AllowAssistantUpdates && request.ExecutionContext is null && request.Tools.Count > 0;
 
+    internal static bool MatchesProbe(JsonElement root, string nonce)
+    {
+        static string? Text(JsonElement value, string key) => value.ValueKind == JsonValueKind.Object &&
+            value.TryGetProperty(key, out var field) && field.ValueKind == JsonValueKind.String ? field.GetString() : null;
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("choices", out var choices) ||
+            choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() != 1) return false;
+        var choice = choices[0];
+        if (Text(choice, "finish_reason") != "tool_calls" || !choice.TryGetProperty("message", out var message) ||
+            message.ValueKind != JsonValueKind.Object || !message.TryGetProperty("tool_calls", out var calls) ||
+            calls.ValueKind != JsonValueKind.Array || calls.GetArrayLength() != 1) return false;
+        var call = calls[0];
+        // The live OpenAI-compatible reader requires an identified function
+        // call. A marker alone cannot correlate a result with this request.
+        if (Text(call, "type") is { } kind && kind != "function" || Text(call, "id") is not { Length: > 0 and <= 512 } id || id.Trim() != id || id.Any(char.IsControl) ||
+            !call.TryGetProperty("function", out var function) || Text(function, "name") != "echo_probe" ||
+            Text(function, "arguments") is not { } arguments) return false;
+        try
+        {
+            using var parsed = JsonDocument.Parse(arguments); var args = parsed.RootElement;
+            return args.ValueKind == JsonValueKind.Object && args.EnumerateObject().Count() == 1 && Text(args, "marker") == nonce;
+        }
+        catch (JsonException) { return false; }
+    }
+
     internal static string? ToolSystemPrompt(OllamaToolRequest request) =>
         CanReportUpdates(request) ? request.SystemPrompt + ChatAssistantUpdates.Instruction : request.SystemPrompt;
 
@@ -179,6 +203,8 @@ public abstract class OpenAiCompatibleModelProviderBase(
     protected abstract string DefaultEndpoint { get; }
     protected virtual bool RequiresApiKey => true;
     protected virtual void ValidateConfiguration(ProviderConfiguration configuration) { }
+    protected IProviderConfigurationStore ConfigurationStore => configurations;
+
     protected Task<ProviderConfiguration?> ReadConfigurationAsync(CancellationToken token) => configurations.GetAsync(Id, token);
     /// <summary>
     /// Reports whether open router applies to the current state.
@@ -248,7 +274,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
             var reported = await ReadConfiguredModelAsync(client, configuration, specified, cancellationToken).ConfigureAwait(false);
             var capacity = reported.Capacity;
             var descriptor = new ModelDescriptor(specified, 0, DisplayName, string.Empty, string.Empty,
-                reported.Capabilities(specified, configured: true), DateTimeOffset.UtcNow);
+                reported.Capabilities(specified, configuration, configured: true), DateTimeOffset.UtcNow);
             // The Add model form supplies an initial budget, not a provider capability.
             if (int.TryParse(configuration.Metadata.GetValueOrDefault("contextBudget"), out var budget) && budget > 0)
                 descriptor = descriptor with { InitialCloudBudget = Math.Min(budget, capacity ?? int.MaxValue) };
@@ -262,7 +288,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
         {
             result.Add(new ProviderModelDescriptor(Id, false,
                 new ModelDescriptor(name, 0, DisplayName, string.Empty, string.Empty,
-                    report.Capabilities(name, configured: false), DateTimeOffset.UtcNow), report.Capacity, name));
+                    report.Capabilities(name, configuration, configured: false), DateTimeOffset.UtcNow), report.Capacity, name));
         }
         return result;
     }
@@ -663,16 +689,53 @@ public abstract class OpenAiCompatibleModelProviderBase(
 
     // These facts describe the request format. Every proposed action still
     // goes through model, role, Space, Home and per-invocation permission checks.
-    private readonly record struct ModelReport(int? Capacity, bool Tools, bool Vision)
+    // Deliberately user-initiated. Discovery and ordinary text calls must not
+    // send a paid probe. This contains only a random marker and runs no tool.
+    public async Task<bool> CheckModelToolsAsync(string model, string profile, string endpoint, DateTimeOffset revision,
+        CancellationToken token)
     {
-        public IReadOnlySet<ToolCapability> Capabilities(string name, bool configured)
+        if (IsLocal || Id is not ("openai-compatible" or "openai" or "openrouter") ||
+            string.IsNullOrWhiteSpace(model) || model.Length > 256 || model.Any(char.IsControl) ||
+            string.IsNullOrWhiteSpace(profile) || configurations is not ProviderConfigurationStore store)
+            throw new InvalidOperationException("Tool verification is unavailable.");
+        var original = await store.ReadSnapshotAsync(Id, token).ConfigureAwait(false);
+        if (original.Configuration is not { IsEnabled: true, IsLocal: false, PendingCredential: null } row ||
+            row.UpdatedAt != revision || row.Endpoint != endpoint ||
+            row.Metadata.GetValueOrDefault("connectedProfile") != profile ||
+            row.Metadata.TryGetValue("specifiedModel", out var specified) && specified != model)
+            throw new ProviderConfigurationConflictException();
+        using var client = await CreateClientAsync(row, token).ConfigureAwait(false);
+        var nonce = Guid.NewGuid().ToString("N");
+        var payload = new
+        {
+            model,
+            messages = new[] { new { role = "user", content = "Call echo_probe once with marker equal to " + nonce + ". Return only the tool call." } },
+            tools = new[] { new { type = "function", function = new { name = "echo_probe", description = "Verify tool protocol without running any action.",
+                parameters = new { type = "object", properties = new { marker = new { type = "string" } }, required = new[] { "marker" } } } } },
+            tool_choice = "auto", max_tokens = 128, stream = false
+        };
+        using var response = await client.PostAsJsonAsync("chat/completions", payload, ProviderHttp.Json, token).ConfigureAwait(false);
+        await ProviderHttp.EnsureSuccessAsync(response, DisplayName, token).ConfigureAwait(false);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token).ConfigureAwait(false),
+            new JsonDocumentOptions { AllowDuplicateProperties = false });
+        var root = document.RootElement;
+        var verified = ProviderHttp.MatchesProbe(root, nonce) &&
+            (!root.TryGetProperty("model", out var actual) || actual.ValueKind == JsonValueKind.String && actual.ValueEquals(model));
+        await store.RecordToolCheckAsync(original, model, null, verified, token).ConfigureAwait(false);
+        return verified;
+    }
+
+    private readonly record struct ModelReport(int? Capacity, bool? Tools, bool Vision)
+    {
+        public IReadOnlySet<ToolCapability> Capabilities(string name, ProviderConfiguration configuration, bool configured)
         {
             if (!configured && name.Contains("embed", StringComparison.OrdinalIgnoreCase))
                 return new HashSet<ToolCapability> { ToolCapability.Embeddings };
             var result = configured
                 ? new HashSet<ToolCapability> { ToolCapability.Text, ToolCapability.Streaming }
                 : new HashSet<ToolCapability>(ProviderHttp.DefaultCapabilities());
-            if (Tools) result.Add(ToolCapability.Tools);
+            if (Tools ?? ProviderConfigurationStore.HasToolCheck(configuration, name))
+                result.Add(ToolCapability.Tools);
             if (Vision) result.Add(ToolCapability.Vision);
             return result;
         }
@@ -691,7 +754,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
                 string.IsNullOrWhiteSpace(id) || id.Any(char.IsControl) || exactId is not null && id != exactId)
                 continue;
             // Duplicate identities cannot identify a unique capability owner.
-            if (!reports.TryAdd(id, ReadReport(row))) reports[id] = default;
+            if (!reports.TryAdd(id, ReadReport(row))) reports[id] = new(null, false, false);
         }
         return reports;
     }
@@ -715,6 +778,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
                 {
                     case "supported_parameters": Observe(ref tools, Lists(value, "tools")); break;
                     case "tools": case "supports_tools": case "supports_tool_calls":
+                    case "tool_calling": case "supports_tool_calling": case "function_calling": case "supports_function_calling":
                         Observe(ref tools, value.ValueKind == JsonValueKind.True); break;
                     case "input_modalities": Observe(ref vision, Lists(value, "image")); break;
                     case "vision": case "supports_vision": Observe(ref vision, value.ValueKind == JsonValueKind.True); break;
@@ -723,7 +787,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
         }
 
         ReadFields(row);
-        if (row.EnumerateObject().Count(item => item.NameEquals("id")) != 1) return default;
+        if (row.EnumerateObject().Count(item => item.NameEquals("id")) != 1) return new(null, false, false);
         foreach (var field in row.EnumerateObject())
         {
             if (field.NameEquals("capabilities"))
@@ -748,7 +812,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
                 }
             }
         }
-        return new(ReadCapacity(row), tools == true, vision == true);
+        return new(ReadCapacity(row), tools, vision == true);
     }
 }
 

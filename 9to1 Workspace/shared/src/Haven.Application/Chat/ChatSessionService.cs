@@ -1340,13 +1340,31 @@ public sealed partial class ChatSessionService(
         if (originalCustody is not null) originalCustody.OriginalResources.Add(computerPassCandidate);
         // Ordinary Chat may request only the current composer's tools. The plain
         // source, private document contexts and agentic task producer stay separate.
+        // Optional tools must never select a different model, grant a connector,
+        // or displace private context. Plain greetings retain the streaming path.
+        // Explicit task requests keep their narrower, already selected tool set.
+        var wantsInventory = ChatCapabilityIntentClassifier.RequestsToolInventory(prompt);
+        var offerBuiltIns = (!needsTools || wantsInventory && capabilities.Count == 0) &&
+            !translating && !canonicalIntent &&
+            ordinaryOriginal?.ChatCapabilityRegistry is not null && !RuntimeSafetyState.IsSafeMode &&
+            turnModel.Supports(ToolCapability.Tools) && generationOptions?.ActionLimit != 0 &&
+            conversation is { Mode: HavenMode.Chat, Kind: ConversationKind.Chat } &&
+            generationOptions is not { SpecialistId: not null } && existingUserInput is null &&
+            !ChatCapabilityIntentClassifier.IsGenericConversation(prompt) &&
+            images is not { Count: > 0 } && branchAttachmentIds is not { Count: > 0 } &&
+            appReferences is null && generationOptions?.OriginalPersistentMemoryInput is null &&
+            generationOptions?.OriginalAttachmentInput is null && originalSpacePolicy?.Snapshot.CapturedContext is null &&
+            availableCapabilities?.Any(item => item.Key is "current-time" or "web-search") == true &&
+            (wantsInventory || !offerChatMemory ||
+                turnModel.ProviderIdentity is not { IsLocal: true, ProviderId: "dulche-local" or "llama-cpp" });
         ChatToolSelection? chatTools = null;
-        if (needsTools && ordinaryOriginal?.ChatCapabilityRegistry is { } registry &&
+        if ((needsTools || offerBuiltIns) && generationOptions?.ActionLimit != 0 &&
+            ordinaryOriginal?.ChatCapabilityRegistry is { } registry &&
             (conversation.IsTemporary || originalBranch is IConversationPendingInput) &&
             generationOptions?.OriginalPrivateContext is null && generationOptions?.RequireOriginalPrivateContext != true)
             chatTools = await ordinaryOriginal.Read(() => ChatToolSelection.CaptureAsync(registry,
                 availableCapabilities ?? [], capabilities, requiredCapabilities, requestClock, originalSpacePolicy?.Snapshot,
-                cancellationToken), cancellationToken).ConfigureAwait(false);
+                cancellationToken, offerBuiltIns: offerBuiltIns), cancellationToken).ConfigureAwait(false);
 
         var selectedRegisteredCapabilities = ordinaryOriginal is not null
             ? chatTools?.Capabilities.ToArray() ?? []
@@ -1441,7 +1459,7 @@ public sealed partial class ChatSessionService(
         }
 
         var originalQuestionToolSelection = generationOptions?.RequestedToolSelectionConstraints;
-        var toolDefinitions = RestrictOriginalRequestToolDefinitions(needsTools
+        var toolDefinitions = RestrictOriginalRequestToolDefinitions(needsTools || offerBuiltIns
             ? modelPlan.Definitions
                 .Where(definition => ordinaryOriginal is null
                     ? IsToolSelectedForTurn(modelPlan, definition.Name, requiredCapabilities)
@@ -1553,6 +1571,18 @@ public sealed partial class ChatSessionService(
             modelPlan.HasRuntime(ToolRuntimeKind.Workspace) ? workspaceRoot : null,
             projectContext, effectiveProjectInstructions, registeredContext, computerPass is not null, personalityDirective,
             providerDefaultsDirective);
+        if (ordinaryOriginal is not null && !translating && !canonicalIntent)
+        {
+            system += ChatToolSelection.DescribeOffer(toolDefinitions);
+            if (wantsInventory && !canUseTools && availableCapabilities is { Count: > 0 } &&
+                !turnModel.Supports(ToolCapability.Tools))
+                system += turnModel.ProviderIdentity?.ProviderId switch
+                {
+                    "strata-local" => " Tool calling is unverified. Use Test generation and tools in Settings → Connections.",
+                    "openai-compatible" or "openrouter" or "openai" => " Tool calling is unverified. Use Check tool calling in the model profile.",
+                    _ => " This model has no verified tool support."
+                };
+        }
         if (selectedContext.Summary.Length != 0) system += "\n\n" + selectedContext.Summary;
         if (requestedOutcome is { } chosen)
             system += "\n\n" + OutcomeInstruction(chosen, canonicalIntent);

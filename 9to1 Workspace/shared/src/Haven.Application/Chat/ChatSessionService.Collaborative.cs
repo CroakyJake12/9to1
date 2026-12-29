@@ -293,6 +293,7 @@ public sealed partial class ChatSessionService
         if (team is not null)
         {
             await team.ValidateAsync(token).ConfigureAwait(false);
+            system.Append(ChatToolSelection.DescribeOffer(offered));
             if (offered.Any(tool => tool.Name == DelegateTaskName))
                 system.Append("\nUse the assignment tool to request help from another roster member. Only a returned worker result is evidence of completed work.");
         }

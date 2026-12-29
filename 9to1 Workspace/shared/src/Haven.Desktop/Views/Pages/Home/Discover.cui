@@ -58,6 +58,7 @@
     <Action name="ProfilePermissionAlwaysAllow" command="models.profile-permission-gate" parameter="AlwaysAllow" />
     <Action name="SaveProfilePermissionSettings" command="models.profile-permission-save" />
     <Action name="SaveModelProfile" command="models.profile-save" />
+    <Action name="CheckProfileTools" command="models.check-tools" />
     <Action name="ProfileContextAuto" command="models.profile-context-auto" />
     <Action name="ProfileContextManual" command="models.profile-context-manual" />
     <Action name="StepProfileContextUp" command="models.profile-context-step" parameter="1" />
@@ -449,6 +450,10 @@
               <Container Type="Vertical Stack" CellGap="6">
                 <Text Text="Description" FontSize="13" FontWeight="650" />
                 <Input id="profile-description" Type="Text" Text="{Binding profile.description}" PlaceholderText="Optional description" AccessibleName="Profile description" />
+              </Container>
+              <Container Type="Wrap" CellGap="8" IsVisible="{Binding profile.canCheckTools, fallback=false}">
+                <Button id="profile-check-tools" Action="CheckProfileTools" Content="Check tool calling" MinHeight="34" CornerRadius="17" Padding="13 6" />
+                <Text Text="Sends one short test to this model. Provider charges may apply. No chat content is shared." FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
               <Button id="profile-show-in-picker" Content="{Binding profile.showInPickerLabel}" Action="ToggleProfileShowInPicker" Selected="{Binding profile.showInPicker}" HorizontalAlignment="Left" MinHeight="34" Padding="12 7" />
               <Text Text="{Binding profile.validation}" IsVisible="{Binding profile.hasValidation, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />

@@ -142,6 +142,8 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         "models.details" or "models.compare-selection" or "models.catalogue-local" or "models.catalogue-huggingface" or
         "models.filter" or "models.filters" => !_disposed && !_work.IsRetiring && _active,
         "models.picker" => !_disposed && !_work.IsRetiring && _active && _openModelPicker is not null,
+        "models.check-tools" => _cloud is not null && IsProfileView && ProfileModelCurrent &&
+            CanSetRemoteBudget && !_profileBusy && !_cloudBusy && !_profileContextEditing,
         "models.profile-open" => !_disposed && !_work.IsRetiring && _active && !_savedProfilesBusy &&
             _modelProfiles is not null && _currentProfile is not null,
         _ => ModelProfileActionAvailable(command) ?? ModelProviderSetupActionAvailable(command)
@@ -163,6 +165,11 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
             if (_disposed || !_active) return;
             if (_huggingFace.IsInstalling && command is "models.back" or
                 "models.catalogue-local" or "models.catalogue-huggingface" or "models.catalogue-cloud") return;
+            if (command == "models.check-tools")
+            {
+                await CheckProfileToolsAsync(token);
+                return;
+            }
             if (command.StartsWith("models.cloud-", StringComparison.Ordinal) || command == "models.catalogue-cloud")
             {
                 await CloudActionAsync(command, token);

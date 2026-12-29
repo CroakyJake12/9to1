@@ -267,6 +267,34 @@ public sealed partial class ProviderConfigurationStore : IProviderConfigurationS
     private static ProviderCredentialStagingConflictException PendingRefusal() =>
         new("The provider has a pending protected slot reference. No existing settings operation may replace, remove or enable it.");
 
+    // Verification is evidence about a protocol, never a grant. Bind the result
+    // to the connection that actually answered, including the local server epoch.
+    private const string ToolCheckPrefix = "toolcheck.";
+    private static string ToolCheckKey(string model) => ToolCheckPrefix + Convert.ToHexString(
+        System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(model)));
+
+    private static string ToolCheckIdentity(ProviderConfiguration row, string model, string? runtime) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new[] { row.Id, row.Endpoint,
+                row.Metadata.GetValueOrDefault("connectedProfile"), model, runtime })));
+
+    internal static bool HasToolCheck(ProviderConfiguration row, string model, string? runtime = null) =>
+        row.IsEnabled && row.PendingCredential is null && row.IsLocal == (runtime is not null) &&
+        row.Metadata.GetValueOrDefault(ToolCheckKey(model)) == ToolCheckIdentity(row, model, runtime);
+
+    internal Task<ProviderConfigurationSnapshot> RecordToolCheckAsync(ProviderConfigurationSnapshot original,
+        string model, string? runtime, bool supported, CancellationToken token) =>
+        CompareAndWriteAsync(original, current =>
+        {
+            if (current.Configuration is not { IsEnabled: true } row || row.IsLocal != (runtime is not null))
+                throw new ProviderConfigurationConflictException();
+            var metadata = new Dictionary<string, string>(row.Metadata, StringComparer.OrdinalIgnoreCase);
+            var key = ToolCheckKey(model);
+            if (supported) metadata[key] = ToolCheckIdentity(row, model, runtime);
+            else metadata.Remove(key);
+            return row with { Metadata = metadata };
+        }, token);
+
     private Task<ProviderConfigurationSnapshot> CompareAndWriteAsync(ProviderConfigurationSnapshot expected,
         Func<ProviderConfigurationSnapshot, ProviderConfiguration> createPatch, CancellationToken cancellationToken)
     {
@@ -317,6 +345,12 @@ public sealed partial class ProviderConfigurationStore : IProviderConfigurationS
         CancellationToken cancellationToken)
     {
         var previous = current.Snapshot(configuration.Id).Configuration;
+        if ((!configuration.IsEnabled || previous is null || previous.Endpoint != configuration.Endpoint ||
+             previous.Metadata.GetValueOrDefault("connectedProfile") != configuration.Metadata.GetValueOrDefault("connectedProfile")) &&
+            configuration.Metadata.Keys.Any(key => key.StartsWith(ToolCheckPrefix, StringComparison.OrdinalIgnoreCase)))
+            configuration = configuration with { Metadata = configuration.Metadata
+                .Where(pair => !pair.Key.StartsWith(ToolCheckPrefix, StringComparison.OrdinalIgnoreCase))
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase) };
         var stamp = DateTimeOffset.UtcNow;
         if (previous is not null && stamp <= previous.UpdatedAt)
             stamp = previous.UpdatedAt.AddTicks(1);

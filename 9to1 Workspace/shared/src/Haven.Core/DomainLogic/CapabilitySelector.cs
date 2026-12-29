@@ -53,6 +53,15 @@ public static class ChatCapabilityIntentClassifier
             value.Equals(greeting + ".", StringComparison.OrdinalIgnoreCase));
     }
 
+    // On local models a turn can use private memory or request tools, never
+    // both. Give an explicit capability question precedence over optional recall.
+    public static bool RequestsToolInventory(string prompt)
+    {
+        var value = prompt.Trim().ToLowerInvariant();
+        return ContainsAny(value, "tools", "tool access", "tool calls", "tool calling",
+            "capabilities", "what can you do", "what functions", "which functions");
+    }
+
     public static bool RequestsClock(string prompt)
     {
         var value = prompt.Trim().ToLowerInvariant();

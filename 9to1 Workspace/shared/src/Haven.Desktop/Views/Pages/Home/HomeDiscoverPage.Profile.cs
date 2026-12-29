@@ -1912,6 +1912,8 @@ public sealed partial class HomeDiscoverPage
         var confirmed = _profileContext is { } saved &&
             HomeModelContextPolicy.AppliesTo(saved, capacity, CanSetRemoteBudget) && !_profileContextEditing;
         _bindings.Set("models.profileVisible", visible);
+        _bindings.Set("profile.canCheckTools", visible && _cloud is not null &&
+            model is { Locality: HomeDiscoverLocality.Cloud } && DesktopCloudModels.Ids.Contains(model.Identity.ProviderId));
         foreach (var page in new[] { "general", "behaviour", "runtime", "access" })
             _bindings.Set("profile.page." + page, visible && _profilePage == page);
         _bindings.Set("profile.showApplication", _profileApplicationAvailable || _profileApplication is not null);

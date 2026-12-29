@@ -13,10 +13,22 @@ internal sealed class ChatToolSelection(CapabilityRegistryService registry, Capa
     internal static CapabilityPlatform CurrentPlatform => OperatingSystem.IsAndroid() ? CapabilityPlatform.Android :
         OperatingSystem.IsWindows() ? CapabilityPlatform.Windows : CapabilityPlatform.Linux;
 
+    // A list of the actual function names is useful on models whose chat
+    // templates do not describe tools to the assistant. Never list the raw
+    // catalogue, a blocked capability, an account name or a connection secret.
+    internal static string DescribeOffer(IReadOnlyList<OllamaToolDefinition> offered) =>
+        offered.Count == 0
+            ? "\nNo functions were supplied for this turn. If asked, distinguish this turn from the tools 9to1 may support in other modes or profiles."
+            : "\nThis turn has callable functions " +
+                System.Text.Json.JsonSerializer.Serialize(offered.Select(item => item.Name)) +
+                ". For a list of available tools, describe these functions. Listing alone needs no action. " +
+                "Request an action only when it helps the user. Wait for the tool result before reporting success.";
+
     internal static async Task<ChatToolSelection> CaptureAsync(CapabilityRegistryService registry,
         IReadOnlyCollection<ActiveCapability> available, IReadOnlyCollection<ActiveCapability> selected,
         IReadOnlySet<ToolCapability> requested, bool clock, OriginalSpacePolicySnapshot? space,
-        CancellationToken token, CapabilityOriginalCatalogueObservation? original = null)
+        CancellationToken token, CapabilityOriginalCatalogueObservation? original = null,
+        bool offerBuiltIns = false)
     {
         var platform = CurrentPlatform;
         var policy = space?.Policy;
@@ -26,8 +38,8 @@ internal sealed class ChatToolSelection(CapabilityRegistryService registry, Capa
                 row.Override == SpaceCapabilityOverride.Disabled);
         var requestedSources = available.Where(item => item.Key switch
         {
-            "web-search" => requested.Contains(ToolCapability.WebSearch),
-            "current-time" => clock,
+            "web-search" => offerBuiltIns || requested.Contains(ToolCapability.WebSearch),
+            "current-time" => offerBuiltIns || clock,
             "browser-use" => selected.Contains(item) && requested.Contains(ToolCapability.Browser),
             _ when selected.Contains(item) && mayUseConnections => item.ImplementationKey switch
             {

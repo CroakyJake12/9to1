@@ -324,6 +324,27 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
                 { Capacity = m.ContextWindow, Budget = m.Model.InitialCloudBudget }).ToArray();
     }
 
+    internal async Task<bool> CheckToolsAsync(string id, string model, CancellationToken ct)
+    {
+        await Gate.WaitAsync(ct);
+        try
+        {
+            if (await ReadAsync(id, ct) is not { IsEnabled: true } cfg ||
+                Source(id) is not OpenAiCompatibleModelProviderBase provider ||
+                !(await ModelsAsync(cfg, ct)).Any(option => option.Name == model))
+                throw new InvalidOperationException("Refresh this model before checking tools.");
+            await CheckAsync(ct, true);
+            var verified = await provider.CheckModelToolsAsync(model, profile, cfg.Endpoint, cfg.UpdatedAt, ct);
+            await CheckAsync(ct, true);
+            if (!verified) return false;
+            // A negative catalogue declaration or ambiguous identity still wins.
+            var refreshed = await provider.GetModelsAsync(ct);
+            return refreshed.Any(item => item.ProviderId == id && item.Name == model &&
+                item.Supports(ToolCapability.Tools));
+        }
+        finally { Gate.Release(); }
+    }
+
     internal async Task<int> SaveAsync(string id, string endpoint, string key, string model, string title, string contextBudget, bool forget, CancellationToken ct)
     {
         await Gate.WaitAsync(ct);
