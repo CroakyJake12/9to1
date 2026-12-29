@@ -27,7 +27,13 @@ internal static class ProviderToolTurnCorrelation
     /// <summary>
     /// Represents correlated call and keeps its related state and behavior together.
     /// </summary>
-    internal sealed record CorrelatedCall(OllamaToolCall Call, string Id);
+    internal sealed record CorrelatedCall(OllamaToolCall Call, string Id)
+    {
+        // Exact live correlation requires the actual immediately preceding sole
+        // assistant call. Legacy name correlation does not use this observation.
+        internal int OriginalTurnIndex { get; init; } = -1;
+        internal bool SoleAssistantCall { get; init; }
+    }
 
     /// <summary>
     /// Represents correlated turn and keeps its related state and behavior together.
@@ -57,6 +63,27 @@ internal static class ProviderToolTurnCorrelation
             var turn = turns[turnIndex]
                        ?? throw new InvalidDataException($"Tool turn {turnIndex} is null.");
 
+            // The optional exact live correlation must never enter the legacy
+            // name-matching path, including when the original provider omitted an
+            // ID and a deterministic request-local fallback was generated.
+            if (turn.OriginalResultCallId is { } exact)
+            {
+                if (turn.Role != "tool" || turn.ToolCalls is { Count: > 0 } || turn.Images is { Count: > 0 } ||
+                    string.IsNullOrWhiteSpace(turn.ToolName) || string.IsNullOrWhiteSpace(exact) ||
+                    exact.Length > MaximumCallIdLength || exact.Trim() != exact || exact.Any(char.IsControl) ||
+                    pending.Count != 1)
+                    throw new InvalidDataException("An exact original tool result requires its sole outstanding assistant call.");
+                var original = pending[0];
+                if (!original.SoleAssistantCall || original.OriginalTurnIndex != turnIndex - 1 ||
+                    !string.Equals(original.Call.Id, exact, StringComparison.Ordinal) ||
+                    !string.Equals(original.Id, exact, StringComparison.Ordinal) ||
+                    !string.Equals(original.Call.Name, turn.ToolName, StringComparison.Ordinal))
+                    throw new InvalidDataException("The exact tool result does not match its original provider-issued call and name.");
+                pending.RemoveAt(0);
+                result.Add(new CorrelatedTurn(turn, [], exact));
+                continue;
+            }
+
             if (turn.ToolCalls is { Count: > 0 })
             {
                 var calls = new List<CorrelatedCall>(turn.ToolCalls.Count);
@@ -79,7 +106,11 @@ internal static class ProviderToolTurnCorrelation
                         throw new InvalidDataException(
                             $"Tool call identifier '{id}' appears more than once in the request history.");
 
-                    var correlated = new CorrelatedCall(call, id);
+                    var correlated = new CorrelatedCall(call, id)
+                    {
+                        OriginalTurnIndex = turnIndex,
+                        SoleAssistantCall = turn.Role == "assistant" && turn.ToolCalls.Count == 1
+                    };
                     calls.Add(correlated);
                     pending.Add(correlated);
                 }

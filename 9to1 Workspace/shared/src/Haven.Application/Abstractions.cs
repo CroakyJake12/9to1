@@ -452,7 +452,15 @@ public sealed record OllamaToolTurn(
     string Content,
     IReadOnlyList<OllamaToolCall>? ToolCalls = null,
     string? ToolName = null,
-    IReadOnlyList<string>? Images = null);
+    IReadOnlyList<string>? Images = null)
+{
+    /// <summary>Exact live original provider result correlation. Not a permission,
+    /// tool-call source, or replay token. An adapter that supports this contract
+    /// must echo the original provider-issued call ID verbatim. Never persist this
+    /// live observation in a generic tool checkpoint or reconstruct it on recovery.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? OriginalResultCallId { get; internal init; }
+}
 
 /// <summary>
 /// Represents ollama tool request and keeps its related state and behavior together.
