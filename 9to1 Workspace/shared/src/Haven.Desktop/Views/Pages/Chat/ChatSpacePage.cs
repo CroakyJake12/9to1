@@ -394,13 +394,23 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() =>
                 {
                     _rosterOpen = !_rosterOpen;
+                    if (!_rosterOpen) _advancedEditorOpen = false;
                     _bindings.Refresh();
                     if (_rosterOpen && (_coordination is null || _activeRoster is null) && _rosterConversationId is not null)
                         _ = RefreshCoordinationAsync(_rosterConversationId, _rosterBranchId);
                 })).GetTask()).ConfigureAwait(false);
                 break;
             case "chat.toggle-advanced-editor":
-                await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() => { _advancedEditorOpen = !_advancedEditorOpen; _bindings.Refresh(); })).GetTask()).ConfigureAwait(false);
+                await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() =>
+                {
+                    _advancedEditorOpen = !_advancedEditorOpen;
+                    _bindings.Refresh();
+                    if (_advancedEditorOpen && _teamEditor is not null && !_work.IsRetiring)
+                    {
+                        _teamEditor.SetConversationId(_rosterConversationId);
+                        _ = _teamEditor.RefreshAsync();
+                    }
+                })).GetTask()).ConfigureAwait(false);
                 break;
             case "chat.toggle-participant" when parameter is string participantId:
                 await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() => ToggleDraftParticipant(participantId))).GetTask()).ConfigureAwait(false);

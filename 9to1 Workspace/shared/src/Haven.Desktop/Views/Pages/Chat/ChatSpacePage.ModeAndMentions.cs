@@ -257,6 +257,8 @@ public sealed partial class ChatSpacePage
             _rosterBranchId = branchId;
             _modeChosenByUser = false;
             _draftDirty = false;
+            _advancedEditorOpen = false;
+            _teamEditor?.SetConversationId(conversationId);
             _coordination = null;
             _persistedMode = null;
             _activeRoster = null;
