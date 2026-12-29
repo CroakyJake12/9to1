@@ -20,7 +20,7 @@ namespace Haven.Infrastructure;
 public sealed class ProviderRoutingModelClient(
     IOllamaClient localOllama,
     IModelProviderRegistry providers,
-    IPrivacyPreferenceStore privacy) : IProviderModelClient, IOriginalPrivateContextModelClient
+    IPrivacyPreferenceStore privacy) : IProviderModelClient, IOriginalPrivateContextModelClient, IProviderScopedModelInventory
 {
     /// <summary>
     /// Reports whether available async applies to the current state.
@@ -48,15 +48,27 @@ public sealed class ProviderRoutingModelClient(
     /// <summary>
     /// Retrieves models async for the current operation.
     /// </summary>
-    public async Task<IReadOnlyList<ModelDescriptor>> GetModelsAsync(CancellationToken cancellationToken)
+    public Task<IReadOnlyList<ModelDescriptor>> GetModelsAsync(CancellationToken cancellationToken) =>
+        ReadInventoryAsync(null, cancellationToken);
+
+    public Task<IReadOnlyList<ModelDescriptor>> GetProviderModelsAsync(string providerId, CancellationToken token)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
+        return ReadInventoryAsync(providerId, token);
+    }
+
+    private async Task<IReadOnlyList<ModelDescriptor>> ReadInventoryAsync(string? providerId, CancellationToken cancellationToken)
     {
         var descriptors = new List<ProviderModelDescriptor>();
         foreach (var provider in EligibleProviders())
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (providerId is not null && !StringComparer.OrdinalIgnoreCase.Equals(providerId, provider.Id)) continue;
             try
             {
-                descriptors.AddRange(await provider.GetModelsAsync(cancellationToken).ConfigureAwait(false));
+                var current = await provider.GetModelsAsync(cancellationToken).ConfigureAwait(false);
+                descriptors.AddRange(providerId is null ? current : current.Where(item =>
+                    StringComparer.OrdinalIgnoreCase.Equals(item.ProviderId, provider.Id) && item.IsLocal == provider.IsLocal));
             }
             catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException
                                              || ex is TaskCanceledException && !cancellationToken.IsCancellationRequested)

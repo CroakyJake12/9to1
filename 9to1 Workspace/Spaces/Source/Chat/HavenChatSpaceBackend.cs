@@ -94,11 +94,11 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         var policy = await resolver.ResolveAsync(SpaceId, cancellationToken).ConfigureAwait(false);
         await RequireActiveSpaceAsync(cancellationToken).ConfigureAwait(false);
         // Do not contact a provider when the current policy already excludes this catalogue.
-        if (policy.ModelsCategoryDisabled || !string.IsNullOrWhiteSpace(policy.Model.ProviderConstraint) &&
-            !StringComparer.OrdinalIgnoreCase.Equals(policy.Model.ProviderConstraint, "ollama"))
-            return FilterInventoryByPolicy(policy, new([], null));
-
-        var result = await models.GetInventoryAsync(cancellationToken).ConfigureAwait(false);
+        if (policy.ModelsCategoryDisabled) return FilterInventoryByPolicy(policy, new([], null));
+        var provider = policy.Model.ProviderConstraint;
+        var result = string.IsNullOrWhiteSpace(provider)
+            ? await models.GetInventoryAsync(cancellationToken).ConfigureAwait(false)
+            : await models.GetProviderInventoryAsync(provider, cancellationToken).ConfigureAwait(false);
         // Provider discovery can suspend. Use the policy in force after it returns, not
         // the earlier snapshot, so revocation during discovery is not silently ignored.
         await RequireActiveSpaceAsync(cancellationToken).ConfigureAwait(false);
@@ -115,12 +115,13 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
             return new([], null, PreventImplicitFallback: true,
                 PolicyNotice: "Models are disabled by this Space or an ancestor policy.");
 
-        if (!string.IsNullOrWhiteSpace(policy.Model.ProviderConstraint) &&
-            !StringComparer.OrdinalIgnoreCase.Equals(policy.Model.ProviderConstraint, "ollama"))
-            return new([], null, PreventImplicitFallback: true,
-                PolicyNotice: $"This Chat Space's current model catalogue contains Ollama models only; provider '{policy.Model.ProviderConstraint}' is unavailable here.");
-
-        var candidates = result.Models;
+        var provider = policy.Model.ProviderConstraint;
+        var candidates = string.IsNullOrWhiteSpace(provider) ? result.Models
+            : result.Models.Where(model => model.ProviderIdentity is { } identity &&
+                StringComparer.OrdinalIgnoreCase.Equals(identity.ProviderId, provider)).ToArray();
+        if (!string.IsNullOrWhiteSpace(provider) && candidates.Count == 0)
+            return new([], null, PreventImplicitFallback: true, PolicyNotice: result.PolicyNotice ??
+                $"No eligible models are available from the provider required by this Space ({provider}).");
 
         var required = new List<ToolCapability>();
         foreach (var name in policy.Model.RequiredCapabilities ?? [])
@@ -135,7 +136,9 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
             ? candidates.FirstOrDefault(model => StringComparer.OrdinalIgnoreCase.Equals(model.Name, result.PreferredModelName))?.Name
             : candidates.FirstOrDefault(model =>
                 StringComparer.OrdinalIgnoreCase.Equals(model.Name, policy.Model.DefaultModelId) ||
-                StringComparer.OrdinalIgnoreCase.Equals("ollama:" + model.Name, policy.Model.DefaultModelId))?.Name;
+                model.ProviderIdentity is { } identity &&
+                (StringComparer.OrdinalIgnoreCase.Equals($"{identity.ProviderId}:{identity.ModelId}", policy.Model.DefaultModelId) ||
+                 !string.IsNullOrWhiteSpace(provider) && StringComparer.Ordinal.Equals(identity.ModelId, policy.Model.DefaultModelId)))?.Name;
 
         var missingConfiguredDefault = !string.IsNullOrWhiteSpace(policy.Model.DefaultModelId) && preferred is null;
         var notice = missingConfiguredDefault
@@ -149,7 +152,8 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
     private async Task<ModelDescriptor> RequireEligibleModelAsync(ModelDescriptor selected, CancellationToken cancellationToken)
     {
         var inventory = await GetModelInventoryAsync(cancellationToken).ConfigureAwait(false);
-        return inventory.Models.FirstOrDefault(item => item.Name.Equals(selected.Name, StringComparison.OrdinalIgnoreCase))
+        return inventory.Models.SingleOrDefault(item => item.Name.Equals(selected.Name, StringComparison.Ordinal) &&
+            (selected.ProviderIdentity is null || selected.ProviderIdentity == item.ProviderIdentity))
             ?? throw new InvalidOperationException("The selected model is no longer available in the governed inventory." +
                 (inventory.PolicyNotice is null ? string.Empty : " " + inventory.PolicyNotice));
     }

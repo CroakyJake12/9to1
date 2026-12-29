@@ -19,6 +19,13 @@ public interface IProviderModelClient : IOllamaClient
 {
 }
 
+/// <summary>Perform discovery only against the named, currently eligible provider.
+/// A restricted Space must not enumerate excluded providers and filter them later.</summary>
+public interface IProviderScopedModelInventory
+{
+    Task<IReadOnlyList<ModelDescriptor>> GetProviderModelsAsync(string providerId, CancellationToken token);
+}
+
 /// <summary>
 /// Defines the model provider contract so callers depend on a capability rather than one implementation.
 /// </summary>

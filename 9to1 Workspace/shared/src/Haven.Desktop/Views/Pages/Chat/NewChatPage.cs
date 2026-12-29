@@ -544,8 +544,12 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         }));
     }
 
-    private const string ModelUnavailableStatus =
-        "Couldn’t reach the selected model. Your draft will stay here.";
+    private string ModelUnavailableStatus => _selectedModel is not null || _hasCommittedHomeRoute
+        ? "Couldn’t reach the selected model. Your draft will stay here."
+        : _modelCatalogueCurrent
+            ? _admittedCatalogue.Any(model => model.Supports(ToolCapability.Text))
+                ? "Choose a model to send a message." : NoTextModelStatus
+            : "Couldn’t load the model list. Your draft will stay here.";
 
     private const string NoTextModelStatus = "Add a model or connect a provider to start chatting.";
 
@@ -1871,6 +1875,10 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         }
         if (!translation && regeneration is null && originalConversation.Mode == HavenMode.Chat &&
             !originalConversation.IsTemporary && (wantsTask || (outcome is null &&
+            // Do not convert a selected Chat read into a detached task solely
+            // because the question starts with a verb such as "compare".
+            (_taskAttachments.Capabilities.Count == 0 ||
+                !_taskAttachments.Capabilities.All(item => item.Key is "web-search" or "current-time")) &&
             SpacesChatIntentRouting.ShouldRouteToCanonicalTask(instruction, EffectiveChatActionMode, false))))
         {
             var routedNow = DateTimeOffset.UtcNow;
@@ -3664,7 +3672,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         var owner = _availableApps.FirstOrDefault(app => app.Key.Equals(capability.OwnerAppKey, StringComparison.OrdinalIgnoreCase));
         _taskAttachments.AttachCapability(capability, owner);
         RememberDraftCatalogue();
-        SetProjectionStatus($"{capability.Name} attached as chat relevance; permissions are unchanged.");
+        SetProjectionStatus(ActiveCapabilitiesForCurrentChat().Contains(ActiveCapability.FromDefinition(capability))
+            ? $"{capability.Name} added for this message."
+            : $"{capability.Name} attached. {ActionModeLabel(EffectiveChatActionMode)} limits what it can do.");
         RefreshAttachmentStatus();
     }
 

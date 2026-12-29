@@ -403,24 +403,24 @@
           </Button>
           <Button id="approval-ApproveForMe" action="composer.set-approval-policy.ApproveForMe" IsEnabled="{Binding Composer.CanSetApproval}"
                   MinHeight="56" Padding="8 6" CornerRadius="11" BorderWidth="0" Chromeless="True"
-                  HorizontalContentAlignment="Stretch" accessible-name="Approve for me: Only ask for actions that look risky">
+                  HorizontalContentAlignment="Stretch" accessible-name="Approve for me: Ask before higher-risk actions">
             <Container Type="Grid" ColumnSizes="24 1fr 18" CellGap="8">
               <Image Source="avares://Haven/Assets/approval-review.svg" Width="20" Height="20" VerticalAlignment="Center" />
               <Container Column="1" Type="Vertical Stack" CellGap="3" VerticalAlignment="Center">
                 <Text Text="Approve for me" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
-                <Text Text="Only ask for actions that look risky" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text Text="Ask before higher-risk actions" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
               <Text Column="2" Text="{Binding Composer.ApprovalIndicator.ApproveForMe}" FontSize="16" VerticalAlignment="Center" />
             </Container>
           </Button>
           <Button id="approval-RunAutomatically" action="composer.set-approval-policy.RunAutomatically" IsEnabled="{Binding Composer.CanSetApproval}"
                   MinHeight="56" Padding="8 6" CornerRadius="11" BorderWidth="0" Chromeless="True"
-                  HorizontalContentAlignment="Stretch" accessible-name="Run automatically: Never ask, but keep code in the sandbox">
+                  HorizontalContentAlignment="Stretch" accessible-name="Run automatically: Skip optional prompts. Required approvals still apply.">
             <Container Type="Grid" ColumnSizes="24 1fr 18" CellGap="8">
               <Image Source="avares://Haven/Assets/approval-auto.svg" Width="20" Height="20" VerticalAlignment="Center" />
               <Container Column="1" Type="Vertical Stack" CellGap="3" VerticalAlignment="Center">
                 <Text Text="Run automatically" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
-                <Text Text="Never ask, but keep code in the sandbox" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text Text="Skip optional prompts. Required approvals still apply." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
               <Text Column="2" Text="{Binding Composer.ApprovalIndicator.RunAutomatically}" FontSize="16" VerticalAlignment="Center" />
             </Container>
