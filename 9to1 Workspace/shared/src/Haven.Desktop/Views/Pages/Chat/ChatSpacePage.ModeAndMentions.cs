@@ -710,6 +710,9 @@ public sealed partial class ChatSpacePage
 
     private void UpdateMentionSuggestions(string? draft)
     {
+        // Expire a dismissal on a real edit, not a delayed projection of older text.
+        if (draft != _controller.State.Composer.Draft) return;
+        if (draft != _dismissedMentionDraft) _dismissedMentionDraft = null;
         if (_mode == ChatConversationMode.SingleModel || _activeRoster is null ||
             string.Equals(draft, _dismissedMentionDraft, StringComparison.Ordinal))
         {
@@ -719,7 +722,6 @@ public sealed partial class ChatSpacePage
         var active = ChatMentionHelper.ExtractActiveQuery(draft);
         if (active is null)
         {
-            _dismissedMentionDraft = null;
             ClearMentionSuggestions();
             return;
         }
@@ -819,15 +821,43 @@ public sealed partial class ChatSpacePage
             return;
         }
         var updated = ChatMentionHelper.ReplaceActiveQuery(draft, active.Value, match.DisplayName);
-        var caretTarget = active.Value.AtIndex + match.DisplayName.Length + 2;
-        _dismissedMentionDraft = null;
+        long generation;
+        lock (_gate) generation = _generation;
+        var navigation = _controller.ObserveNavigation();
+        var roster = _activeRoster;
+        var coordination = _coordination;
+        var mode = _mode;
+        var rosterVersion = Interlocked.Read(ref _rosterLoadVersion);
+        var owner = TopLevel.GetTopLevel(this);
+        var previousFocus = owner?.FocusManager?.GetFocusedElement() as Visual;
+        var ownedFocus = previousFocus is not null && this.IsVisualAncestorOf(previousFocus);
+
+        _dismissedMentionDraft = updated;
         ClearMentionSuggestions();
         _controller.UpdateDraft(updated);
+        var completed = _controller.State.Composer;
         _bindings.Refresh();
+
+        // The suggestion may be removed during layout. Restore only this
+        // completion, never focus a newer draft or a replacement tab.
+        if (!ownedFocus || owner is null || roster is null || navigation.ConversationId is null ||
+            navigation.BranchId is null || completed.Draft != updated) return;
+        var input = _composerView.Input;
+        bool Current() => IsCurrent(generation) && HostedMutationAvailable() &&
+            navigation == _controller.ObserveNavigation() && ReferenceEquals(roster, _activeRoster) &&
+            ReferenceEquals(coordination, _coordination) && mode == _mode &&
+            rosterVersion == Interlocked.Read(ref _rosterLoadVersion) && !_savingCoordination &&
+            ReferenceEquals(completed, _controller.State.Composer) && input.Text == updated &&
+            owner is not Window { IsActive: false } && ReferenceEquals(owner, TopLevel.GetTopLevel(this)) &&
+            ReferenceEquals(owner, TopLevel.GetTopLevel(_composerView)) &&
+            _composerView.IsEffectivelyVisible && _composerView.IsEffectivelyEnabled;
         Dispatcher.UIThread.Post(() =>
         {
-            if (_work.IsRetiring) return;
-            _composerView.Input.SetSelection(caretTarget, caretTarget);
+            if (!Current()) return;
+            var focused = owner.FocusManager?.GetFocusedElement();
+            if (!input.IsFocused && focused is not null && !ReferenceEquals(focused, previousFocus)) return;
+            if (!input.IsFocused) input.Focus();
+            if (Current() && input.IsFocused) input.PlaceCaretAtEnd();
         }, DispatcherPriority.Input);
     }
 
