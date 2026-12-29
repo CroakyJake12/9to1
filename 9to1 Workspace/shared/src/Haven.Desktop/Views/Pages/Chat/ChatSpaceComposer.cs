@@ -80,10 +80,22 @@ internal sealed class ChatSpaceComposerSource : IChatComposerSource, IHostedOpti
         get
         {
             var state = Snapshot;
+            // The draft retains selected tools even when this message cannot
+            // offer them. Keep the reason visible on a narrow chip. A normal
+            // label says nothing about the model or a participant's grants.
+            var restriction = Haven.Application.RuntimeSafetyState.IsSafeMode ? "Off (safe mode)" :
+                state.ThreadSettings?.ActionMode == ChatActionMode.JustChat ? "Off (Just chat)" :
+                state.Composer.Attachments.Count > 0 ? "Paused (files)" : null;
+            string ToolLabel(ChatSpaceToolReference tool)
+            {
+                if (!tool.Available) return tool.Name + " (unavailable)";
+                return restriction is null ? tool.Name : $"{restriction} · {tool.Name}";
+            }
+
             return state.Composer.Attachments.Select(attachment =>
                     new ChatComposerChip(attachment.Id.ToString(), attachment.OriginalName, Invokable: false))
                 .Concat(state.Composer.Tools.Select(tool => new ChatComposerChip(ToolChipId(state, tool),
-                    tool.Available ? tool.Name : tool.Name + " (unavailable)", Invokable: false, IconKey: "plugin")))
+                    ToolLabel(tool), Invokable: false, IconKey: "plugin")))
                 .ToArray();
         }
     }
