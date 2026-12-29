@@ -126,7 +126,14 @@ public sealed partial class DenAssistantCanonicalBridge : IAssistantOriginalConv
                 .ConfigureAwait(false);
             if (selected.Active.Count != 0)
             {
-                reads = new(selected.Active.ToArray(), ct => DemandCurrentOriginalTaskCapabilitiesAsync(binding, selected, ct));
+                // The send command returns before the retained model turn runs.
+                // Each later read needs its own live admission under the same
+                // presentation. Retirement must refuse it before any action.
+                reads = new(selected.Active.ToArray(), ct => _originals.Admit(async () =>
+                {
+                    await DemandCurrentOriginalTaskCapabilitiesAsync(binding, selected, ct).ConfigureAwait(false);
+                    return true;
+                }));
                 options = options with { RequestedToolSelectionConstraints = selected.ToolSelection };
             }
         }
