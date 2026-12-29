@@ -15,6 +15,7 @@ using Haven.Core;
 using Haven.Desktop.Overlay;
 using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Chat;
+using Haven.Desktop.Views.Pages.Present;
 using Haven.Desktop.Views.Pages.Write;
 using HavenOS.Apps.Browse;
 using HavenOS.Apps.Canvas;
@@ -48,6 +49,7 @@ public sealed partial class App
             private Guid? _tab;
             private AppContentAddress? _address;
             private WritePage? _writer;
+            private PresentPage? _present;
             private CanvasHostSurface? _canvas;
             private bool _expanded, _more, _closed, _busy;
             private string _notice = "";
@@ -85,7 +87,7 @@ public sealed partial class App
                 _loader.WireBindings(loaded.Root);
                 Content = loaded.Root;
                 _owner.SizeChanged += Resize;
-                LayoutUpdated += CanvasLayoutUpdated;
+                LayoutUpdated += WorkLayoutUpdated;
             }
 
             private void Resize(object? sender, SizeChangedEventArgs e) => Refresh();
@@ -104,6 +106,7 @@ public sealed partial class App
                 if (_tab != tab.Id || _address != tab.Address || !eligible)
                 {
                     if (_writer != null) { _writer.SetSpacesChatMounted(false); _writer = null; }
+                    ClearPresentMount();
                     _canvas = null;
                     RetirePage();
                     _expanded = _more = false;
@@ -111,7 +114,11 @@ public sealed partial class App
                     _tab = eligible ? tab.Id : null;
                     _address = eligible ? tab.Address : null;
                 }
-                if (!eligible || !Current()) { _canvas = null; IsVisible = false; return; }
+                if (!eligible || !Current()) { ClearPresentMount(); _canvas = null; IsVisible = false; return; }
+                var present = tab.Address.Authority == "present" &&
+                    chrome.ObserveOriginalAppContent(tab.Id) is IBrowseNativeAppContentSession { IsPublicationCurrent: true } presentOwner
+                        ? presentOwner.OriginalNativeView as PresentPage : null;
+                if (!ReferenceEquals(_present, present)) { ClearPresentMount(); _present = present; }
                 _canvas = tab.Address.Authority == "canvas" &&
                     chrome.ObserveOriginalAppContent(tab.Id) is IBrowseNativeAppContentSession canvasOwner
                     ? canvasOwner.OriginalNativeView as CanvasHostSurface : null;
@@ -125,6 +132,7 @@ public sealed partial class App
                 }
                 IsVisible = true;
                 Refresh();
+                ObservePresentMount();
             }
 
             private void Refresh()
@@ -136,8 +144,9 @@ public sealed partial class App
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
             }
 
-            private void CanvasLayoutUpdated(object? sender, EventArgs e)
+            private void WorkLayoutUpdated(object? sender, EventArgs e)
             {
+                ObservePresentMount();
                 // Tool changes and responsive wrapping arrange the editor without
                 // changing the selected shell tab. Reflow only the shared overlay;
                 // never republish bindings during a layout notification.
@@ -147,6 +156,42 @@ public sealed partial class App
                     session is not IBrowseNativeAppContentSession { IsPublicationCurrent: true } native ||
                     !ReferenceEquals(native.OriginalNativeView, canvas)) return;
                 ApplyPlacement(Margin.Left);
+            }
+
+            private void ClearPresentMount()
+            {
+                var present = _present;
+                _present = null; // Layout updates must not mark the departing page again.
+                present?.SetSpacesChatMounted(false);
+            }
+
+            private void ObservePresentMount()
+            {
+                if (_present is not { } present) return;
+                var root = TopLevel.GetTopLevel(this);
+                // The shared widget must be really mounted alongside this
+                // precise published native page, not inferred from an app key.
+                if (_closed || !IsEffectivelyVisible || root is null || !present.IsEffectivelyVisible ||
+                    !ReferenceEquals(root, TopLevel.GetTopLevel(present)) || !Current() ||
+                    _owner._chrome is not { } chrome || _tab is not { } tabId ||
+                    !chrome.TryObserveOriginalAppContent(tabId, out var session) ||
+                    session is not IBrowseNativeAppContentSession { IsPublicationCurrent: true } native ||
+                    !ReferenceEquals(native.OriginalNativeView, present))
+                {
+                    present.SetSpacesChatMounted(false);
+                    return;
+                }
+
+                double? inset = null;
+                // Read the actual collapsed CUI opener in the Present page's
+                // coordinate space, after layout. Expanded Chat remains a
+                // floating overlay and retains the last collapsed clearance.
+                if (!_expanded && this.GetVisualDescendants().OfType<Button>().FirstOrDefault(control =>
+                        control.Name == "work-chat-open" && control.IsEffectivelyVisible) is { } opener &&
+                    opener.Bounds.Height > 0 && opener.TranslatePoint(new Point(0, 0), present) is { } point &&
+                    point.Y >= 0 && point.Y + opener.Bounds.Height <= present.Bounds.Height + 1)
+                    inset = Math.Ceiling(present.Bounds.Height - point.Y + 8);
+                present.SetSpacesChatMounted(true, inset);
             }
 
             private void ApplyPlacement(double left)
@@ -401,7 +446,8 @@ public sealed partial class App
                 _closed = true;
                 _lifetime.Cancel();
                 _owner.SizeChanged -= Resize;
-                LayoutUpdated -= CanvasLayoutUpdated;
+                LayoutUpdated -= WorkLayoutUpdated;
+                ClearPresentMount();
                 _canvas = null;
                 try
                 {

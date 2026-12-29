@@ -156,6 +156,10 @@ internal sealed partial class PresentHavenScene
     private readonly Dictionary<Guid, PresentMergeResolution> _variantResolutions = [];
     private bool _statisticsExcludeHidden = true;
     private double _statisticsWpm = 130;
+    private Container _notesHeader = null!;
+    private HavenText _notesPrivate = null!;
+    private Container _exportBody = null!;
+    private bool _compactNotesHeader;
     private string _positionBase = string.Empty;
     private string _selectionSuffix = string.Empty;
 
@@ -471,29 +475,29 @@ internal sealed partial class PresentHavenScene
         NotesPane.SetValue(HavenProperties.Row, 1);
         NotesPane.SetValue(HavenProperties.Responsive, true);
         NotesPane.SetValue(HavenProperties.Gap, HavenLength.Px(6));
-        var notesHeader = new Container { Name = "Present.Notes.Header", Layout = HavenLayout.Grid, Columns = "Auto 1fr 180px Auto", Rows = "Auto" };
-        notesHeader.SetValue(HavenProperties.Gap, HavenLength.Px(8));
+        _notesHeader = new Container { Name = "Present.Notes.Header", Layout = HavenLayout.Grid, Columns = "Auto 1fr 180px Auto", Rows = "Auto" };
+        _notesHeader.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         NotesHeadingText = new HavenText("Notes") { Name = "Present.Notes.Heading", Level = TextLevel.Caption };
         NotesHeadingText.SetValue(HavenProperties.FontWeight, 600);
         NotesHeadingText.SetValue(HavenProperties.Foreground, "TextSecondary");
         NotesHeadingText.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
-        notesHeader.Add(NotesHeadingText);
-        var notesPrivate = new HavenText("Private to presenter") { Name = "Present.Notes.Private", Level = TextLevel.Caption };
-        notesPrivate.SetValue(HavenProperties.Column, 1);
-        notesPrivate.SetValue(HavenProperties.Foreground, "TextSecondary");
-        notesPrivate.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
-        notesHeader.Add(notesPrivate);
+        _notesHeader.Add(NotesHeadingText);
+        _notesPrivate = new HavenText("Private to presenter") { Name = "Present.Notes.Private", Level = TextLevel.Caption };
+        _notesPrivate.SetValue(HavenProperties.Column, 1);
+        _notesPrivate.SetValue(HavenProperties.Foreground, "TextSecondary");
+        _notesPrivate.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+        _notesHeader.Add(_notesPrivate);
         SlideTitleInput.SetValue(HavenProperties.Column, 2);
         SlideTitleInput.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
         SlideTitleInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(36));
         SlideTitleInput.SetValue(HavenProperties.FontSize, 13d);
         SlideTitleInput.Placeholder = "Slide name";
-        notesHeader.Add(SlideTitleInput);
+        _notesHeader.Add(SlideTitleInput);
         NotesCollapseButton = ActionButton("Present.Notes.Collapse", "Collapse", ButtonVariant.Ghost, () => SetNotesVisible(false));
         NotesCollapseButton.Accessibility.AccessibleName = "Collapse Slide Notes";
         NotesCollapseButton.SetValue(HavenProperties.Column, 3);
-        notesHeader.Add(NotesCollapseButton);
-        NotesPane.Add(notesHeader);
+        _notesHeader.Add(NotesCollapseButton);
+        NotesPane.Add(_notesHeader);
         NotesInput.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         NotesInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(54));
         NotesInput.SetValue(HavenProperties.MaxHeight, HavenLength.Px(92));
@@ -505,7 +509,7 @@ internal sealed partial class PresentHavenScene
         // actual selection description), then Zoom out, slider, percentage
         // or Fit, Zoom in and the icon-style Fit button on the right. Zoom
         // only changes the canvas view scale; it never alters authored sizes.
-        StatusBar = new Container { Name = "Present.StatusBar", Layout = HavenLayout.Grid, Columns = "Auto 1fr Auto 120px 64px Auto Auto", Rows = "Auto" };
+        StatusBar = new Container { Name = "Present.StatusBar", Layout = HavenLayout.Grid, Columns = "Auto 1fr Auto Auto 120px 64px Auto Auto", Rows = "Auto" };
         StatusBar.SetValue(HavenProperties.Row, 2);
         StatusBar.SetValue(HavenProperties.Responsive, true);
         StatusBar.SetValue(HavenProperties.Gap, HavenLength.Px(8));
@@ -518,18 +522,18 @@ internal sealed partial class PresentHavenScene
         StatusBar.Add(PositionText);
         ZoomOutButton = ActionButton("Present.Zoom.Out", "-", ButtonVariant.Ghost, () => ApplyViewScale(SlideCanvas.ViewScale / 1.25d));
         ZoomOutButton.Accessibility.AccessibleName = "Zoom out";
-        ZoomOutButton.SetValue(HavenProperties.Column, 2);
+        ZoomOutButton.SetValue(HavenProperties.Column, 3);
         StatusBar.Add(ZoomOutButton);
         ZoomSlider = new Slider { Name = "Present.Zoom.Slider", Minimum = .1d, Maximum = 4d, Step = .05d, Value = 1d };
         ZoomSlider.Accessibility.AccessibleName = "Zoom";
-        ZoomSlider.SetValue(HavenProperties.Column, 3);
+        ZoomSlider.SetValue(HavenProperties.Column, 4);
         ZoomSlider.SetValue(HavenProperties.Width, HavenLength.Px(120));
         ZoomSlider.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
         ZoomSlider.ValueChanged += (_, _) => { if (!_suppressZoomSync && !_disposed) ApplyViewScale(ZoomSliderExplicitValue); };
         StatusBar.Add(ZoomSlider);
         ZoomPercentInput = new Input { Name = "Present.Zoom.Percentage", Placeholder = "Fit" };
         ZoomPercentInput.Accessibility.AccessibleName = "Zoom percentage, Fit";
-        ZoomPercentInput.SetValue(HavenProperties.Column, 4);
+        ZoomPercentInput.SetValue(HavenProperties.Column, 5);
         ZoomPercentInput.SetValue(HavenProperties.Width, HavenLength.Px(64));
         ZoomPercentInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
         _suppressZoomSync = true;
@@ -538,12 +542,12 @@ internal sealed partial class PresentHavenScene
         StatusBar.Add(ZoomPercentInput);
         ZoomInButton = ActionButton("Present.Zoom.In", "+", ButtonVariant.Ghost, () => ApplyViewScale(SlideCanvas.ViewScale * 1.25d));
         ZoomInButton.Accessibility.AccessibleName = "Zoom in";
-        ZoomInButton.SetValue(HavenProperties.Column, 5);
+        ZoomInButton.SetValue(HavenProperties.Column, 6);
         StatusBar.Add(ZoomInButton);
         ZoomFitButton = ActionButton("Present.Zoom.Fit", "Fit", ButtonVariant.Ghost, () => ApplyViewScale(1d));
         ZoomFitButton.Accessibility.AccessibleName = "Fit to window";
         ZoomFitButton.Accessibility.Description = "Fit slide to window";
-        ZoomFitButton.SetValue(HavenProperties.Column, 6);
+        ZoomFitButton.SetValue(HavenProperties.Column, 7);
         DocumentOmnibar.ConfigureCommand(ZoomFitButton, "fit", "Fit to window");
         StatusBar.Add(ZoomFitButton);
         StageHost.Add(StatusBar);
@@ -1180,12 +1184,16 @@ internal sealed partial class PresentHavenScene
     // the page then opens the format picker for the scoped snapshot.
     private void BuildExportPanel()
     {
-        ExportPanel = OverlayPanel("Present.ExportPanel", 230);
-        // A long compatibility report must not push Export… below the
-        // viewport: cap the panel and scroll its content (same pattern as
-        // AdvancedPanel).
-        ExportPanel.SetValue(HavenProperties.MaxHeight, HavenLength.Px(720));
-        ExportPanel.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
+        // A stage-contained overlay above the narrow rail/inspector drawers
+        // but below the private presenter. The actual available stage height,
+        // not an arbitrary 720px panel, owns the scroll viewport.
+        ExportPanel = OverlayPanel("Present.ExportPanel", 280);
+        ExportPanel.Layout = HavenLayout.Grid;
+        ExportPanel.Columns = "1fr";
+        ExportPanel.Rows = "Auto 1fr Auto";
+        ExportPanel.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Stretch);
+        ExportPanel.SetValue(HavenProperties.Margin, HavenThickness.Parse("12px 12px 12px 0px"));
+        ExportPanel.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
         var heading = new Container { Name = "Present.Export.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
         var title = new HavenText("Export presentation") { Level = TextLevel.H4 };
         title.SetValue(HavenProperties.FontSize, 15d);
@@ -1196,43 +1204,53 @@ internal sealed partial class PresentHavenScene
         close.SetValue(HavenProperties.Column, 1);
         heading.Add(close);
         ExportPanel.Add(heading);
+        _exportBody = new Container { Name = "Present.Export.Body", Layout = HavenLayout.Vertical };
+        _exportBody.SetValue(HavenProperties.Row, 1);
+        _exportBody.SetValue(HavenProperties.MinHeight, HavenLength.Px(0));
+        _exportBody.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
+        _exportBody.SetValue(HavenProperties.Gap, HavenLength.Px(8));
+        ExportPanel.Add(_exportBody);
         ExportScopeSelect = new Select { Name = "Present.Export.Scope", Items = new[] { "All slides", "Selected slide", "Range" } };
         ExportScopeSelect.Accessibility.AccessibleName = "Export slide scope";
         ExportScopeSelect.SelectedIndex = 0;
-        ExportPanel.Add(ExportScopeSelect);
+        _exportBody.Add(ExportScopeSelect);
         ExportFromInput = new Input { Name = "Present.Export.From", Placeholder = "From slide (1-based)" };
         ExportFromInput.Accessibility.AccessibleName = "Export range from slide number";
-        ExportPanel.Add(ExportFromInput);
+        _exportBody.Add(ExportFromInput);
         ExportToInput = new Input { Name = "Present.Export.To", Placeholder = "To slide (1-based)" };
         ExportToInput.Accessibility.AccessibleName = "Export range to slide number";
-        ExportPanel.Add(ExportToInput);
+        _exportBody.Add(ExportToInput);
         ExportNotesToggleButton = ActionButton("Present.Export.IncludeNotes", "Include speaker notes: Off", ButtonVariant.Ghost, () =>
         {
             _exportIncludeNotes = !_exportIncludeNotes;
             ExportNotesToggleButton.Content = $"Include speaker notes: {(_exportIncludeNotes ? "On" : "Off")}";
             ExportNotesToggleButton.SetState(HavenElementState.Selected, _exportIncludeNotes);
         });
-        ExportPanel.Add(ExportNotesToggleButton);
+        _exportBody.Add(ExportNotesToggleButton);
         // viii.1 preflight: the compatibility report for the chosen format is
         // shown here before any derived output is created.
         ExportFormatSelect = new Select { Name = "Present.Export.Format", Items = new[] { "PowerPoint (.pptx)", "9to1 presentation (.9to1p)" } };
         ExportFormatSelect.Accessibility.AccessibleName = "Format to check compatibility for";
         ExportFormatSelect.SelectedIndex = 0;
-        ExportPanel.Add(ExportFormatSelect);
+        _exportBody.Add(ExportFormatSelect);
         ExportCompatibilityText = new HavenText("Compatibility report appears here after checking.") { Name = "Present.Export.Compatibility", Level = TextLevel.Caption };
-        ExportPanel.Add(ExportCompatibilityText);
-        ExportPanel.Add(ActionButton("Present.Export.CheckCompatibility", "Check compatibility", ButtonVariant.Ghost, () =>
+        _exportBody.Add(ExportCompatibilityText);
+        var footer = new Container { Name = "Present.Export.Footer", Layout = HavenLayout.Vertical };
+        footer.SetValue(HavenProperties.Row, 2);
+        footer.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        footer.Add(ActionButton("Present.Export.CheckCompatibility", "Check compatibility", ButtonVariant.Ghost, () =>
         {
             var (scope, from, to) = ReadExportScope();
             var extension = ExportFormatSelect.SelectedIndex == 1 ? ".9to1p" : ".pptx";
             ExportCompatibilityCheckRequested?.Invoke(scope, from, to, _exportIncludeNotes, extension);
         }));
-        ExportPanel.Add(ActionButton("Present.Export.Run", "Export…", ButtonVariant.Primary, () =>
+        footer.Add(ActionButton("Present.Export.Run", "Export…", ButtonVariant.Primary, () =>
         {
             var (scope, from, to) = ReadExportScope();
             SetExportPanelVisible(false);
             ExportWithScopeRequested?.Invoke(scope, from, to, _exportIncludeNotes);
         }));
+        ExportPanel.Add(footer);
         CanvasOverlay.Add(ExportPanel);
     }
 
@@ -1250,6 +1268,8 @@ internal sealed partial class PresentHavenScene
     public void SetExportPanelVisible(bool visible)
     {
         if (ExportPanel is null) return;
+        if (visible && ExportPanel.GetValue<HavenVisibility>(HavenProperties.Visibility) != HavenVisibility.Visible)
+            _exportBody.ScrollY = 0;
         if (visible && StatisticsDocument is { } document)
         {
             ExportFromInput.Text = (StatisticsSlideIndex + 1).ToString();
@@ -1597,7 +1617,7 @@ internal sealed partial class PresentHavenScene
             new PopupMenuItem("Edit shape points", ToggleVectorPointEditing, Enabled: _activeVectorElementId is not null)
         } : Array.Empty<PopupMenuItem>(),
         new PopupMenuItem("Properties", ToggleInspector, IconKey: "sliders"),
-        new PopupMenuItem("Slide assistant", () => AiEditRequested?.Invoke(this, EventArgs.Empty), IconKey: "sparkles"),
+        .. !_sharedAssistantMounted ? new[] { new PopupMenuItem("Slide assistant", () => AiEditRequested?.Invoke(this, EventArgs.Empty), IconKey: "sparkles") } : Array.Empty<PopupMenuItem>(),
         new PopupMenuItem("Design and transitions", ToggleAdvancedPanel, IconKey: "transition"),
         new PopupMenuItem("Presentation options", () => ShowPresentationOptions(anchor), IconKey: "play")
     ]);
@@ -1719,6 +1739,24 @@ internal sealed partial class PresentHavenScene
         var rail = _slideRailVisible ? "216px" : "0px";
         var inspector = _inspectorVisible ? "270px" : "0px";
         WorkspaceHost.Columns = $"{rail} 1fr {inspector}";
+    }
+
+    private void FitNotesHeader(double stageWidth)
+    {
+        if (_notesHeader is null) return;
+        var compact = stageWidth < 620;
+        if (_compactNotesHeader == compact) return;
+        _compactNotesHeader = compact;
+        // Keep all four retained controls and their draft/focus state.
+        // The second row leaves the privacy label an intrinsic Auto track
+        // instead of shrinking it down to characters beside the fixed title.
+        _notesHeader.Columns = compact ? "1fr Auto" : "Auto 1fr 180px Auto";
+        _notesHeader.Rows = compact ? "Auto Auto" : "Auto";
+        NotesCollapseButton.SetValue(HavenProperties.Column, compact ? 1 : 3);
+        _notesPrivate.SetValue(HavenProperties.Row, compact ? 1 : 0);
+        _notesPrivate.SetValue(HavenProperties.Column, 1);
+        SlideTitleInput.SetValue(HavenProperties.Row, compact ? 1 : 0);
+        SlideTitleInput.SetValue(HavenProperties.Column, compact ? 0 : 2);
     }
 
     private void UpdateNotesHeading()

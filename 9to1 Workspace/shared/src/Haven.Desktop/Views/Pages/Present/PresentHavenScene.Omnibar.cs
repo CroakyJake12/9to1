@@ -23,6 +23,8 @@ internal sealed partial class PresentHavenScene
     private double _barWidth = 1280;
     private double _commandSpace;
     private bool _compactPosition;
+    private bool _sharedAssistantMounted;
+    private double _sharedAssistantBottomInset;
     private bool _textSelection;
     private int _selectionCount;
     internal event Action<Action<PresentTextStyle>>? FormatRequested;
@@ -116,8 +118,9 @@ internal sealed partial class PresentHavenScene
         _askSlide.SetValue(HavenProperties.Background, "SurfaceRaised");
         _askSlide.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 16px"));
         _askSlide.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Center);
-        _askSlide.SetValue(HavenProperties.Column, 0);
-        _askSlide.SetValue(HavenProperties.ColumnSpan, 7);
+        // A genuine alternate host subscriber may still use the command,
+        // but it gets its own flow cell rather than spanning the zoom row.
+        _askSlide.SetValue(HavenProperties.Column, 2);
         _askSlide.SetValue(HavenProperties.Shadow, "Card");
         StatusBar.Add(_askSlide);
         ApplyOmnibarWidth(_barWidth);
@@ -173,7 +176,8 @@ internal sealed partial class PresentHavenScene
             ConfigureCommand(_askSlide, "sparkles", "Open the assistant for this slide", label);
         _compactPosition = stage < 795;
         UpdatePositionText();
-        SetContextVisibility(_askSlide, stage >= 465);
+        SetContextVisibility(_askSlide, !_sharedAssistantMounted && stage >= 465);
+        FitNotesHeader(stage);
         SetContextVisibility(PositionText, stage >= 420);
         ConfigureCommand(NotesToggleButton, "notes", _notesVisible ? "Collapse slide notes" : "Show slide notes",
             stage < 720 ? "" : "Slide notes");
@@ -181,7 +185,31 @@ internal sealed partial class PresentHavenScene
         ZoomSlider.SetValue(HavenProperties.Background, "Transparent");
         ZoomSlider.SetValue(HavenProperties.Height, HavenLength.Px(34));
         ZoomSlider.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
-        StatusBar.Columns = stage < 740 ? "Auto 1fr Auto 0px 54px Auto Auto" : "Auto 1fr Auto 120px 64px Auto Auto";
+        var assistantTrack = !_sharedAssistantMounted && stage >= 465 ? "Auto" : "0px";
+        StatusBar.Columns = stage < 740
+            ? $"Auto 1fr {assistantTrack} Auto 0px 54px Auto Auto"
+            : $"Auto 1fr {assistantTrack} Auto 120px 64px Auto Auto";
+    }
+
+    // The shell supplies actual measured collapsed opener clearance; no
+    // independent bar or placement constant exists in this presentation.
+    private double SharedAssistantInset(bool mounted, double? measuredInset) =>
+        !mounted ? 0 : measuredInset is { } value && double.IsFinite(value) && value >= 0
+            ? value : _sharedAssistantBottomInset;
+
+    internal bool SharedAssistantMountMatches(bool mounted, double? measuredInset) =>
+        mounted == _sharedAssistantMounted &&
+        Math.Abs(SharedAssistantInset(mounted, measuredInset) - _sharedAssistantBottomInset) < .001d;
+
+    internal void SetSharedAssistantMount(bool mounted, double? measuredInset)
+    {
+        if (SharedAssistantMountMatches(mounted, measuredInset)) return;
+        var inset = SharedAssistantInset(mounted, measuredInset);
+        _sharedAssistantMounted = mounted;
+        _sharedAssistantBottomInset = inset;
+        var zero = HavenLength.Px(0);
+        Root.SetValue(HavenProperties.Padding, new HavenThickness(zero, zero, zero, HavenLength.Px(inset)));
+        FitSlideAssistant();
     }
 
     private void UpdateOmnibarSelection(PresentElement? single, int count)

@@ -220,7 +220,10 @@ public sealed class PresentFullParityTests
                 $"ExportPanel bottom {scene.ExportPanel.Bounds.Bottom} outside 900px host (panel height {scene.ExportPanel.Bounds.Height})");
             Assert.Contains(scene.ExportPanel.DescendantsAndSelf().OfType<HavenButton>(),
                 button => button.Name == "Present.Export.Run");
-            Assert.Equal(HavenOverflow.Scroll, scene.ExportPanel.GetValue(HavenProperties.Overflow));
+            var body = scene.ExportPanel.DescendantsAndSelf().OfType<Haven.UI.Components.Container>()
+                .Single(container => container.Name == "Present.Export.Body");
+            Assert.Equal(HavenOverflow.Scroll, body.GetValue(HavenProperties.Overflow));
+            Assert.Equal(HavenOverflow.Clip, scene.ExportPanel.GetValue(HavenProperties.Overflow));
         }
         finally
         {

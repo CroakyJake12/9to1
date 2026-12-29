@@ -75,7 +75,10 @@ public sealed partial class PresentPage : UserControl, IDisposable
                 if (_route is null || Scene is null || _disposed || args.NewSize.Width <= 0) return;
                 Scene.UpdateScene(() =>
                 {
-                    _route.ApplyNarrowLayout(args.NewSize.Width < 760);
+                    // With both wide panels the stage loses 486px. Enter
+                    // the existing drawers before the editor/notes become
+                    // unusably narrow, including the 760px desktop minimum.
+                    _route.ApplyNarrowLayout(args.NewSize.Width < 980);
                     _route.ApplyOmnibarWidth(args.NewSize.Width);
                 });
             };

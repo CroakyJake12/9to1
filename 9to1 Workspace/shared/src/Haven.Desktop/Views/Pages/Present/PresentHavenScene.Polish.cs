@@ -250,7 +250,10 @@ internal sealed partial class PresentHavenScene
 
         foreach (var document in materialized)
         {
-            var card = new Container { Name = $"{identityPrefix}.Card.{document.Id:N}", Layout = HavenLayout.Grid, Columns = "2fr 1fr 1fr Auto", Rows = "Auto" };
+            // The title requests the available row width; only its track
+            // may give up space. Fractional metadata tracks would be shrunk
+            // along with it, clipping even a short count and edited date.
+            var card = new Container { Name = $"{identityPrefix}.Card.{document.Id:N}", Layout = HavenLayout.Grid, Columns = "1fr Auto Auto 80px", Rows = "Auto" };
             card.SetValue(HavenProperties.Width, HavenLength.Percent(100));
             card.SetValue(HavenProperties.MinHeight, HavenLength.Px(48));
             card.SetValue(HavenProperties.Background, "SurfaceRaised");
