@@ -30,6 +30,12 @@ public sealed partial class ChatSpaceController
 
     public Task SendAsync(CancellationToken cancellationToken = default) => SubmitAsync(null, cancellationToken, null);
 
+    public void ExplainSendRefusal(string reason)
+    {
+        var view = CurrentView();
+        Change(state => state with { Status = new(reason, ChatSpaceStatusTone.Error, true) }, view);
+    }
+
     public Task SendFromOriginalAsync(Action<Action> originalSource, CancellationToken token) =>
         SubmitAsync(null, token, originalSource ?? throw new ArgumentNullException(nameof(originalSource)));
 
@@ -38,29 +44,42 @@ public sealed partial class ChatSpaceController
     public Task<CollaborativeTurnOutcome?> SendCollaborativeAsync(CollaborativeConversation collaboration,
         IEnumerable<string>? directedParticipantIds = null, bool directedToAllAgents = true,
         CancellationToken cancellationToken = default) =>
-        SubmitTeamAsync(collaboration, directedParticipantIds, directedToAllAgents, null, cancellationToken);
+        SubmitTeamAsync(collaboration, directedParticipantIds, directedToAllAgents, null, cancellationToken, null);
 
     public Task<CollaborativeTurnOutcome?> SendCollaborativeFromOriginalAsync(CollaborativeConversation collaboration,
         IEnumerable<string>? directedParticipantIds, bool directedToAllAgents, Action<Action> originalSource,
-        CancellationToken token) => SubmitTeamAsync(collaboration, directedParticipantIds, directedToAllAgents,
-            originalSource ?? throw new ArgumentNullException(nameof(originalSource)), token);
+        CancellationToken token, ChatCoordinationSnapshot? displayed = null) =>
+        SubmitTeamAsync(collaboration, directedParticipantIds, directedToAllAgents,
+            originalSource ?? throw new ArgumentNullException(nameof(originalSource)), token, displayed);
 
     private async Task<CollaborativeTurnOutcome?> SubmitTeamAsync(CollaborativeConversation collaboration,
         IEnumerable<string>? directedParticipantIds, bool directedToAllAgents, Action<Action>? originalSource,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, ChatCoordinationSnapshot? displayed)
     {
         ArgumentNullException.ThrowIfNull(collaboration);
-        if (State.Composer.IsEditing)
+        var originalView = CurrentView();
+        var input = State.Composer;
+        if (input.IsEditing)
             throw new InvalidOperationException("Finish editing the current message before sending a team turn.");
         var recipients = directedParticipantIds?.ToArray();
-        var coordination = await ReadCoordinationAsync(cancellationToken).ConfigureAwait(false);
-        coordination.DemandRoster(collaboration);
-        var team = new TeamSubmission(collaboration, coordination, recipients, directedToAllAgents);
-        await SubmitAsync(team, cancellationToken, originalSource).ConfigureAwait(false);
-        return team.Outcome;
+        try
+        {
+            var coordination = await ReadCoordinationAsync(cancellationToken).ConfigureAwait(false);
+            displayed?.DemandSameRevision(coordination);
+            coordination.DemandRoster(collaboration);
+            var team = new TeamSubmission(collaboration, coordination, recipients, directedToAllAgents);
+            await SubmitAsync(team, cancellationToken, originalSource, originalView, input).ConfigureAwait(false);
+            return team.Outcome;
+        }
+        catch (InvalidOperationException refusal)
+        {
+            Fail(refusal, originalView);
+            return null;
+        }
     }
 
-    private async Task SubmitAsync(TeamSubmission? team, CancellationToken cancellationToken, Action<Action>? originalSource)
+    private async Task SubmitAsync(TeamSubmission? team, CancellationToken cancellationToken, Action<Action>? originalSource,
+        View? expectedView = null, ChatSpaceComposer? expectedInput = null)
     {
         if (State.Composer.IsEditing && State.Composer.EditingMessageId is { } editId)
         {
@@ -68,7 +87,7 @@ public sealed partial class ChatSpaceController
             await ConfirmEditAsync(editId, cancellationToken).ConfigureAwait(false);
             return;
         }
-        var ensured = await EnsureComposerConversationAsync(cancellationToken).ConfigureAwait(false);
+        var ensured = expectedView ?? await EnsureComposerConversationAsync(cancellationToken).ConfigureAwait(false);
         if (ensured is not { } view) return;
         TurnQueue? queue = null; Submission? submission = null; var start = false;
         try
@@ -81,6 +100,8 @@ public sealed partial class ChatSpaceController
                 if (_mutations.Contains(state.Conversation.Id)) throw new InvalidOperationException("Wait for the current conversation action to finish before sending.");
                 if (_dualModel.IsActive) throw new NotSupportedException("Dual-model execution requires canonical conversation persistence and is not available on this CUI surface yet.");
                 var composer = state.Composer;
+                if (expectedInput is not null && !ReferenceEquals(composer, expectedInput))
+                    throw new InvalidOperationException("The draft or recipients changed. Check the message before sending.");
                 if (string.IsNullOrWhiteSpace(composer.Draft) && composer.Attachments.Count == 0) return state;
                 var model = _modelDescriptors.FirstOrDefault(item => item.Name.Equals(composer.SelectedModelName, StringComparison.OrdinalIgnoreCase))
                     ?? throw new InvalidOperationException("Choose an available model before sending.");
@@ -391,7 +412,8 @@ public sealed partial class ChatSpaceController
                         // Only the current authenticated roster can resolve inherited permissions.
                         ActionMode: originalRequest.ActionMode)
                     {
-                        OriginalSource = originalSource, Coordination = team.Coordination, AttachmentIds = originalRequest.AttachmentIds,
+                        OriginalSource = originalSource, Coordination = team.Coordination,
+                        SelectedTools = item.Composer.Tools, AttachmentIds = originalRequest.AttachmentIds,
                         InputAccepted = originalRequest.InputAccepted
                     };
                     team.Outcome = await _backend.SendCollaborativeAsync(request, team.Roster, progress,

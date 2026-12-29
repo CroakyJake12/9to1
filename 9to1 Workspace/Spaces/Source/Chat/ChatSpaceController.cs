@@ -417,6 +417,34 @@ public sealed partial class ChatSpaceController
             ? owner : throw new InvalidOperationException("The original composer has no admitted draft baseline. Reopen it before editing.");
     }
 
+    public async Task RemoveSelectedToolAsync(ChatSpaceToolReference expected, CancellationToken token)
+    {
+        var view = CurrentView();
+        if (_backend is not IChatSpaceDraftWriteOwner exact || !TryBeginMutation(view)) return;
+        try
+        {
+            ConversationDraftWriteOwner owner;
+            lock (_gate)
+            {
+                if (!Matches(view) || !_state.Composer.Tools.Any(tool => ReferenceEquals(expected, tool))) return;
+                owner = CaptureDraftOwner(view) ?? throw new InvalidOperationException("Reopen the original chat draft.");
+            }
+            // Persist pending edits first. Then remove only the selected ID from
+            // this owner's exact baseline, preserving other tools and attachments.
+            await SaveCurrentDraftAsync(view, token).ConfigureAwait(false);
+            var saved = await exact.RemoveSelectedToolAsync(owner, expected.Id, token).ConfigureAwait(false);
+            if (saved.Disposition != ConversationDraftWriteDisposition.Committed)
+                throw new ConversationDraftConflictException();
+            Change(state => state with
+            {
+                Composer = state.Composer with { Tools = state.Composer.Tools.Where(tool => tool.Id != expected.Id).ToArray() },
+                Status = new("Tool removed from this draft.", ChatSpaceStatusTone.Success, true)
+            }, view);
+        }
+        catch (Exception error) when (error is not OperationCanceledException) { Fail(error, view); }
+        finally { EndMutation(view); }
+    }
+
     private async Task SaveDraftSnapshotAsync(Guid conversationId, Guid? branchId, ChatSpaceComposer composer, CancellationToken token,
         ConversationDraftWriteOwner? originalOwner = null, IReadOnlyList<Guid>? removePending = null)
     {
@@ -498,7 +526,7 @@ public sealed partial class ChatSpaceController
             conversation, _modelDescriptors.Select(item => new ChatSpaceModelChoice(item.Name, item.Name,
                 $"{item.Family} · {item.ParameterSize} · {item.SizeLabel}", item.Capabilities)).ToArray(),
             new(data?.Draft?.Content ?? string.Empty, pending, model, conversation is not null && _turns.ContainsKey(conversation.Id),
-                modelIndex, IsModelSelectionExplicit: modelSelectionExplicit),
+                modelIndex, IsModelSelectionExplicit: modelSelectionExplicit) { Tools = data?.Tools ?? [] },
             new(status, ChatSpaceStatusTone.Success, true), false, _state.Revision + 1, new ChatSpaceLayout("280px 1fr", "1fr", 1, 0, null), locked, _threadSettings, _dualModel, branchIndex);
     }
     private static string? ResolveSelectedModel(string? explicitSelection, ChatSpaceModelInventory inventory)

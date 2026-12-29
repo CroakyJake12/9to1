@@ -181,13 +181,31 @@ public sealed class HavenChatSpaceTurnExecutor(
             request.AttachmentIds, request.ExistingUserInput, options, token).ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<ChatSpaceToolReference>> ResolveDraftToolsAsync(IReadOnlyList<Guid> ids,
+        CancellationToken token)
+    {
+        var definitions = _capabilities is null ? [] :
+            await _capabilities.GetCapabilitiesAsync(token).ConfigureAwait(false);
+        var lookup = definitions.ToLookup(row => row.Id);
+        return Array.AsReadOnly(ids.Select(id =>
+        {
+            var matches = lookup[id].Take(2).ToArray();
+            if (matches.Length != 1) return new ChatSpaceToolReference(id, "", "Unavailable tool", false);
+            var row = matches[0];
+            var available = row.IsEnabled && row.IsAttachable && row.IsAgentUsable &&
+                (row.Platforms & HostPlatform) != 0 &&
+                row.Availability is CapabilityAvailability.Available or CapabilityAvailability.PermissionRequired;
+            return new ChatSpaceToolReference(id, row.Key, row.Name, available);
+        }).ToArray());
+    }
+
     private async Task<(ActiveCapability[] Available, ActiveCapability[] Selected)> ResolveChatToolsAsync(
         ChatSpaceTurnRequest request, CancellationToken token)
     {
         if (request.ActionMode == ChatActionMode.JustChat || request.AttachmentIds.Count != 0 ||
             request.ExistingUserInput is not null || _capabilities is null)
             return ([], []);
-        var references = request.CatalogueReferencesJson is { } json ? DraftCatalogue.Read(json) ??
+        var references = request.CatalogueReferencesJson is { } json ? ChatDraftCatalogue.Read(json) ??
             throw new InvalidOperationException("Review the attached tools in the original chat.") : null;
         var ids = references?.Capabilities.ToHashSet() ?? [];
         var definitions = await _capabilities.GetCapabilitiesAsync(token).ConfigureAwait(false);

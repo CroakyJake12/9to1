@@ -709,6 +709,18 @@ public sealed partial class ChatSessionService(
                 expectedBranchId is { } explicitBranch && explicitBranch != admittedInput.BranchId)
                 throw new InvalidOperationException("Exact input admission requires the original normal persisted Chat input and acknowledgement.");
             ConversationPresentationReader.DemandSameScope(admittedInput.Conversation, conversation);
+            if (ordinaryOriginal is not null && conversations is IConversationCoordinationSource { Coordination: { } coordinator })
+            {
+                var branch = admittedInput.BranchId;
+                var saved = await ordinaryOriginal.Read(() =>
+                    coordinator.ReadCoordinationAsync(conversation, branch, cancellationToken), cancellationToken)
+                    .ConfigureAwait(false);
+                admittedInput.Coordination?.DemandSameRevision(saved);
+                if (!saved.IsSingleModel)
+                    throw new InvalidOperationException("This chat now uses a team. Open the current roster before sending.");
+                admittedInput = new PersistedChatInputIntent(conversation, branch, admittedInput.AttachmentIds)
+                    { Coordination = saved };
+            }
             branchAttachmentIds = admittedInput.AttachmentIds;
         }
         else if (inputAdmission is not null)

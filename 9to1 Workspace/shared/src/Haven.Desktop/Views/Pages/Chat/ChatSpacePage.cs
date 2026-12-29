@@ -86,7 +86,9 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         ChatComposerCuiView? composerView = null;
         composerView = new ChatComposerCuiView(new ChatSpaceComposerSource(
             () => _controller.State, DispatchAsync, () => composerView!.Input,
-            () => _controller.CanStopActiveResponse));
+            () => _controller.CanStopActiveResponse, DeliveryRefusal, _controller.ExplainSendRefusal,
+            () => (_mode, _coordination?.Roster?.TeamId, _coordination?.Roster?.Revision, _draftDirty)));
+        _bindings.BindDeliveryGate(() => DeliveryRefusal() is null);
         _composerView = composerView;
         _composerView.BindFileDrop(files => DispatchAsync("chat.attach", new DroppedFiles(files)));
         _permissionCard = new(new ChatPermissionCardBindings(CurrentTeamPermission, ResolveTeamPermissionAsync));
@@ -263,6 +265,29 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     public bool TryGetItemValue(object item, string path, out object? value) => _bindings.TryGetItemValue(item, path, out value);
     public bool TrySetItemValue(object item, string path, object? value) => _bindings.TrySetItemValue(item, path, value);
 
+    private string? DeliveryRefusal()
+    {
+        var state = _controller.State;
+        if (state.IsLoading || _savingCoordination) return "Wait for the chat to finish opening or saving.";
+        if (state.IsSafetyLocked) return "This chat is locked.";
+        if (state.Composer.IsEditing) return null;
+        if (state.Composer.Tools.Any(tool => !tool.Available))
+            return "Review or remove the unavailable tools before sending.";
+        if (_mode != ChatConversationMode.SingleModel)
+        {
+            if (_draftDirty || !IsModeAlignedWithSavedRoster ||
+                _coordination is not { IsSingleModel: false } shown || shown.Conversation.Id != state.Conversation?.Id ||
+                shown.BranchId != state.Conversation?.CurrentBranchId)
+                return "Choose and save the roster before sending.";
+            if (state.Composer.IsSending) return "Wait for the team to finish before sending again.";
+            if (string.IsNullOrWhiteSpace(state.Composer.Draft) && state.Composer.Attachments.Count > 0)
+                return "Add a message so the team knows what to do with the attachment.";
+        }
+        else if (_coordination is { IsSingleModel: false }) return "Wait for Single Model to finish opening.";
+        return string.IsNullOrWhiteSpace(state.Composer.SelectedModelName)
+            ? "Choose an available model before sending." : null;
+    }
+
     public bool? IsActionAvailable(string command)
     {
         return HostedMutationAvailable() && _bindings.IsActionAvailable(command) == true;
@@ -325,19 +350,41 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 foreach (var candidate in paths)
                     await original.AwaitAsync(InvokeOriginalSource(() => _controller.AddAttachmentAsync(candidate, token))).ConfigureAwait(false);
                 break;
+            case "chat.remove-tool" when parameter is ChatSpaceToolReference tool:
+                await original.AwaitAsync(InvokeOriginalSource(() => _controller.RemoveSelectedToolAsync(tool, token))).ConfigureAwait(false);
+                break;
             case "chat.remove-attachment" when parameter is Guid attachmentId:
                 await original.AwaitAsync(InvokeOriginalSource(() => _controller.RemoveAttachmentAsync(attachmentId, token))).ConfigureAwait(false);
                 break;
             case "chat.send":
-                await original.AwaitAsync(InvokeOriginalSource(() => _controller.SendFromOriginalAsync(original.RunAcceptedSourceCallback, token))).ConfigureAwait(false);
-                break;
             case "chat.send-collaborative":
                 {
-                    var collaboration = await ResolveCollaborativeRosterAsync(parameter, token).ConfigureAwait(false);
+                    // The main composer (Enter and arrow) and the roster action have
+                    // one delivery decision. Never treat an unconfirmed team as Single.
+                    if (DeliveryRefusal() is { } reason)
+                    {
+                        _controller.ExplainSendRefusal(reason);
+                        break;
+                    }
+                    if (command == "chat.send" &&
+                        (_controller.State.Composer.IsEditing || _mode == ChatConversationMode.SingleModel))
+                    {
+                        await original.AwaitAsync(InvokeOriginalSource(() =>
+                            _controller.SendFromOriginalAsync(original.RunAcceptedSourceCallback, token))).ConfigureAwait(false);
+                        break;
+                    }
+                    if (_controller.State.Composer.IsEditing || _mode == ChatConversationMode.SingleModel ||
+                        _coordination is not { IsSingleModel: false, Roster: not null } shown ||
+                        _activeRoster is not { } collaboration)
+                    {
+                        _controller.ExplainSendRefusal("Choose and save the roster before sending.");
+                        break;
+                    }
+                    shown.DemandRoster(collaboration);
                     var (directed, toAll) = ResolveCollaborativeTargets(collaboration, parameter);
                     await original.AwaitAsync(InvokeOriginalSource(() =>
                         _controller.SendCollaborativeFromOriginalAsync(collaboration, directed, toAll,
-                            original.RunAcceptedSourceCallback, token))).ConfigureAwait(false);
+                            original.RunAcceptedSourceCallback, token, shown))).ConfigureAwait(false);
                 }
                 break;
             case "chat.set-mode" when parameter is string modeKey:
@@ -624,8 +671,17 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         }
     }
 
-    private void OnBindingsPropertyChanged(object? sender, PropertyChangedEventArgs args) =>
+    private void OnBindingsPropertyChanged(object? sender, PropertyChangedEventArgs args)
+    {
         PropertyChanged?.Invoke(this, args);
+        if (_work.IsRetiring || _composerView is null) return;
+        var current = (_mode, _coordination?.Roster?.Revision, _draftDirty, _savingCoordination);
+        if (current == _composerDelivery) return;
+        _composerDelivery = current;
+        _composerView.RefreshSurface();
+    }
+
+    private (ChatConversationMode Mode, long? Revision, bool Dirty, bool Saving) _composerDelivery;
 
     private void OwnNestedOriginalSource(Action callback) =>
         InvokeOriginalSource(() => { callback(); return true; });

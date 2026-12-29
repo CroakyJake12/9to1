@@ -206,8 +206,13 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         var conversation = await RequireConversationAsync(conversationId, cancellationToken).ConfigureAwait(false);
         var snapshot = await presentationReader.ReadAsync(conversation,
             token => RequireConversationAsync(conversationId, token), cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<ChatSpaceToolReference> tools = [];
+        if (snapshot.Draft?.CatalogueReferencesJson is { } saved &&
+            ChatDraftCatalogue.Read(saved) is { Capabilities.Length: > 0 } catalogue)
+            tools = await turns.ResolveDraftToolsAsync(catalogue.Capabilities.Distinct().ToArray(), cancellationToken)
+                .ConfigureAwait(false);
         return new(snapshot.Conversation, snapshot.Messages, snapshot.Attachments, snapshot.Branches, snapshot.Draft)
-        { PresentationSnapshot = snapshot };
+        { PresentationSnapshot = snapshot, Tools = tools };
     }
 
     public async Task DemandPresentationCurrentAsync(ChatSpaceConversationData data, bool requireDraftRevision, CancellationToken cancellationToken)
@@ -223,8 +228,16 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
 
     public bool SupportsExactDraftWrites => production is IConversationDraftCompareExchangeRepository;
 
-    public async Task<ConversationDraftWriteReceipt> SaveOwnedDraftAsync(ConversationDraftWriteOwner owner,
+    public Task<ConversationDraftWriteReceipt> SaveOwnedDraftAsync(ConversationDraftWriteOwner owner,
         string content, IReadOnlyList<Guid> attachmentIds, IReadOnlyList<Guid> removePendingAttachmentIds,
+        CancellationToken cancellationToken) =>
+        ChangeDraftAsync(owner, content, attachmentIds, removePendingAttachmentIds, null, cancellationToken);
+
+    public Task<ConversationDraftWriteReceipt> RemoveSelectedToolAsync(ConversationDraftWriteOwner owner,
+        Guid toolId, CancellationToken token) => ChangeDraftAsync(owner, "", [], [], toolId, token);
+
+    private async Task<ConversationDraftWriteReceipt> ChangeDraftAsync(ConversationDraftWriteOwner owner, string content,
+        IReadOnlyList<Guid> attachmentIds, IReadOnlyList<Guid> removePendingAttachmentIds, Guid? removeTool,
         CancellationToken cancellationToken)
     {
         if (production is not IConversationDraftCompareExchangeRepository exact)
@@ -238,6 +251,8 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
             if (removePendingAttachmentIds.Count != 0)
                 await EnsureMayActAsync(id, "chat.remove-attachment", token).ConfigureAwait(false);
         }
+        if (removeTool is { } tool)
+            return await owner.RemoveSelectedToolAsync(exact, tool, Admit, RequireActiveSpaceAsync, cancellationToken).ConfigureAwait(false);
         return await owner.CommitAsync(exact, content, attachmentIds, null, preserveCatalogueReferences: true,
             removePendingAttachmentIds, Admit, RequireActiveSpaceAsync, cancellationToken).ConfigureAwait(false);
     }
@@ -350,6 +365,14 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
             throw new InvalidOperationException("A submitted attachment is no longer owned by this conversation.");
         if (request.ExistingUserInput is not null)
             throw new InvalidOperationException("Existing input is admitted only by the canonical regeneration action.");
+        if (turns.RequiresOriginalSource)
+        {
+            if (request.OriginalSource is null || request.BranchId is not { } branch)
+                throw new InvalidOperationException("This message requires its active chat window and branch.");
+            if (actual.Conversation is { Mode: HavenMode.Chat, Kind: ConversationKind.Chat, IsTemporary: false } &&
+                !(await ReadCoordinationAsync(actual.Conversation, branch, cancellationToken).ConfigureAwait(false)).IsSingleModel)
+                throw new InvalidOperationException("The team changed. Review its roster before sending.");
+        }
         await RequireCurrentModelPolicyAsync(model, cancellationToken).ConfigureAwait(false);
         await turns.ExecuteAsync(request with
         {
@@ -386,9 +409,18 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         current.DemandRoster(collaboration);
         if (current.BranchId != request.BranchId)
             throw new InvalidOperationException("The team and draft no longer share the same branch.");
+        // A saved tool reference is a request, never a grant. Intersect it with
+        // the caller ceiling and each role's current protected catalogue.
+        if (actual.Tools.Any(tool => !tool.Available) ||
+            !actual.Tools.SequenceEqual(request.SelectedTools))
+            throw new InvalidOperationException("The tools attached to this draft changed. Review them before sending.");
+        var grant = request.ToolGrant;
+        if (actual.Tools.Count > 0)
+            grant = actual.Tools.Where(tool => grant is null || grant.Contains(tool.Key))
+                .Select(tool => tool.Key).ToHashSet(StringComparer.Ordinal);
         return await turns.ExecuteCollaborativeAsync(request with
         {
-            Conversation = actual.Conversation, Model = model, Coordination = current,
+            Conversation = actual.Conversation, Model = model, Coordination = current, ToolGrant = grant,
             EligibleModels = Array.AsReadOnly(inventory.Models.ToArray())
         },
             collaboration, progress, cancellationToken).ConfigureAwait(false);

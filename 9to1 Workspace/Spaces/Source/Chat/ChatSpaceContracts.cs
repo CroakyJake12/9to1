@@ -97,6 +97,8 @@ public sealed record ChatSpaceLayout(
     int ConversationRow = 0,
     double? RecentHeight = null);
 
+public sealed record ChatSpaceToolReference(Guid Id, string Key, string Name, bool Available);
+
 public sealed record ChatSpaceComposer(
     string Draft,
     IReadOnlyList<MessageAttachment> Attachments,
@@ -107,6 +109,7 @@ public sealed record ChatSpaceComposer(
     Guid? EditingMessageId = null,
     bool IsModelSelectionExplicit = false)
 {
+    public IReadOnlyList<ChatSpaceToolReference> Tools { get; init; } = [];
     public bool CanSend =>
         !string.IsNullOrWhiteSpace(SelectedModelName) &&
         (!string.IsNullOrWhiteSpace(Draft) || Attachments.Count > 0);
@@ -198,6 +201,7 @@ public sealed record ChatSpaceCollaborativeTurnRequest(
     public Action<Action>? OriginalSource { get; init; }
     public ChatCoordinationSnapshot? Coordination { get; init; }
     public IReadOnlyList<ModelDescriptor> EligibleModels { get; init; } = [];
+    public IReadOnlyList<ChatSpaceToolReference> SelectedTools { get; init; } = [];
     public IReadOnlyList<Guid> AttachmentIds { get; init; } = [];
     public Func<ChatMessage, CancellationToken, Task>? InputAccepted { get; init; }
 }
@@ -209,6 +213,8 @@ public sealed record ChatSpaceCollaborativeTurnRequest(
 public interface IChatSpaceTurnExecutor
 {
     bool RequiresOriginalSource => false;
+    Task<IReadOnlyList<ChatSpaceToolReference>> ResolveDraftToolsAsync(IReadOnlyList<Guid> ids, CancellationToken token) =>
+        throw new NotSupportedException("This host cannot resolve the saved tools.");
     Task ExecuteAsync(ChatSpaceTurnRequest request, IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken);
 
     /// <summary>Executes one collaborative (Multi-Agent/Team) text turn through the canonical
@@ -321,6 +327,7 @@ public sealed record ChatSpaceConversationData(
     // Actual backend data retains the original admitted snapshot rather than
     // claiming an order/branch receipt based on independently supplied lists.
     public ConversationPresentationSnapshot? PresentationSnapshot { get; init; }
+    public IReadOnlyList<ChatSpaceToolReference> Tools { get; init; } = [];
 }
 
 /// <summary>Optional original actual backend publication boundary. Older injected
@@ -334,6 +341,9 @@ public interface IChatSpacePresentationSnapshotOwner
 /// composer was loaded. Legacy injected backends keep their original contract.</summary>
 public interface IChatSpaceDraftWriteOwner
 {
+    Task<ConversationDraftWriteReceipt> RemoveSelectedToolAsync(ConversationDraftWriteOwner owner,
+        Guid toolId, CancellationToken token) =>
+        throw new NotSupportedException("This host cannot remove a saved tool.");
     bool SupportsExactDraftWrites { get; }
     Task<ConversationDraftWriteReceipt> SaveOwnedDraftAsync(ConversationDraftWriteOwner owner, string content,
         IReadOnlyList<Guid> attachmentIds, IReadOnlyList<Guid> removePendingAttachmentIds, CancellationToken cancellationToken);

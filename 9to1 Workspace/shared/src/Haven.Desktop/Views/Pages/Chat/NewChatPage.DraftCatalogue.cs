@@ -1,23 +1,8 @@
 using System.Text.Json;
+using Haven.Application;
 using Haven.Core;
 
 namespace Haven.Desktop.Views.Pages.Chat;
-
-// Only durable catalogue IDs travel with a draft. Live tab content and
-// permission decisions must never be reconstructed from draft text.
-internal sealed record DraftCatalogue(Guid? Specialist, Guid[] Instructions, Guid[] Apps, Guid[] Capabilities)
-{
-    internal static DraftCatalogue? Read(string json)
-    {
-        if (json.Length > 65536) return null;
-        try
-        {
-            return JsonSerializer.Deserialize<DraftCatalogue>(json) is
-                { Apps: not null, Instructions: not null, Capabilities: not null } current ? current : null;
-        }
-        catch (JsonException) { return null; }
-    }
-}
 
 public sealed partial class NewChatPage
 {
@@ -33,7 +18,7 @@ public sealed partial class NewChatPage
         var snapshot = _taskAttachments.Snapshot();
         if (_activeAgent is null && _activeInstructions.Count == 0 && snapshot.ExplicitAppIds.Count == 0 &&
             snapshot.Capabilities.Count == 0) return null;
-        return JsonSerializer.Serialize(new DraftCatalogue(_activeAgent?.Id,
+        return JsonSerializer.Serialize(new ChatDraftCatalogue(_activeAgent?.Id,
             _activeInstructions.Select(item => item.Id).ToArray(),
             snapshot.Apps.Where(item => snapshot.ExplicitAppIds.Contains(item.Id)).Select(item => item.Id).ToArray(),
             snapshot.Capabilities.Select(item => item.Id).ToArray()));
@@ -91,7 +76,7 @@ public sealed partial class NewChatPage
         if (!_catalogueReady || !_restoreCatalogueWhenReady || _conversation.IsTemporary ||
             _draftCatalogueOwner != _conversation.Id || _draftCatalogue is not { } json) return;
         _restoreCatalogueWhenReady = false;
-        var saved = DraftCatalogue.Read(json);
+        var saved = ChatDraftCatalogue.Read(json);
         if (saved is null)
         {
             _scene.SetStatus("Some saved references couldn’t be read. Review your draft before sending.");
