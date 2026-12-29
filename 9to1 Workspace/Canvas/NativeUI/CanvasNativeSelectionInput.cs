@@ -70,11 +70,9 @@ public sealed class CanvasNativeSelectionInput : ICanvasSelectionInput, IDisposa
     public void ChooseTarget(int direction)
     {
         RequireCapture();
-        var strokes = _snapshot!.Strokes;
-        if (strokes.Count == 0) { ClearSelection("There are no visible mapped strokes to select."); return; }
-        var index = _target is { } id ? strokes.ToList().FindIndex(value => value.StrokeId == id) : -1;
-        index = index < 0 ? (direction < 0 ? strokes.Count - 1 : 0) : (index + (direction < 0 ? -1 : 1) + strokes.Count) % strokes.Count;
-        SetTarget(strokes[index].StrokeId);
+        if (_snapshot!.Cycle(_target, direction) is not { } entry)
+        { ClearSelection("There are no visible mapped strokes to select."); return; }
+        SetTarget(entry.StrokeId);
     }
     public void ClearTarget() { RequireCapture(); CancelGesture(); ClearSelection("Selection cleared. The document is unchanged."); }
     public void AdjustMove(double deltaX, double deltaY)

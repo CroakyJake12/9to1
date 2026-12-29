@@ -8,6 +8,10 @@ public interface ICanvasEraserInput
     bool HasSubmittedOperation {get;}
     bool CanCapture {get;}
     bool HasTarget {get;}
+    // Target metadata only (not a tool or write grant). Existing callers
+    // retain their earlier contract; the native implementation supplies
+    // exact current target editability and the caller still gates capture.
+    bool CanDeleteChosenTarget => HasTarget;
     string TargetSummary {get;}
     string Status {get;}
     void ChooseTarget(int direction);

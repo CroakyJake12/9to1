@@ -162,8 +162,8 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
             "CanWholeErase" => EraserOptionAvailable("9to1.Canvas.Erase.Whole"),
             "CanPartialErase" => EraserOptionAvailable("9to1.Canvas.Erase.Partial"),
             "CanEditEraser" => _eraser?.CanCapture==true && _tools?.EraserOptions.Mode==CanvasEraserMode.Natural,
-            "CanChooseEraseTarget" => _eraser?.CanCapture==true && _tools?.EraserOptions.Mode==CanvasEraserMode.Quick,
-            "CanEraseChosenTarget" => _eraser?.CanCapture==true && _eraser.HasTarget && _tools?.EraserOptions.Mode==CanvasEraserMode.Quick,
+            "CanChooseEraseTarget" => EraserOptionAvailable("9to1.Canvas.Erase.Next"),
+            "CanEraseChosenTarget" => EraserOptionAvailable("9to1.Canvas.Erase.Chosen"),
             "EraseTargetSummary" => _eraser?.TargetSummary ?? "No stroke chosen",
             "EraseInputStatus" => _eraser?.Status ?? "Eraser input is unavailable",
             "PenOptionsVisible" => _tools?.Selected is CanvasPrimaryTool.Pen or CanvasPrimaryTool.Insert,
@@ -426,7 +426,8 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
     {
         if(_snapshot is null || _tools is null || _tools.Selected!=CanvasPrimaryTool.Eraser || _eraser?.HasSubmittedOperation==true)return false;
         if(command is "9to1.Canvas.Erase.Previous" or "9to1.Canvas.Erase.Next")return _eraser?.CanCapture==true && _tools.EraserOptions.Mode==CanvasEraserMode.Quick;
-        if(command=="9to1.Canvas.Erase.Chosen")return _eraser?.CanCapture==true && _eraser.HasTarget && _tools.EraserOptions.Mode==CanvasEraserMode.Quick;
+        if(command=="9to1.Canvas.Erase.Chosen")return _eraser?.CanCapture==true && _eraser.HasTarget &&
+            _eraser.CanDeleteChosenTarget && _tools.EraserOptions.Mode==CanvasEraserMode.Quick;
         if(command is not ("9to1.Canvas.Erase.Natural" or "9to1.Canvas.Erase.Quick" or "9to1.Canvas.Erase.Whole" or "9to1.Canvas.Erase.Partial" or "9to1.Canvas.Erase.Narrower" or "9to1.Canvas.Erase.Wider"))return false;
         if((command is "9to1.Canvas.Erase.Narrower" or "9to1.Canvas.Erase.Wider") && _tools.EraserOptions.Mode!=CanvasEraserMode.Natural)return false;
         return _tools.EraserCapability(ProposedEraserOptions(command)).Available;

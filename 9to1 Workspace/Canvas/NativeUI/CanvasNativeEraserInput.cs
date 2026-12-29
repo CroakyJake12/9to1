@@ -17,25 +17,21 @@ public sealed class CanvasNativeEraserInput : ICanvasEraserInput, IDisposable
     private CanvasEraserOptions? _capturedOptions;
     private (Guid ArtifactId,Guid RevisionId)? _captured;
     private Avalonia.Point _press;
-    private Guid? _target;
+    private CanvasStrokeSelectionSnapshot? _targets;
+    private CanvasStrokeSelectionEntry? _target;
     private bool _retiring;
     private bool _disposed,_submitting,_submitted,_releasing;
     public event EventHandler? Changed;
     public string Status {get;private set;}="Choose Natural or Quick erasing, then review each change in Home.";
     public bool HasSubmittedOperation=>_submitted;
-    public bool HasTarget=>_target is not null;
-    public string TargetSummary
-    {
-        get
-        {
-            if(_target is not {} id)return "No stroke chosen";
-            var page=_document.Snapshot.Pages[0];var stroke=page.Strokes.Single(value=>value.StrokeId==id);
-            var layer=page.Layers.Single(value=>value.LayerId==stroke.LayerId);
-            var color=stroke.ResolvedBrushProperties.Color.ToUpperInvariant() switch
-            {"#FF000000"=>"black","#FFFF0000"=>"red","#FF0000FF"=>"blue",var other=>other};
-            return $"Stroke {page.StrokeOrder.IndexOf(id)+1} of {page.StrokeOrder.Count}, {color}, width {stroke.ResolvedBrushProperties.BaseWidth}, {layer.Name}{(layer.IsLocked ? ", locked" : "")}";
-        }
-    }
+    // Selection and Quick Eraser keep separate transient chosen targets, but
+    // both describe the same revision-bound native donor entries. A stale or
+    // retired target can never re-enable the action.
+    public bool HasTarget => !_retiring && !_disposed && _target is not null && _targets is { } snapshot &&
+        _context.Identity == (snapshot.ArtifactId, snapshot.RevisionId) &&
+        _document.Identity == (snapshot.ArtifactId, snapshot.RevisionId);
+    public bool CanDeleteChosenTarget => HasTarget && _target!.CanDelete;
+    public string TargetSummary => HasTarget ? _target!.Summary : "No stroke chosen";
     public bool CanCapture=>!_retiring&&!_disposed&&!_submitting&&!_submitted&&_tools.Selected==CanvasPrimaryTool.Eraser&&_tools.Capability(CanvasPrimaryTool.Eraser).Available&&_context.Capability(_document,_tools.EraserOptions).Available;
     public CanvasNativeEraserInput(CanvasNativeViewport viewport,CanvasRnoteDocument document,CanvasToolState tools,CanvasNativeEraserContext context)
     {
@@ -47,19 +43,38 @@ public sealed class CanvasNativeEraserInput : ICanvasEraserInput, IDisposable
     }
     public void ChooseTarget(int direction)
     {
-        if(!CanCapture || _tools.EraserOptions.Mode!=CanvasEraserMode.Quick) throw new NotSupportedException("Choose Quick erasing on a writable mapped document.");
-        var ids=_document.Snapshot.Pages[0].StrokeOrder;
-        if(ids.Count==0) { _target=null;Status="There are no strokes to choose.";Changed?.Invoke(this,EventArgs.Empty);return; }
-        var index=_target is {} target ? ids.IndexOf(target) : -1;
-        index=index<0 ? (direction<0 ? ids.Count-1 : 0) : (index+(direction<0 ? -1 : 1)+ids.Count)%ids.Count;
-        _target=ids[index];Status=TargetSummary;Changed?.Invoke(this,EventArgs.Empty);
+        if (!CanCapture || _tools.EraserOptions.Mode != CanvasEraserMode.Quick)
+            throw new NotSupportedException("Choose Quick erasing on a writable mapped document.");
+        // Preserve the stronger Quick capability gate above (all donor
+        // identities, order, visibility and support). Only then borrow the
+        // existing read-only selection projection of the exact revision.
+        var identity = _context.Identity;
+        if (_targets is not { } snapshot || (snapshot.ArtifactId, snapshot.RevisionId) != identity)
+        {
+            _target = null;
+            snapshot = _document.CaptureStrokeSelection(identity.RevisionId);
+            if ((snapshot.ArtifactId, snapshot.RevisionId) != identity)
+                throw new InvalidOperationException("The Canvas revision changed before stroke targeting.");
+            _targets = snapshot;
+        }
+        if (_document.Identity != identity || !CanCapture || _tools.EraserOptions.Mode != CanvasEraserMode.Quick)
+            throw new NotSupportedException("The Quick eraser context changed; reopen the current revision.");
+        _target = snapshot.Cycle(_target?.StrokeId, direction);
+        Status = _target is null ? "There are no strokes to choose." : _target.Summary;
+        Changed?.Invoke(this, EventArgs.Empty);
     }
-    public async Task RequestChosenTargetAsync(CancellationToken cancellationToken=default)
+
+    public async Task RequestChosenTargetAsync(CancellationToken cancellationToken = default)
     {
-        if(!CanCapture || _tools.EraserOptions.Mode!=CanvasEraserMode.Quick || _target is not {} id)
+        if (!CanCapture || _tools.EraserOptions.Mode != CanvasEraserMode.Quick ||
+            !HasTarget || _target is not { } target)
             throw new NotSupportedException("Choose an exact stroke first.");
-        var intent=_context.CaptureTarget(id); // locked/invalid targets refuse before any Home request.
-        await SubmitAsync(token=>_context.RequestTarget(intent,token),cancellationToken);
+        if (!target.CanDelete)
+            throw new InvalidOperationException("The chosen item is locked or unavailable for deletion.");
+        // Preserve the independently admitted original Home/Files edit
+        // authority. The typed target observation alone grants no mutation.
+        var intent = _context.CaptureTarget(target.StrokeId);
+        await SubmitAsync(token => _context.RequestTarget(intent, token), cancellationToken);
     }
     private void Pressed(object? sender,PointerPressedEventArgs args)
     {
