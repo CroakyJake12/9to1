@@ -140,3 +140,52 @@ key version/CAS, dual-GPU runtime/slot qualification and full
 legacy edit-owner migration remain OPEN. Android resource linkage is
 static only unless a supported actual platform build/interaction is
 performed. No full UI audit acceptance until rendered interactions.
+
+## Actual scoped native verification (02:15–02:22 UTC)
+
+Exact source 85bd35c6d710f88f0900c0808faff833d2f4acea guarded generic
+desktop Release exit 0, 172.6 seconds, minimum available 18,286 MiB
+(8192 floor), 0 errors and existing WebRtcVadSharp warning. SDK released
+before testing; no second compile. Actual app in fresh isolated owner-only
+profile, private Xvfb display :29681 then :29682, network namespace only
+DOWN loopback with no routes, nonexistent local Dulche socket, no model
+or live provider/account/GPU. Actual local first run chose continue
+without downloading.
+
+- Native Home → Settings → AI Connections rendered all three exact
+  registered default incoming provider records as Not connected, with
+  metadata-only status and separate outgoing External inference clients
+  showing Local service unavailable/No endpoint reported. Metadata
+  Refresh and Theme → Connections return succeeded. No edit/test form or
+  automatically instantiated legacy provider panel. Both real management
+  and Models/Dulche navigation controls visibly exist; deliberately did
+  not activate them because their existing source enumerates provider
+  catalogues automatically. No real provider requests.
+- First normal app close exit 0. Cold same private profile started on
+  Explore without onboarding. An attempted typed exact internal address
+  unexpectedly resulted in Library search /settings/settings-providers;
+  direct omnibox route is NOT verified (cause unestablished). Actual
+  Settings rail → Connections opened successfully with same default
+  unconfigured rows and outgoing unavailable. Cold normal close exit 0.
+  Both private displays stopped; private provider settings file and backup
+  absent. No stored credentials or private profile contents inspected.
+- Metadata-only route receipts first/cold have actual Haven MVID
+  dc593728-524c-466a-ab36-45ac8ada0664, shell UnifiedWorkspaceHost,
+  routeCategory Browse, status unknown (no-current-mounted-registered-owner).
+  This existing receipt does not independently identify Home Settings'
+  actual mounted sub-route; screenshots/real interactions are the
+  evidence, not a misrepresented route receipt.
+- Actual visual discrepancy: new centered 720-width model overview
+  aligns differently from the left-aligned existing full Settings sections
+  (P2 polish). Existing outgoing Enable/Create credential appear enabled
+  while local service unavailable; unchanged earlier affordance issue,
+  not activated. No full visual score or full legacy migration acceptance.
+  Populated actor/foreign/legacy metadata fixture, actual old management
+  and Models navigation, provider writes/probes and CAS/pinned transport,
+  Android native and dual-GPU qualification remain open.
+
+Durable owner-only evidence:
+~/.local/state/9to1-operations/terra-settings-connections-20261229-evidence/85bd35c6d/
+contains actual build guard/assembly and source hashes, private namespace
+and exit receipts, screenshot sequence, capture/launch scripts, limited
+route metadata and checked SHA256SUMS. No credential/profile records copied.
