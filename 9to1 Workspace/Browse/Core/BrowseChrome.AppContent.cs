@@ -150,7 +150,11 @@ public sealed partial class BrowseChrome
         ThrowIfCannotAccept();
         if (_tabs.Sum(item => item.AppOwners.Count) >= 128)
             throw new InvalidOperationException("Browse retains unresolved original app owners. Retire this host before opening another app.");
-        var request = new BrowseAppContentRequest(tab.Id, address, tab.ProfileId, tab.Privacy);
+        var request = new BrowseAppContentRequest(tab.Id, address, tab.ProfileId, tab.Privacy)
+        {
+            BoardPageRestoreHint = _tabSessionPersistence is not null && tab.Privacy == BrowserTabPrivacy.Standard &&
+                tab.BoardPageRestoreHint is { } hint && hint.Matches(tab.Id, tab.ProfileId, address) ? hint : null
+        };
         IBrowseAppContentSession? session;
         try
         {
@@ -216,10 +220,12 @@ public sealed partial class BrowseChrome
             return Publish();
         }, cancellationToken);
 
-    private static void ApplyAppContent(TabRuntime tab, AppContentAddress address, AppContentOwner? owner)
+    private void ApplyAppContent(TabRuntime tab, AppContentAddress address, AppContentOwner? owner)
     {
         tab.ExpiredRestoredStacksFile = false;
         tab.AppOwner = owner; tab.Address = owner?.Session.Address ?? address;
+        tab.BoardPageRestoreHint = owner is not null ? CaptureBoardPageHint(tab, owner.Session, tab.Address)
+            : tab.BoardPageRestoreHint is { } retained && retained.Matches(tab.Id, tab.ProfileId, tab.Address) ? retained : null;
         tab.NativePage = Haven.Browser.BrowserNativePage.None;
         tab.Title = owner?.Session.Title ?? (IsHomeAddress(address) ? "Home" : address == NewTabAddress ? "New tab" : FormatAuthorityTitle(address.Authority));
         tab.IconKey = owner?.Session.IconKey ?? (IsHomeAddress(address) ? "home" : "apps");
@@ -230,11 +236,22 @@ public sealed partial class BrowseChrome
         if (owner is not null) owner.Published = true;
     }
 
+    private BoardPageRestoreHint? CaptureBoardPageHint(TabRuntime tab,
+        IBrowseAppContentSession session, AppContentAddress address)
+    {
+        if (_tabSessionPersistence is null || address.Namespace != AppContentNamespace.NativeApp || address.Authority != "boards" ||
+            tab.Privacy != BrowserTabPrivacy.Standard || !session.IsPublicationCurrent ||
+            session is not IBrowseBoardPageRestoreSource source) return null;
+        var hint = source.BoardPageRestoreHint;
+        return hint is not null && hint.Matches(tab.Id, tab.ProfileId, address) &&
+            session.IsPublicationCurrent && session.Address == address ? hint : null;
+    }
+
     private void ObserveAppContentState(TabRuntime tab, AppContentOwner owner)
     {
         if (_nativeRetiring || _disposed || !owner.Published || !ReferenceEquals(tab.AppOwner, owner) || !_tabs.Contains(tab)) return;
         var session = owner.Session;
-        var persistedBefore = (tab.Address.Value, tab.Title);
+        var persistedBefore = (tab.Address.Value, tab.Title, tab.BoardPageRestoreHint);
         if (!session.IsPublicationCurrent)
         {
             tab.EngineState = BrowseEngineState.Unsupported;
@@ -245,14 +262,18 @@ public sealed partial class BrowseChrome
         {
             var address = session.Address;
             if (address.Namespace != tab.Address.Namespace || address.Authority != tab.Address.Authority) return;
+            var hint = CaptureBoardPageHint(tab, session, address);
+            if (!owner.Published || !ReferenceEquals(tab.AppOwner, owner) || !_tabs.Contains(tab) ||
+                !session.IsPublicationCurrent || session.Address != address) return;
             tab.Address = address; tab.Title = session.Title; tab.IconKey = session.IconKey;
+            tab.BoardPageRestoreHint = hint;
             tab.EngineState = BrowseEngineState.NativeApp; tab.Status = session.Title;
             tab.RestoreGuidance = null;
         }
         // Native presentation (for example a Chat model change) still publishes,
         // but must not rewrite the saved tab session when its persisted fields
-        // are unchanged. This observer mutates only address/title among those fields.
-        if (persistedBefore != (tab.Address.Value, tab.Title))
+        // are unchanged. Same-page block/caret updates do not persist Board metadata.
+        if (persistedBefore != (tab.Address.Value, tab.Title, tab.BoardPageRestoreHint))
         {
             var originalSave = SaveTabsAsync(CancellationToken.None);
             RetainAppSource(originalSave);

@@ -43,6 +43,10 @@ public sealed record BrowserTabState(Guid Id, string Title, string Address, Brow
     public bool RestoreOnRequest { get; init; }
     /// <summary>Optional user-authored tab label; page titles remain independent.</summary>
     public string? TitleOverride { get; init; }
+    /// <summary>Only the canonical workspace StateJson projection persists this navigation hint.
+    /// The standalone browser-data store is not a second Board selection owner.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public BoardPageRestoreHint? BoardPageRestoreHint { get; init; }
 }
 
 /// <summary>A standard tab's safe reopen metadata; it is not an open browser session.</summary>

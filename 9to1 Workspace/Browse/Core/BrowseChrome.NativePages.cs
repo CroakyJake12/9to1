@@ -37,6 +37,7 @@ public sealed partial class BrowseChrome
     {
         tab.NativePage = page;
         tab.Address = AppContentAddress.Parse(BrowserNativePages.Address(page).AbsoluteUri);
+        tab.BoardPageRestoreHint = null;
         tab.Title = BrowserNativePages.Title(page);
         tab.IconKey = "browse";
         tab.EngineState = BrowseEngineState.NativePage;

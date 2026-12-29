@@ -67,9 +67,12 @@ internal static class UnifiedWorkspaceTabState
             if (!TryString(titleNode, out titleOverride) || titleOverride is null || titleOverride.Length is < 1 or > 120 ||
                 titleOverride.Any(char.IsControl)) return false;
         }
+        var boardPage = state[Property] is JsonObject boardContent
+            ? ReadBoardPageHint(boardContent["BoardPageRestoreHint"], tab.Id, profile, parsed) : null;
         projected = new(tab.Id, tab.Title, parsed.Value, BrowserTabPrivacy.Standard,
             tab.GroupId?.ToString("D") ?? string.Empty, tab.UpdatedAt)
-        { ProfileId = profile, IsPinned = tab.IsPinned, TitleOverride = titleOverride, RestoreOnRequest = restoreOnRequest };
+        { ProfileId = profile, IsPinned = tab.IsPinned, TitleOverride = titleOverride, RestoreOnRequest = restoreOnRequest,
+            BoardPageRestoreHint = boardPage };
         return true;
     }
 
@@ -97,11 +100,19 @@ internal static class UnifiedWorkspaceTabState
         }
         if (current.TitleOverride is { } titleOverride && (titleOverride.Length is < 1 or > 120 || titleOverride.Any(char.IsControl)))
             throw new InvalidDataException("A custom tab label must contain 1 to 120 printable characters.");
-        state[Property] = new JsonObject
+        var content = new JsonObject
         {
             ["Version"] = 1, ["Address"] = address.Value, ["ProfileId"] = current.ProfileId,
             ["TitleOverride"] = current.TitleOverride, ["RestoreOnRequest"] = current.RestoreOnRequest
         };
+        if (current.BoardPageRestoreHint is { } hint && hint.Matches(current.Id, current.ProfileId, address))
+            content["BoardPageRestoreHint"] = new JsonObject
+            {
+                ["TabId"] = hint.TabId.ToString("D"), ["DocumentId"] = hint.DocumentId.ToString("D"),
+                ["RevisionId"] = hint.RevisionId.ToString("D"), ["ProfileId"] = hint.ProfileId,
+                ["SourceAddress"] = hint.SourceAddress, ["PageId"] = hint.PageId
+            };
+        state[Property] = content;
         var appKey = address.Namespace switch
         {
             AppContentNamespace.Web => "browse",
@@ -119,6 +130,32 @@ internal static class UnifiedWorkspaceTabState
                 AppKey = appKey, Title = current.Title, StateJson = state.ToJsonString(),
                 GroupId = group, IsPinned = current.IsPinned ?? existing.IsPinned, UpdatedAt = current.UpdatedAt
             };
+    }
+
+    // The additive field is deliberately optional. Unlike a malformed address or schema,
+    // a malformed or foreign navigation hint cannot disqualify the original saved tab.
+    private static BoardPageRestoreHint? ReadBoardPageHint(JsonNode? node, Guid tabId,
+        string profile, AppContentAddress address)
+    {
+        if (node is not JsonObject value) return null;
+        try
+        {
+            if (!TryGuid(value["TabId"], out var savedTab) || !TryGuid(value["DocumentId"], out var document) ||
+                !TryGuid(value["RevisionId"], out var revision) ||
+                !TryString(value["ProfileId"], out var savedProfile) || savedProfile is null ||
+                !TryString(value["SourceAddress"], out var sourceAddress) || sourceAddress is null ||
+                !TryString(value["PageId"], out var page) || page is null) return null;
+            var hint = new BoardPageRestoreHint(savedTab, document, revision, savedProfile, sourceAddress, page);
+            return hint.Matches(tabId, profile, address) ? hint : null;
+        }
+        catch (ArgumentException) { return null; } // Malformed optional object (e.g. duplicate keys).
+    }
+
+    private static bool TryGuid(JsonNode? node, out Guid value)
+    {
+        value = Guid.Empty;
+        return TryString(node, out var text) && Guid.TryParseExact(text, "D", out value) &&
+            value != Guid.Empty && text == value.ToString("D");
     }
 
     private static string LegacyConversationAddress(JsonObject state)

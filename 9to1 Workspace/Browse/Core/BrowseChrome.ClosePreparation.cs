@@ -677,6 +677,7 @@ public sealed partial class BrowseChrome
                 BeginContentClose(attempt); // Revalidates exact owner/route/generation after acquisition.
                 await ReleaseContentAsync(tab, preservePendingHosts: true).ConfigureAwait(false);
                 tab.NativePage = BrowserNativePage.None; tab.Address = address;
+                tab.BoardPageRestoreHint = null;
                 tab.Title = FormatAuthorityTitle(address.Authority); tab.IconKey = "web"; tab.Engine = choice;
                 if (engine is not null) { AttachAcquiredHost(tab, engine); tab.PendingHosts.Remove(engine); }
                 else if (awaitingChoice) AwaitEngineChoice(tab);
