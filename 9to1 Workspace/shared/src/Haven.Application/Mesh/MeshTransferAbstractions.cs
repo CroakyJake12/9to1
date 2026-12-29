@@ -27,7 +27,10 @@ public sealed record MeshReceivedFile(
     string FileName,
     long Length,
     string SavedPath,
-    DateTimeOffset ReceivedAt);
+    DateTimeOffset ReceivedAt)
+{
+    public string? ProfileKey { get; init; }
+}
 
 public sealed record MeshTransferSnapshot(
     IReadOnlyList<MeshIncomingClipboard> RecentClipboards,

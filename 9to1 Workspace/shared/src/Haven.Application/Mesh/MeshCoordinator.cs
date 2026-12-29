@@ -120,7 +120,7 @@ public sealed partial class MeshCoordinator : IAsyncDisposable
                     _state = NormalizeStartupState(stored);
                 }
                 var peer = RequireKnownPeer(deviceId);
-                revoked = peer with { TrustState = MeshPeerTrustState.Revoked, RevokedAt = DateTimeOffset.UtcNow };
+                revoked = peer with { TrustState = MeshPeerTrustState.Revoked, RevokedAt = DateTimeOffset.UtcNow, SyncGrants = [] };
                 await ReplacePeerLockedAsync(revoked, cancellationToken).ConfigureAwait(false);
             }
             finally { _gate.Release(); }
@@ -199,45 +199,19 @@ public sealed partial class MeshCoordinator : IAsyncDisposable
         return new(handoff.HandoffId, MeshHandoffStatus.Sent, DateTimeOffset.UtcNow, "Handoff sent with its resource, task, references and source surface context.");
     }
 
-    public async Task<MeshSyncDecision> ApplySyncAsync(MeshSyncMutation mutation, CancellationToken cancellationToken)
+    // The origin field on a mutation alone is not an authenticated Mesh session.
+    public Task<MeshSyncDecision> ApplySyncAsync(MeshSyncMutation mutation, CancellationToken cancellationToken)
     {
-        await EnsureInitialisedAsync(cancellationToken).ConfigureAwait(false);
-        _ = RequireTrustedPeer(mutation.OriginDeviceId);
-        return await ApplyEvaluatedAsync(mutation, cancellationToken).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(mutation);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(new MeshSyncDecision(MeshSyncDecisionKind.Rejected,
+            "Incoming changes require a trusted Mesh session.", null, mutation));
     }
 
-    /// <summary>
-    /// Shared merge and journal path for the inbound peer route and the local originator alike. The trust check
-    /// stays with the caller that knows where a mutation came from, so a local edit is not forced through the
-    /// peer gate while a remote one cannot bypass it.
-    /// </summary>
-    private async Task<MeshSyncDecision> ApplyEvaluatedAsync(MeshSyncMutation mutation, CancellationToken cancellationToken)
-    {
-        await EnsureInitialisedAsync(cancellationToken).ConfigureAwait(false);
-        var current = await _merge.GetCurrentAsync(mutation.ResourceType, mutation.ResourceId, cancellationToken).ConfigureAwait(false);
-        var applied = _state.AppliedSyncOperations.ToHashSet();
-        var decision = _sync.Evaluate(current, mutation, applied);
-        if (decision.Kind == MeshSyncDecisionKind.Apply)
-        {
-            if (!await _merge.TryApplyAsync(mutation, cancellationToken).ConfigureAwait(false))
-                decision = decision with { Kind = MeshSyncDecisionKind.Conflict, Reason = "The feature-specific merge service could not safely apply this change." };
-            else
-            {
-                _state = _state with { AppliedSyncOperations = _state.AppliedSyncOperations.Append(mutation.OperationId).Distinct().TakeLast(4096).ToArray() };
-                await _stateStore.SaveAsync(_state, cancellationToken).ConfigureAwait(false);
-            }
-        }
-        if (decision.Kind == MeshSyncDecisionKind.Conflict && current is not null)
-        {
-            var conflict = new MeshConflict(Guid.NewGuid(), mutation.ResourceId, mutation.ResourceType, current, mutation, DateTimeOffset.UtcNow, decision.Reason);
-            _state = _state with { Conflicts = _state.Conflicts.Append(conflict).TakeLast(256).ToArray() };
-            await _stateStore.SaveAsync(_state, cancellationToken).ConfigureAwait(false);
-        }
-        StateChanged?.Invoke();
-        return decision;
-    }
+    public Task<MeshDashboardSnapshot> GetDashboardAsync(CancellationToken cancellationToken) =>
+        GetDashboardAsync(null, cancellationToken);
 
-    public async Task<MeshDashboardSnapshot> GetDashboardAsync(CancellationToken cancellationToken)
+    public async Task<MeshDashboardSnapshot> GetDashboardAsync(string? profileId, CancellationToken cancellationToken)
     {
         await EnsureInitialisedAsync(cancellationToken).ConfigureAwait(false);
         var now = DateTimeOffset.UtcNow;
@@ -247,7 +221,8 @@ public sealed partial class MeshCoordinator : IAsyncDisposable
             .OrderByDescending(item => item.Presence.Presence == MeshPresenceState.Available)
             .ThenBy(item => item.Peer.DisplayName, StringComparer.CurrentCultureIgnoreCase)
             .ToArray();
-        return new(_state.LocalIdentity!, peers, _state.RemoteTasks.OrderByDescending(task => task.UpdatedAt).Take(100).ToArray(), _state.Conflicts.OrderByDescending(conflict => conflict.DetectedAt).Take(100).ToArray(), _transport.IsRunning, GetNearbyCandidates())
+        return new(_state.LocalIdentity!, peers, _state.RemoteTasks.OrderByDescending(task => task.UpdatedAt).Take(100).ToArray(),
+            GetSyncConflicts(profileId), _transport.IsRunning, GetNearbyCandidates())
         {
             DeviceLabels = _state.DeviceLabels ?? []
         };
@@ -288,17 +263,25 @@ public sealed partial class MeshCoordinator : IAsyncDisposable
 
     private async Task ReplacePeerLockedAsync(MeshPeerRecord peer, CancellationToken cancellationToken)
     {
-        var peers = _state.TrustedPeers.Where(item => item.DeviceId != peer.DeviceId).Append(peer).ToArray();
-        _state = _state with { TrustedPeers = peers };
-        await _stateStore.SaveAsync(_state, cancellationToken).ConfigureAwait(false);
+        var next = WithPeerAccess(_state, peer);
+        await _stateStore.SaveAsync(next, cancellationToken).ConfigureAwait(false);
+        _state = next;
         await _transport.SetTrustedPeersAsync(CurrentStartupPeers(automatic: false), cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<MeshTaskReceipt> RecordTaskAsync(MeshTaskReceipt receipt, CancellationToken cancellationToken)
     {
-        var tasks = _state.RemoteTasks.Where(task => task.TaskId != receipt.TaskId).Append(receipt).OrderByDescending(task => task.UpdatedAt).Take(512).ToArray();
-        _state = _state with { RemoteTasks = tasks };
-        await _stateStore.SaveAsync(_state, cancellationToken).ConfigureAwait(false);
+        // Task updates share the same persisted document as trust. A concurrent receipt
+        // must never put a revoked grant or cancelled sync back into that document.
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var tasks = _state.RemoteTasks.Where(task => task.TaskId != receipt.TaskId).Append(receipt).OrderByDescending(task => task.UpdatedAt).Take(512).ToArray();
+            var next = _state with { RemoteTasks = tasks };
+            await _stateStore.SaveAsync(next, cancellationToken).ConfigureAwait(false);
+            _state = next;
+        }
+        finally { _gate.Release(); }
         StateChanged?.Invoke();
         return receipt;
     }

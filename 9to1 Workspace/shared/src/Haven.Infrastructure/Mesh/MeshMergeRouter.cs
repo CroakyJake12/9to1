@@ -3,37 +3,34 @@ using Haven.Core;
 
 namespace Haven.Infrastructure;
 
-/// <summary>
-/// Routes a Mesh synchronization operation to the feature that owns that resource type. Everything Mesh can
-/// journal for itself keeps using the generic store; anything canonical belongs to a declared owner and never
-/// reaches the generic journal, so a board cannot be quietly kept in two places. An unowned type stays in the
-/// journal, which is why the journal is not a copy of product data.
-/// </summary>
-public sealed class MeshMergeRouter(IMeshResourceMergeService journal, IReadOnlyList<IMeshResourceMergeOwner> owners)
-    : IMeshResourceMergeService, IMeshResourceStateCapture
+/// <summary>Only an exact, unambiguous feature registration can own a wire resource type.</summary>
+public sealed class MeshMergeRouter : IMeshResourceMergeService, IMeshResourceStateCapture, IMeshScopedResourceRouter
 {
-    private IMeshResourceMergeOwner? Find(string resourceType) =>
-        owners.FirstOrDefault(owner => string.Equals(owner.ResourceType, resourceType, StringComparison.Ordinal));
+    private readonly IReadOnlyDictionary<string, IMeshResourceMergeOwner> _owners;
+    public IReadOnlyList<IMeshScopedResourceOwner> ScopedOwners { get; }
 
-    public Task<MeshResourceSnapshot?> GetCurrentAsync(string resourceType, Guid resourceId, CancellationToken cancellationToken)
+    public MeshMergeRouter(IMeshResourceMergeService journal, IReadOnlyList<IMeshResourceMergeOwner> owners)
     {
-        var target = (IMeshResourceMergeService?)Find(resourceType) ?? journal;
-        return target.GetCurrentAsync(resourceType, resourceId, cancellationToken);
+        // Preserve the composition contract. The local bookkeeping journal has no wire authority.
+        ArgumentNullException.ThrowIfNull(journal);
+        ArgumentNullException.ThrowIfNull(owners);
+        _owners = owners.ToDictionary(owner => owner.ResourceType, StringComparer.Ordinal);
+        ScopedOwners = owners.OfType<IMeshScopedResourceOwner>().ToArray();
     }
 
-    public Task<bool> TryApplyAsync(MeshSyncMutation mutation, CancellationToken cancellationToken)
-    {
-        var target = (IMeshResourceMergeService?)Find(mutation.ResourceType) ?? journal;
-        return target.TryApplyAsync(mutation, cancellationToken);
-    }
+    public Task<MeshResourceSnapshot?> GetCurrentAsync(string resourceType, Guid resourceId, CancellationToken cancellationToken) =>
+        _owners.TryGetValue(resourceType, out var owner) && owner is not IMeshScopedResourceOwner
+            ? owner.GetCurrentAsync(resourceType, resourceId, cancellationToken)
+            : Task.FromResult<MeshResourceSnapshot?>(null);
 
-    public async Task<MeshSyncMutation?> CaptureAsync(Guid resourceId, CancellationToken cancellationToken)
-    {
-        foreach (var owner in owners.OfType<IMeshResourceStateCapture>())
-        {
-            var captured = await owner.CaptureAsync(resourceId, cancellationToken).ConfigureAwait(false);
-            if (captured is not null) return captured;
-        }
-        return null;
-    }
+    public Task<bool> TryApplyAsync(MeshSyncMutation mutation, CancellationToken cancellationToken) =>
+        _owners.TryGetValue(mutation.ResourceType, out var owner) && owner is not IMeshScopedResourceOwner
+            ? owner.TryApplyAsync(mutation, cancellationToken)
+            : Task.FromResult(false);
+
+    // Legacy untyped callers cannot select an owner by probing every feature for the same GUID.
+    public Task<MeshSyncMutation?> CaptureAsync(Guid resourceId, CancellationToken cancellationToken) =>
+        _owners.Count == 1 && _owners.Values.Single() is IMeshResourceStateCapture capture && capture is not IMeshScopedResourceOwner
+            ? capture.CaptureAsync(resourceId, cancellationToken)
+            : Task.FromResult<MeshSyncMutation?>(null);
 }

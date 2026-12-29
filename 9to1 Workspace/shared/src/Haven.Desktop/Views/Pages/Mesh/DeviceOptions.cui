@@ -54,9 +54,48 @@
                     <Button Action="mesh.clipboard" Content="Send clipboard" IsVisible="{Binding Connected}" />
                   </Container>
                   <Text Text="{Binding Allowed}" FontSize="13" TextWrapping="Wrap" />
+                  <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding ShowSyncPicker}">
+                    <Container Type="Wrap" CellGap="6">
+                      <Button Action="mesh.sync-chat" Content="Choose chat" IsVisible="{Binding ChooseChat}" />
+                      <Button Action="mesh.sync-files" Content="Choose file" IsVisible="{Binding ChooseFiles}" />
+                      <Button Action="mesh.sync-settings" Content="Review settings" IsVisible="{Binding ChooseSettings}" />
+                    </Container>
+                    <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding ReviewSync}">
+                      <Text Text="{Binding SyncReview}" FontSize="13" TextWrapping="Wrap" />
+                      <Input id="mesh-sync-item" Type="Select" AccessibleName="Item to sync" PlaceholderText="Choose an item"
+                             ItemsSource="{Binding SyncLabels}" SelectedIndex="{Binding SyncIndex, Mode=TwoWay, type=int}" />
+                      <Button Action="mesh.sync-now" Content="Sync now" HorizontalAlignment="Left" IsEnabled="{Binding SyncChosen}" />
+                    </Container>
+                  </Container>
                   <Button Action="mesh.access" Content="{Binding AccessLabel}" HorizontalAlignment="Left" />
                   <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding Editing}" Background="{Resource CuiWorkspaceBrush}" Padding="12" CornerRadius="16">
-                    <Text Text="Allow this device to" FontWeight="650" FontSize="13" />
+                    <Text Text="Sync with this device" FontWeight="650" FontSize="13" />
+                    <Text Text="Choose a direction and what to share. Save access, then select one item to sync."
+                          FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Container Type="Grid" ColumnSizes="1fr Auto" IsEnabled="{Binding CanEditDirections}">
+                      <Text Text="Send changes" VerticalAlignment="Center" TextWrapping="Wrap" />
+                      <Input Type="Switch" Column="1" AccessibleName="Send changes" Checked="{Binding AllowShare, Mode=TwoWay}" />
+                    </Container>
+                    <Container Type="Grid" ColumnSizes="1fr Auto" IsEnabled="{Binding CanEditDirections}">
+                      <Text Text="Receive changes" VerticalAlignment="Center" TextWrapping="Wrap" />
+                      <Input Type="Switch" Column="1" AccessibleName="Receive changes" Checked="{Binding AllowAccept, Mode=TwoWay}" />
+                    </Container>
+                    <Container Type="Grid" ColumnSizes="1fr Auto" IsEnabled="{Binding CanEditChat}">
+                      <Text Text="Chat · General chat text copies" VerticalAlignment="Center" TextWrapping="Wrap" />
+                      <Input Type="Switch" Column="1" AccessibleName="Sync chat" Checked="{Binding SyncChat, Mode=TwoWay}" />
+                    </Container>
+                    <Container Type="Grid" ColumnSizes="1fr Auto" IsEnabled="{Binding CanEditFiles}">
+                      <Text Text="Files · One copy up to 512 KiB" VerticalAlignment="Center" TextWrapping="Wrap" />
+                      <Input Type="Switch" Column="1" AccessibleName="Sync files" Checked="{Binding SyncFiles, Mode=TwoWay}" />
+                    </Container>
+                    <Container Type="Grid" ColumnSizes="1fr Auto" IsEnabled="{Binding CanEditSettings}">
+                      <Text Text="Settings · Space selector" VerticalAlignment="Center" TextWrapping="Wrap" />
+                      <Input Type="Switch" Column="1" AccessibleName="Sync settings" Checked="{Binding SyncSettings, Mode=TwoWay}" />
+                    </Container>
+                    <Text Text="{Binding MissingSyncText}" IsVisible="{Binding MissingSync}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text Text="File copies go to the Mesh inbox. Use Send file for larger files."
+                          FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text Text="Transfers and remote access" FontWeight="650" FontSize="13" />
                     <Container Type="Grid" ColumnSizes="1fr Auto">
                       <Text Text="Receive files" VerticalAlignment="Center" TextWrapping="Wrap" />
                       <Input Type="Switch" Column="1" AccessibleName="Receive files" Checked="{Binding AllowFiles, Mode=TwoWay}" />
@@ -64,14 +103,6 @@
                     <Container Type="Grid" ColumnSizes="1fr Auto">
                       <Text Text="Receive clipboard items" VerticalAlignment="Center" TextWrapping="Wrap" />
                       <Input Type="Switch" Column="1" AccessibleName="Receive clipboard items" Checked="{Binding AllowClipboard, Mode=TwoWay}" />
-                    </Container>
-                    <Container Type="Grid" ColumnSizes="1fr Auto">
-                      <Text Text="Accept shared changes" VerticalAlignment="Center" TextWrapping="Wrap" />
-                      <Input Type="Switch" Column="1" AccessibleName="Accept shared changes" Checked="{Binding AllowAccept, Mode=TwoWay}" />
-                    </Container>
-                    <Container Type="Grid" ColumnSizes="1fr Auto">
-                      <Text Text="Send shared changes" VerticalAlignment="Center" TextWrapping="Wrap" />
-                      <Input Type="Switch" Column="1" AccessibleName="Send shared changes" Checked="{Binding AllowShare, Mode=TwoWay}" />
                     </Container>
                     <Container Type="Grid" ColumnSizes="1fr Auto">
                       <Text Text="Use local models" VerticalAlignment="Center" TextWrapping="Wrap" />
@@ -89,8 +120,6 @@
                       <Text Text="Use device controls" VerticalAlignment="Center" TextWrapping="Wrap" />
                       <Input Type="Switch" Column="1" AccessibleName="Use device controls" Checked="{Binding AllowActions, Mode=TwoWay}" />
                     </Container>
-                    <Text Text="Sharing applies only to resources published to Mesh. File transfers and remote use have separate permissions."
-                          FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                   </Container>
                 </Container>
                 <Text Text="Device fingerprint" FontWeight="650" FontSize="13" />

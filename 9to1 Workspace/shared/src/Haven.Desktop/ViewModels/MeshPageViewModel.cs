@@ -3,6 +3,7 @@ using System.Text.Json;
 using Avalonia.Threading;
 using Haven.Application;
 using Haven.Core;
+using Haven.Desktop.Services;
 
 namespace Haven.Desktop.ViewModels;
 
@@ -11,6 +12,8 @@ public sealed class MeshPageViewModel : ObservableObject, IDisposable
 {
     private static readonly JsonSerializerOptions PairingJson = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private readonly MeshCoordinator _mesh;
+    private readonly string? _profileId;
+    private readonly IMeshSelectedFileOwner? _files;
     private string _status = "Mesh is ready.";
     private string _pairingOffer = string.Empty;
     private string _incomingPairingOffer = string.Empty;
@@ -36,6 +39,12 @@ public sealed class MeshPageViewModel : ObservableObject, IDisposable
     {
         _mesh = mesh ?? throw new ArgumentNullException(nameof(mesh));
         _mesh.StateChanged += OnMeshStateChanged;
+    }
+
+    internal MeshPageViewModel(MeshCoordinator mesh, string profileId, IMeshSelectedFileOwner? files) : this(mesh)
+    {
+        _profileId = profileId;
+        _files = files;
     }
 
     internal event Action? PresentationChanged;
@@ -107,8 +116,8 @@ public sealed class MeshPageViewModel : ObservableObject, IDisposable
         var applied = false;
         try
         {
-            var dashboard = await _mesh.GetDashboardAsync(cancellationToken);
-            var transfers = await _mesh.GetTransferSnapshotAsync(cancellationToken);
+            var dashboard = await _mesh.GetDashboardAsync(_profileId, cancellationToken);
+            var transfers = await _mesh.GetTransferSnapshotAsync(_profileId, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (sequence < Interlocked.Read(ref _appliedRefreshSequence)) return;
             Interlocked.Exchange(ref _appliedRefreshSequence, sequence);
@@ -119,8 +128,8 @@ public sealed class MeshPageViewModel : ObservableObject, IDisposable
             Replace(NearbyDevices, dashboard.NearbyDevices ?? []);
             Replace(ReceivedClipboards, transfers.RecentClipboards);
             Replace(ReceivedFiles, transfers.RecentFiles);
-            Replace(SyncDeliveries, _mesh.GetSyncDeliveries());
-            Replace(PendingSyncs, _mesh.GetPendingSyncIntents());
+            Replace(SyncDeliveries, _mesh.GetSyncDeliveries(_profileId));
+            Replace(PendingSyncs, _mesh.GetPendingSyncIntents(_profileId));
             Replace(SyncConflicts, dashboard.Conflicts);
             var summary = BuildSummary();
             if (keepFailure && !string.IsNullOrWhiteSpace(completionStatus))
@@ -320,10 +329,38 @@ public sealed class MeshPageViewModel : ObservableObject, IDisposable
     };
 
     internal async Task SaveOptionsAsync(MeshDeviceLabel label, MeshDeviceLabel? previous,
-        MeshPeerRecord? peer, IReadOnlyDictionary<string, bool> access, CancellationToken token)
+        MeshPeerRecord? peer, IReadOnlyDictionary<string, bool> access,
+        IReadOnlyDictionary<MeshSyncScope, bool> sync, CancellationToken token)
     {
-        await _mesh.SaveDeviceOptionsAsync(label, previous, peer, access, token);
+        await _mesh.SaveDeviceOptionsAsync(label, previous, peer, access, _profileId, sync, token);
         await RefreshCoreAsync(token, "Device options saved.", false);
+    }
+
+    internal IReadOnlyList<MeshSyncAccess> SyncAccess(MeshPeerRecord peer) => _mesh.GetSyncAccess(peer, _profileId)
+        .Select(item => item.Scope == MeshSyncScope.Files && _files == null ? item with { Available = false } : item).ToArray();
+
+    internal string SyncCategory(string resourceType) => _mesh.GetSyncScope(resourceType)?.ToString() ?? "Shared item";
+
+    internal async Task<IReadOnlyList<MeshSyncSelection>> SyncChoicesAsync(MeshPeerRecord peer, MeshSyncScope scope,
+        Avalonia.Platform.Storage.IStorageFile? file, CancellationToken token)
+    {
+        if (_profileId == null || !SyncAccess(peer).Any(item => item.Scope == scope && item.CanSend && item.Available))
+            throw new UnauthorizedAccessException("Reopen Device options to review sync permissions.");
+        MeshSyncChoice? selected = null;
+        if (scope == MeshSyncScope.Files)
+        {
+            if (_files == null || file == null || _files.ActiveProfileId != _profileId) return [];
+            selected = await _files.SelectAsync(peer.DeviceId, file, token);
+        }
+        var choices = await _mesh.ListSyncChoicesAsync(peer, _profileId, scope, token);
+        return selected == null ? choices : choices.Where(c => c.Choice == selected).ToArray();
+    }
+
+    internal async Task<string> SyncNowAsync(MeshPeerRecord peer, MeshSyncSelection selection, CancellationToken token)
+    {
+        if (_profileId == null) return "Reopen Mesh with the current profile.";
+        var result = await _mesh.PublishSelectionAsync(peer, _profileId, selection, token);
+        return result.Reason;
     }
 
     public async Task SetRemoteGrantAsync(Guid deviceId, string capability, bool allowed, CancellationToken cancellationToken)

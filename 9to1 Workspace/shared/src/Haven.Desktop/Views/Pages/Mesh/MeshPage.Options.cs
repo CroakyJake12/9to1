@@ -19,6 +19,8 @@ public sealed partial class MeshPage : ICuiActionDispatcher
     private readonly TextBox _name = new() { MaxLength = 64, IsUndoEnabled = false };
     private readonly TextBox _offer = new() { MaxLength = 8192, IsUndoEnabled = false };
     private readonly ComboBox _icon = new() { ItemsSource = Enum.GetValues<MeshDeviceClass>() };
+    private IReadOnlyList<MeshSyncSelection> _syncChoices = [];
+    private IReadOnlyList<MeshSyncAccess> _openingSync = [];
     private MeshPeerRecord? _reviewedPeer;
     private MeshDeviceLabel? _previous;
     private MeshDeviceLabel? _device;
@@ -29,8 +31,8 @@ public sealed partial class MeshPage : ICuiActionDispatcher
     [
         ("AllowFiles", "Receive files", MeshCoordinator.RemoteFileCapability),
         ("AllowClipboard", "Receive clipboard items", MeshCoordinator.RemoteClipboardCapability),
-        ("AllowAccept", "Accept shared changes", MeshCoordinator.SyncInboundCapability),
-        ("AllowShare", "Send shared changes", MeshCoordinator.SyncOutboundCapability),
+        ("AllowAccept", "Receive changes", MeshCoordinator.SyncInboundCapability),
+        ("AllowShare", "Send changes", MeshCoordinator.SyncOutboundCapability),
         ("AllowModels", "Use local models", MeshCoordinator.RemoteModelCapability),
         ("AllowAssistants", "Run assistants", MeshCoordinator.RemoteAgentCapability),
         ("AllowTasks", "Run tasks", MeshCoordinator.RemoteTaskCapability),
@@ -45,9 +47,15 @@ public sealed partial class MeshPage : ICuiActionDispatcher
         _overlay.SetActionDispatcher(this);
         _overlay.BindAuthoredControl("mesh-name", _ => _name);
         _overlay.BindAuthoredControl("mesh-icon", _ => _icon);
+        _dialog.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == "SyncIndex") _dialog.Set("SyncChosen", SelectedSyncItem() != null);
+        };
+        ClearSyncChoice();
         _overlay.BindAuthoredControl("mesh-offer", _ => _offer);
         _overlay.BindChoiceIcons(_icon, value => value is MeshDeviceClass kind ? "icon:" + MeshHavenScene.IconFor(kind) : null);
         foreach (var grant in Permissions) _dialog.Set(grant.Field, false);
+        foreach (var scope in Enum.GetValues<MeshSyncScope>()) _dialog.Set("Sync" + scope, false);
         _dialog.Set("Open", false);
         _dialog.Set("Idle", true);
         using var resource = GetType().Assembly.GetManifestResourceStream("Haven.Desktop.Mesh.Options.cui")
@@ -73,6 +81,8 @@ public sealed partial class MeshPage : ICuiActionDispatcher
     {
         if (!CanAdmit || _open || _busy || _viewModel.LocalDevice is not { } local) return;
         _reviewedPeer = null;
+        _openingSync = [];
+        ClearSyncChoice();
         _device = _previous = null;
         _confirm = _editing = _joining = false;
         _reviewedOffer = null;
@@ -100,7 +110,20 @@ public sealed partial class MeshPage : ICuiActionDispatcher
                 foreach (var grant in Permissions)
                     _dialog.Set(grant.Field, grants.Contains(grant.Key, StringComparer.OrdinalIgnoreCase));
                 _dialog.Set("Warning", $"Revoke trust for {original} ({id.ToString("N")[^6..]})? This disconnects the device and blocks access until you pair again. Files already received stay on both devices.");
-                var allowed = Permissions.Where(p => grants.Contains(p.Key, StringComparer.OrdinalIgnoreCase)).Select(p => p.Title).ToArray();
+                _openingSync = _viewModel.SyncAccess(remote.Peer);
+                foreach (var item in _openingSync)
+                {
+                    _dialog.Set("Sync" + item.Scope, item.Enabled);
+                    _dialog.Set("CanEdit" + item.Scope, item.Available || item.Enabled);
+                    _dialog.Set("Choose" + item.Scope, item.Available && item.CanSend);
+                }
+                _dialog.Set("CanEditDirections", _openingSync.Any(item => item.Available || item.Enabled) ||
+                    _dialog.Get("AllowShare") is true || _dialog.Get("AllowAccept") is true);
+                var unavailable = _openingSync.Where(item => !item.Available).Select(item => item.Scope).ToArray();
+                _dialog.Set("MissingSync", unavailable.Length != 0);
+                _dialog.Set("MissingSyncText", "Unavailable for this profile · " + string.Join(", ", unavailable));
+                var allowed = Permissions.Where(p => grants.Contains(p.Key, StringComparer.OrdinalIgnoreCase)).Select(p => p.Title)
+                    .Concat(_openingSync.Where(item => item.Enabled && item.Available).Select(item => item.Scope + " sync")).ToArray();
                 _dialog.Set("Allowed", allowed.Length == 0 ? "No remote access granted." : "Allowed · " + string.Join(", ", allowed));
                 ShowPresence(remote);
             }
@@ -148,6 +171,7 @@ public sealed partial class MeshPage : ICuiActionDispatcher
         _dialog.Set("Normal", !_confirm);
         _dialog.Set("Confirm", _confirm);
         _dialog.Set("Editing", _editing);
+        _dialog.Set("ShowSyncPicker", !_editing && _openingSync.Any(item => _dialog.Get("Choose" + item.Scope) is true));
         _dialog.Set("AccessLabel", _editing ? "Hide access" : "Edit access");
         if (_device != null)
         {
@@ -186,6 +210,7 @@ public sealed partial class MeshPage : ICuiActionDispatcher
     private void CloseOptions()
     {
         _open = false;
+        ClearSyncChoice();
         _dialog.Set("Open", false);
         _reviewedOffer = null;
         _viewModel.IncomingPairingOffer = _offer.Text = "";
@@ -261,7 +286,8 @@ public sealed partial class MeshPage : ICuiActionDispatcher
                 var changes = Permissions.Where(p => _reviewedPeer != null &&
                     (_reviewedPeer.AllowedRemoteCapabilities ?? []).Contains(p.Key, StringComparer.OrdinalIgnoreCase) != (_dialog.Get(p.Field) is true))
                     .ToDictionary(p => p.Key, p => _dialog.Get(p.Field) is true);
-                await _viewModel.SaveOptionsAsync(_device with { Name = _name.Text ?? "", Icon = kind }, _previous, _reviewedPeer, changes, token);
+                await _viewModel.SaveOptionsAsync(_device with { Name = _name.Text ?? "", Icon = kind },
+                    _previous, _reviewedPeer, changes, SyncChanges(), token);
                 if (!_viewModel.HasError) CloseOptions();
                 break;
             default:
@@ -276,8 +302,17 @@ public sealed partial class MeshPage : ICuiActionDispatcher
                     case "mesh.connect": await _viewModel.ConnectAsync(peer.DeviceId, token); break;
                     case "mesh.file": await FileSendAsync(peer.DeviceId, token); break;
                     case "mesh.clipboard": await ClipboardSendAsync(peer.DeviceId, token); break;
-                    case "mesh.access": _editing = !_editing; return;
-                    case "mesh.revoke": _confirm = true; return;
+                    case "mesh.access": ClearSyncChoice(); _editing = !_editing; return;
+                    case "mesh.revoke": ClearSyncChoice(); _confirm = true; return;
+                    case "mesh.sync-chat": await ChooseSyncAsync(peer, MeshSyncScope.Chat, token); return;
+                    case "mesh.sync-files": await ChooseSyncAsync(peer, MeshSyncScope.Files, token); return;
+                    case "mesh.sync-settings": await ChooseSyncAsync(peer, MeshSyncScope.Settings, token); return;
+                    case "mesh.sync-now" when !_editing && !_confirm && SelectedSyncItem() is { } selected:
+                        ClearSyncChoice();
+                        Feedback("Syncing…");
+                        var status = await _viewModel.SyncNowAsync(peer, selected, token);
+                        if (CanAdmit) Feedback(status);
+                        return;
                     case "mesh.confirm" when _confirm:
                         await _viewModel.RevokeAsync(peer.DeviceId, token);
                         if (!_viewModel.HasError) CloseOptions();

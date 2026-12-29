@@ -124,10 +124,15 @@ public sealed partial class MeshCoordinator
         }
     }
 
-    public async Task<MeshTransferSnapshot> GetTransferSnapshotAsync(CancellationToken cancellationToken)
+    public Task<MeshTransferSnapshot> GetTransferSnapshotAsync(CancellationToken cancellationToken) =>
+        GetTransferSnapshotAsync(null, cancellationToken);
+
+    public async Task<MeshTransferSnapshot> GetTransferSnapshotAsync(string? profileId, CancellationToken cancellationToken)
     {
         await EnsureInitialisedAsync(cancellationToken).ConfigureAwait(false);
-        return new(_incomingClipboards.Reverse().Take(20).ToArray(), _receivedFiles.Reverse().Take(20).ToArray());
+        var key = profileId == null ? null : ProfileKey(profileId);
+        return new(_incomingClipboards.Reverse().Take(20).ToArray(),
+            _receivedFiles.Reverse().Where(file => file.ProfileKey == null || file.ProfileKey == key).Take(20).ToArray());
     }
 
     private bool TryHandleTransferMessage(MeshTransportMessage message)
