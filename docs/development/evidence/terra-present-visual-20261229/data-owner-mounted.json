@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "captureId": "86ff6e085d1849ce89b70ae5e365437e",
+  "timestamp": "2026-12-29T03:58:35.1642199+00:00",
+  "platform": "Linux",
+  "build": {
+    "type": "Haven.Desktop.App",
+    "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+    "moduleVersionId": "63510e8d-1697-438e-b2e0-e1b713805ba5"
+  },
+  "entryProduct": "haven",
+  "mounted": {
+    "shell": "UnifiedWorkspaceHost",
+    "edition": "Unified",
+    "routeCategory": "ModeWorkspace",
+    "appKey": "data",
+    "factoryOwner": {
+      "type": "Haven.Desktop.Services.DataBrowseAppContentFactory",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "63510e8d-1697-438e-b2e0-e1b713805ba5"
+    },
+    "sessionOwner": {
+      "type": "Haven.Desktop.Services.DataBrowseAppContentSession",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "63510e8d-1697-438e-b2e0-e1b713805ba5"
+    },
+    "status": "mounted",
+    "pageOwner": {
+      "type": "Haven.Desktop.Views.Pages.Data.DataPage",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "63510e8d-1697-438e-b2e0-e1b713805ba5"
+    },
+    "directChildOwner": {
+      "type": "Haven.Desktop.HavenUI.Backend.HavenSceneControl",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "63510e8d-1697-438e-b2e0-e1b713805ba5"
+    },
+    "layout": {
+      "truncated": false,
+      "sources": [
+        {
+          "dispatcher": "Haven.Desktop.Views.Pages.Data.DataPage+DataSharedInkBindings",
+          "resource": {
+            "status": "unknown",
+            "reason": "no-exact-embedded-match"
+          }
+        }
+      ],
+      "status": "observed-cui-roots"
+    },
+    "sharedOverlay": {
+      "owner": {
+        "type": "Haven.Desktop.App+UnifiedWorkspaceHost+WorkChatWidget",
+        "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+        "moduleVersionId": "63510e8d-1697-438e-b2e0-e1b713805ba5"
+      },
+      "layout": {
+        "truncated": false,
+        "sources": [
+          {
+            "dispatcher": "Haven.Desktop.App+UnifiedWorkspaceHost+WorkChatWidget",
+            "resource": {
+              "status": "matched-embedded-text",
+              "match": {
+                "name": "Haven.Desktop.Work.WorkChat.cui",
+                "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                "moduleVersionId": "63510e8d-1697-438e-b2e0-e1b713805ba5",
+                "sha256": "927EA6A788C5F5C9AF64522C27B389687D9D8F198C1971A95D9C7B2876534C58",
+                "size": 3378
+              }
+            }
+          }
+        ],
+        "status": "observed-cui-roots"
+      }
+    }
+  }
+}
