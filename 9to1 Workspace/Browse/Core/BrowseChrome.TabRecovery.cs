@@ -55,15 +55,23 @@ public sealed partial class BrowseChrome
     { get { lock (_closedTabsGate) return _closedTabs.Count > 0 && !_closedTabs[^1].Address.IsWeb; } }
 
     private sealed record ClosedTab(Guid Id, string Title, AppContentAddress Address, string ProfileId, string Group,
-        int Index, BrowseEngineKind? EngineOverride, bool IsPinned, DateTimeOffset ClosedAt, string? TitleOverride = null);
+        int Index, BrowseEngineKind? EngineOverride, bool IsPinned, DateTimeOffset ClosedAt, string? TitleOverride = null,
+        BoardPageRestoreHint? BoardPageRestoreHint = null);
 
     private void RememberClosedTab(TabRuntime tab, int index, BrowseEngineKind? engineOverride)
     {
         if (tab.Privacy != BrowserTabPrivacy.Standard) return;
+        // The sole caller reaches this point only after the original close has
+        // settled and the runtime was removed. NativeApp means the restored
+        // owner actually published; a deferred/failed restore alone contributes
+        // no new hint. Use its last exact cached observation, never a fresh read.
+        var boardPage = _tabSessionPersistence is not null && tab.EngineState == BrowseEngineState.NativeApp &&
+            tab.AppOwner is null && tab.AppOwners.Count == 0 && tab.Host is null && tab.PendingHosts.Count == 0 &&
+            tab.BoardPageRestoreHint is { } hint && hint.Matches(tab.Id, tab.ProfileId, tab.Address) ? hint : null;
         lock (_closedTabsGate)
         {
             _closedTabs.Add(new(tab.Id, tab.Title, tab.Address, tab.ProfileId, tab.Group, index,
-                engineOverride, tab.IsPinned, DateTimeOffset.UtcNow, tab.TitleOverride));
+                engineOverride, tab.IsPinned, DateTimeOffset.UtcNow, tab.TitleOverride, boardPage));
             if (_closedTabs.Count > MaximumClosedTabs) _closedTabs.RemoveAt(0);
         }
     }
@@ -82,9 +90,13 @@ public sealed partial class BrowseChrome
                 saved.ProfileId is { Length: > 0 } profile && string.IsNullOrWhiteSpace(profile) ||
                 item.EngineOverride is { } engine && !Enum.IsDefined(engine) ||
                 !TryStoredAddress(saved.Address, out var address)) continue;
-            restored.Add(new(saved.Id, saved.Title, address!,
-                string.IsNullOrEmpty(saved.ProfileId) ? _homeProfileId : saved.ProfileId!,
-                saved.Group ?? string.Empty, item.Index, item.EngineOverride, saved.IsPinned == true, saved.UpdatedAt, saved.TitleOverride));
+            var profileId = string.IsNullOrEmpty(saved.ProfileId) ? _homeProfileId : saved.ProfileId!;
+            var boardPage = _tabSessionPersistence is not null && saved.BoardPageRestoreHint is { } hint &&
+                StringComparer.Ordinal.Equals(saved.Address, address!.Value) &&
+                hint.Matches(saved.Id, profileId, address) ? hint : null;
+            restored.Add(new(saved.Id, saved.Title, address!, profileId,
+                saved.Group ?? string.Empty, item.Index, item.EngineOverride, saved.IsPinned == true, saved.UpdatedAt,
+                saved.TitleOverride, boardPage));
         }
         lock (_closedTabsGate) _closedTabs.AddRange(restored);
     }
@@ -103,7 +115,11 @@ public sealed partial class BrowseChrome
                 .Select(closed => new BrowseClosedTabProjection(
                 new BrowserTabState(closed.Id, closed.Title, closed.Address.Value, BrowserTabPrivacy.Standard,
                     closed.Group, closed.ClosedAt)
-                { ProfileId = closed.ProfileId, IsPinned = closed.IsPinned, TitleOverride = closed.TitleOverride }, closed.Index, closed.EngineOverride))
+                {
+                    ProfileId = closed.ProfileId, IsPinned = closed.IsPinned, TitleOverride = closed.TitleOverride,
+                    BoardPageRestoreHint = _tabSessionPersistence is not null && closed.BoardPageRestoreHint is { } hint &&
+                        hint.Matches(closed.Id, closed.ProfileId, closed.Address) ? hint : null
+                }, closed.Index, closed.EngineOverride))
                 .ToArray();
     }
 
@@ -129,7 +145,8 @@ public sealed partial class BrowseChrome
         {
             tab = await AddRuntimeAsync(closed.Id, closed.Title, closed.Address,
                 BrowserTabPrivacy.Standard, closed.Group, token, closed.ProfileId,
-                isPinned: closed.IsPinned, titleOverride: closed.TitleOverride).ConfigureAwait(false);
+                isPinned: closed.IsPinned, titleOverride: closed.TitleOverride,
+                boardPageRestoreHint: closed.BoardPageRestoreHint).ConfigureAwait(false);
         }
         catch
         {

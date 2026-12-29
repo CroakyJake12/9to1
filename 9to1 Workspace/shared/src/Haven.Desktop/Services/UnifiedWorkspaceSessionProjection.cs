@@ -169,7 +169,13 @@ internal static class UnifiedWorkspaceSessionProjection
                 item.Tab.Id, item.Tab.Title, item.Tab.Address, item.Tab.ProfileId!,
                 Guid.TryParse(item.Tab.Group, out var group) ? group : null, item.Index,
                 item.EngineOverride?.ToString(), item.Tab.IsPinned ?? false, item.Tab.UpdatedAt)
-                { TitleOverride = item.Tab.TitleOverride }).ToArray()),
+                {
+                    TitleOverride = item.Tab.TitleOverride,
+                    BoardPageRestoreHint = item.Tab.BoardPageRestoreHint is { } hint &&
+                        AppContentAddress.TryParse(item.Tab.Address, out var address) && address is not null &&
+                        StringComparer.Ordinal.Equals(item.Tab.Address, address.Value) &&
+                        hint.Matches(item.Tab.Id, item.Tab.ProfileId, address) ? hint : null
+                }).ToArray()),
             UpdatedAt = latestUpdate
         };
         return original with
