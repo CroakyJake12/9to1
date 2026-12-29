@@ -486,3 +486,25 @@ waiver. Observed 1440×900 Professional audit: design fidelity 8, layout 8,
 typography 8, color/contrast 8, surfaces 8, spacing 8, icons 8, shared
 consistency 8, usability 7, completeness 7 = **78/100, corrections required**;
 not a full multi-display/accessibility audit or release approval.
+
+## Separate source-only native picker result validation
+
+Following the genuine partial-path result above (not assumed input validation),
+the actual `SpacesBrowseAppContentSession.SourcePicker` callback now verifies
+the exact returned local path is fully qualified and `File.Exists` reports an
+existing file **after** the same originating route/selection and authenticated
+actor/service revision rechecks, before returning it to the active-reference
+CAS. A false/unavailable observation is explicitly reported as no add; no stream,
+contents, arbitrary unrelated path or authority grant is acquired. This is a
+selection-time metadata check, not a claim of durable existence/access or an
+atomic filesystem/registry transaction. Explicit offline/path-reference
+workflows (including Research Sources) and the canonical registry contract
+remain unchanged. Genuine platform task/disposal failures remain retained.
+
+Source-only checkpoint after evidence-only `5b5d5642b2aefc3181b0bc49e02639c7a38f2a57`;
+the exact actual accepted behavior above remains tied to built source
+`3d04a76c`. No SDK/runtime for this new validation. Future authorized build:
+real native chooser incomplete/nonexistent synthetic path must leave full
+settings SHA unchanged and show exact refusal; genuine existing A/B picker
+and Cancel still work, ordinary close/cold remains normal. Retained Builder and
+Research catalogue freshness issues are independent and still open.

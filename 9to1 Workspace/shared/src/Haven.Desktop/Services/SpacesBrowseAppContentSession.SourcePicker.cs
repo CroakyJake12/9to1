@@ -95,6 +95,15 @@ internal sealed partial class SpacesBrowseAppContentSession
         if (current != authority)
             return Refuse("The authenticated Space context changed while choosing a file. Nothing was added.");
 
+        // Some native location-entry/autocomplete paths can report a local
+        // storage item for a nonexistent filename. A picker promising to choose
+        // a file must not persist that unexpected result. Observe only metadata
+        // for this exact user-selected path, after the final owner checks.
+        // This is not a durable access grant or a guarantee of later existence:
+        // the requested read-only permission is still checked when used.
+        if (!System.IO.Path.IsPathFullyQualified(path) || !System.IO.File.Exists(path))
+            return Refuse("The selected local file does not exist or could not be accessed. Nothing was added.");
+
         // SpacesHomeController rechecks the exact catalogue/selection request,
         // and SpaceRegistry atomically checks active and saved-draft revisions.
         return path;
