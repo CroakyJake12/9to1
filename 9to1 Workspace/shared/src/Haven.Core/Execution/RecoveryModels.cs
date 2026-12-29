@@ -103,6 +103,11 @@ public sealed record RemediationInput(
     RemediationSensitivity Sensitivity,
     string? HelpText = null);
 
+/// <summary>Non-content identity of the original persisted conversation input. This
+/// is historical receipt metadata, never actor admission or permission to resume.</summary>
+public sealed record RemediationUserChoiceOrigin(Guid SpaceId, Guid ConversationId, Guid BranchId,
+    Guid TurnId, Guid InputMessageId, Guid AssistantMessageId);
+
 /// <summary>Host-rendered remediation request. Secret values are never stored in this record.</summary>
 public sealed record RemediationRequest(
     Guid Id,
@@ -127,4 +132,11 @@ public sealed record RemediationRequest(
     DateTimeOffset? ExpiresAt = null,
     string? CredentialReference = null,
     string? SecretProviderId = null,
-    string? SecretName = null);
+    string? SecretName = null)
+{
+    // UserChoice Completed means only answer received. No written answer, question
+    // content, provider call payload, credential or live continuation is serialized.
+    // Keep the existing positional constructor/deconstruction and old JSON unchanged.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public RemediationUserChoiceOrigin? UserChoiceOrigin { get; init; }
+}

@@ -16,12 +16,58 @@ public sealed record RemediationContinuationResult(bool Succeeded, string SafeSu
 /// </summary>
 public sealed class RemediationContinuationRegistry
 {
-    private sealed record Entry(
-        Func<RemediationResolution, CancellationToken, Task<RemediationContinuationResult>> Resume,
-        Action? Cancel);
+    private abstract class Entry { }
+    private sealed class LegacyEntry(Func<RemediationResolution, CancellationToken, Task<RemediationContinuationResult>> resume,
+        Action? cancel) : Entry
+    {
+        internal Func<RemediationResolution, CancellationToken, Task<RemediationContinuationResult>> Resume { get; } = resume;
+        internal Action? Cancel { get; } = cancel;
+    }
+    private sealed class UserChoiceEntry(OriginalUserChoice choice) : Entry
+    {
+        internal OriginalUserChoice Choice { get; } = choice;
+    }
     private readonly ConcurrentDictionary<Guid, Entry> _continuations = new();
+    private readonly object _choiceAdmissionGate = new();
 
-    public bool Contains(Guid remediationId) => _continuations.ContainsKey(remediationId);
+    // A generic permission/retry caller cannot discover or consume a live answer entry.
+    public bool Contains(Guid remediationId) => _continuations.TryGetValue(remediationId, out var entry) && entry is LegacyEntry;
+
+    private bool TryRemoveExact(Guid id, Entry entry) =>
+        ((ICollection<KeyValuePair<Guid, Entry>>)_continuations).Remove(new(id, entry));
+
+    internal void RegisterUserChoice(OriginalUserChoice choice)
+    {
+        lock (_choiceAdmissionGate)
+        {
+            // The same live original or exact persisted turn cannot have two waiting
+            // questions. The real provider loop must also reject repeated call IDs.
+            if (_continuations.Values.OfType<UserChoiceEntry>().Any(entry =>
+                    ReferenceEquals(entry.Choice.OriginalOwner, choice.OriginalOwner) ||
+                    SamePendingTurn(entry.Choice.Request.UserChoiceOrigin, choice.Request.UserChoiceOrigin)) ||
+                !_continuations.TryAdd(choice.Request.Id, new UserChoiceEntry(choice)))
+                throw new InvalidOperationException("The original turn already has a waiting question.");
+        }
+    }
+
+    private static bool SamePendingTurn(RemediationUserChoiceOrigin? left, RemediationUserChoiceOrigin? right) =>
+        left is not null && right is not null && left.SpaceId == right.SpaceId && left.ConversationId == right.ConversationId &&
+        left.BranchId == right.BranchId && left.TurnId == right.TurnId && left.InputMessageId == right.InputMessageId;
+
+    internal bool ContainsUserChoice(OriginalUserChoice choice) =>
+        _continuations.TryGetValue(choice.Request.Id, out var entry) && entry is UserChoiceEntry typed &&
+        ReferenceEquals(typed.Choice, choice);
+
+    internal bool TryTakeUserChoice(OriginalUserChoice choice) =>
+        _continuations.TryGetValue(choice.Request.Id, out var entry) && entry is UserChoiceEntry typed &&
+        ReferenceEquals(typed.Choice, choice) && TryRemoveExact(choice.Request.Id, entry);
+
+    internal void WithdrawUserChoicesOwnedBy(RemediationCoordinator issuer)
+    {
+        foreach (var entry in _continuations.Values.OfType<UserChoiceEntry>())
+            if (ReferenceEquals(entry.Choice.Issuer, issuer) && TryTakeUserChoice(entry.Choice))
+                entry.Choice.TrySettle(OriginalUserChoiceSettlement.WithoutAnswer(OriginalUserChoiceDisposition.Withdrawn));
+    }
 
     public void Register(
         Guid remediationId,
@@ -33,17 +79,22 @@ public sealed class RemediationContinuationRegistry
         Action? cancel)
     {
         ArgumentNullException.ThrowIfNull(continuation);
-        if (!_continuations.TryAdd(remediationId, new(continuation, cancel)))
+        if (!_continuations.TryAdd(remediationId, new LegacyEntry(continuation, cancel)))
             throw new InvalidOperationException("A continuation is already registered for this remediation.");
     }
 
-    public void Remove(Guid remediationId) => _continuations.TryRemove(remediationId, out _);
+    public void Remove(Guid remediationId)
+    {
+        if (_continuations.TryGetValue(remediationId, out var entry) && entry is LegacyEntry)
+            TryRemoveExact(remediationId, entry);
+    }
 
     /// <summary>Retire this exact continuation without invoking its resume path. An older
     /// continuation may ignore an approval boolean, so denial must never call Resume.</summary>
     public bool TryCancel(Guid remediationId)
     {
-        if (!_continuations.TryRemove(remediationId, out var continuation)) return false;
+        if (!_continuations.TryGetValue(remediationId, out var entry) || entry is not LegacyEntry continuation ||
+            !TryRemoveExact(remediationId, entry)) return false;
         continuation.Cancel?.Invoke();
         return true;
     }
@@ -53,7 +104,8 @@ public sealed class RemediationContinuationRegistry
         RemediationResolution resolution,
         CancellationToken cancellationToken)
     {
-        if (!_continuations.TryRemove(remediationId, out var continuation)) return null;
+        if (!_continuations.TryGetValue(remediationId, out var entry) || entry is not LegacyEntry continuation ||
+            !TryRemoveExact(remediationId, entry)) return null;
         try
         {
             return await continuation.Resume(resolution, cancellationToken).ConfigureAwait(false);
