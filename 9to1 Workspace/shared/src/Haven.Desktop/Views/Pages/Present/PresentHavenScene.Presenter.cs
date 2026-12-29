@@ -142,7 +142,11 @@ internal sealed partial class PresentHavenScene
 
         // Retain intrinsic labels, next-preview and status; only private notes
         // scroll in the bounded fraction row when a long note needs more room.
-        var side = new Container { Name = "Present.Playback.Side", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "Auto Auto Auto 1fr Auto" };
+        var side = new Container
+        {
+            Name = "Present.Playback.Side", Layout = HavenLayout.Grid, Columns = "1fr",
+            Rows = "Auto Auto Auto 1fr Auto", GridTrackExtent = HavenGridTrackExtent.Viewport
+        };
         side.SetValue(HavenProperties.Row, 1);
         side.SetValue(HavenProperties.Column, 1);
         // Explicit width matches the 300px host track: without it this 1fr-grid
@@ -150,6 +154,10 @@ internal sealed partial class PresentHavenScene
         // the fixed track to full width and starves the audience column to 0.
         side.SetValue(HavenProperties.Width, HavenLength.Px(300));
         side.SetValue(HavenProperties.Responsive, true);
+        // The wrapped transport can reduce the final sibling track after
+        // provisional measure; keep the status in the actual Side slot.
+        // Only the retained notes child scrolls, not the whole side grid.
+        side.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
         side.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         var nextLabel = new HavenText("Next slide") { Name = "Present.Playback.NextLabel", Level = TextLevel.Caption };
         nextLabel.SetValue(HavenProperties.FontWeight, 650);
