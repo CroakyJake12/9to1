@@ -17,18 +17,38 @@ internal sealed record SpaceEditorDraft(
     IReadOnlyList<SpaceExamplePair> ExamplePairs,
     SpaceGeneratedSurface? GeneratedSurface);
 
+internal sealed record SpaceFileRemovalRequest(Guid SpaceId, long Revision, long DraftRevision, long SelectionEpoch, string Path);
+internal sealed record SpaceNavigationRequest(Guid SpaceId, long Revision, long SelectionEpoch);
+internal sealed record SpaceConversationOpenRequest(SpaceNavigationRequest Space, long RowsEpoch, Conversation Row);
+internal sealed record SpaceEditorSaveRequest(SpaceNavigationRequest Space, long EditorRevision, SpaceEditorDraft Draft);
+internal sealed record SpaceEditorDiscardRequest(SpaceNavigationRequest Space, long EditorRevision);
+internal sealed record SpaceEditorActivationRequest(SpaceNavigationRequest Space, long EditorRevision,
+    long DraftRevision, long ActiveRevision);
+
 internal sealed class SpacesHavenScene : IDisposable
 {
     private static readonly IReadOnlyList<string> ThinkingChoices = ["Default", "Fast", "Balanced", "Deep"];
     private static readonly IReadOnlyList<string> SurfaceChoices = ["Standard", "Checklist", "Data grid", "Card deck", "Dashboard", "Assessment", "Workflow", "Custom"];
+    private const string DeleteUnavailable = "Permanent deletion is unavailable in this host. Use Archive to keep the Space and its conversations.";
+    private const string ArchivedDeleteUnavailable = "This Space is archived and its conversations are preserved. Permanent deletion is unavailable in this host.";
     private readonly List<SpaceExamplePair> _examples = [];
     private SpaceDefinition? _selected;
     private bool _editWithHavenAvailable;
+    private bool _launchAvailable;
+    private bool _busy;
+    private bool _loadingDraft;
+    private bool _activationValidatorAvailable;
+    private SpaceEditorDraft? _baselineDraft;
+    internal bool HasUnsavedChanges => _selected is not null && (HasConfigurationChanges || HasPendingInputs);
+    private bool HasConfigurationChanges => _baselineDraft is { } baseline && !DraftMatches(ReadEditorDraft(), baseline);
+    private bool HasPendingInputs => !string.IsNullOrWhiteSpace(ExampleUser.Text) ||
+        !string.IsNullOrWhiteSpace(ExampleAssistant.Text) || !string.IsNullOrWhiteSpace(EditInstruction.Text);
     private bool _disposed;
     private long _draftRevision;
     internal long DraftRevision => _draftRevision;
     private long _selectionEpoch;
     internal long SelectionEpoch => _selectionEpoch;
+    private long _conversationRowsEpoch;
     private readonly Action<Action>? _originalCallbackOwner;
     private readonly Action? _demandOriginalPublication;
 
@@ -70,11 +90,15 @@ internal sealed class SpacesHavenScene : IDisposable
         CreateSpace = Get<HavenButton>("CreateSpace");
         ShowArchived = Get<HavenButton>("ShowArchived");
         Save = Get<HavenButton>("Save");
+        Discard = Get<HavenButton>("Discard");
+        ActivateDraft = Get<HavenButton>("ActivateDraft");
+        DraftState = Get<HavenText>("DraftState");
         Launch = Get<HavenButton>("Launch");
         NewConversation = Get<HavenButton>("NewConversation");
         Fork = Get<HavenButton>("Fork");
         Archive = Get<HavenButton>("Archive");
         Delete = Get<HavenButton>("Delete");
+        DeleteState = Get<HavenText>("DeleteState");
         AddExample = Get<HavenButton>("AddExample");
         AddFile = Get<HavenButton>("AddFile");
         ManageLayout = Get<HavenButton>("ManageLayout");
@@ -91,6 +115,8 @@ internal sealed class SpacesHavenScene : IDisposable
         CreateSpace.Invoked += OnCreate;
         ShowArchived.Invoked += OnShowArchived;
         Save.Invoked += OnSave;
+        Discard.Invoked += OnDiscard;
+        ActivateDraft.Invoked += OnActivateDraft;
         Launch.Invoked += OnLaunch;
         NewConversation.Invoked += OnNewConversation;
         Fork.Invoked += OnFork;
@@ -100,11 +126,12 @@ internal sealed class SpacesHavenScene : IDisposable
         AddFile.Invoked += OnAddFile;
         ManageLayout.Invoked += OnManageLayout;
         ApplySuggestedEdit.Invoked += OnApplySuggestedEdit;
-        foreach (var input in new[] { Name, Description, Model, Instructions, SurfaceInputs, EditInstruction }) input.TextChanged += OnDraftChanged;
+        foreach (var input in new[] { Name, Description, Model, Instructions, SurfaceInputs, EditInstruction, ExampleUser, ExampleAssistant }) input.TextChanged += OnDraftChanged;
         Thinking.SelectionChanged += OnDraftChanged;
         SurfaceTemplate.SelectionChanged += OnDraftChanged;
         SetEditWithHavenAvailable(false);
         SetLayoutEditorAvailable(false);
+        SetDeletionUnavailable(null);
         _demandOriginalPublication = demandOriginalPublication;
     }
 
@@ -141,11 +168,15 @@ internal sealed class SpacesHavenScene : IDisposable
     public HavenButton CreateSpace { get; }
     public HavenButton ShowArchived { get; }
     public HavenButton Save { get; }
+    public HavenButton Discard { get; }
+    public HavenButton ActivateDraft { get; }
+    public HavenText DraftState { get; }
     public HavenButton Launch { get; }
     public HavenButton NewConversation { get; }
     public HavenButton Fork { get; }
     public HavenButton Archive { get; }
     public HavenButton Delete { get; }
+    public HavenText DeleteState { get; }
     public HavenButton AddExample { get; }
     public HavenButton AddFile { get; }
     public HavenButton ManageLayout { get; }
@@ -155,16 +186,28 @@ internal sealed class SpacesHavenScene : IDisposable
     public event EventHandler? CreateRequested;
     public event EventHandler<bool>? ArchivedVisibilityChanged;
     public event EventHandler<Guid>? SpaceSelected;
+    // Source-compatible draft projection notification. No production mutation
+    // subscriber; the actual page admits only the exact revisioned request.
     public event EventHandler<SpaceEditorDraft>? SaveRequested;
-    public event EventHandler<Guid>? LaunchRequested;
-    public event EventHandler<Guid>? ConversationSelected;
-    public event EventHandler<Guid>? NewConversationRequested;
+    internal event EventHandler<SpaceEditorSaveRequest>? SaveObservedRequested;
+    public event EventHandler<SpaceEditorDiscardRequest>? DiscardRequested;
+    public event EventHandler<SpaceEditorActivationRequest>? ActivateRequested;
+    public event EventHandler<SpaceNavigationRequest>? LaunchRequested;
+    public event EventHandler<SpaceConversationOpenRequest>? ConversationSelected;
+    public event EventHandler<SpaceNavigationRequest>? NewConversationRequested;
     public event EventHandler<Guid>? ForkRequested;
     public event EventHandler<Guid>? ArchiveRequested;
-    public event EventHandler<Guid>? DeleteRequested;
+    // Source compatibility for prior internal consumers only. This retired
+    // bare-ID event is never raised. A future guarded owner must receive an
+    // exact revisioned request and acknowledge its durable detach receipt.
+    public event EventHandler<Guid>? DeleteRequested
+    {
+        add { } // Retired compatibility notification; deliberately no subscription or dispatch.
+        remove { }
+    }
     public event EventHandler<SpaceFilePermission>? AddFileRequested;
-    public event EventHandler<string>? RemoveFileRequested;
-    public event EventHandler<Guid>? ManageLayoutRequested;
+    public event EventHandler<SpaceFileRemovalRequest>? RemoveFileRequested;
+    public event EventHandler<SpaceNavigationRequest>? ManageLayoutRequested;
     public event EventHandler<string>? EditWithHavenRequested;
 
     public bool IncludeArchived { get; private set; }
@@ -249,31 +292,96 @@ internal sealed class SpacesHavenScene : IDisposable
         }
     }
 
+    internal SpaceNavigationRequest? CaptureNavigation() => _selected is { } space
+        ? new SpaceNavigationRequest(space.Id, space.Revision, SelectionEpoch) : null;
+
+    internal bool IsNavigationCurrent(SpaceNavigationRequest request) => CaptureNavigation() == request;
+
+    internal bool IsConversationCurrent(SpaceConversationOpenRequest request) =>
+        IsNavigationCurrent(request.Space) && _conversationRowsEpoch == request.RowsEpoch;
+
+    internal long BeginConversationRefresh()
+    {
+        var selection = CaptureNavigation();
+        long rowsEpoch = 0;
+        Write(() => rowsEpoch = ++_conversationRowsEpoch);
+        bool IsCurrent() => CaptureNavigation() == selection && _conversationRowsEpoch == rowsEpoch;
+        foreach (var child in Conversations.Children.ToArray())
+        {
+            if (!IsCurrent()) return rowsEpoch;
+            Write(() => Conversations.Remove(child));
+        }
+        if (selection is not null && IsCurrent()) Write(() => Conversations.Add(Muted("Loading chats…")));
+        return rowsEpoch;
+    }
+
+    internal bool IsConversationRefreshCurrent(SpaceNavigationRequest selection, long rowsEpoch) =>
+        IsNavigationCurrent(selection) && _conversationRowsEpoch == rowsEpoch;
+
     public void SetConversations(IReadOnlyList<Conversation> rows)
     {
-        foreach (var child in Conversations.Children.ToArray()) Write(() => Conversations.Remove(child));
-        if (rows.Count == 0) { Write(() => Conversations.Add(Muted("No chats in this Space yet."))); return; }
-        foreach (var row in rows)
+        var selection = CaptureNavigation();
+        long rowsEpoch = 0;
+        Write(() => rowsEpoch = ++_conversationRowsEpoch);
+        bool IsCurrent() => CaptureNavigation() == selection && _conversationRowsEpoch == rowsEpoch;
+        foreach (var child in Conversations.Children.ToArray())
         {
-            var id = row.Id;
+            if (!IsCurrent()) return;
+            Write(() => Conversations.Remove(child));
+        }
+        if (selection is null || !IsCurrent()) return;
+        var ownedRows = rows.Where(row => row.SpaceId == selection.SpaceId && !row.IsTemporary && !row.IsArchived).ToArray();
+        if (ownedRows.Length == 0)
+        {
+            if (IsCurrent()) Write(() => Conversations.Add(Muted("No chats in this Space yet.")));
+            return;
+        }
+        foreach (var row in ownedRows)
+        {
+            if (!IsCurrent()) return;
+            var request = new SpaceConversationOpenRequest(selection, rowsEpoch, row);
             var open = new HavenButton { Content = row.Title, IconKey = "chat", Variant = ButtonVariant.Navigation };
             open.SetValue(HavenProperties.Width, HavenLength.Percent(100));
             open.SetValue(HavenProperties.MinHeight, HavenLength.Px(38));
             open.Accessibility.AccessibleName = $"Open chat {row.Title}";
-            open.Invoked += (_, _) => OwnOriginalCallback(() => ConversationSelected?.Invoke(this, id));
-            Write(() => Conversations.Add(open));
+            open.Invoked += (_, _) => OwnOriginalCallback(() =>
+            {
+                if (IsConversationCurrent(request)) ConversationSelected?.Invoke(this, request);
+            });
+            if (IsCurrent()) Write(() => Conversations.Add(open));
         }
     }
 
     public void SetSpace(SpaceDefinition? space)
     {
+        Write(() => _loadingDraft = true);
+        try
+        {
+            SetSpaceCore(space);
+            Write(() => _baselineDraft = space is null ? null : ReadEditorDraft());
+        }
+        finally
+        {
+            Write(() => _loadingDraft = false);
+            RefreshDraftControls();
+        }
+    }
+
+    private void SetSpaceCore(SpaceDefinition? space)
+    {
         Write(() => { ++_draftRevision; ++_selectionEpoch; });
+        Write(() => ExampleUser.Text = string.Empty);
+        Write(() => ExampleAssistant.Text = string.Empty);
+        Write(() => EditInstruction.Text = string.Empty);
         Write(() => _selected = space);
+        // A previous Space's rows are never shown as the new selection's history.
+        BeginConversationRefresh();
         if (space is null)
         {
             Write(() => EmptyState.SetValue(HavenProperties.Visibility, HavenVisibility.Visible));
             Write(() => Editor.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed));
-            Write(() => NewConversation.SetValue(HavenProperties.Enabled, false));
+            SetLaunchAvailable(_launchAvailable);
+            SetDeletionUnavailable(null);
             SetConversations([]);
             return;
         }
@@ -282,23 +390,138 @@ internal sealed class SpacesHavenScene : IDisposable
         Write(() => Editor.SetValue(HavenProperties.Visibility, HavenVisibility.Visible));
         Write(() => SelectedName.Content = space.Name);
         Write(() => SelectedMeta.Content = $"{space.Kind} Space{(space.IsBuiltIn ? " · Built-in" : string.Empty)}{(space.IsArchived ? " · Archived" : string.Empty)}");
-        Write(() => Name.Text = space.Name);
-        Write(() => Description.Text = space.Description);
-        Write(() => Model.Text = space.ModelName ?? string.Empty);
-        Write(() => Instructions.Text = space.Instructions);
-        Write(() => Thinking.SelectedIndex = Math.Clamp((int)space.ThinkingMode, 0, ThinkingChoices.Count - 1));
+        var projected = ProjectEditorDraft(space);
+        Write(() => Name.Text = projected.Name);
+        Write(() => Description.Text = projected.Description);
+        Write(() => Model.Text = projected.ModelName ?? string.Empty);
+        Write(() => Instructions.Text = projected.Instructions);
+        Write(() => Thinking.SelectedIndex = Math.Clamp((int)projected.ThinkingMode, 0, ThinkingChoices.Count - 1));
         Write(() => _examples.Clear());
-        Write(() => _examples.AddRange(space.ExamplePairs));
+        Write(() => _examples.AddRange(projected.ExamplePairs));
         RenderExamples();
-        Write(() => SurfaceTemplate.SelectedIndex = SurfaceIndex(space.GeneratedSurface?.TemplateKey));
-        Write(() => SurfaceInputs.Text = space.GeneratedSurface?.InputsJson ?? "{}");
-        RenderFiles(space.Files);
-        Write(() => Launch.Content = space.Kind == SpaceKind.Study ? "Open Study" : "Open Space");
+        Write(() => SurfaceTemplate.SelectedIndex = SurfaceIndex(projected.GeneratedSurface?.TemplateKey));
+        Write(() => SurfaceInputs.Text = projected.GeneratedSurface?.InputsJson ?? "{}");
+        RenderFiles(space);
+        SetLaunchAvailable(_launchAvailable);
         Write(() => Archive.Content = space.IsArchived ? "Restore" : "Archive");
-        Write(() => Delete.SetValue(HavenProperties.Enabled, !space.IsBuiltIn));
-        Write(() => Delete.Content = space.IsBuiltIn ? "Built-in Space" : "Delete");
-        Write(() => NewConversation.SetValue(HavenProperties.Enabled, !space.IsArchived));
+        SetDeletionUnavailable(space);
         SetEditWithHavenAvailable(_editWithHavenAvailable);
+    }
+
+    internal bool IsEditorRequestCurrent(SpaceNavigationRequest selection, long editorRevision) =>
+        IsNavigationCurrent(selection) && DraftRevision == editorRevision;
+
+    internal bool AcceptSavedEditor(SpaceNavigationRequest selection, long editorRevision, SpaceDefinition saved)
+    {
+        if (!IsNavigationCurrent(selection) || saved.Id != selection.SpaceId) return false;
+        if (DraftRevision == editorRevision)
+        {
+            SetSpace(saved);
+            return true;
+        }
+        // Another local edit arrived during the original save. Advance only
+        // the baseline/registry receipt, keeping every newer input intact.
+        Write(() => { _selected = saved; ++_selectionEpoch; });
+        Write(() => _baselineDraft = ProjectEditorDraft(saved));
+        Write(() => SelectedName.Content = saved.Name);
+        Write(() => SelectedMeta.Content = $"{saved.Kind} Space{(saved.IsBuiltIn ? " · Built-in" : string.Empty)}{(saved.IsArchived ? " · Archived" : string.Empty)}");
+        RenderFiles(saved);
+        BeginConversationRefresh();
+        RefreshDraftControls();
+        return false;
+    }
+
+    internal static SpaceEditorDraft ProjectEditorDraft(SpaceDefinition space)
+    {
+        var configuration = space.DraftConfiguration ?? SpaceConfigurationDocument.From(space);
+        // Canonical editable details show their own model policy, so editing
+        // an unrelated field cannot silently replace a Builder's model choice.
+        var model = UsesLegacyEditor(space, configuration.GeneratedSurface)
+            ? configuration.ModelName : configuration.ModelPolicy is { } policy ? policy.DefaultModelId : configuration.ModelName;
+        return new(configuration.Name.Trim(), configuration.Description.Trim(),
+            string.IsNullOrWhiteSpace(model) ? null : model.Trim(), configuration.Instructions.Trim(),
+            configuration.ThinkingMode, configuration.ExamplePairs.ToArray(), configuration.GeneratedSurface);
+    }
+
+    internal static bool UsesLegacyEditor(SpaceDefinition space, SpaceGeneratedSurface? generated) =>
+        space.DraftConfiguration is null && (space.IsBuiltIn || space.GeneratedSurface is not null || generated is not null);
+
+    internal void SetActivationValidatorAvailable(bool available)
+    {
+        Write(() => _activationValidatorAvailable = available);
+        RefreshDraftControls();
+    }
+
+    private string? ActivationRefusal()
+    {
+        if (_selected is not { IsBuiltIn: false, IsArchived: false, DraftConfiguration: { } draft } space)
+            return "Save a Space draft before activation.";
+        if (space.DraftBaseActiveRevision != space.ActiveConfigurationRevision)
+            return "The active Space changed. Reconcile the saved draft in Space Builder.";
+        if (draft.Shares.Count != 0 || draft.GeneratedSurface is not null)
+            return "Activation requires the owning share or generated-surface validator; the saved draft is kept.";
+        if (!_activationValidatorAvailable && (draft.CapabilityBindings.Count != 0 ||
+            !string.IsNullOrWhiteSpace(draft.ModelPolicy?.DefaultModelId) ||
+            !string.IsNullOrWhiteSpace(draft.ModelPolicy?.ProviderConstraint) ||
+            draft.ModelPolicy?.RequiredCapabilities?.Count > 0 || space.ParentSpaceId is not null))
+            return "Activation requires the configured model and capability owners; the saved draft is kept.";
+        return null;
+    }
+
+    private SpaceEditorDraft ReadEditorDraft()
+    {
+        var key = SurfaceKey(SurfaceTemplate.SelectedItem);
+        var generated = key is null ? null : new SpaceGeneratedSurface(key,
+            string.IsNullOrWhiteSpace(SurfaceInputs.Text) ? "{}" : SurfaceInputs.Text.Trim());
+        return new(Name.Text.Trim(), Description.Text.Trim(), string.IsNullOrWhiteSpace(Model.Text) ? null : Model.Text.Trim(),
+            Instructions.Text.Trim(), (SpaceThinkingMode)Math.Max(0, Thinking.SelectedIndex), _examples.ToArray(), generated);
+    }
+
+    private static bool DraftMatches(SpaceEditorDraft left, SpaceEditorDraft right) =>
+        left.Name == right.Name && left.Description == right.Description && left.ModelName == right.ModelName &&
+        left.Instructions == right.Instructions && left.ThinkingMode == right.ThinkingMode &&
+        left.GeneratedSurface == right.GeneratedSurface && left.ExamplePairs.SequenceEqual(right.ExamplePairs);
+
+    private void RefreshDraftControls()
+    {
+        if (_loadingDraft) return;
+        var selected = _selected;
+        var legacy = selected is not null && UsesLegacyEditor(selected, ReadEditorDraft().GeneratedSurface);
+        var refusal = ActivationRefusal();
+        var saveAvailable = selected is { IsArchived: false } && !(legacy && selected.Shares?.Count > 0) &&
+            !(selected.IsBuiltIn && !legacy) && selected.DraftBaseActiveRevision == selected.ActiveConfigurationRevision;
+        Write(() => Save.Content = legacy ? "Save active legacy configuration" : "Save draft");
+        Write(() => Save.SetValue(HavenProperties.Enabled, !_busy && saveAvailable && HasConfigurationChanges && !HasPendingInputs));
+        Write(() => Discard.SetValue(HavenProperties.Enabled, !_busy && HasUnsavedChanges));
+        var canChangeActiveSources = !_busy && !HasUnsavedChanges && selected is { IsArchived: false, DraftConfiguration: null };
+        Write(() => AddFile.SetValue(HavenProperties.Enabled, canChangeActiveSources));
+        Write(() => FilePermission.SetValue(HavenProperties.Enabled, canChangeActiveSources));
+        foreach (var remove in Files.DescendantsAndSelf().OfType<HavenButton>().ToArray())
+            Write(() => remove.SetValue(HavenProperties.Enabled, canChangeActiveSources));
+        Write(() => ActivateDraft.SetValue(HavenProperties.Visibility, legacy ? HavenVisibility.Collapsed : HavenVisibility.Visible));
+        Write(() => ActivateDraft.SetValue(HavenProperties.Enabled, !_busy && !HasUnsavedChanges && refusal is null));
+        var state = selected is null ? string.Empty
+            : selected.IsArchived ? "Restore this Space before editing."
+            : !saveAvailable ? "Reconcile the current active and saved configuration in Space Builder; no draft is overwritten."
+            : HasPendingInputs ? "Finish the pending example or suggestion, or discard local edits."
+            : legacy ? "Legacy built-in / generated-surface editor. Saving updates the active configuration; the canonical draft owner does not yet activate these surfaces."
+            : selected.DraftConfiguration is null ? "Save draft keeps the active configuration unchanged. Activate publishes a saved, validated version."
+            : refusal ?? $"Saved draft {selected.DraftConfigurationRevision}. Active revision {selected.ActiveConfigurationRevision} remains in use until Activate.";
+        Write(() => DraftState.Content = state);
+    }
+
+    private void SetDeletionUnavailable(SpaceDefinition? space)
+    {
+        // Do not present an operational destructive action without the real
+        // guarded registry, conversation-store commit and retained-page owner.
+        Write(() => Delete.SetValue(HavenProperties.Enabled, false));
+        Write(() => Delete.Content = space?.IsBuiltIn == true ? "Built-in Space" : "Delete unavailable");
+        Write(() => DeleteState.Content = space?.IsArchived == true ? ArchivedDeleteUnavailable : DeleteUnavailable);
+        Write(() => DeleteState.SetValue(HavenProperties.Visibility,
+            space is { IsBuiltIn: false } ? HavenVisibility.Visible : HavenVisibility.Collapsed));
+        Write(() => Delete.Accessibility.Description = space?.IsBuiltIn == true
+            ? "Built-in Spaces cannot be deleted."
+            : space?.IsArchived == true ? ArchivedDeleteUnavailable : DeleteUnavailable);
     }
 
     public void SetGeneratedPreview(HavenElement? preview, string? status)
@@ -321,8 +544,13 @@ internal sealed class SpacesHavenScene : IDisposable
 
     public void SetLaunchAvailable(bool available)
     {
-        Write(() => Launch.SetValue(HavenProperties.Enabled, available));
-        if (!available) Write(() => Launch.Content = "Opening will be available when Spaces is connected to the shell");
+        Write(() => _launchAvailable = available);
+        var canLaunch = available && _selected is { IsArchived: false };
+        Write(() => Launch.SetValue(HavenProperties.Enabled, canLaunch));
+        Write(() => NewConversation.SetValue(HavenProperties.Enabled, canLaunch));
+        Write(() => Launch.Content = !available ? "Opening will be available when Spaces is connected to the shell"
+            : _selected?.IsArchived == true ? "Restore to open"
+            : _selected?.Kind == SpaceKind.Study ? "Open Study" : "Open Space");
     }
 
     public void SetLayoutEditorAvailable(bool available)
@@ -357,14 +585,15 @@ internal sealed class SpacesHavenScene : IDisposable
 
     public void SetBusy(bool busy)
     {
+        Write(() => _busy = busy);
         Write(() => CreateSpace.SetValue(HavenProperties.Enabled, !busy));
-        Write(() => Save.SetValue(HavenProperties.Enabled, !busy && _selected is not null));
+        RefreshDraftControls();
         Write(() => Fork.SetValue(HavenProperties.Enabled, !busy && _selected is not null));
         Write(() => Archive.SetValue(HavenProperties.Enabled, !busy && _selected is not null));
-        Write(() => AddFile.SetValue(HavenProperties.Enabled, !busy && _selected is not null));
         Write(() => AddExample.SetValue(HavenProperties.Enabled, !busy && _selected is not null));
         Write(() => ApplySuggestedEdit.SetValue(HavenProperties.Enabled, !busy && _editWithHavenAvailable && _selected is not null));
-        if (_selected is { IsBuiltIn: false }) Write(() => Delete.SetValue(HavenProperties.Enabled, !busy));
+        // Busy recovery must never re-enable an unadmitted permanent deletion.
+        Write(() => Delete.SetValue(HavenProperties.Enabled, false));
     }
 
     public void SetStatus(string? value)
@@ -386,18 +615,24 @@ internal sealed class SpacesHavenScene : IDisposable
             var remove = new HavenButton { Content = "Remove example", Variant = ButtonVariant.Text };
             remove.Accessibility.AccessibleName = $"Remove example {index + 1}";
             var removeIndex = index;
+            var selectionEpoch = SelectionEpoch;
             remove.Invoked += (_, _) => OwnOriginalCallback(() =>
             {
+                if (SelectionEpoch != selectionEpoch || removeIndex >= _examples.Count ||
+                    !ReferenceEquals(_examples[removeIndex], pair)) return;
                 Write(() => { _examples.RemoveAt(removeIndex); ++_draftRevision; });
                 RenderExamples();
+                RefreshDraftControls();
             });
             Write(() => row.Add(remove));
             Write(() => Examples.Add(row));
         }
     }
 
-    private void RenderFiles(IReadOnlyList<SpaceFileReference> files)
+    private void RenderFiles(SpaceDefinition space)
     {
+        var files = space.Files;
+        var selectionEpoch = SelectionEpoch;
         foreach (var child in Files.Children.ToArray()) Write(() => Files.Remove(child));
         if (files.Count == 0)
         {
@@ -411,8 +646,15 @@ internal sealed class SpacesHavenScene : IDisposable
             Write(() => row.Add(Muted(file.Permission == SpaceFilePermission.ReadWrite ? "Read & write" : "Read-only")));
             var remove = new HavenButton { Content = "Remove", Variant = ButtonVariant.Text };
             remove.Accessibility.AccessibleName = $"Remove {file.DisplayName} from Space";
-            var path = file.Path;
-            remove.Invoked += (_, _) => OwnOriginalCallback(() => RemoveFileRequested?.Invoke(this, path));
+            var request = new SpaceFileRemovalRequest(space.Id, space.Revision, space.DraftConfigurationRevision, selectionEpoch, file.Path);
+            remove.Invoked += (_, _) => OwnOriginalCallback(() =>
+            {
+                if (_selected is not { } selected || selected.Id != request.SpaceId ||
+                    selected.Revision != request.Revision || selected.DraftConfigurationRevision != request.DraftRevision ||
+                    SelectionEpoch != request.SelectionEpoch)
+                    return; // The old rendered file row cannot act on a replacement selection.
+                RemoveFileRequested?.Invoke(this, request);
+            });
             Write(() => row.Add(remove));
             Write(() => Files.Add(row));
         }
@@ -422,6 +664,11 @@ internal sealed class SpacesHavenScene : IDisposable
 
     private void OnShowArchived(object? sender, EventArgs e) => OwnOriginalCallback(() =>
     {
+        if (HasUnsavedChanges)
+        {
+            SetStatus("Save or discard your local Space changes before changing the catalogue.");
+            return;
+        }
         Write(() => IncludeArchived = !IncludeArchived);
         Write(() => ShowArchived.Content = IncludeArchived ? "Hide archived" : "Show archived");
         ArchivedVisibilityChanged?.Invoke(this, IncludeArchived);
@@ -431,34 +678,59 @@ internal sealed class SpacesHavenScene : IDisposable
 
     internal void SaveCurrentDraft()
     {
-        if (_selected is null) return;
+        if (CaptureNavigation() is not { } selection || _busy) return;
+        if (HasPendingInputs)
+        {
+            SetStatus("Finish adding the example or applying the suggestion, or discard local edits before saving.");
+            return;
+        }
         if (string.IsNullOrWhiteSpace(Name.Text))
         {
             SetStatus("Give this Space a name before saving.");
             return;
         }
-        var templateKey = SurfaceKey(SurfaceTemplate.SelectedItem);
-        SpaceGeneratedSurface? generated = templateKey is null
-            ? null
-            : new SpaceGeneratedSurface(templateKey, string.IsNullOrWhiteSpace(SurfaceInputs.Text) ? "{}" : SurfaceInputs.Text.Trim());
-        OwnOriginalCallback(() => SaveRequested?.Invoke(this, new SpaceEditorDraft(
-            Name.Text.Trim(),
-            Description.Text.Trim(),
-            string.IsNullOrWhiteSpace(Model.Text) ? null : Model.Text.Trim(),
-            Instructions.Text.Trim(),
-            (SpaceThinkingMode)Math.Max(0, Thinking.SelectedIndex),
-            _examples.ToArray(),
-            generated)));
+        if (!Save.GetValue(HavenProperties.Enabled)) return;
+        var request = new SpaceEditorSaveRequest(selection, DraftRevision, ReadEditorDraft());
+        OwnOriginalCallback(() =>
+        {
+            if (!IsEditorRequestCurrent(selection, request.EditorRevision)) return;
+            SaveObservedRequested?.Invoke(this, request);
+            SaveRequested?.Invoke(this, request.Draft);
+        });
+    }
+
+    private void OnDiscard(object? sender, EventArgs e)
+    {
+        if (CaptureNavigation() is not { } selection || _busy || !HasUnsavedChanges) return;
+        var request = new SpaceEditorDiscardRequest(selection, DraftRevision);
+        OwnOriginalCallback(() =>
+        {
+            if (IsEditorRequestCurrent(selection, request.EditorRevision)) DiscardRequested?.Invoke(this, request);
+        });
+    }
+
+    private void OnActivateDraft(object? sender, EventArgs e)
+    {
+        if (_busy || HasUnsavedChanges || ActivationRefusal() is not null ||
+            CaptureNavigation() is not { } selection || _selected is not { } space) return;
+        var request = new SpaceEditorActivationRequest(selection, DraftRevision, space.DraftConfigurationRevision,
+            space.ActiveConfigurationRevision);
+        OwnOriginalCallback(() =>
+        {
+            if (IsEditorRequestCurrent(selection, request.EditorRevision)) ActivateRequested?.Invoke(this, request);
+        });
     }
 
     private void OnNewConversation(object? sender, EventArgs e)
     {
-        if (_selected is { } space) OwnOriginalCallback(() => NewConversationRequested?.Invoke(this, space.Id));
+        if (CaptureNavigation() is { } request) OwnOriginalCallback(() =>
+        { if (IsNavigationCurrent(request)) NewConversationRequested?.Invoke(this, request); });
     }
 
     private void OnLaunch(object? sender, EventArgs e)
     {
-        if (_selected is not null) OwnOriginalCallback(() => LaunchRequested?.Invoke(this, _selected.Id));
+        if (CaptureNavigation() is { } request) OwnOriginalCallback(() =>
+        { if (IsNavigationCurrent(request)) LaunchRequested?.Invoke(this, request); });
     }
 
     private void OnFork(object? sender, EventArgs e)
@@ -475,18 +747,17 @@ internal sealed class SpacesHavenScene : IDisposable
 
     internal void ShowDeleteConfirmation()
     {
-        if (_selected is null || _selected.IsBuiltIn) return;
-        foreach (var existingPopup in Root.Children.OfType<PopupMenu>().ToArray()) existingPopup.Dismiss();
-        var id = _selected.Id;
-        var popup = new PopupMenu(Delete, Root,
-        [
-            new PopupMenuItem("Delete permanently", () => ConfirmDelete(id), true, "trash"),
-            new PopupMenuItem("Cancel", () => { })
-        ], 240d, $"Delete {_selected.Name}");
-        Write(() => Root.Add(popup));
+        if (_selected is { IsBuiltIn: false } space)
+            SetStatus(space.IsArchived ? ArchivedDeleteUnavailable : DeleteUnavailable);
     }
 
-    internal void ConfirmDelete(Guid id) => OwnOriginalCallback(() => DeleteRequested?.Invoke(this, id));
+    // A delayed or programmatic callback is also a refusal, not permission
+    // to detach a row. In particular a stale ID cannot act on another Space.
+    internal void ConfirmDelete(Guid id) => OwnOriginalCallback(() =>
+    {
+        if (_selected is { IsBuiltIn: false } space && space.Id == id)
+            SetStatus(space.IsArchived ? ArchivedDeleteUnavailable : DeleteUnavailable);
+    });
 
     private void OnAddExample(object? sender, EventArgs e) => OwnOriginalCallback(AddExampleFromInputs);
 
@@ -526,7 +797,8 @@ internal sealed class SpacesHavenScene : IDisposable
 
     private void OnManageLayout(object? sender, EventArgs e)
     {
-        if (_selected is not null && ManageLayout.GetValue(HavenProperties.Enabled)) OwnOriginalCallback(() => ManageLayoutRequested?.Invoke(this, _selected.Id));
+        if (CaptureNavigation() is { } request && ManageLayout.GetValue(HavenProperties.Enabled)) OwnOriginalCallback(() =>
+        { if (IsNavigationCurrent(request)) ManageLayoutRequested?.Invoke(this, request); });
     }
 
     private void Write(Action effect)
@@ -543,7 +815,12 @@ internal sealed class SpacesHavenScene : IDisposable
         else callback();
     }
 
-    private void OnDraftChanged(object? sender, EventArgs e) => OwnOriginalCallback(() => ++_draftRevision);
+    private void OnDraftChanged(object? sender, EventArgs e) => OwnOriginalCallback(() =>
+    {
+        if (_loadingDraft) return;
+        Write(() => ++_draftRevision);
+        RefreshDraftControls();
+    });
 
     private static int SurfaceIndex(string? key) => key?.ToLowerInvariant() switch
     {
@@ -656,7 +933,8 @@ internal sealed class SpacesHavenScene : IDisposable
                     <Container Layout="Vertical" Gap="7px" Padding="14px" Background="SurfaceRaised" BorderColor="Border" BorderWidth="1px" Radius="16px">
                       <Text Content="Manage Layout / Additional Logic" Level="H2" /><Text Name="LayoutState" Content="" Foreground="TextSecondary" FontSize="11" /><Button Name="ManageLayout" Variant="Tertiary" Content="Manage Layout / Additional Logic" MinHeight="38px" />
                     </Container>
-                    <Container Layout="Grid" Columns="1fr Auto" Width="100%" Gap="8px"><Button Name="Save" Column="0" Variant="Primary" Content="Save Space" MinHeight="40px" /><Button Name="Delete" Column="1" Variant="Danger" IconKey="trash" Content="Delete" MinHeight="40px" /></Container>
+                    <Container Layout="Vertical" Width="100%" Gap="8px"><Text Name="DraftState" Content="" Foreground="TextSecondary" FontSize="11" /><Container Layout="Grid" Columns="1fr Auto" Width="100%" Gap="8px"><Button Name="Save" Column="0" Variant="Primary" Content="Save draft" MinHeight="40px" /><Button Name="ActivateDraft" Column="1" Variant="Primary" Content="Activate" MinHeight="40px" /></Container><Container Layout="Grid" Columns="1fr Auto" Width="100%" Gap="8px"><Button Name="Discard" Column="0" Variant="Tertiary" Content="Discard local edits" MinHeight="40px" /><Button Name="Delete" Column="1" Variant="Tertiary" IconKey="trash" Content="Delete unavailable" MinHeight="40px" /></Container></Container>
+                    <Text Name="DeleteState" Content="" Foreground="TextSecondary" FontSize="11" />
                   </Container>
                 </Container>
               </Container>
@@ -673,6 +951,8 @@ internal sealed class SpacesHavenScene : IDisposable
         CreateSpace.Invoked -= OnCreate;
         ShowArchived.Invoked -= OnShowArchived;
         Save.Invoked -= OnSave;
+        Discard.Invoked -= OnDiscard;
+        ActivateDraft.Invoked -= OnActivateDraft;
         Launch.Invoked -= OnLaunch;
         NewConversation.Invoked -= OnNewConversation;
         Fork.Invoked -= OnFork;
@@ -682,7 +962,7 @@ internal sealed class SpacesHavenScene : IDisposable
         AddFile.Invoked -= OnAddFile;
         ManageLayout.Invoked -= OnManageLayout;
         ApplySuggestedEdit.Invoked -= OnApplySuggestedEdit;
-        foreach (var input in new[] { Name, Description, Model, Instructions, SurfaceInputs, EditInstruction }) input.TextChanged -= OnDraftChanged;
+        foreach (var input in new[] { Name, Description, Model, Instructions, SurfaceInputs, EditInstruction, ExampleUser, ExampleAssistant }) input.TextChanged -= OnDraftChanged;
         Thinking.SelectionChanged -= OnDraftChanged;
         SurfaceTemplate.SelectionChanged -= OnDraftChanged;
         foreach (var popup in Root.Children.OfType<PopupMenu>().ToArray()) popup.Dismiss();

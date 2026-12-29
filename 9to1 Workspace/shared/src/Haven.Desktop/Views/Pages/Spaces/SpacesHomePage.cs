@@ -585,7 +585,14 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
             // It acquires no mutation original while paused, and does not poison that loader.
             if (_homeCloseLease is not null) return ValueTask.CompletedTask;
             if (IsActionAvailable(command) != true)
+            {
+                // A source button may have queued its real event just before the
+                // saved-draft publication disabled it. This exact, known no-effect
+                // refusal is already explained by the authored Context notice.
+                // It admits no original and must not fault the loader's settlement.
+                if (IsSavedDraftSourceRefusal(command, parameter)) return ValueTask.CompletedTask;
                 throw new InvalidOperationException($"Spaces Home command '{command}' is unavailable.");
+            }
             var generation = _generation;
             var actual = RunHomeOriginal(async original =>
             {
@@ -598,6 +605,25 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
             _latestOriginalMutation = actual;
             return new(actual);
         }
+    }
+
+    private bool IsSavedDraftSourceRefusal(string command, object? parameter)
+    {
+        if (!CanAdmitHomeMutation() ||
+            _controller.State.Selection is not { CanEdit: true, HasSavedDraft: true } selected)
+            return false;
+
+        // Only recognise the actual action and a target still identified by the
+        // selected Space. Never turn other unavailable/malformed commands into success.
+        return command switch
+        {
+            "spaces.add-context" => parameter is Guid id && id == selected.Id,
+            "spaces.remove-file-source" => parameter is SpacesHomeFileSource source &&
+                selected.FileSources.Any(item => string.Equals(item.Path, source.Path, StringComparison.Ordinal)),
+            "spaces.remove-context-reference" => parameter is SpacesHomeContextReference reference &&
+                selected.ContextReferences.Any(item => item.ContextId == reference.ContextId),
+            _ => false
+        };
     }
 
     private async Task DispatchOriginalAsync(DesktopOriginalWorkLifetime.Original original, long generation,
@@ -1212,8 +1238,15 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
     private Func<string, CancellationToken, Task<string>>? WrapPicker(Func<string, CancellationToken, Task<string>>? picker) =>
         picker is null ? null : async (title, token) =>
         {
-            return await CloudflareOriginalExecutionGuard.InvokeOriginal(this, () =>
+            var original = _work.Executing ??
+                throw new InvalidOperationException("A Space source picker requires its admitted Home original.");
+            if (!original.IsPublicationCurrent) return string.Empty;
+            // Retain the actual picker callback through platform selection, disposal
+            // and the host's final authority checks. A real picker failure is still
+            // retained even if the controller converts it into a visible status.
+            var actual = CloudflareOriginalExecutionGuard.InvokeOriginal(this, () =>
                 Dispatcher.UIThread.InvokeAsync<Task<string>>(() => picker(title, token)).GetTask().Unwrap());
+            return await original.AwaitAsync(actual).ConfigureAwait(false);
         };
 
     private sealed class ImmediateReadiness : ICuiSceneReadiness

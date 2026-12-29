@@ -260,6 +260,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             var registry = _services.GetRequiredService<SpaceRegistry>();
             var navigationHost = new HavenSpacesActionHost(this);
             var page = new SpacesHomePage(registry, navigationHost, SpacesHomePage.ImmediateReadinessInstance,
+                pickFileAsync: PickOwnedSpaceSourceAsync,
                 queueNavigation: QueueSpaceAction,
                 conversationsProvider: ReadSpaceConversationsAsync,
                 sidebarItemsProvider: ReadSpaceSidebarItemsAsync,

@@ -52,6 +52,8 @@ public sealed record SpacesHomeItem(
 
     // Canonical registry/catalog identity; names never choose a Space's icon.
     public string IconKey { get; init; } = "sparkles";
+    public long? DraftConfigurationRevision { get; init; }
+    public bool HasSavedDraft { get; init; }
 }
 
 /// <summary>
@@ -134,6 +136,7 @@ public sealed record SpacesHomeSelection(
     // The selected record keeps its icon when a management filter hides its rail row.
     public string? IconKey { get; init; }
     public bool CanEditDetails { get; init; }
+    public bool HasSavedDraft { get; init; }
     public IReadOnlyList<SpacesHomeFileSource> FileSources { get; init; } = [];
 }
 
@@ -315,7 +318,7 @@ public sealed class SpacesHomeController
                 filteredCustom,
                 moveOptions,
                 selection,
-                "Spaces ready",
+                selection?.HasSavedDraft == true ? "Saved Space draft kept. Edit its sources in Space Builder or activate it before changing active sources." : "Spaces ready",
                 false,
                 publishBase + 1,
                 pendingRenameSpaceId,
@@ -730,16 +733,35 @@ public sealed class SpacesHomeController
 
     public async Task ForkSpaceAsync(Guid spaceId, CancellationToken cancellationToken = default)
     {
+        var admittedState = State;
+        var admittedRequest = Volatile.Read(ref _requestVersion);
+        // Admission uses the exact published catalogue, not backing fields
+        // that may still belong to the preceding view during publication.
+        var item = (admittedState.NavigationCustomSpaces ?? admittedState.CustomSpaces)
+            .FirstOrDefault(space => space.Id == spaceId)
+            ?? (admittedState.NavigationBuiltIns ?? admittedState.BuiltIns).FirstOrDefault(space => space.Id == spaceId)
+            ?? admittedState.ArchivedSpaces.FirstOrDefault(space => space.Id == spaceId);
+        if (admittedState.IsLoading || item is null)
+        {
+            PublishStatus("This Space is no longer available to copy. Refresh Spaces.");
+            return;
+        }
         try
         {
-            var registered = await _registry.GetAsync(spaceId, cancellationToken).ConfigureAwait(false)
-                ?? throw new KeyNotFoundException("Space was not found.");
-            var fork = await _model.ForkSpaceAsync(SpaceScope.ForCustom(spaceId), cancellationToken: cancellationToken).ConfigureAwait(false);
-            await SelectSpaceAsync(fork.Scope.RegisteredSpaceId!.Value, cancellationToken).ConfigureAwait(false);
+            var fork = await _model.ForkObservedSpaceAsync(ResolveScope(spaceId),
+                item.Revision, cancellationToken: cancellationToken).ConfigureAwait(false);
+            // The fork owns its own actual record from the registry. A newer
+            // selection may not be redirected by this completed old action.
+            if (!ReferenceEquals(State, admittedState) || admittedRequest != Volatile.Read(ref _requestVersion))
+                return;
+            var id = fork.Scope.RegisteredSpaceId
+                ?? throw new InvalidOperationException("Copied Space did not receive an identifier.");
+            await SelectSpaceAsync(id, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            PublishStatus($"Could not copy Space: {exception.Message}");
+            if (ReferenceEquals(State, admittedState) && admittedRequest == Volatile.Read(ref _requestVersion))
+                PublishStatus($"Could not copy Space: {exception.Message}");
         }
     }
 
@@ -867,95 +889,108 @@ public sealed class SpacesHomeController
 
     public async Task AddContextAsync(Guid spaceId, string? path, CancellationToken cancellationToken = default)
     {
-        var item = _fullCustomSpaces.FirstOrDefault(space => space.Id == spaceId)
-            ?? _fullBuiltIns.FirstOrDefault(space => space.Id == spaceId);
-        if (item is null)
+        var admittedState = State;
+        var admittedRequest = Volatile.Read(ref _requestVersion);
+        var item = (admittedState.NavigationCustomSpaces ?? admittedState.CustomSpaces)
+            .FirstOrDefault(space => space.Id == spaceId)
+            ?? (admittedState.NavigationBuiltIns ?? admittedState.BuiltIns).FirstOrDefault(space => space.Id == spaceId);
+        if (admittedState.IsLoading || item is null || item.DraftConfigurationRevision is not { } draftRevision)
         {
-            PublishStatus("Space was not found.");
+            PublishStatus("Refresh this Space before changing sources.");
+            return;
+        }
+        if (item.HasSavedDraft)
+        {
+            PublishStatus("Edit sources in the saved Space Builder draft, or activate it first.");
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            if (_pickFileAsync is null)
-            {
-                PublishStatus("File picker is not available.");
-                return;
-            }
-            path = await _pickFileAsync("Add a source to this Space", cancellationToken).ConfigureAwait(false);
-        }
-        if (string.IsNullOrWhiteSpace(path)) return;
+        bool IsCurrentAdmission() => ReferenceEquals(State, admittedState) &&
+            admittedRequest == Volatile.Read(ref _requestVersion);
 
-        var expectedRevision = item.Revision;
         try
         {
-            var registered = await _registry.GetAsync(spaceId, cancellationToken).ConfigureAwait(false)
-                ?? throw new KeyNotFoundException("Space was not found.");
-            if (registered.Revision != expectedRevision)
-                throw new SpaceRevisionConflictException(spaceId, expectedRevision, registered.Revision);
-            await _registry.AddFileAsync(spaceId, path, SpaceFilePermission.ReadOnly, expectedRevision, cancellationToken).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                if (_pickFileAsync is null)
+                {
+                    PublishStatus("File picker is not available.");
+                    return;
+                }
+                if (admittedState.Selection?.Id != spaceId) return;
+                path = await _pickFileAsync($"Add a source to {item.Name}", cancellationToken).ConfigureAwait(false);
+            }
+            if (string.IsNullOrWhiteSpace(path) || !IsCurrentAdmission()) return;
+
+            // Same atomic registry operation as native multi-file selection;
+            // the ordinary CUI picker keeps its existing read-only policy.
+            await _registry.AddObservedActiveFilesAsync(spaceId, [path], SpaceFilePermission.ReadOnly,
+                item.Revision, draftRevision, cancellationToken).ConfigureAwait(false);
+            if (!IsCurrentAdmission()) return;
             await LoadAsync(cancellationToken).ConfigureAwait(false);
-            PublishStatus($"Added source {System.IO.Path.GetFileName(path)}.");
+            if (State.Selection?.Id == spaceId)
+                PublishStatus($"Added source {System.IO.Path.GetFileName(path)}.");
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            PublishStatus($"Could not add source: {exception.Message}");
+            if (IsCurrentAdmission()) PublishStatus($"Could not add source: {exception.Message}");
         }
     }
 
     public async Task RemoveContextReferenceAsync(SpacesHomeContextReference reference, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(reference);
-        var selection = State.Selection;
-        if (State.IsLoading || selection is not { CanEdit: true } ||
+        var admittedState = State;
+        var selection = admittedState.Selection;
+        if (admittedState.IsLoading || selection is not { CanEdit: true } ||
             !selection.ContextReferences.Any(item => ReferenceEquals(item, reference)))
         {
             PublishStatus("This source is no longer selected. Refresh the Space before removing it.");
             return;
         }
-        var item = _fullCustomSpaces.SingleOrDefault(item => item.Id == selection.Id);
-        if (item is null) return;
-        try
-        {
-            var current = await _registry.ReadExistingAsync(selection.Id, cancellationToken).ConfigureAwait(false)
-                ?? throw new InvalidOperationException("The selected Space is unavailable.");
-            if (current.IsArchived) throw new InvalidOperationException("Restore this Space before removing sources.");
-            if (current.Revision != item.Revision)
-                throw new SpaceRevisionConflictException(current.Id, item.Revision, current.Revision);
-            await _registry.UpdateAsync(current with
-            {
-                ContextReferences = (current.ContextReferences ?? []).Where(source => source.ContextId != reference.ContextId).ToArray()
-            }, item.Revision, cancellationToken).ConfigureAwait(false);
-            await LoadAsync(cancellationToken).ConfigureAwait(false);
-            PublishStatus("Removed the source from this Space. The original item was kept.");
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            PublishStatus($"Could not remove source: {exception.Message}");
-        }
+        await RemoveObservedSourceAsync(admittedState, selection.Id,
+            (item, draftRevision) => _registry.RemoveObservedActiveContextReferenceAsync(selection.Id, reference.ContextId,
+                item.Revision, draftRevision, cancellationToken), "Removed the source from this Space. The original item was kept.", cancellationToken).ConfigureAwait(false);
     }
 
     public async Task RemoveFileSourceAsync(SpacesHomeFileSource source, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(source);
-        var selection = State.Selection;
-        if (State.IsLoading || selection is not { CanEdit: true } ||
+        var admittedState = State;
+        var selection = admittedState.Selection;
+        if (admittedState.IsLoading || selection is not { CanEdit: true } ||
             !selection.FileSources.Any(item => ReferenceEquals(item, source)))
         {
             PublishStatus("This source is no longer selected. Refresh the Space before removing it.");
             return;
         }
-        var item = _fullCustomSpaces.SingleOrDefault(item => item.Id == selection.Id);
-        if (item is null) return;
+        await RemoveObservedSourceAsync(admittedState, selection.Id,
+            (item, draftRevision) => _registry.RemoveObservedActiveFileAsync(selection.Id, source.Path,
+                item.Revision, draftRevision, cancellationToken), $"Removed {source.Name} from this Space. The original file was kept.", cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task RemoveObservedSourceAsync(SpacesHomeViewState admittedState, Guid spaceId,
+        Func<SpacesHomeItem, long, Task<SpaceDefinition>> remove, string status, CancellationToken cancellationToken)
+    {
+        var admittedRequest = Volatile.Read(ref _requestVersion);
+        bool IsCurrentAdmission() => ReferenceEquals(State, admittedState) && admittedRequest == Volatile.Read(ref _requestVersion);
+        var item = (admittedState.NavigationCustomSpaces ?? admittedState.CustomSpaces).SingleOrDefault(item => item.Id == spaceId);
+        if (!IsCurrentAdmission() || item is null || item.DraftConfigurationRevision is not { } draftRevision) return;
+        if (item.HasSavedDraft)
+        {
+            PublishStatus("Edit sources in the saved Space Builder draft, or activate it first.");
+            return;
+        }
         try
         {
-            await _registry.RemoveFileAsync(selection.Id, source.Path, item.Revision, cancellationToken).ConfigureAwait(false);
+            await remove(item, draftRevision).ConfigureAwait(false);
+            if (!IsCurrentAdmission()) return;
             await LoadAsync(cancellationToken).ConfigureAwait(false);
-            PublishStatus($"Removed {source.Name} from this Space. The original file was kept.");
+            if (State.Selection?.Id == spaceId) PublishStatus(status);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            PublishStatus($"Could not remove source: {exception.Message}");
+            if (IsCurrentAdmission()) PublishStatus($"Could not remove source: {exception.Message}");
         }
     }
 
@@ -1014,7 +1049,12 @@ public sealed class SpacesHomeController
             registeredSpace?.ParentSpaceId ?? def.ParentSpaceId,
             registeredSpace?.Position ?? def.Position,
             registeredSpace?.Revision ?? def.Revision,
-            !def.IsBuiltIn) { IconKey = def.IsBuiltIn ? def.IconKey : registeredSpace?.IconKey ?? def.IconKey };
+            !def.IsBuiltIn)
+        {
+            IconKey = def.IsBuiltIn ? def.IconKey : registeredSpace?.IconKey ?? def.IconKey,
+            DraftConfigurationRevision = registeredSpace?.DraftConfigurationRevision,
+            HasSavedDraft = registeredSpace?.DraftConfiguration is not null
+        };
     }
 
     private static SpacesHomeItem ToHomeItem(SpaceDefinition space) =>
@@ -1027,7 +1067,12 @@ public sealed class SpacesHomeController
             space.ParentSpaceId,
             space.Position,
             space.Revision,
-            !space.IsBuiltIn) { IconKey = space.IconKey };
+            !space.IsBuiltIn)
+        {
+            IconKey = space.IconKey,
+            DraftConfigurationRevision = space.DraftConfigurationRevision,
+            HasSavedDraft = space.DraftConfiguration is not null
+        };
 
     private static IReadOnlyList<SpacesHomeMoveCandidate> BuildMoveParentOptions(
         IReadOnlyList<SpaceDefinition> registered,
@@ -1118,6 +1163,7 @@ public sealed class SpacesHomeController
             !space.IsBuiltIn && hasEditor)
         {
             IconKey = presentation?.IconKey ?? space.IconKey,
+            HasSavedDraft = space.DraftConfiguration is not null,
             FileSources = space.Files.Select(file => new SpacesHomeFileSource(file.Path, file.DisplayName,
                 file.Permission == SpaceFilePermission.ReadWrite ? "Read and write requested · access checked when used" : "Read-only requested · access checked when used")).ToArray(),
             CanEditDetails = !space.IsBuiltIn && space.Origin == SpaceOrigin.UserCreated && !space.IsArchived &&
