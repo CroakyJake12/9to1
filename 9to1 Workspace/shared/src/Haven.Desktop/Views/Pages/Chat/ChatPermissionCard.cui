@@ -30,7 +30,11 @@
       <Repeat id="question-publication" Source="{Binding QuestionCard.Rows}" As="question" Key="{Binding question.Key}" IsVisible="{Binding QuestionCardVisible}">
         <Container id="question-card" Type="Vertical Stack" CellGap="12" Padding="16" CornerRadius="12" MaxWidth="560"
                    Background="{Resource CuiPanelBrush}" AccessibleName="Inline conversation question">
-          <Text Text="Question" FontWeight="750" FontSize="15" />
+          <Container Type="Wrap" CellGap="12">
+            <Text Text="Question" FontWeight="750" FontSize="15" />
+            <Text Text="{Binding question.Deadline}" FontSize="12" VerticalAlignment="Center"
+                  Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          </Container>
           <!-- Bound the reading/choice/input body, not the explicit decision footer. -->
           <Container id="question-body" Type="Vertical Stack" CellGap="8" MaxHeight="300" VerticalScrolling="True" HorizontalScrolling="False">
             <Text Text="{Binding question.Question}" FontWeight="650" TextWrapping="Wrap" />
