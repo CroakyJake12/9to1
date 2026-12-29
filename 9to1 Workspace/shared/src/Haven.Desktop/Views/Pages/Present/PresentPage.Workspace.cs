@@ -450,21 +450,6 @@ public sealed partial class PresentPage : HavenOS.Apps.Browse.IBrowseDocumentAss
         _editor?.DistributeSelection(PresentDistribution.Vertical);
     });
 
-    private void OnPlaybackPreviousRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
-    {
-        if (_playback is null || Document is null) return; _playback.Previous(); PublishOriginalPresentSource(() => _route.SetPlayback(Document, _playback.Frame));
-    });
-
-    private void OnPlaybackNextRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
-    {
-        if (_playback is null || Document is null) return; _playback.Advance(); PublishOriginalPresentSource(() => _route.SetPlayback(Document, _playback.Frame));
-    });
-
-    private void OnPlaybackExitRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
-    {
-        _playback = null; PublishOriginalPresentSource(() => _route.HidePlayback()); PublishOriginalPresentSource(() => _route.SetStatus("Presentation ended.")); PublishOriginalPresentSource(() => _bus.Fire("Present.Playback.Ended")); RefreshFreehandMount();
-    });
-
     private void DisposeWorkspace()
     {
         _route.OpenDocumentRequested -= OnOpenDocumentRequested; _route.PinDocumentRequested -= OnPinDocumentRequested; _route.TemplateRequested -= OnTemplateRequested;
