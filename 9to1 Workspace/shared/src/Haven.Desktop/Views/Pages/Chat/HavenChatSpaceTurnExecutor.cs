@@ -17,12 +17,34 @@ public sealed class HavenChatSpaceTurnExecutor(
     ChatSessionService sessions,
     UserPreferencesService preferences,
     ICapabilityRepository? capabilities = null,
-    IMessageAttachmentService? attachments = null) : IChatSpaceTurnExecutor
+    IMessageAttachmentService? attachments = null) : IChatSpaceTurnExecutor, IChatSpaceRosterSource
 {
     private readonly ChatSessionService _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
     private readonly UserPreferencesService _preferences = preferences ?? throw new ArgumentNullException(nameof(preferences));
     private readonly ICapabilityRepository? _capabilities = capabilities;
     private readonly IMessageAttachmentService? _attachments = attachments;
+
+    public Task<CollaborativeConversation> ResolveRosterAsync(Conversation conversation, AssistantTeam roster,
+        CancellationToken token)
+    {
+        if (conversation.Id != roster.ConversationId || conversation.IsArchived || conversation.IsTemporary)
+            throw new InvalidOperationException("Select the current saved Chat roster.");
+#if !ANDROID
+        if (global::Avalonia.Application.Current is global::Haven.Desktop.App app)
+            return ResolveCurrentAsync(app);
+
+        async Task<CollaborativeConversation> ResolveCurrentAsync(global::Haven.Desktop.App current)
+        {
+            var catalogue = await current.ReadChatRosterAsync(token).ConfigureAwait(false);
+            var active = ChatSpaceCollaborativeRoster.Build(conversation.Id, catalogue, roster);
+            if (active is null || active.Participants.Count != roster.ParticipantIds.Count ||
+                active.CoordinationMode != roster.CoordinationMode || active.LeaderParticipantId != roster.LeaderParticipantId)
+                throw new InvalidOperationException("A selected assistant is unavailable. Choose enabled assistants for this roster.");
+            return active;
+        }
+#endif
+        throw new InvalidOperationException("A current Home Assistants catalogue is required to select a roster.");
+    }
 
     public async Task ExecuteAsync(ChatSpaceTurnRequest request, IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken)
     {
