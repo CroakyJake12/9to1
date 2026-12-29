@@ -71,3 +71,12 @@ public interface IConversationComposerOptionsRepository
         Func<CancellationToken, Task<AuthenticatedResourceActor>> observeOriginalActor,
         CancellationToken cancellationToken);
 }
+
+/// <summary>Recheck a displayed saved Chat before leaving its branch for a new
+/// Task. This read neither authorises the Task nor refreshes the caller's draft.</summary>
+public interface IChatTaskOriginReader
+{
+    Task DemandCurrentTaskOriginAsync(Conversation chat, ConversationBranch branch,
+        ConversationComposerOptions displayed, ConversationDraftWriteOwner draft,
+        CancellationToken cancellationToken);
+}

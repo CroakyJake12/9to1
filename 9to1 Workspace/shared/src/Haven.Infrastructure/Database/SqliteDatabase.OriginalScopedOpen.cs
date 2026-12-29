@@ -8,13 +8,23 @@ public sealed partial class SqliteDatabase
     // Exact original constructor input only; not an ownership or content grant.
     public bool HasOriginalPaths(IAppPaths samePaths) => ReferenceEquals(_originalPaths, samePaths);
 
+    // The caller owns this unopened connection, including disposal on a
+    // failed open. An observation of existing Chat must not run setup.
+    internal SqliteConnection CreateExistingReader() => CreateExistingConnection(readOnly: true);
+
+    private SqliteConnection CreateExistingConnection(bool readOnly) =>
+        new(new SqliteConnectionStringBuilder(_connectionString)
+        {
+            Mode = readOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWrite,
+            Pooling = false
+        }.ToString());
+
     internal async Task<SqliteConnection> OpenWithinOriginalSourceAsync(
         CanonicalSqliteOriginalSourceScope source, CancellationToken token)
     {
         // Protected READ must never create a missing database or mutate journal mode.
         // A fresh unpooled original avoids observing a stale pooled file after replacement.
-        var connection = source.Invoke(() => new SqliteConnection(new SqliteConnectionStringBuilder(_connectionString)
-        { Mode = SqliteOpenMode.ReadWrite, Pooling = false }.ToString()));
+        var connection = source.Invoke(() => CreateExistingConnection(readOnly: false));
         SqliteCommand? pragma = null; var errors = new List<Exception>();
         try
         {

@@ -4,7 +4,7 @@ using Microsoft.Data.Sqlite;
 
 namespace Haven.Infrastructure;
 
-public sealed partial class ConversationRepository : IConversationComposerOptionsRepository
+public sealed partial class ConversationRepository : IConversationComposerOptionsRepository, IChatTaskOriginReader
 {
     private static async Task<ConversationComposerOptions> ReadComposerOptionsAsync(
         SqliteConnection db, SqliteTransaction transaction, Guid chat, Guid branch, CancellationToken token)
@@ -41,6 +41,13 @@ public sealed partial class ConversationRepository : IConversationComposerOption
         Conversation chat, ConversationBranch branch, AuthenticatedResourceActor actor,
         ConversationComposerOptions expected, CancellationToken cancellationToken)
     {
+        await DemandDisplayedOptionsAsync(db, transaction, chat, branch, expected, cancellationToken).ConfigureAwait(false);
+        expected.DemandOwner(actor, chat.Id, branch.Id);
+    }
+
+    private static async Task DemandDisplayedOptionsAsync(SqliteConnection db, SqliteTransaction transaction,
+        Conversation chat, ConversationBranch branch, ConversationComposerOptions expected, CancellationToken cancellationToken)
+    {
         if (chat is not { Mode: HavenMode.Chat, Kind: ConversationKind.Chat, IsTemporary: false, IsArchived: false } ||
             !branch.IsCurrent || branch.ConversationId != chat.Id)
             throw new ConversationComposerOptionsConflictException();
@@ -64,7 +71,43 @@ public sealed partial class ConversationRepository : IConversationComposerOption
         var current = await ReadComposerOptionsAsync(db, transaction, chat.Id, branch.Id, cancellationToken)
             .ConfigureAwait(false);
         if (current != expected) throw new ConversationComposerOptionsConflictException();
-        current.DemandOwner(actor, chat.Id, branch.Id);
+    }
+
+    private SqliteConnection CreateExistingOptionsReader() =>
+        factory is SqliteDatabase database ? database.CreateExistingReader()
+            : throw new ConversationComposerOptionsConflictException();
+
+    public async Task DemandCurrentTaskOriginAsync(Conversation chat, ConversationBranch branch,
+        ConversationComposerOptions displayed, ConversationDraftWriteOwner draft, CancellationToken token)
+    {
+        if (Coordination is null || draft.BranchId != branch.Id)
+            throw new ConversationComposerOptionsConflictException();
+        try { ConversationPresentationReader.DemandSameScope(chat, draft.Conversation); }
+        catch (UnauthorizedAccessException) { throw new ConversationComposerOptionsConflictException(); }
+
+        ConversationDraft? saved;
+        await using (var db = CreateExistingOptionsReader())
+        {
+            await db.OpenAsync(token).ConfigureAwait(false);
+            await using var tx = db.BeginTransaction(deferred: true);
+            await DemandDisplayedOptionsAsync(db, tx, chat, branch, displayed, token).ConfigureAwait(false);
+            // Never initialise or import a roster while deciding whether to
+            // leave this chat. Missing storage cannot establish Single Model.
+            await using (var existing = db.CreateCommand())
+            {
+                existing.Transaction = tx;
+                existing.CommandText = "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='assistant_teams';";
+                if (await existing.ExecuteScalarAsync(token).ConfigureAwait(false) is null)
+                    throw new ConversationComposerOptionsConflictException();
+            }
+            var mode = await AssistantTeamStore.ReadCurrentAsync(db, tx, chat, branch.Id, token).ConfigureAwait(false);
+            if (!mode.IsSingleModel) throw new ConversationComposerOptionsConflictException();
+            saved = await ConversationProductionRepository.ReadConversationDraftAsync(db, tx, chat.Id, branch.Id, token)
+                .ConfigureAwait(false);
+            await tx.CommitAsync(token).ConfigureAwait(false);
+        }
+        if (!await draft.MatchesExpectedAsync(saved, token).ConfigureAwait(false))
+            throw new ConversationComposerOptionsConflictException();
     }
 
     public async Task DemandCurrentComposerOptionsAsync(
@@ -72,8 +115,10 @@ public sealed partial class ConversationRepository : IConversationComposerOption
         ConversationComposerOptions expected, CancellationToken cancellationToken)
     {
         expected.DemandOwner(actor, chat.Id, branch.Id);
-        await ConversationProductionSchema.EnsureAsync(factory, cancellationToken).ConfigureAwait(false);
-        await using var db = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
+        // This can only validate a previously opened branch. In particular,
+        // both Home checks surrounding a Task transition must be read-only.
+        await using var db = CreateExistingOptionsReader();
+        await db.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = db.BeginTransaction(deferred: true);
         await DemandOptionsScopeAsync(db, transaction, chat, branch, actor, expected, cancellationToken)
             .ConfigureAwait(false);
@@ -148,8 +193,12 @@ public sealed partial class ConversationRepository : IConversationComposerOption
     }
 }
 
-public sealed partial class UsageTrackingConversationRepository : IConversationComposerOptionsRepository
+public sealed partial class UsageTrackingConversationRepository : IConversationComposerOptionsRepository, IChatTaskOriginReader
 {
+    public Task DemandCurrentTaskOriginAsync(Conversation chat, ConversationBranch branch,
+        ConversationComposerOptions displayed, ConversationDraftWriteOwner draft, CancellationToken cancellationToken) =>
+        inner.DemandCurrentTaskOriginAsync(chat, branch, displayed, draft, cancellationToken);
+
     public Task DemandCurrentComposerOptionsAsync(
         Conversation chat, ConversationBranch branch, AuthenticatedResourceActor actor,
         ConversationComposerOptions expected, CancellationToken cancellationToken) =>
