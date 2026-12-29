@@ -33,6 +33,9 @@ public sealed class HavenInputRouter(HavenElement root)
     public HavenElement? Focused => _focused;
     public Func<Input, HavenPoint, int>? InputCaretHitTest { get; set; }
     public Func<Input, HavenKey, int>? InputCaretNavigation { get; set; }
+    /// <summary>Backend-shaped vertical viewport scroll, returning the actual
+    /// consumed portion of the wheel delta for an explicitly opted input.</summary>
+    public Func<Input, double, double>? InputVerticalScroll { get; set; }
     public event Action<Input>? InputSubmitted;
     public event Action<string>? ClipboardCopyRequested;
     public event Action? ClipboardPasteRequested;
@@ -271,6 +274,18 @@ public sealed class HavenInputRouter(HavenElement root)
             if (element is IHavenScrollInputTarget scrollTarget
                 && scrollTarget.PointerWheel(new HavenPoint(point.X - element.Bounds.X, point.Y - element.Bounds.Y), remainingX, remainingY))
                 return true;
+            if (element is Input { UsesBoundedMultilineViewport: true } input && IsInteractive(input)
+                && InputVerticalScroll is { } scrollInput && double.IsFinite(remainingY))
+            {
+                var consumed = scrollInput(input, remainingY);
+                if (double.IsFinite(consumed))
+                {
+                    consumed = Math.Clamp(consumed, Math.Min(remainingY, 0), Math.Max(remainingY, 0));
+                    remainingY -= consumed;
+                    changed |= Math.Abs(consumed) >= .0001d;
+                    if (Math.Abs(remainingX) < .0001d && Math.Abs(remainingY) < .0001d) return changed;
+                }
+            }
             if (element is not Container container || container.GetValue(HavenProperties.Overflow) != HavenOverflow.Scroll) continue;
             changed |= ApplyContainerScroll(container, ref remainingX, ref remainingY);
         }

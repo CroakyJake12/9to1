@@ -13,6 +13,7 @@ public sealed class Input : HavenElement
     public static readonly HavenProperty<string> TextProperty = HavenPropertyRegistry.Register(new HavenProperty<string>("Input.Text", string.Empty));
     public static readonly HavenProperty<string> PlaceholderProperty = HavenPropertyRegistry.Register(new HavenProperty<string>("Input.Placeholder", string.Empty));
     public static readonly HavenProperty<bool> MultilineProperty = HavenPropertyRegistry.Register(new HavenProperty<bool>("Input.Multiline", false));
+    public static readonly HavenProperty<bool> BoundedMultilineViewportProperty = HavenPropertyRegistry.Register(new HavenProperty<bool>("Input.BoundedMultilineViewport", false));
     public static readonly HavenProperty<bool> SubmitOnEnterProperty = HavenPropertyRegistry.Register(new HavenProperty<bool>("Input.SubmitOnEnter", false));
     public static readonly HavenProperty<bool> IsSecretProperty = HavenPropertyRegistry.Register(new HavenProperty<bool>("Input.IsSecret", false));
     public static readonly HavenProperty<bool> RevealSecretProperty = HavenPropertyRegistry.Register(new HavenProperty<bool>("Input.RevealSecret", false));
@@ -72,8 +73,88 @@ public sealed class Input : HavenElement
         {
             SetValue(MultilineProperty, value);
             if (value) SetValue(HavenProperties.Padding, HavenThickness.Parse("10px 14px"), HavenValueSource.Default);
+            else if (BoundedMultilineViewport) ResetMultilineViewport();
         }
     }
+
+    /// <summary>Opt into a shaping-backed finite multiline editing viewport.
+    /// Default and all single-line inputs keep their original presentation.</summary>
+    public bool BoundedMultilineViewport
+    {
+        get => GetValue(BoundedMultilineViewportProperty);
+        set
+        {
+            SetValue(BoundedMultilineViewportProperty, value);
+            if (!value) ResetMultilineViewport();
+        }
+    }
+
+    public bool UsesBoundedMultilineViewport => Multiline && BoundedMultilineViewport;
+
+    // Presentation-only state. It is deliberately absent from Text, EditState,
+    // undo/redo and document persistence. The backend supplies actual shaped
+    // extent and caret geometry, never a guessed line height.
+    private double _multilineViewportOffset;
+    private double _multilineViewportMaxOffset;
+    private bool _multilineFollowCaret;
+
+    public double MultilineViewportOffsetY => UsesBoundedMultilineViewport && !string.IsNullOrEmpty(Text)
+        ? _multilineViewportOffset : 0d;
+
+    /// <summary>Request caret reveal only after a genuine editing or navigation
+    /// gesture. Wheel scrolling independently leaves the caret where it was.</summary>
+    public void FollowMultilineCaret()
+    {
+        if (UsesBoundedMultilineViewport) _multilineFollowCaret = true;
+    }
+
+    /// <summary>Synchronize presentation metrics outside Render. The caller
+    /// invalidates the actual surface if this changes placement.</summary>
+    public bool UpdateMultilineViewport(double viewportHeight, double extentHeight,
+        double? caretTop = null, double? caretBottom = null)
+    {
+        if (!UsesBoundedMultilineViewport) return false;
+        viewportHeight = double.IsFinite(viewportHeight) ? Math.Max(0, viewportHeight) : 0;
+        extentHeight = !string.IsNullOrEmpty(Text) && double.IsFinite(extentHeight)
+            ? Math.Max(0, extentHeight) : 0;
+        var previous = _multilineViewportOffset;
+        _multilineViewportMaxOffset = Math.Max(0, extentHeight - viewportHeight);
+        var next = Math.Clamp(previous, 0, _multilineViewportMaxOffset);
+        if (_multilineFollowCaret && viewportHeight > 0
+            && caretTop is { } top && caretBottom is { } bottom
+            && double.IsFinite(top) && double.IsFinite(bottom) && bottom >= top)
+        {
+            if (top < next || bottom - top > viewportHeight) next = top;
+            else if (bottom > next + viewportHeight) next = bottom - viewportHeight;
+        }
+        _multilineViewportOffset = Math.Clamp(next, 0, _multilineViewportMaxOffset);
+        return Math.Abs(previous - _multilineViewportOffset) >= .0001d;
+    }
+
+    /// <summary>Consume only the actual moved vertical distance. The input
+    /// router forwards any remaining wheel delta to its existing ancestors.</summary>
+    public double ScrollMultilineViewport(double delta)
+    {
+        if (!UsesBoundedMultilineViewport || !double.IsFinite(delta)) return 0;
+        var previous = _multilineViewportOffset;
+        var next = Math.Clamp(previous + delta, 0, _multilineViewportMaxOffset);
+        if (Math.Abs(next - previous) < .0001d) return 0;
+        _multilineFollowCaret = false;
+        _multilineViewportOffset = next;
+        return next - previous;
+    }
+
+    /// <summary>Reset just the presentation viewport when its logical content
+    /// owner changes. Do not touch text, caret, selection, or editing history.</summary>
+    public void ResetMultilineViewport()
+    {
+        var previous = _multilineViewportOffset;
+        _multilineViewportOffset = 0;
+        _multilineViewportMaxOffset = 0;
+        _multilineFollowCaret = false;
+        if (Math.Abs(previous) >= .0001d) Invalidate(HavenInvalidationKinds.Paint);
+    }
+
     public bool SubmitOnEnter { get => GetValue(SubmitOnEnterProperty); set => SetValue(SubmitOnEnterProperty, value); }
     public bool IsSecret
     {

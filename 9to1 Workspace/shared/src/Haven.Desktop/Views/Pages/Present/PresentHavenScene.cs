@@ -13,6 +13,7 @@ internal sealed partial class PresentHavenScene : IDisposable
     private string _slideTitle = string.Empty;
     private string _bodyText = string.Empty;
     private string _notesText = string.Empty;
+    private (Guid DocumentId, Guid SlideId, Guid NotesId)? _notesViewportOwner;
     private bool _disposed;
 
     public PresentHavenScene()
@@ -73,7 +74,11 @@ internal sealed partial class PresentHavenScene : IDisposable
         SlideCanvas.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         SlideCanvas.SetValue(HavenProperties.MinHeight, HavenLength.Px(430));
 
-        NotesInput = new Input { Name = "Present.Slide.Notes", Placeholder = "Add speaker notes…", Multiline = true };
+        NotesInput = new Input
+        {
+            Name = "Present.Slide.Notes", Placeholder = "Add speaker notes…",
+            Multiline = true, BoundedMultilineViewport = true
+        };
         NotesInput.Accessibility.AccessibleName = "Slide Notes";
         NotesInput.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         NotesInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(72));
@@ -144,6 +149,12 @@ internal sealed partial class PresentHavenScene : IDisposable
         _suppressChanges = true;
         try
         {
+            var notesOwner = (DocumentId: document.Id, SlideId: slide.Id, NotesId: slide.NotesId);
+            if (_notesViewportOwner != notesOwner)
+            {
+                _notesViewportOwner = notesOwner;
+                NotesInput.ResetMultilineViewport();
+            }
             _deckTitle = document.Title; _slideTitle = slide.Title; _bodyText = body.Text; _notesText = slide.SpeakerNotes;
             DeckTitleInput.Text = _deckTitle; SlideTitleInput.Text = _slideTitle; BodyInput.Text = _bodyText; NotesInput.Text = _notesText;
             // Spec s8.B.c.i.8 status row: slide number, total and (via
