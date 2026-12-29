@@ -137,6 +137,7 @@ public sealed partial class ChatSpacePage
             if (_catalogue is null || (_coordination is null && _controller.State.Conversation is not null))
                 return false;
             if (_mode == ChatConversationMode.SingleModel) return false;
+            if (!_draftDirty && IsModeAlignedWithSavedRoster) return false;
             if (_draftParticipantIds.Count == 0) return false;
             var eligible = EligibleAssistantIds();
             if (_draftParticipantIds.Any(id => !eligible.Contains(id))) return false;
@@ -488,7 +489,7 @@ public sealed partial class ChatSpacePage
                         name,
                         role,
                         _draftParticipantIds.Contains(id, StringComparer.Ordinal),
-                        string.Equals(_draftLeaderId, id, StringComparison.Ordinal),
+                        showSetLead && string.Equals(_draftLeaderId, id, StringComparison.Ordinal),
                         showSetLead);
                 })
                 .OrderBy(item => item.DisplayName, StringComparer.OrdinalIgnoreCase)
@@ -959,6 +960,7 @@ public sealed partial class ChatSpacePage
     {
         var isCollaborative = _mode != ChatConversationMode.SingleModel;
         var hasRoster = _activeRoster is { Participants.Count: > 0 };
+        var hasRetainedRoster = _coordination is { IsSingleModel: true, Roster.ParticipantIds.Count: > 0 };
         var aligned = IsModeAlignedWithSavedRoster;
         var showSwarmLeader = _mode == ChatConversationMode.Swarm && _leaderMember is not null;
         var hasEligibleChoices = _eligibleChoices.Count > 0;
@@ -978,11 +980,13 @@ public sealed partial class ChatSpacePage
             : !aligned || !hasRoster
                 ? _mode == ChatConversationMode.Swarm && hasEligibleChoices && _draftParticipantIds.Count > 0 && string.IsNullOrWhiteSpace(_draftLeaderId)
                     ? "Lead needed"
-                    : "Setup needed"
+                    : hasRetainedRoster
+                        ? "Confirm roster"
+                        : "Setup needed"
                 : _draftDirty
                     ? "Unsaved changes"
                     : "Saved";
-        var draftSummary = BuildDraftSelectionSummary(hasRoster, aligned, hasEligibleChoices);
+        var draftSummary = BuildDraftSelectionSummary(hasRoster, hasRetainedRoster, aligned, hasEligibleChoices);
         var setupSummary = _modeNotice ?? (_controller.State.Conversation is null
             ? !string.IsNullOrWhiteSpace(_catalogueNotice)
                 ? _catalogueNotice
@@ -992,7 +996,11 @@ public sealed partial class ChatSpacePage
             : _coordination is null && !string.IsNullOrWhiteSpace(_catalogueNotice)
                 ? _catalogueNotice
                 : !hasRoster
-                    ? "Unconfirmed setup — no saved roster is bound to this branch yet. Choose assistants and save before sending."
+                    ? hasRetainedRoster
+                        ? _mode == ChatConversationMode.Swarm
+                            ? "Saved roster is retained from Single Model — review your lead coordinator and workers, then save to confirm Swarm mode before sending."
+                            : "Saved roster is retained from Single Model — review the peer assistants, then save to confirm Team mode before sending."
+                        : "Unconfirmed setup — no saved roster is bound to this branch yet. Choose assistants and save before sending."
                     : !aligned
                         ? _mode == ChatConversationMode.Swarm
                             ? "Unconfirmed switch to Swarm — choose an eligible lead coordinator and save to align delivery before sending."
@@ -1018,6 +1026,8 @@ public sealed partial class ChatSpacePage
             "Header.ModeRow" => modeRow,
             "Header.ControlsColumn" => controlsColumn,
             "Header.ControlsRow" => controlsRow,
+            "Header.NoModels" => _controller.State.Models.Count == 0,
+            "Header.NoBranches" => _controller.State.Conversation is not { Branches.Count: > 0 },
             "Mode.IsSingleModel" => _mode == ChatConversationMode.SingleModel,
             "Mode.IsTeam" => _mode == ChatConversationMode.Team,
             "Mode.IsSwarm" => _mode == ChatConversationMode.Swarm,
@@ -1071,7 +1081,7 @@ public sealed partial class ChatSpacePage
         return (value is not null, value);
     }
 
-    private string BuildDraftSelectionSummary(bool hasRoster, bool aligned, bool hasEligibleChoices)
+    private string BuildDraftSelectionSummary(bool hasRoster, bool hasRetainedRoster, bool aligned, bool hasEligibleChoices)
     {
         if (_savingCoordination) return "Saving roster to this branch…";
         if (!hasEligibleChoices) return string.Empty;
@@ -1080,6 +1090,11 @@ public sealed partial class ChatSpacePage
             return _mode == ChatConversationMode.Swarm
                 ? "Select at least one assistant and choose a lead coordinator to save."
                 : "Select at least one peer assistant to save.";
+        var suffix = !_draftDirty && hasRetainedRoster
+            ? "retained — ready to confirm."
+            : _draftDirty || !aligned || !hasRoster
+                ? "ready to save."
+                : "saved to this branch.";
         if (_mode == ChatConversationMode.Swarm)
         {
             var lead = selected.FirstOrDefault(item => item.IsLead);
@@ -1087,12 +1102,10 @@ public sealed partial class ChatSpacePage
             if (lead is null)
                 return $"Selected: {string.Join(", ", selected.Select(item => item.DisplayName))} — choose a lead coordinator to enable saving.";
             var workerText = workers.Length == 0 ? "No workers added yet" : $"Workers: {string.Join(", ", workers)}";
-            var suffix = _draftDirty || !aligned || !hasRoster ? "ready to save." : "saved to this branch.";
             return $"Lead: {lead.DisplayName} · {workerText} — {suffix}";
         }
         var peers = string.Join(", ", selected.Select(item => item.DisplayName));
-        var teamSuffix = _draftDirty || !aligned || !hasRoster ? "ready to save." : "saved to this branch.";
-        return $"Peers: {peers} — {teamSuffix}";
+        return $"Peers: {peers} — {suffix}";
     }
 
     private (bool Handled, object? Value) TryGetModeExtensionItemValue(object item, string path)
@@ -1121,7 +1134,7 @@ public sealed partial class ChatSpacePage
                 "Role" => choice.Role,
                 "IsSelected" => choice.IsSelected,
                 "ActionGlyph" => choice.IsSelected ? "×" : "+",
-                "HasSelectionRoleLabel" => choice.IsSelected && !choice.IsLead,
+                "HasSelectionRoleLabel" => choice.IsSelected && (_mode != ChatConversationMode.Swarm || !choice.IsLead),
                 "SelectionRoleLabel" => _mode == ChatConversationMode.Swarm ? "Worker" : "Peer",
                 "IsLead" => choice.IsLead,
                 "ShowSetLead" => choice.ShowSetLead,
