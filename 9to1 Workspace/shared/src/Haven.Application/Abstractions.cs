@@ -473,6 +473,12 @@ public sealed record OllamaToolRequest(
     string? SystemPrompt = null,
     GenerationOptions? Options = null)
 {
+    // Optional original live question transport. These internal-source bindings
+    // are not persisted provider payload, permission, or cold recovery authority.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public OriginalQuestionToolCandidate? OriginalQuestionCandidate { get; internal init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public OriginalQuestionToolContinuation? OriginalQuestionContinuation { get; internal init; }
     /// <summary>Original interactive Chat only. Does not add a tool or start a pass.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool AllowAssistantUpdates { get; internal init; }
@@ -509,6 +515,11 @@ public sealed record OllamaToolRequest(
 /// </summary>
 public sealed record OllamaToolResponse(string Content, IReadOnlyList<OllamaToolCall> ToolCalls)
 {
+    // The actual router can attach its readonly original offer observation.
+    // A copied or arbitrary receipt is never sufficient: validate it through
+    // the SAME active transport owner against the original request and response.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IOriginalQuestionToolOfferReceipt? OriginalQuestionOfferReceipt { get; init; }
     /// <summary>Only set for an opted-in call with one explicit public assistant
     /// text channel. Never infer this from a reasoning delta or tool data.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
