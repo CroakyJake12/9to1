@@ -717,6 +717,10 @@ public sealed partial class ChatSessionService(
             ConversationPresentationReader.DemandSameScope(admittedInput.Conversation, conversation);
             if (admittedInput.CreatesChat)
             {
+                // Stop may have won the native registration race. No branch
+                // handle or write has been acquired at this point.
+                if (cancellationToken.IsCancellationRequested &&
+                    ordinaryOriginal?.OwnsOriginalQuestionToken(cancellationToken) == true) yield break;
                 // The native original claimed this exact intent before normalization.
                 // A proposed root has no saved roster to read. The canonical writer
                 // checks absence, then verifies the actual Single root and settings.
@@ -1070,8 +1074,17 @@ public sealed partial class ChatSessionService(
                 {
                     if (exact is not IConversationPendingInput || originalSpacePolicy is null)
                         throw new InvalidOperationException("This Chat cannot verify its first message. Your input was not sent.");
-                    await originalSpacePolicy.ValidateAsync(cancellationToken).ConfigureAwait(false);
-                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!cancellationToken.IsCancellationRequested)
+                        await originalSpacePolicy.ValidateAsync(cancellationToken).ConfigureAwait(false);
+                    // Only the known pre-write boundary can end cleanly here.
+                    // Once the actual writer is acquired, its real receipt or
+                    // failure must settle, even if the send token is cancelled.
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        try { execution.Cancel(); }
+                        finally { execution.Changed -= PublishExecution; }
+                        yield break;
+                    }
                 }
                 var actualWrite = ordinaryOriginal is null
                     ? exact.CommitInputAsync(userMessage, cancellationToken)

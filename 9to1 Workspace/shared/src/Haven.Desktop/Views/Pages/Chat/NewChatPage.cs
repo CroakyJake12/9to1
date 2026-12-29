@@ -2187,6 +2187,24 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                     if (current) RestoreUnsentOriginalInstruction(restored);
                 })).GetTask());
         }
+        // Only before stream acquisition or after a cleanly joined stream.
+        // The actual receipt wins over cancellation, including cancellation
+        // during the separate first-turn read before the user bubble appears.
+        async Task FinishEarlyFirstChatStopAsync()
+        {
+            if (committedUserMessageId is null)
+            {
+                ReleaseOriginalInputDraftFence(acceptedSend);
+                await RestoreUnsentOriginalInstructionIfUnchangedUiAsync();
+            }
+            if (_originalWork.IsRetiring) return;
+            var owner = RequireChatOriginal();
+            await owner.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
+                owner.RunAcceptedPublicationCallback(() => SetProjectionStatus(committedUserMessageId is null
+                    ? "Stopped before sending."
+                    : "Message saved. Response stopped. Reopen this chat to see your message."))).GetTask());
+        }
+
         try
         {
         // A shared-composer action can resume this original after asynchronous safety or
@@ -2315,6 +2333,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             originalConversation = _conversation;
         }
 
+            if (firstChatInput is not null && (originalSendToken.IsCancellationRequested || _originalWork.IsRetiring))
+            {
+                await FinishEarlyFirstChatStopAsync();
+                return;
+            }
             var contextLimit = _preferences.GenerationOptions.ContextLimit;
             if (admittedModel.ProviderIdentity is { IsLocal: false } remote && ProfileContexts is { } contexts)
             {
@@ -2328,6 +2351,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
 
             var sendReportedFailure = false;
             var questionEndedWithoutAnswer = false;
+            var firstUserPublished = false;
             ChatStreamEvent? preflightFailure = null;
             ChatStreamEvent? providerFailure = null;
             var deltaBuffer = new StringBuilder();
@@ -2366,7 +2390,14 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                         if (TryApplyOriginalQuestionStreamEvent(actual, out var terminal) && terminal)
                             questionEndedWithoutAnswer = true;
                     }
-                    else ApplyStreamEvent(actual);
+                    else
+                    {
+                        ApplyStreamEvent(actual);
+                        if (firstChatInput is not null && actual.Kind == ChatStreamEventKind.UserMessage &&
+                            actual.Message is { Role: MessageRole.User } user && user.Id == committedUserMessageId &&
+                            user.ConversationId == firstChatInput.Intent.Conversation.Id)
+                            firstUserPublished = true;
+                    }
                 }
                 else if (!initialTaskObservation.IsPresentationRetiring)
                     initialTaskObservation.InvokeOriginalPresentationCallback(() => ApplyStreamEvent(actual));
@@ -2440,6 +2471,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 // admitted Send original. Presentation retains its publication guards.
                 var original = RequireChatOriginal();
                 questionRegistration = RegisterOriginalQuestionSend(admittedPersistedInput, originalSendCancellation, original);
+                if (firstChatInput is not null && (originalSendToken.IsCancellationRequested || _originalWork.IsRetiring))
+                {
+                    await FinishEarlyFirstChatStopAsync();
+                    return;
+                }
                 if (firstChatInput is not null && questionRegistration is null)
                     throw new InvalidOperationException("The original Spaces session changed. Your message was not sent.");
                 var sendAgent = firstChatInput is null ? _activeAgent : null;
@@ -2494,6 +2530,15 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                                taskExecutionIntent: TaskRunExecutionIntent.OrdinaryConversation,
                                userInputCommitted: (committedInput, _) => OnInputCommittedAsync(committedInput), expectedBranchId: regeneration?.BranchId,
                                existingUserInput: regeneration?.UserInput), PublishOriginalStreamEventAsync).ConfigureAwait(false);
+                // An exact cancelled pre-write read can settle normally after
+                // the original cleanup joins. A faulted or uncertain writer
+                // cannot reach this path; preserve the normal failure handling.
+                if (firstChatInput is not null && originalSendToken.IsCancellationRequested &&
+                    !firstUserPublished && !sendReportedFailure && persistedInputRefusal is null)
+                {
+                    await FinishEarlyFirstChatStopAsync();
+                    return;
+                }
             }
             if (!_originalWork.IsRetiring)
                 await AwaitOriginalStreamPublicationAsync(FlushDeltasAsync());
