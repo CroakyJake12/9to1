@@ -66,6 +66,9 @@ internal sealed class ChatSpaceComposerSource : IChatComposerSource
     // The shared composer owns the refusal path. A missing model or unsaved
     // roster is a preflight refusal, not an admitted send of the current draft.
     public bool CanSubmit => HasPendingMessage && (IsSending ? ((IChatComposerSource)this).CanQueue : CanSend);
+    public string? UnavailableSubmitReason =>
+        _explain is not null && !Snapshot.IsLoading && !IsSafetyLocked && !IsSending &&
+        !IsEditing && HasPendingMessage ? _deliveryRefusal?.Invoke() : null;
     public bool IsEditing => Snapshot.Composer.IsEditing;
 
     private static string ToolChipId(ChatSpaceViewState state, ChatSpaceToolReference tool) =>
