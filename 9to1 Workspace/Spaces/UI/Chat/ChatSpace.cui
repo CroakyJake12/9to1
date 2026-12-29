@@ -131,13 +131,13 @@
                         <Container id="roster-choice-row" Type="Horizontal Stack" CellGap="4" Padding="4" CornerRadius="{Resource CuiControlRadius}" Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
                           <Button id="roster-choice-toggle" action="ToggleParticipant" Selected="{Binding choice.IsSelected}" SelectionRole="Navigation" MinHeight="30" Padding="9 4" CornerRadius="8" FontSize="12" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="{Binding choice.AccessibleName}">
                             <Container id="roster-choice-toggle-row" Type="Horizontal Stack" CellGap="6" IsHitTestVisible="False" VerticalAlignment="Center">
-                              <Text id="roster-choice-action-glyph" text="{Binding choice.ActionGlyph}" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
-                              <Text id="roster-choice-name" text="{Binding choice.DisplayName}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextBrush}" />
+                              <Text id="roster-choice-action-glyph" text="{Binding choice.ActionGlyph}" FontSize="12" FontWeight="700" />
+                              <Text id="roster-choice-name" text="{Binding choice.DisplayName}" FontSize="12" FontWeight="600" />
                               <If Condition="{Binding choice.HasSelectionRoleLabel}">
-                                <Text id="roster-choice-selected-role" text="{Binding choice.SelectionRoleLabel}" FontSize="11" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
+                                <Text id="roster-choice-selected-role" text="{Binding choice.SelectionRoleLabel}" FontSize="11" FontWeight="600" />
                               </If>
                               <If Condition="{Binding choice.HasRole}">
-                                <Text id="roster-choice-role" text="{Binding choice.Role}" FontSize="11" Foreground="{Resource CuiMutedBrush}" />
+                                <Text id="roster-choice-role" text="{Binding choice.Role}" FontSize="11" />
                               </If>
                             </Container>
                           </Button>
@@ -181,9 +181,9 @@
               <Repeat Source="{Binding Mentions.Suggestions}" As="mention" Key="{Binding mention.Id}">
                 <Button id="chat-mention-suggestion" action="InsertMention" Selected="{Binding mention.IsSelected}" SelectionRole="Navigation" MinHeight="28" Padding="10 4" CornerRadius="10" FontSize="12" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="{Binding mention.AccessibleName}">
                   <Container id="chat-mention-suggestion-row" Type="Horizontal Stack" CellGap="5" IsHitTestVisible="False">
-                    <Text id="chat-mention-handle" text="{Binding mention.Handle}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextBrush}" />
+                    <Text id="chat-mention-handle" text="{Binding mention.Handle}" FontSize="12" FontWeight="600" />
                     <If Condition="{Binding mention.HasBadge}">
-                      <Text id="chat-mention-badge" text="{Binding mention.Badge}" FontSize="11" Foreground="{Resource CuiMutedBrush}" />
+                      <Text id="chat-mention-badge" text="{Binding mention.Badge}" FontSize="11" />
                     </If>
                   </Container>
                 </Button>

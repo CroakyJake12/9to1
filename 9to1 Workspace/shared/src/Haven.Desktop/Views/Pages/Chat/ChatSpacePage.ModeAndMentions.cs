@@ -1,6 +1,10 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Haven.Application;
 using Haven.Core;
 using HavenOS.Apps.Assistants.Contracts;
@@ -707,9 +711,33 @@ public sealed partial class ChatSpacePage
         _selectedMentionIndex = 0;
     }
 
+    private bool IsComposerInputEvent(object? source)
+    {
+        for (var node = source as Visual; node is not null; node = node.GetVisualParent())
+        {
+            if (node is TextBox box && AutomationProperties.GetAutomationId(box) == "composer-input")
+                return true;
+            if (ReferenceEquals(node, _composerView))
+                return false;
+        }
+        return false;
+    }
+
+    private bool CanApplyMentionCompletion(string participantId)
+    {
+        var draft = _controller.State.Composer.Draft;
+        var active = ChatMentionHelper.ExtractActiveQuery(draft);
+        var match = _mentionSuggestions.FirstOrDefault(item => string.Equals(item.Id, participantId, StringComparison.Ordinal));
+        if (active is null || match is null) return false;
+        var updated = ChatMentionHelper.ReplaceActiveQuery(draft, active.Value, match.DisplayName);
+        return !string.Equals(draft, updated, StringComparison.Ordinal);
+    }
+
     private void OnMentionKeyDown(object? sender, KeyEventArgs e)
     {
-        if (_mentionSuggestions.Count == 0) return;
+        if (e.Handled || _mentionSuggestions.Count == 0 || e.KeyModifiers != KeyModifiers.None ||
+            !IsComposerInputEvent(e.Source))
+            return;
         switch (e.Key)
         {
             case Key.Down:
@@ -729,7 +757,9 @@ public sealed partial class ChatSpacePage
                 e.Handled = true;
                 break;
             case Key.Tab or Key.Enter:
-                InsertMention(_mentionSuggestions[_selectedMentionIndex].Id);
+                var selectedId = _mentionSuggestions[_selectedMentionIndex].Id;
+                if (!CanApplyMentionCompletion(selectedId)) return;
+                InsertMention(selectedId);
                 e.Handled = true;
                 break;
         }
