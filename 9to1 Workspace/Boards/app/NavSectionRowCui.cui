@@ -1,0 +1,21 @@
+<Cui>
+  <!-- Native Border/Grid and the specialised identity icon are bound by their authored IDs. The row's
+       layout, sizes, typography and control positions are canonical compiled CUI. -->
+  <Page ID="NavSectionRow" Margin="0 1 0 1" CornerRadius="6" Background="Transparent" BorderWidth="0" Padding="0">
+    <Container Type="Grid" ID="NavSectionGrid" ColumnSizes="24 20 1fr Auto" Height="32" HorizontalAlignment="Stretch">
+      <Button ID="NavSectionDisclosure" Column="0" Width="24" Height="30" Padding="4 0" Background="Transparent"
+              BorderWidth="0" CornerRadius="6" VerticalAlignment="Center" HorizontalAlignment="Stretch"
+              HorizontalContentAlignment="Left" VerticalContentAlignment="Center"
+              AccessibleName="{Binding DisclosureName}" Tooltip="{Binding DisclosureHint}">
+        <Image Source="{Binding DisclosureIcon}" Width="11" Height="11" VerticalAlignment="Center" />
+      </Button>
+      <Container Type="Overlay" ID="NavSectionIconSlot" Column="1" />
+      <Button ID="NavSectionTitle" Column="2" Background="Transparent" BorderWidth="0" CornerRadius="6" Padding="4 0"
+              HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Center"
+              AccessibleName="{Binding TitleName}" Tooltip="{Binding TitleHint}">
+        <Text Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" Foreground="{Resource CuiTextBrush}"
+              TextTrimming="CharacterEllipsis" />
+      </Button>
+    </Container>
+  </Page>
+</Cui>

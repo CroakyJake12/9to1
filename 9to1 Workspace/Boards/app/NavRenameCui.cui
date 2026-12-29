@@ -1,0 +1,5 @@
+<Cui>
+  <Page ID="NavRenameRow" Background="Transparent" Padding="0" BorderWidth="0">
+    <Input ID="NavRenameField" Type="Text" AccessibleName="Rename to" FontSize="13" Margin="24 2 4 2" />
+  </Page>
+</Cui>

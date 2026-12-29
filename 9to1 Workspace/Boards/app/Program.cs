@@ -380,6 +380,7 @@ internal sealed class BoardsApp : Application
                 {
                     _textAndKeyboardOwner?.Dispose();
                     _inkInteraction?.Dispose();
+                    if (_navHost is { } nav) NavBuilder.Release(nav);
                     _loader?.Dispose();
                 },
                 () => Task.WhenAll(
@@ -529,16 +530,14 @@ internal sealed class BoardsApp : Application
         if (Dispatcher.UIThread.CheckAccess())
         {
             RefreshToolbarAndContext();
-            if (!NavBuilder.RenameActive)
-                RebuildNav();
+            RebuildNav();
         }
         else
         {
             Dispatcher.UIThread.Post(() =>
             {
                 RefreshToolbarAndContext();
-                if (!NavBuilder.RenameActive)
-                    RebuildNav();
+                RebuildNav();
             });
         }
     }
@@ -569,8 +568,6 @@ internal sealed class BoardsApp : Application
     private void RebuildNavCore()
     {
         if (_root is null || _viewModel is null)
-            return;
-        if (NavBuilder.RenameActive)
             return;
         var host = FindByAutomationId<StackPanel>(_root, "NavHost");
         if (host is not null)
@@ -782,7 +779,9 @@ internal sealed class BoardsApp : Application
     {
         if (_viewModel is null)
             return;
-        _navHost = FindByAutomationId<StackPanel>(root, "NavHost");
+        var nav = FindByAutomationId<StackPanel>(root, "NavHost");
+        if (_navHost is { } previous && !ReferenceEquals(previous, nav)) NavBuilder.Release(previous);
+        _navHost = nav;
         RebuildNavCore();
     }
 
@@ -1206,6 +1205,8 @@ internal sealed class BoardsApp : Application
     {
         // An explicit CUI failure surface never substitutes for the board or
         // reports successful application readiness after a rejected document.
+        if (_navHost is { } previous) NavBuilder.Release(previous);
+        _navHost = null;
         _loader?.Dispose(); _loader = BoardsCuiDocuments.CreateLoader();
         var diagnostic = new CuiViewModel(); diagnostic.Set("Failure",message);
         _loader.SetBindingContext(diagnostic);
