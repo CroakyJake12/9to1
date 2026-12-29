@@ -186,6 +186,7 @@ public static class CuiControlTemplates
     {
         var frame = Frame(owner, Presenter(owner, scope));
         _ = new CuiButtonFeedback(owner, frame);
+        CuiPropertyPresentation.BindCommandFocusFrame(owner, frame);
         return frame;
     }
     private static Control Content(ContentControl owner, INameScope scope)

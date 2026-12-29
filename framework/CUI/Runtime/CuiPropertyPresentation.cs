@@ -37,6 +37,14 @@ public static class CuiPropertyPresentation
         projection.AttachOptInHoverSurface();
     }
     internal static void ConfigurePart(Control control, TemplatePart part) => Get(control).ConfigurePart(part);
+
+    // Called only by the ordinary CUI Button template, with its exact painting frame.
+    // A specialised or unrelated renderer never acquires a different focus owner.
+    internal static void BindCommandFocusFrame(Button owner, CuiMaterialBorder frame)
+    {
+        if (Projections.TryGetValue(owner, out var projection))
+            projection.BindCommandFocusFrame(frame);
+    }
     public static void Detach(Control control)
     { if (Projections.TryGetValue(control, out var projection)) { projection.Dispose(); Projections.Remove(control); } }
     /// <summary>True when the control is configured as a CUI embedded (compound-focus) input — the typed
@@ -101,6 +109,7 @@ public static class CuiPropertyPresentation
     private sealed class Projection : IDisposable
     {
         private Border? _focusRing;
+        private WeakReference<CuiMaterialBorder>? _commandFocusFrame;
         private CuiInputFocusRequest? _focusRequest;
         private bool _selectOnFocusRequest;
         private readonly Control _control;
@@ -131,6 +140,19 @@ public static class CuiPropertyPresentation
         private double? _roundnessPercent;
         private TemplatePart? _part;
         public CuiEffectivePropertyStore Store { get; } = new();
+
+        private bool UsesCommandFocusAdorner =>
+            !_compoundFocus && _part is null &&
+            _control is Button and not (CheckBox or RadioButton or ToggleSwitch or RepeatButton);
+
+        public void BindCommandFocusFrame(CuiMaterialBorder frame)
+        {
+            if (!UsesCommandFocusAdorner) return;
+            _commandFocusFrame = new WeakReference<CuiMaterialBorder>(frame);
+            if (_focusRing is CuiCommandFocusAdorner command)
+                command.BindFrame(frame);
+        }
+
         public void SetCompoundFocus()
         {
             _compoundFocus = true;
@@ -258,7 +280,17 @@ public static class CuiPropertyPresentation
             if (!interactive) return;
             Set("FocusAdorner", new FuncTemplate<Control>(() =>
             {
-                _focusRing = new Border { IsHitTestVisible = false };
+                // The backend still creates this visual only for native keyboard
+                // Tab/Directional focus and removes it on LostFocus.
+                (_focusRing as CuiCommandFocusAdorner)?.Retire();
+                if (UsesCommandFocusAdorner && _control is Button button)
+                {
+                    var command = new CuiCommandFocusAdorner(button);
+                    if (_commandFocusFrame is { } weak && weak.TryGetTarget(out var frame))
+                        command.BindFrame(frame);
+                    _focusRing = command;
+                }
+                else _focusRing = new Border { IsHitTestVisible = false };
                 RefreshFocusRing();
                 return _focusRing;
             }), CuiPropertyLevel.BuiltIn, "CUI keyboard focus indicator", 0);
@@ -589,7 +621,7 @@ public static class CuiPropertyPresentation
 
         private void UpdateState()
         {
-            if (!_compoundFocus) RefreshFocusRing();
+            if (!_compoundFocus && _focusRing is not CuiCommandFocusAdorner) RefreshFocusRing();
             // This is CUI's built-in state Style. Authored overlays use their own
             // source order, so they are not overridden by a donor selector.
             const string source = "CUI interaction state";
@@ -675,6 +707,10 @@ public static class CuiPropertyPresentation
             foreach (var name in new[] { "Background", "Foreground", "BorderColor", "BorderWidth", "Opacity" })
                 if (desired.TryGetValue(name, out var value)) Set(name, value, CuiPropertyLevel.Overlay, source, -100);
                 else Store.Remove(name, CuiPropertyLevel.Overlay, source);
+
+            // The focus-only paint must follow the final winning interaction
+            // appearance, not the selection/hover fill from the previous state.
+            if (!_compoundFocus && _focusRing is CuiCommandFocusAdorner) RefreshFocusRing();
         }
 
         private void RefreshFocusRing()
@@ -682,8 +718,15 @@ public static class CuiPropertyPresentation
             if (_focusRing is null) return;
             // The native adorner layer draws focus without changing control
             // measurements, so keyboard and pointer focus cannot move targets.
-            _focusRing.BorderBrush = _resources.GetValueOrDefault("CuiFocusBrush") as IBrush;
-            _focusRing.BorderThickness = new Thickness(_resources.GetValueOrDefault("CuiFocusIndicatorThickness") is double width ? width : 2);
+            var preferred = _resources.GetValueOrDefault("CuiFocusBrush") as IBrush;
+            var thickness = _resources.GetValueOrDefault("CuiFocusIndicatorThickness") is double width ? width : 2;
+            if (_focusRing is CuiCommandFocusAdorner command)
+            {
+                command.Configure(preferred, thickness, UsesCommandFocusAdorner);
+                return;
+            }
+            _focusRing.BorderBrush = preferred;
+            _focusRing.BorderThickness = new Thickness(thickness);
             if (_control is TemplatedControl templated) _focusRing.CornerRadius = templated.CornerRadius;
         }
 
@@ -798,6 +841,8 @@ public static class CuiPropertyPresentation
             _control is SelectingItemsControl && property.Name is "SelectedIndex" or "SelectedItem";
         public void Dispose()
         {
+            (_focusRing as CuiCommandFocusAdorner)?.Retire();
+            _commandFocusFrame = null;
             _optInHoverSurface?.Dispose();
             _focusRequest?.Dispose();
             _control.PropertyChanged-=NativeChanged;foreach(var subscription in _subscriptions)subscription.Dispose();_subscriptions.Clear();
