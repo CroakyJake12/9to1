@@ -122,6 +122,8 @@ public interface IChatComposerSource
     ValueTask Send();
     ValueTask Queue() => Send();
     ValueTask Submit(bool alternate) => IsSending ? Queue() : Send();
+    // Sources may offer guidance in place of Send. This never enables the send command.
+    string? UnavailableSubmitReason => null;
     void ExplainUnavailableSubmit() { }
     ValueTask Stop();
     ValueTask Steer() => ValueTask.FromException(new NotSupportedException("This source has no canonical task steering command."));
@@ -196,8 +198,16 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             return actions; // Inspection is never an invented continuation.
         }
         if (!_source.IsSafetyLocked && !_source.IsSending && _source.HasSendAction)
-            actions.Add(Item("send", "composer.send", _source.IsEditing ? "Update message" : "Send", "send",
-                _source.IsEditing ? "Update the message being edited" : "Send message"));
+        {
+            // A blocked press must never turn into a send when the roster or model
+            // changes between pointer down and release. The shelf owns that identity.
+            if (_source.UnavailableSubmitReason is { } reason)
+                actions.Add(new("send-help", "composer.explain-send", "Why can’t I send?",
+                    "avares://Haven/Assets/info.svg", reason, ContextIdentity: _source.ActionIdentity));
+            else
+                actions.Add(Item("send", "composer.send", _source.IsEditing ? "Update message" : "Send", "send",
+                    _source.IsEditing ? "Update the message being edited" : "Send message"));
+        }
         // Don't put an unavailable action ahead of Stop. As soon as there is
         // a follow-up, honour the same live preference that determines Enter.
         var canStop = _source.CanStop;
@@ -472,6 +482,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         {
             "composer.refresh-task-controls" => _source.CanRefreshTaskControls,
             "composer.submit" => _source.CanSubmit,
+            "composer.explain-send" => _source.UnavailableSubmitReason is not null,
             "composer.prefer-steer" => _source.HasSendModePreference && _source.HasSteerAction,
             "composer.prefer-queue" => _source.HasSendModePreference && _source.HasQueueAction,
             "composer.send" => !_source.IsSending && _source.HasPendingMessage && _source.CanSend,
@@ -526,6 +537,9 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 return _source.SetPreferredSendMode(TaskFollowUpMode.Steer);
             case "composer.prefer-queue" when IsActionAvailable(command) == true:
                 return _source.SetPreferredSendMode(TaskFollowUpMode.Queue);
+            case "composer.explain-send":
+                if (_source.UnavailableSubmitReason is not null) _source.ExplainUnavailableSubmit();
+                return ValueTask.CompletedTask;
             case "composer.send" when IsActionAvailable(command) == true:
                 return _source.Send();
             case "composer.queue" when IsActionAvailable(command) == true:
