@@ -1077,11 +1077,11 @@ internal sealed partial class BrowseEngineViewport : ContentControl
             if (native is IBrowseNativeSelectedEnginePresentation presentation)
             {
                 var attached = originalView.IsVisible && this.IsAttachedToVisualTree();
-                var selected = attached && tab.Id == state.SelectedTabId &&
+                var isSelectedOriginal = attached && tab.Id == state.SelectedTabId &&
                     _workspace.State.SelectedTabId == tab.Id &&
                     _workspace.OriginalChrome.TryObserveOriginalEngine(tab.Id, out var currentEngine) &&
                     ReferenceEquals(currentEngine, original);
-                presentation.SetBrowsePagePresentation(attached, selected);
+                presentation.SetBrowsePagePresentation(attached, isSelectedOriginal);
             }
             else native.SetBrowsePageVisible(originalView.IsVisible);
             PlaceInPane(originalView, state.PaneTabIds, tab.Id, state.SplitOrientation);
