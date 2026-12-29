@@ -64,11 +64,17 @@ public sealed class HavenInputRouter(HavenElement root)
     {
         if (_scrollBarSequence)
             return _scrollBarCapture?.GrabOffset is not null ? HavenCursor.Grabbing : HavenCursor.Default;
+        // Preserve the original no-hit-test path for an already captured
+        // custom pointer target (e.g. a native canvas/ink gesture).
+        if (_pointerTargetElement is { } captured)
+            return captured is IHavenCursorInputTarget capturedCursor
+                ? capturedCursor.GetCursor(new HavenPoint(point.X - captured.Bounds.X, point.Y - captured.Bounds.Y))
+                : captured.GetValue(HavenProperties.Cursor);
         var hit = HitTest(point);
-        if (_pointerTargetElement is null && TryScrollBarHit(hit, point, out _, out var geometry)
+        if (TryScrollBarHit(hit, point, out _, out var geometry)
             && !IsSelectPopupAt(point))
             return geometry.ThumbContains(point) ? HavenCursor.Grab : HavenCursor.Pointer;
-        var target = _pointerTargetElement ?? FindPointerTarget(hit);
+        var target = FindPointerTarget(hit);
         if (target is IHavenCursorInputTarget cursor)
             return cursor.GetCursor(new HavenPoint(point.X - target.Bounds.X, point.Y - target.Bounds.Y));
         return (target ?? hit)?.GetValue(HavenProperties.Cursor) ?? HavenCursor.Default;
@@ -724,6 +730,7 @@ public sealed class HavenInputRouter(HavenElement root)
     {
         geometry = default;
         if (hit is Container { VerticalScrollBarEnabled: true } container
+            && InPotentialScrollGutter(container, point, VerticalScrollBarStyle)
             && HavenVerticalScrollBar.TryGet(container, VerticalScrollBarStyle, out geometry)
             && geometry.Track.Contains(point))
         {
@@ -938,6 +945,17 @@ public sealed class HavenInputRouter(HavenElement root)
         _actions.ExecuteClick(root, element);
     }
 
+    private static bool InPotentialScrollGutter(Container owner, HavenPoint point, HavenVerticalScrollBarStyle style)
+    {
+        // Exactly the candidate hit rectangle, before inspecting the path and
+        // descendants. Ordinary pointer samples outside the authored gutter
+        // never pay for the scrollbar's conservative overlap check.
+        var inner = owner.ScrollViewportBounds;
+        var right = owner.Bounds.Right - 1;
+        return point.X >= Math.Max(inner.Right, right - style.HitThickness) && point.X <= right
+            && point.Y >= inner.Top && point.Y <= inner.Bottom;
+    }
+
     private static HavenElement? HitTestCore(HavenElement element, HavenPoint point, HavenVerticalScrollBarStyle scrollBarStyle)
     {
         if (!element.IsIncluded
@@ -948,6 +966,7 @@ public sealed class HavenInputRouter(HavenElement root)
             || element.GetValue(HavenProperties.Overflow) is HavenOverflow.Clip or HavenOverflow.Scroll;
         if (clipsChildren && !element.Bounds.Contains(point)) return null;
         if (element is Container { VerticalScrollBarEnabled: true } owner
+            && InPotentialScrollGutter(owner, point, scrollBarStyle)
             && HavenVerticalScrollBar.TryGet(owner, scrollBarStyle, out var scrollBar)
             && scrollBar.Track.Contains(point))
             return owner;
