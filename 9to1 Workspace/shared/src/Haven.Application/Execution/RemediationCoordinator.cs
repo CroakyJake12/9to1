@@ -180,19 +180,23 @@ public sealed class RemediationCoordinator(
                 || await validateOriginalOwner(originalBranch, input, token).ConfigureAwait(false) != OriginalUserChoiceAdmission.Current
                 || token.IsCancellationRequested || Volatile.Read(ref _disposed) == 1)
                 return OriginalUserChoiceIssueOutcome.RefusedBeforeCommit();
+            // Local edits never call RecordInteractionAsync. Give the original
+            // question its full fixed window, including time spent publishing.
+            var issuedTimestamp = _time.GetTimestamp();
             var now = _time.GetUtcNow();
             var idle = RecoveryPolicyDefaults.InitialUserInteractionTimeout;
+            var maximum = RecoveryPolicyDefaults.MaximumInteractiveWait;
             var request = new RemediationRequest(id, executionId, actionId, RemediationType.UserChoice,
                 "Answer requested", "The original Chat turn needs clarification. Answer in its live Chat card. Do not enter secrets.",
                 "conversation-user-choice", "Conversation question", null, [], [], RemediationSensitivity.Normal,
-                false, true, idle, RecoveryPolicyDefaults.MaximumInteractiveWait, RemediationState.Waiting, now, now, now + idle)
+                false, true, idle, maximum, RemediationState.Waiting, now, now, now + maximum)
             {
                 UserChoiceOrigin = new(SpaceRegistry.ChatSpaceId, conversation.Id, input.BranchId, input.TurnId,
                     message.Id, assistantMessageId)
             };
             Validate(request);
             original = new(this, request, originalOwner, input, originalBranch, providerCallId, definition,
-                validateOriginalOwner, originalCancellation);
+                validateOriginalOwner, originalCancellation) { IssuedTimestamp = issuedTimestamp };
             _continuations.RegisterUserChoice(original);
             registered = true;
             if (token.IsCancellationRequested || Volatile.Read(ref _disposed) == 1)
@@ -263,7 +267,7 @@ public sealed class RemediationCoordinator(
     private bool IsLiveUserChoice(OriginalUserChoice original, CancellationToken token) =>
         !token.IsCancellationRequested && !original.OriginalCancellation.IsCancellationRequested &&
         Volatile.Read(ref _disposed) != 1 && _continuations.ContainsUserChoice(original) &&
-        original.Request.ExpiresAt is { } deadline && deadline > _time.GetUtcNow();
+        original.RemainingAnswerTime(_time) > TimeSpan.Zero;
 
     private void RetireUserChoice(OriginalUserChoice original, OriginalUserChoiceDisposition disposition)
     {
@@ -975,7 +979,9 @@ public sealed class RemediationCoordinator(
         var cancellationToken = waiter.Token;
         try
         {
-            var delay = expiresAt - _time.GetUtcNow();
+            var delay = originalChoice?.RemainingAnswerTime(_time) ?? (expiresAt - _time.GetUtcNow());
+            if (originalChoice is not null && delay > TimeSpan.Zero && delay < TimeSpan.FromMilliseconds(1))
+                delay = TimeSpan.FromMilliseconds(1);
             if (delay > TimeSpan.Zero) await Task.Delay(delay, _time, cancellationToken).ConfigureAwait(false);
             var gate = RequestLock(remediationId);
             await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -991,8 +997,9 @@ public sealed class RemediationCoordinator(
                         return;
                     }
                     var now = _time.GetUtcNow();
-                    // Preserve the fixed deadline if a clock observation moved backwards.
-                    if (expiresAt > now)
+                    // An early timer can only wait out the original remaining
+                    // budget. It cannot renew the question or move its deadline.
+                    if (originalChoice.RemainingAnswerTime(_time) > TimeSpan.Zero)
                     {
                         StartIdleWatch(originalChoice.Request, originalChoice);
                         return;

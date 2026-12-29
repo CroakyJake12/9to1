@@ -149,6 +149,26 @@ internal sealed class OriginalUserChoice
         OriginalCancellation = originalCancellation;
     }
 
+    // Only this live original carries a monotonic start. A restored waiting row
+    // cannot recreate the deadline or authorize an answer.
+    internal required long IssuedTimestamp { get; init; }
+    private int _deadlineReached;
+
+    internal TimeSpan RemainingAnswerTime(TimeProvider clock)
+    {
+        if (Volatile.Read(ref _deadlineReached) != 0) return TimeSpan.Zero;
+        var elapsed = clock.GetElapsedTime(IssuedTimestamp);
+        if (elapsed >= TimeSpan.Zero && elapsed < Request.MaximumWait && Request.ExpiresAt is { } deadline)
+        {
+            var untilDeadline = deadline - clock.GetUtcNow();
+            var budget = Request.MaximumWait - elapsed;
+            if (untilDeadline > TimeSpan.Zero) return untilDeadline < budget ? untilDeadline : budget;
+        }
+        // Once observed, expiry cannot be undone by setting the clock back.
+        Interlocked.Exchange(ref _deadlineReached, 1);
+        return TimeSpan.Zero;
+    }
+
     internal RemediationCoordinator Issuer { get; }
     internal RemediationRequest Request { get; }
     internal ChatOrdinaryOriginalInvocation OriginalOwner { get; }

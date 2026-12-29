@@ -149,6 +149,7 @@ internal sealed class ChatQuestionCardBindings : INotifyPropertyChanged
             switch (path)
             {
                 case "Key": value = row.Key; return true;
+                case "Deadline": value = $"Answer by {observation.ExpiresAt.ToLocalTime():HH:mm:ss}"; return true;
                 case "Question": value = observation.Question; return true;
                 case "Options": value = row.Options; return true;
                 case "CanEdit": value = CanEdit(row); return true;
