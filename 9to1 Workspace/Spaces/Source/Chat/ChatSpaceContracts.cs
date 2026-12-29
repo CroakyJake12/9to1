@@ -66,6 +66,8 @@ public sealed record ChatSpaceModelChoice(
     string Description,
     IReadOnlySet<ToolCapability> Capabilities)
 {
+    public ModelProviderIdentity? ProviderIdentity { get; init; }
+
     /// <summary>
     /// Returns the human-readable model label so native selector controls that lack an explicit
     /// display-member binding render the intended name instead of the record's CLR format.

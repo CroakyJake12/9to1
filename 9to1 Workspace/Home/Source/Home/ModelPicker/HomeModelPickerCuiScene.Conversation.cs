@@ -38,7 +38,7 @@ public sealed partial class HomeModelPickerCuiSurface
     }
 
     private bool CanChooseSpecialist => CompactRole == MainRole && !_conversationBusy &&
-        _conversation is { IsSafetyLocked: false };
+        _conversation is { IsSafetyLocked: false, UsesTeamRoster: false };
 
     private IReadOnlyList<HomeModelPickerSpecialistRow> SpecialistRows => _conversation is { } conversation && CompactRole == MainRole
         ? conversation.Specialists.Where(item => string.IsNullOrWhiteSpace(_specialistQuery) ||
@@ -79,17 +79,19 @@ public sealed partial class HomeModelPickerCuiSurface
         value = path switch
         {
             "CompactParticipantName" => CompactRole != MainRole ? "Unavailable for this role"
+                : _conversation is { UsesTeamRoster: true } ? "Chat roster"
                 : _conversation?.SelectedSpecialistName ?? (_conversation is null ? "No Chat connection" : "None"),
             "CompactParticipantMessage" => CompactRole != MainRole
                 ? "This Chat has no separate participant owner for this role."
                 : _conversationBusy ? "Reading the current Chat and Specialist catalogue…"
                 : _conversation is { IsSafetyLocked: true } ? "This Chat is safety locked. Specialist changes are unavailable."
                 : !string.IsNullOrWhiteSpace(_conversationMessage) ? _conversationMessage
+                : _conversation is { UsesTeamRoster: true } ? "Choose participants in the chat roster. Each assistant keeps its own model settings."
                 : _conversation is { SelectedSpecialistId: { } selected } observation &&
                     !observation.Specialists.Any(item => item.Id == selected && item.Version == observation.SelectedSpecialistVersion)
                     ? "The selected Specialist is no longer available in this catalogue. Choose a current definition or None."
                 : "Select a Specialist for future messages in this Chat. Assistant participation is unavailable here.",
-            "HasCompactConversation" => CompactRole == MainRole && _conversation is not null,
+            "HasCompactConversation" => CompactRole == MainRole && _conversation is { UsesTeamRoster: false },
             "CanChooseCompactSpecialist" => CanChooseSpecialist,
             "CompactSpecialistQuery" => _specialistQuery,
             "CompactSpecialists" => SpecialistRows,

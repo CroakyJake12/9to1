@@ -267,18 +267,6 @@ public sealed partial class ChatSpaceController
             _editSessions[conversation.Id] = (session.MessageId, text, session.PreEditDraft);
         return state with { Composer = state.Composer with { Draft = text } };
     });
-    public void SelectModel(string modelName) => Change(state =>
-    {
-        var index = Array.FindIndex(_modelDescriptors.ToArray(), item => item.Name.Equals(modelName, StringComparison.OrdinalIgnoreCase));
-        if (index < 0) throw new ArgumentException("Choose a model in the current governed inventory.", nameof(modelName));
-        var selected = _modelDescriptors[index].Name;
-        return state with
-        {
-            Composer = state.Composer with { SelectedModelName = selected,
-                SelectedModelIndex = index, IsModelSelectionExplicit = true },
-            Status = new($"Explicit model selected for this composer: {selected}.", ChatSpaceStatusTone.Success, true)
-        };
-    });
     public Task SaveDraftAsync(CancellationToken cancellationToken = default) => SaveCurrentDraftAsync(CurrentView(), cancellationToken);
 
     /// <summary>Hosted reversible departure needs the exact typed draft refusal as
@@ -519,22 +507,16 @@ public sealed partial class ChatSpaceController
             var savedIds = ConversationDraftWriteValue.From(data.Draft).AttachmentIds.ToHashSet();
             pending = pending.Where(item => savedIds.Contains(item.Id)).ToArray();
         }
-        var modelIndex = Array.FindIndex(_modelDescriptors.ToArray(), item => item.Name.Equals(model, StringComparison.OrdinalIgnoreCase));
+        var modelIndex = UniqueModelIndex(_modelDescriptors, model);
         var branchIndex = conversation is null ? -1 : Array.FindIndex(conversation.Branches.ToArray(), item => item.Id == conversation.CurrentBranchId);
         return new(recent.Select(item => new ChatSpaceRecentChat(item.Id, string.IsNullOrWhiteSpace(item.Title) ? "Untitled chat" : item.Title,
                 item.UpdatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture), item.UpdatedAt, item.Id == conversation?.Id)).ToArray(),
-            conversation, _modelDescriptors.Select(item => new ChatSpaceModelChoice(item.Name, item.Name,
-                $"{item.Family} · {item.ParameterSize} · {item.SizeLabel}", item.Capabilities)).ToArray(),
-            new(data?.Draft?.Content ?? string.Empty, pending, model, conversation is not null && _turns.ContainsKey(conversation.Id),
+            conversation, _modelDescriptors.Select(item => new ChatSpaceModelChoice(item.Name, item.Label,
+                $"{item.Family} · {item.ParameterSize} · {item.SizeLabel}", item.Capabilities)
+                { ProviderIdentity = item.ProviderIdentity }).ToArray(),
+            new(data?.Draft?.Content ?? string.Empty, pending, modelIndex >= 0 ? model : null, conversation is not null && _turns.ContainsKey(conversation.Id),
                 modelIndex, IsModelSelectionExplicit: modelSelectionExplicit) { Tools = data?.Tools ?? [] },
             new(status, ChatSpaceStatusTone.Success, true), false, _state.Revision + 1, new ChatSpaceLayout("280px 1fr", "1fr", 1, 0, null), locked, _threadSettings, _dualModel, branchIndex);
-    }
-    private static string? ResolveSelectedModel(string? explicitSelection, ChatSpaceModelInventory inventory)
-    {
-        if (!string.IsNullOrWhiteSpace(explicitSelection))
-            return inventory.Models.FirstOrDefault(item => item.Name.Equals(explicitSelection, StringComparison.OrdinalIgnoreCase))?.Name;
-        return inventory.Models.FirstOrDefault(item => item.Name.Equals(inventory.PreferredModelName, StringComparison.OrdinalIgnoreCase))?.Name
-            ?? (inventory.PreventImplicitFallback ? null : inventory.Models.FirstOrDefault()?.Name);
     }
     private void Fail(Exception exception, View view) => Change(state => state with
     { IsLoading = false, Status = new(exception.Message, ChatSpaceStatusTone.Error, true) }, view);

@@ -72,7 +72,7 @@ public sealed partial class ChatSpaceController
         lock (_gate)
         {
             if (!CanMutate(view) || !OwnsMessage(view, assistantMessageId, MessageRole.Assistant)) return;
-            model = _modelDescriptors.FirstOrDefault(item => item.Name.Equals(_state.Composer.SelectedModelName, StringComparison.OrdinalIgnoreCase));
+            model = SelectedModel(_state.Composer);
             if (model is not null) _mutations.Add(view.ConversationId!.Value);
         }
         if (model is null) throw new InvalidOperationException("Choose an available model before regenerating.");

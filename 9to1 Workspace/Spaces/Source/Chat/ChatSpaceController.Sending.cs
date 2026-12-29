@@ -97,7 +97,7 @@ public sealed partial class ChatSpaceController
                 if (expectedInput is not null && !ReferenceEquals(composer, expectedInput))
                     throw new InvalidOperationException("The draft or recipients changed. Check the message before sending.");
                 if (string.IsNullOrWhiteSpace(composer.Draft) && composer.Attachments.Count == 0) return state;
-                var model = _modelDescriptors.FirstOrDefault(item => item.Name.Equals(composer.SelectedModelName, StringComparison.OrdinalIgnoreCase))
+                var model = SelectedModel(composer)
                     ?? throw new InvalidOperationException("Choose an available model before sending.");
                 var id = state.Conversation.Id;
                 if (team is not null)
@@ -175,7 +175,7 @@ public sealed partial class ChatSpaceController
                 if (_dualModel.IsActive) throw new NotSupportedException("Dual-model execution cannot be combined with assignment execution on this surface yet.");
                 if (!string.Equals(collaboration.ConversationId, state.Conversation.Id.ToString("D"), StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("The collaborative roster does not belong to the open conversation.");
-                var model = _modelDescriptors.FirstOrDefault(item => item.Name.Equals(state.Composer.SelectedModelName, StringComparison.OrdinalIgnoreCase))
+                var model = SelectedModel(state.Composer)
                     ?? throw new InvalidOperationException("Choose an available model before executing an assignment.");
                 request = new ChatSpaceCollaborativeTurnRequest(_conversations[state.Conversation.Id], next.Description, model,
                     null, false, view.BranchId,
@@ -244,7 +244,7 @@ public sealed partial class ChatSpaceController
                 if (_dualModel.IsActive) throw new NotSupportedException("Dual-model execution cannot be combined with procedure execution on this surface yet.");
                 if (!string.Equals(collaboration.ConversationId, state.Conversation.Id.ToString("D"), StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("The collaborative roster does not belong to the open conversation.");
-                var model = _modelDescriptors.FirstOrDefault(item => item.Name.Equals(state.Composer.SelectedModelName, StringComparison.OrdinalIgnoreCase))
+                var model = SelectedModel(state.Composer)
                     ?? throw new InvalidOperationException("Choose an available model before executing a procedure.");
                 var prompt = graph.TopologicalOrder()[0].Description;
                 request = new ChatSpaceCollaborativeTurnRequest(_conversations[state.Conversation.Id], prompt, model,

@@ -39,8 +39,8 @@ internal sealed partial class NativeAppContentRegistry
             long generation, Guid tab, string profile, bool composingProfile) : IOriginalChatModelTarget
         {
             public IBrowseAppContentSession OriginalSession => owner;
-            public Guid ConversationId => binding.Conversation.Id;
-            public bool Assistant => true;
+            public Guid? ConversationId => binding.Conversation.Id;
+            public bool ReceivesPickerCommit => true;
 
             private AssistantsCuiBindings? Current(AuthenticatedResourceActor actor)
             {
@@ -99,10 +99,10 @@ internal sealed partial class NativeAppContentRegistry
                     Dispatcher.UIThread.InvokeAsync<HomeCoreOperationResult<HomeModelPickerConversationSnapshot>>(() =>
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        if (target.Current(actor) is not { } current)
+                        if (target.Current(actor) is not { } current || target.ConversationId is not { } conversationId)
                             return new(false, "AssistantTargetChanged", "Reopen the model picker in the current conversation.");
                         return new(true, "AssistantModel", "Current assistant model",
-                            new(target.ConversationId, target.Revision,
+                            new(conversationId, target.Revision,
                                 current.SelectedModel is { } model ? Key(model) : null,
                                 null, null, null, current.IsResponding, []));
                     }).GetTask();

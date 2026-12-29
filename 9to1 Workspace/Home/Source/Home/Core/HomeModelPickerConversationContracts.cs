@@ -13,7 +13,10 @@ public sealed record HomeModelPickerConversationSnapshot(
     string? SelectedSpecialistName,
     string? SelectedSpecialistVersion,
     bool IsSafetyLocked,
-    IReadOnlyList<HomeModelPickerSpecialist> Specialists);
+    IReadOnlyList<HomeModelPickerSpecialist> Specialists)
+{
+    public bool UsesTeamRoster { get; init; }
+}
 
 /// <summary>Issued by a displayed row with its observed Chat/model/participant state.
 /// The original owner rechecks every field and the current canonical definition before applying.</summary>
