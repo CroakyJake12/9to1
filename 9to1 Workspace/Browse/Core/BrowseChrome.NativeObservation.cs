@@ -1,4 +1,5 @@
 using Haven.Browser;
+using Haven.Core;
 
 namespace HavenOS.Apps.Browse;
 
@@ -36,14 +37,149 @@ public sealed partial class BrowseChrome
     private readonly List<Task> _originalNativeSources = [];
     private bool _nativeRetiring;
     private Task? _originalChromeClose, _lastOriginalPageCommit;
+
+    // This is a receipt of the already observed original native main-document
+    // commit, not a claim that the engine paused popup creation or that a page
+    // event originated from a human. Retain the existing canonical site policy.
+    private sealed record OriginalPopupDocument(Uri Address, long Epoch);
+    private sealed record OriginalPopupAdmission(TabRuntime Opener, IBrowseEngineTab Host, Uri RequestedAddress,
+        OriginalPopupDocument? Document, long NavigationGeneration, string ProfileId, BrowserTabPrivacy Privacy,
+        BrowseEngineKind Engine, string Group, BrowserSitePermissionDecision? IssuedDecision = null,
+        BrowserSitePermissionStore? PermissionStore = null);
+    private sealed class OriginalPopupAdoptionRefused(OriginalPopupAdmission admission, BrowserPopupAssessment assessment)
+        : InvalidOperationException(assessment.Reason)
+    {
+        internal OriginalPopupAdmission Admission { get; } = admission;
+        internal BrowserPopupAssessment Assessment { get; } = assessment;
+    }
+
+    private static void InvalidateOriginalPopupDocumentLocked(TabRuntime tab)
+    {
+        ++tab.OriginalPopupDocumentEpoch;
+        tab.OriginalPopupPage = null;
+    }
+
+    private static void RecordOriginalPopupDocumentLocked(TabRuntime tab, Uri address)
+        => tab.OriginalPopupPage = new(address, ++tab.OriginalPopupDocumentEpoch);
+
+    // A fragment-only transition on the same committed document does not change
+    // its origin or path/query (Gecko observes that without another load commit).
+    // A changed path/query without an actual new commit is not a new receipt.
+    private static bool MatchesOriginalPopupDocumentAddress(Uri? observed, Uri committed) =>
+        observed is { IsAbsoluteUri: true } && observed.Scheme is ("http" or "https") &&
+        committed.IsAbsoluteUri && observed.GetLeftPart(UriPartial.Query) == committed.GetLeftPart(UriPartial.Query);
+
+    private bool IsOriginalPopupCurrentLocked(OriginalPopupAdmission notice) =>
+        !_nativeRetiring && !_disposed && _tabs.Contains(notice.Opener) &&
+        ReferenceEquals(notice.Opener.Host, notice.Host) && notice.Opener.OriginalHostClose is null &&
+        notice.Document is { } document && ReferenceEquals(notice.Opener.OriginalPopupPage, document) &&
+        notice.Opener.OriginalPopupDocumentEpoch == document.Epoch &&
+        notice.Opener.HasOriginalCommittedPage && !notice.Opener.IsLoading &&
+        notice.Opener.EngineState == BrowseEngineState.Ready &&
+        MatchesOriginalPopupDocumentAddress(notice.Opener.Address.WebUri, document.Address) &&
+        notice.Opener.NavigationGeneration == notice.NavigationGeneration &&
+        notice.Opener.ProfileId == notice.ProfileId && notice.Opener.Privacy == notice.Privacy &&
+        notice.Opener.Engine == notice.Engine && notice.Opener.Group == notice.Group;
+
+    private static bool PopupHostStateMatches(OriginalPopupAdmission notice, BrowserSnapshot? state) =>
+        notice.Document is { } document && state is { IsLoading: false, Address: { } address } &&
+        MatchesOriginalPopupDocumentAddress(address, document.Address);
+
+    private BrowserSnapshot? ObserveOriginalPopupHostState(OriginalPopupAdmission notice)
+    {
+        lock (_nativeSourceGate) if (!IsOriginalPopupCurrentLocked(notice)) return null;
+        // Do not hold the Chrome gate while reading the renderer's own state lock.
+        // The canonical receipt is revalidated under the gate at actual tab admission.
+        try { return notice.Host.State; }
+        catch (ObjectDisposedException)
+        {
+            lock (_nativeSourceGate) if (!IsOriginalPopupCurrentLocked(notice)) return null;
+            throw;
+        }
+    }
+
+    private static BrowserPopupAssessment RefuseStaleOriginalPopup() => new(BrowserPopupDisposition.BlockUnsafe,
+        "Popup blocked because its original committed page is unavailable or has changed.");
+
+    private BrowserPopupAssessment AssessOriginalPopupLocked(OriginalPopupAdmission notice, BrowserSnapshot? state)
+    {
+        if (!IsOriginalPopupCurrentLocked(notice) || !PopupHostStateMatches(notice, state) ||
+            notice.Document is not { } document)
+            return RefuseStaleOriginalPopup();
+        if (notice.IssuedDecision is not { } issued)
+            return new(BrowserPopupDisposition.BlockAsk,
+                "Popup blocked because the original page's site permission receipt is unavailable. Reopen its tab and retry the action.");
+        var originalDecision = BrowserNativeRequestPolicy.AssessPopup(document.Address, notice.RequestedAddress, issued);
+        if (!originalDecision.IsAllowed) return originalDecision; // never upgrade a previously refused notice
+        // Exact original tab-local private permission or the already resolved
+        // original profile's existing permission store. No selected-tab lookup.
+        var current = notice.Privacy == BrowserTabPrivacy.Private
+            ? ReadPrivatePermission(notice.Opener, document.Address, BrowserSitePermissionKind.WindowManagement)
+            : notice.PermissionStore?.GetDecision(document.Address, BrowserSitePermissionKind.WindowManagement)
+                ?? BrowserSitePermissionDecision.Ask;
+        return BrowserNativeRequestPolicy.AssessPopup(document.Address, notice.RequestedAddress, current);
+    }
+
+    private BrowserPopupAssessment AssessOriginalPopup(OriginalPopupAdmission notice)
+    {
+        var state = ObserveOriginalPopupHostState(notice);
+        lock (_nativeSourceGate) return AssessOriginalPopupLocked(notice, state);
+    }
+
+    private void CaptureOriginalPopupCallback(TabRuntime tab, IBrowseEngineTab original, Uri requestedAddress)
+    {
+        OriginalPopupAdmission notice;
+        lock (_nativeSourceGate)
+        {
+            if (_nativeRetiring || _disposed || !ReferenceEquals(tab.Host, original) || !_tabs.Contains(tab)) return;
+            notice = new(tab, original, requestedAddress, tab.OriginalPopupPage, tab.NavigationGeneration,
+                tab.ProfileId, tab.Privacy, tab.Engine, tab.Group);
+        }
+        try
+        {
+            if (notice.Document is { } document && PopupHostStateMatches(notice, ObserveOriginalPopupHostState(notice)))
+            {
+                // An unsafe destination/requester cannot require a store lookup.
+                // Capture only an already resolved canonical profile store; lazy
+                // opening can quarantine a corrupt store and must not happen in
+                // this unsolicited native notice before managed admission.
+                var preflight = BrowserNativeRequestPolicy.AssessPopup(document.Address, requestedAddress,
+                    BrowserSitePermissionDecision.Ask);
+                if (preflight.Disposition == BrowserPopupDisposition.BlockUnsafe)
+                    notice = notice with { IssuedDecision = BrowserSitePermissionDecision.Ask };
+                else if (notice.Privacy == BrowserTabPrivacy.Private)
+                    notice = notice with { IssuedDecision = ReadPrivatePermission(tab, document.Address, BrowserSitePermissionKind.WindowManagement) };
+                else if (AlreadyResolvedPermissionStore(notice.ProfileId) is { } store)
+                    notice = notice with { IssuedDecision = store.GetDecision(document.Address, BrowserSitePermissionKind.WindowManagement), PermissionStore = store };
+            }
+        }
+        catch (Exception failure)
+        {
+            // A real permission/host source error is retained as an actual fault,
+            // not mislabeled as a harmless stale/denied result.
+            CaptureOriginalNativeCallback(tab, original, () => Task.FromException(failure));
+            return;
+        }
+        CaptureOriginalNativeCallback(tab, original, () => HandlePopupFromAsync(notice));
+    }
+
     public Task? OriginalClose { get { lock (_nativeSourceGate) return _originalChromeClose; } }
     public IReadOnlyList<Task> OriginalNativeSources { get { lock (_nativeSourceGate) return _originalNativeSources.ToArray(); } }
     private void ObserveOriginalNativeState(TabRuntime tab, IBrowseEngineTab original, BrowserSnapshot snapshot)
     {
-        if (_nativeRetiring || _disposed || !ReferenceEquals(tab.Host, original) || !_tabs.Contains(tab)) return;
-        ApplyHostState(tab, snapshot);
-        if (snapshot.IsLoading) tab.HasOriginalCommittedPage = false;
-        _status = tab.Status; Publish();
+        lock (_nativeSourceGate)
+        {
+            if (_nativeRetiring || _disposed || !ReferenceEquals(tab.Host, original) || !_tabs.Contains(tab)) return;
+            // Loading or a changed/unavailable main address cannot keep an old
+            // document's popup permission receipt. Same-URI reload also retires it.
+            if (snapshot.IsLoading || (tab.OriginalPopupPage is { } page &&
+                !MatchesOriginalPopupDocumentAddress(snapshot.Address, page.Address)))
+                InvalidateOriginalPopupDocumentLocked(tab);
+            ApplyHostState(tab, snapshot);
+            if (snapshot.IsLoading) tab.HasOriginalCommittedPage = false;
+            _status = tab.Status;
+        }
+        Publish();
     }
     private void CaptureOriginalNativeCallback(TabRuntime tab, IBrowseEngineTab original, Func<Task> callback)
     {
@@ -94,6 +230,12 @@ public sealed partial class BrowseChrome
             if (_originalNativeSources.Count >= 128) throw new InvalidOperationException("Browse retains unresolved native history sources.");
             start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             tab.HasOriginalCommittedPage = true;
+            // Every actual observed commit has a new receipt, including a same-URI
+            // document replacement. A stale commit must not mint popup authority.
+            if (tab.OriginalHostClose is null && !tab.IsLoading &&
+                MatchesOriginalPopupDocumentAddress(tab.Address.WebUri, snapshot.Address))
+                RecordOriginalPopupDocumentLocked(tab, snapshot.Address);
+            else InvalidateOriginalPopupDocumentLocked(tab);
             tab.ZoomPercent = 100;
             var driver = PersistOriginalCommitAsync(start.Task, _lastOriginalPageCommit, snapshot, tab.Privacy,
                 originalTabState, originalClosedTabState, PersistedSelectedTabId());

@@ -923,8 +923,11 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         if (tab.Privacy == BrowserTabPrivacy.Private)
         {
             var key = PrivatePermissionKey(tab.Address.WebUri!, kind);
-            if (decision == BrowserSitePermissionDecision.Ask) tab.PrivatePermissions.Remove(key);
-            else tab.PrivatePermissions[key] = decision;
+            lock (tab.PrivatePermissions)
+            {
+                if (decision == BrowserSitePermissionDecision.Ask) tab.PrivatePermissions.Remove(key);
+                else tab.PrivatePermissions[key] = decision;
+            }
             _status = $"Private {kind} permission set to {decision} for {tab.Address.Authority} in this tab only.";
         }
         else
@@ -938,21 +941,47 @@ public sealed partial class BrowseChrome : IAsyncDisposable
     public Task<BrowserPopupAssessment> HandlePopupAsync(Uri requestedAddress, CancellationToken cancellationToken = default) =>
         RetainContentTransition(() => HandlePopupCoreAsync(requestedAddress, cancellationToken), cancellationToken);
 
-    private async Task<BrowserPopupAssessment> HandlePopupCoreAsync(Uri requestedAddress, CancellationToken cancellationToken = default)
+    private async Task<BrowserPopupAssessment> HandlePopupCoreAsync(Uri requestedAddress, CancellationToken cancellationToken = default,
+        OriginalPopupAdmission? original = null)
     {
         ThrowIfCannotAccept();
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(requestedAddress);
-        var opener = SelectedRuntime();
-        var decision = GetPermission(opener, BrowserSitePermissionKind.WindowManagement);
-        var assessment = BrowserNativeRequestPolicy.AssessPopup(opener.Address.WebUri, requestedAddress, decision);
-        _popupStatus = assessment.Reason;
-        _status = assessment.Reason;
+        // Preserve the direct compatibility entry point. A native callback must
+        // never select its opener and then query whichever tab happens to be
+        // selected when the asynchronous admission resumes.
+        var opener = original?.Opener ?? SelectedRuntime();
+        var assessment = original is not null ? AssessOriginalPopup(original) :
+            BrowserNativeRequestPolicy.AssessPopup(opener.Address.WebUri, requestedAddress,
+                GetPermission(opener, BrowserSitePermissionKind.WindowManagement));
+        // Keep the direct compatibility method's original publication behavior;
+        // a native notice is not yet a successful managed adoption receipt.
+        if (original is null)
+        {
+            _popupStatus = assessment.Reason;
+            _status = assessment.Reason;
+        }
         if (assessment.IsAllowed)
         {
-            var tab = await AddRuntimeAsync(Guid.NewGuid(), requestedAddress.Host, AppContentAddress.Parse(requestedAddress.AbsoluteUri), opener.Privacy, opener.Group, cancellationToken, opener.ProfileId).ConfigureAwait(false);
-            SelectTabPresentation(tab.Id);
-            await SaveTabsAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                var tab = await AddRuntimeAsync(Guid.NewGuid(), requestedAddress.Host, AppContentAddress.Parse(requestedAddress.AbsoluteUri),
+                    original?.Privacy ?? opener.Privacy, original?.Group ?? opener.Group, cancellationToken,
+                    original?.ProfileId ?? opener.ProfileId, originalPopup: original).ConfigureAwait(false);
+                SelectTabPresentation(tab.Id);
+                await SaveTabsAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OriginalPopupAdoptionRefused refusal) when (ReferenceEquals(refusal.Admission, original))
+            {
+                // The exact managed-add boundary declined before any tab/renderer
+                // was acquired. Expected refusal is not a retained close fault.
+                assessment = refusal.Assessment;
+            }
+        }
+        if (original is not null)
+        {
+            _popupStatus = assessment.Reason;
+            _status = assessment.Reason;
         }
         Publish();
         return assessment;
@@ -1111,16 +1140,38 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         bool restoring = false,
         bool isPinned = false,
         string? titleOverride = null,
-        bool deferInitialization = false)
+        bool deferInitialization = false,
+        OriginalPopupAdmission? originalPopup = null)
     {
         using var transition = AdmitContentTransition();
         address = AppContentRouteMigration.Canonicalize(address);
+        var popupHostState = originalPopup is null ? null : ObserveOriginalPopupHostState(originalPopup);
         var session = new BrowserSessionService(new TabPaths(StandardProfileDirectory));
         var tab = new TabRuntime(id, title, address, privacy, group, session,
             address.WebUri is { } web ? _enginePolicy.Resolve(web, id) : _enginePolicy.DefaultEngine, profileId ?? _homeProfileId)
             { IsPinned = isPinned, TitleOverride = NormalizeTabTitleOverride(titleOverride) };
         lock (_nativeSourceGate)
         {
+            if (originalPopup is not null)
+            {
+                // The canonical tab insertion is the exact managed adoption
+                // boundary, before engine initialization/navigation or any tab
+                // publication. No selected-tab or target-origin substitution.
+                try
+                {
+                    var reviewed = address.WebUri?.AbsoluteUri != originalPopup.RequestedAddress.AbsoluteUri ||
+                        tab.ProfileId != originalPopup.ProfileId || tab.Privacy != originalPopup.Privacy || tab.Group != originalPopup.Group
+                        ? RefuseStaleOriginalPopup() : AssessOriginalPopupLocked(originalPopup, popupHostState);
+                    if (!reviewed.IsAllowed) throw new OriginalPopupAdoptionRefused(originalPopup, reviewed);
+                }
+                catch
+                {
+                    // Only the never-attached speculative in-memory session exists.
+                    // Preserve every unexpected exception as an actual fault.
+                    session.Dispose();
+                    throw;
+                }
+            }
             _tabs.Add(tab);
             if (!_tabs.Any(item => item.Id == _selectedTabId)) _selectedTabId = tab.Id;
         }
@@ -1295,29 +1346,44 @@ public sealed partial class BrowseChrome : IAsyncDisposable
 
     private void AttachAcquiredHost(TabRuntime tab, IBrowseEngineTab host)
     {
-        tab.Host = host;
-        tab.ZoomPercent = 100;
-        tab.HasOriginalCommittedPage = false;
-        tab.OriginalHostClose = null;
+        lock (_nativeSourceGate)
+        {
+            tab.Host = host;
+            tab.ZoomPercent = 100;
+            tab.HasOriginalCommittedPage = false;
+            tab.OriginalHostClose = null;
+            InvalidateOriginalPopupDocumentLocked(tab);
+        }
         tab.Session.Attach(host);
-        host.PopupRequested += tab.PopupHandler = (_, request) => CaptureOriginalNativeCallback(tab, host, () => HandlePopupFromAsync(tab, request.Address));
+        host.PopupRequested += tab.PopupHandler = (_, request) => CaptureOriginalPopupCallback(tab, host, request.Address);
         host.Crashed += tab.CrashHandler = (_, crash) => CaptureOriginalNativeCallback(tab, host, async () => { await ReportCrashAsync(tab.Id, crash.Reason).ConfigureAwait(false); });
         host.StateChanged += tab.NativeStateHandler = (_, snapshot) => ObserveOriginalNativeState(tab, host, snapshot);
         if (host is IBrowseOriginalPageCommitSource committed)
             committed.PageCommitted += tab.NativeCommitHandler = (_, snapshot) => CaptureOriginalPageCommit(tab, host, snapshot);
-        ApplyHostState(tab, host.State);
-        tab.EngineState = BrowseEngineState.Ready;
-        if (host is IBrowseOriginalPageCommitSource { CompletedMainFrame: { } finished } &&
-            !tab.IsLoading && finished.AbsoluteUri == tab.Address.WebUri?.AbsoluteUri)
-            tab.HasOriginalCommittedPage = true;
+        long beforeInitialState;
+        lock (_nativeSourceGate) beforeInitialState = tab.OriginalPopupDocumentEpoch;
+        var state = host.State;
+        var finished = (host as IBrowseOriginalPageCommitSource)?.CompletedMainFrame;
+        lock (_nativeSourceGate)
+        {
+            ApplyHostState(tab, state);
+            tab.EngineState = BrowseEngineState.Ready;
+            if (finished is { IsAbsoluteUri: true } && !tab.IsLoading &&
+                finished.AbsoluteUri == tab.Address.WebUri?.AbsoluteUri)
+            {
+                tab.HasOriginalCommittedPage = true;
+                // Some engines completed before event attachment. Mint the initial
+                // commit receipt only from their actual CompletedMainFrame and if
+                // no later observed document boundary superseded this capture.
+                if (ReferenceEquals(tab.Host, host) && tab.OriginalHostClose is null &&
+                    beforeInitialState == tab.OriginalPopupDocumentEpoch)
+                    RecordOriginalPopupDocumentLocked(tab, finished);
+            }
+        }
     }
 
-    private async Task HandlePopupFromAsync(TabRuntime opener, Uri address)
-    {
-        if (_nativeRetiring || _disposed || !_tabs.Contains(opener)) return;
-        SelectTabPresentation(opener.Id);
-        await HandlePopupAsync(address).ConfigureAwait(false);
-    }
+    private Task HandlePopupFromAsync(OriginalPopupAdmission original) =>
+        RetainContentTransition(() => HandlePopupCoreAsync(original.RequestedAddress, original: original));
 
     private Task ReleaseHostAsync(TabRuntime tab)
     {
@@ -1325,6 +1391,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         {
             if (tab.OriginalHostClose is not null) return tab.OriginalHostClose;
             if (tab.Host is not { } originalHost) return Task.CompletedTask;
+            InvalidateOriginalPopupDocumentLocked(tab);
             var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             tab.OriginalHostClose = ReleaseOriginalHostAsync(start.Task, tab, originalHost);
             _originalNativeSources.Add(tab.OriginalHostClose);
@@ -1362,15 +1429,28 @@ public sealed partial class BrowseChrome : IAsyncDisposable
     private static (string Origin, BrowserSitePermissionKind Kind) PrivatePermissionKey(Uri address, BrowserSitePermissionKind kind) =>
         (BrowserSitePermissionStore.CanonicalOrigin(address).ToUpperInvariant(), kind);
 
+    private static BrowserSitePermissionDecision ReadPrivatePermission(TabRuntime tab, Uri address, BrowserSitePermissionKind kind)
+    {
+        lock (tab.PrivatePermissions)
+            return tab.PrivatePermissions.GetValueOrDefault(PrivatePermissionKey(address, kind), BrowserSitePermissionDecision.Ask);
+    }
+
     private BrowserSitePermissionDecision GetPermission(TabRuntime tab, BrowserSitePermissionKind kind) =>
         !tab.Address.IsWeb ? BrowserSitePermissionDecision.Ask :
         tab.Privacy == BrowserTabPrivacy.Private
-            ? tab.PrivatePermissions.GetValueOrDefault(PrivatePermissionKey(tab.Address.WebUri!, kind), BrowserSitePermissionDecision.Ask)
+            ? ReadPrivatePermission(tab, tab.Address.WebUri!, kind)
             : PermissionStoreFor(tab.ProfileId).GetDecision(tab.Address.WebUri!, kind);
+
+    private string PermissionProfileIdentity(string profileId) => profileId.Length == 0 ? _homeProfileId : profileId;
+
+    private BrowserSitePermissionStore? AlreadyResolvedPermissionStore(string profileId)
+    {
+        lock (_permissionStoreGate) return _permissionStores.GetValueOrDefault(PermissionProfileIdentity(profileId));
+    }
 
     private BrowserSitePermissionStore PermissionStoreFor(string profileId)
     {
-        var identity = profileId.Length == 0 ? _homeProfileId : profileId;
+        var identity = PermissionProfileIdentity(profileId);
         lock (_permissionStoreGate)
         {
             if (_permissionStores.TryGetValue(identity, out var existing)) return existing;
@@ -1747,6 +1827,8 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         public bool CanGoForward { get; set; }
         public bool IsLoading { get; set; }
         public bool HasOriginalCommittedPage { get; set; }
+        public long OriginalPopupDocumentEpoch { get; set; }
+        public OriginalPopupDocument? OriginalPopupPage { get; set; }
         public string Status { get; set; } = "Idle";
         public string FindQuery { get; set; } = string.Empty;
         public int ZoomPercent { get; set; } = 100;
