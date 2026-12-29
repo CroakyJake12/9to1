@@ -1021,10 +1021,10 @@ public sealed partial class FilesNativeBrowserSurface
         _ when IsNewKindCommand(command) => (!InDrive || command == "9to1.Files.New.Folder") &&
             PresentationActionAvailable("9to1.Files.Name.Show"),
         "9to1.Files.New" or "9to1.Files.Name.Show" => _localRenameDraft is null && _pendingMutation is null && _page is { IsTrash: false } &&
-            (InDrive || _page is { PageKind: "Folder", ParentID: not null } && _browser.HasNativeMutationOwner),
+            (InDrive ? DrivePageGrantCurrent : _page is { PageKind: "Folder", ParentID: not null } && _browser.HasNativeMutationOwner),
         "9to1.Files.Name.Cancel" => _pendingMutation is null,
         "9to1.Files.Name.Rename" => InDrive
-            ? _pendingMutation is null && _page is { IsTrash: false } && HasCurrentSelection
+            ? DrivePageGrantCurrent && _pendingMutation is null && _page is { IsTrash: false } && HasCurrentSelection
             : CanBeginLocalRename(),
         "9to1.Files.Sidebar" => Bounds.Width > 520,
         "9to1.Files.ItemActions" => _page is not null && (HasCurrentSelection || _moveSource is not null),

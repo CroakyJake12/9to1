@@ -150,7 +150,17 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         Func<string, CancellationToken, Task>? presentCreateFolderReview = null, IFilesNativeStackOpenHost? stacks = null,
         IFilesNativeArtifactOpenHost? artifacts = null,
         Func<string, Control, Avalonia.Media.IImage?>? documentArtwork = null)
+        : this(browser, packages, originalActor, readiness, hostLifetime, interfaceTheme,
+            boards, presentCreateFolderReview, stacks, artifacts, documentArtwork, null) { }
+
+    public FilesNativeBrowserSurface(FilesNativeBrowserService browser, FilesCompatibilityPackageOpenCoordinator? packages,
+        AuthenticatedResourceActor originalActor, ICuiSceneReadiness readiness, CancellationToken hostLifetime,
+        CuiThemePreferenceContext? interfaceTheme, IFilesNativeBoardOpenHost? boards,
+        Func<string, CancellationToken, Task>? presentCreateFolderReview, IFilesNativeStackOpenHost? stacks,
+        IFilesNativeArtifactOpenHost? artifacts, Func<string, Control, Avalonia.Media.IImage?>? documentArtwork,
+        IOAuthBrowserLauncher? driveBrowserLauncher)
     {
+        _driveBrowserLauncher = driveBrowserLauncher;
         _documentArtwork = documentArtwork;
         _browser = browser; _packages = packages; _originalActor = originalActor; _readiness = readiness;
         _boards = boards;
@@ -497,7 +507,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 $"Revision: {selected.CurrentRevisionId?.ToString() ?? "Not reported"}\nContent hash: {selected.ContentHash ?? "Not reported"}";
         }
     }
-    private bool Available => !_closing && !_disposed && !_busy && !_lifetime.IsCancellationRequested && _scene is not null;
+    private bool Available => !_closing && !_disposed && !_busy && !_driveBusy && !_lifetime.IsCancellationRequested && _scene is not null;
     private readonly IFilesNativeArtifactOpenHost? _artifacts;
     private FilesArtifactReference? SelectedArtifact(HostedItemMetadata row) =>
         !InDrive && _artifacts is not null && _page is { IsTrash: false } page &&
@@ -731,7 +741,12 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             return new(TrackOriginalAsync(() => InvokePresentationAsync(command, cancellationToken)));
         }
         if (InDrive || IsDriveCommand(command))
-            return new(TrackOriginalAsync(() => InvokeDriveAsync(command, parameter, cancellationToken)));
+        {
+            Dispatcher.UIThread.VerifyAccess(); cancellationToken.ThrowIfCancellationRequested();
+            if (IsActionAvailable(command) != true) return ValueTask.CompletedTask;
+            var original = CaptureDriveInvocation(command, parameter);
+            return new(TrackOriginalAsync(() => InvokeDriveAsync(original, cancellationToken)));
+        }
         if (command == "9to1.Files.OpenSidebarFolder")
         {
             Dispatcher.UIThread.VerifyAccess(); cancellationToken.ThrowIfCancellationRequested();
@@ -1585,6 +1600,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         lock (_originalTasksSync)
             foreach (var error in _originalFailures) Add(failures, error);
         // The scene/semaphore/lifetime are disposed only after original operations settle.
+        try { await OnUiAsync(ReleaseDriveViewAfterDrain); } catch (Exception error) { Add(failures, error); }
         try { await OnUiAsync(() => _scene?.Dispose()); } catch (Exception error) { Add(failures, error); }
         try { _originalHostRetirement.Dispose(); } catch (Exception error) { Add(failures, error); }
         try { _markedFolders.Clear(); _folderIcon?.Dispose(); _folderIcon = null; } catch (Exception error) { Add(failures, error); }
