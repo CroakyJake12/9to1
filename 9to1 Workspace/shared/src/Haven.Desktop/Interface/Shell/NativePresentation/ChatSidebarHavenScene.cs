@@ -63,7 +63,6 @@ internal sealed class ChatSidebarHavenScene : IDisposable
     private readonly Dictionary<Guid, ChatSidebarEntry> _entryState = [];
     private readonly Dictionary<(string Location, string Id), ChatSidebarEntry> _publishedRows = [];
     internal long RowBindingWrites { get; private set; }
-    private IReadOnlyList<ChatSidebarFileEntry> _fileEntries = [];
     private PopupMenu? _activePopup;
     private HavenMode _mode = HavenMode.Chat;
     private string? _spaceName;
