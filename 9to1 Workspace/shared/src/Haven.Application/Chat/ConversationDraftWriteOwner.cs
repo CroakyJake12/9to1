@@ -3,6 +3,22 @@ using Haven.Core;
 
 namespace Haven.Application;
 
+// Only durable catalogue IDs travel with a draft. Live tab content and
+// permission decisions must never be reconstructed from draft text.
+public sealed record ChatDraftCatalogue(Guid? Specialist, Guid[] Instructions, Guid[] Apps, Guid[] Capabilities)
+{
+    public static ChatDraftCatalogue? Read(string json)
+    {
+        if (json.Length > 65536) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<ChatDraftCatalogue>(json) is
+                { Apps: not null, Instructions: not null, Capabilities: not null } current ? current : null;
+        }
+        catch (JsonException) { return null; }
+    }
+}
+
 /// <summary>One frozen composer value, not model/input/attachment authority.</summary>
 public sealed record ConversationDraftWriteValue(string Content, IReadOnlyList<Guid> AttachmentIds, string? CatalogueReferencesJson)
 {
@@ -69,7 +85,7 @@ public sealed class ConversationDraftWriteOwner
         _expected = expected;
     }
 
-    public async Task<ConversationDraftWriteReceipt> CommitAsync(IConversationDraftCompareExchangeRepository repository,
+    public Task<ConversationDraftWriteReceipt> CommitAsync(IConversationDraftCompareExchangeRepository repository,
         string content, IReadOnlyList<Guid> attachmentIds, string? catalogueReferencesJson,
         bool preserveCatalogueReferences, IReadOnlyList<Guid> removePendingAttachmentIds,
         Func<CancellationToken, Task> admit, Func<CancellationToken, Task> demandExternalAdmission,
@@ -81,13 +97,35 @@ public sealed class ConversationDraftWriteOwner
         // Copy at admission, not after awaiting another write or changing the composer.
         var ids = attachmentIds.ToArray();
         var removed = removePendingAttachmentIds.ToArray();
+        return CommitCoreAsync(repository, expected => new(content ?? string.Empty, ids,
+            preserveCatalogueReferences ? expected?.CatalogueReferencesJson : catalogueReferencesJson),
+            removed, admit, demandExternalAdmission, cancellationToken);
+    }
+
+    public Task<ConversationDraftWriteReceipt> RemoveSelectedToolAsync(IConversationDraftCompareExchangeRepository repository,
+        Guid capability, Func<CancellationToken, Task> admit, Func<CancellationToken, Task> demandExternalAdmission,
+        CancellationToken token) => CommitCoreAsync(repository, expected =>
+    {
+        if (capability == Guid.Empty || expected?.CatalogueReferencesJson is not { } json ||
+            ChatDraftCatalogue.Read(json) is not { } saved || !saved.Capabilities.Contains(capability))
+            throw new InvalidOperationException("This tool is no longer on the active draft. Reopen the conversation.");
+        var updated = saved with { Capabilities = saved.Capabilities.Where(id => id != capability).ToArray() };
+        var empty = updated.Specialist is null && updated.Instructions.Length == 0 && updated.Apps.Length == 0 &&
+            updated.Capabilities.Length == 0;
+        return ConversationDraftWriteValue.From(expected) with
+            { CatalogueReferencesJson = empty ? null : JsonSerializer.Serialize(updated) };
+    }, [], admit, demandExternalAdmission, token);
+
+    private async Task<ConversationDraftWriteReceipt> CommitCoreAsync(IConversationDraftCompareExchangeRepository repository,
+        Func<ConversationDraft?, ConversationDraftWriteValue> change, IReadOnlyList<Guid> removed,
+        Func<CancellationToken, Task> admit, Func<CancellationToken, Task> demandExternalAdmission, CancellationToken cancellationToken)
+    {
         await _writes.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             await admit(cancellationToken).ConfigureAwait(false);
             var expected = _expected;
-            var desired = new ConversationDraftWriteValue(content ?? string.Empty, ids,
-                preserveCatalogueReferences ? expected?.CatalogueReferencesJson : catalogueReferencesJson);
+            var desired = change(expected);
             var result = await repository.CompareExchangeDraftAsync(new(Conversation, BranchId, expected, desired, removed),
                 demandExternalAdmission, cancellationToken).ConfigureAwait(false);
             if (result.Disposition != ConversationDraftWriteDisposition.UnchangedSuperseded)

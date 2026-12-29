@@ -21,6 +21,7 @@ public interface IChatTeamCatalogue
 /// <summary>The live hosted send, with the exact selected branch. The app, not
 /// the caller, resolves all actual workers and models from current owners.</summary>
 public sealed record ChatTeamTurn(ChatCoordinationSnapshot Coordination, IReadOnlyList<Guid> AttachmentIds,
-    string? AttachmentContext, IReadOnlyList<string>? Images, ChatActionMode ActionMode,
+    ChatActionMode ActionMode,
     IReadOnlyList<ModelDescriptor> EligibleModels,
-    Func<ChatMessage, CancellationToken, Task>? InputAccepted, IProgress<ChatStreamEvent>? Progress);
+    Func<ChatMessage, CancellationToken, Task>? InputAccepted, IProgress<ChatStreamEvent>? Progress,
+    [property: System.Text.Json.Serialization.JsonIgnore] Action<Action> OriginalSource);

@@ -1,10 +1,11 @@
 using CakeOS.Cui.Runtime;
+using Haven.Application;
 using Haven.Core;
 
-namespace Haven.Desktop.Views.Pages.Chat;
+namespace HavenOS.Apps.Spaces.Chat.Presentation;
 
 /// <summary>Canonical semantic actions raised by the shared CUI Chat transcript.</summary>
-internal enum ChatTranscriptAction
+public enum ChatTranscriptAction
 {
     Copy,
     Edit,
@@ -16,14 +17,24 @@ internal enum ChatTranscriptAction
     Forget
 }
 
-internal sealed record ChatTranscriptActionRequest(Guid MessageId, ChatTranscriptAction Action);
-internal sealed record ChatTranscriptCodeActionRequest(Guid MessageId, CuiMarkdownCodeActionRequest Request);
+/// <summary>Original row identity retained for owner-specific actions, search and code blocks.</summary>
+public interface IChatTranscriptRow
+{
+    Guid Id { get; }
+    string Content { get; }
+}
 
-internal sealed record ChatTranscriptAttachment(Guid Id, string OriginalName);
+public sealed record ChatTranscriptActionRequest(Guid MessageId, ChatTranscriptAction Action)
+{
+    public IChatTranscriptRow? OriginalRow { get; init; }
+}
+public sealed record ChatTranscriptCodeActionRequest(Guid MessageId, CuiMarkdownCodeActionRequest Request);
 
-internal sealed record ChatTranscriptCitation(int Number, string Title, string Source);
+public sealed record ChatTranscriptAttachment(Guid Id, string OriginalName);
 
-internal sealed record ChatTranscriptToolActivity(
+public sealed record ChatTranscriptCitation(int Number, string Title, string Source);
+
+public sealed record ChatTranscriptToolActivity(
     Guid Id,
     string Status,
     string Title,
@@ -34,20 +45,24 @@ internal sealed record ChatTranscriptToolActivity(
 
 /// <summary>One independently expandable public progress row aligned flush with message text.
 /// Never carries raw hidden reasoning, command arguments, file paths or tool output.</summary>
-internal sealed record ChatTranscriptProgressStep(
+public sealed record ChatTranscriptProgressStep(
     string Id,
     string Icon,
     string Title,
     string Detail,
     bool IsActive,
-    bool Succeeded);
+    bool Succeeded)
+{
+    public static IReadOnlyList<ChatTranscriptProgressStep> From(ChatResponseProgress progress) =>
+        progress.Steps?.Select(step => new ChatTranscriptProgressStep(step.OccurrenceKey, step.Icon, step.Title,
+            step.Detail ?? string.Empty, step.IsActive, step.Succeeded)).ToArray() ?? [];
+}
 
 /// <summary>
-/// Immutable presentation projection shared by Ordinary Chat (<see cref="ChatHavenScene"/>)
-/// and Team Chat (<see cref="ChatSpacePage"/>). Owns no backend store, model selection or
+/// Immutable presentation shared by Chat and Assistants. Owns no backend store, model selection or
 /// permission authority; callers supply only their already-admitted rendered state.
 /// </summary>
-internal sealed record ChatTranscriptMessage(
+public sealed record ChatTranscriptMessage(
     Guid Id,
     MessageRole Role,
     string Content,
@@ -80,8 +95,11 @@ internal sealed record ChatTranscriptMessage(
     bool ShowDelete,
     bool CanDelete,
     bool ShowForget,
-    bool CanForget)
+    bool CanForget) : IChatTranscriptRow
 {
+    public IChatTranscriptRow? OriginalRow { get; init; }
+    public string? ActivityStatus { get; init; }
+
     /// <summary>Conversation/branch/message/participant scope prefix isolating per-step
     /// disclosures across branches, messages and Team participants.</summary>
     public string? ScopeKey { get; init; }

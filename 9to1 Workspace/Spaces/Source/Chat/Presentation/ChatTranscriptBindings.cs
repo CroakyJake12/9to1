@@ -3,7 +3,7 @@ using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
 using Haven.Core;
 
-namespace Haven.Desktop.Views.Pages.Chat;
+namespace HavenOS.Apps.Spaces.Chat.Presentation;
 
 /// <summary>
 /// Typed CUI binding and action owner for <c>UI/Chat/ChatTranscript.cui</c>.
@@ -49,19 +49,22 @@ internal sealed class ChatTranscriptBindings :
     private readonly Dictionary<string, ProgressStepItem> _stepsByToggleKey = new(StringComparer.Ordinal);
     private readonly Dictionary<Guid, DisclosureState> _activityDisclosures = [];
     private readonly HashSet<string> _expandedProgressSteps = new(StringComparer.Ordinal);
-    private HashSet<ChatTranscriptMessage> _messages = new(ReferenceEqualityComparer.Instance);
+    private Dictionary<IChatTranscriptRow, ChatTranscriptMessage> _messages = new(ReferenceEqualityComparer.Instance);
     private HashSet<ProgressStepItem> _stepItems = new(ReferenceEqualityComparer.Instance);
     private HashSet<ChatTranscriptAttachment> _attachments = new(ReferenceEqualityComparer.Instance);
     private HashSet<ChatTranscriptCitation> _citations = new(ReferenceEqualityComparer.Instance);
     private HashSet<ChatTranscriptToolActivity> _activities = new(ReferenceEqualityComparer.Instance);
-    private IReadOnlyList<ChatTranscriptMessage> _published = [];
+    private IReadOnlyList<IChatTranscriptRow> _published = [];
+    private readonly bool _embedded;
     private double _contentMaxWidth = 736d;
     private double _readingInset = 108d;
     private bool _compactActions;
     private bool _retired;
 
-    internal ChatTranscriptBindings(Func<ChatTranscriptActionRequest, ValueTask> dispatch)
+    internal ChatTranscriptBindings(Func<ChatTranscriptActionRequest, ValueTask> dispatch, bool embedded = false)
     {
+        _embedded = embedded;
+        if (embedded) _readingInset = 0;
         _dispatch = dispatch ?? throw new ArgumentNullException(nameof(dispatch));
     }
 
@@ -70,7 +73,15 @@ internal sealed class ChatTranscriptBindings :
     internal void SetMessages(IReadOnlyList<ChatTranscriptMessage> messages)
     {
         if (_retired) return;
-        var nextMessages = new HashSet<ChatTranscriptMessage>(ReferenceEqualityComparer.Instance);
+        var nextMessages = new Dictionary<IChatTranscriptRow, ChatTranscriptMessage>(ReferenceEqualityComparer.Instance);
+        var rows = new List<IChatTranscriptRow>(messages.Count);
+        foreach (var message in messages)
+        {
+            var source = message.OriginalRow ?? message;
+            if (source.Id != message.Id || source.Content != message.Content || !nextMessages.TryAdd(source, message))
+                throw new InvalidOperationException("The original message does not match this transcript row.");
+            rows.Add(source);
+        }
         var nextStepItems = new HashSet<ProgressStepItem>(ReferenceEqualityComparer.Instance);
         var nextAttachments = new HashSet<ChatTranscriptAttachment>(ReferenceEqualityComparer.Instance);
         var nextCitations = new HashSet<ChatTranscriptCitation>(ReferenceEqualityComparer.Instance);
@@ -83,7 +94,6 @@ internal sealed class ChatTranscriptBindings :
         {
             nextIds.Add(message.Id);
             _byId[message.Id] = message;
-            nextMessages.Add(message);
             nextAttachments.UnionWith(message.Attachments);
             nextCitations.UnionWith(message.Citations);
             nextActivities.UnionWith(message.ToolActivities);
@@ -122,7 +132,7 @@ internal sealed class ChatTranscriptBindings :
         _attachments = nextAttachments;
         _citations = nextCitations;
         _activities = nextActivities;
-        _published = messages;
+        _published = rows.AsReadOnly();
         NotifyAll();
     }
 
@@ -169,7 +179,8 @@ internal sealed class ChatTranscriptBindings :
     {
         switch (path)
         {
-            case "Messages": value = _retired ? Array.Empty<ChatTranscriptMessage>() : _published; return true;
+            case "Messages": value = _published; return true;
+            case "OwnsScroll": value = !_embedded; return true;
             case "ContentMaxWidth": value = _contentMaxWidth; return true;
             case "ReadingInset": value = _readingInset; return true;
             case "ActionHeight": value = _compactActions ? 44d : 30d; return true;
@@ -182,7 +193,7 @@ internal sealed class ChatTranscriptBindings :
         value = null;
         if (_retired) return false;
 
-        if (item is ChatTranscriptMessage message && _messages.Contains(message))
+        if (item is IChatTranscriptRow original && _messages.TryGetValue(original, out var message))
         {
             var isUser = message.Role == MessageRole.User;
             var layout = new global::Haven.UI.ConversationMessageLayout(isUser);
@@ -216,6 +227,8 @@ internal sealed class ChatTranscriptBindings :
                 "AvatarVisible" => message.AvatarVisible && !string.IsNullOrWhiteSpace(message.AvatarSource),
                 "AvatarSource" => message.AvatarSource ?? string.Empty,
                 "Content" => message.Content,
+                "HasActivityStatus" => !string.IsNullOrWhiteSpace(message.ActivityStatus),
+                "ActivityStatus" => message.ActivityStatus ?? string.Empty,
                 "HasProgressSteps" => hasProgressSteps,
                 "ProgressSteps" => progressSteps,
                 "HasLegacyProgressHistory" => hasLegacyProgressHistory,
@@ -349,6 +362,13 @@ internal sealed class ChatTranscriptBindings :
             if (!_expandedProgressSteps.Add(toggleKey)) _expandedProgressSteps.Remove(toggleKey);
             NotifyAll();
             return ValueTask.CompletedTask;
+        }
+
+        if (command == "chat.transcript.branch")
+        {
+            if (parameter is not IChatTranscriptRow source || !_messages.TryGetValue(source, out var row) ||
+                !IsAllowed(row, ChatTranscriptAction.Branch)) return ValueTask.CompletedTask;
+            return _dispatch(new(row.Id, ChatTranscriptAction.Branch) { OriginalRow = source });
         }
 
         if (parameter is not Guid messageId || !_byId.TryGetValue(messageId, out var message))

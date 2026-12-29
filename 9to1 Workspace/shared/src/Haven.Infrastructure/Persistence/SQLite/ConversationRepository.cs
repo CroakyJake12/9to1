@@ -302,7 +302,7 @@ public sealed partial class ConversationRepository(ISqliteConnectionFactory fact
         IReadOnlyList<Guid>? attachmentIds = null, bool createOnly = false, AdmittedBranchInput? originalInput = null,
         Guid? verifiedVariantParent = null)
     {
-        if (originalInput?.Coordination is not null)
+        if (originalInput?.Coordination is { IsSingleModel: false })
             await DemandCurrentCollaborativeTurnAsync(connection, transaction, originalInput,
                 message.ConversationId, boundBranchId, cancellationToken).ConfigureAwait(false);
         if (verifiedVariantParent.HasValue && (verifiedVariantParent == Guid.Empty || !createOnly || !requireCurrentBranch ||

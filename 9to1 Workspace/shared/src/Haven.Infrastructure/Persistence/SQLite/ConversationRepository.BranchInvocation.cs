@@ -61,7 +61,9 @@ public sealed partial class ConversationRepository
             var currentRoster = await AssistantTeamStore.ReadCurrentAsync(connection, transaction, actual,
                 intent.BranchId, cancellationToken).ConfigureAwait(false);
             coordination.DemandSameRevision(currentRoster);
-            if (currentRoster.IsSingleModel || currentRoster.Roster is null)
+            // Single also has a revision, including a retained inactive roster.
+            // Compare it under the same writer transaction as the input itself.
+            if (!coordination.IsSingleModel && currentRoster.Roster is null)
                 throw new InvalidOperationException("The collaborative roster is no longer active.");
         }
         if (intent.AttachmentIds.Count > 0)
@@ -294,7 +296,7 @@ public sealed partial class ConversationRepository
                 {
                     _firstReply ??= message;
                     _replyCount++;
-                    if (_input?.Coordination is not null && _replyCount == 1)
+                    if (_input?.Coordination is { IsSingleModel: false } && _replyCount == 1)
                         Volatile.Write(ref _input, _input with { FirstReplyId = message.Id });
                 }
                 if (_input is null)

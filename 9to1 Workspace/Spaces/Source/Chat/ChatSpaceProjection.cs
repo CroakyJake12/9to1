@@ -33,11 +33,14 @@ public static class ChatSpaceProjection
                 attachments.GetValueOrDefault(message.Id, []),
                 ReadCitations(message),
                 ReadToolActivities(message),
-                message.Role == MessageRole.Assistant,
+                message.Role == MessageRole.Assistant && !IsTeamReply(message),
                 null,
                 false,
                 ReadResponseProgressLabel(message),
-                message.Role == MessageRole.User)).ToArray();
+                message.Role == MessageRole.User)
+            {
+                Progress = message.Role == MessageRole.Assistant ? ChatResponseProgress.For(message) : default
+            }).ToArray();
         var branches = data.Branches
             .OrderBy(item => item.CreatedAt)
             .Select(item => new ChatSpaceBranch(item.Id, item.Name, item.Reason, item.IsCurrent))
@@ -54,6 +57,12 @@ public static class ChatSpaceProjection
     // the ordinary native Chat presentation.
     public static IReadOnlyList<ToolActivity> ReadToolActivities(ChatMessage message) =>
         ChatTranscriptMetadata.ReadToolActivities(message);
+
+    private static bool IsTeamReply(ChatMessage message)
+    {
+        try { return message.Metadata.ContainsKey("teamId"); }
+        catch (JsonException) { return true; }
+    }
 
     private static string? ReadResponseProgressLabel(ChatMessage message)
     {
@@ -103,7 +112,7 @@ public static class ChatSpaceProjection
     {
         MessageRole.User => "You",
         MessageRole.Assistant => string.IsNullOrWhiteSpace(message.AgentName) ? "Haven" : message.AgentName,
-        MessageRole.Tool => "Tool",
+        MessageRole.Tool => string.IsNullOrWhiteSpace(message.AgentName) ? "Tool" : message.AgentName,
         _ => "System"
     };
 

@@ -1,11 +1,12 @@
 using Haven.Application;
 using Haven.Core;
 using HavenOS.Apps.Assistants.Contracts;
+using HavenOS.Apps.Spaces.Chat.Presentation;
 
 namespace HavenOS.Apps.Assistants.NativeUI;
 
 public sealed record AssistantMessagePresentation(Guid Id, string RoleLabel, string Content,
-    string Thinking = "", string Activity = "")
+    string Thinking = "", string Activity = "") : IChatTranscriptRow
 {
     public bool IsUser { get; init; }
     public ChatResponseProgress Progress { get; init; }
