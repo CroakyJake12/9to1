@@ -168,7 +168,7 @@ public sealed partial class DeveloperSavedProjectsPage
             "StartFolderTitle" => editing ? "Project details" : "Open an existing folder or repository",
             "StartFolderHelp" => editing
                 ? "Enter a project name and choose the location that will contain it."
-                : "Keep the existing source, layout and project identity. No model is needed to open it.",
+                : "Normal projects must be inside Files; linked Git worktrees use Open in Workforce.",
             "StartProjectName" => _templateProjectName.Length > 0 ? _templateProjectName : "Your new project",
             "TemplateProjectName" => _templateProjectName,
             "TemplateDestinationParent" => _templateDestinationParent,
