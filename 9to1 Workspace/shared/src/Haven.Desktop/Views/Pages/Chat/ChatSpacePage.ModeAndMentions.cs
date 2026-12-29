@@ -1057,7 +1057,7 @@ public sealed partial class ChatSpacePage
                         : _mode switch
                         {
                             ChatConversationMode.Swarm =>
-                                "Messages go to the lead coordinator by default, or use @name to address a worker. Automatic coordinator delegation requires the collaborative routing update.",
+                                "Messages go to the lead coordinator by default, or use @name to address a worker.",
                             _ =>
                                 "Messages reach the whole team by default, or use @name to direct specific members."
                         });
@@ -1070,6 +1070,11 @@ public sealed partial class ChatSpacePage
         var showPanel = isCollaborative && _rosterOpen;
         var hasNoMessages = _controller.State.Conversation is null || _controller.State.Conversation.Messages.Count == 0;
         var hasUnsavedDraftChanges = _draftDirty && hasRoster && aligned;
+        // Hosted routes rebuild an in-memory CollaborativeConversation without queued
+        // assignments via _catalogueReader, so manual assignment/procedure buttons cannot
+        // admit waiting work there. Preserve them only for an authentic alternate owner.
+        var showManualAssignmentActions = hasRoster && _catalogueReader is null && _hostedNavigation is null &&
+            _collaborativeRoster is not null;
         var (emptyTitle, emptyBody, emptyHint, emptyActionLabel) = BuildCollaborativeEmptyState(
             hasRoster, hasRetainedRoster, aligned);
         object? value = path switch
@@ -1110,6 +1115,7 @@ public sealed partial class ChatSpacePage
             "Roster.DraftSummary" => draftSummary,
             "Roster.MemberRoleTag" => _mode == ChatConversationMode.Swarm ? "Worker" : "Peer",
             "Roster.HasMembers" => hasRoster,
+            "Roster.ShowManualAssignmentActions" => showManualAssignmentActions,
             "Roster.IsEmpty" => !hasRoster,
             "Roster.ShowEmptyHint" => !hasRoster && !hasEligibleChoices && !showingCatalogueNoticeInSummary && !string.IsNullOrWhiteSpace(emptyReason),
             "Roster.EmptyHint" => emptyReason,
