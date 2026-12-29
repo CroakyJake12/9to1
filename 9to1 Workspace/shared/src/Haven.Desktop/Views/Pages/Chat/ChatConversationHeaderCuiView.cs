@@ -13,6 +13,13 @@ using Haven.Desktop.HavenUI.Backend;
 
 namespace Haven.Desktop.Views.Pages.Chat;
 
+internal enum ChatConversationMode
+{
+    SingleModel,
+    Team,
+    Swarm
+}
+
 /// <summary>Read-only presentation over the current conversation. Actions carry an issued
 /// context token and Temporary returns the original owner's task; this is not another chat store.</summary>
 internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindingContext, ICuiActionDispatcher,
@@ -21,12 +28,15 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
     private sealed record IssuedTarget(object Context);
     private IssuedTarget _target = new(new object());
     private string _title = "New chat", _model = "No model selected", _notice = "";
-    private bool _temporaryAvailable, _temporary, _busy, _retired, _narrow = true, _showLatest;
+    private bool _temporaryAvailable, _temporary, _busy, _retired, _narrow = true, _compactModeWidth = true, _showLatest;
+    private bool _modeSwitcherAvailable, _canSwitchMode = true;
+    private ChatConversationMode _conversationMode = ChatConversationMode.SingleModel;
     private string? _panel;
     private ToolActivity[] _activitySource = [];
     private IReadOnlyList<Dictionary<string, object?>> _activities = [], _summaries = [];
     internal Func<object, bool>? IsCurrentContext { get; set; }
     internal Func<object, ValueTask>? ToggleTemporary { get; set; }
+    internal Func<object, ChatConversationMode, ValueTask>? ModeSelected { get; set; }
     internal Action? ReturnToLatest { get; set; }
     internal event EventHandler<string>? RestoreFocusRequested;
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -69,6 +79,15 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
         Refresh();
     }
 
+    internal void SetModeSwitcher(bool available, ChatConversationMode current, bool canSwitch = true)
+    {
+        if (_modeSwitcherAvailable == available && _conversationMode == current && _canSwitchMode == canSwitch) return;
+        _modeSwitcherAvailable = available;
+        _conversationMode = current;
+        _canSwitchMode = canSwitch;
+        Refresh();
+    }
+
     internal void SetActivities(IEnumerable<ToolActivity> activities)
     {
         var actual = activities.OrderBy(item => item.Timestamp).ToArray();
@@ -101,21 +120,37 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
     internal void SetWidth(double width)
     {
         var narrow = width < 335;
-        if (_narrow == narrow) return;
-        _narrow = narrow; Refresh();
+        var compactMode = width < 680;
+        if (_narrow == narrow && _compactModeWidth == compactMode) return;
+        _narrow = narrow;
+        _compactModeWidth = compactMode;
+        Refresh();
     }
 
     public bool TryGetValue(string path, out object? value)
     {
+        var columns = _modeSwitcherAvailable
+            ? (_compactModeWidth ? "1fr Auto" : "1fr Auto 1fr")
+            : (_narrow ? "1fr" : "1fr Auto");
+        var rows = _modeSwitcherAvailable
+            ? (_compactModeWidth ? "Auto Auto" : "Auto")
+            : (_narrow ? "Auto Auto" : "Auto");
         value = path switch
         {
             "Header.Target" => _target,
             "Header.Title" => _title, "Header.Model" => _model,
             "Header.ShowModel" => !_hostHasModelPicker,
-            "Header.Columns" => _narrow ? "1fr" : "1fr Auto",
-            "Header.Rows" => _narrow ? "Auto Auto" : "Auto",
-            "Header.ControlsColumn" => _narrow ? 0 : 1,
-            "Header.ControlsRow" => _narrow ? 1 : 0,
+            "Header.Columns" => columns,
+            "Header.Rows" => rows,
+            "Header.ModeColumn" => _compactModeWidth ? 0 : 1,
+            "Header.ModeRow" => _compactModeWidth ? 1 : 0,
+            "Header.ControlsColumn" => _modeSwitcherAvailable ? (_compactModeWidth ? 1 : 2) : (_narrow ? 0 : 1),
+            "Header.ControlsRow" => _modeSwitcherAvailable ? (_compactModeWidth ? 1 : 0) : (_narrow ? 1 : 0),
+            "Header.ShowModeSwitcher" => _modeSwitcherAvailable,
+            "Header.CanSwitchMode" => !_retired && !_busy && _modeSwitcherAvailable && _canSwitchMode && ModeSelected is not null,
+            "Header.ModeIsSingleModel" => _conversationMode == ChatConversationMode.SingleModel,
+            "Header.ModeIsTeam" => _conversationMode == ChatConversationMode.Team,
+            "Header.ModeIsSwarm" => _conversationMode == ChatConversationMode.Swarm,
             "Header.TemporaryAvailable" => _temporaryAvailable,
             "Header.Temporary" => _temporary,
             "Header.CanToggleTemporary" => !_retired && !_busy && _temporaryAvailable && ToggleTemporary is not null,
@@ -137,6 +172,8 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
     public bool? IsActionAvailable(string command) => !_retired && (command switch
     {
         "chat.header.temporary" => !_busy && _temporaryAvailable && ToggleTemporary is not null,
+        "chat.header.mode-single" or "chat.header.mode-team" or "chat.header.mode-swarm" =>
+            !_busy && _modeSwitcherAvailable && _canSwitchMode && ModeSelected is not null,
         "chat.header.work" or "chat.header.summary" or "chat.header.close-panel" => true,
         "chat.header.latest" => _showLatest && ReturnToLatest is not null,
         _ => TaskControlAvailable(command) || IsToolActionAvailable(command)
@@ -164,6 +201,15 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
                 _busy = true; _notice = ""; Refresh();
                 try { await toggle(issued.Context); }
                 finally { _busy = false; Refresh(); }
+                break;
+            case "chat.header.mode-single" when !_busy && _modeSwitcherAvailable && _canSwitchMode && ModeSelected is { } selectSingle:
+                await selectSingle(issued.Context, ChatConversationMode.SingleModel);
+                break;
+            case "chat.header.mode-team" when !_busy && _modeSwitcherAvailable && _canSwitchMode && ModeSelected is { } selectTeam:
+                await selectTeam(issued.Context, ChatConversationMode.Team);
+                break;
+            case "chat.header.mode-swarm" when !_busy && _modeSwitcherAvailable && _canSwitchMode && ModeSelected is { } selectSwarm:
+                await selectSwarm(issued.Context, ChatConversationMode.Swarm);
                 break;
             case "chat.header.work":
                 _panel = _panel == "work" ? null : "work";

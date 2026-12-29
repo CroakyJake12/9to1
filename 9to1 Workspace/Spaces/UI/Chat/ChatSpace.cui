@@ -1,49 +1,153 @@
 <Cui id="spaces.chat" version="1">
+  <Actions>
+    <Action name="OpenRecent" command="chat.open" parameter="{Binding recent.Id}" />
+    <Action name="ModeSingle" command="chat.set-mode" parameter="single" />
+    <Action name="ModeTeam" command="chat.set-mode" parameter="team" />
+    <Action name="ModeSwarm" command="chat.set-mode" parameter="swarm" />
+    <Action name="InsertMention" command="chat.insert-mention" parameter="{Binding mention.Id}" />
+  </Actions>
   <Page id="chat-space" accessible-name="Chat Space">
-    <Container id="chat-layout" Type="Grid" ColumnSizes="{Binding Layout.Columns}" RowSizes="{Binding Layout.Rows}" CellGap="16">
-      <Container id="team-sidebar" Type="Vertical Stack" CellGap="8" MaxHeight="{Binding Layout.RecentHeight}" VerticalScrolling="True" accessible-name="Assistant teams">
+    <Container id="chat-layout" Type="Grid" ColumnSizes="{Binding Layout.Columns}" RowSizes="{Binding Layout.Rows}" CellGap="12">
+      <Container id="recent-chats-slot" Type="Vertical Stack" IsVisible="{Binding Layout.StandaloneNavigation}">
         <If Condition="{Binding Layout.StandaloneNavigation}">
-          <Container id="recent-chats" Type="Vertical Stack" CellGap="8" accessible-name="Recent chats">
-            <Text id="recent-chats-title" text="Recent chats" font-size="18" />
-            <Button id="new-chat" action="chat.new" content="New chat" accessible-name="Start a new chat" />
+          <Container id="recent-chats" Type="Vertical Stack" CellGap="8" MaxHeight="{Binding Layout.RecentHeight}" VerticalScrolling="True" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" accessible-name="Recent chats">
+            <Text id="recent-chats-title" text="Recent chats" FontSize="15" FontRole="SectionTitle" />
+            <Button id="new-chat" action="chat.new" content="New chat" MinHeight="34" Padding="10 6" CornerRadius="{Resource CuiControlRadius}" accessible-name="Start a new chat" />
             <Input id="recent-search" Type="Text" Value="{Binding RecentSearchQuery}" placeholdertext="Search chats" accessible-name="Search recent chats" />
-            <Button action="chat.clear-search" content="Clear search" accessible-name="Clear recent chat search" />
+            <Button id="clear-recent-search" action="chat.clear-search" content="Clear search" MinHeight="30" Padding="8 4" CornerRadius="{Resource CuiControlRadius}" Background="{Resource CuiTransparentBrush}" BorderWidth="0" accessible-name="Clear recent chat search" />
             <Repeat Source="{Binding RecentChats}" As="recent" Key="{Binding recent.Id}">
-              <Button id="recent-row" action="chat.open" action-argument="{Binding recent.Id}" content="{Binding recent.Title}" accessible-name="Open this conversation" />
-              <Text text="{Binding recent.UpdatedLabel}" text-wrapping="Wrap" accessible-name="Conversation last updated" />
+              <Button id="recent-row" action="OpenRecent" content="{Binding recent.Title}" HorizontalContentAlignment="Left" MinHeight="32" Padding="8 5" CornerRadius="{Resource CuiControlRadius}" Background="{Resource CuiTransparentBrush}" BorderWidth="0" accessible-name="Open this conversation" />
+              <Text id="recent-row-updated" text="{Binding recent.UpdatedLabel}" FontSize="11" Foreground="{Resource CuiMutedBrush}" text-wrapping="Wrap" accessible-name="Conversation last updated" />
             </Repeat>
           </Container>
         </If>
-        <Container id="team-editor-mount" Type="Vertical Stack" accessible-name="Assistant teams" />
       </Container>
 
-      <Container id="conversation" Type="Grid" RowSizes="Auto 1fr Auto Auto Auto" Column="{Binding Layout.ConversationColumn}" Row="{Binding Layout.ConversationRow}" CellGap="12" accessible-name="Conversation">
-        <Container id="conversation-toolbar" Type="Wrap" CellGap="8" accessible-name="Conversation controls">
-          <Text id="conversation-title" text="{Binding Conversation.Title}" font-size="24" text-wrapping="Wrap" VerticalAlignment="Center" />
-          <Input id="model-choice" Type="Select" ItemsSource="{Binding Models}" SelectedIndex="{Binding Composer.SelectedModelIndex}" VerticalAlignment="Center" accessible-name="Choose model" />
-          <Text id="model-choice-current" text="{Binding Composer.SelectedModelName}" VerticalAlignment="Center" accessible-name="Current model" />
-          <Input id="branch-choice" Type="Select" ItemsSource="{Binding Conversation.Branches}" SelectedIndex="{Binding SelectedBranchIndex}" VerticalAlignment="Center" accessible-name="Choose conversation branch" />
-          <Button id="send-to-team" action="chat.send-collaborative" content="Send to team" VerticalAlignment="Center" accessible-name="Send this message to the team" MinHeight="34" Padding="8 4" CornerRadius="12" FontSize="12" />
-          <Button id="execute-assignment" action="chat.execute-assignment" content="Run next assignment" VerticalAlignment="Center" accessible-name="Execute the next assigned team task" MinHeight="34" Padding="8 4" CornerRadius="12" FontSize="12" />
-          <Button id="execute-procedure" action="chat.execute-procedure" content="Run procedure" VerticalAlignment="Center" accessible-name="Execute all waiting assigned team tasks as a procedure" MinHeight="34" Padding="8 4" CornerRadius="12" FontSize="12" />
+      <Container id="conversation" Type="Grid" RowSizes="Auto Auto 1fr Auto Auto Auto Auto" Column="{Binding Layout.ConversationColumn}" Row="{Binding Layout.ConversationRow}" CellGap="10" Padding="16 12 16 12" accessible-name="Conversation">
+        <!-- Unified conversation header: title left, Single Model | Team | Swarm switcher centered, compact controls right -->
+        <Container id="conversation-toolbar" Row="0" Type="Grid" ColumnSizes="{Binding Header.Columns}" RowSizes="{Binding Header.Rows}" CellGap="10" VerticalAlignment="Center" accessible-name="Conversation controls">
+          <Text id="conversation-title" text="{Binding Conversation.Title}" FontSize="17" FontRole="SectionTitle" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxLines="1" VerticalAlignment="Center" Tooltip="{Binding Conversation.Title}" />
 
+          <Container id="chat-mode-switcher" Column="{Binding Header.ModeColumn}" Row="{Binding Header.ModeRow}" Type="Horizontal Stack" CellGap="2" Padding="3" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" HorizontalAlignment="Center" VerticalAlignment="Center" AccessibleName="Conversation mode">
+            <Button id="mode-single" action="ModeSingle" content="Single Model" Selected="{Binding Mode.IsSingleModel}" SelectionRole="Navigation" MinHeight="28" Padding="11 4" CornerRadius="11" FontSize="12" FontWeight="600" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="Single Model mode" Tooltip="Chat with one model" />
+            <Button id="mode-team" action="ModeTeam" content="Team" Selected="{Binding Mode.IsTeam}" SelectionRole="Navigation" MinHeight="28" Padding="11 4" CornerRadius="11" FontSize="12" FontWeight="600" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="Team mode" Tooltip="Collaborate with a peer group of assistants" />
+            <Button id="mode-swarm" action="ModeSwarm" content="Swarm" Selected="{Binding Mode.IsSwarm}" SelectionRole="Navigation" MinHeight="28" Padding="11 4" CornerRadius="11" FontSize="12" FontWeight="600" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="Swarm mode" Tooltip="Coordinate workers under one lead coordinator" />
+          </Container>
 
+          <Container id="conversation-header-controls" Column="{Binding Header.ControlsColumn}" Row="{Binding Header.ControlsRow}" Type="Wrap" CellGap="4" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <Input id="model-choice" Type="Select" ItemsSource="{Binding Models}" SelectedIndex="{Binding Composer.SelectedModelIndex}" MinWidth="88" MaxWidth="148" VerticalAlignment="Center" accessible-name="Choose model" />
+            <Input id="branch-choice" Type="Select" ItemsSource="{Binding Conversation.Branches}" SelectedIndex="{Binding SelectedBranchIndex}" MinWidth="72" MaxWidth="120" VerticalAlignment="Center" accessible-name="Choose conversation branch" />
+            <If Condition="{Binding Mode.IsCollaborative}">
+              <Button id="toggle-roster" action="chat.toggle-roster" content="{Binding Roster.ToggleLabel}" Selected="{Binding Roster.IsOpen}" SelectionRole="Navigation" VerticalAlignment="Center" MinHeight="32" Padding="8 5" CornerRadius="{Resource CuiControlRadius}" FontSize="12" FontWeight="600" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Background="{Resource CuiPanelBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="Show or hide team roster and setup" />
+              <Button id="send-to-team" action="chat.send-collaborative" content="{Binding Mode.SendLabel}" Interactive="{Binding Mode.CanSend}" AccentRole="Primary" VerticalAlignment="Center" MinHeight="32" Padding="8 5" CornerRadius="{Resource CuiControlRadius}" FontSize="12" FontWeight="600" accessible-name="{Binding Mode.SendAccessibleName}" />
+            </If>
+          </Container>
+        </Container>
+
+        <!-- Clean in-chat visual Team / Swarm setup & roster drawer (wrapped in Grid slot so Row=1 is always honored) -->
+        <Container id="team-setup-slot" Row="1" Type="Vertical Stack" HorizontalAlignment="Stretch">
+          <If Condition="{Binding Roster.ShowPanel}">
+            <Container id="team-setup-drawer" Type="Vertical Stack" CellGap="10" MaxHeight="320" VerticalScrolling="True" Padding="14" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" HorizontalAlignment="Stretch" accessible-name="{Binding Mode.SetupTitle}">
+            <Container id="team-setup-header" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" VerticalAlignment="Center">
+              <Container id="team-setup-headings" Type="Vertical Stack" CellGap="2">
+                <Text id="team-setup-title" text="{Binding Mode.SetupTitle}" FontSize="14" FontWeight="700" Foreground="{Resource CuiTextBrush}" />
+                <Text id="team-setup-summary" text="{Binding Mode.SetupSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              </Container>
+              <Container id="close-roster-slot" Column="1" Type="Vertical Stack" VerticalAlignment="Center">
+                <If Condition="{Binding Roster.HasMembers}">
+                  <Button id="close-roster" action="chat.toggle-roster" content="Hide" MinHeight="28" Padding="10 4" CornerRadius="{Resource CuiControlRadius}" FontSize="12" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Foreground="{Resource CuiTextSoftBrush}" accessible-name="Hide roster setup" />
+                </If>
+              </Container>
+            </Container>
+
+            <If Condition="{Binding Roster.ShowSwarmLeader}">
+              <Container id="swarm-leader-section" Type="Vertical Stack" CellGap="4">
+                <Text id="swarm-leader-heading" text="Lead coordinator" FontSize="11" FontWeight="700" Foreground="{Resource CuiMutedBrush}" />
+                <Container id="swarm-leader-card" Type="Horizontal Stack" CellGap="8" Padding="10 8" CornerRadius="{Resource CuiControlRadius}" Background="{Resource CuiAccentSoftBrush}" BorderColor="{Resource CuiLineStrongBrush}" BorderWidth="1" HorizontalAlignment="Left">
+                  <Text id="swarm-leader-name" text="{Binding Roster.LeaderName}" FontSize="13" FontWeight="700" Foreground="{Resource CuiTextBrush}" />
+                  <If Condition="{Binding Roster.HasLeaderRole}">
+                    <Text id="swarm-leader-role" text="{Binding Roster.LeaderRole}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+                  </If>
+                  <If Condition="{Binding Roster.HasLeaderModel}">
+                    <Text id="swarm-leader-model" text="{Binding Roster.LeaderModel}" FontSize="11" Foreground="{Resource CuiMutedBrush}" />
+                  </If>
+                </Container>
+              </Container>
+            </If>
+
+            <If Condition="{Binding Roster.HasMembers}">
+              <Container id="roster-members-section" Type="Vertical Stack" CellGap="6">
+                <Text id="roster-members-heading" text="{Binding Roster.MembersHeading}" FontSize="11" FontWeight="700" Foreground="{Resource CuiMutedBrush}" />
+                <Container id="roster-member-chips" Type="Wrap" CellGap="6">
+                  <Repeat Source="{Binding Roster.Members}" As="member" Key="{Binding member.Id}">
+                    <Container id="roster-member-card" Type="Horizontal Stack" CellGap="6" Padding="8 6" CornerRadius="{Resource CuiControlRadius}" Background="{Resource CuiBackgroundBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
+                      <Text id="roster-member-name" text="{Binding member.DisplayName}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextBrush}" />
+                      <If Condition="{Binding member.HasRole}">
+                        <Text id="roster-member-role" text="{Binding member.Role}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                      </If>
+                      <If Condition="{Binding member.HasModel}">
+                        <Text id="roster-member-model" text="{Binding member.Model}" FontSize="11" Foreground="{Resource CuiMutedBrush}" />
+                      </If>
+                    </Container>
+                  </Repeat>
+                </Container>
+              </Container>
+            </If>
+
+            <If Condition="{Binding Roster.IsEmpty}">
+              <Text id="roster-empty-hint" text="No assistants are configured for this conversation yet. Open the roster editor below to pick peers or a lead coordinator." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            </If>
+
+            <Container id="roster-actions-row" Type="Wrap" CellGap="8" VerticalAlignment="Center">
+              <Button id="toggle-advanced-editor" action="chat.toggle-advanced-editor" content="{Binding Roster.EditorToggleLabel}" VerticalAlignment="Center" MinHeight="30" Padding="10 4" CornerRadius="{Resource CuiControlRadius}" FontSize="12" FontWeight="600" Background="{Resource CuiBackgroundBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Foreground="{Resource CuiTextBrush}" accessible-name="Show or hide roster editor" />
+              <If Condition="{Binding Roster.HasMembers}">
+                <Button id="execute-assignment" action="chat.execute-assignment" content="Run next assignment" MinHeight="30" Padding="10 4" CornerRadius="{Resource CuiControlRadius}" FontSize="12" Background="{Resource CuiTransparentBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Foreground="{Resource CuiTextSoftBrush}" accessible-name="Execute the next assigned team task" />
+                <Button id="execute-procedure" action="chat.execute-procedure" content="Run procedure" MinHeight="30" Padding="10 4" CornerRadius="{Resource CuiControlRadius}" FontSize="12" Background="{Resource CuiTransparentBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Foreground="{Resource CuiTextSoftBrush}" accessible-name="Execute all waiting assigned team tasks as a procedure" />
+              </If>
+            </Container>
+
+            <If Condition="{Binding Roster.ShowAdvancedEditor}">
+              <Container id="team-editor-mount" Type="Vertical Stack" accessible-name="Roster editor" />
+            </If>
+            </Container>
+          </If>
         </Container>
 
         <!-- Shared canonical CUI transcript (UI/Chat/ChatTranscript.cui), mounted here by the
              same ChatTranscriptCuiView used by Ordinary Chat (ChatHavenScene). -->
-        <Container id="transcript-mount" Row="1" Type="Vertical Stack" accessible-name="Conversation messages" />
+        <Container id="transcript-mount" Row="2" Type="Vertical Stack" accessible-name="Conversation messages" />
+
+        <!-- Roster-scoped @ mention autocomplete bar (wrapped in Grid slot so Row=3 is always honored) -->
+        <Container id="chat-mention-slot" Row="3" Type="Vertical Stack" HorizontalAlignment="Stretch">
+          <If Condition="{Binding Mentions.IsOpen}">
+            <Container id="chat-mention-bar" Type="Wrap" CellGap="6" Padding="8 6" CornerRadius="{Resource CuiControlRadius}" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" MaxWidth="820" HorizontalAlignment="Center" accessible-name="Mention a member from this roster">
+              <Repeat Source="{Binding Mentions.Suggestions}" As="mention" Key="{Binding mention.Id}">
+                <Button id="chat-mention-suggestion" action="InsertMention" Selected="{Binding mention.IsSelected}" SelectionRole="Navigation" MinHeight="28" Padding="10 4" CornerRadius="10" FontSize="12" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="{Binding mention.AccessibleName}">
+                  <Container id="chat-mention-suggestion-row" Type="Horizontal Stack" CellGap="5" IsHitTestVisible="False">
+                    <Text id="chat-mention-handle" text="{Binding mention.Handle}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextBrush}" />
+                    <If Condition="{Binding mention.HasBadge}">
+                      <Text id="chat-mention-badge" text="{Binding mention.Badge}" FontSize="11" Foreground="{Resource CuiMutedBrush}" />
+                    </If>
+                  </Container>
+                </Button>
+              </Repeat>
+            </Container>
+          </If>
+        </Container>
 
         <!-- The composer is the single shared CUI component (ChatComposer.cui) mounted here by
-             the shared Desktop ChatComposerCuiView through CuiControlRegistry.BindAuthoredControl.
-             This slot carries only the authored mount identity; no composer children are authored. -->
-        <Container id="composer-mount" Row="2" Type="Vertical Stack" accessible-name="Message composer" />
+             the shared Desktop ChatComposerCuiView through CuiControlRegistry.BindAuthoredControl. -->
+        <Container id="composer-mount" Row="4" Type="Vertical Stack" MaxWidth="820" HorizontalAlignment="Stretch" accessible-name="Message composer" />
 
         <!-- The native shared ChatPermissionCardCuiView owns the one CUI permission card
              and its request-bound actions, just as the shared composer owns its own scene. -->
-        <Container id="permission-card-mount" Row="3" Type="Vertical Stack" accessible-name="Inline Chat permission" />
+        <Container id="permission-card-mount" Row="5" Type="Vertical Stack" MaxWidth="820" HorizontalAlignment="Stretch" accessible-name="Inline Chat permission" />
 
-        <Text id="chat-status" Row="4" text="{Binding Status.Message}" accessible-name="Chat status" />
+        <Container id="chat-status-slot" Row="6" Type="Vertical Stack" HorizontalAlignment="Stretch">
+          <If Condition="{Binding Status.Visible}">
+            <Text id="chat-status" text="{Binding Status.Message}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" HorizontalAlignment="Center" TextWrapping="Wrap" accessible-name="Chat status" />
+          </If>
+        </Container>
       </Container>
     </Container>
   </Page>

@@ -32,6 +32,16 @@ internal sealed record ChatTranscriptToolActivity(
     bool Succeeded,
     bool HasDeferredInvocations);
 
+/// <summary>One independently expandable public progress row aligned flush with message text.
+/// Never carries raw hidden reasoning, command arguments, file paths or tool output.</summary>
+internal sealed record ChatTranscriptProgressStep(
+    string Id,
+    string Icon,
+    string Title,
+    string Detail,
+    bool IsActive,
+    bool Succeeded);
+
 /// <summary>
 /// Immutable presentation projection shared by Ordinary Chat (<see cref="ChatHavenScene"/>)
 /// and Team Chat (<see cref="ChatSpacePage"/>). Owns no backend store, model selection or
@@ -70,4 +80,12 @@ internal sealed record ChatTranscriptMessage(
     bool ShowDelete,
     bool CanDelete,
     bool ShowForget,
-    bool CanForget);
+    bool CanForget)
+{
+    /// <summary>Conversation/branch/message/participant scope prefix isolating per-step
+    /// disclosures across branches, messages and Team participants.</summary>
+    public string? ScopeKey { get; init; }
+
+    /// <summary>Ordered per-occurrence public progress steps with independent disclosure state.</summary>
+    public IReadOnlyList<ChatTranscriptProgressStep> ProgressSteps { get; init; } = [];
+}

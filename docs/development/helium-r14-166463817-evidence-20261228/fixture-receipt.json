@@ -1,0 +1,12 @@
+{
+  "conversationId": "d22366fb-a8ce-442c-89bd-d9a50124ca15",
+  "rootBranchId": "551fd88e-61df-40c0-9813-088d26b3814b",
+  "forkBranchId": "7d80ff31-bfb7-43d1-a5fe-8f6824217537",
+  "user1Id": "39731e1b-8e4e-44aa-9578-65fe83ea53f2",
+  "assistantRootId": "329b8fc9-88e2-4f37-a682-d9b698edbe2d",
+  "forkAssistantId": "f149d5bb-9492-4a9a-aff9-b5552bdbc48b",
+  "rootSourceId": "8c440830-5d99-46c8-a8e7-fbaa37a85870",
+  "rootPendingId": "727795cf-d8b6-46e9-be86-67ffbaeb0a4b",
+  "forkSourceId": "a4e1b7f1-d4fc-40e9-8453-01874af6d233",
+  "note": "Synthetic Review 14 rendering fixture only \u2014 no model/tool execution."
+}

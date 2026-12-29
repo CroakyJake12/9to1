@@ -61,12 +61,17 @@ internal static class TeamChatPageFactory
             : new HavenChatSpaceBackend(conversations, production, versioning, attachments, models, turns, safety,
                 context, registry ?? throw new InvalidOperationException("A scoped Team Chat requires its admitted Space registry."));
 
-        // This is the bridge kept by the current Assistants acquisition, not a fabricated roster.
-        IAssistantCanonicalBridge? collaborativeBridge = null;
+        // Resolve the current Assistants acquisition's canonical bridge lazily so a cached
+        // ChatSpacePage sees Assistants created after initial startup without fabricating a roster.
+        var fallbackBridge = services.GetService<IAssistantCanonicalBridge>();
+        Func<IAssistantCanonicalBridge?> resolveBridge = () =>
+        {
+            IAssistantCanonicalBridge? bridge = null;
 #if !ANDROID
-        collaborativeBridge = (global::Avalonia.Application.Current as global::Haven.Desktop.App)?.CurrentAssistantCanonicalBridge;
+            bridge = (global::Avalonia.Application.Current as global::Haven.Desktop.App)?.CurrentAssistantCanonicalBridge;
 #endif
-        collaborativeBridge ??= services.GetService<IAssistantCanonicalBridge>();
+            return bridge ?? fallbackBridge;
+        };
         var collaborativeTeams = services.GetService<IAssistantTeamStore>();
         if (context is not null && collaborativeTeams is not null)
             collaborativeTeams = new ScopedTeamStore(collaborativeTeams, backend, safety, registry!, context);
@@ -74,14 +79,12 @@ internal static class TeamChatPageFactory
         // One canonical store (or its scope admission adapter) serves both the editor and send-time
         // roster resolution. No missing-store fake and no global-history fallback for a scoped page.
         var teamEditor = collaborativeTeams is null ? null
-            : new AssistantTeamsPanel(collaborativeTeams, collaborativeBridge, conversationId);
+            : new AssistantTeamsPanel(collaborativeTeams, resolveBridge, conversationId);
         try
         {
             return new ChatSpacePage(backend, ChatSpacePage.ImmediateReadinessInstance, conversationId,
                 clipboard: services.GetService<IPlatformShellService>(), avatarResolver: ResolveChatSpaceAvatar,
-                collaborativeRoster: collaborativeBridge is null ? null
-                    : collaborativeTeams is null ? ChatSpaceCollaborativeRoster.Factory(collaborativeBridge)
-                    : ChatSpaceCollaborativeRoster.Factory(collaborativeBridge, collaborativeTeams),
+                collaborativeRoster: ChatSpaceCollaborativeRoster.Factory(resolveBridge, collaborativeTeams),
                 teamEditor: teamEditor, remediations: services.GetService<RemediationCoordinator>());
         }
         catch

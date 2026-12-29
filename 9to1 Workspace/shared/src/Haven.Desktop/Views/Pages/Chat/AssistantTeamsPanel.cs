@@ -26,7 +26,7 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
         Enum.GetNames<AssistantAssistantChatVisibility>();
 
     private readonly IAssistantTeamStore _store;
-    private readonly IAssistantCanonicalBridge? _bridge;
+    private readonly Func<IAssistantCanonicalBridge?> _bridgeProvider;
     private readonly CuiControlLoader _loader;
     private readonly Dictionary<string, Control> _controls = new();
     private readonly CancellationTokenSource _lifetime = new();
@@ -36,11 +36,20 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
     private bool _suspendSelection;
     private bool _disposed;
 
+    public event EventHandler<AssistantTeam>? TeamSaved;
+    public event EventHandler<Guid>? TeamDeleted;
+
     public AssistantTeamsPanel(IAssistantTeamStore store, IAssistantCanonicalBridge? bridge = null,
+        Guid? conversationId = null)
+        : this(store, () => bridge, conversationId)
+    {
+    }
+
+    public AssistantTeamsPanel(IAssistantTeamStore store, Func<IAssistantCanonicalBridge?> bridgeProvider,
         Guid? conversationId = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
-        _bridge = bridge;
+        _bridgeProvider = bridgeProvider ?? throw new ArgumentNullException(nameof(bridgeProvider));
         _conversationId = conversationId;
         _loader = new(HomeAppsCuiDocument.CreateControlRegistry());
         Mount("teams", new ComboBox());
@@ -130,14 +139,15 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
 
     private async Task RefreshCatalogueHintAsync(CancellationToken cancellationToken)
     {
-        if (_bridge is null)
+        var bridge = _bridgeProvider();
+        if (bridge is null)
         {
             SetCatalogue("Assistant catalogue unavailable here; enter participant identities exactly as namespace:definition.");
             return;
         }
         try
         {
-            var catalogue = await _bridge.ListAsync(cancellationToken);
+            var catalogue = await bridge.ListAsync(cancellationToken);
             var eligible = catalogue.Definitions
                 .Where(d => d.Kind == ConfiguredIdentityKind.Assistant)
                 .Where(d => d.Configuration.Enabled && !d.Configuration.Archived)
@@ -254,6 +264,7 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
         if (!_disposed)
             SetStatus($"Saved '{saved.Name}' (revision {saved.Revision})" +
                 (saved.ConversationId is { } boundId ? $" bound to conversation {boundId:D}." : "."));
+        TeamSaved?.Invoke(this, saved);
     }
 
     private async Task DeleteAsync(CancellationToken cancellationToken)
@@ -270,6 +281,7 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
         await RefreshAsync(cancellationToken);
         if (!_disposed)
             SetStatus(removed ? "Team deleted." : "Team was already gone; refreshed the saved list.");
+        if (removed) TeamDeleted?.Invoke(this, teamId);
     }
 
     private void LoadSelectedIntoEditor()

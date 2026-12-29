@@ -7,14 +7,14 @@ namespace Haven.Desktop.Views.Pages.Chat;
 
 /// <summary>
 /// Typed CUI binding and action owner for <c>UI/Chat/ChatTranscript.cui</c>.
-/// Preserves reference-equality repeat indexing, per-response disclosure state, and
-/// closed admission checks so stale buttons or retired scenes cannot dispatch.
+/// Preserves reference-equality repeat indexing, per-occurrence scoped progress disclosures,
+/// and closed admission checks so stale buttons or retired scenes cannot dispatch.
 /// </summary>
 internal sealed class ChatTranscriptBindings :
     ICuiBindingContext, ICuiRepeatItemBindingContext, ICuiActionDispatcher,
     ICuiActionAvailability, INotifyPropertyChanged
 {
-    private const string ToggleProgressCommand = "chat.transcript.toggle-progress";
+    private const string ToggleProgressStepCommand = "chat.transcript.toggle-progress-step";
     private const string ToggleActivityCommand = "chat.transcript.toggle-activity";
 
     private static readonly IReadOnlyDictionary<string, ChatTranscriptAction> ActionCommands =
@@ -37,11 +37,20 @@ internal sealed class ChatTranscriptBindings :
         internal bool Expanded(int count) => count > 0 && (UserExpanded ?? DefaultExpanded);
     }
 
+    private sealed class ProgressStepItem(string toggleKey, ChatTranscriptProgressStep step)
+    {
+        internal readonly string ToggleKey = toggleKey;
+        internal readonly ChatTranscriptProgressStep Step = step;
+    }
+
     private readonly Func<ChatTranscriptActionRequest, ValueTask> _dispatch;
     private readonly Dictionary<Guid, ChatTranscriptMessage> _byId = [];
+    private readonly Dictionary<Guid, ProgressStepItem[]> _stepsByMessage = [];
+    private readonly Dictionary<string, ProgressStepItem> _stepsByToggleKey = new(StringComparer.Ordinal);
     private readonly Dictionary<Guid, DisclosureState> _activityDisclosures = [];
-    private readonly HashSet<Guid> _progressExpanded = [];
+    private readonly HashSet<string> _expandedProgressSteps = new(StringComparer.Ordinal);
     private HashSet<ChatTranscriptMessage> _messages = new(ReferenceEqualityComparer.Instance);
+    private HashSet<ProgressStepItem> _stepItems = new(ReferenceEqualityComparer.Instance);
     private HashSet<ChatTranscriptAttachment> _attachments = new(ReferenceEqualityComparer.Instance);
     private HashSet<ChatTranscriptCitation> _citations = new(ReferenceEqualityComparer.Instance);
     private HashSet<ChatTranscriptToolActivity> _activities = new(ReferenceEqualityComparer.Instance);
@@ -62,11 +71,14 @@ internal sealed class ChatTranscriptBindings :
     {
         if (_retired) return;
         var nextMessages = new HashSet<ChatTranscriptMessage>(ReferenceEqualityComparer.Instance);
+        var nextStepItems = new HashSet<ProgressStepItem>(ReferenceEqualityComparer.Instance);
         var nextAttachments = new HashSet<ChatTranscriptAttachment>(ReferenceEqualityComparer.Instance);
         var nextCitations = new HashSet<ChatTranscriptCitation>(ReferenceEqualityComparer.Instance);
         var nextActivities = new HashSet<ChatTranscriptToolActivity>(ReferenceEqualityComparer.Instance);
         var nextIds = new HashSet<Guid>();
         _byId.Clear();
+        _stepsByMessage.Clear();
+        _stepsByToggleKey.Clear();
         foreach (var message in messages)
         {
             nextIds.Add(message.Id);
@@ -75,6 +87,21 @@ internal sealed class ChatTranscriptBindings :
             nextAttachments.UnionWith(message.Attachments);
             nextCitations.UnionWith(message.Citations);
             nextActivities.UnionWith(message.ToolActivities);
+            if (message.ProgressSteps.Count > 0)
+            {
+                var scope = string.IsNullOrWhiteSpace(message.ScopeKey) ? message.Id.ToString("N") : message.ScopeKey;
+                var items = new ProgressStepItem[message.ProgressSteps.Count];
+                for (var i = 0; i < message.ProgressSteps.Count; i++)
+                {
+                    var step = message.ProgressSteps[i];
+                    var toggleKey = $"{scope}|{step.Id}";
+                    var item = new ProgressStepItem(toggleKey, step);
+                    items[i] = item;
+                    nextStepItems.Add(item);
+                    _stepsByToggleKey[toggleKey] = item;
+                }
+                _stepsByMessage[message.Id] = items;
+            }
             if (message.ToolActivities.Count > 0)
             {
                 if (!_activityDisclosures.TryGetValue(message.Id, out var state))
@@ -86,9 +113,12 @@ internal sealed class ChatTranscriptBindings :
         }
         foreach (var stale in _activityDisclosures.Keys.Where(id => !nextIds.Contains(id)).ToArray())
             _activityDisclosures.Remove(stale);
-        _progressExpanded.RemoveWhere(id => !nextIds.Contains(id));
+        // Prune only keys that are no longer in the live published set; surviving steps retain
+        // their exact monotonic OccurrenceKey even across repeated titles and 128-entry rollover.
+        _expandedProgressSteps.RemoveWhere(key => !_stepsByToggleKey.ContainsKey(key));
 
         _messages = nextMessages;
+        _stepItems = nextStepItems;
         _attachments = nextAttachments;
         _citations = nextCitations;
         _activities = nextActivities;
@@ -123,12 +153,15 @@ internal sealed class ChatTranscriptBindings :
         _retired = true;
         _published = [];
         _byId.Clear();
+        _stepsByMessage.Clear();
+        _stepsByToggleKey.Clear();
         _messages.Clear();
+        _stepItems.Clear();
         _attachments.Clear();
         _citations.Clear();
         _activities.Clear();
         _activityDisclosures.Clear();
-        _progressExpanded.Clear();
+        _expandedProgressSteps.Clear();
         NotifyAll();
     }
 
@@ -153,9 +186,12 @@ internal sealed class ChatTranscriptBindings :
         {
             var isUser = message.Role == MessageRole.User;
             var layout = new global::Haven.UI.ConversationMessageLayout(isUser);
-            var hasProgressHistory = !string.IsNullOrWhiteSpace(message.ProgressHistory);
-            var progressExpanded = hasProgressHistory && _progressExpanded.Contains(message.Id);
+            var progressSteps = _stepsByMessage.TryGetValue(message.Id, out var steps) ? steps : [];
+            var hasProgressSteps = progressSteps.Length > 0;
+            var hasActiveProgressStep = hasProgressSteps && progressSteps.Any(step => step.Step.IsActive);
+            var hasLegacyProgressHistory = !hasProgressSteps && !string.IsNullOrWhiteSpace(message.ProgressHistory);
             var hasLiveStage = !string.IsNullOrWhiteSpace(message.StageText);
+            var hasStandaloneLiveStage = hasLiveStage && !hasActiveProgressStep;
             var hasTools = message.ToolActivities.Count > 0;
             var activityExpanded = hasTools && _activityDisclosures.TryGetValue(message.Id, out var state) && state.Expanded(message.ToolActivities.Count);
             var activityOutcome = hasTools ? FormatActivityOutcome(message.ToolActivities) : string.Empty;
@@ -180,13 +216,12 @@ internal sealed class ChatTranscriptBindings :
                 "AvatarVisible" => message.AvatarVisible && !string.IsNullOrWhiteSpace(message.AvatarSource),
                 "AvatarSource" => message.AvatarSource ?? string.Empty,
                 "Content" => message.Content,
-                "HasProgressHistory" => hasProgressHistory,
-                "ProgressExpanded" => progressExpanded,
+                "HasProgressSteps" => hasProgressSteps,
+                "ProgressSteps" => progressSteps,
+                "HasLegacyProgressHistory" => hasLegacyProgressHistory,
                 "ProgressHistory" => message.ProgressHistory ?? string.Empty,
-                "ProgressToggleLabel" => progressExpanded ? "Hide progress" : "Show progress",
-                "ProgressIcon" => progressExpanded ? "icon:chevron-up" : "icon:chevron-down",
-                "ProgressAccessibleName" => progressExpanded ? "Hide progress" : "Show progress",
                 "HasLiveStage" => hasLiveStage,
+                "HasStandaloneLiveStage" => hasStandaloneLiveStage,
                 "HasStageIcon" => !string.IsNullOrWhiteSpace(message.StageIcon),
                 "StageIcon" => message.StageIcon ?? string.Empty,
                 "StageText" => message.StageText ?? string.Empty,
@@ -221,6 +256,28 @@ internal sealed class ChatTranscriptBindings :
                 "CanForget" => message.CanForget,
                 "HasRate" => !string.IsNullOrWhiteSpace(message.Rate),
                 "Rate" => message.Rate ?? string.Empty,
+                _ => null
+            };
+            return value is not null;
+        }
+
+        if (item is ProgressStepItem stepItem && _stepItems.Contains(stepItem))
+        {
+            var step = stepItem.Step;
+            var hasDetail = !string.IsNullOrWhiteSpace(step.Detail);
+            var expanded = hasDetail && _expandedProgressSteps.Contains(stepItem.ToggleKey);
+            value = path switch
+            {
+                "Id" => stepItem.ToggleKey,
+                "ToggleKey" => stepItem.ToggleKey,
+                "HasIcon" => !string.IsNullOrWhiteSpace(step.Icon),
+                "Icon" => step.Icon,
+                "Title" => step.Title,
+                "HasDetail" => hasDetail,
+                "Detail" => step.Detail,
+                "Expanded" => expanded,
+                "ChevronIcon" => expanded ? "icon:chevron-down" : "icon:chevron-right",
+                "AccessibleName" => (expanded ? "Collapse " : "Expand ") + step.Title,
                 _ => null
             };
             return value is not null;
@@ -274,23 +331,28 @@ internal sealed class ChatTranscriptBindings :
 
     public bool? IsActionAvailable(string command)
     {
-        if (command is ToggleProgressCommand or ToggleActivityCommand || ActionCommands.ContainsKey(command))
+        if (command is ToggleProgressStepCommand or ToggleActivityCommand || ActionCommands.ContainsKey(command))
             return !_retired;
         return null;
     }
 
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
-        if (_retired || parameter is not Guid messageId || !_byId.TryGetValue(messageId, out var message))
-            return ValueTask.CompletedTask;
+        if (_retired) return ValueTask.CompletedTask;
 
-        if (command == ToggleProgressCommand)
+        if (command == ToggleProgressStepCommand)
         {
-            if (string.IsNullOrWhiteSpace(message.ProgressHistory)) return ValueTask.CompletedTask;
-            if (!_progressExpanded.Add(messageId)) _progressExpanded.Remove(messageId);
+            if (parameter is not string toggleKey ||
+                !_stepsByToggleKey.TryGetValue(toggleKey, out var stepItem) ||
+                string.IsNullOrWhiteSpace(stepItem.Step.Detail))
+                return ValueTask.CompletedTask;
+            if (!_expandedProgressSteps.Add(toggleKey)) _expandedProgressSteps.Remove(toggleKey);
             NotifyAll();
             return ValueTask.CompletedTask;
         }
+
+        if (parameter is not Guid messageId || !_byId.TryGetValue(messageId, out var message))
+            return ValueTask.CompletedTask;
 
         if (command == ToggleActivityCommand)
         {

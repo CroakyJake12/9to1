@@ -34,6 +34,7 @@ public sealed class ChatExecutionTracker : IAsyncDisposable
 
     private readonly object _gate = new();
     private readonly List<ChatExecutionLogEntry> _log = [];
+    private long _nextLogSequence;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Func<ChatEtaRequest, CancellationToken, Task<string?>>? _etaProvider;
     private readonly Task _originalTimers;
@@ -67,7 +68,10 @@ public sealed class ChatExecutionTracker : IAsyncDisposable
         _stage = initialStage;
         _status = ChatExecutionStageText.Get(initialStage);
         _etaProvider = etaProvider;
-        _log.Add(new ChatExecutionLogEntry(_startedAt, initialStage, _status));
+        _log.Add(new ChatExecutionLogEntry(_startedAt, initialStage, _status)
+        {
+            OccurrenceSequence = ++_nextLogSequence
+        });
         MarkStageStart(initialStage);
         _originalTimers = RunTimersAsync(_lifetime.Token);
     }
@@ -121,7 +125,10 @@ public sealed class ChatExecutionTracker : IAsyncDisposable
                 stage,
                 _status,
                 TrimDetail(detail),
-                succeeded));
+                succeeded)
+            {
+                OccurrenceSequence = ++_nextLogSequence
+            });
             snapshot = CreateSnapshot(now);
         }
 
@@ -168,7 +175,10 @@ public sealed class ChatExecutionTracker : IAsyncDisposable
                 stage,
                 summary,
                 TrimDetail(detail),
-                succeeded));
+                succeeded)
+            {
+                OccurrenceSequence = ++_nextLogSequence
+            });
             snapshot = CreateSnapshot(now);
         }
 

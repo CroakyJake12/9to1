@@ -58,10 +58,12 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         RemediationCoordinator? remediations = null)
     {
         _collaborativeRoster = collaborativeRoster;
-        _clipboard = clipboard;
+        _clipboard = clipboard is null or Haven.Infrastructure.PlatformShellService
+            ? new AvaloniaTopLevelClipboardService(this, clipboard)
+            : clipboard;
         _teamEditor = teamEditor;
         _teamEditor?.SetConversationId(conversationId);
-        _controller = new ChatSpaceController(backend ?? throw new ArgumentNullException(nameof(backend)), clipboard, avatarResolver, remediations);
+        _controller = new ChatSpaceController(backend ?? throw new ArgumentNullException(nameof(backend)), _clipboard, avatarResolver, remediations);
         _readiness = readiness ?? throw new ArgumentNullException(nameof(readiness));
         _work = new(StopOriginalPresentationAsync, DetachOriginalPresentationAsync);
         _bindings = new ChatSpaceCuiBindings(
@@ -93,13 +95,21 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         controlRegistry.BindAuthoredControl("composer-mount", _ => _composerView);
         controlRegistry.BindAuthoredControl("permission-card-mount", _ => _permissionCard);
         if (_teamEditor is not null)
-            controlRegistry.BindAuthoredControl("team-editor-mount", _ => _teamEditor);
+            controlRegistry.BindAuthoredControl("team-editor-mount", _ =>
+            {
+                if (_teamEditor.Parent is Decorator decorator) decorator.Child = null;
+                else if (_teamEditor.Parent is ContentControl content) content.Content = null;
+                else if (_teamEditor.Parent is Panel panel) panel.Children.Remove(_teamEditor);
+                return _teamEditor;
+            });
+        InitializeModeExtensions();
         _host = new CuiSceneHost(controlRegistry);
         AutomationProperties.SetAutomationId(this, "ChatSpacePage");
         AutomationProperties.SetName(this, "Chat Space (CUI)");
         SizeChanged += (_, _) =>
         {
             _bindings.UpdateViewportWidth(Bounds.Width);
+            UpdateModeHeaderWidth(Bounds.Width);
             _transcriptView.SetCompactActions(Bounds.Width > 0 && Bounds.Width / Math.Max(0.5, _transcriptView.InterfaceScale) <= 640);
         };
         Content = _host;
@@ -189,6 +199,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
         {
             original.DemandPublication();
+            SyncModeAndRosterState(_controller.State);
             _bindings.Refresh();
             RefreshTranscript();
             _composerView.RefreshSurface();
@@ -213,6 +224,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
                 {
                     if (!IsCurrent(generation)) return;
+                    SyncModeAndRosterState(state);
                     _bindings.Refresh();
                     RefreshTranscript();
                     _composerView.RefreshSurface();
@@ -318,12 +330,28 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             case "chat.send-collaborative":
                 {
                     var collaboration = await ResolveCollaborativeRosterAsync(parameter, token).ConfigureAwait(false);
-                    IReadOnlyList<string>? directed = parameter is string text && text.Trim().Length > 0
-                        ? text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                        : null;
+                    var (directed, toAll) = ResolveCollaborativeTargets(collaboration, parameter);
                     await original.AwaitAsync(InvokeOriginalSource(() =>
-                        _controller.SendCollaborativeAsync(collaboration, directed, directed is null, token))).ConfigureAwait(false);
+                        _controller.SendCollaborativeAsync(collaboration, directed, toAll, token))).ConfigureAwait(false);
                 }
+                break;
+            case "chat.set-mode" when parameter is string modeKey:
+                await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() => ApplyConversationMode(modeKey))).GetTask()).ConfigureAwait(false);
+                break;
+            case "chat.toggle-roster":
+                await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() =>
+                {
+                    _rosterOpen = !_rosterOpen;
+                    _bindings.Refresh();
+                    if (_rosterOpen && _activeRoster is null && _rosterConversationId is not null)
+                        _ = RefreshActiveRosterAsync(_rosterConversationId);
+                })).GetTask()).ConfigureAwait(false);
+                break;
+            case "chat.toggle-advanced-editor":
+                await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() => { _advancedEditorOpen = !_advancedEditorOpen; _bindings.Refresh(); })).GetTask()).ConfigureAwait(false);
+                break;
+            case "chat.insert-mention" when parameter is string participantId:
+                await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() => InsertMention(participantId))).GetTask()).ConfigureAwait(false);
                 break;
             case "chat.execute-assignment":
                 {
@@ -489,7 +517,10 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 ShowBranch: true, CanBranch: canBranch && !message.IsStreaming,
                 ShowSources: false, CanSources: false,
                 ShowDelete: true, CanDelete: canDelete && !message.IsStreaming,
-                ShowForget: true, CanForget: canForget && !message.IsStreaming);
+                ShowForget: true, CanForget: canForget && !message.IsStreaming)
+            {
+                ScopeKey = $"team:{_bindings.Snapshot.Conversation?.Id:N}:{_bindings.Snapshot.Conversation?.CurrentBranchId:N}:{message.Id:N}:{speaker}"
+            };
         }
         _transcriptView.SetMessages(projected);
     }
@@ -515,13 +546,56 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     {
         if (request.Request.Action != CuiMarkdownCodeAction.Copy || string.IsNullOrEmpty(request.Request.Code))
             return;
-        if (_clipboard is { } service)
+        _ = CopyCodeAsync(request.Request.Code);
+    }
+
+    private async Task CopyCodeAsync(string code)
+    {
+        try
         {
-            _ = service.SetClipboardTextAsync(request.Request.Code, CancellationToken.None);
-            return;
+            if (_clipboard is { } service)
+                await service.SetClipboardTextAsync(code, CancellationToken.None).ConfigureAwait(false);
         }
-        if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
-            _ = clipboard.SetTextAsync(request.Request.Code);
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            System.Diagnostics.Debug.WriteLine("Team Chat code copy failed: " + error.Message);
+        }
+    }
+
+    /// <summary>Bridges <see cref="IPlatformShellService"/> clipboard operations to this control's
+    /// live Avalonia <see cref="TopLevel.Clipboard"/> instead of the no-op infrastructure stub,
+    /// throwing truthfully when no native clipboard exists so callers never announce fake success.</summary>
+    private sealed class AvaloniaTopLevelClipboardService(Control owner, IPlatformShellService? fallback) : IPlatformShellService
+    {
+        public Task OpenExternalAsync(string url, CancellationToken cancellationToken) =>
+            fallback is not null
+                ? fallback.OpenExternalAsync(url, cancellationToken)
+                : throw new NotSupportedException("Opening external links is unavailable in this host.");
+
+        public Task<string> GetClipboardTextAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Dispatcher.UIThread.InvokeAsync<Task<string>>(async () =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var clipboard = TopLevel.GetTopLevel(owner)?.Clipboard
+                    ?? throw new NotSupportedException("Clipboard access is unavailable in this host.");
+                return await Avalonia.Input.Platform.ClipboardExtensions.TryGetTextAsync(clipboard)
+                    ?? string.Empty;
+            }).GetTask().Unwrap();
+        }
+
+        public Task SetClipboardTextAsync(string text, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Dispatcher.UIThread.InvokeAsync<Task>(async () =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var clipboard = TopLevel.GetTopLevel(owner)?.Clipboard
+                    ?? throw new NotSupportedException("Clipboard access is unavailable in this host.");
+                await clipboard.SetTextAsync(text ?? string.Empty);
+            }).GetTask().Unwrap();
+        }
     }
 
     private void OnBindingsPropertyChanged(object? sender, PropertyChangedEventArgs args) =>
@@ -565,6 +639,11 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         _controller.StateChanged -= OnControllerStateChanged;
         _bindings.PropertyChanged -= OnBindingsPropertyChanged;
         _transcriptView.CodeActionRequested -= OnTranscriptCodeActionRequested;
+        if (_teamEditor is not null)
+        {
+            _teamEditor.TeamSaved -= OnTeamRosterSaved;
+            _teamEditor.TeamDeleted -= OnTeamRosterDeleted;
+        }
         // Start the shared child closes now (withdraw producers and detach watchers); the
         // parent joins these exact tasks during detach.
         try { _transcriptClose = _transcriptView.CloseAsync(); }

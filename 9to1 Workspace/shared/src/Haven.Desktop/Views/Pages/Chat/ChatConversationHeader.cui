@@ -9,6 +9,9 @@
     <Action name="ResumeTask" command="chat.header.task-resume" parameter="{Binding Header.TaskTarget}" />
     <Action name="EndPass" command="chat.header.task-end-pass" parameter="{Binding Header.TaskTarget}" />
     <Action name="ClosePanel" command="chat.header.close-panel" parameter="{Binding Header.Target}" />
+    <Action name="ModeSingle" command="chat.header.mode-single" parameter="{Binding Header.Target}" />
+    <Action name="ModeTeam" command="chat.header.mode-team" parameter="{Binding Header.Target}" />
+    <Action name="ModeSwarm" command="chat.header.mode-swarm" parameter="{Binding Header.Target}" />
   </Actions>
   <Container id="chat-conversation-header" Type="Vertical Stack" VerticalAlignment="Center" OwnsBackdrop="True" Background="{Resource CuiTransparentBrush}" CellGap="0">
     <Container id="chat-conversation-heading" Type="Grid" MinHeight="24" VerticalAlignment="Center" ColumnSizes="{Binding Header.Columns}" RowSizes="{Binding Header.Rows}" CellGap="8">
@@ -16,7 +19,16 @@
         <Text id="chat-conversation-title" Text="{Binding Header.Title}" FontSize="17" FontRole="SectionTitle" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxLines="1" Tooltip="{Binding Header.Title}" AccessibleName="Conversation title" />
         <Text id="chat-conversation-model" IsVisible="{Binding Header.ShowModel}" Text="{Binding Header.Model}" FontSize="12" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Selected model for future messages" />
       </Container>
-      <Container id="chat-conversation-controls" Type="Wrap" Column="{Binding Header.ControlsColumn}" Row="{Binding Header.ControlsRow}" CellGap="8" VerticalAlignment="Center">
+      <Container id="chat-conversation-mode-slot" Column="{Binding Header.ModeColumn}" Row="{Binding Header.ModeRow}" Type="Vertical Stack" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <If Condition="{Binding Header.ShowModeSwitcher}">
+          <Container id="chat-conversation-mode-switcher" Type="Horizontal Stack" CellGap="2" Padding="3" Margin="6 0" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" HorizontalAlignment="Center" VerticalAlignment="Center" AccessibleName="Conversation mode">
+            <Button id="chat-mode-single" Action="ModeSingle" Content="Single Model" Selected="{Binding Header.ModeIsSingleModel}" SelectionRole="Navigation" Interactive="{Binding Header.CanSwitchMode}" MinHeight="28" Padding="11 4" CornerRadius="11" FontSize="12" FontWeight="600" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" AccessibleName="Single Model mode" Tooltip="Chat with one model" />
+            <Button id="chat-mode-team" Action="ModeTeam" Content="Team" Selected="{Binding Header.ModeIsTeam}" SelectionRole="Navigation" Interactive="{Binding Header.CanSwitchMode}" MinHeight="28" Padding="11 4" CornerRadius="11" FontSize="12" FontWeight="600" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" AccessibleName="Team mode" Tooltip="Collaborate with a peer group of assistants" />
+            <Button id="chat-mode-swarm" Action="ModeSwarm" Content="Swarm" Selected="{Binding Header.ModeIsSwarm}" SelectionRole="Navigation" Interactive="{Binding Header.CanSwitchMode}" MinHeight="28" Padding="11 4" CornerRadius="11" FontSize="12" FontWeight="600" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" AccessibleName="Swarm mode" Tooltip="Coordinate worker assistants under one lead coordinator" />
+          </Container>
+        </If>
+      </Container>
+      <Container id="chat-conversation-controls" Type="Wrap" Column="{Binding Header.ControlsColumn}" Row="{Binding Header.ControlsRow}" CellGap="8" HorizontalAlignment="Right" VerticalAlignment="Center">
         <Container id="chat-conversation-temporary-group" Type="Horizontal Stack" CellGap="10" Margin="0 0 8 0" VerticalAlignment="Center" IsVisible="{Binding Header.TemporaryAvailable}">
           <Text id="chat-conversation-temporary-label" Text="Temporary" FontSize="13" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
           <Input id="chat-conversation-temporary" Type="Switch" Content="Temporary" Checked="{Binding Header.Temporary}" Action="Temporary" IsVisible="{Binding Header.TemporaryAvailable}" Interactive="{Binding Header.CanToggleTemporary}" AccessibleName="{Binding Header.TemporaryAccessibleName}" Tooltip="Temporary Chat changes only after its owning conversation accepts the request" />

@@ -22,7 +22,7 @@ internal sealed partial class ChatHavenScene
     internal global::Haven.UI.Components.NativeHost? TranscriptHost { get; private set; }
     internal Container ConversationViewport { get; private set; } = null!;
     internal Container ConversationBody { get; private set; } = null!;
-    private double _readingClearance = 108d;
+    private double _readingClearance = 12d;
     internal void UseHostModelPicker() => _headerBindings.UseHostModelPicker();
     internal Task HeaderInitialization => _headerInitialization!;
     internal bool IsFollowingLatest => TranscriptView?.IsFollowingLatest ?? ChatTranscriptScrollPolicy.ShouldFollow(
@@ -73,6 +73,19 @@ internal sealed partial class ChatHavenScene
         _headerBindings.Refresh();
     }
 
+    internal void BindHeaderModeSwitcher(ChatConversationMode current,
+        Func<object, ChatConversationMode, ValueTask> onModeSelected, bool canSwitch = true)
+    {
+        _headerBindings.ModeSelected = onModeSelected;
+        _headerBindings.SetModeSwitcher(available: true, current, canSwitch);
+    }
+
+    internal void ClearHeaderModeSwitcher()
+    {
+        _headerBindings.ModeSelected = null;
+        _headerBindings.SetModeSwitcher(available: false, ChatConversationMode.SingleModel, canSwitch: false);
+    }
+
     internal void BindScopedTaskSummary(Func<TaskExecutionSnapshot?> read) => _headerBindings.BindScopedTaskSummary(read);
 
     internal void BindTaskWorkspaceNavigation(Func<TaskExecutionSnapshot, ValueTask> open)
@@ -100,19 +113,13 @@ internal sealed partial class ChatHavenScene
     {
         if (_headerClose is not null) return;
         var bounds = _content is null ? ConversationViewport.Bounds : ConversationBody.Bounds;
-        // Reserve ordinary expansion once. Only genuinely taller drafts and
-        // recovery panels need more scroll range below the last response.
-        var footer = ComposerHost.Parent!.Bounds;
-        var clearance = Math.Max(108d, Math.Ceiling(footer.Height + 12d));
+        // Footer sits in Grid Row 1 below ConversationViewport, so the transcript only needs a
+        // light bottom margin instead of reserving the full composer height.
+        var clearance = 12d;
         if (_readingClearance != clearance)
         {
             _readingClearance = clearance;
             TranscriptView?.SetReadingInset(clearance);
-            // Both the welcome block and composer are centred independently.
-            // Move the welcome block up as language controls or a draft expand.
-            if (EmptyState is { } empty)
-                empty.SetValue(HavenProperties.Margin, HavenThickness.Zero with
-                    { Bottom = HavenLength.Px(Math.Max(212, clearance + 96)) });
         }
         // A restored tab can publish its history before its first finite
         // measure. Use the measured tail once, then respect manual scrolling.
