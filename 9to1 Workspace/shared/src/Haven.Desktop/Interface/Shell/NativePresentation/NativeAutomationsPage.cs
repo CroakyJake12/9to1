@@ -455,10 +455,10 @@ internal sealed class NativeAutomationsPage : ContentControl, IDisposable,
             if (!recorded) status += " This result was not recorded in this view's history.";
             _scene.SetStatus(status, !result.Succeeded);
         }
-        catch (Exception error)
+        catch (Exception testError)
         {
-            RequireOriginal().Retain(error);
-            if (IsCurrent()) _scene.SetStatus("The graph test or its history could not be confirmed: " + error.Message, true);
+            RequireOriginal().Retain(testError);
+            if (IsCurrent()) _scene.SetStatus("The graph test or its history could not be confirmed: " + testError.Message, true);
         }
     }
 
