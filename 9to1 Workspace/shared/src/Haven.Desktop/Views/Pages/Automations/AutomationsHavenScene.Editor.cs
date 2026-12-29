@@ -35,6 +35,71 @@ internal sealed partial class AutomationsHavenScene
     private Guid? _inspectedNodeId;
     private bool _suppressGraphChanges;
     private bool _graphLoadFailed;
+    // A local editor witness, not a definition/store revision or an execution
+    // grant. Reopening even the same workflow starts a different editor epoch.
+    private long _editorEpoch, _editorContentRevision, _aiInstructionRevision;
+
+    internal sealed record EditorWorkObservation(long Epoch, long ContentRevision, long AiInstructionRevision,
+        NodeEditorDocument Document, long DocumentRevision, ReusableTaskDefinition? Workflow,
+        string NameText, string GoalText, string RulesText, string AiText, string Instructions,
+        string GraphJson, AutomationGraphDefinition Graph);
+
+    internal bool IsEditorVisible => !_disposed &&
+        EditorLayer.GetValue(HavenProperties.Visibility) == HavenVisibility.Visible;
+
+    private void AdvanceEditorEpoch() => Interlocked.Increment(ref _editorEpoch);
+    private void OnEditorMetadataChanged(object? sender, EventArgs e) =>
+        Interlocked.Increment(ref _editorContentRevision);
+    private void OnAiInstructionChanged(object? sender, EventArgs e) =>
+        Interlocked.Increment(ref _aiInstructionRevision);
+
+    internal bool IsCurrentEditorWork(EditorWorkObservation observed, bool includeAiInstruction = false) =>
+        IsEditorVisible && observed.Epoch == Volatile.Read(ref _editorEpoch) &&
+        observed.ContentRevision == Volatile.Read(ref _editorContentRevision) &&
+        ReferenceEquals(_editingWorkflow, observed.Workflow) &&
+        ReferenceEquals(_graphEditor.Document, observed.Document) &&
+        _graphEditor.Document.Revision == observed.DocumentRevision &&
+        string.Equals(_nameInput.Text, observed.NameText, StringComparison.Ordinal) &&
+        string.Equals(_goalInput.Text, observed.GoalText, StringComparison.Ordinal) &&
+        string.Equals(_rulesInput.Text, observed.RulesText, StringComparison.Ordinal) &&
+        (!includeAiInstruction || observed.AiInstructionRevision == Volatile.Read(ref _aiInstructionRevision) &&
+            string.Equals(_aiInput.Text, observed.AiText, StringComparison.Ordinal));
+
+    internal bool TryCaptureEditorWork(out EditorWorkObservation? observed, out string? error)
+    {
+        observed = null; error = null;
+        if (!IsEditorVisible) { error = "The original graph editor is no longer open."; return false; }
+        var epoch = Volatile.Read(ref _editorEpoch);
+        var contentRevision = Volatile.Read(ref _editorContentRevision);
+        var aiRevision = Volatile.Read(ref _aiInstructionRevision);
+        var document = _graphEditor.Document;
+        var workflow = _editingWorkflow;
+        var name = _nameInput.Text;
+        var goal = _goalInput.Text;
+        var rules = _rulesInput.Text;
+        var ai = _aiInput.Text;
+        var instructions = BuildInstructions();
+        if (!TryGetGraph(out var validated, out error)) return false;
+        // Freeze the validated graph once with its existing canonical codec.
+        // The local test/proposal and journal refer to these same captured
+        // bytes/graph, never a later mutable editor or replacement metadata.
+        var graphJson = AutomationGraphCodec.Serialize(validated);
+        if (!AutomationGraphCodec.TryDeserialize(graphJson, out var capturedGraph))
+        {
+            error = "The validated graph could not be captured.";
+            return false;
+        }
+        var candidate = new EditorWorkObservation(epoch, contentRevision, aiRevision,
+            document, document.Revision, workflow, name, goal, rules, ai, instructions,
+            graphJson, capturedGraph);
+        if (!IsCurrentEditorWork(candidate, includeAiInstruction: true))
+        {
+            error = "The original graph editor changed while capturing the operation.";
+            return false;
+        }
+        observed = candidate;
+        return true;
+    }
 
     public event EventHandler? BackRequested;
     public event EventHandler? SaveRequested;
@@ -148,6 +213,9 @@ internal sealed partial class AutomationsHavenScene
         _nameInput = NewInput("Automations.Editor.Name", "Workflow name", false);
         _goalInput = NewInput("Automations.Editor.Goal", "Desired outcome", true);
         _rulesInput = NewInput("Automations.Editor.Rules", "Rules that must be followed", true);
+        _nameInput.TextChanged += OnEditorMetadataChanged;
+        _goalInput.TextChanged += OnEditorMetadataChanged;
+        _rulesInput.TextChanged += OnEditorMetadataChanged;
         inspector.Add(Field("Name", _nameInput));
         inspector.Add(Field("Goal", _goalInput));
         inspector.Add(Field("Rules", _rulesInput));
@@ -157,6 +225,7 @@ internal sealed partial class AutomationsHavenScene
         ai.SetValue(HavenProperties.Background, "SurfaceRaised");
         ai.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         _aiInput = NewInput("Automations.Editor.AiInstruction", "Describe a typed graph edit", true);
+        _aiInput.TextChanged += OnAiInstructionChanged;
         _aiInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(44));
         ai.Add(_aiInput);
         var applyAi = ActionButton("Automations.Editor.AiApply", "Edit with 9to1", ButtonVariant.Secondary, (_, _) =>
@@ -221,6 +290,7 @@ internal sealed partial class AutomationsHavenScene
 
     public void ShowEditor(ReusableTaskDefinition? workflow)
     {
+        AdvanceEditorEpoch();
         _editingWorkflow = workflow;
         _editorTitle.Content = _definitionWriteRefusal is not null
             ? workflow is null ? "Test unsaved graph" : "Inspect workflow"
@@ -262,6 +332,9 @@ internal sealed partial class AutomationsHavenScene
     public void ApplyAiGraph(AutomationGraphDefinition graph, string status)
     {
         ArgumentNullException.ThrowIfNull(graph);
+        // The actual direct Document replacement does not raise
+        // DocumentChanged. Invalidate any previously captured editor work.
+        Interlocked.Increment(ref _editorContentRevision);
         _suppressGraphChanges = true;
         try
         {
@@ -358,6 +431,7 @@ internal sealed partial class AutomationsHavenScene
     private void OnGraphDocumentChanged(NodeEditorDocument document)
     {
         if (_suppressGraphChanges) return;
+        Interlocked.Increment(ref _editorContentRevision);
         _graphLoadFailed = false;
         _editingGraph = AutomationGraphEditorAdapter.FromEditor(document, _editingGraph);
         RefreshDiagnostics();
@@ -699,6 +773,10 @@ internal sealed partial class AutomationsHavenScene
     {
         _graphEditor.DocumentChanged -= OnGraphDocumentChanged;
         _graphEditor.SelectionChanged -= OnGraphSelectionChanged;
+        if (_nameInput is not null) _nameInput.TextChanged -= OnEditorMetadataChanged;
+        if (_goalInput is not null) _goalInput.TextChanged -= OnEditorMetadataChanged;
+        if (_rulesInput is not null) _rulesInput.TextChanged -= OnEditorMetadataChanged;
+        if (_aiInput is not null) _aiInput.TextChanged -= OnAiInstructionChanged;
         if (_nodeSearchInput is not null) _nodeSearchInput.Invalidated -= OnNodeSearchInvalidated;
     }
 }

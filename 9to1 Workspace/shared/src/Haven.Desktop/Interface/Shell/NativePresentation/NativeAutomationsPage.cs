@@ -27,6 +27,10 @@ internal sealed class NativeAutomationsPage : ContentControl, IDisposable
     private readonly IAutomationGraphAiEditor? _graphAiEditor;
     private readonly ReusableDeviceWorkflowRunner? _workflowRunner;
     private readonly IVersionedSettingsStore? _historySettings;
+    // The actual production shell supplies its original local history owner.
+    // An opportunistic compatibility fallback is not an admitted Test journal.
+    private readonly IVersionedSettingsStore? _originalTestHistorySettings;
+    private sealed record OriginalTestHistoryAdmission(IVersionedSettingsStore Owner, Guid? ContainerId);
     private readonly AutomationsHavenScene _scene;
     private readonly HavenSceneControl _sceneHost;
     private readonly CancellationTokenSource _lifetime = new();
@@ -36,6 +40,7 @@ internal sealed class NativeAutomationsPage : ContentControl, IDisposable
     private bool _refreshing;
     private bool _refreshPending;
     private bool _disposed;
+    private long _editorMountEpoch, _testSequence, _aiProposalSequence;
     private IReadOnlyList<ReusableTaskDefinition> _workflows = [];
     private IReadOnlyList<AutomationDefinition> _scheduled = [];
 
@@ -52,6 +57,7 @@ internal sealed class NativeAutomationsPage : ContentControl, IDisposable
         _containerId = containerId;
         _startOneTimeTask = startOneTimeTask ?? throw new ArgumentNullException(nameof(startOneTimeTask));
         _runTask = runTask ?? throw new ArgumentNullException(nameof(runTask));
+        _originalTestHistorySettings = versionedSettings;
         _historySettings = versionedSettings ?? Haven.Desktop.App.Services?.GetService(typeof(IVersionedSettingsStore)) as IVersionedSettingsStore;
         _deviceActions = Haven.Desktop.App.Services?.GetService(typeof(DeviceActionRouter)) as DeviceActionRouter;
         _graphAiEditor = Haven.Desktop.App.Services?.GetService(typeof(IAutomationGraphAiEditor)) as IAutomationGraphAiEditor;
@@ -80,6 +86,7 @@ internal sealed class NativeAutomationsPage : ContentControl, IDisposable
         _scene.TestGraphRequested += OnTestGraphRequested;
         _scene.AiEditRequested += OnAiEditRequested;
         AttachedToVisualTree += OnAttached;
+        DetachedFromVisualTree += OnDetached;
     }
 
     internal AutomationsHavenScene Scene => _scene;
@@ -87,9 +94,17 @@ internal sealed class NativeAutomationsPage : ContentControl, IDisposable
 
     private async void OnAttached(object? sender, VisualTreeAttachmentEventArgs e)
     {
+        Interlocked.Increment(ref _editorMountEpoch);
         await LoadDeviceCapabilityAsync();
         await RefreshAsync();
     }
+
+    private void OnDetached(object? sender, VisualTreeAttachmentEventArgs e) =>
+        Interlocked.Increment(ref _editorMountEpoch);
+
+    private bool IsCurrentEditorMount(long epoch) => !_disposed && !_lifetime.IsCancellationRequested &&
+        epoch == Volatile.Read(ref _editorMountEpoch) && this.IsAttachedToVisualTree() && IsEffectivelyVisible &&
+        ReferenceEquals(Content, _sceneHost) && ReferenceEquals(_sceneHost.Root, _scene.Root);
 
     private void OnRefreshRequested(object? sender, EventArgs e) => _ = RefreshAsync();
     private void OnOpenTasksRequested(object? sender, EventArgs e) => _ = OpenTasksAsync();
@@ -206,74 +221,118 @@ internal sealed class NativeAutomationsPage : ContentControl, IDisposable
         }
     }
 
-    private void OpenWorkflow(Guid id)
+    private bool OpenWorkflow(Guid id)
     {
         var workflow = _workflows.FirstOrDefault(item => item.Id == id);
         if (workflow is null)
         {
             _scene.SetStatus("That workflow no longer exists. Refresh Automations and try again.", true);
-            return;
+            return false;
         }
         _scene.ShowEditor(workflow);
+        return ReferenceEquals(_scene.EditingWorkflow, workflow);
     }
 
     private async Task TestWorkflowAsync(Guid id)
     {
-        OpenWorkflow(id);
-        if (_scene.EditingWorkflow?.Id == id) await TestEditorAsync();
+        if (OpenWorkflow(id)) await TestEditorAsync();
     }
 
     private async Task TestEditorAsync()
     {
-        if (!_scene.TryGetGraph(out var graph, out var error))
+        var mountEpoch = Volatile.Read(ref _editorMountEpoch);
+        if (!IsCurrentEditorMount(mountEpoch) || !_scene.IsEditorVisible) return;
+        if (!_scene.TryCaptureEditorWork(out var observed, out var error) || observed is null)
         {
-            _scene.SetStatus(error ?? "The graph is not ready to test.", true);
+            if (IsCurrentEditorMount(mountEpoch) && _scene.IsEditorVisible)
+                _scene.SetStatus(error ?? "The graph is not ready to test.", true);
             return;
         }
-        if (graph.Nodes.Count == 0)
+        if (observed.Graph.Nodes.Count == 0)
         {
             _scene.SetStatus("Add at least one node before testing this workflow.", true);
             return;
         }
-        _scene.SetStatus("Running non-destructive graph test…");
-        var result = await AutomationGraphTestRunner.RunAsync(graph, _lifetime.Token);
-        var graphJson = AutomationGraphCodec.Serialize(graph);
+        var sequence = Interlocked.Increment(ref _testSequence);
+        bool IsCurrent() => IsCurrentEditorMount(mountEpoch) &&
+            sequence == Volatile.Read(ref _testSequence) && _scene.IsCurrentEditorWork(observed);
+        // The complete metadata belongs to the graph that the user actually
+        // submitted to the local Test, not whatever editor exists at return.
+        var existing = observed.Workflow;
         var now = DateTimeOffset.UtcNow;
-        var existing = _scene.EditingWorkflow;
+        var name = observed.NameText.Trim();
         var draft = new ReusableTaskDefinition(
             existing?.Id ?? Guid.Empty,
-            string.IsNullOrWhiteSpace(_scene.WorkflowName) ? "Unsaved workflow" : _scene.WorkflowName,
-            _scene.WorkflowGoal,
-            _scene.BuildInstructions(),
-            _containerId,
+            string.IsNullOrWhiteSpace(name) ? "Unsaved workflow" : name,
+            observed.GoalText.Trim(),
+            observed.Instructions,
+            existing is null ? _containerId : existing.ContainerId,
             true,
             existing?.CreatedAt ?? now,
             now,
-            graphJson);
-        await RecordGraphHistoryAsync(draft, graphJson, result);
+            observed.GraphJson);
+        // Global reusable items can be displayed from a container dashboard.
+        // That does not assign their Test history to this container or grant a
+        // new journal owner. Only the explicit original local history scope
+        // can retain an accepted snapshot after the editor is withdrawn.
+        OriginalTestHistoryAdmission? history = _originalTestHistorySettings is { } owner &&
+            ReferenceEquals(owner, _historySettings) && draft.ContainerId == _containerId &&
+            (existing is null || existing.Id != Guid.Empty)
+            ? new(owner, _containerId) : null;
+
+        if (!IsCurrent()) return;
+        _scene.SetStatus("Running non-destructive graph test…");
+        if (!IsCurrent()) return;
+        var result = await AutomationGraphTestRunner.RunAsync(observed.Graph, _lifetime.Token);
+        if (_disposed || _lifetime.IsCancellationRequested) return;
+        if (result.Mode != AutomationGraphRunMode.Test)
+        {
+            if (IsCurrent()) _scene.SetStatus("The result did not acknowledge a local graph test. No test history was recorded.", true);
+            return;
+        }
+        var recorded = history is not null &&
+            await RecordGraphHistoryAsync(draft, observed.GraphJson, result, history);
+        // Recording the actual captured result does not grant permission to
+        // paint it on a replacement editor, another mount or a newer Test.
+        if (!IsCurrent()) return;
         _scene.SetGraphTestResult(result);
-        _scene.SetStatus(result.Succeeded
+        if (!IsCurrent()) return;
+        var status = result.Succeeded
             ? $"Test passed: {result.Trace.Count} node{(result.Trace.Count == 1 ? string.Empty : "s")} traced without external side effects."
-            : result.FailureMessage ?? result.ValidationIssues.FirstOrDefault()?.Message ?? "Graph test failed.",
-            !result.Succeeded);
+            : result.FailureMessage ?? result.ValidationIssues.FirstOrDefault()?.Message ?? "Graph test failed.";
+        if (!recorded) status += " This result was not recorded in this view's history.";
+        _scene.SetStatus(status, !result.Succeeded);
     }
 
     private async Task ApplyAiEditAsync(string instruction)
     {
+        var mountEpoch = Volatile.Read(ref _editorMountEpoch);
+        if (!IsCurrentEditorMount(mountEpoch) || !_scene.IsEditorVisible) return;
         if (_graphAiEditor is null)
         {
             _scene.SetStatus("The Automation graph AI editor is unavailable in this host.", true);
             return;
         }
-        if (!_scene.TryGetGraph(out var current, out var validationError))
+        if (!_scene.TryCaptureEditorWork(out var observed, out var validationError) || observed is null)
         {
-            _scene.SetStatus(validationError ?? "Fix the current graph before applying an AI edit.", true);
+            if (IsCurrentEditorMount(mountEpoch) && _scene.IsEditorVisible)
+                _scene.SetStatus(validationError ?? "Fix the current graph before applying an AI edit.", true);
             return;
         }
+        if (!string.Equals(observed.AiText.Trim(), instruction, StringComparison.Ordinal)) return;
+        var sequence = Interlocked.Increment(ref _aiProposalSequence);
+        bool IsCurrent() => IsCurrentEditorMount(mountEpoch) &&
+            sequence == Volatile.Read(ref _aiProposalSequence) &&
+            _scene.IsCurrentEditorWork(observed, includeAiInstruction: true);
+        if (!IsCurrent()) return;
         _scene.SetStatus("Asking 9to1 for a typed graph edit…");
         try
         {
-            var result = await _graphAiEditor.ProposeEditAsync(current, instruction, _lifetime.Token);
+            if (!IsCurrent()) return;
+            var result = await _graphAiEditor.ProposeEditAsync(observed.Graph, instruction, _lifetime.Token);
+            // A newer proposal, local edit, text change, Back/reopen or detached
+            // mount withdraws this presentation, even when the same ID returns.
+            if (!IsCurrent()) return;
             if (!result.Succeeded || result.Graph is null)
             {
                 _scene.SetStatus(result.Status, true);
@@ -286,7 +345,7 @@ internal sealed class NativeAutomationsPage : ContentControl, IDisposable
         }
         catch (Exception ex)
         {
-            _scene.SetStatus("The graph edit failed: " + ex.Message, true);
+            if (IsCurrent()) _scene.SetStatus("The graph edit failed: " + ex.Message, true);
         }
     }
 
@@ -442,15 +501,37 @@ internal sealed class NativeAutomationsPage : ContentControl, IDisposable
         finally { _historyGate.Release(); }
     }
 
-    private async Task RecordGraphHistoryAsync(ReusableTaskDefinition workflow, string graphJson, AutomationGraphRunResult result)
+    private async Task<bool> RecordGraphHistoryAsync(ReusableTaskDefinition workflow, string graphJson,
+        AutomationGraphRunResult result, OriginalTestHistoryAdmission? testAdmission = null)
     {
+        bool IsCurrentTestOwner() => testAdmission is not null && !_disposed && !_lifetime.IsCancellationRequested &&
+            result.Mode == AutomationGraphRunMode.Test && testAdmission.ContainerId == _containerId &&
+            workflow.ContainerId == testAdmission.ContainerId &&
+            ReferenceEquals(testAdmission.Owner, _originalTestHistorySettings) &&
+            ReferenceEquals(testAdmission.Owner, _historySettings);
+        if (testAdmission is not null && !IsCurrentTestOwner()) return false;
         await EnsureHistoryLoadedAsync(_lifetime.Token);
+        if (testAdmission is not null && !IsCurrentTestOwner()) return false;
         var entry = AutomationGraphHistoryJournal.Capture(workflow.Id, workflow.ContainerId, workflow.Name, workflow.Instruction, graphJson, result);
         await _historyGate.WaitAsync(_lifetime.Token);
         try
         {
+            if (testAdmission is not null)
+            {
+                if (!IsCurrentTestOwner()) return false;
+                // Publish only the actual acknowledged original Test journal
+                // write. A failed write is not substituted by an in-memory
+                // append that a later operation could blindly persist.
+                var next = AutomationGraphHistoryJournal.Append(_history, entry);
+                await testAdmission.Owner.SetAsync(GraphHistorySettingsKey, next, _lifetime.Token);
+                _history = next;
+                return true;
+            }
+
+            // Existing explicit Run history semantics remain unchanged.
             _history = AutomationGraphHistoryJournal.Append(_history, entry);
             if (_historySettings is not null) await _historySettings.SetAsync(GraphHistorySettingsKey, _history, _lifetime.Token);
+            return true;
         }
         finally { _historyGate.Release(); }
     }
@@ -490,7 +571,9 @@ internal sealed class NativeAutomationsPage : ContentControl, IDisposable
         if (_disposed) return;
         _disposed = true;
         _lifetime.Cancel();
+        Interlocked.Increment(ref _editorMountEpoch);
         AttachedToVisualTree -= OnAttached;
+        DetachedFromVisualTree -= OnDetached;
         _scene.RefreshRequested -= OnRefreshRequested;
         _scene.OpenTasksRequested -= OnOpenTasksRequested;
         _scene.NewWorkflowRequested -= OnNewWorkflowRequested;

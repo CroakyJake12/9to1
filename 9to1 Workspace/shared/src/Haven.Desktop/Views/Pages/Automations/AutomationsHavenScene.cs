@@ -107,6 +107,7 @@ internal sealed partial class AutomationsHavenScene : IDisposable
 
     public void ShowDashboard()
     {
+        AdvanceEditorEpoch();
         CloseNodePicker();
         SetVisible(EditorLayer, false);
         SetVisible(DashboardLayer, true);
@@ -423,6 +424,7 @@ internal sealed partial class AutomationsHavenScene : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        AdvanceEditorEpoch();
         SearchInput.Invalidated -= OnSearchInvalidated;
         DisposeEditor();
     }
