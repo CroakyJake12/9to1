@@ -21,6 +21,8 @@ internal sealed partial class WordWriteHavenScene
 
     private Container? _formPanel;
     private Container? _formLayer;
+    private sealed record FindFormDismissalOwner(Container Layer, WriteDocumentEditor Editor);
+    private FindFormDismissalOwner? _findFormDismissalOwner;
     private Input? _formNameInput;
     internal string? ProposedFileName => _formNameInput?.Text;
     private Select? _formDestinationSelect;
@@ -212,6 +214,7 @@ internal sealed partial class WordWriteHavenScene
 
     private void CloseForm()
     {
+        _findFormDismissalOwner = null;
         DocumentSurface.KeyboardNavigationSuspended = false;
         if (_formLayer is { } layer) layer.Parent?.Remove(layer);
         _formLayer = null;
@@ -228,7 +231,28 @@ internal sealed partial class WordWriteHavenScene
     internal void CloseFormForTest() => CloseForm();
 
     /// <summary>Escape path for anchored forms: identical to Cancel, document unchanged.</summary>
-    internal void CancelForm() => OwnOriginalCallback(CloseForm);
+    internal void CancelForm()
+    {
+        if (_findFormDismissalOwner is { } owner)
+            OwnOriginalCallback(() => CloseFindForm(owner));
+        else
+            OwnOriginalCallback(CloseForm);
+    }
+
+    private void CloseFindForm(FindFormDismissalOwner owner)
+    {
+        if (_disposed || _retiring || !ReferenceEquals(_findFormDismissalOwner, owner) ||
+            !ReferenceEquals(_formLayer, owner.Layer) || !ReferenceEquals(owner.Layer.Parent, Root) ||
+            !ReferenceEquals(_editor, owner.Editor)) return;
+
+        CloseForm();
+        // A dismissed Find button is no longer a keyboard target. Return focus
+        // to the exact original editor without collapsing its selected match.
+        // Replacement/reset keep the no-focus CloseForm path; retired callbacks are refused.
+        if (!_disposed && !_retiring && _findFormDismissalOwner is null && _formLayer is null && owner.Layer.Parent is null &&
+            ReferenceEquals(_editor, owner.Editor))
+            FocusDocumentRequested?.Invoke();
+    }
 
     /// <summary>Focus-independent Ctrl+F entry (same callback ownership as the menu/surface paths).</summary>
     internal void RequestFindForm() => OwnOriginalCallback(OpenFindForm);
@@ -734,8 +758,10 @@ internal sealed partial class WordWriteHavenScene
 
     internal void OpenFindForm()
     {
-        if (_editor is null) return;
+        if (_editor is not { } editor) return;
         BeginForm("Find & replace", "Searches the current document. Find reports the match count; Replace all shows how many matches were affected.", "Write.FindReplace.");
+        var dismissalOwner = new FindFormDismissalOwner(_formLayer!, editor);
+        _findFormDismissalOwner = dismissalOwner;
         var find = Field("Write.Form.FindText", "Find text", "Find");
         find.Text = _find;
         find.Invalidated += (_, _) => OwnOriginalCallback(() => _find = find.Text);
@@ -768,7 +794,7 @@ internal sealed partial class WordWriteHavenScene
         });
         row.Add(replaceAll);
         var close = Btn("Write.FindReplace.Close", "Close");
-        close.Invoked += (_, _) => OwnOriginalCallback(CloseForm);
+        close.Invoked += (_, _) => OwnOriginalCallback(() => CloseFindForm(dismissalOwner));
         row.Add(close);
         _formPanel.Add(row);
     }
