@@ -48,7 +48,6 @@ public sealed partial class DataPage
         editor.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
         _route.GridHost.SetValue(HavenProperties.Responsive, true);
         _route.GridHost.SetValue(HavenProperties.MinHeight, HavenLength.Px(0));
-        _route.GridWindowText.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         foreach (var child in editor.Children.OfType<Container>().Append(_chartCard!).ToArray())
         {
             if (ReferenceEquals(child, SpreadsheetChrome.FormulaBar)) child.SetValue(HavenProperties.Row, 0);

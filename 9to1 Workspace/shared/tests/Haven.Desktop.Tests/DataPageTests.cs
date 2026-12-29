@@ -29,7 +29,7 @@ public sealed class DataPageTests
             Columns = [new DataSchemaColumn { Name = "Score", DataType = "NUMBER" }]
         });
 
-        scene.SetWorkbook(workbook, 0, 1, 0, 0, 0, 0, 0, 0, null);
+        scene.SetWorkbook(workbook, 0, 1, 0, 0, 0, 0, null);
 
         Assert.Equal("Coursework data", scene.WorkbookTitleInput.Text);
         Assert.Equal("People", scene.SheetNameInput.Text);

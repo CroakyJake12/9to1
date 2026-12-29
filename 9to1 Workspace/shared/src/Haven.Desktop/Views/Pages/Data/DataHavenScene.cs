@@ -9,8 +9,6 @@ namespace Haven.Desktop.Views.Pages.Data;
 
 internal sealed class DataHavenScene : IDisposable
 {
-    private const int VisibleRows = 10;
-    private const int VisibleColumns = 8;
     private bool _suppressChanges;
     private bool _selectedCellHasFormula;
     private bool _disposed;
@@ -148,10 +146,6 @@ internal sealed class DataHavenScene : IDisposable
         ExportButton.Invoked += (_, _) => ExportRequested?.Invoke(this, EventArgs.Empty);
         AddSheetButton.Invoked += (_, _) => AddSheetRequested?.Invoke(this, EventArgs.Empty);
         DeleteSheetButton.Invoked += (_, _) => DeleteSheetRequested?.Invoke(this, EventArgs.Empty);
-        PreviousRowsButton.Invoked += (_, _) => GridWindowRequested?.Invoke(-VisibleRows, 0);
-        NextRowsButton.Invoked += (_, _) => GridWindowRequested?.Invoke(VisibleRows, 0);
-        PreviousColumnsButton.Invoked += (_, _) => GridWindowRequested?.Invoke(0, -VisibleColumns);
-        NextColumnsButton.Invoked += (_, _) => GridWindowRequested?.Invoke(0, VisibleColumns);
         AddQueryButton.Invoked += (_, _) => AddQueryRequested?.Invoke(this, EventArgs.Empty);
         DeleteQueryButton.Invoked += (_, _) => DeleteQueryRequested?.Invoke(this, EventArgs.Empty);
         BuildSqlButton.Invoked += (_, _) => BuildSqlRequested?.Invoke(this, EventArgs.Empty);
@@ -169,7 +163,7 @@ internal sealed class DataHavenScene : IDisposable
     public event EventHandler? AddSheetRequested; public event EventHandler? DeleteSheetRequested; public event EventHandler? AddQueryRequested; public event EventHandler? DeleteQueryRequested;
     public event EventHandler? BuildSqlRequested; public event EventHandler? RunQueryRequested;
     public event EventHandler? AddShapeRequested; public event EventHandler? PreviousDrawingRequested; public event EventHandler? NextDrawingRequested; public event EventHandler? RotateDrawingRequested; public event EventHandler? DeleteDrawingRequested;
-    public event Action<int>? SheetSelected; public event Action<int>? QuerySelected; public event Action<int, int>? CellSelected; public event Action<int, int>? GridWindowRequested;
+    public event Action<int>? SheetSelected; public event Action<int>? QuerySelected; public event Action<int, int>? CellSelected;
     public event Action? SpreadsheetUndoRequested; public event Action? SpreadsheetRedoRequested;
     public event Action<string>? WorkbookTitleChanged; public event Action<string>? SheetNameChanged; public event Action<string>? CellValueChanged;
     public event Action<string>? QueryNameChanged; public event Action<string>? SqlChanged; public event Action<string>? VisualSourceChanged; public event Action<string>? VisualColumnsChanged; public event Action<string>? VisualFilterChanged; public event Action<string>? VisualGroupChanged; public event Action<string>? VisualOrderChanged; public event Action<string>? VisualLimitChanged;
@@ -182,16 +176,16 @@ internal sealed class DataHavenScene : IDisposable
     public Container Landing { get; } public HavenButton LandingNewWorkbookButton { get; } public HavenButton LandingImportButton { get; }
     public Input WorkbookTitleInput { get; } public HavenText PositionText { get; } public HavenText StatusText { get; } public HavenText SavingStateText { get; }
     public HavenButton PreviousWorkbookButton { get; } public HavenButton NextWorkbookButton { get; } public HavenButton NewWorkbookButton { get; } public HavenButton SaveButton { get; } public HavenButton ImportButton { get; } public HavenButton ExportButton { get; }
-    public Input SheetNameInput { get; private set; } = null!; public Container GridHost { get; private set; } = null!; public HavenText GridWindowText { get; private set; } = null!;
+    public Input SheetNameInput { get; private set; } = null!; public Container GridHost { get; private set; } = null!; public Container GridToolbar { get; private set; } = null!;
     public HavenElement SharedInkHost { get; private set; } = null!;
     public HavenText DrawingSummaryText { get; private set; } = null!; public HavenButton AddShapeButton { get; private set; } = null!; public HavenButton PreviousDrawingButton { get; private set; } = null!; public HavenButton NextDrawingButton { get; private set; } = null!; public HavenButton RotateDrawingButton { get; private set; } = null!; public HavenButton DeleteDrawingButton { get; private set; } = null!;
-    public HavenButton AddSheetButton { get; private set; } = null!; public HavenButton DeleteSheetButton { get; private set; } = null!; public HavenButton PreviousRowsButton { get; private set; } = null!; public HavenButton NextRowsButton { get; private set; } = null!; public HavenButton PreviousColumnsButton { get; private set; } = null!; public HavenButton NextColumnsButton { get; private set; } = null!;
+    public HavenButton AddSheetButton { get; private set; } = null!; public HavenButton DeleteSheetButton { get; private set; } = null!;
     public HavenText SelectedCellText { get; private set; } = null!; public HavenText FormulaStatusText { get; private set; } = null!; public Input CellValueInput { get; private set; } = null!; public Input CellFormulaInput { get; private set; } = null!;
     public Container QueryTabs { get; private set; } = null!; public HavenButton AddQueryButton { get; private set; } = null!; public HavenButton DeleteQueryButton { get; private set; } = null!; public Input QueryNameInput { get; private set; } = null!; public Input SqlInput { get; private set; } = null!;
     public Input VisualSourceInput { get; private set; } = null!; public Input VisualColumnsInput { get; private set; } = null!; public Input VisualFilterInput { get; private set; } = null!; public Input VisualGroupInput { get; private set; } = null!; public Input VisualOrderInput { get; private set; } = null!; public Input VisualLimitInput { get; private set; } = null!;
     public HavenButton BuildSqlButton { get; private set; } = null!; public HavenButton RunQueryButton { get; private set; } = null!; public HavenText SqlSafetyText { get; private set; } = null!; public HavenText ResultsText { get; private set; } = null!;
 
-    public void SetWorkbook(DataWorkbook workbook, int workbookIndex, int workbookCount, int sheetIndex, int queryIndex, int selectedRow, int selectedColumn, int rowOffset, int columnOffset, DataQueryResult? result)
+    public void SetWorkbook(DataWorkbook workbook, int workbookIndex, int workbookCount, int sheetIndex, int queryIndex, int selectedRow, int selectedColumn, DataQueryResult? result)
     {
         ArgumentNullException.ThrowIfNull(workbook); workbook.Normalize(); SetLandingState(false);
         sheetIndex = Math.Clamp(sheetIndex, 0, workbook.Sheets.Count - 1); queryIndex = Math.Clamp(queryIndex, 0, workbook.Queries.Count - 1);
@@ -206,7 +200,7 @@ internal sealed class DataHavenScene : IDisposable
             PositionText.Content = $"Workbook {workbookIndex + 1} of {Math.Max(workbookCount, 1)} · {workbook.Sheets.Count} sheet{(workbook.Sheets.Count == 1 ? string.Empty : "s")} · {workbook.Queries.Count} quer{(workbook.Queries.Count == 1 ? "y" : "ies")} · v{workbook.Version}";
             SelectedCellText.Content = ColumnName(selectedColumn) + (selectedRow + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
             SelectedCellText.Accessibility.AccessibleName = $"Selected cell {SelectedCellText.Content}";
-            RebuildExplorer(workbook, sheetIndex); RebuildGrid(sheet, selectedRow, selectedColumn, rowOffset, columnOffset); RebuildQueryTabs(workbook, queryIndex); SetQuerySafety(query.Sql); SetQueryResult(result);
+            RebuildExplorer(workbook, sheetIndex); RebuildGrid(sheet, selectedRow, selectedColumn); RebuildQueryTabs(workbook, queryIndex); SetQuerySafety(query.Sql); SetQueryResult(result);
         }
         finally { _suppressChanges = false; }
     }
@@ -339,7 +333,7 @@ internal sealed class DataHavenScene : IDisposable
             grid.SetValue(HavenProperties.Enabled, enabled);
         LandingNewWorkbookButton.SetValue(HavenProperties.Enabled, enabled);
         LandingImportButton.SetValue(HavenProperties.Enabled, enabled);
-        foreach (var button in new[] { PreviousWorkbookButton, NextWorkbookButton, NewWorkbookButton, SaveButton, ImportButton, ExportButton, ShareButton, AddSheetButton, DeleteSheetButton, PreviousRowsButton, NextRowsButton, PreviousColumnsButton, NextColumnsButton, AddShapeButton, PreviousDrawingButton, NextDrawingButton, RotateDrawingButton, DeleteDrawingButton, AddQueryButton, DeleteQueryButton, BuildSqlButton }) button.SetValue(HavenProperties.Enabled, enabled);
+        foreach (var button in new[] { PreviousWorkbookButton, NextWorkbookButton, NewWorkbookButton, SaveButton, ImportButton, ExportButton, ShareButton, AddSheetButton, DeleteSheetButton, AddShapeButton, PreviousDrawingButton, NextDrawingButton, RotateDrawingButton, DeleteDrawingButton, AddQueryButton, DeleteQueryButton, BuildSqlButton }) button.SetValue(HavenProperties.Enabled, enabled);
         foreach (var input in new[] { WorkbookTitleInput, SheetNameInput, CellFormulaInput, QueryNameInput, SqlInput, VisualSourceInput, VisualColumnsInput, VisualFilterInput, VisualGroupInput, VisualOrderInput, VisualLimitInput }) input.SetValue(HavenProperties.Enabled, enabled); CellValueInput.SetValue(HavenProperties.Enabled, enabled && !_selectedCellHasFormula);
         if (busy) RunQueryButton.SetValue(HavenProperties.Enabled, false); else SetQuerySafety(SqlInput.Text);
     }
@@ -362,15 +356,17 @@ internal sealed class DataHavenScene : IDisposable
         sheetHeader.Add(DeleteSheetButton);
         Editor.Add(sheetHeader);
 
-        var gridToolbar = NewToolbar("Data.Grid.Toolbar", 0);
-        gridToolbar.SetValue(HavenProperties.Padding, HavenThickness.Parse("6px 22px"));
-        gridToolbar.SetValue(HavenProperties.MinHeight, HavenLength.Px(36));
-        gridToolbar.SetValue(HavenProperties.Background, "SurfaceRaised");
-        gridToolbar.SetValue(HavenProperties.BorderColor, "Border");
-        gridToolbar.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
-        gridToolbar.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
-        GridWindowText = Caption("Grid window"); PreviousRowsButton = NewButton("Data.Grid.Rows.Previous", "Rows ↑"); NextRowsButton = NewButton("Data.Grid.Rows.Next", "Rows ↓"); PreviousColumnsButton = NewButton("Data.Grid.Columns.Previous", "Columns ←"); NextColumnsButton = NewButton("Data.Grid.Columns.Next", "Columns →");
-        gridToolbar.Add(GridWindowText); gridToolbar.Add(PreviousRowsButton); gridToolbar.Add(NextRowsButton); gridToolbar.Add(PreviousColumnsButton); gridToolbar.Add(NextColumnsButton); Editor.Add(gridToolbar);
+        // The retained spreadsheet surface owns continuous viewport
+        // navigation. Keep only the actual sort/filter/zoom/freeze toolbar,
+        // rather than a permanently collapsed fixed-window pager.
+        GridToolbar = NewToolbar("Data.Grid.Toolbar", 0);
+        GridToolbar.SetValue(HavenProperties.Padding, HavenThickness.Parse("6px 22px"));
+        GridToolbar.SetValue(HavenProperties.MinHeight, HavenLength.Px(36));
+        GridToolbar.SetValue(HavenProperties.Background, "SurfaceRaised");
+        GridToolbar.SetValue(HavenProperties.BorderColor, "Border");
+        GridToolbar.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
+        GridToolbar.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+        Editor.Add(GridToolbar);
 
         GridHost = new Container { Name = "Data.Grid", Layout = HavenLayout.Grid }; GridHost.SetValue(HavenProperties.Gap, HavenLength.Px(4)); GridHost.SetValue(HavenProperties.MinHeight, HavenLength.Px(390)); GridHost.SetValue(HavenProperties.Overflow, HavenOverflow.Clip); Editor.Add(GridHost);
         Explorer.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
@@ -424,7 +420,7 @@ internal sealed class DataHavenScene : IDisposable
         }
     }
 
-    private void RebuildGrid(DataSheet sheet, int selectedRow, int selectedColumn, int rowOffset, int columnOffset)
+    private void RebuildGrid(DataSheet sheet, int selectedRow, int selectedColumn)
     {
         GridHost.Columns = "1fr";
         GridHost.Rows = "1fr";
@@ -443,28 +439,21 @@ internal sealed class DataHavenScene : IDisposable
             };
             spreadsheet.UndoRequested += () => SpreadsheetUndoRequested?.Invoke();
             spreadsheet.RedoRequested += () => SpreadsheetRedoRequested?.Invoke();
-            spreadsheet.ViewportChanged += () => GridWindowText.Content = spreadsheet.ViewportSummary;
             GridHost.Add(spreadsheet);
-            foreach (var pager in new[] { PreviousRowsButton, NextRowsButton, PreviousColumnsButton, NextColumnsButton })
-                pager.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
-            if (GridWindowText.Parent is Container toolbar)
-            {
-                var zoomOut = NewButton("Data.Grid.Zoom.Out", "Zoom out");
-                var zoomReset = NewButton("Data.Grid.Zoom.Reset", "100%");
-                var zoomIn = NewButton("Data.Grid.Zoom.In", "Zoom in");
-                DocumentOmnibar.ConfigureCommand(zoomOut, "minus", "Zoom out");
-                DocumentOmnibar.ConfigureCommand(zoomIn, "plus", "Zoom in");
-                zoomOut.Invoked += (_, _) => spreadsheet.SetZoom(spreadsheet.Zoom - .1);
-                zoomReset.Invoked += (_, _) => spreadsheet.SetZoom(1);
-                zoomIn.Invoked += (_, _) => spreadsheet.SetZoom(spreadsheet.Zoom + .1);
-                spreadsheet.ViewportChanged += () => zoomReset.Content = $"{spreadsheet.Zoom:P0}";
-                toolbar.Add(zoomOut);
-                toolbar.Add(zoomReset);
-                toolbar.Add(zoomIn);
-            }
+            var zoomOut = NewButton("Data.Grid.Zoom.Out", "Zoom out");
+            var zoomReset = NewButton("Data.Grid.Zoom.Reset", "100%");
+            var zoomIn = NewButton("Data.Grid.Zoom.In", "Zoom in");
+            DocumentOmnibar.ConfigureCommand(zoomOut, "minus", "Zoom out");
+            DocumentOmnibar.ConfigureCommand(zoomIn, "plus", "Zoom in");
+            zoomOut.Invoked += (_, _) => spreadsheet.SetZoom(spreadsheet.Zoom - .1);
+            zoomReset.Invoked += (_, _) => spreadsheet.SetZoom(1);
+            zoomIn.Invoked += (_, _) => spreadsheet.SetZoom(spreadsheet.Zoom + .1);
+            spreadsheet.ViewportChanged += () => zoomReset.Content = $"{spreadsheet.Zoom:P0}";
+            GridToolbar.Add(zoomOut);
+            GridToolbar.Add(zoomReset);
+            GridToolbar.Add(zoomIn);
         }
         spreadsheet.SetSheet(sheet, selectedRow, selectedColumn);
-        GridWindowText.Content = spreadsheet.ViewportSummary;
     }
 
     internal Func<IReadOnlyList<DataGridEdit>, bool>? ApplyEdits { get; set; }
