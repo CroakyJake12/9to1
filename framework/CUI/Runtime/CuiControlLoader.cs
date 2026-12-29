@@ -3842,6 +3842,10 @@ public sealed partial class CuiControlLoader : IDisposable
                     else if (control is ToggleSwitch toggleSwitch && bool.TryParse(resolved, out var switchChecked))
                         toggleSwitch.IsChecked = switchChecked;
                     break;
+                case "isexpanded":
+                    if (control is CuiDisclosureButton disclosure && bool.TryParse(resolved, out var isExpanded))
+                        disclosure.IsExpanded = isExpanded;
+                    break;
                 case "content":
                     if (control is ContentControl cc)
                         cc.Content = resolved;

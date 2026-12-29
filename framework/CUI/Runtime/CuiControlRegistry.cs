@@ -106,7 +106,7 @@ public sealed class CuiControlRegistry
         // approximate as plain stacks or empty containers.
         "container" => new[] { "Grid", "Vertical Stack", "Horizontal Stack", "Absolute", "Canvas", "Overlay", "Overlay Float", "Wrap", "Floating", "Menu", "Context Menu", "Toolbar", "Separator", "Ribbon Group" },
         "input" => new[] { "Text", "Short", "Long", "Number", "Checkbox", "Radio", "Switch", "Slider", "Select", "List", "Resize", "Progress" },
-        "button" => new[] { "Action", "Menu Item" },
+        "button" => new[] { "Action", "Menu Item", "Disclosure" },
         _ => Array.Empty<string>()
     }).ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
@@ -332,6 +332,7 @@ public sealed class CuiControlRegistry
         {
             "action" => new Button(),
             "menu item" => new CuiMenuItem(),
+            "disclosure" => new CuiDisclosureButton(),
             _ => UnknownInputType(type, out error)
         };
     }
@@ -432,7 +433,7 @@ public sealed class CuiControlRegistry
                 "Text" => text,
                 "Input" => input,
                 "Image" => common.Concat(new[] { "Source", "Stretch", "Opacity", "Background" }).ToFrozenSet(StringComparer.OrdinalIgnoreCase),
-                "Button" => content.Concat(new[] { "Action", "Shortcut", "Selected", "IconSource", "IconGlyph", "IconSize", "MenuColumns", "IconOnly", "ToggleType", "Checked", "IsChecked", "DefaultAction", "CancelAction", "Chromeless", "SelectionRole" }).ToFrozenSet(StringComparer.OrdinalIgnoreCase),
+                "Button" => content.Concat(new[] { "Action", "Shortcut", "Selected", "IconSource", "IconGlyph", "IconSize", "MenuColumns", "IconOnly", "ToggleType", "Checked", "IsChecked", "IsExpanded", "DefaultAction", "CancelAction", "Chromeless", "SelectionRole" }).ToFrozenSet(StringComparer.OrdinalIgnoreCase),
                 "Layer" => common.Concat(new[] { "Background", "Padding", "ZIndex", "Interactive", "ActiveIndependently" }).ToFrozenSet(StringComparer.OrdinalIgnoreCase),
                 "Anchor" => common.Concat(new[] { "Target", "Placement" }).ToFrozenSet(StringComparer.OrdinalIgnoreCase),
                 "Audio" or "Video" => common.Concat(new[] { "Type", "Source" }).ToFrozenSet(StringComparer.OrdinalIgnoreCase),
@@ -491,6 +492,7 @@ public sealed class CuiControlRegistry
             ("Header", "text", typeof(string), true), ("Text", "text", typeof(string), true), ("Content", "content", typeof(object), true),
             ("ItemsSource", "collection", typeof(System.Collections.IEnumerable), true), ("SelectedIndex", "integer", typeof(int), true),
             ("Value", "value", typeof(object), true), ("Checked", "boolean", typeof(bool), true),
+            ("IsExpanded", "boolean", typeof(bool), true),
             ("Orientation", "symbol", typeof(Orientation), true),
             ("ColumnSizes", "grid-sizes", typeof(Avalonia.Controls.ColumnDefinitions), true),
             ("RowSizes", "grid-sizes", typeof(Avalonia.Controls.RowDefinitions), true),
