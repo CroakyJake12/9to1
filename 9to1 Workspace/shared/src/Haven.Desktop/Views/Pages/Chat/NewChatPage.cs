@@ -2105,6 +2105,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             ? _taskAttachments.Capabilities.Select(ActiveCapability.FromDefinition).Intersect(availableForSend).ToArray()
             : Array.Empty<ActiveCapability>();
         PersistedChatInputIntent? admittedPersistedInput = null;
+        FirstChatInput? firstChatInput = null;
         string? persistedInputRefusal = null;
         IReadOnlyList<string>? exactImages = null;
         string? exactRegisteredContext = null;
@@ -2118,7 +2119,10 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             // This is the actual storage owner's acknowledgement, never the earlier
             // presentation event. Set the durable identity before any UI/source cleanup.
             committedUserMessageId = committedInput.Id;
-            var becameDurable = _unpublishedFreshChat.TryRemove(committedInput.ConversationId, out _);
+            var becameDurable = firstChatInput is null
+                ? _unpublishedFreshChat.TryRemove(committedInput.ConversationId, out _)
+                : BindCommittedFirstChat(acceptedSend, firstChatInput,
+                    exact ?? throw new InvalidOperationException("The first message has no storage receipt."));
             _startedTemporaryLifecycle.TryAdd(committedInput.ConversationId, 0);
             if (exact is not null)
                 await AcknowledgeOriginalPersistedInputAttachmentsAsync(acceptedSend, exact);
@@ -2129,7 +2133,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 await owner.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
                     owner.RunAcceptedPublicationCallback(() =>
                     {
-                        if (_conversation.Id == committedInput.ConversationId)
+                        if (firstChatInput is not null && exact is not null)
+                            PublishCommittedFirstChat(acceptedSend, firstChatInput, exact);
+                        else if (_conversation.Id == committedInput.ConversationId)
                             ConversationStateChanged?.Invoke(this, EventArgs.Empty);
                     })).GetTask());
             }
@@ -2191,8 +2197,10 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
         {
             DemandOriginalChatPublication();
+            if (acceptedSend?.InputFence is not null && originalOptions is null)
+                firstChatInput = CaptureFirstChatInput(acceptedSend, originalConversation, originalGeneration, instruction);
             if (acceptedSend?.InputFence is not null &&
-                !_unpublishedFreshChat.ContainsKey(originalConversation.Id))
+                (firstChatInput is not null || !_unpublishedFreshChat.ContainsKey(originalConversation.Id)))
             {
                 // Freeze the actual attachment prompt data and its existing private
                 // source guard at the same admitted UI clear. Never combine the
@@ -2259,7 +2267,15 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 await AwaitChatOriginalAsync(SetStatusAsync(draftConflict.Message));
                 return;
             }
-            if (!_unpublishedFreshChat.ContainsKey(originalConversation.Id) &&
+            if (firstChatInput is not null)
+            {
+                lock (_originalDraftGate)
+                    if (!OwnsUnpublishedInput(acceptedSend, originalConversation))
+                        throw new InvalidOperationException("The original Chat changed before its first message was saved.");
+                admittedPersistedInput = firstChatInput.Intent;
+                originalConversation = admittedPersistedInput.Conversation;
+            }
+            else if (!_unpublishedFreshChat.ContainsKey(originalConversation.Id) &&
                 acceptedSend.Consumed.ResolvedBranchId is { } branch)
             {
                 if (exactGenerationOptions is null)
@@ -2424,6 +2440,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 // admitted Send original. Presentation retains its publication guards.
                 var original = RequireChatOriginal();
                 questionRegistration = RegisterOriginalQuestionSend(admittedPersistedInput, originalSendCancellation, original);
+                if (firstChatInput is not null && questionRegistration is null)
+                    throw new InvalidOperationException("The original Spaces session changed. Your message was not sent.");
+                var sendAgent = firstChatInput is null ? _activeAgent : null;
                 await original.ReadStreamAsync(_sessions.SendWithCommittedInputFromOriginalAsync(
                                admittedPersistedInput,
                                admittedPersistedInput is null ? null : async (admission, _) =>
@@ -2440,10 +2459,10 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                                originalConversation,
                                instruction,
                                admittedModel,
-                               _effortOverride ?? _preferences.DefaultEffort,
+                               firstChatInput?.Effort ?? _effortOverride ?? _preferences.DefaultEffort,
                                selectedForSend,
-                               _activeAgent?.Name ?? "Haven",
-                               _activeAgent?.Instructions ?? string.Empty,
+                               sendAgent?.Name ?? "Haven",
+                               sendAgent?.Instructions ?? string.Empty,
                                DuoMode.Solo,
                                null,
                                null,
@@ -2451,7 +2470,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                                admittedPersistedInput is not null ? exactImages :
                                    regeneration is null ? (_attachedImages.Count == 0 ? null : _attachedImages.ToArray()) : regeneration.Images,
                                originalSendToken,
-                               prompts: _activeInstructions.Select(item => new ActivePrompt(item.Name, item.IconKey, item.Persists, item.Instructions)).ToArray(),
+                               prompts: firstChatInput is not null ? [] :
+                                   _activeInstructions.Select(item => new ActivePrompt(item.Name, item.IconKey, item.Persists, item.Instructions)).ToArray(),
                                registeredContext: admittedPersistedInput is not null ? exactRegisteredContext :
                                    BuildRegisteredContext(regeneration?.AttachmentContext, instruction, translation),
                                generationOptions: admittedPersistedInput is not null

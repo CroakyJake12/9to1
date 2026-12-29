@@ -715,7 +715,25 @@ public sealed partial class ChatSessionService(
                 expectedBranchId is { } explicitBranch && explicitBranch != admittedInput.BranchId)
                 throw new InvalidOperationException("Exact input admission requires the original normal persisted Chat input and acknowledgement.");
             ConversationPresentationReader.DemandSameScope(admittedInput.Conversation, conversation);
-            if (ordinaryOriginal is not null && conversations is IConversationCoordinationSource { Coordination: { } coordinator })
+            if (admittedInput.CreatesChat)
+            {
+                // The native original claimed this exact intent before normalization.
+                // A proposed root has no saved roster to read. The canonical writer
+                // checks absence, then verifies the actual Single root and settings.
+                if (ordinaryOriginal?.OriginalQuestionNativeInput is null ||
+                    ordinaryOriginal.OriginalQuestionNativeSource is not { } nativeSource ||
+                    !ReferenceEquals(nativeSource, Volatile.Read(ref _originalSpacePolicySource)) ||
+                    !ordinaryOriginal.OwnsOriginalQuestionToken(cancellationToken) ||
+                    !ReferenceEquals(admittedInput.Conversation, conversation) ||
+                    admittedInput.ReservedFirstMessage?.Content != prompt || expectedBranchId is not null ||
+                    originalCustody is not null || branchAttachmentIds is { Count: > 0 } || images is { Count: > 0 } ||
+                    duoMode != DuoMode.Solo || prompts is { Count: > 0 } || !string.IsNullOrEmpty(agentInstructions) ||
+                    generationOptions is not { OfferChatSpaceMemory: true, SpecialistId: null, OriginalTemporaryContext: null,
+                        OriginalPrivateContext: null, RequireOriginalPrivateContext: false, OriginalAttachmentInput: null,
+                        RequestedOriginalAttachmentLineage: null, OriginalPersistentMemoryInput: null, RequestedPersistentMemoryLineage: null })
+                    throw new InvalidOperationException("This first message no longer belongs to the original Chat. Your input was not sent.");
+            }
+            else if (ordinaryOriginal is not null && conversations is IConversationCoordinationSource { Coordination: { } coordinator })
             {
                 var branch = admittedInput.BranchId;
                 var saved = await ordinaryOriginal.Read(() =>
@@ -1026,7 +1044,7 @@ public sealed partial class ChatSessionService(
             ? continuation.Original.OriginalUserMessage
                 ?? throw new InvalidOperationException("The actual accepted continuation input is unavailable.")
             : null);
-        var userMessage = resumedInput ?? new ChatMessage(
+        var userMessage = resumedInput ?? admittedInput?.ReservedFirstMessage ?? new ChatMessage(
             originalCustody?.OriginalQueuedInput?.Intent.UserMessageId ?? Guid.NewGuid(),
             conversation.Id,
             MessageRole.User,
@@ -1048,6 +1066,13 @@ public sealed partial class ChatSessionService(
                 // attachments and canonical conversation timestamp together. A refused
                 // transaction is never projected as an accepted/persisted user bubble.
                 var exact = (IConversationAdmittedChatInputInvocation)originalBranch!;
+                if (admittedInput.CreatesChat)
+                {
+                    if (exact is not IConversationPendingInput || originalSpacePolicy is null)
+                        throw new InvalidOperationException("This Chat cannot verify its first message. Your input was not sent.");
+                    await originalSpacePolicy.ValidateAsync(cancellationToken).ConfigureAwait(false);
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
                 var actualWrite = ordinaryOriginal is null
                     ? exact.CommitInputAsync(userMessage, cancellationToken)
                     : ordinaryOriginal.WriteResult(() => exact.CommitInputAsync(userMessage, cancellationToken));
@@ -1073,6 +1098,13 @@ public sealed partial class ChatSessionService(
                 conversation = accepted.Conversation;
                 localFiles?.Accept(userMessage);
                 await inputAdmission!(disposition, cancellationToken).ConfigureAwait(false);
+                if (admittedInput.CreatesChat)
+                {
+                    // The UI already owns the successful commit, even if this
+                    // separate current-turn read fails. Never reissue the write.
+                    await ordinaryOriginal!.Read(() => ((IConversationPendingInput)exact).ValidatePendingInputAsync(
+                        accepted.Conversation, accepted.Message, cancellationToken), cancellationToken).ConfigureAwait(false);
+                }
                 // The same actual native callback and durable input receipt,
                 // never the presentation-only UserMessage event.
                 if (ordinaryOriginal?.OriginalQuestionNativeInput is not null) originalQuestionInputReceipt = accepted;

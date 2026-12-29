@@ -43,6 +43,20 @@ public sealed partial class ChatSessionService
     /// not a permission grant or branch admission.</summary>
     public bool SupportsPersistedChatInputAdmission => conversations is IConversationAdmittedChatInputRepository;
 
+    /// <summary>Freeze a locally composed first message. The caller receives no
+    /// user-message object, storage write or permission. Only the bound native
+    /// source can register this same intent for the original ordinary send.</summary>
+    public PersistedChatInputIntent ReserveFirstChatInput(IConversationRepository repository,
+        IOriginalSpaceRequestPolicySource source, Conversation chat, string prompt)
+    {
+        ArgumentNullException.ThrowIfNull(chat);
+        if (!ReferenceEquals(conversations, repository) || repository is not IConversationAdmittedChatInputRepository actual ||
+            !ReferenceEquals(source, Volatile.Read(ref _originalSpacePolicySource)) || source is not IOriginalChatQuestionNativeSource)
+            throw new InvalidOperationException("The original Chat store or Spaces session changed. Reopen Chat.");
+        var user = new ChatMessage(Guid.NewGuid(), chat.Id, MessageRole.User, prompt, null, null, null, DateTimeOffset.UtcNow);
+        return PersistedChatInputIntent.ReserveFirstMessage(actual, chat, user);
+    }
+
     public IAsyncEnumerable<ChatStreamEvent> SendOnBranchAsync(
         PersistedChatInputIntent? admittedInput,
         Func<PersistedChatInputAdmission, CancellationToken, Task>? inputAdmission,
