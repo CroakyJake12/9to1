@@ -36,9 +36,43 @@ public sealed partial class BrowserDownloadTransport : IBrowserOriginalNativeDow
         DateTimeOffset PreparedAt);
 
     /// <summary>
-    /// Allocates confined paths for a native WebView download after applying the same Browser navigation and filename policies used by managed downloads.
+    /// The actual preparation outcome. A policy refusal is possible only before
+    /// allocating or capturing a physical plan; it carries no download authority.
+    /// Failed I/O, physical-owner or approval sources are not policy outcomes.
+    /// </summary>
+    public sealed class NativeDownloadPreparation
+    {
+        internal NativeDownloadPreparation(NativeDownloadPlan plan) => Plan = plan;
+        internal NativeDownloadPreparation(string policyRefusal) => PolicyRefusal = policyRefusal;
+        public NativeDownloadPlan? Plan { get; }
+        public string? PolicyRefusal { get; }
+    }
+
+    /// <summary>
+    /// Compatibility preparation contract: a denied policy still raises the same
+    /// UnauthorizedAccessException. All paths use one canonical policy/plan owner.
     /// </summary>
     public async Task<NativeDownloadPlan> PrepareNativeDownloadAsync(
+        Guid actionId,
+        Uri sourceAddress,
+        Uri? initiatorAddress,
+        string? suggestedFileName,
+        string? contentDisposition,
+        CancellationToken cancellationToken)
+    {
+        var result = await PrepareNativeDownloadOutcomeAsync(actionId, sourceAddress, initiatorAddress,
+            suggestedFileName, contentDisposition, cancellationToken).ConfigureAwait(false);
+        if (result.PolicyRefusal is { } refusal) throw new UnauthorizedAccessException(refusal);
+        return result.Plan ?? throw new InvalidOperationException("The original download preparation produced no plan.");
+    }
+
+    /// <summary>
+    /// Allocates the same confined paths after the same policy checks, while
+    /// distinguishing a deliberate pre-admission policy refusal from real faults.
+    /// Native callers can terminally withdraw that exact refused response without
+    /// retaining a faulted permission decision as an application-shutdown failure.
+    /// </summary>
+    public async Task<NativeDownloadPreparation> PrepareNativeDownloadOutcomeAsync(
         Guid actionId,
         Uri sourceAddress,
         Uri? initiatorAddress,
@@ -54,9 +88,12 @@ public sealed partial class BrowserDownloadTransport : IBrowserOriginalNativeDow
             ? sourceAddress
             : initiatorAddress is not null && IsHttpAddress(initiatorAddress)
                 ? initiatorAddress
-                : throw new UnauthorizedAccessException("Browser-local downloads require an active HTTP or HTTPS page origin.");
+                : null;
+        if (policyAddress is null)
+            return new NativeDownloadPreparation("Browser-local downloads require an active HTTP or HTTPS page origin.");
         var assessment = await _policy.AssessAsync(policyAddress, cancellationToken).ConfigureAwait(false);
-        if (!assessment.IsAllowed) throw new UnauthorizedAccessException("Download blocked: " + assessment.Reason);
+        if (!assessment.IsAllowed)
+            return new NativeDownloadPreparation("Download blocked: " + assessment.Reason);
 
         if (_originalPhysicalOwner is null)
         {
@@ -83,7 +120,7 @@ public sealed partial class BrowserDownloadTransport : IBrowserOriginalNativeDow
             partialPath,
             DateTimeOffset.UtcNow);
         await CaptureOriginalPreparedPlanAsync(originalPlan, cancellationToken).ConfigureAwait(false);
-        return originalPlan;
+        return new NativeDownloadPreparation(originalPlan);
     }
 
     /// <summary>

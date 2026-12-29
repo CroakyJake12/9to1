@@ -1,0 +1,11 @@
+{"listening": 29349, "local": "127.0.0.1"}
+{"at": "2026-12-28T23:38:34.710581+00:00", "method": "GET", "path": "/a", "status": 200, "bytes": 1138}
+{"at": "2026-12-28T23:38:45.670828+00:00", "method": "GET", "path": "/b", "status": 200, "bytes": 1138}
+{"at": "2026-12-28T23:39:13.428830+00:00", "method": "GET", "path": "/a", "status": 200, "bytes": 1138}
+{"at": "2026-12-28T23:39:27.354704+00:00", "method": "GET", "path": "/a", "status": 200, "bytes": 1138}
+{"at": "2026-12-28T23:40:19.620657+00:00", "method": "GET", "path": "/popup", "status": 200, "bytes": 72}
+{"at": "2026-12-28T23:40:53.847532+00:00", "method": "GET", "path": "/note.txt", "status": 200, "bytes": 67}
+{"at": "2026-12-28T23:43:40.108052+00:00", "method": "GET", "path": "/a", "status": 200, "bytes": 1138}
+{"at": "2026-12-28T23:43:44.222355+00:00", "method": "GET", "path": "/b", "status": 200, "bytes": 1138}
+{"at": "2026-12-28T23:44:35.124163+00:00", "method": "GET", "path": "/b", "status": 200, "bytes": 1138}
+{"at": "2026-12-28T23:44:51.092985+00:00", "method": "GET", "path": "/a", "status": 200, "bytes": 1138}

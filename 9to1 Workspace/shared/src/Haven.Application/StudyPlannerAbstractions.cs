@@ -38,6 +38,27 @@ public sealed record StudyRevisionScheduleRequest(
     PlannerPriority Priority = PlannerPriority.None,
     string TimeZoneId = "UTC");
 
+/// <summary>Exact already-admitted assignment and its owning task/list records.
+/// This carries no separate store, principal or resource grant.</summary>
+public sealed record StudyAssignmentTarget(PlannerStudyLink Link, PlannerTaskTarget Task);
+
+/// <summary>Captured-target operations for actual Study presenters. The
+/// original IStudyPlannerService ABI remains available for other admitted
+/// callers; new UI must not silently fall back to an id-only mutation.</summary>
+public interface IStudyPlannerCapturedOperations
+{
+    Task<IReadOnlyList<PlannerCollection>> ReadActiveListsAsync(CancellationToken cancellationToken);
+    Task<PlannerStudyAssignment> CreateCapturedAsync(StudyPlanAssignmentDraft draft, PlannerCollection destination,
+        DateTimeOffset now, CancellationToken cancellationToken);
+    Task<PlannerStudyAssignment> ScheduleCapturedRevisionAsync(StudyRevisionScheduleRequest request, PlannerCollection destination,
+        DateTimeOffset now, CancellationToken cancellationToken);
+    Task<StudyAssignmentTarget> CaptureAssignmentAsync(PlannerStudyAssignment rendered, CancellationToken cancellationToken);
+    Task<PlannerStudyAssignment> UpdateCapturedDeadlineAsync(StudyAssignmentTarget target, DateTimeOffset? dueAt,
+        DateTimeOffset updatedAt, CancellationToken cancellationToken);
+    Task<PlannerStudyAssignment> CompleteCapturedAsync(StudyAssignmentTarget target, DateTimeOffset completedAt,
+        CancellationToken cancellationToken);
+}
+
 public interface IStudyPlannerService
 {
     Task<PlannerStudyAssignment> CreateAsync(StudyPlanAssignmentDraft draft, DateTimeOffset now, CancellationToken cancellationToken);

@@ -1,0 +1,141 @@
+{
+  "files": {
+    "startup-recovery.json": {
+      "sha256": "6a43e081fb6d08a3404124eeaa9dd1262ef86477a280a3e9ad8aec522f4e73e3",
+      "value": {
+        "version": 1,
+        "currentRun": {
+          "id": "8e78487553114dbfac7ca7cbb340a06f",
+          "startedAt": "2026-12-28T23:44:21.8242386+00:00",
+          "startupCompleted": true,
+          "cleanShutdown": false
+        },
+        "recentUncleanStarts": []
+      }
+    },
+    "browser-site-permissions.json": {
+      "sha256": "d580724caabbad39d8596798db2a0ebfdcc8bf03c38b2d4b7105ddd040d4a52a",
+      "value": {
+        "schemaVersion": 1,
+        "permissions": [
+          {
+            "origin": "http://127.0.0.1:29349",
+            "kind": 10,
+            "decision": 2,
+            "updatedAt": "2026-12-28T23:43:55.121154+00:00"
+          }
+        ],
+        "audit": [
+          {
+            "origin": "http://127.0.0.1:29349",
+            "kind": 10,
+            "previousDecision": 1,
+            "decision": 2,
+            "recordedAt": "2026-12-28T23:43:55.1211543+00:00"
+          },
+          {
+            "origin": "http://127.0.0.1:29349",
+            "kind": 10,
+            "previousDecision": 0,
+            "decision": 1,
+            "recordedAt": "2026-12-28T23:43:54.5326447+00:00"
+          }
+        ]
+      }
+    },
+    "browse-engine-preferences.json": {
+      "sha256": "a08c77fa2856d1249c6a3563fea91c7bc0fb6a8171029fe7299aec0bf24242b6",
+      "value": {
+        "Version": 1,
+        "DefaultEngine": "Chromium",
+        "SiteOverrides": {},
+        "TabOverrides": {},
+        "DefaultChosen": true
+      }
+    }
+  },
+  "workspace": {
+    "sha256": "cf00a7a2abc7da39f1310e39a541b25c0bf1cee596f5a0752357158792e24ed2",
+    "savedAt": "2026-12-28T23:44:36.2267880+00:00",
+    "tabs": [
+      {
+        "id": "b54abb12-cdd0-4f5e-955f-f77644c46c16",
+        "appKey": "home",
+        "title": "Explore",
+        "state": {
+          "9to1.AppContent": {
+            "Version": 1,
+            "Address": "browse://home",
+            "ProfileId": "d860d5b1-4ee5-4f1b-875e-186e07bb4fd9",
+            "TitleOverride": null,
+            "RestoreOnRequest": false
+          }
+        },
+        "navigation": null
+      },
+      {
+        "id": "a34d1fba-698b-4935-8c50-44cf62724cd5",
+        "appKey": "browse",
+        "title": "Terra local A",
+        "state": {
+          "9to1.AppContent": {
+            "Version": 1,
+            "Address": "http://127.0.0.1:29349/a",
+            "ProfileId": "d860d5b1-4ee5-4f1b-875e-186e07bb4fd9",
+            "TitleOverride": null,
+            "RestoreOnRequest": false
+          }
+        },
+        "navigation": null
+      },
+      {
+        "id": "fbbd6e64-9bd1-46c6-b4e8-c5c571b4b163",
+        "appKey": "browse",
+        "title": "127.0.0.1",
+        "state": {
+          "9to1.AppContent": {
+            "Version": 1,
+            "Address": "http://127.0.0.1:29349/b",
+            "ProfileId": "d860d5b1-4ee5-4f1b-875e-186e07bb4fd9",
+            "TitleOverride": null,
+            "RestoreOnRequest": false
+          }
+        },
+        "navigation": null
+      },
+      {
+        "id": "f074d34e-9885-4683-a18a-361b7cea2e03",
+        "appKey": "files",
+        "title": "Files",
+        "state": {
+          "9to1.AppContent": {
+            "Version": 1,
+            "Address": "9to1://files/store/831b2b28-ef0d-4188-85f8-7c8692ddcf6e",
+            "ProfileId": "d860d5b1-4ee5-4f1b-875e-186e07bb4fd9",
+            "TitleOverride": null,
+            "RestoreOnRequest": false
+          }
+        },
+        "navigation": null
+      }
+    ],
+    "windows": [
+      {
+        "orderedTabIds": [
+          "b54abb12-cdd0-4f5e-955f-f77644c46c16",
+          "a34d1fba-698b-4935-8c50-44cf62724cd5",
+          "fbbd6e64-9bd1-46c6-b4e8-c5c571b4b163",
+          "f074d34e-9885-4683-a18a-361b7cea2e03"
+        ],
+        "selectedTabId": "fbbd6e64-9bd1-46c6-b4e8-c5c571b4b163",
+        "recentlyClosedTabs": []
+      }
+    ]
+  },
+  "runs": {
+    "surface_runs": 0,
+    "agent_runs": 0,
+    "automation_runs": 0,
+    "training_runs": 0
+  }
+}

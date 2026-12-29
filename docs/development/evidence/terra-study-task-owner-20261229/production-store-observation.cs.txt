@@ -1,0 +1,149 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Haven.Core;
+using Haven.Application;
+using Haven.Infrastructure;
+
+// Bounded, one-off observation of the actual product service and store in the
+// explicitly created accountless synthetic profile only. App must be closed.
+const string Root = "/tmp/9to1-study-task-owner-ui-tQ2X0d";
+const string Data = Root + "/data/haven";
+if (Environment.GetEnvironmentVariable("HAVEN_DATA_DIR") != Data ||
+    Environment.GetEnvironmentVariable("HOME") != Root + "/home" ||
+    !File.Exists(Data + "/haven.db") || File.Exists(Data + "/haven.db-wal") ||
+    File.GetUnixFileMode(Data) != (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute))
+    throw new InvalidOperationException("Refusing non-private or open fixture.");
+var paths = new AppPaths();
+var db = new SqliteDatabase(paths);
+var planner = new PlannerRepository(db);
+var containers = new ContainerRepository(db, paths);
+var study = new StudyPlannerService(planner, containers, new PlannerAvailabilityService(new PlannerDayService(planner)));
+IStudyPlannerCapturedOperations captured = study;
+using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+var token = stop.Token;
+var now = new DateTimeOffset(2026,12,29,8,0,0,TimeSpan.Zero);
+const string zone = "Europe/London";
+var receipts = new List<object>();
+
+void Demand(bool condition, string detail)
+{
+    if (!condition) throw new InvalidOperationException("Observation failed: " + detail);
+    receipts.Add(new { passed = detail });
+}
+async Task Refuse(Func<Task> action, string text, string label)
+{
+    try { await action(); }
+    catch (InvalidOperationException ex) when (ex.Message.Contains(text, StringComparison.OrdinalIgnoreCase))
+    {
+        receipts.Add(new { refused = label, actual = ex.Message });
+        return;
+    }
+    throw new InvalidOperationException("Expected refusal: " + label);
+}
+async Task<PlannerTask> Read(Guid id) =>
+    await planner.GetTaskAsync(id, token) ?? throw new InvalidOperationException("Synthetic task missing.");
+var subjects = await containers.GetByModeAsync(HavenMode.Study, token);
+var a = subjects.Single(row => row.Name == "Fixture Study A");
+var b = subjects.Single(row => row.Name == "Fixture Study B");
+var lessonA = (await containers.GetLessonsAsync(a.Id, token)).Single(row => row.Name == "General");
+var lessonB = (await containers.GetLessonsAsync(b.Id, token)).Single(row => row.Name == "General");
+var lists = await captured.ReadActiveListsAsync(token);
+var primary = lists.Single(row => row.Name == "Study fixture list");
+var archive = lists.Single(row => row.Name == "Study fixture archive");
+Demand(a.Id != b.Id && lessonA.Id != lessonB.Id && lists.All(row => !row.IsArchived),
+    "actual app-created Study subjects/lessons and exact eligible Planner lists");
+Demand((await planner.GetTasksAsync(new(IncludeCompleted: true), token)).Count == 0,
+    "fresh synthetic profile has no existing task");
+
+var draft = new StudyPlanAssignmentDraft(a.Id, lessonA.Id, primary.Id, "Study assignment fixture", "Original assignment note",
+    now.AddHours(10), now.AddHours(9).AddMinutes(45), 30, PlannerPriority.High, TimeZoneId: zone);
+await Refuse(() => captured.CreateCapturedAsync(draft with { LessonId = lessonB.Id }, primary, now, token),
+    "does not belong", "foreign subject lesson");
+var assignment = await captured.CreateCapturedAsync(draft, primary, now, token);
+Demand(assignment.Task.CreatedAt == now && assignment.Task.UpdatedAt == now && assignment.Task.CollectionId == primary.Id &&
+    assignment.Task.Status == PlannerTaskStatus.Planned && assignment.Task.DueAt == draft.DueAt &&
+    assignment.Task.ReminderAt == draft.ReminderAt && assignment.Link.SubjectId == a.Id && assignment.Link.LessonId == lessonA.Id &&
+    assignment.Task.Notes == draft.Notes && assignment.Task.EstimatedMinutes == 30, "created one linked assignment preserving exact supplied timestamps and fields");
+var staleTask = await captured.CaptureAssignmentAsync(assignment, token);
+var updated = await study.UpdateDeadlineAsync(assignment.PlanTaskId, now.AddHours(11), now.AddMinutes(5), token);
+await Refuse(() => captured.UpdateCapturedDeadlineAsync(staleTask, now.AddHours(12), now.AddMinutes(6), token),
+    "task changed", "stale rendered assignment");
+Demand(await Read(updated.PlanTaskId) == updated.Task, "stale task refusal had no write");
+var staleList = await captured.CaptureAssignmentAsync(updated, token);
+primary = await PlannerCollectionOperations.RenameAsync(planner, primary, "Study fixture final list", token);
+await Refuse(() => captured.UpdateCapturedDeadlineAsync(staleList, now.AddHours(12), now.AddMinutes(7), token),
+    "task list changed", "newer collection name/revision");
+Demand(await Read(updated.PlanTaskId) == updated.Task, "stale list refusal had no write");
+await PlannerCollectionOperations.ArchiveAsync(planner, archive, token);
+await Refuse(() => captured.CreateCapturedAsync(draft with { CollectionId = archive.Id, Title = "Forbidden archived create" },
+    archive, now.AddMinutes(8), token), "current active Plan list", "captured list archived since open");
+await Refuse(() => study.CreateAsync(draft with { CollectionId = archive.Id, Title = "Forbidden archived id create" },
+    now.AddMinutes(8), token), "current active Plan list", "ABI id-only archived destination");
+Demand((await captured.ReadActiveListsAsync(token)).All(row => row.Id != archive.Id), "archived list excluded from new assignments");
+
+var blocker = await PlannerTaskOperations.SaveAsync(planner, null, primary,
+    PlannerTaskDraft.New(primary.Id, "Fixture availability blocker", zone) with
+    { Status = PlannerTaskStatus.Planned, StartsAt = now.AddHours(1), EstimatedMinutes = 60 },
+    PlannerTaskListPolicy.ActiveOnly, token);
+var revision = await captured.ScheduleCapturedRevisionAsync(new StudyRevisionScheduleRequest(a.Id, lessonA.Id, primary.Id,
+    "Study scheduled revision fixture", "Revision note", now.AddHours(1), now.AddHours(4), 60,
+    DueAt: now.AddHours(12), TimeZoneId: zone), primary, now.AddMinutes(9), token);
+Demand(revision.Task.StartsAt == now.AddHours(2) && revision.Task.DueAt == now.AddHours(12) &&
+    revision.Task.CreatedAt == now.AddMinutes(9) && revision.Task.UpdatedAt == now.AddMinutes(9) &&
+    revision.Link.SubjectId == a.Id && revision.Link.LessonId == lessonA.Id, "revision shares actual free-window and preserves independent deadline/work time");
+
+var actualTarget = await captured.CaptureAssignmentAsync(updated, token);
+var completionAt = now.AddMinutes(15);
+var completed = await captured.CompleteCapturedAsync(actualTarget, completionAt, token);
+Demand(completed.Task.Status == PlannerTaskStatus.Completed && completed.Task.CompletedAt == completionAt && completed.Task.UpdatedAt == completionAt &&
+    completed.Task.DueAt == updated.Task.DueAt && completed.Task.CreatedAt == now, "exact supplied single completion timestamp/history owner");
+var completedReplay = await study.CompleteAsync(completed.PlanTaskId, completionAt, token);
+Demand(completedReplay.Task == completed.Task, "repeat completed task no-op");
+
+var recurring = await PlannerTaskOperations.SaveAsync(planner, null, primary,
+    PlannerTaskDraft.New(primary.Id, "Study recurring linked fixture", zone) with
+    { Status = PlannerTaskStatus.Planned, StartsAt = now.AddHours(4), DueAt = now.AddHours(5),
+      ReminderAt = now.AddHours(4).AddMinutes(30), EstimatedMinutes = 45, RecurrenceRule = "FREQ=DAILY",
+      TagsJson = "[\"fixture-user\",\"haven:fixture:retained\"]", Notes = "Recurring original note" },
+    PlannerTaskListPolicy.ActiveOnly, token);
+var linked = await study.LinkExistingAsync(recurring.Id, a.Id, lessonA.Id, now.AddMinutes(20), token);
+Demand(linked.PlanTaskId == recurring.Id && linked.Task.CreatedAt == recurring.CreatedAt && linked.Task.UpdatedAt == now.AddMinutes(20) &&
+    PlannerStudyAssignmentTags.GetUserTags(linked.Task.TagsJson).Contains("fixture-user") &&
+    linked.Task.TagsJson.Contains("haven:fixture:retained"), "relink exact task preserves unrelated user/system tags");
+var capturedRecurring = await captured.CaptureAssignmentAsync(linked, token);
+var recurringAt = now.AddMinutes(21);
+var advanced = await captured.CompleteCapturedAsync(capturedRecurring, recurringAt, token);
+Demand(advanced.Task.Status == PlannerTaskStatus.Planned && advanced.Task.CompletedAt is null &&
+    advanced.Task.DueAt == recurring.DueAt!.Value.AddDays(1) &&
+    advanced.Task.StartsAt == recurring.StartsAt!.Value.AddDays(1) &&
+    advanced.Task.ReminderAt == recurring.ReminderAt!.Value.AddDays(1) &&
+    advanced.Task.UpdatedAt == recurringAt, "single exact recurring occurrence advances due/work/reminder once");
+await Refuse(() => captured.CompleteCapturedAsync(capturedRecurring, recurringAt, token),
+    "task changed", "stale captured recurring occurrence");
+var later = await study.UpdateDeadlineAsync(recurring.Id, advanced.Task.DueAt!.Value.AddMinutes(15), now.AddMinutes(25), token);
+var duplicate = await study.CompleteAsync(recurring.Id, recurringAt, token);
+Demand(later.Task == duplicate.Task && duplicate.Task.UpdatedAt == now.AddMinutes(25),
+    "same completion-clock replay after later due change does not rewrite or advance task");
+await study.UnlinkAsync(recurring.Id, now.AddMinutes(30), token);
+var detached = await Read(recurring.Id);
+Demand(!PlannerStudyAssignmentTags.TryRead(detached.TagsJson, out _) &&
+    PlannerStudyAssignmentTags.GetUserTags(detached.TagsJson).Contains("fixture-user") &&
+    detached.TagsJson.Contains("haven:fixture:retained") &&
+    detached.DueAt == later.Task.DueAt && detached.StartsAt == later.Task.StartsAt &&
+    detached.CreatedAt == recurring.CreatedAt && detached.UpdatedAt == now.AddMinutes(30) && detached.Notes == recurring.Notes,
+    "unlink changes only reserved relationship and supplied update clock, retains task/recurrence");
+var assignments = await study.GetAssignmentsAsync(a.Id, includeCompleted: true, token);
+Demand(assignments.Count == 2 && assignments.Any(row => row.Task == completed.Task) &&
+    assignments.Any(row => row.Task == revision.Task) && (await study.GetAssignmentsAsync(b.Id, true, token)).Count == 0,
+    "Study actual assignment projection shows exactly same persisted task IDs, foreign subject empty");
+Demand((await planner.GetTasksAsync(new(IncludeCompleted: true), token)).Count == 4, "only four expected task records created, no refusals or relink duplicates");
+Console.WriteLine(JsonSerializer.Serialize(new {
+    receipts, subjectA = a.Id, subjectB = b.Id, lessonA = lessonA.Id,
+    list = primary.Id, archivedList = archive.Id, completed = completed.Task, revision = revision.Task,
+    blocker = blocker.Id, recurring = detached, completionAt, recurringAt, occurrenceDue = recurring.DueAt
+}, new JsonSerializerOptions { WriteIndented = true }));

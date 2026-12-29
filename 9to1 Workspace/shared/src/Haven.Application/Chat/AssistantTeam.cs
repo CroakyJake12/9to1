@@ -6,8 +6,8 @@ namespace Haven.Application;
 /// preferences stay with the canonical Assistant definitions and are resolved at send time, so
 /// disabling or archiving an Assistant removes it from the effective roster without rewriting
 /// the team. Coordination mode, optional designated leader, Assistant–Assistant visibility and
-/// the round bound persist with the team; a leader who is no longer eligible degrades roster
-/// building to automatic coordination instead of failing the send.</summary>
+/// the round bound persist with the team; a leader who is no longer eligible refuses
+/// designated-leader admission rather than silently widening to automatic coordination.</summary>
 public sealed record AssistantTeam(
     Guid TeamId,
     string Name,

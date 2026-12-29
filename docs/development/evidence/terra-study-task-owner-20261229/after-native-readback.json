@@ -1,0 +1,175 @@
+{
+  "collections": [
+    {
+      "id": "8f51f72f-3c1f-4a5f-a101-010000000001",
+      "name": "Personal",
+      "sort_order": 0,
+      "is_archived": 0,
+      "created_at": "2026-12-29T00:08:45.002Z",
+      "updated_at": "2026-12-29T00:08:45.002Z"
+    },
+    {
+      "id": "8f51f72f-3c1f-4a5f-a101-010000000002",
+      "name": "College",
+      "sort_order": 1,
+      "is_archived": 0,
+      "created_at": "2026-12-29T00:08:45.002Z",
+      "updated_at": "2026-12-29T00:08:45.002Z"
+    },
+    {
+      "id": "8f51f72f-3c1f-4a5f-a101-010000000003",
+      "name": "Work",
+      "sort_order": 2,
+      "is_archived": 0,
+      "created_at": "2026-12-29T00:08:45.002Z",
+      "updated_at": "2026-12-29T00:08:45.002Z"
+    },
+    {
+      "id": "79b402b6-4808-4daf-b9bd-723a34602bf2",
+      "name": "Study fixture final list",
+      "sort_order": 3,
+      "is_archived": 0,
+      "created_at": "2026-12-29T00:09:20.4287276+00:00",
+      "updated_at": "2026-12-29T00:10:34.9273275+00:00"
+    },
+    {
+      "id": "3c8af43d-728e-427a-826c-202e01ad4031",
+      "name": "Study fixture archive",
+      "sort_order": 4,
+      "is_archived": 1,
+      "created_at": "2026-12-29T00:09:21.7668003+00:00",
+      "updated_at": "2026-12-29T00:10:34.9290744+00:00"
+    }
+  ],
+  "subjects": [
+    {
+      "id": "a0bf33eb-015c-4537-8382-df3e4d3f3ac9",
+      "name": "Fixture Study A",
+      "is_archived": 0
+    },
+    {
+      "id": "372369ba-8cc2-4719-8b12-0add273c0794",
+      "name": "Fixture Study B",
+      "is_archived": 0
+    }
+  ],
+  "tasks": [
+    {
+      "id": "04ec6b7b-df11-481c-b155-f3ec57c7ccc4",
+      "collection_id": "79b402b6-4808-4daf-b9bd-723a34602bf2",
+      "parent_task_id": null,
+      "title": "Fixture availability blocker",
+      "notes": "",
+      "priority": 0,
+      "status": 1,
+      "tags_json": "[]",
+      "estimated_minutes": 60,
+      "starts_at": "2026-12-29T09:00:00.0000000+00:00",
+      "due_at": null,
+      "recurrence_rule": null,
+      "reminder_at": null,
+      "completed_at": null,
+      "sort_order": 0,
+      "time_zone_id": "Europe/London",
+      "created_at": "2026-12-29T00:10:34.9305713+00:00",
+      "updated_at": "2026-12-29T00:10:34.9305713+00:00",
+      "collection_name": "Study fixture final list"
+    },
+    {
+      "id": "0e542592-5ef0-4d96-ba50-1e61154c7665",
+      "collection_id": "79b402b6-4808-4daf-b9bd-723a34602bf2",
+      "parent_task_id": null,
+      "title": "Study assignment fixture",
+      "notes": "Original assignment note",
+      "priority": 3,
+      "status": 3,
+      "tags_json": "[\"haven:study:assignment\",\"haven:study:subject:a0bf33eb015c45378382df3e4d3f3ac9\",\"haven:study:lesson:a4ce840572b9462aa4846227ec170fb8\"]",
+      "estimated_minutes": 30,
+      "starts_at": null,
+      "due_at": "2026-12-29T19:00:00.0000000+00:00",
+      "recurrence_rule": null,
+      "reminder_at": "2026-12-29T17:45:00.0000000+00:00",
+      "completed_at": "2026-12-29T08:15:00.0000000+00:00",
+      "sort_order": 0,
+      "time_zone_id": "Europe/London",
+      "created_at": "2026-12-29T08:00:00.0000000+00:00",
+      "updated_at": "2026-12-29T08:15:00.0000000+00:00",
+      "collection_name": "Study fixture final list"
+    },
+    {
+      "id": "cc5fa37b-ec06-4d90-9c6b-f4817a624800",
+      "collection_id": "79b402b6-4808-4daf-b9bd-723a34602bf2",
+      "parent_task_id": null,
+      "title": "Study recurring linked fixture",
+      "notes": "Recurring original note",
+      "priority": 0,
+      "status": 1,
+      "tags_json": "[\"fixture-user\",\"haven:fixture:retained\"]",
+      "estimated_minutes": 45,
+      "starts_at": "2026-12-30T12:00:00.0000000+00:00",
+      "due_at": "2026-12-30T13:15:00.0000000+00:00",
+      "recurrence_rule": "FREQ=DAILY",
+      "reminder_at": "2026-12-30T12:30:00.0000000+00:00",
+      "completed_at": null,
+      "sort_order": 0,
+      "time_zone_id": "Europe/London",
+      "created_at": "2026-12-29T00:10:34.9443904+00:00",
+      "updated_at": "2026-12-29T08:30:00.0000000+00:00",
+      "collection_name": "Study fixture final list"
+    },
+    {
+      "id": "425109b2-8d61-4303-85f6-5e60ab8b8113",
+      "collection_id": "79b402b6-4808-4daf-b9bd-723a34602bf2",
+      "parent_task_id": null,
+      "title": "Study scheduled revision fixture",
+      "notes": "Revision note",
+      "priority": 0,
+      "status": 1,
+      "tags_json": "[\"haven:study:assignment\",\"haven:study:subject:a0bf33eb015c45378382df3e4d3f3ac9\",\"haven:study:lesson:a4ce840572b9462aa4846227ec170fb8\"]",
+      "estimated_minutes": 60,
+      "starts_at": "2026-12-29T10:00:00.0000000+00:00",
+      "due_at": "2026-12-29T20:30:00.0000000+00:00",
+      "recurrence_rule": null,
+      "reminder_at": null,
+      "completed_at": null,
+      "sort_order": 0,
+      "time_zone_id": "Europe/London",
+      "created_at": "2026-12-29T08:09:00.0000000+00:00",
+      "updated_at": "2026-12-29T00:12:08.0636586+00:00",
+      "collection_name": "Study fixture final list"
+    }
+  ],
+  "completions": [
+    {
+      "id": "3986d8b9-d8a7-407b-8291-55d45cafa5c8",
+      "task_id": "0e542592-5ef0-4d96-ba50-1e61154c7665",
+      "completed_at": "2026-12-29T08:15:00.0000000+00:00",
+      "occurrence_due_at": "2026-12-29T19:00:00.0000000+00:00"
+    },
+    {
+      "id": "c119705a-f98e-44cf-8580-9f6b8dbeca78",
+      "task_id": "cc5fa37b-ec06-4d90-9c6b-f4817a624800",
+      "completed_at": "2026-12-29T08:21:00.0000000+00:00",
+      "occurrence_due_at": "2026-12-29T13:00:00.0000000+00:00"
+    }
+  ],
+  "counts": [
+    {
+      "events": 0,
+      "accounts": 0,
+      "calendar_outbox": 0,
+      "rich_entities": 0,
+      "automation_outbox": 0
+    }
+  ],
+  "only_native_changed_task": {
+    "id": "425109b2-8d61-4303-85f6-5e60ab8b8113",
+    "fields": [
+      "due_at",
+      "updated_at"
+    ],
+    "previousDue": "2026-12-29T20:00:00.0000000+00:00",
+    "currentDue": "2026-12-29T20:30:00.0000000+00:00"
+  },
+  "unchanged_completion_history": true
+}

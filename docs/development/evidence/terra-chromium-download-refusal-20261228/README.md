@@ -1,0 +1,3 @@
+# Actual native Chromium denial and close regression
+
+Exact code built at 2c2665edaa6da475bcdaf4fac789dcf40a8b114e. See the adjacent audit document for scope, reproduction and limits. The six PNG files are actual native private Xvfb captures, not previews or simulated results. JSON/two exit receipts are exact read-only post-interaction evidence from the new synthetic profile. The actual attachment was not admitted; the diagnostic names the refused local destination. Earlier retained-close failure is preserved separately in the Browser retirement evidence. Further details and full original screenshots/logs/scripts are in the owner-only operational evidence directory. No live profile or secrets copied.

@@ -1,0 +1,95 @@
+{
+  "files": {
+    "startup-recovery.json": {
+      "sha256": "7cead9b15e886d3f708f5bdf735cf1b261830be23ee0dd1e19c5928808ba2f17",
+      "value": {
+        "version": 1,
+        "currentRun": {
+          "id": "534b457b72b44b2dac8d83ecac756c14",
+          "startedAt": "2026-12-28T23:55:02.008072+00:00",
+          "startupCompleted": true,
+          "cleanShutdown": true
+        },
+        "recentUncleanStarts": []
+      }
+    },
+    "browse-engine-preferences.json": {
+      "sha256": "a08c77fa2856d1249c6a3563fea91c7bc0fb6a8171029fe7299aec0bf24242b6",
+      "value": {
+        "Version": 1,
+        "DefaultEngine": "Chromium",
+        "SiteOverrides": {},
+        "TabOverrides": {},
+        "DefaultChosen": true
+      }
+    }
+  },
+  "workspace": {
+    "sha256": "3c5934f82c83afe90f9fe5b427de2c367f09784955c2b6d5e32d5aa67dc44482",
+    "savedAt": "2026-12-28T23:56:42.7597175+00:00",
+    "tabs": [
+      {
+        "id": "ed8d99da-f03b-470a-b5d1-745a7807129c",
+        "appKey": "home",
+        "title": "Explore",
+        "state": {
+          "9to1.AppContent": {
+            "Version": 1,
+            "Address": "browse://home",
+            "ProfileId": "3e130686-effa-409a-b02e-3daaceec5e2c",
+            "TitleOverride": null,
+            "RestoreOnRequest": false
+          }
+        },
+        "navigation": null
+      },
+      {
+        "id": "3d9975a1-195c-4cf4-811d-1a91625f0f2a",
+        "appKey": "browse",
+        "title": "Terra local A",
+        "state": {
+          "9to1.AppContent": {
+            "Version": 1,
+            "Address": "http://127.0.0.1:29350/a",
+            "ProfileId": "3e130686-effa-409a-b02e-3daaceec5e2c",
+            "TitleOverride": null,
+            "RestoreOnRequest": false
+          }
+        },
+        "navigation": null
+      },
+      {
+        "id": "07fa8878-26b3-4d18-bc3a-784c4146c476",
+        "appKey": "browse",
+        "title": "Downloads",
+        "state": {
+          "9to1.AppContent": {
+            "Version": 1,
+            "Address": "browse://downloads",
+            "ProfileId": "3e130686-effa-409a-b02e-3daaceec5e2c",
+            "TitleOverride": null,
+            "RestoreOnRequest": false
+          }
+        },
+        "navigation": null
+      }
+    ],
+    "windows": [
+      {
+        "orderedTabIds": [
+          "ed8d99da-f03b-470a-b5d1-745a7807129c",
+          "3d9975a1-195c-4cf4-811d-1a91625f0f2a",
+          "07fa8878-26b3-4d18-bc3a-784c4146c476"
+        ],
+        "selectedTabId": "3d9975a1-195c-4cf4-811d-1a91625f0f2a",
+        "recentlyClosedTabs": []
+      }
+    ]
+  },
+  "runs": {
+    "surface_runs": 0,
+    "agent_runs": 0,
+    "automation_runs": 0,
+    "training_runs": 0
+  }
+}

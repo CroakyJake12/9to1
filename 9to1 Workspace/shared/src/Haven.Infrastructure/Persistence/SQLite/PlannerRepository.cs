@@ -352,6 +352,7 @@ public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlann
                 expected.Task.CollectionId != expected.Collection.Id) ||
             mutation.CompleteAfterSave && (candidate.Status != (expected?.Task.Status ?? PlannerTaskStatus.Inbox) ||
                 candidate.Status == PlannerTaskStatus.Completed) ||
+            mutation.CompletionAt is not null && (!mutation.CompleteAfterSave || expected is null || candidate != expected.Task) ||
             candidate.Status == PlannerTaskStatus.Completed && expected?.Task.Status != PlannerTaskStatus.Completed)
             throw new InvalidOperationException("That task edit no longer has a valid target or completion state.");
         ValidateTask(candidate);
@@ -377,13 +378,11 @@ public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlann
                 await GetTaskAsync(connection, transaction, parent.Id, cancellationToken).ConfigureAwait(false) != parent))
             throw new InvalidOperationException("The parent task changed. Refresh before creating the subtask.");
         await ValidateTaskHierarchyAsync(connection, transaction, candidate, cancellationToken).ConfigureAwait(false);
-        if (actual != candidate || mutation.CompleteAfterSave)
-        {
+        if (actual != candidate)
             await UpsertTaskAsync(connection, transaction, candidate, cancellationToken).ConfigureAwait(false);
-            if (mutation.CompleteAfterSave)
-                await CompleteTaskAsync(connection, transaction, candidate, candidate.UpdatedAt, cancellationToken)
-                    .ConfigureAwait(false);
-        }
+        if (mutation.CompleteAfterSave)
+            await CompleteTaskAsync(connection, transaction, candidate, mutation.CompletionAt ?? candidate.UpdatedAt, cancellationToken)
+                .ConfigureAwait(false);
         var saved = await GetTaskAsync(connection, transaction, candidate.Id, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("The task mutation did not produce the saved task.");
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
