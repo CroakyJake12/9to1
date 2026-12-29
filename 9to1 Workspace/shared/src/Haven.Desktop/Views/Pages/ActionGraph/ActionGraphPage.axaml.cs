@@ -495,10 +495,29 @@ public sealed partial class ActionGraphPage : UserControl, IDisposable
         };
         card.Add(Caption(heading));
         card.Add(BodyText(request.RequestingComponentName + (request.ProviderName is null ? string.Empty : " · " + request.ProviderName), "ActionGraph.Remediation.Component"));
-        card.Add(BodyText(request.Explanation + Environment.NewLine + "Stored securely by 9to1 where applicable.", "ActionGraph.Remediation.Explanation"));
+        var secretInput = request.Type == RemediationType.SecretInput ? request.RequiredInputs.FirstOrDefault() : null;
+        var requiresConnectionOwner = request.Type == RemediationType.SecretInput
+            && _remediationCoordinator.RequiresProviderConnectionSetup(request, secretInput?.Key ?? "secret");
+        card.Add(BodyText(request.Explanation + (requiresConnectionOwner ? string.Empty
+            : Environment.NewLine + "Stored securely by 9to1 where applicable."), "ActionGraph.Remediation.Explanation"));
 
         if (request.State is RemediationState.Completed or RemediationState.Cancelled or RemediationState.Expired or RemediationState.Failed)
         {
+            section.Add(card);
+            return;
+        }
+
+        if (requiresConnectionOwner)
+        {
+            // This tool card has no actor-bound connection setup intent. Offer no secret field,
+            // Save & replay, or forced catalogue navigation. The actual setup owner is explicit.
+            card.Add(BodyText(RemediationCoordinator.ProviderConnectionSetupRequired, "ActionGraph.Remediation.ProviderSetupRequired"));
+            if (RemediationCoordinator.CanCancel(request))
+            {
+                var cancel = NewButton("ActionGraph.Remediation.Cancel", "Cancel");
+                cancel.Invoked += async (_, _) => await ResolvePermissionAsync(request.Id, cancel: true);
+                card.Add(cancel);
+            }
             section.Add(card);
             return;
         }
@@ -511,18 +530,57 @@ public sealed partial class ActionGraphPage : UserControl, IDisposable
 
         if (request.Type == RemediationType.SecretInput)
         {
-            var input = request.RequiredInputs.FirstOrDefault();
-            var secret = new Input { Name = "ActionGraph.Remediation.Secret", Placeholder = input?.Label ?? "Required secret" };
+            var secret = new Input { Name = "ActionGraph.Remediation.Secret", Placeholder = secretInput?.Label ?? "Required secret" };
             secret.IsSecret = true;
-            secret.Accessibility.AccessibleName = input?.Label ?? "Required secret";
-            secret.TextChanged += async (_, _) => await _remediationCoordinator.RecordInteractionAsync(request.Id, _lifetime.Token);
+            secret.Accessibility.AccessibleName = secretInput?.Label ?? "Required secret";
+            var clearing = false;
+            secret.TextChanged += async (_, _) =>
+            {
+                if (clearing || _disposed || _lifetime.IsCancellationRequested) return;
+                try { await _remediationCoordinator.RecordInteractionAsync(request.Id, _lifetime.Token); }
+                catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+                catch (Exception)
+                {
+                    if (!_disposed) _scene.SetStatus("Reopen the action to review its current setup.");
+                }
+            };
             var save = NewButton("ActionGraph.Remediation.SaveSecret", canResumeNow ? "Save securely & retry" : "Save securely", ButtonVariant.Primary);
             save.Invoked += async (_, _) =>
             {
                 if (string.IsNullOrWhiteSpace(secret.Text)) return;
-                await _remediationCoordinator.SaveSecretAndResolveAsync(request.Id, input?.Key ?? "secret", secret.Text, _lifetime.Token);
-                secret.Text = string.Empty;
-                await RenderDetailsAsync();
+                var completed = false;
+                try
+                {
+                    await _remediationCoordinator.SaveSecretAndResolveAsync(request.Id, secretInput?.Key ?? "secret", secret.Text, _lifetime.Token);
+                    completed = true;
+                }
+                catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+                catch (UnauthorizedAccessException error) when (error.Message == RemediationCoordinator.ProviderConnectionSetupRequired)
+                {
+                    // A formerly generic card may have become stale. The coordinator validated
+                    // the exact stored target, so no unbound provider key was saved or resumed.
+                    if (!_disposed) _scene.SetStatus(RemediationCoordinator.ProviderConnectionSetupRequired);
+                }
+                catch (Exception)
+                {
+                    // Never publish arbitrary secret-store exception details from a key-entry form.
+                    if (!_disposed) _scene.SetStatus("Could not confirm the credential action. Reopen the action to review its current status.");
+                }
+                finally
+                {
+                    clearing = true;
+                    try { secret.Text = string.Empty; }
+                    finally { clearing = false; }
+                }
+                if (completed && !_disposed)
+                {
+                    try { await RenderDetailsAsync(); }
+                    catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+                    catch (Exception)
+                    {
+                        if (!_disposed) _scene.SetStatus("Reopen the action to view its current resolution.");
+                    }
+                }
             };
             card.Add(secret);
             card.Add(save);

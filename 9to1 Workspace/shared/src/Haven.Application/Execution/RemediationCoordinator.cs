@@ -13,11 +13,62 @@ public sealed class RemediationCoordinator(
     RemediationContinuationRegistry? continuations = null,
     TimeProvider? timeProvider = null) : IDisposable
 {
+    public const string ProviderConnectionSetupRequired =
+        "Model provider credentials must be configured by the connection owner. Open Home > Models or Settings > Connections, then retry the original task after setup.";
+
+    private readonly IModelProviderRegistry? _modelProviders;
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly RemediationContinuationRegistry _continuations = continuations ?? new RemediationContinuationRegistry();
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _waiters = new();
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _requestLocks = new();
     private int _disposed;
+
+    // Existing composition already registers the actual local identity registry. Keep the earlier
+    // constructor/signature for existing direct callers; the registered service can supply this
+    // longer overload without introducing a second provider catalogue or probing any provider.
+    public RemediationCoordinator(IModelProviderRegistry modelProviders,
+        IRemediationRepository repository, IProviderSecretStore secrets, IExecutionEventSink events,
+        RemediationContinuationRegistry? continuations = null, TimeProvider? timeProvider = null)
+        : this(repository, secrets, events, continuations, timeProvider)
+    {
+        _modelProviders = modelProviders ?? throw new ArgumentNullException(nameof(modelProviders));
+    }
+
+    /// <summary>
+    /// Determines whether a declared secret target belongs to the actual model connection owner.
+    /// A generic tool remediation has no authenticated provider/endpoint/revision setup intent.
+    /// Look up the existing registry identity only; do not enumerate models or touch its vault.
+    /// The view uses this same predicate to avoid offering an unavailable secret action. The
+    /// coordinator repeats it against the actual stored request and exact effective field.
+    /// </summary>
+    public bool RequiresProviderConnectionSetup(RemediationRequest request, string secretName)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var storageName = request.SecretName ?? secretName;
+        bool Targets(Func<string?, bool> matches) => matches(storageName)
+            || request.SecretName is null && request.RequiredInputs?.Any(input =>
+                input.Sensitivity == RemediationSensitivity.Secret && matches(input.Key)) == true;
+        // Versioned credential slots are reserved across all platform owners, not just the Linux
+        // vault that already implements immutable slot custody. Completion/retry is request-wide:
+        // a different submitted field must not bypass another protected declared secret.
+        if (Targets(name => name?.StartsWith("api-key.v1.", StringComparison.OrdinalIgnoreCase) == true))
+            return true;
+
+        // An implicit extension-scoped credential remains the declared extension's own field.
+        // All explicit actual model provider namespaces (including case aliases) require the
+        // connection owner rather than arbitrary generic credential repair.
+        if (request.SecretProviderId is not { Length: > 0 } providerId)
+            return false;
+        if (_modelProviders is not null)
+            return _modelProviders.Find(providerId) is not null;
+
+        // Existing direct/compatibility constructors without the registered identity owner
+        // cannot prove an explicit bare api-key target is not a model provider. Refuse that
+        // reserved target only; do not alter scoped extension or existing connector/OAuth names.
+        return Targets(name => string.Equals(name, "api-key", StringComparison.OrdinalIgnoreCase))
+            && providerId.Length <= 80
+            && providerId.All(character => char.IsLetterOrDigit(character) || character is '-' or '_' or '.');
+    }
 
     private SemaphoreSlim RequestLock(Guid id) => _requestLocks.GetOrAdd(id, static _ => new(1, 1));
 
@@ -96,6 +147,12 @@ public sealed class RemediationCoordinator(
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
         var request = await RequireAsync(remediationId, cancellationToken).ConfigureAwait(false);
+        // Even a previously completed registered provider request must not replay an unbound
+        // credential continuation. Refuse the exact actual stored target before any vault read,
+        // write, rollback, state change or resume. Generic extension/connector fields retain
+        // their existing declared-field and completion behavior.
+        if (RequiresProviderConnectionSetup(request, secretName))
+            throw new UnauthorizedAccessException(ProviderConnectionSetupRequired);
         if (request.State == RemediationState.Completed)
         {
             if (CanResume(request.Id))
