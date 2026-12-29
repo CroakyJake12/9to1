@@ -23,8 +23,8 @@ public sealed partial class ImaginePage : UserControl, IDisposable
     private CancellationTokenSource? _operationCancellation; private CancellationTokenSource? _autosaveCancellation; private bool _initialised; private bool _disposed;
     public ImaginePage(IImagineProjectRepository projects, IImagineSemanticService semantic, IImagineAssistantService assistant, ImagineGenerationCommand generationCommand)
     {
-        _projects = projects; _semantic = semantic; _assistant = assistant; _generationCommand = generationCommand; _scene = new ImagineWorkspaceScene(); _host = new HavenSceneControl { Root = _scene.Root }; Content = _host;
-        _host.InputSubmitted += input => { if (ReferenceEquals(input, _scene.AssistantInput)) _ = ApplyAssistantAsync(_scene.AssistantInput.Text); else if (ReferenceEquals(input, _scene.TextInput)) AddText(); };
+        _projects = projects; _semantic = semantic; _assistant = assistant; _generationCommand = generationCommand; _scene = new ImagineWorkspaceScene(); _host = new HavenSceneControl(new HavenDesktopImageResolver(), _scene.NativeControlResolver) { Root = _scene.Root }; Content = _host;
+        _host.InputSubmitted += input => { if (ReferenceEquals(input, _scene.TextInput)) AddText(); };
         WireScene(); WireGenerationScene(); WireVideoExport(); AttachedToVisualTree += (_, _) => _ = InitialiseAsync(); SizeChanged += (_, e) => _scene.SetViewportWidth(e.NewSize.Width);
     }
     public Guid? ProjectId => _session?.Project.Id; public event Action<string>? InspectInVisionRequested;
@@ -113,7 +113,7 @@ public sealed partial class ImaginePage : UserControl, IDisposable
     }
     private async Task InitialiseAsync()
     {
-        if (_initialised || _disposed) return; _initialised = true; SetStatus("Loading Imagine projects…");
+        if (_initialised || _disposed) return; _initialised = true; _ = _scene.InitializeAssistantComposerAsync(); SetStatus("Loading Imagine projects…");
         try { _recent = await _projects.GetRecentAsync(20, CancellationToken.None); _scene.ShowHome(_recent); SetStatus("Ready to create."); }
         catch (Exception exception) when (exception is IOException or InvalidOperationException or JsonException) { _scene.ShowHome([]); SetStatus("Imagine could not load its project workspace: " + exception.Message); }
     }
@@ -132,7 +132,7 @@ public sealed partial class ImaginePage : UserControl, IDisposable
     private async Task DecomposeAsync() { if (_session is null) return; var assetId = SelectedImageAssetId(); if (assetId is null) { SetStatus("Select an imported image object before semantic decomposition."); return; } await RunOperationAsync("Analysing semantic components…", async token => { var result = await _semantic.DecomposeImageAsync(_session.Project, assetId.Value, token); if (result.Succeeded) { _session.ReplaceSemanticComponents(assetId.Value, result.Components, result.Model); await _projects.SaveAsync(_session.Project, token); } SetStatus(result.Status); }); }
     private async Task ApplyAssistantAsync(string instruction)
     {
-        if (_session is null || string.IsNullOrWhiteSpace(instruction)) return; ImagineAiEditRequest request; try { request = _session.CreateAiEditRequest(instruction); } catch (Exception exception) when (exception is ArgumentException or InvalidOperationException) { SetStatus(exception.Message); return; } _scene.AssistantInput.Text = string.Empty;
+        if (_session is null || string.IsNullOrWhiteSpace(instruction)) return; ImagineAiEditRequest request; try { request = _session.CreateAiEditRequest(instruction); } catch (Exception exception) when (exception is ArgumentException or InvalidOperationException) { SetStatus(exception.Message); return; } _scene.ClearAssistantDraft();
         await RunOperationAsync("9to1 is editing the selected object…", async token => { var result = await _assistant.ProposeEditAsync(_session.Project, request, token); if (result.Succeeded && _session.ApplyAssistantObjectEdit(result)) await _projects.SaveAsync(_session.Project, token); SetStatus(result.Status); });
     }
     private void AddText() { if (_session is null) return; var value = _scene.TextInput.Text.Trim(); _session.AddText(string.IsNullOrWhiteSpace(value) ? "Text" : value); _scene.TextInput.Text = string.Empty; SetStatus("Text added."); }
