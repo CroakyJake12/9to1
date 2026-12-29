@@ -9,6 +9,10 @@ public sealed class McpToolRuntime(IExternalConnectionRepository connections, IM
     private sealed record Route(Guid ConnectionId, string RemoteToolName, string SnapshotVersion, McpActionRisk Risk, JsonElement InputSchema, JsonElement? OutputSchema);
     private readonly Dictionary<string, Route> _routes = new(StringComparer.Ordinal);
 
+    // Definitions and snapshot versions are private to a pending turn. Discovery
+    // in another conversation must never clear or replace an awaiting route.
+    internal McpToolRuntime ForTurn() => new(connections, client, authorizer);
+
     public async Task<IReadOnlyList<OllamaToolDefinition>> GetDefinitionsAsync(IReadOnlyCollection<ActiveCapability> activeCapabilities, CancellationToken cancellationToken)
     {
         var activeIds = ParseActiveConnectionIds(activeCapabilities);

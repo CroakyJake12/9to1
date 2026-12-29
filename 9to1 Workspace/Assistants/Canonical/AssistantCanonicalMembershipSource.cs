@@ -127,11 +127,36 @@ internal sealed partial class AssistantCanonicalMembershipSource
             !string.IsNullOrWhiteSpace(metadata.Configuration.Name) && metadata.Configuration.Model is not null &&
             metadata.Configuration.Limits is not null && metadata.Configuration.Proactive is not null;
     }
-    internal AssistantDefinitionSnapshot Snapshot(HomePersonalDenSession home, AgentDefinitionRecord row)
+    internal AssistantDefinitionSnapshot Snapshot(HomePersonalDenSession home, AgentDefinitionRecord row) =>
+        ProjectDefinition(home, row, _capabilities);
+
+    private static AssistantDefinitionSnapshot ProjectDefinition(HomePersonalDenSession home, AgentDefinitionRecord row,
+        IReadOnlyList<AssistantCapabilityObservation> capabilities)
     {
         var metadata = ReadMetadata<DefinitionMetadata>(row, DefinitionKey)
             ?? throw new AssistantCommandRefusedException("Configured metadata is unavailable.");
-        return new(Identity(home, row), row.Revision, metadata.Kind, metadata.Configuration, _capabilities);
+        return new(Identity(home, row), row.Revision, metadata.Kind, metadata.Configuration, capabilities);
+    }
+
+    internal static async Task<AssistantCatalogueObservation> ReadRosterAsync(HomePersonalDenFactory source,
+        AuthenticatedResourceActor expected, Action<Action> scope, Action<Task> retain, CancellationToken token)
+    {
+        var home = await Take(() => source.OpenWithinOriginalSourceAsync(scope, retain, token), scope, retain).ConfigureAwait(false);
+        if (home.Actor != expected) throw new AssistantCommandRefusedException("The current Home profile changed.");
+        var rows = await Take(() => home.Den.ListAsync<AgentDefinitionRecord>(PersonalNamespace, token),
+            scope, retain).ConfigureAwait(false);
+        var current = await Take(() => source.OpenWithinOriginalSourceAsync(scope, retain, token), scope, retain).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        if (current.Actor != expected || home.DenId != current.DenId)
+            throw new AssistantCommandRefusedException("The Home profile or personal Den changed while reading the roster.");
+        // This reader observes configured identities only. No presentation-owned
+        // capability, memory, project or conversation rights travel with a roster.
+        IReadOnlyList<AssistantCapabilityObservation> features = Array.AsReadOnly(new[]
+        {
+            new AssistantCapabilityObservation("Definitions", AssistantSupportState.Available, "Current Home profile")
+        });
+        return new(Array.AsReadOnly(rows.Where(IsConfigured)
+            .Select(row => ProjectDefinition(home, row, features)).ToArray()), features);
     }
     internal static AssistantIdentity Identity(HomePersonalDenSession home, DenRecord row) => new(home.DenId, row.NamespaceId, row.Id);
     internal static T? ReadMetadata<T>(DenRecord row, string key) where T : class =>

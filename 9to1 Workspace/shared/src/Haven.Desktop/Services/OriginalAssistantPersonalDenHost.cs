@@ -36,19 +36,20 @@ public sealed partial class OriginalAssistantPersonalDenHost : IHomeOriginalScop
     public Task? OriginalClose => _work.OriginalClose;
     public bool HasAcquiredProvider { get { lock (_gate) return _provider is not null; } }
 
+    internal bool HasManifest() => Invoke(() =>
+    {
+        try { _ = File.GetAttributes(Path.Combine(CapturedRoot, "den.json")); return true; }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
+    });
+
     /// <summary>Owning app initialization/setup may create only its actually missing empty location.
     /// A present manifest takes the genuine Open path; corruption never becomes a creation fallback.</summary>
     public Task<HomeDenStoreEvidenceProvider> OpenOrCreateMissingOwnedOriginalAsync(AuthenticatedResourceActor displayedActor,
         HomeLocalStoreOwnership sameHomeOwnership, CancellationToken token = default) =>
         _work.RunAsync(async original =>
         {
-            var manifestMissing = Invoke(() =>
-            {
-                try { _ = File.GetAttributes(Path.Combine(CapturedRoot, "den.json")); return false; }
-                catch (FileNotFoundException) { return true; }
-                catch (DirectoryNotFoundException) { return true; }
-            });
-            if (!manifestMissing)
+            if (HasManifest())
                 return await ReadOriginalSourceAsync(original, _ => OpenExistingOriginalAsync(token)).ConfigureAwait(false);
             await ReadOriginalSourceAsync(original, _ => CreateAndBindNewEmptyOriginalAsync(displayedActor, sameHomeOwnership, token)).ConfigureAwait(false);
             lock (_gate) return _provider ?? throw new InvalidOperationException("The actual created personal Den lease was not retained.");

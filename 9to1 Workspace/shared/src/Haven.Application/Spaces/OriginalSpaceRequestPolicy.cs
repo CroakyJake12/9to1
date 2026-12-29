@@ -283,7 +283,16 @@ public static class SpaceRequestPolicyConstraints
     /// Unknown network/resource effects are withheld under Ask/Disabled, never labelled approved.</summary>
     public static ModelRequestToolSelectionConstraints IntersectTools(OriginalSpacePolicySnapshot snapshot,
         ToolAvailabilityPlan plan, IReadOnlyList<OllamaToolDefinition> selected, IReadOnlyCollection<ActiveCapability> configured,
-        IReadOnlyList<PluginToolBinding> plugins, ModelRequestToolSelectionConstraints? existing)
+        IReadOnlyList<PluginToolBinding> plugins, ModelRequestToolSelectionConstraints? existing) =>
+        IntersectForDispatch(snapshot, plan, selected, configured, plugins, existing, canAskForPublicWeb: false);
+
+    internal static bool RequiresWebApproval(OriginalSpacePolicySnapshot snapshot, ToolRuntimeKind runtime, string toolName) =>
+        snapshot.Policy.Context.WebAccess == SpaceWebAccessPolicy.Ask &&
+        runtime == ToolRuntimeKind.Browser && toolName is "web_search" or "web_fetch";
+
+    internal static ModelRequestToolSelectionConstraints IntersectForDispatch(OriginalSpacePolicySnapshot snapshot,
+        ToolAvailabilityPlan plan, IReadOnlyList<OllamaToolDefinition> selected, IReadOnlyCollection<ActiveCapability> configured,
+        IReadOnlyList<PluginToolBinding> plugins, ModelRequestToolSelectionConstraints? existing, bool canAskForPublicWeb)
     {
         var policy = snapshot.Policy;
         // Existing tool plans do not carry source-qualified result provenance or a per-read
@@ -312,8 +321,12 @@ public static class SpaceRequestPolicyConstraints
                 return true;
             }
             if (policy.Context.WebAccess == SpaceWebAccessPolicy.Allowed) return true;
-            // Browser/Computer/MCP/Calendar/Automation may retrieve outside the Space;
-            // these plans do not yet carry a source-bound Ask grant. Do not invent one.
+            // Only an owning, inline approval producer can offer public reads under Ask.
+            // Interactive, authenticated and unrelated tools remain withheld.
+            if (canAskForPublicWeb && RequiresWebApproval(snapshot, runtime, definition.Name) && !deniedConnections)
+                return true;
+            if (runtime == ToolRuntimeKind.NativeClock && definition.Name == NativeClock.ToolName)
+                return true;
             return runtime == ToolRuntimeKind.Workspace && localWorkspace.Contains(definition.Name);
         }
         return new(selected.Where(Allows).Select(value => value.Name).ToArray());

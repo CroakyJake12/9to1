@@ -8,7 +8,7 @@ namespace HavenOS.Apps.Spaces.Chat;
 /// Thin adapter over Haven's existing Chat repositories and services. It owns no persistence and
 /// delegates every stored mutation to the shared production contracts.
 /// </summary>
-public sealed class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpacePresentationSnapshotOwner, IChatSpaceDraftWriteOwner
+public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpacePresentationSnapshotOwner, IChatSpaceDraftWriteOwner
 {
     private readonly IConversationRepository conversations;
     private readonly IConversationProductionRepository production;

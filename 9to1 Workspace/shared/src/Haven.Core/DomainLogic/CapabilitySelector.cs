@@ -53,6 +53,13 @@ public static class ChatCapabilityIntentClassifier
             value.Equals(greeting + ".", StringComparison.OrdinalIgnoreCase));
     }
 
+    public static bool RequestsClock(string prompt)
+    {
+        var value = prompt.Trim().ToLowerInvariant();
+        return ContainsAny(value, "get_current_time", "what time is it", "what's the time",
+            "what is the time", "current time", "current date", "today's date", "what day is it");
+    }
+
     public static IReadOnlySet<ToolCapability> Infer(string prompt)
     {
         var result = new HashSet<ToolCapability>();
@@ -64,7 +71,7 @@ public static class ChatCapabilityIntentClassifier
         // questions such as "what is the latest news" or "read this URL", so the model received no
         // tools even when the host had a permitted web runtime.
         if (ContainsAny(value,
-            "search the web", "web search", "search online", "search the internet", "look online",
+            "search the web", "web search", "web_search", "web_fetch", "search online", "search the internet", "look online",
             "browse for", "find online", "browse the web", "current information", "current events",
             "latest news", "news", "weather", "internet", "web page", "webpage", "website",
             "read this url", "read this page", "fetch url", "fetch this page", "open this link"))

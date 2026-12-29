@@ -406,12 +406,12 @@ public sealed partial class ResilientProviderRoutingModelClient(
     public async Task<OllamaToolResponse> ChatWithToolsAsync(OllamaToolRequest request, CancellationToken cancellationToken)
     {
         var hasPriorToolState = request.Messages.Any(message => !string.IsNullOrWhiteSpace(message.ToolName) || message.ToolCalls is { Count: > 0 });
-        // Existing standalone tool conversations have no canonical settlement authority to resume.
-        if (hasPriorToolState && request.ExecutionContext is null)
-        {
-            GuardRequestedProvider(request.Model, request.Options?.RequestedRoutingConstraints);
-            return await primary.ChatWithToolsAsync(request, cancellationToken).ConfigureAwait(false);
-        }
+        // A tool result belongs to the model that requested it. Keep the original
+        // restrictions and rerun catalogue, model permission and Space checks on
+        // every hop. A direct primary call lost the effective model after hop one.
+        var pinnedContinuation = hasPriorToolState && request.ExecutionContext is null;
+        var routing = request.Options?.RequestedRoutingConstraints;
+        if (pinnedContinuation) routing = (routing ?? new()) with { AllowFallback = false };
         var required = RequiredCapabilities(request);
         var restrictions = request.Tools.Select(tool => ModelToolPermissionMap.Map(tool.Name))
             .Where(capability => capability.HasValue).Select(capability => capability!.Value).Distinct().ToArray();
@@ -420,7 +420,10 @@ public sealed partial class ResilientProviderRoutingModelClient(
         {
             await CaptureOriginalAttemptAsync(state, cancellationToken).ConfigureAwait(false);
             var candidates = await GetCandidatesAsync(request.Model, required, cancellationToken, restrictions, state.Context,
-                constraints: request.Options?.RequestedRoutingConstraints, privateContextOptions: request.Options).ConfigureAwait(false);
+                constraints: routing, privateContextOptions: request.Options).ConfigureAwait(false);
+            if (pinnedContinuation && (candidates.Count != 1 || candidates[0].Descriptor is null ||
+                !string.Equals(candidates[0].Key, request.Model, StringComparison.Ordinal)))
+                throw new InvalidOperationException("The original model is no longer available for this tool result.");
             Exception? firstFailure = null;
             for (var index = 0; index < candidates.Count; index++)
             {

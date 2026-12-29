@@ -111,12 +111,20 @@ public sealed partial class UsageTrackingConversationRepository(
     public IConversationAdmittedChatInputInvocation BindAdmittedChatInput(PersistedChatInputIntent intent) =>
         new TrackedBranchInvocation(this, inner.BindAdmittedChatInput(intent));
 
-    private sealed partial class TrackedBranchInvocation(UsageTrackingConversationRepository owner, IConversationBranchInvocation original) : IConversationAdmittedChatInputInvocation, ITranslationVariantSink
+    private sealed partial class TrackedBranchInvocation(UsageTrackingConversationRepository owner, IConversationBranchInvocation original) : IConversationAdmittedChatInputInvocation, IConversationPendingInput, ITranslationVariantSink
     {
         private readonly SemaphoreSlim _operations = new(1, 1);
         private int _closed;
         public Guid ConversationId => original.ConversationId;
         public Guid BranchId => original.BranchId;
+        public Task ValidatePendingInputAsync(Conversation conversation, ChatMessage input, CancellationToken cancellationToken) =>
+            WithinLifetimeAsync(async () =>
+            {
+                if (original is not IConversationPendingInput source)
+                    throw new InvalidOperationException("The original branch cannot verify the pending input.");
+                await source.ValidatePendingInputAsync(conversation, input, cancellationToken).ConfigureAwait(false);
+                return true;
+            }, cancellationToken);
         public Task AdmitExistingUserInputAsync(ChatMessage message, CancellationToken cancellationToken) =>
             WithinLifetimeAsync(async () =>
             {
