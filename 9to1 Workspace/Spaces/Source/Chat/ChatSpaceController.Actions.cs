@@ -6,10 +6,14 @@ namespace HavenOS.Apps.Spaces.Chat;
 public sealed partial class ChatSpaceController
 {
     private readonly HashSet<Guid> _mutations = [];
-    // Per-conversation edit-in-progress state. The correction text lives in the composer
-    // while editing, but the pre-edit unsent draft must remain the saved draft: draft
-    // persistence and navigation always save/restore PreEditDraft, never the correction.
-    private readonly Dictionary<Guid, (Guid MessageId, string Correction, string PreEditDraft)> _editSessions = [];
+    // A fork can contain the same message ID with different text. Keep the
+    // correction on its original branch, separate from the unsent draft.
+    private sealed record EditSession(Conversation Scope, ChatMessage Original, string Correction, string PreEditDraft);
+    private readonly Dictionary<(Guid Chat, Guid? Branch), EditSession> _editSessions = [];
+    private IReadOnlyList<ChatMessage> _presentedMessages = [];
+    private static readonly ChatSpaceStatus EditInstruction = new(
+        "Edit the message. Updating creates a branch and preserves the original history.", ChatSpaceStatusTone.Neutral, true);
+
     private bool CanMutate(View view)
     {
         lock (_gate) return Matches(view) && !_state.IsLoading && !_state.IsSafetyLocked
@@ -135,74 +139,118 @@ public sealed partial class ChatSpaceController
         if (!CanMutate(view) || !OwnsMessage(view, messageId, MessageRole.User)) return;
         Change(state =>
         {
-            var conversationId = state.Conversation!.Id;
-            string preEditDraft;
-            if (_editSessions.TryGetValue(conversationId, out var existing))
-            {
-                if (existing.MessageId == messageId)
-                    return state; // Re-starting the same edit preserves the in-progress correction.
-                preEditDraft = state.Composer.IsEditing ? existing.PreEditDraft : state.Composer.Draft;
-            }
-            else preEditDraft = state.Composer.Draft;
+            var id = state.Conversation!.Id;
+            var key = (id, view.BranchId);
+            var original = _presentedMessages.SingleOrDefault(row =>
+                row.ConversationId == id && row.Id == messageId && row.Role == MessageRole.User);
+            if (original is null || !_conversations.TryGetValue(id, out var scope)) return state;
+            if (_editSessions.TryGetValue(key, out var existing) && existing.Original == original)
+                return state;
             _composerVersion++;
-            var content = state.Conversation!.Messages.Single(message => message.Id == messageId).Content;
-            _editSessions[conversationId] = (messageId, content, preEditDraft);
-            return state with { Composer = state.Composer with { Draft = content,
-                IsEditing = true, EditingMessageId = messageId }, Status = new("Edit the message. Updating creates a branch and preserves the original history.", ChatSpaceStatusTone.Neutral, true) };
+            var draft = state.Composer.IsEditing && existing is not null ? existing.PreEditDraft : state.Composer.Draft;
+            _editSessions[key] = new(scope, original, original.Content, draft);
+            return Editing(state, _editSessions[key]);
         }, view);
     }
+
+    private static ChatSpaceViewState Editing(ChatSpaceViewState state, EditSession edit) => state with
+    {
+        Composer = state.Composer with { Draft = edit.Correction, IsEditing = true, EditingMessageId = edit.Original.Id },
+        Status = EditInstruction
+    };
+
+    // Called under the publication gate after loading the branch's own draft,
+    // attachments and tools. A newer draft from another tab stays authoritative.
+    private ChatSpaceViewState RestoreEdit(ChatSpaceViewState state, ChatSpaceConversationData? data)
+    {
+        if (data is null || state.Conversation is not { } conversation) return state;
+        var key = (conversation.Id, conversation.CurrentBranchId);
+        if (!_editSessions.TryGetValue(key, out var session)) return state;
+        if (state.IsSafetyLocked || !_presentedMessages.Contains(session.Original))
+        {
+            _editSessions.Remove(key);
+            return state.Composer.IsEditing ? EndEdit(state, session) : state;
+        }
+        ConversationPresentationReader.DemandSameScope(session.Scope, data.Conversation);
+        if (state.Composer.IsEditing) return state;
+        var resumed = session with { PreEditDraft = state.Composer.Draft };
+        _editSessions[key] = resumed;
+        return Editing(state, resumed);
+    }
+
+    private static ChatSpaceViewState EndEdit(ChatSpaceViewState state, EditSession session) => state with
+    {
+        Composer = state.Composer with { Draft = session.PreEditDraft, IsEditing = false, EditingMessageId = null },
+        Status = state.Status == EditInstruction ? new("Ready", ChatSpaceStatusTone.Neutral, false) : state.Status
+    };
+
     public void CancelEdit()
     {
         ChatSpaceViewState next;
         lock (_gate)
         {
-            // A delayed UI action is not permission to erase an ordinary unsent draft.
-            if (!_state.Composer.IsEditing || _state.Composer.EditingMessageId is null) return;
+            if (_state.Conversation is not { } chat || !_state.Composer.IsEditing ||
+                !_editSessions.TryGetValue((chat.Id, chat.CurrentBranchId), out var session) ||
+                _state.Composer.EditingMessageId != session.Original.Id) return;
+            _editSessions.Remove((chat.Id, chat.CurrentBranchId));
             _composerVersion++;
-            // Cancelling restores the exact pre-edit unsent draft, never an empty composer
-            // or the message being edited.
-            var restored = _state.Conversation is { } conversation
-                && _editSessions.TryGetValue(conversation.Id, out var session)
-                ? session.PreEditDraft : string.Empty;
-            if (_state.Conversation is { } current) _editSessions.Remove(current.Id);
-            next = _state with
-            {
-                Revision = _state.Revision + 1,
-                Composer = _state.Composer with { Draft = restored, IsEditing = false, EditingMessageId = null }
-            };
+            next = EndEdit(_state, session) with { Revision = _state.Revision + 1 };
             Volatile.Write(ref _state, next);
         }
         StateChanged?.Invoke(next);
     }
+
     private async Task ConfirmEditAsync(Guid messageId, CancellationToken token)
     {
         var view = CurrentView();
-        if (!CanMutate(view) || !OwnsMessage(view, messageId, MessageRole.User)) return;
-        string content; long composerVersion;
-        lock (_gate) { content = _state.Composer.Draft; composerVersion = _composerVersion; }
-        if (string.IsNullOrWhiteSpace(content) || !TryBeginMutation(view)) return;
+        if (view.ConversationId is not { } id) return;
+        var key = (id, view.BranchId);
+        EditSession edit;
+        lock (_gate)
+        {
+            if (!_editSessions.TryGetValue(key, out var session) || session.Original.Id != messageId ||
+                !_state.Composer.IsEditing || _state.Composer.EditingMessageId != messageId ||
+                _state.Composer.Draft != session.Correction || string.IsNullOrWhiteSpace(session.Correction) ||
+                !TryBeginMutation(view)) return;
+            edit = session;
+        }
         try
         {
-            await _backend.EditUserMessageAsync(view.ConversationId!.Value, messageId, content, MessageEditMode.NewBranch, token).ConfigureAwait(false);
+            // A successful edit changes the active branch. Save the source draft
+            // through its original compare-and-exchange owner before the fork.
+            await SaveCurrentDraftAsync(view, token).ConfigureAwait(false);
+            var current = await _backend.GetConversationAsync(id, token).ConfigureAwait(false);
+            ConversationPresentationReader.DemandSameScope(edit.Scope, current.Conversation);
+            if (current.Branches.SingleOrDefault(branch => branch.IsCurrent)?.Id != view.BranchId ||
+                !(current.PresentationSnapshot?.Messages ?? current.Messages).Contains(edit.Original))
+                throw new InvalidOperationException("The original message changed. Reopen it before editing.");
+            if (_backend is IChatSpacePresentationSnapshotOwner owner)
+                await owner.DemandPresentationCurrentAsync(current, requireDraftRevision: true, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            lock (_gate)
+                if (!Matches(view) || _state.IsSafetyLocked || !_editSessions.TryGetValue(key, out var live) ||
+                    !ReferenceEquals(live, edit)) return;
+
+            await _backend.EditUserMessageAsync(id, messageId, edit.Correction, MessageEditMode.NewBranch, token).ConfigureAwait(false);
             Change(state =>
             {
-                if (_composerVersion != composerVersion) return state;
+                if (!_editSessions.TryGetValue(key, out var committed) || !ReferenceEquals(committed, edit)) return state;
+                _editSessions.Remove(key);
                 _composerVersion++;
-                if (state.Conversation is { } conversation) _editSessions.Remove(conversation.Id);
-                return state with { Composer = state.Composer with { Draft = string.Empty, IsEditing = false, EditingMessageId = null } };
+                return EndEdit(state, edit);
             }, view);
-            await RefreshAsync(view, "Edited message saved in a new branch", token).ConfigureAwait(false);
+            var status = string.IsNullOrEmpty(edit.PreEditDraft)
+                ? "Edited message saved in a new branch"
+                : "Edit saved in a new branch. Your unsent draft is on the original branch.";
+            await RefreshAsync(view, status, token, preserveComposer: false).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             Fail(exception, view);
-            // A failed correction must leave the pre-edit unsent draft persisted, so
-            // reopening or cancelling restores it instead of losing it.
-            try { await SaveCurrentDraftAsync(view, token).ConfigureAwait(false); }
-            catch (Exception) { /* Original failure already reported via Fail. */ }
         }
         finally { EndMutation(view); }
     }
+
     public void SetThreadActionMode(ChatActionMode mode)
     {
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
