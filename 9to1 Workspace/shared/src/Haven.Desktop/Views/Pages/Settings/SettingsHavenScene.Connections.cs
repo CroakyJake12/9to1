@@ -119,9 +119,9 @@ internal sealed partial class SettingsHavenScene
         var providers = Card("Settings.Integrations.ModelProviders");
         providers.Add(Heading("Settings.Integrations.ModelProvidersHeading", "Cloud model providers", 18));
         providers.Add(Muted("Settings.Integrations.ModelProvidersDescription",
-            "When a cloud model is selected, 9to1 sends the request content needed to answer that model request to the configured provider. Saved API keys live in Windows Credential Manager and are never redisplayed here."));
+            "Cloud models send your request to the selected provider. 9to1 keeps saved keys in the credential store on this device."));
         providers.Add(Muted("Settings.Integrations.SecretNotice",
-            "API keys use Haven.UI secure input: characters are masked, clipboard export is disabled, and platform automation receives no secret value."));
+            "You can replace a key here. Saved keys stay hidden."));
         _providersHost = new Container { Name = "Settings.Integrations.ProvidersHost", Layout = HavenLayout.Vertical };
         _providersHost.SetValue(HavenProperties.Gap, HavenLength.Px(10));
         _providersHost.SetValue(HavenProperties.Width, HavenLength.Percent(100));

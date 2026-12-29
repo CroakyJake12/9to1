@@ -30,10 +30,22 @@ public sealed partial class MeshCoordinator
         _nearbyExpiryTimer = new Timer(OnNearbyCandidateExpiry, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
+    public bool DiscoveryUnavailable => _initialised && _discovery is { IsRunning: false } && _transport.IsRunning;
+
     private async Task StartDiscoveryAsync(CancellationToken cancellationToken)
     {
         if (_discovery is null || _state.LocalIdentity is null || string.IsNullOrWhiteSpace(_transport.LocalEndpoint)) return;
-        await _discovery.StartAsync(_state.LocalIdentity, _transport.LocalEndpoint, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await _discovery.StartAsync(AdvertisedIdentity(_state.LocalIdentity), _transport.LocalEndpoint, cancellationToken).ConfigureAwait(false);
+        }
+        catch (System.Net.Sockets.SocketException) when (_transport.IsRunning && !cancellationToken.IsCancellationRequested)
+        {
+            // Some networks do not admit UDP multicast. Keep the independently authenticated
+            // pairing listener and all its trust checks. Manual offers need no discovery traffic.
+            await _discovery.StopAsync(CancellationToken.None).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
     }
 
     private IReadOnlyList<MeshDiscoveryCandidate> GetNearbyCandidates()

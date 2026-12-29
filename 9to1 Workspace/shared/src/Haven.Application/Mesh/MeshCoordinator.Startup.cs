@@ -38,7 +38,12 @@ public sealed partial class MeshCoordinator
         {
             token.ThrowIfCancellationRequested();
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _retiring) != 0, this);
-            if (_initialised) return MeshAutomaticStartResult.AlreadyRunning;
+            if (_initialised)
+            {
+                if (intent == NetworkStartIntent.ExplicitUser && DiscoveryUnavailable)
+                    await StartDiscoveryAsync(token).ConfigureAwait(false);
+                return MeshAutomaticStartResult.AlreadyRunning;
+            }
             var loaded = await _stateStore.LoadAsync(token).ConfigureAwait(false);
             ValidateStartupState(loaded);
             var automatic = intent == NetworkStartIntent.AutomaticTrustedPeers;
@@ -57,8 +62,11 @@ public sealed partial class MeshCoordinator
                 var secret = Convert.ToBase64String(key.ExportPkcs8PrivateKey());
                 var fingerprint = Convert.ToHexString(SHA256.HashData(key.ExportSubjectPublicKeyInfo())).ToLowerInvariant();
                 _state = _state with { LocalIdentity = new MeshLocalIdentity(id, Environment.MachineName,
-                    OperatingSystem.IsWindows() ? MeshDeviceClass.Desktop : MeshDeviceClass.Phone,
-                    OperatingSystem.IsWindows() ? CapabilityPlatform.Windows : CapabilityPlatform.Android, fingerprint, DateTimeOffset.UtcNow) };
+                    OperatingSystem.IsAndroid() ? MeshDeviceClass.Phone : MeshDeviceClass.Desktop,
+                    OperatingSystem.IsAndroid() ? CapabilityPlatform.Android :
+                        OperatingSystem.IsLinux() ? CapabilityPlatform.Linux :
+                        OperatingSystem.IsWindows() ? CapabilityPlatform.Windows : CapabilityPlatform.None,
+                    fingerprint, DateTimeOffset.UtcNow) };
                 await _identitySecrets.SetPrivateKeyAsync(id, secret, token).ConfigureAwait(false);
                 await _stateStore.SaveAsync(_state, token).ConfigureAwait(false);
             }
@@ -85,7 +93,7 @@ public sealed partial class MeshCoordinator
             DemandStartupCurrent(token);
             if (automatic && !HasAutomaticPeer(_state)) return MeshAutomaticStartResult.NotConfigured;
             transportAttempted = true;
-            await _transport.StartAsync(identity, privateKey, token).ConfigureAwait(false);
+            await _transport.StartAsync(AdvertisedIdentity(identity), privateKey, token).ConfigureAwait(false);
             DemandStartupCurrent(token);
             await RefreshStartupTrustAsync(automatic, token).ConfigureAwait(false);
             if (automatic && !HasAutomaticPeer(_state)) throw new StartupTrustChangedException();
@@ -118,6 +126,14 @@ public sealed partial class MeshCoordinator
 
     private sealed class StartupTrustChangedException()
         : InvalidOperationException("Mesh trust changed while starting; retry after the device change completes.") { }
+
+    // Older Linux installations saved the Android phone defaults. Correct only the
+    // platform advertised to the other peer, retaining the pairing and local labels.
+    private static MeshLocalIdentity AdvertisedIdentity(MeshLocalIdentity identity) =>
+        OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid() && identity.Platform == CapabilityPlatform.Android
+            ? identity with { Platform = CapabilityPlatform.Linux, DeviceClass = identity.DeviceClass == MeshDeviceClass.Phone
+                ? MeshDeviceClass.Desktop : identity.DeviceClass }
+            : identity;
 
     private static void DemandAutomaticNetworkStarted(MeshAutomaticStartResult result)
     {

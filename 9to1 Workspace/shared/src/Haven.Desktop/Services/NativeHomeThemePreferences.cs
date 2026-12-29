@@ -445,6 +445,9 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
         {
             if (model.Get("HomeAppearanceAvailable") is true) apply(target);
         }
+        // The conditional app selector is created as soon as a saved per-app override
+        // becomes visible, including on a fresh Settings page after restart.
+        model.Set("HomeAccentAppNames", AccentAppNames);
         HomeSettingsInputs.BindSelect(model, "HomeModeChoices", ApplyOption);
         HomeSettingsInputs.BindSelect(model, "HomeAccentModeChoices", ApplyOption);
         HomeSettingsInputs.BindSwitch(model, "HomeHighContrastActive",
@@ -663,8 +666,8 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
                 AccentMode("On per app", HomeThemeAccentOverrideMode.IndividualApps)
             } : Array.Empty<Dictionary<string, object?>>(),
             ["HomeGlobalAccentChoices"] = available ? AccentPresets.Select(AccentSwatch).ToArray() : Array.Empty<Dictionary<string, object?>>(),
-            ["HomeAccentPerApp"] = available && perApp,
             ["HomeAccentAppNames"] = AccentAppNames,
+            ["HomeAccentPerApp"] = available && perApp,
             ["HomeAccentColourLabel"] = app is null ? "Saved global colour" : "App colour",
             ["HomeAccentScopeName"] = app?.Surface,
             ["HomeAccentSampleColour"] = savedColour ?? app?.Colour ?? HomeThemeAccentPreference.InitialAllAppsColour,

@@ -51,7 +51,7 @@ internal sealed partial class MeshHavenScene : IDisposable
         RefreshButton.Accessibility.AccessibleName = "Refresh Mesh";
         Set(RefreshButton, HavenProperties.Column, 1);
         Set(RefreshButton, HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
-        RefreshButton.Invoked += async (_, _) => await RunAndRenderAsync(token => _viewModel.RefreshAsync(token));
+        RefreshButton.Invoked += async (_, _) => await RunAndRenderAsync(token => _viewModel.RetryAsync(token));
         header.Add(RefreshButton);
         Root.Add(header);
 

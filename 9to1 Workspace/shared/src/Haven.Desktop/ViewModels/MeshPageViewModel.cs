@@ -142,7 +142,9 @@ public sealed class MeshPageViewModel : ObservableObject, IDisposable
             {
                 ErrorMessage = string.Empty;
                 HasError = false;
-                Status = completionStatus ?? summary;
+                Status = completionStatus ?? (_mesh.DiscoveryUnavailable
+                    ? "Nearby discovery is unavailable. Use Pair device to share an offer or refresh to try again."
+                    : summary);
             }
             applied = true;
         }
