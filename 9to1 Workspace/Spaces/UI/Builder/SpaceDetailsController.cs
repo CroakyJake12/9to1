@@ -142,6 +142,11 @@ public sealed class SpaceDetailsController
                 StatusMessage = "This Space changed elsewhere. Your draft is unchanged. Discard changes and reload to use the saved version." });
             return false;
         }
+        catch (SpaceNameConflictException error) when (error.SpaceId == saving.SpaceId)
+        {
+            Change(state => state with { StatusMessage = "Could not save Space details: " + error.Message });
+            return false;
+        }
         catch (ArgumentException error)
         {
             Change(state => state with { StatusMessage = "Could not save Space details: " + error.Message });

@@ -2,6 +2,7 @@ using Avalonia.Threading;
 using CakeOS.Cui.Runtime;
 using Haven.Desktop.Services;
 using HavenOS.Apps.Spaces.Builder;
+using Decision = Haven.Desktop.Views.Pages.Spaces.SpaceEditorCloseDecision<Haven.Desktop.Views.Pages.Spaces.SpaceBuilderPage.ClosePreparation>;
 
 namespace Haven.Desktop.Views.Pages.Spaces;
 
@@ -61,11 +62,12 @@ public sealed partial class SpaceBuilderPage
                 original.DemandPublication();
                 lock (_gate)
                 {
-                    decision = new Decision(this);
+                    decision = new Decision(_gate, () => _live, () => State.StatusMessage,
+                        () => State.CanSave, () => State.CanDiscard, DispatchDecisionAsync);
                     _decisions.Add(decision); // Retain the actual host before Show can fail.
                     _decision = decision;
                     decision.Show = Source(() => decision.Host.ShowAsync(new("spaces.details.close", "Unsaved Space details",
-                        "Unsaved Space details", LoadDecisionDocument(), decision.Bindings, decision.Bindings, _readiness)
+                        "Unsaved Space details", SpaceEditorCloseDecisionDocument.Load(), decision.Bindings, decision.Bindings, _readiness)
                         { IsPublicationCurrent = IsPresentationCurrent }, original.Token));
                 }
             }).GetTask()).ConfigureAwait(false);
