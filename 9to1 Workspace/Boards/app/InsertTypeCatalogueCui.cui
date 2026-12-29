@@ -35,6 +35,13 @@
               <Text Text="{Binding row.Label}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
             </Container>
           </Button>
+          <!-- A disabled command's real admitted explanation must remain readable without relying
+               on a pointer event from a disabled control. This text grants no action authority. -->
+          <If Condition="{Binding row.HasDescription}">
+            <Text ID="InsertTypeUnavailableReason" Text="{Binding row.Description}" FontSize="12"
+                  Foreground="{Resource CuiTextSoftBrush}" Margin="34 0 8 6" TextWrapping="Wrap"
+                  IsHitTestVisible="False" />
+          </If>
         </Else>
       </Repeat>
     </Container>
