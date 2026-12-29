@@ -50,7 +50,6 @@ public sealed partial class DataPage : UserControl, IDisposable
         _queries = queries ?? throw new ArgumentNullException(nameof(queries));
         _activities = activities ?? new GenUiLiveActivityTracker();
         _genUiInstances = genUiInstances ?? new GenUiInstanceStore();
-        InitializeComponent();
         _route = new DataHavenScene(); InitializeSharedInkMount(sharedInkEngine); _ = VisualQueryGraph; _ = SpreadsheetChrome; InitializeSpreadsheetEditingTools(); InitializeRecoveredDataUi(); InitializeDataChrome();
         SizeChanged += OnDataSizeChanged;
         SpreadsheetChrome.FormulaRequested += OpenFormulaEditor;
