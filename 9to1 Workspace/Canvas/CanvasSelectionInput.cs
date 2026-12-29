@@ -11,7 +11,24 @@ public sealed record CanvasStrokeSelectionEntry(Guid StrokeId, int Position, int
     public string Summary => $"{Kind} {Position} of {Count}, {Colour}, width {Width}, {LayerName}{(IsLocked ? ", locked" : "")}";
 }
 public sealed record CanvasStrokeSelectionSnapshot(Guid ArtifactId, Guid RevisionId,
-    IReadOnlyList<CanvasStrokeSelectionEntry> Strokes);
+    IReadOnlyList<CanvasStrokeSelectionEntry> Strokes)
+{
+    /// <summary>Cycle the exact retained donor order. With no current target,
+    /// previous starts at the last item and next at the first. This is a
+    /// presentation observation, never a write capability or mutation.</summary>
+    public CanvasStrokeSelectionEntry? Cycle(Guid? current, int direction)
+    {
+        if (Strokes.Count == 0) return null;
+        var index = -1;
+        if (current is { } id)
+            for (var i = 0; i < Strokes.Count; i++)
+                if (Strokes[i].StrokeId == id) { index = i; break; }
+        index = index < 0
+            ? (direction < 0 ? Strokes.Count - 1 : 0)
+            : (index + (direction < 0 ? -1 : 1) + Strokes.Count) % Strokes.Count;
+        return Strokes[index];
+    }
+}
 
 /// <summary>The exact retained donor penpath for a transient selection contour. It describes
 /// the real curve, not an estimated paint-footprint bounding rectangle or new document object.</summary>
