@@ -46,7 +46,11 @@ public sealed partial class ChatSpaceController
         }
         StateChanged?.Invoke(next);
     }
-    private long BeginNavigation(NavigationReceipt? expected, bool create, out ChatSpaceViewState previous, out ConversationDraftWriteOwner? previousOwner)
+    private sealed record SavedDeparture(NavigationReceipt Navigation, ChatSpaceComposer Composer, ConversationDraftWriteOwner Owner);
+    private SavedDeparture? _savedDeparture;
+
+    private long BeginNavigation(NavigationReceipt? expected, bool create, out ChatSpaceViewState previous,
+        out ConversationDraftWriteOwner? previousOwner, out bool alreadySaved)
     {
         long version;
         ChatSpaceViewState next;
@@ -61,6 +65,12 @@ public sealed partial class ChatSpaceController
             if (expected is not null && previous.Conversation is null && !create &&
                 (!string.IsNullOrWhiteSpace(previous.Composer.Draft) || previous.Composer.Attachments.Count > 0))
                 throw new InvalidOperationException("Start a Team chat or clear this unsent draft before opening another chat.");
+            // Single Model may now own a newer draft on this same branch.
+            // Never replay the old Team text after an acknowledged handoff.
+            // Any new local input, navigation or owner still needs a guarded save.
+            alreadySaved = _savedDeparture is { } saved && expected == saved.Navigation &&
+                ReferenceEquals(previous.Composer, saved.Composer) && ReferenceEquals(previousOwner, saved.Owner);
+            _savedDeparture = null;
             version = ++_navigationVersion;
             _composerVersion++;
             next = previous with { IsLoading = true, Status = new("Loading Chat Space", ChatSpaceStatusTone.Progress, true),
@@ -115,10 +125,10 @@ public sealed partial class ChatSpaceController
         NavigationReceipt? expected, Func<CancellationToken, Task>? admit, CancellationToken token)
     {
         if (admit is not null) await admit(token).ConfigureAwait(false);
-        var version = BeginNavigation(expected, create, out var previous, out var previousOwner);
+        var version = BeginNavigation(expected, create, out var previous, out var previousOwner, out var alreadySaved);
         try
         {
-            if (previous.Conversation is { } current)
+            if (!alreadySaved && previous.Conversation is { } current)
                 await SaveDraftSnapshotAsync(current.Id, current.CurrentBranchId, previous.Composer, token, previousOwner).ConfigureAwait(false);
             if (admit is not null) await admit(token).ConfigureAwait(false);
             if (create)
@@ -163,7 +173,7 @@ public sealed partial class ChatSpaceController
     }
     private async Task<View?> CreateForComposerAsync(CancellationToken token)
     {
-        var version = BeginNavigation(null, create: true, out _, out _);
+        var version = BeginNavigation(null, create: true, out _, out _, out _);
         try
         {
             var conversation = await _backend.CreateChatAsync(token).ConfigureAwait(false);
@@ -270,8 +280,25 @@ public sealed partial class ChatSpaceController
     /// a disposition, not a failed lifecycle original. All other failures propagate.</summary>
     public async Task<ConversationDraftConflictException?> TrySaveDraftForDepartureAsync(CancellationToken cancellationToken = default)
     {
-        try { await SaveDraftAsync(cancellationToken).ConfigureAwait(false); return null; }
+        View original;
+        SavedDeparture? candidate;
+        lock (_gate)
+        {
+            original = CurrentView();
+            _savedDeparture = null;
+            candidate = CaptureDraftOwner(original) is { } owner
+                ? new(ObserveNavigation(), _state.Composer, owner) : null;
+        }
+        try { await SaveCurrentDraftAsync(original, cancellationToken).ConfigureAwait(false); }
         catch (ConversationDraftConflictException conflict) { return conflict; }
+        lock (_gate)
+        {
+            if (candidate is not null && candidate.Navigation == ObserveNavigation() &&
+                ReferenceEquals(candidate.Composer, _state.Composer) &&
+                ReferenceEquals(candidate.Owner, CaptureDraftOwner(CurrentView())))
+                _savedDeparture = candidate;
+        }
+        return null;
     }
 
     public async Task AddAttachmentAsync(string path, CancellationToken cancellationToken = default)
