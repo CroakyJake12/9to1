@@ -99,6 +99,15 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
         session is RegisteredSession owner ? owner.DemandOriginalBoardCreationAddressAsync(issued, canonical, token) :
         Task.FromResult(false);
 
+    /// <summary>Read-only canonical wrapper/inner identity. A selected tab or route
+    /// string alone cannot identify an original Spaces owner. No page acquisition.</summary>
+    internal static bool IsOriginalSpacesQuestionSession(IBrowseAppContentSession originalSession,
+        SpacesBrowseAppContentSession sameSpaces, BrowseAppContentRequest request, AppContentAddress address)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        return originalSession is RegisteredSession registered && registered.IsOriginalSpacesQuestionSession(sameSpaces, request, address);
+    }
+
     internal static IOriginalChatModelTarget? CaptureOriginalChatModelTarget(
         IBrowseAppContentSession originalSession, Guid tabId, string profileId)
     {
@@ -340,6 +349,20 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
                 return expected.Writable && (expected.IsLocalDocument
                     ? expected == published
                     : expected.IdentifiesSameFileRevision(published) && published.DocumentId.HasValue);
+            }
+        }
+
+        internal bool IsOriginalSpacesQuestionSession(SpacesBrowseAppContentSession sameSpaces,
+            BrowseAppContentRequest request, AppContentAddress address)
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(this);
+            lock (_gate)
+            {
+                return ReferenceEquals(_request, request) && _request.Privacy == BrowserTabPrivacy.Standard &&
+                    MatchesOriginalProfile(request.TabId, request.ProfileId) && _binding.AppKey == "spaces" &&
+                    _binding.RouteKind == HavenAppRouteKind.Spaces && _binding.Factory is SpacesBrowseAppContentFactory &&
+                    IsExactOwnerCurrent(sameSpaces, address);
             }
         }
 

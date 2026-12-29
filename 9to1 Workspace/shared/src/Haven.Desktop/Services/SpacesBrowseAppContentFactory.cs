@@ -13,6 +13,35 @@ using Avalonia.Controls;
 
 namespace Haven.Desktop.Services;
 
+/// <summary>Optional original selected-native-app observation supplied by the
+/// actual unified host, with no route or action authority.</summary>
+internal sealed class OriginalSpacesQuestionVisitSource
+{
+    private readonly Func<SpacesBrowseAppContentSession, BrowseAppContentRequest, AuthenticatedResourceActor, long,
+        BrowseNativeWorkspace.OriginalSelectedNativeAppVisit?> _capture;
+    private readonly Func<SpacesBrowseAppContentSession, BrowseAppContentRequest, AuthenticatedResourceActor, long,
+        BrowseNativeWorkspace.OriginalSelectedNativeAppVisit, bool> _isCurrent;
+
+    internal OriginalSpacesQuestionVisitSource(
+        Func<SpacesBrowseAppContentSession, BrowseAppContentRequest, AuthenticatedResourceActor, long,
+            BrowseNativeWorkspace.OriginalSelectedNativeAppVisit?> capture,
+        Func<SpacesBrowseAppContentSession, BrowseAppContentRequest, AuthenticatedResourceActor, long,
+            BrowseNativeWorkspace.OriginalSelectedNativeAppVisit, bool> isCurrent)
+    {
+        _capture = capture ?? throw new ArgumentNullException(nameof(capture));
+        _isCurrent = isCurrent ?? throw new ArgumentNullException(nameof(isCurrent));
+    }
+
+    // Typed observation and recheck from the actual original unified host only.
+    // Neither callback supplies authority, changes selection or opens a route.
+    internal BrowseNativeWorkspace.OriginalSelectedNativeAppVisit? Capture(SpacesBrowseAppContentSession owner,
+        BrowseAppContentRequest request, AuthenticatedResourceActor actor, long homeRevision) =>
+        _capture(owner, request, actor, homeRevision);
+    internal bool IsCurrent(SpacesBrowseAppContentSession owner, BrowseAppContentRequest request,
+        AuthenticatedResourceActor actor, long homeRevision, BrowseNativeWorkspace.OriginalSelectedNativeAppVisit visit) =>
+        _isCurrent(owner, request, actor, homeRevision, visit);
+}
+
 /// <summary>Native Haven presentation for the real Spaces surface. It borrows the
 /// shared Home services and creates one distinct Spaces view owner per tab.</summary>
 internal sealed class SpacesBrowseAppContentFactory : IBrowseAppContentFactory
@@ -27,6 +56,7 @@ internal sealed class SpacesBrowseAppContentFactory : IBrowseAppContentFactory
     private readonly Func<CancellationToken, Task<Haven.Application.Haven.HavenSharedOpenResult>>? _openModelPicker;
     private readonly App? _actualApp;
     private readonly Window? _actualWindow;
+    private OriginalSpacesQuestionVisitSource? _questionVisitSource;
 
     private SpacesBrowseAppContentFactory(IServiceProvider services, CancellationToken appLifetime, CancellationToken hostLifetime,
         Func<BrowseNavigationIntent, Task, bool>? queueNavigation,
@@ -66,6 +96,17 @@ internal sealed class SpacesBrowseAppContentFactory : IBrowseAppContentFactory
             actualApp, actualWindow, interfaceTheme, openModelPicker);
     }
 
+    /// <summary>Optional same-process read-only selected visit source. Existing
+    /// compatibility/standalone constructors supply none and cannot observe one.</summary>
+    internal void BindOriginalQuestionVisitSource(OriginalSpacesQuestionVisitSource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (_actualApp is null || _actualWindow is null)
+            throw new InvalidOperationException("The original unified App and window are required for a selected question visit.");
+        if (Interlocked.CompareExchange(ref _questionVisitSource, source, null) is not null)
+            throw new InvalidOperationException("The original question visit source cannot be replaced.");
+    }
+
     public IBrowseAppContentSession CreateSession(BrowseAppContentRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -75,7 +116,9 @@ internal sealed class SpacesBrowseAppContentFactory : IBrowseAppContentFactory
             throw new UnauthorizedAccessException("Retain the original tab and authenticated Home profile.");
         if (request.Privacy != BrowserTabPrivacy.Standard)
             throw new NotSupportedException("Spaces is not available in a private browser session.");
-        return new SpacesBrowseAppContentSession(request, _services, _hostLifetime, _queueNavigation, _bindTaskFrame, _appLifetime,
+        var session = new SpacesBrowseAppContentSession(request, _services, _hostLifetime, _queueNavigation, _bindTaskFrame, _appLifetime,
             _actualApp, _actualWindow, _interfaceTheme, _openModelPicker);
+        if (Volatile.Read(ref _questionVisitSource) is { } source) session.BindOriginalQuestionVisitSource(source);
+        return session;
     }
 }
