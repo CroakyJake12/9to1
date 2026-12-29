@@ -178,6 +178,8 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
             await original.AwaitAsync(conversation.ComposerInitialization);
             await original.AwaitAsync(conversation.HeaderInitialization);
             await original.AwaitAsync(Acquire(original, () => conversation.RecoveryView.InitializeAsync(token)));
+            if (_replyPermissionCard is { } permissionCard)
+                await original.AwaitAsync(Acquire(original, () => permissionCard.InitializeAsync(token)));
             await original.AwaitAsync(Acquire(original, () => actualSurface.InitializeAsync(token)));
             await RequireReadyAsync(original, token);
             DemandPublication(actualSurface); original.DemandPublication();
@@ -376,7 +378,10 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
                 {
                     _spaceChromeBridge?.Dispose(); _spaceChromeBridge = null;
                     if (_conversation is not null && _surface is not null)
+                    {
                         _surface.Bindings.ComposerChanged -= RefreshComposer;
+                        _surface.ConversationPermissionChanged -= PresentReplyPermission;
+                    }
                     if (_setupSource is { } guide && _surface != null) _surface.Bindings.ComposerChanged -= guide.ObserveForm;
                     return true;
                 });
@@ -390,7 +395,8 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
             {
                 var close = await sources.AwaitAsync(sources.Invoke(() =>
                     Dispatcher.UIThread.InvokeAsync<Task>(() => Task.WhenAll(
-                        scene.StartComposerClose(), scene.StartRecoveryClose(), scene.StartHeaderClose())).GetTask()));
+                        scene.StartComposerClose(), scene.StartRecoveryClose(), scene.StartHeaderClose(),
+                        _replyPermissionCard?.CloseAsync() ?? Task.CompletedTask)).GetTask()));
                 await sources.AwaitAsync(close);
                 await sources.AwaitAsync(sources.Invoke(() => Task.WhenAll(scene.JoinComposerCloseAndReleaseAsync(),
                     scene.JoinRecoveryCloseAndReleaseAsync(), scene.JoinHeaderCloseAndReleaseAsync())));
@@ -431,6 +437,9 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
                     if (_surface != null) _surface.SetupComposerSlot.Content = null;
                     _setupSource = null;
                     _setupBar = null;
+                    _replyPermissionCard?.Release();
+                    _replyPermissionCard = null;
+                    _replyPermission = null;
                     _conversation?.Dispose();
                     _conversation = null;
                     _portraits?.Dispose();

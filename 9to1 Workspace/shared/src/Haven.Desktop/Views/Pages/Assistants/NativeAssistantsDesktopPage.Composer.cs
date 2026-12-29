@@ -4,6 +4,8 @@ using Haven.Desktop.HavenUI.Backend;
 using Haven.Desktop.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Haven.Core;
+using Haven.Application;
+using HavenOS.Apps.Assistants.Contracts;
 using Haven.Desktop.Views.Pages.Chat;
 using HavenOS.Apps.Assistants.NativeUI;
 
@@ -21,6 +23,44 @@ internal sealed partial class NativeAssistantsDesktopPage
         if (tab == Guid.Empty || _outcomeSession != null || _surface != null)
             throw new InvalidOperationException("Bind the original Assistant tab before it initializes.");
         _outcomeSession = (owner, tab);
+    }
+
+    private ChatPermissionCardCuiView? _replyPermissionCard;
+    private ChatPermissionPresentation? _replyPermission;
+
+    private ChatPermissionPresentation? CurrentReplyPermission() =>
+        !_window.IsCancellationRequested && !_work.IsRetiring && _surface is { } surface &&
+        _replyPermission is { OwnerReceipt: AssistantOriginalConversationObservation owner } request &&
+        surface.IsCurrentReply(owner) && _provider.GetService<RemediationCoordinator>()?.CanResume(request.RequestId) == true
+            ? request : null;
+
+    private void PresentReplyPermission(RemediationRequest? request)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        _replyPermission = null;
+        if (request is not null && ChatPermissionPresentation.IsInlinePermission(request) &&
+            ChatPermissionPresentation.IsWaiting(request) && _surface is { IsRetiring: false } surface &&
+            surface.Bindings.TryGetValue("OriginalChatStopInput", out var ticket) &&
+            ticket is AssistantOriginalConversationObservation reply && surface.IsCurrentReply(reply))
+        {
+            var choices = request.AllowedActions.Where(action => action is "Approve once" or "Cancel").ToArray();
+            if (choices.Length != 0)
+                _replyPermission = new(request.Id, request.Title, request.Explanation, choices, true, reply);
+        }
+        _replyPermissionCard?.Refresh();
+    }
+
+    private async Task ResolveReplyPermissionAsync(ChatPermissionIntent intent, CancellationToken token)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (!ReferenceEquals(CurrentReplyPermission(), intent.Presentation) ||
+            !intent.Presentation.Actions.Contains(intent.Action, StringComparer.Ordinal))
+            throw new InvalidOperationException("This request is no longer active.");
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, _window.Token);
+        lifetime.Token.ThrowIfCancellationRequested();
+        var coordinator = _provider.GetRequiredService<RemediationCoordinator>();
+        PresentReplyPermission(null);
+        await coordinator.ResolveActionAsync(intent.Presentation.RequestId, intent.Action, lifetime.Token);
     }
 
     private ChatHavenScene AttachConversation(AssistantsNativeCuiSurface surface)
@@ -44,7 +84,15 @@ internal sealed partial class NativeAssistantsDesktopPage
             scene.BindScopedTaskSummary(() => binding.CurrentTask);
             scene.BindTaskWorkspaceNavigation(_ => binding.DispatchAsync("assistants.workspace.toggle",
                 binding.Snapshot.SelectedAssistant?.Identity, _window.Token));
-            return new HavenSceneControl(new HavenAvaloniaImageResolver(), resolver) { Root = scene.Root };
+            var conversation = new HavenSceneControl(new HavenAvaloniaImageResolver(), resolver) { Root = scene.Root };
+            var permissions = _replyPermissionCard = new ChatPermissionCardCuiView(
+                new ChatPermissionCardBindings(CurrentReplyPermission, ResolveReplyPermissionAsync))
+            {
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center
+            };
+            surface.ConversationPermissionChanged += PresentReplyPermission;
+            return new Avalonia.Controls.Grid { Children = { conversation, permissions } };
         });
         binding.ComposerChanged += RefreshComposer;
         return _conversation!;

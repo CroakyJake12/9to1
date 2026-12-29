@@ -167,6 +167,7 @@ public sealed class ToolAvailabilityPlan
         var capabilities = new HashSet<string>(_availableContextualCapabilities, StringComparer.OrdinalIgnoreCase);
         if (!routes.Values.Contains(ToolRuntimeKind.Computer)) capabilities.Remove("computer-device-use");
         if (!routes.Values.Contains(ToolRuntimeKind.Browser)) { capabilities.Remove("browser-use"); capabilities.Remove("web-search"); }
+        if (!routes.ContainsKey(NativeClock.ToolName)) capabilities.Remove("current-time");
         if (!routes.ContainsKey("run_tests")) capabilities.Remove("run-tests");
         if (!routes.Values.Contains(ToolRuntimeKind.Automation))
         {
@@ -202,15 +203,20 @@ public sealed class ToolAvailabilityPlanner
     /// plan using the maintained workspace groups. Unknown extension/catalogue keys
     /// yield no tool names. The result narrows dispatch; it grants no resource access.</summary>
     public IReadOnlyList<OllamaToolDefinition> GetOriginalConfiguredDefinitions(
-        ToolAvailabilityPlan sameModelRestrictedPlan, IReadOnlyCollection<ActiveCapability> actualConfigured)
+        ToolAvailabilityPlan sameModelRestrictedPlan, IReadOnlyCollection<ActiveCapability> actualConfigured,
+        bool includeChatReads = false)
     {
         ArgumentNullException.ThrowIfNull(sameModelRestrictedPlan);
         ArgumentNullException.ThrowIfNull(actualConfigured);
         var keys = new HashSet<string>(actualConfigured.Select(value => value.Key), StringComparer.OrdinalIgnoreCase);
         var selected = sameModelRestrictedPlan.Definitions.Where(definition =>
         {
-            if (!sameModelRestrictedPlan.TryGetRuntime(definition.Name, out var runtime) ||
-                runtime != ToolRuntimeKind.Workspace) return false;
+            if (!sameModelRestrictedPlan.TryGetRuntime(definition.Name, out var runtime)) return false;
+            if (includeChatReads && runtime == ToolRuntimeKind.NativeClock)
+                return definition.Name == NativeClock.ToolName && keys.Contains("current-time");
+            if (includeChatReads && runtime == ToolRuntimeKind.Browser)
+                return definition.Name is "web_search" or "web_fetch" && keys.Contains("web-search");
+            if (runtime != ToolRuntimeKind.Workspace) return false;
             return WorkspaceReadTools.Contains(definition.Name) && keys.Contains("read-file") ||
                 WorkspaceMutationTools.Contains(definition.Name) && keys.Contains("write-file") ||
                 definition.Name == "run_tests" && keys.Contains("run-tests") ||
@@ -236,7 +242,10 @@ public sealed class ToolAvailabilityPlanner
         PlanBrowser(context, sources.BrowserBackground, sources.BrowserInteractive, definitions, routes, reasons, capabilities);
         PlanAutomations(context, sources.Automation, sources.ReusableTasks, definitions, routes, reasons, capabilities);
         if (context.NativeClockAvailable && !RuntimeSafetyState.IsSafeMode)
+        {
             Add(NativeClock.Definition(), ToolRuntimeKind.NativeClock, definitions, routes);
+            capabilities.Add("current-time");
+        }
         if (context.BoardsAvailable && !RuntimeSafetyState.IsSafeMode)
             foreach (var definition in sources.Boards ?? BoardsToolRuntime.Definitions)
                 Add(definition, ToolRuntimeKind.Boards, definitions, routes);

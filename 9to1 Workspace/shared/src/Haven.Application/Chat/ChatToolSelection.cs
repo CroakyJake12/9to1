@@ -5,7 +5,7 @@ namespace Haven.Application;
 /// <summary>One immutable selection issued from the current capability owner.
 /// Neither a prompt nor discovery of a connector selects its external account.</summary>
 internal sealed class ChatToolSelection(CapabilityRegistryService registry, CapabilityPlatform platform,
-    IReadOnlyList<CapabilityDefinition> sources)
+    IReadOnlyList<CapabilityDefinition> sources, Func<CancellationToken, Task>? revalidateSource = null)
 {
     internal IReadOnlyList<ActiveCapability> Capabilities { get; } =
         Array.AsReadOnly(sources.Select(ActiveCapability.FromDefinition).ToArray());
@@ -28,7 +28,7 @@ internal sealed class ChatToolSelection(CapabilityRegistryService registry, Capa
         IReadOnlyCollection<ActiveCapability> available, IReadOnlyCollection<ActiveCapability> selected,
         IReadOnlySet<ToolCapability> requested, bool clock, OriginalSpacePolicySnapshot? space,
         CancellationToken token, CapabilityOriginalCatalogueObservation? original = null,
-        bool offerBuiltIns = false)
+        bool offerBuiltIns = false, Func<CancellationToken, Task>? revalidate = null)
     {
         var platform = CurrentPlatform;
         var policy = space?.Policy;
@@ -65,7 +65,7 @@ internal sealed class ChatToolSelection(CapabilityRegistryService registry, Capa
             .ToArray();
         if (admitted.GroupBy(item => item.Key, StringComparer.OrdinalIgnoreCase).Any(group => group.Count() != 1))
             throw new InvalidOperationException("Multiple providers identify the same Chat tool. Refresh the capability list.");
-        return new(registry, platform, admitted);
+        return new(registry, platform, admitted, revalidate);
     }
 
     internal bool Offers(ToolRuntimeKind runtime, string name) => runtime switch
@@ -117,6 +117,7 @@ internal sealed class ChatToolSelection(CapabilityRegistryService registry, Capa
         IConversationBranchInvocation? branch, CancellationToken token, CapabilityOriginalCatalogueObservation? original = null)
     {
         token.ThrowIfCancellationRequested();
+        if (revalidateSource is not null) await revalidateSource(token).ConfigureAwait(false);
         if (RuntimeSafetyState.IsSafeMode || sources.Count == 0)
             throw new InvalidOperationException("Tools are no longer available for this message.");
         var current = await CurrentCatalogueAsync(registry, platform, original, token).ConfigureAwait(false);

@@ -157,6 +157,12 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
     public CuiControlRegistry? ControlRegistry => _registry;
     public Task? OriginalInitialization { get { lock (_gate) return _initialization; } }
     public Task? OriginalClose { get { lock (_gate) return _close; } }
+    // Expose only a request observed on the current original reply. A tab
+    // switch, Stop or completion must not retarget a stale approval button.
+    public event Action<RemediationRequest?>? ConversationPermissionChanged;
+    public bool IsCurrentReply(AssistantOriginalConversationObservation reply) =>
+        ReferenceEquals(reply, _activeOrdinaryReply) && IsPresentationCurrent(reply.Binding, _activeOrdinaryReplyGeneration);
+
     public AssistantConversationBinding? CurrentConversationBinding => IsRetiring ? null : _binding;
     public long PresentationGeneration => Interlocked.Read(ref _presentationGeneration);
     public bool HasUnsavedChanges => _bindings?.HasProfileDraft == true || _miniComputerBindings?.HasUnconfirmedChanges == true || _memoryBindings?.HasUnconfirmedChanges == true || HasUnresolvedProjectCreation || _migrationBindings?.HasUnconfirmedChanges == true || _bindings?.OriginalDraft?.IsDirty == true ||
@@ -963,7 +969,11 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
                     if (ReferenceEquals(_activeOrdinaryReply, actualConversation))
                     {
                         _activeOrdinaryReply = null;
-                        if (!IsRetiring) PublishSynchronous(() => Bindings.SetOriginalChatStopObservation(null));
+                        if (!IsRetiring) PublishSynchronous(() =>
+                        {
+                            Bindings.SetOriginalChatStopObservation(null);
+                            ConversationPermissionChanged?.Invoke(null);
+                        });
                     }
                     await SourceAsync(() => _controller.CloseOriginalObservationAsync(actualConversation));
                 }
@@ -1034,6 +1044,13 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
                 await SourceAsync(() => Dispatcher.UIThread.InvokeAsync(() =>
                 {
                     if (!IsPresentationCurrent(binding, generation) || _conversationTarget is not { } target) return;
+                    if (_activeOrdinaryReply is { } reply && IsCurrentReply(reply))
+                    {
+                        if (observed.Kind == ChatStreamEventKind.PermissionRequired && observed.PermissionRequest is { } pending)
+                            ConversationPermissionChanged?.Invoke(pending);
+                        else if (observed.Kind is ChatStreamEventKind.ToolActivity or ChatStreamEventKind.AssistantCompleted)
+                            ConversationPermissionChanged?.Invoke(null);
+                    }
                     if (observed.Kind == ChatStreamEventKind.AssistantStarted && observed.DisplayProgress != null)
                     {
                         activeTarget = target;

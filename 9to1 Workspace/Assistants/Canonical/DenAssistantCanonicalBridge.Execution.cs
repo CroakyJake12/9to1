@@ -113,6 +113,23 @@ public sealed partial class DenAssistantCanonicalBridge : IAssistantOriginalConv
         var memory = await PrepareOriginalAssistantMemoryRequestAsync(binding, current.Definition, token).ConfigureAwait(false);
         var model = await SelectModelAsync(binding, input, memory, token).ConfigureAwait(false);
         var attachments = await PrepareOriginalAttachmentInputAsync(binding, input, token).ConfigureAwait(false);
+        // No project, account or private context is inherited into an ordinary
+        // model tool request. Only approved reads can leave this chat.
+        ConfiguredChatReads? reads = null;
+        var options = OriginalAttachmentRoutingOptions(OriginalMemoryRoutingOptions(memory), attachments)
+            with { RequestedOutcome = input.RequestedOutcome };
+        if (model.Supports(ToolCapability.Tools) && _capabilities is not null &&
+            options.OriginalPersistentMemoryInput is null && options.OriginalAttachmentInput is null &&
+            options.OriginalPrivateContext is null && !RuntimeSafetyState.IsSafeMode)
+        {
+            var selected = await ReadOriginalTaskCapabilitiesAsync(binding, current.Definition, model, null, token)
+                .ConfigureAwait(false);
+            if (selected.Active.Count != 0)
+            {
+                reads = new(selected.Active.ToArray(), ct => DemandCurrentOriginalTaskCapabilitiesAsync(binding, selected, ct));
+                options = options with { RequestedToolSelectionConstraints = selected.ToolSelection };
+            }
+        }
         var observation = await _originals.Source(() => _ordinary.WithSecondaryLifecycleFenceAsync(async () =>
         {
             current = await ValidateBindingAsync(binding, token).ConfigureAwait(false);
@@ -122,8 +139,7 @@ public sealed partial class DenAssistantCanonicalBridge : IAssistantOriginalConv
             token.ThrowIfCancellationRequested();
             return _originals.Invoke(() => _ordinary.StartOriginal(binding, _chat, current.Conversation,
                 input.Prompt, model, input.Effort, current.Definition.Configuration.Name, current.Definition.Configuration.Instructions,
-                OriginalAttachmentRoutingOptions(OriginalMemoryRoutingOptions(memory), attachments)
-                    with { RequestedOutcome = input.RequestedOutcome }));
+                options, reads));
         }, token)).ConfigureAwait(false);
         _originals.Observe(observation.CloseAndDrainAsync, () => observation.OriginalClose);
         return observation;

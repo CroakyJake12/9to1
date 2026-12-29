@@ -223,7 +223,11 @@ public sealed partial class AssistantOriginalCapabilityOwner : IAssistantOrigina
             var preferences = configuration.Setup;
             var choice = AssistantCapabilityPreferences.Resolve(configuration, catalogue);
             var inherited = choice.Inherited;
-            var definitions = choice.Requested;
+            var chat = current.Conversation is { Mode: HavenMode.Chat, Kind: ConversationKind.Chat };
+            var definitions = chat
+                ? choice.Requested.Where(row => row.IsBuiltIn && row.IsEnabled && row.IsAgentUsable &&
+                    row.RiskClass == CapabilityRiskClass.ReadOnly && row.Key is "web-search" or "current-time").ToArray()
+                : choice.Requested;
             var observations = choice.Observations.ToList();
             var activeCandidates = definitions.Where(value => value.IsEnabled && value.IsAgentUsable)
                 .Select(ActiveCapability.FromDefinition).ToArray();
@@ -247,7 +251,7 @@ public sealed partial class AssistantOriginalCapabilityOwner : IAssistantOrigina
                 else if (!model.Supports(ToolCapability.Tools) || restricted.Definitions.Count == 0)
                 { state = AssistantSupportState.Unsupported; reason = "The actual selected model lacks the current concrete tool definitions."; }
                 else if (ToolAvailabilityPlanner.Default.GetOriginalConfiguredDefinitions(restricted,
-                    [ActiveCapability.FromDefinition(definition)]).Count == 0)
+                    [ActiveCapability.FromDefinition(definition)], includeChatReads: chat).Count == 0)
                 { state = AssistantSupportState.Unsupported; reason = "The maintained runtime exposes no exact configured definition subset for this selection."; }
                 else
                 {
@@ -272,7 +276,7 @@ public sealed partial class AssistantOriginalCapabilityOwner : IAssistantOrigina
             var observed = Array.AsReadOnly(observations.ToArray());
             var selected = Array.AsReadOnly(active.ToArray());
             var dispatch = new ModelRequestToolSelectionConstraints(ToolAvailabilityPlanner.Default
-                .GetOriginalConfiguredDefinitions(restricted, selected).Select(value => value.Name).ToArray());
+                .GetOriginalConfiguredDefinitions(restricted, selected, includeChatReads: chat).Select(value => value.Name).ToArray());
             IReadOnlyList<ToolCapability> required = selected.Count == 0 ? [] : Array.AsReadOnly(new[] { ToolCapability.Tools });
             var fingerprint = JsonSerializer.Serialize(new
             {

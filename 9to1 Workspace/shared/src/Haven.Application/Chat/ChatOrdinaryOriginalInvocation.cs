@@ -3,6 +3,11 @@ using Haven.Core;
 
 namespace Haven.Application;
 
+/// <summary>Only public reads from the current assistant. This selection can
+/// narrow the live registry and must be revalidated before dispatch.</summary>
+public sealed record ConfiguredChatReads(IReadOnlyList<ActiveCapability> Available,
+    Func<CancellationToken, Task> RevalidateAsync);
+
 /// <summary>Privately issued SAME ordinary producer and actual source ledger. No Task,
 /// permission or resource grant is issued; the app owns the explicit business token.</summary>
 public sealed class ChatOrdinaryOriginalInvocation
@@ -12,6 +17,7 @@ public sealed class ChatOrdinaryOriginalInvocation
     internal readonly ChatSessionService Issuer;
     internal bool CanReportProviderFailure { get; init; }
     internal CapabilityRegistryService? ChatCapabilityRegistry { get; init; }
+    internal ConfiguredChatReads? ConfiguredChatReads { get; init; }
     internal IOriginalChatQuestionNativeSource? OriginalQuestionNativeSource { get; private set; }
     internal IOriginalChatQuestionNativeInput? OriginalQuestionNativeInput { get; private set; }
     internal void BindOriginalQuestionNativeInput(IOriginalChatQuestionNativeSource source, IOriginalChatQuestionNativeInput input)
@@ -361,17 +367,29 @@ public sealed partial class ChatSessionService
     public ChatOrdinaryOriginalInvocation CreateOriginalOrdinaryConversation(
         Conversation sameConversation, string prompt, ModelDescriptor model, EffortLevel effort,
         string name, string instructions, GenerationOptions options,
-        CancellationToken explicitBusinessToken, Action<Action> originalSynchronousScope)
+        CancellationToken explicitBusinessToken, Action<Action> originalSynchronousScope,
+        ConfiguredChatReads? reads = null)
     {
         ArgumentNullException.ThrowIfNull(originalSynchronousScope);
         ArgumentNullException.ThrowIfNull(options);
         if (options.RequestedRoutingConstraints is null)
             throw new InvalidOperationException("This original source requires explicit constrained routing before provider discovery.");
-        var original = new ChatOrdinaryOriginalInvocation(this, explicitBusinessToken, originalSynchronousScope);
+        var eligible = reads is not null && sameConversation is { Mode: HavenMode.Chat, Kind: ConversationKind.Chat,
+            IsTemporary: false, IsArchived: false } && model.Supports(ToolCapability.Tools) &&
+            modelPermissions is not null && remediations is not null && _conversationApprovalPolicies is not null &&
+            ollama is IOriginalPrivateContextModelClient && options.RequestedToolSelectionConstraints is not null &&
+            options.OriginalPrivateContext is null && options.OriginalPersistentMemoryInput is null &&
+            options.OriginalAttachmentInput is null && !options.RequireOriginalPrivateContext;
+        var available = eligible ? reads!.Available.Where(item => item.Key is "current-time" or "web-search").ToArray() : [];
+        var original = new ChatOrdinaryOriginalInvocation(this, explicitBusinessToken, originalSynchronousScope)
+        {
+            ChatCapabilityRegistry = available.Length == 0 ? null : Volatile.Read(ref _chatCapabilities),
+            ConfiguredChatReads = eligible ? reads : null
+        };
         original.Bind(CreateOriginalSend(sameConversation, prompt, model with { Capabilities = model.Capabilities.ToFrozenSet() },
             effort, [], name, instructions, DuoMode.Solo, null, null, null, null, explicitBusinessToken,
             null, null, options, PermissionMode.Ask, PermissionMode.Ask, PermissionMode.Ask,
-            [], [], null, null, TaskRunExecutionIntent.OrdinaryConversation, null, original));
+            [], available, null, null, TaskRunExecutionIntent.OrdinaryConversation, null, original));
         return original;
     }
     public bool IsIssuedOriginalOrdinaryConversation(ChatOrdinaryOriginalInvocation sameOriginal) =>

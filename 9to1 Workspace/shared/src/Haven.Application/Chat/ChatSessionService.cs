@@ -196,7 +196,7 @@ public sealed partial class ChatSessionService(
     {
         using var computerPass = computerTools.CreatePass();
         return CreateAvailabilityPlan(mode, workspaceRoot, capabilities, filePermission, commandPermission, browserPermission,
-            computerPass.Definitions);
+            computerPass.Definitions, nativeClockAvailable: mode == HavenMode.Chat && capabilities.Any(item => item.Key == "current-time"));
     }
 
     public bool CanUseCapability(
@@ -1340,23 +1340,25 @@ public sealed partial class ChatSessionService(
         if (originalCustody is not null) originalCustody.OriginalResources.Add(computerPassCandidate);
         // Ordinary Chat may request only the current composer's tools. The plain
         // source, private document contexts and agentic task producer stay separate.
-        // Optional tools must never select a different model, grant a connector,
-        // or displace private context. Plain greetings retain the streaming path.
-        // Explicit task requests keep their narrower, already selected tool set.
-        var wantsInventory = ChatCapabilityIntentClassifier.RequestsToolInventory(prompt);
-        var offerBuiltIns = (!needsTools || wantsInventory && capabilities.Count == 0) &&
-            !translating && !canonicalIntent &&
+        // Offering recall is not evidence of private content. Resolve it once
+        // through the Space owner. A real memory turn stays strictly tool-free.
+        var memoryEligible = offerChatMemory && originalSpacePolicy is not null &&
+            turnModel.ProviderIdentity is { IsLocal: true, ProviderId: "dulche-local" or "llama-cpp" };
+        var chatMemory = memoryEligible && !needsTools
+            ? await originalSpacePolicy!.OpenMemoryAsync(userMessage, cancellationToken).ConfigureAwait(false)
+            : null;
+        // Optional built-ins never change the model or select an external
+        // account. Explicit requests keep their narrower tool set.
+        var offerBuiltIns = !needsTools && !translating && !canonicalIntent && chatMemory is null &&
             ordinaryOriginal?.ChatCapabilityRegistry is not null && !RuntimeSafetyState.IsSafeMode &&
             turnModel.Supports(ToolCapability.Tools) && generationOptions?.ActionLimit != 0 &&
             conversation is { Mode: HavenMode.Chat, Kind: ConversationKind.Chat } &&
-            generationOptions is not { SpecialistId: not null } && existingUserInput is null &&
+            generationOptions?.SpecialistId is null && existingUserInput is null &&
             !ChatCapabilityIntentClassifier.IsGenericConversation(prompt) &&
             images is not { Count: > 0 } && branchAttachmentIds is not { Count: > 0 } &&
-            appReferences is null && generationOptions?.OriginalPersistentMemoryInput is null &&
-            generationOptions?.OriginalAttachmentInput is null && originalSpacePolicy?.Snapshot.CapturedContext is null &&
-            availableCapabilities?.Any(item => item.Key is "current-time" or "web-search") == true &&
-            (wantsInventory || !offerChatMemory ||
-                turnModel.ProviderIdentity is not { IsLocal: true, ProviderId: "dulche-local" or "llama-cpp" });
+            generationOptions?.OriginalPersistentMemoryInput is null && generationOptions?.OriginalAttachmentInput is null &&
+            originalSpacePolicy?.Snapshot.CapturedContext is null &&
+            availableCapabilities?.Any(item => item.Key is "current-time" or "web-search") == true;
         ChatToolSelection? chatTools = null;
         if ((needsTools || offerBuiltIns) && generationOptions?.ActionLimit != 0 &&
             ordinaryOriginal?.ChatCapabilityRegistry is { } registry &&
@@ -1364,7 +1366,8 @@ public sealed partial class ChatSessionService(
             generationOptions?.OriginalPrivateContext is null && generationOptions?.RequireOriginalPrivateContext != true)
             chatTools = await ordinaryOriginal.Read(() => ChatToolSelection.CaptureAsync(registry,
                 availableCapabilities ?? [], capabilities, requiredCapabilities, requestClock, originalSpacePolicy?.Snapshot,
-                cancellationToken, offerBuiltIns: offerBuiltIns), cancellationToken).ConfigureAwait(false);
+                cancellationToken, offerBuiltIns: offerBuiltIns,
+                revalidate: ordinaryOriginal.ConfiguredChatReads?.RevalidateAsync), cancellationToken).ConfigureAwait(false);
 
         var selectedRegisteredCapabilities = ordinaryOriginal is not null
             ? chatTools?.Capabilities.ToArray() ?? []
@@ -1574,38 +1577,34 @@ public sealed partial class ChatSessionService(
         if (ordinaryOriginal is not null && !translating && !canonicalIntent)
         {
             system += ChatToolSelection.DescribeOffer(toolDefinitions);
-            if (wantsInventory && !canUseTools && availableCapabilities is { Count: > 0 } &&
+            if (!canUseTools && availableCapabilities is { Count: > 0 } &&
                 !turnModel.Supports(ToolCapability.Tools))
-                system += turnModel.ProviderIdentity?.ProviderId switch
+                system += "\nIf asked about enabling tools, explain the following." + (turnModel.ProviderIdentity?.ProviderId switch
                 {
                     "strata-local" => " Tool calling is unverified. Use Test generation and tools in Settings → Connections.",
                     "openai-compatible" or "openrouter" or "openai" => " Tool calling is unverified. Use Check tool calling in the model profile.",
                     _ => " This model has no verified tool support."
-                };
+                });
         }
         if (selectedContext.Summary.Length != 0) system += "\n\n" + selectedContext.Summary;
         if (requestedOutcome is { } chosen)
             system += "\n\n" + OutcomeInstruction(chosen, canonicalIntent);
-        IChatSpaceMemoryTurn? chatMemory = null;
         ChatMemoryDecision? memoryDecision = null;
-        if (offerChatMemory && originalSpacePolicy != null && !canUseTools &&
-            turnModel.ProviderIdentity is { IsLocal: true, ProviderId: "dulche-local" or "llama-cpp" })
+        if (memoryEligible && needsTools && !canUseTools)
+            chatMemory = await originalSpacePolicy!.OpenMemoryAsync(userMessage, cancellationToken).ConfigureAwait(false);
+        if (chatMemory is not null)
         {
-            chatMemory = await originalSpacePolicy.OpenMemoryAsync(userMessage, cancellationToken).ConfigureAwait(false);
-            if (chatMemory is not null)
+            // The same actual transport guard is applied to every pass.
+            generationOptions = generationOptions! with
             {
-                // The same actual transport guard is applied to every pass.
-                generationOptions = generationOptions! with
-                {
-                    OriginalPrivateContext = chatMemory, RequireOriginalPrivateContext = true,
-                    RequestedRoutingConstraints = new(AllowCloud: false, AllowFallback: false)
-                };
-                if (chatMemory.Context.Length != 0) system += "\n\n" + chatMemory.Context;
-                if (chatMemory.Candidate is { } fact)
-                {
-                    system += ChatMemoryDecision.Question(fact);
-                    memoryDecision = new();
-                }
+                OriginalPrivateContext = chatMemory, RequireOriginalPrivateContext = true,
+                RequestedRoutingConstraints = new(AllowCloud: false, AllowFallback: false)
+            };
+            if (chatMemory.Context.Length != 0) system += "\n\n" + chatMemory.Context;
+            if (chatMemory.Candidate is { } fact)
+            {
+                system += ChatMemoryDecision.Question(fact);
+                memoryDecision = new();
             }
         }
         var contributingHistoryIds = contextMessages.Select(message => message.Id).ToHashSet();
@@ -1949,7 +1948,7 @@ public sealed partial class ChatSessionService(
                     if (chatTools is not null && (approvalOwner is null || permissionSignal is null ||
                         !chatTools.Offers(selectedRuntime, call.Name)))
                         throw new InvalidOperationException("This action has no current Chat approval route.");
-                    var requireOnce = spaceAsk || chatTools is not null &&
+                    var requireOnce = ordinaryOriginal?.ConfiguredChatReads is not null || spaceAsk || chatTools is not null &&
                         selectedRuntime is ToolRuntimeKind.Mcp or ToolRuntimeKind.Calendar or ToolRuntimeKind.Plugin;
                     // A non-null callback alone proves nothing. The bootstrap path
                     // has no signal, and a Task can have a different approval owner.

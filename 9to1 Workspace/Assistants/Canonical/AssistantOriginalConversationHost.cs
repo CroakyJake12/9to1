@@ -40,7 +40,8 @@ public sealed partial class AssistantOriginalConversationHost(CancellationToken 
 
     internal AssistantOriginalConversationObservation StartOriginal(AssistantConversationBinding binding,
         ChatSessionService sameChat, Conversation actualConversation, string prompt, ModelDescriptor model,
-        EffortLevel effort, string name, string instructions, GenerationOptions generationOptions)
+        EffortLevel effort, string name, string instructions, GenerationOptions generationOptions,
+        ConfiguredChatReads? reads = null)
     {
         lock (_gate)
         {
@@ -70,7 +71,7 @@ public sealed partial class AssistantOriginalConversationHost(CancellationToken 
                 ConversationId = actualConversation.Id };
             _issued.Add(observer.Lease, invocation);
             _originalInvocations.Add(invocation); // Before any start gate, source factory or callback.
-            var actual = DriveAsync(start.Task, invocation, observer, sameChat, actualConversation, prompt, model, effort, name, instructions, generationOptions);
+            var actual = DriveAsync(start.Task, invocation, observer, sameChat, actualConversation, prompt, model, effort, name, instructions, generationOptions, reads);
             invocation.Driver = actual;
             _active[actualConversation.Id] = actual;
             _drivers.Add(actual);
@@ -80,7 +81,8 @@ public sealed partial class AssistantOriginalConversationHost(CancellationToken 
     }
 
     private async Task DriveAsync(Task start, Invocation invocation, Observation observer, ChatSessionService sameChat,
-        Conversation conversation, string prompt, ModelDescriptor model, EffortLevel effort, string name, string instructions, GenerationOptions generationOptions)
+        Conversation conversation, string prompt, ModelDescriptor model, EffortLevel effort, string name, string instructions, GenerationOptions generationOptions,
+        ConfiguredChatReads? reads = null)
     {
         await start.ConfigureAwait(false);
         _current.Value = invocation;
@@ -98,7 +100,7 @@ public sealed partial class AssistantOriginalConversationHost(CancellationToken 
             originalSource = InvokeOriginal(() =>
             {
                 var source = sameChat.CreateOriginalOrdinaryConversation(conversation, prompt, model, effort, name, instructions,
-                    generationOptions, invocation.Business.Token, callback => InvokeOriginal(() => { callback(); return true; }));
+                    generationOptions, invocation.Business.Token, callback => InvokeOriginal(() => { callback(); return true; }), reads);
                 invocation.Source = source;
                 return source;
             });
