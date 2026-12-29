@@ -14,6 +14,11 @@ internal interface IGeckoEndpoint : IAsyncDisposable
     Task<JsonElement> SendAsync(string method, object? parameters, CancellationToken cancellationToken);
     Task<string> AcquireTabContextAsync(CancellationToken cancellationToken);
     Task CloseTabContextAsync(string context, CancellationToken cancellationToken);
+
+    // Only the exact owned process's actual successful natural exit, observed
+    // before the existing termination fallback and after original cleanup, permits
+    // reuse of this engine profile. Other endpoint implementations cannot assume it.
+    bool OriginalNaturalExitConfirmed => false;
 }
 
 internal sealed class GeckoLease : IAsyncDisposable
@@ -21,15 +26,17 @@ internal sealed class GeckoLease : IAsyncDisposable
     private readonly GeckoProfilePool _pool;
     private readonly string _profile;
     private readonly IGeckoEndpoint _connection;
-    private bool _disposed;
+    private readonly object _closeGate = new();
+    private Task? _close;
     internal GeckoLease(GeckoProfilePool pool, string profile, IGeckoEndpoint connection)
     { _pool = pool; _profile = profile; _connection = connection; }
     internal IGeckoEndpoint Connection => _connection;
     public ValueTask DisposeAsync()
     {
-        if (_disposed) return ValueTask.CompletedTask;
-        _disposed = true;
-        return _pool.ReleaseAsync(_profile);
+        // Repeated disposal joins the exact original release, including a retained
+        // final-close fault; it cannot decrement another lease or report fake success.
+        lock (_closeGate)
+            return new(_close ??= _pool.ReleaseAsync(_profile, _connection));
     }
 }
 
@@ -43,6 +50,7 @@ internal sealed class GeckoProfilePool
         public int RefCount;
         public Task<IGeckoEndpoint>? Connecting;
         public bool IsPrivate;
+        public Task? Closing;
     }
 
     internal GeckoProfilePool(FirefoxRuntimeResolver? resolver = null)
@@ -75,8 +83,17 @@ internal sealed class GeckoProfilePool
                 entry = new Entry { IsPrivate = privateProfile };
                 _entries[normalized] = entry;
             }
-            else if (entry.IsPrivate != privateProfile)
-                throw new InvalidOperationException("A Firefox connection cannot change its privacy mode.");
+            else
+            {
+                if (entry.IsPrivate != privateProfile)
+                    throw new InvalidOperationException("A Firefox connection cannot change its privacy mode.");
+                if (entry.Closing is { } closing)
+                    throw new InvalidOperationException(!closing.IsCompleted
+                        ? "Firefox is still retiring the original process for this profile. Reopen only after retirement settles."
+                        : closing.IsCompletedSuccessfully
+                            ? "Firefox closed without a verified natural exit. Its original engine profile remains reserved."
+                            : "Firefox retained a previous shutdown failure for this profile. Its original process custody must settle before reopening.");
+            }
             entry.RefCount++;
             connecting = entry.Connecting ??= _connect(normalized, entry.IsPrivate, cancellationToken);
         }
@@ -99,22 +116,46 @@ internal sealed class GeckoProfilePool
         }
     }
 
-    internal async ValueTask ReleaseAsync(string profile)
+    internal async Task ReleaseAsync(string profile, IGeckoEndpoint endpoint)
     {
-        IGeckoEndpoint? toClose = null;
+        Task close;
         lock (_gate)
         {
-            if (_entries.TryGetValue(profile, out var entry))
-            {
-                entry.RefCount--;
-                if (entry.RefCount <= 0)
-                {
-                    _entries.Remove(profile);
-                    if (entry.Connecting is { IsCompletedSuccessfully: true }) toClose = entry.Connecting.Result;
-                }
-            }
+            if (!_entries.TryGetValue(profile, out var entry) ||
+                entry.Connecting is not { IsCompletedSuccessfully: true } connection ||
+                !ReferenceEquals(connection.Result, endpoint) || entry.RefCount <= 0 || entry.Closing is not null)
+                throw new InvalidOperationException("Retain the exact original Firefox profile connection and lease.");
+            if (--entry.RefCount != 0) return;
+
+            // Keep the exact entry at zero references until its ORIGINAL close
+            // has actually settled; a pending/faulted close is never permission
+            // to start a second process over that same engine profile.
+            var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            close = entry.Closing = CloseOriginalEntryAsync(start.Task, profile, entry, endpoint);
+            start.SetResult();
         }
-        if (toClose is not null) await toClose.DisposeAsync().ConfigureAwait(false);
+        await close.ConfigureAwait(false);
+    }
+
+    private async Task CloseOriginalEntryAsync(Task start, string profile, Entry original, IGeckoEndpoint endpoint)
+    {
+        await start.ConfigureAwait(false);
+        // A real timeout or cleanup exception remains in the exact retained
+        // Closing task and entry. No retry, forced recovery, or removal on failure.
+        await endpoint.DisposeAsync().ConfigureAwait(false);
+        // Preserve a successful original close result without inferring natural
+        // retirement from the existing fallback. Acquisition still refuses this
+        // completed but unverified reservation for the remainder of this pool.
+        if (!endpoint.OriginalNaturalExitConfirmed) return;
+        lock (_gate)
+        {
+            if (!_entries.TryGetValue(profile, out var current) || !ReferenceEquals(current, original) ||
+                original.RefCount != 0 || original.Closing is null ||
+                original.Connecting is not { IsCompletedSuccessfully: true } connection ||
+                !ReferenceEquals(connection.Result, endpoint))
+                throw new InvalidOperationException("The original Firefox profile retirement identity changed.");
+            _entries.Remove(profile);
+        }
     }
 }
 
@@ -134,6 +175,8 @@ internal sealed class GeckoConnection : IGeckoEndpoint
     private readonly Guid _privateSession = Guid.NewGuid();
     private string? _initialContext;
     private bool _initialChecked;
+    private int _originalNaturalExitConfirmed;
+    public bool OriginalNaturalExitConfirmed => Volatile.Read(ref _originalNaturalExitConfirmed) != 0;
 
     private GeckoConnection(FirefoxRuntime runtime, bool privateProfile)
     {
@@ -438,15 +481,26 @@ internal sealed class GeckoConnection : IGeckoEndpoint
         catch (Exception) { }
         try { await _client.DisposeAsync().ConfigureAwait(false); }
         catch (Exception failure) { failures.Add(failure); }
-        KillProcess();
+        // Observation only: preserve the existing termination path unchanged.
+        // Its successful exit is NOT evidence of natural retirement if this
+        // exact process had not already exited before the fallback.
         var process = _process;
+        var exitedBeforeFallback = false;
+        if (process is not null)
+        {
+            try { exitedBeforeFallback = process.HasExited; }
+            catch (Exception failure) { failures.Add(failure); }
+        }
+        KillProcess();
         var exited = false;
+        var naturalSuccess = false;
         if (process is not null)
         {
             try
             {
                 await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
                 exited = process.HasExited;
+                naturalSuccess = exitedBeforeFallback && exited && process.ExitCode == 0;
             }
             catch (Exception failure) { failures.Add(failure); }
             try { process.Dispose(); } catch (Exception failure) { failures.Add(failure); }
@@ -466,6 +520,7 @@ internal sealed class GeckoConnection : IGeckoEndpoint
         }
         if (failures.Count != 0)
             throw new AggregateException("Firefox retained its process, session or private-profile cleanup failure.", failures);
+        if (naturalSuccess) Volatile.Write(ref _originalNaturalExitConfirmed, 1);
     }
 
     private void KillProcess()
