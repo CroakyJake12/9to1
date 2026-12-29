@@ -38,6 +38,13 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
     private HavenElement? _root;
     private HavenInputRouter? _input;
     private HavenSceneAutomationPeer? _automationPeer;
+    // Inclusion may change silently during retained measure (including a
+    // host's bounded probe). Keep the first values until actual arrange,
+    // not an intermediate measure's temporary semantic tree.
+    private Dictionary<HavenElement, bool> _layoutInclusionBefore = new(ReferenceEqualityComparer.Instance);
+    private long _automationMountEpoch, _automationLayoutRevision, _automationArrangedRevision;
+    private (HavenElement Root, HavenSceneAutomationPeer Peer, long Epoch)? _layoutAutomationPublication;
+    private bool _layoutAutomationPostQueued;
     private bool _processingMotion;
     private bool _reconcilingScene;
     private HavenInvalidationKinds _pendingReconcileKinds;
@@ -114,6 +121,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
             DetachTopLevelPointerObserver();
             TrackCommandTip(null);
             _animationTimer.Stop();
+            ResetLayoutAutomationPublication();
         };
     }
 
@@ -189,6 +197,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
             ClearSubscriptions();
             _pendingReconcileKinds = HavenInvalidationKinds.None;
             _root = value;
+            ResetLayoutAutomationPublication();
             _lastLayoutViewport = new Size(double.NaN, double.NaN);
             _input = value is null ? null : new HavenInputRouter(value);
             if (_input is not null)
@@ -239,11 +248,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         var metricHeight = FiniteMeasureMetric(availableSize.Height, Bounds.Height, SurfaceMetrics.Viewport.Height, 720d);
         UpdateSurfaceMetrics(metricWidth, metricHeight);
 
-        _layout.Layout(
-            _root,
-            new HavenSize(availableSize.Width, availableSize.Height),
-            Platform,
-            this);
+        LayoutRetainedScene(_root, new HavenSize(availableSize.Width, availableSize.Height));
 
         _lastLayoutViewport = availableSize;
 
@@ -275,6 +280,8 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
 
     private Size ArrangeScene(Size finalSize)
     {
+        var arrangedRoot = _root;
+        var arrangedEpoch = _automationMountEpoch;
         // Skip only if the CURRENT retained arrangement used this viewport.
         // An intermediate arrange can replace the measured geometry; comparing
         // only the last measure constraint then reuses the wrong slide bounds
@@ -291,7 +298,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
             UpdateSurfaceMetrics(finalSize.Width, finalSize.Height);
             if (_root is not null)
             {
-                _layout.Layout(_root, SurfaceMetrics.Viewport, Platform, this);
+                LayoutRetainedScene(_root, SurfaceMetrics.Viewport);
                 _lastLayoutViewport = finalSize;
             }
         }
@@ -303,7 +310,66 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         foreach (var input in _boundedMultilineInputs)
             viewportChanged |= UpdateBoundedMultilineViewport(input, revealCaret: true);
         if (viewportChanged) InvalidateScene();
+        CompleteArrangedInclusion(arrangedRoot, arrangedEpoch);
         return finalSize;
+    }
+
+    private void LayoutRetainedScene(HavenElement root, HavenSize viewport)
+    {
+        _automationLayoutRevision++;
+        _layout.Layout(root, viewport, Platform, this,
+            _automationPeer is null ? null : _layoutInclusionBefore);
+    }
+
+    private void ResetLayoutAutomationPublication()
+    {
+        _automationMountEpoch++;
+        // An in-flight obsolete layout can only retain its old accumulator.
+        _layoutInclusionBefore = new(ReferenceEqualityComparer.Instance);
+        _layoutAutomationPublication = null;
+        _automationArrangedRevision = _automationLayoutRevision;
+    }
+
+    private static bool IsInExactScene(HavenElement element, HavenElement root)
+    {
+        for (HavenElement? node = element; node is not null; node = node.Parent)
+            if (ReferenceEquals(node, root)) return true;
+        return false;
+    }
+
+    private void CompleteArrangedInclusion(HavenElement? root, long epoch)
+    {
+        if (root is null || !ReferenceEquals(root, _root) || epoch != _automationMountEpoch) return;
+        _automationArrangedRevision = _automationLayoutRevision;
+        // A temporary hide/show in measure probes that restored the original
+        // inclusion before actual arrangement is not an exposure change.
+        var changed = _layoutInclusionBefore.Any(change => change.Key.IsIncluded != change.Value
+            && IsInExactScene(change.Key, root));
+        _layoutInclusionBefore.Clear();
+
+        if (changed && _automationPeer is { } peer && IsEffectivelyVisible && TopLevel.GetTopLevel(this) is not null)
+            _layoutAutomationPublication = (root, peer, epoch);
+        if (_layoutAutomationPublication is null || _layoutAutomationPostQueued) return;
+        _layoutAutomationPostQueued = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _layoutAutomationPostQueued = false;
+            if (_layoutAutomationPublication is not { } pending) return;
+            if (pending.Epoch != _automationMountEpoch
+                || !ReferenceEquals(pending.Root, _root)
+                || !ReferenceEquals(pending.Peer, _automationPeer)
+                || !IsEffectivelyVisible || TopLevel.GetTopLevel(this) is null)
+            {
+                _layoutAutomationPublication = null;
+                return;
+            }
+            // A new measure/probe may have run after the arranged scene.
+            // Keep the ticket until its real arrange; do not republish an
+            // unarranged tree or schedule a polling/reentrant layout loop.
+            if (_automationLayoutRevision != _automationArrangedRevision) return;
+            _layoutAutomationPublication = null;
+            pending.Peer.InvalidateCachedChildren();
+        }, DispatcherPriority.Loaded);
     }
 
     public HavenSize MeasureLeaf(HavenElement element, HavenSize available)

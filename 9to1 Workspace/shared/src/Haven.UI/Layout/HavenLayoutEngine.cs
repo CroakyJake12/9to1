@@ -17,23 +17,44 @@ public sealed class HavenLayoutEngine
     private HavenSize _viewport;
     private HavenRenderContext _context = new(HavenPlatform.Unknown, HavenSize.Zero);
     private IHavenMeasureContext _measure = null!;
+    private Dictionary<HavenElement, bool>? _inclusionBefore;
 
-    public void Layout(HavenElement root, HavenSize viewport, HavenPlatform platform, IHavenMeasureContext measure)
+    public void Layout(HavenElement root, HavenSize viewport, HavenPlatform platform, IHavenMeasureContext measure) =>
+        Layout(root, viewport, platform, measure, null);
+
+    /// <summary>Optionally collect the first actual inclusion value before
+    /// each changed node. A host can retain this across measure probes and
+    /// compare with its final arranged scene; layout itself raises no event.</summary>
+    public void Layout(HavenElement root, HavenSize viewport, HavenPlatform platform, IHavenMeasureContext measure,
+        Dictionary<HavenElement, bool>? inclusionBefore)
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(measure);
-        _viewport = Sanitize(viewport);
-        _context = new HavenRenderContext(platform, _viewport);
-        _measure = measure;
-        Measure(root, _viewport);
-        Arrange(root, new HavenRect(0, 0, root.DesiredSize.Width, root.DesiredSize.Height));
+        var previousInclusionBefore = _inclusionBefore;
+        _inclusionBefore = inclusionBefore;
+        try
+        {
+            _viewport = Sanitize(viewport);
+            _context = new HavenRenderContext(platform, _viewport);
+            _measure = measure;
+            Measure(root, _viewport);
+            Arrange(root, new HavenRect(0, 0, root.DesiredSize.Width, root.DesiredSize.Height));
+        }
+        finally { _inclusionBefore = previousInclusionBefore; }
+    }
+
+    private void SetIncluded(HavenElement element, bool included)
+    {
+        if (element.IsIncluded == included) return;
+        _inclusionBefore?.TryAdd(element, element.IsIncluded);
+        element.IsIncluded = included;
     }
 
     private HavenSize Measure(HavenElement element, HavenSize available)
     {
         available = Sanitize(available);
-        element.IsIncluded = element.MatchesConditions(_context)
-            && element.GetValue(HavenProperties.Visibility) != HavenVisibility.Collapsed;
+        SetIncluded(element, element.MatchesConditions(_context)
+            && element.GetValue(HavenProperties.Visibility) != HavenVisibility.Collapsed);
         if (!element.IsIncluded)
         {
             element.DesiredSize = HavenSize.Zero;
@@ -120,8 +141,8 @@ public sealed class HavenLayoutEngine
     {
         foreach (var child in container.Children)
         {
-            child.IsIncluded = child.MatchesConditions(_context)
-                && child.GetValue(HavenProperties.Visibility) != HavenVisibility.Collapsed;
+            SetIncluded(child, child.MatchesConditions(_context)
+                && child.GetValue(HavenProperties.Visibility) != HavenVisibility.Collapsed);
             if (!child.IsIncluded)
             {
                 child.DesiredSize = HavenSize.Zero;
@@ -132,12 +153,12 @@ public sealed class HavenLayoutEngine
         }
     }
 
-    private static void ExcludeDescendants(HavenElement element)
+    private void ExcludeDescendants(HavenElement element)
     {
         if (element is not Container container) return;
         foreach (var child in container.Children)
         {
-            child.IsIncluded = false;
+            SetIncluded(child, false);
             child.DesiredSize = HavenSize.Zero;
             ExcludeDescendants(child);
         }
