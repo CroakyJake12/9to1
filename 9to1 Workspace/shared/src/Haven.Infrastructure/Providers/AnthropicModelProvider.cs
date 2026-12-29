@@ -120,7 +120,7 @@ public sealed class AnthropicModelProvider(
         long? outputTokens = null;
         long? cachedTokens = null;
         var seenMessage = false;
-        var publicMessage = true;
+        var publicMessage = false;
         var lastBlock = -1;
         var publicBlock = -1;
         while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
@@ -145,7 +145,11 @@ public sealed class AnthropicModelProvider(
             {
                 publicBlock = -1;
                 publicMessage = !seenMessage && lastBlock < 0 &&
-                    HasEnvelope(root, "message", indexed: false) && IsPublicMessage(root.GetProperty("message"));
+                    HasEnvelope(root, "message", indexed: false) && root.TryGetProperty("message", out var header) &&
+                    IsPublicMessage(header) && header.TryGetProperty("type", out var messageType) &&
+                    messageType.ValueEquals("message") && header.TryGetProperty("role", out var role) &&
+                    role.ValueEquals("assistant") && header.TryGetProperty("content", out var initial) &&
+                    initial.ValueKind == JsonValueKind.Array && initial.GetArrayLength() == 0;
                 seenMessage = true;
             }
             else if (type == "content_block_start")
