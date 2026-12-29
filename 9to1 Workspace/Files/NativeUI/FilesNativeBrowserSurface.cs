@@ -21,6 +21,8 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     ICuiBindingContext, ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged
 {
     private readonly FilesNativeBrowserService _browser;
+    // Immutable presentation ownership from the trusted host. This is not an access grant.
+    private readonly bool _havenOwnsTabs;
     private readonly Func<string, Control, Avalonia.Media.IImage?>? _documentArtwork;
     private readonly FilesCompatibilityPackageOpenCoordinator? _packages;
     private readonly AuthenticatedResourceActor _originalActor;
@@ -159,7 +161,20 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         Func<string, CancellationToken, Task>? presentCreateFolderReview, IFilesNativeStackOpenHost? stacks,
         IFilesNativeArtifactOpenHost? artifacts, Func<string, Control, Avalonia.Media.IImage?>? documentArtwork,
         IOAuthBrowserLauncher? driveBrowserLauncher)
+        : this(browser, packages, originalActor, readiness, hostLifetime, interfaceTheme,
+            boards, presentCreateFolderReview, stacks, artifacts, documentArtwork, driveBrowserLauncher,
+            havenOwnsTabs: false) { }
+
+    // The outer native Haven tab owns navigation between distinct Files views.
+    // Keep both existing standalone constructors and their behaviour unchanged.
+    public FilesNativeBrowserSurface(FilesNativeBrowserService browser, FilesCompatibilityPackageOpenCoordinator? packages,
+        AuthenticatedResourceActor originalActor, ICuiSceneReadiness readiness, CancellationToken hostLifetime,
+        CuiThemePreferenceContext? interfaceTheme, IFilesNativeBoardOpenHost? boards,
+        Func<string, CancellationToken, Task>? presentCreateFolderReview, IFilesNativeStackOpenHost? stacks,
+        IFilesNativeArtifactOpenHost? artifacts, Func<string, Control, Avalonia.Media.IImage?>? documentArtwork,
+        IOAuthBrowserLauncher? driveBrowserLauncher, bool havenOwnsTabs)
     {
+        _havenOwnsTabs = havenOwnsTabs;
         _driveBrowserLauncher = driveBrowserLauncher;
         _documentArtwork = documentArtwork;
         _browser = browser; _packages = packages; _originalActor = originalActor; _readiness = readiness;
@@ -522,7 +537,8 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
              ? CanOpenBoardSelection
              : CanOpenTextSelection || selected.Kind == HostedItemKind.File && _packages is not null &&
                  Path.GetExtension(selected.Name).ToLowerInvariant() is ".exe" or ".msi" or ".apk"));
-    public bool? IsActionAvailable(string command) => command == "9to1.Files.Name.Create"
+    public bool? IsActionAvailable(string command) => _havenOwnsTabs && IsFolderTabCommand(command) ? false
+        : command == "9to1.Files.Name.Create"
         ? _nameEditorVisible && IsActionAvailable(RequestedCreation) == true
         : IsPresentationCommand(command) ? PresentationActionAvailable(command)
         : IsDriveCommand(command) ? DriveActionAvailable(command)
@@ -706,6 +722,10 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     };
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
+        // A former nested-tab action cannot start an operation in a Haven-owned view,
+        // including while an existing provider or modal state is displayed.
+        if (_havenOwnsTabs && IsFolderTabCommand(command))
+        { Dispatcher.UIThread.VerifyAccess(); cancellationToken.ThrowIfCancellationRequested(); return ValueTask.CompletedTask; }
         if (command == "9to1.Files.Name.Create")
         {
             Dispatcher.UIThread.VerifyAccess();
@@ -1480,7 +1500,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         // Refused-state withdrawal remains observable after retirement. A live publication
         // rechecks its original lifetime after each synchronous native notification.
         var publishing = OriginalAlive();
-        if (publishing && _page is not null && _boundStoreId is not null)
+        if (!_havenOwnsTabs && publishing && _page is not null && _boundStoreId is not null)
         {
             if (_activeFolderTab is null) InitializeFolderTabs();
             _folderTabsOwnerCurrent = _originalPageCurrent;
