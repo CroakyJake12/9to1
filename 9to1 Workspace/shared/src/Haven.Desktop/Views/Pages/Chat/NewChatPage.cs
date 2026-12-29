@@ -211,7 +211,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         AutomationProperties.SetName(Scene, "9to1-native Chat");
         _composerInput = _scene.Input;
         _originalWork = new NewChatOriginalWorkLifetime(StopOriginalPageAsync, CleanupOriginalPageAsync);
-        _inlinePermissionCard = new(new ChatPermissionCardBindings(CurrentInlinePermission, ResolveInlinePermissionAsync), interfaceTheme)
+        _inlinePermissionCard = new(new ChatPermissionCardBindings(CurrentInlinePermission, ResolveInlinePermissionAsync),
+            new ChatQuestionCardBindings(CurrentInlineQuestion, ResolveInlineQuestionAsync), interfaceTheme)
         {
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom,
             HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center
@@ -225,6 +226,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         {
             if (_originalWork.IsRetiring || !_isSending) return;
             RetireSettledApproval();
+            RetireWithdrawnQuestionPresentation();
             var followLatest = IsFollowingLatest();
             foreach (var messageId in _streamingMessages.ToArray())
             {
@@ -2108,6 +2110,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         string? exactRegisteredContext = null;
         GenerationOptions? exactGenerationOptions = null;
         bool exactPayloadChanged = false;
+        OriginalQuestionSendRegistration? questionRegistration = null;
         async Task OnInputCommittedAsync(ChatMessage committedInput, PersistedChatInputReceipt? exact = null)
         {
             if (acceptedSend is null)
@@ -2130,6 +2133,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                             ConversationStateChanged?.Invoke(this, EventArgs.Empty);
                     })).GetTask());
             }
+            if (exact is not null) questionRegistration?.RecordCommitted(exact);
         }
         if (originalConversation.IsTemporary && (_appReferences.Count != 0 || _attachedImages.Count != 0 || _attachedContext.Count != 0 ||
             _pendingAttachmentIds.Count != 0 || !_taskAttachments.IsEmpty))
@@ -2410,6 +2414,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 // Keep source acquisition, including retirement cleanup, on this SAME
                 // admitted Send original. Presentation retains its publication guards.
                 var original = RequireChatOriginal();
+                questionRegistration = RegisterOriginalQuestionSend(admittedPersistedInput, originalSendCancellation, original);
                 await original.ReadStreamAsync(_sessions.SendWithCommittedInputFromOriginalAsync(
                                admittedPersistedInput,
                                admittedPersistedInput is null ? null : async (admission, _) =>

@@ -12,6 +12,19 @@ public sealed class ChatOrdinaryOriginalInvocation
     internal readonly ChatSessionService Issuer;
     internal bool CanReportProviderFailure { get; init; }
     internal CapabilityRegistryService? ChatCapabilityRegistry { get; init; }
+    internal IOriginalChatQuestionNativeSource? OriginalQuestionNativeSource { get; private set; }
+    internal IOriginalChatQuestionNativeInput? OriginalQuestionNativeInput { get; private set; }
+    internal void BindOriginalQuestionNativeInput(IOriginalChatQuestionNativeSource source, IOriginalChatQuestionNativeInput input)
+    {
+        lock (_gate)
+        {
+            if (_stream is not null || OriginalQuestionNativeSource is not null || OriginalQuestionNativeInput is not null)
+                throw new InvalidOperationException("The original question native input cannot be replaced.");
+            OriginalQuestionNativeSource = source ?? throw new ArgumentNullException(nameof(source));
+            OriginalQuestionNativeInput = input ?? throw new ArgumentNullException(nameof(input));
+        }
+    }
+
     private readonly Action<Action> _scope;
     private readonly CancellationToken _business;
     private readonly object _gate = new();

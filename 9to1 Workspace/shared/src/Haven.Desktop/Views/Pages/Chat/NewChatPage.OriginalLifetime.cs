@@ -313,6 +313,9 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
             uiCleanup = Dispatcher.UIThread.InvokeAsync(() =>
             {
                 try { _sendProgressTimer.Stop(); } catch (Exception error) { failures.Add(error); }
+                // Release only the registration that owns this exact finished
+                // Send, even if its presentation was already withdrawn.
+                try { ReleaseOriginalQuestionSend(actualCancellation); } catch (Exception error) { failures.Add(error); }
                 if (ReferenceEquals(_sendCancellation, actualCancellation))
                 {
                     FinishInterruptedResponses(actualCancellation?.IsCancellationRequested == true);
