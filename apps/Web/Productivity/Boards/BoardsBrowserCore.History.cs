@@ -166,10 +166,12 @@ public sealed partial class BoardsBrowserCore
         Status = _historyStatus; return Success(true);
     }, token);
 
+    private string CurrentBoardViewStatus => IsDirty ? "Current unsaved draft preserved" : "Current saved board";
+
     public Task<HomeCoreOperationResult<bool>> CloseBoardHistoryPreviewAsync(CancellationToken token = default) => Operate(ct =>
     {
         ct.ThrowIfCancellationRequested(); ClearHistoryPreview();
-        Status = IsDirty ? "Current unsaved draft preserved" : "Current saved board";
+        Status = CurrentBoardViewStatus;
         _historyStatus = "Current board restored to view. Choose a saved version to preview again.";
         return Task.FromResult(Success(true));
     }, token);
@@ -204,7 +206,15 @@ public sealed partial class BoardsBrowserCore
         switch (command)
         {
             case "ToggleHistory":
-                if (_showBoardHistory) { InvalidateBoardHistory(); Notify(); }
+                if (_showBoardHistory)
+                {
+                    // Close only the history area's own published status. Do not
+                    // replace a newer save, recovery, draft, or genuine error notice.
+                    var ownsHistoryStatus = ErrorCode is null && string.Equals(Status, _historyStatus, StringComparison.Ordinal);
+                    InvalidateBoardHistory();
+                    if (ownsHistoryStatus) Status = CurrentBoardViewStatus;
+                    Notify();
+                }
                 else await LoadBoardHistoryAsync(token);
                 return true;
             case "LoadHistory": await LoadBoardHistoryAsync(token); return true;

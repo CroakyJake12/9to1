@@ -148,7 +148,8 @@ internal sealed class NativeAutomationsPage : ContentControl, IDisposable
                 return new AutomationsWorkflowCard(workflow.Id, workflow.Name, workflow.Description, workflow.IsEnabled, hasSchedule, detail);
             }).ToArray();
             var scheduledCards = _scheduled.Select(item => new AutomationsScheduledCard(
-                item.Id, item.Name, item.NextRunAt is null ? "Waiting for trigger" : "Next " + item.NextRunAt.Value.LocalDateTime.ToString("g"), item.IsEnabled)).ToArray();
+                item.Id, item.Name, item.NextRunAt is null ? "Waiting for trigger" : "Next " + item.NextRunAt.Value.LocalDateTime.ToString("g"), item.IsEnabled)
+                { GraphReviewNotice = ScheduledGraphReviewNotice(item, out _) }).ToArray();
             var graphHistory = AutomationGraphHistoryJournal.ForContainer(_history, _containerId, 50);
             _scene.SetDashboardData(workflowCards, scheduledCards, runs.OrderByDescending(item => item.IsActive), graphHistory);
             _scene.SetStatus($"{_workflows.Count} reusable workflow{(_workflows.Count == 1 ? string.Empty : "s")} · {_scheduled.Count} scheduled automation{(_scheduled.Count == 1 ? string.Empty : "s")}");
@@ -426,25 +427,42 @@ internal sealed class NativeAutomationsPage : ContentControl, IDisposable
         }
     }
 
+    private static string? ScheduledGraphReviewNotice(AutomationDefinition automation, out ScheduledGraphAutomationPayload? payload)
+    {
+        payload = null;
+        if (CanonicalAutomationGraphReferenceCodec.IsReference(automation.Instruction))
+            return "This graph belongs to the protected Automations library. Review it on a supported Home host.";
+        if (!ScheduledGraphAutomationPayloadCodec.IsPayload(automation.Instruction))
+            return "This is a saved scheduled instruction, not an editable graph. Use the protected Automations review on a supported Home host.";
+        if (!ScheduledGraphAutomationPayloadCodec.TryDeserialize(automation.Instruction, out var legacy))
+            return "This scheduled graph payload is invalid. Review the saved automation.";
+        payload = legacy;
+        return null;
+    }
+
     private void OpenScheduled(Guid id)
     {
+        if (_disposed) return;
         var automation = _scheduled.FirstOrDefault(item => item.Id == id);
         if (automation is null) return;
-        if (!ScheduledGraphAutomationPayloadCodec.IsPayload(automation.Instruction))
+        // Opening is inspection only, not a Run or an invitation to submit a
+        // stored instruction. The canonical graph owner never falls back here.
+        var refusal = ScheduledGraphReviewNotice(automation, out var payload);
+        if (refusal is not null || payload is null)
         {
-            _ = InvokeTaskAsync(automation.Instruction);
+            _scene.SetStatus((refusal ?? "This scheduled graph is unavailable.") + " Opening did not start a task.", true);
             return;
         }
         var linked = _workflows.FirstOrDefault(workflow => workflow.Id == automation.Id);
         if (linked is not null)
         {
+            if (linked.Id != payload.WorkflowId)
+            {
+                _scene.SetStatus("The scheduled graph and linked workflow do not match. Review the saved automation; no task was started.", true);
+                return;
+            }
             _scene.ShowEditor(linked);
             _scene.SetStatus($"Opened scheduled graph {linked.Name}.");
-            return;
-        }
-        if (!ScheduledGraphAutomationPayloadCodec.TryDeserialize(automation.Instruction, out var payload))
-        {
-            _scene.SetStatus("This scheduled graph payload is invalid. 9to1 did not route it to Tasks or perform a substitute instruction.", true);
             return;
         }
         var captured = new ReusableTaskDefinition(

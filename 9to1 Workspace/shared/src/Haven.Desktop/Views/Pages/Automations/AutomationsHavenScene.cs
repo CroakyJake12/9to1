@@ -11,7 +11,10 @@ internal sealed record AutomationsWorkflowCard(
     Guid Id, string Name, string Description, bool IsEnabled, bool HasSchedule, string ScheduleDetail);
 
 internal sealed record AutomationsScheduledCard(
-    Guid Id, string Name, string Detail, bool IsEnabled);
+    Guid Id, string Name, string Detail, bool IsEnabled)
+{
+    internal string? GraphReviewNotice { get; init; }
+}
 
 internal sealed record AutomationsRunCard(
     Guid AutomationId, string Name, string Status, string Detail, bool IsActive);
@@ -311,7 +314,10 @@ internal sealed partial class AutomationsHavenScene : IDisposable
         var card = Card($"Automations.Scheduled.{item.Id:N}");
         card.Add(Heading(null, item.Name, TextLevel.H3));
         card.Add(Muted(null, item.Detail));
-        card.Add(ActionButton(null, "Open scheduled graph", ButtonVariant.Secondary, (_, _) => OpenScheduledRequested?.Invoke(item.Id)));
+        if (item.GraphReviewNotice is { } notice)
+            card.Add(Muted(null, notice));
+        else
+            card.Add(ActionButton(null, "Open scheduled graph", ButtonVariant.Secondary, (_, _) => OpenScheduledRequested?.Invoke(item.Id)));
         return card;
     }
 
