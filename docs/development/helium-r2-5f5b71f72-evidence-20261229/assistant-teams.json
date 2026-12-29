@@ -1,0 +1,18 @@
+[
+  {
+    "teamId": "02ff8933-2ae5-4bf9-8abe-f2a346129172",
+    "name": "Synthetic Peer Team",
+    "participantIds": [
+      "personal:a6d097e4-7291-4371-a111-066de3468a4b",
+      "personal:1cfa4959-f43c-4b36-9fdd-90fe95413f86"
+    ],
+    "conversationId": "d22366fb-a8ce-442c-89bd-d9a50124ca15",
+    "coordinationMode": "DesignatedLeader",
+    "leaderParticipantId": "personal:a6d097e4-7291-4371-a111-066de3468a4b",
+    "assistantAssistantVisibility": "Relevant",
+    "maximumRounds": 8,
+    "revision": 3,
+    "createdAt": "2026-12-29T00:01:24.5846856+00:00",
+    "updatedAt": "2026-12-29T00:02:45.9462612+00:00"
+  }
+]
