@@ -38,20 +38,110 @@ internal sealed partial class AutomationsHavenScene
     // A local editor witness, not a definition/store revision or an execution
     // grant. Reopening even the same workflow starts a different editor epoch.
     private long _editorEpoch, _editorContentRevision, _aiInstructionRevision;
+    private HavenButton? _discardLocalButton;
+    private EditorDraftWitness? _editorBaseline;
+
+    internal const string LocalDirtyEditorMessage =
+        "Local graph edits are kept. Restore the original graph/text or explicitly confirm discarding the local edits before leaving.";
+    internal string DirtyEditorStatus => _canConfirmLocalDiscard?.Invoke() == true
+        ? LocalDirtyEditorMessage
+        : "Local graph edits are kept. Discard confirmation is unavailable on this host; this dirty editor cannot be closed.";
+    internal sealed record EditorDraftWitness(long Epoch, long ContentRevision, long AiInstructionRevision,
+        NodeEditorDocument Document, long DocumentRevision, string NameText, string GoalText, string RulesText, string AiText);
+    internal event Action<EditorDraftWitness>? DiscardLocalRequested;
+
+    // Compare every actual document payload field, ignoring only the edit
+    // counter. Undo/manual restoration of the original content is clean;
+    // an invalid or changed graph is not silently treated as disposable.
+    private static bool SameDocumentPayload(NodeEditorDocument before, NodeEditorDocument after) =>
+        before.GraphId == after.GraphId && before.SchemaVersion == after.SchemaVersion && before.State == after.State &&
+        before.Nodes.SequenceEqual(after.Nodes) && before.Edges.SequenceEqual(after.Edges) &&
+        before.Groups.SequenceEqual(after.Groups) && before.Comments.SequenceEqual(after.Comments) &&
+        before.ExecutionStates.Count == after.ExecutionStates.Count &&
+        before.ExecutionStates.All(pair => after.ExecutionStates.TryGetValue(pair.Key, out var state) && Equals(state, pair.Value)) &&
+        string.Equals(before.ConnectionProfileId, after.ConnectionProfileId, StringComparison.Ordinal);
+
+    internal bool HasDirtyOriginalEditor => _editorBaseline is { } baseline
+        ? baseline.Epoch != Volatile.Read(ref _editorEpoch) ||
+            !SameDocumentPayload(baseline.Document, _graphEditor.Document) ||
+            !string.Equals(baseline.NameText, _nameInput.Text, StringComparison.Ordinal) ||
+            !string.Equals(baseline.GoalText, _goalInput.Text, StringComparison.Ordinal) ||
+            !string.Equals(baseline.RulesText, _rulesInput.Text, StringComparison.Ordinal) ||
+            !string.Equals(baseline.AiText, _aiInput.Text, StringComparison.Ordinal)
+        : IsEditorVisible; // A visible but not fully initialized editor is not a clean receipt.
+
+    private EditorDraftWitness CaptureDraftWitness() => new(Volatile.Read(ref _editorEpoch),
+        Volatile.Read(ref _editorContentRevision), Volatile.Read(ref _aiInstructionRevision),
+        _graphEditor.Document, _graphEditor.Document.Revision,
+        _nameInput.Text, _goalInput.Text, _rulesInput.Text, _aiInput.Text);
+
+    internal bool IsCurrentDirtyWitness(EditorDraftWitness witness) => IsEditorVisible && HasDirtyOriginalEditor &&
+        witness.Epoch == Volatile.Read(ref _editorEpoch) && witness.ContentRevision == Volatile.Read(ref _editorContentRevision) &&
+        witness.AiInstructionRevision == Volatile.Read(ref _aiInstructionRevision) &&
+        ReferenceEquals(witness.Document, _graphEditor.Document) && witness.DocumentRevision == _graphEditor.Document.Revision &&
+        string.Equals(witness.NameText, _nameInput.Text, StringComparison.Ordinal) &&
+        string.Equals(witness.GoalText, _goalInput.Text, StringComparison.Ordinal) &&
+        string.Equals(witness.RulesText, _rulesInput.Text, StringComparison.Ordinal) &&
+        string.Equals(witness.AiText, _aiInput.Text, StringComparison.Ordinal);
+
+    internal void RefreshLocalDiscardAvailability()
+    {
+        if (_discardLocalButton is null) return;
+        DemandOriginalPublication();
+        var dirty = HasDirtyOriginalEditor;
+        SetVisible(_discardLocalButton, dirty);
+        _discardLocalButton.SetState(HavenElementState.Disabled, !dirty || _canConfirmLocalDiscard?.Invoke() != true);
+        DemandOriginalPublication();
+    }
+
+    internal bool DiscardConfirmedLocalEditor(EditorDraftWitness witness)
+    {
+        DemandOriginalPublication();
+        if (!IsCurrentDirtyWitness(witness)) return false;
+        // This entry is called only after the actual current shell's explicit
+        // discard confirmation. It clears local editor/input data, not a
+        // definition, recorded history or saved workflow.
+        AdvanceEditorEpoch();
+        _editorBaseline = null;
+        _editingWorkflow = null;
+        _editingGraph = AutomationGraphDefinition.Empty;
+        _graphLoadFailed = false;
+        _suppressGraphChanges = true;
+        try
+        {
+            _graphEditor.Document = AutomationGraphEditorAdapter.ToEditor(_editingGraph);
+            _graphEditor.ClearSelection();
+            _nameInput.Text = string.Empty;
+            _goalInput.Text = string.Empty;
+            _rulesInput.Text = string.Empty;
+            _aiInput.Text = string.Empty;
+            Clear(_testTrace);
+        }
+        finally { _suppressGraphChanges = false; }
+        DemandOriginalPublication();
+        ShowDashboardCore();
+        return true;
+    }
 
     internal sealed record EditorWorkObservation(long Epoch, long ContentRevision, long AiInstructionRevision,
         NodeEditorDocument Document, long DocumentRevision, ReusableTaskDefinition? Workflow,
         string NameText, string GoalText, string RulesText, string AiText, string Instructions,
         string GraphJson, AutomationGraphDefinition Graph);
 
-    internal bool IsEditorVisible => !_disposed &&
+    internal bool IsEditorVisible => !_disposed && EditorLayer is not null &&
         EditorLayer.GetValue(HavenProperties.Visibility) == HavenVisibility.Visible;
 
     private void AdvanceEditorEpoch() => Interlocked.Increment(ref _editorEpoch);
-    private void OnEditorMetadataChanged(object? sender, EventArgs e) =>
+    private void OnEditorMetadataChanged(object? sender, EventArgs e)
+    {
         Interlocked.Increment(ref _editorContentRevision);
-    private void OnAiInstructionChanged(object? sender, EventArgs e) =>
+        if (!_suppressGraphChanges) OwnOriginalCallback(RefreshLocalDiscardAvailability);
+    }
+    private void OnAiInstructionChanged(object? sender, EventArgs e)
+    {
         Interlocked.Increment(ref _aiInstructionRevision);
+        if (!_suppressGraphChanges) OwnOriginalCallback(RefreshLocalDiscardAvailability);
+    }
 
     internal bool IsCurrentEditorWork(EditorWorkObservation observed, bool includeAiInstruction = false) =>
         IsEditorVisible && observed.Epoch == Volatile.Read(ref _editorEpoch) &&
@@ -119,7 +209,7 @@ internal sealed partial class AutomationsHavenScene
         _graphEditor.SetValue(HavenProperties.MinHeight, HavenLength.Px(0));
         _graphEditor.DocumentChanged += OnGraphDocumentChanged;
         _graphEditor.SelectionChanged += OnGraphSelectionChanged;
-        _graphEditor.EmptySpaceContextRequested += point => OpenNodePicker(point);
+        _graphEditor.EmptySpaceContextRequested += OnGraphContextRequested;
 
         _inspectorFields.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         _diagnostics.SetValue(HavenProperties.Gap, HavenLength.Px(5));
@@ -151,6 +241,18 @@ internal sealed partial class AutomationsHavenScene
         headerActions.Add(test);
         var back = ActionButton("Automations.Editor.Back", "Back", ButtonVariant.Ghost, (_, _) => BackRequested?.Invoke(this, EventArgs.Empty));
         headerActions.Add(back);
+        if (_originalCallbackOwner is not null && _definitionWriteRefusal is not null)
+        {
+            _discardLocalButton = ActionButton("Automations.Editor.DiscardLocal", "Discard local edits", ButtonVariant.Danger,
+                (_, _) =>
+                {
+                    if (!HasDirtyOriginalEditor || _canConfirmLocalDiscard?.Invoke() != true) return;
+                    DiscardLocalRequested?.Invoke(CaptureDraftWitness());
+                });
+            SetVisible(_discardLocalButton, false);
+            _discardLocalButton.SetState(HavenElementState.Disabled, true);
+            headerActions.Add(_discardLocalButton);
+        }
         if (_definitionWriteRefusal is null)
             headerActions.Add(ActionButton("Automations.Editor.Save", "Save", ButtonVariant.Primary,
                 (_, _) => SaveRequested?.Invoke(this, EventArgs.Empty)));
@@ -290,7 +392,14 @@ internal sealed partial class AutomationsHavenScene
 
     public void ShowEditor(ReusableTaskDefinition? workflow)
     {
+        DemandOriginalPublication();
+        if (_originalCallbackOwner is not null && HasDirtyOriginalEditor)
+        {
+            SetStatus(DirtyEditorStatus, true);
+            return;
+        }
         AdvanceEditorEpoch();
+        _editorBaseline = null;
         _editingWorkflow = workflow;
         _editorTitle.Content = _definitionWriteRefusal is not null
             ? workflow is null ? "Test unsaved graph" : "Inspect workflow"
@@ -327,10 +436,15 @@ internal sealed partial class AutomationsHavenScene
         CloseNodePicker();
         RefreshInspector();
         RefreshDiagnostics();
+        DemandOriginalPublication();
+        // Only the actually initialized editor establishes its clean baseline.
+        _editorBaseline = CaptureDraftWitness();
+        RefreshLocalDiscardAvailability();
     }
 
     public void ApplyAiGraph(AutomationGraphDefinition graph, string status)
     {
+        DemandOriginalPublication();
         ArgumentNullException.ThrowIfNull(graph);
         // The actual direct Document replacement does not raise
         // DocumentChanged. Invalidate any previously captured editor work.
@@ -348,14 +462,19 @@ internal sealed partial class AutomationsHavenScene
         _graphEditor.FitToDocument();
         RefreshInspector();
         RefreshDiagnostics();
+        DemandOriginalPublication();
+        RefreshLocalDiscardAvailability();
         SetStatus(status);
     }
 
     public void SetDeviceCapability(DeviceCapabilitySnapshot? snapshot)
     {
+        DemandOriginalPublication();
         _deviceSnapshot = snapshot;
         if (_inspectedNodeId is not null) RefreshInspector();
         RefreshDiagnostics();
+        DemandOriginalPublication();
+        RefreshLocalDiscardAvailability();
     }
 
     public bool TryGetGraph(out AutomationGraphDefinition graph, out string? error)
@@ -398,6 +517,7 @@ internal sealed partial class AutomationsHavenScene
 
     public void SetGraphTestResult(AutomationGraphRunResult result)
     {
+        DemandOriginalPublication();
         Clear(_testTrace);
         if (result.ValidationIssues.Count > 0)
         {
@@ -419,8 +539,10 @@ internal sealed partial class AutomationsHavenScene
                 _testTrace.Add(TraceCard($"{trace.Status}: {title}", detail));
             }
         }
+        DemandOriginalPublication();
         var failed = result.Trace.FirstOrDefault(trace => trace.Status == AutomationGraphTraceStatus.Failed);
         if (failed is not null) _graphEditor.SelectNode(failed.NodeId);
+        DemandOriginalPublication();
     }
 
     private static string DescribeTypedValue(AutomationGraphValue value) =>
@@ -428,21 +550,26 @@ internal sealed partial class AutomationsHavenScene
             ? $"{value.DataType} ({value.State}: {value.ErrorCode ?? "Error"})"
             : $"{value.DataType} ({value.State})";
 
-    private void OnGraphDocumentChanged(NodeEditorDocument document)
+    private void OnGraphDocumentChanged(NodeEditorDocument document) => OwnOriginalCallback(() =>
     {
-        if (_suppressGraphChanges) return;
+        if (_suppressGraphChanges || !ReferenceEquals(document, _graphEditor.Document)) return;
+        DemandOriginalPublication();
         Interlocked.Increment(ref _editorContentRevision);
         _graphLoadFailed = false;
         _editingGraph = AutomationGraphEditorAdapter.FromEditor(document, _editingGraph);
         RefreshDiagnostics();
-    }
+        RefreshLocalDiscardAvailability();
+    });
 
-    private void OnGraphSelectionChanged(IReadOnlyCollection<Guid> selection)
+    private void OnGraphSelectionChanged(IReadOnlyCollection<Guid> selection) => OwnOriginalCallback(() =>
     {
         if (_suppressGraphChanges) return;
+        DemandOriginalPublication();
         _editingGraph = AutomationGraphEditorAdapter.FromEditor(_graphEditor.Document, _editingGraph);
         RefreshInspector();
-    }
+    });
+
+    private void OnGraphContextRequested(HavenPoint point) => OwnOriginalCallback(() => OpenNodePicker(point));
 
     private void OpenNodePicker(HavenPoint? worldPoint)
     {
@@ -458,7 +585,7 @@ internal sealed partial class AutomationsHavenScene
         if (NodePickerLayer is not null) SetVisible(NodePickerLayer, false);
     }
 
-    private void OnNodeSearchInvalidated(object? sender, EventArgs e) => RebuildNodePicker();
+    private void OnNodeSearchInvalidated(object? sender, EventArgs e) => OwnOriginalCallback(RebuildNodePicker);
 
     private void RebuildNodePicker()
     {
@@ -476,13 +603,17 @@ internal sealed partial class AutomationsHavenScene
                 button.Accessibility.AccessibleName = $"Add {template.Title} node";
                 button.Accessibility.Description = template.Subtitle;
                 button.SetValue(HavenProperties.Width, HavenLength.Percent(100));
-                button.Invoked += (_, _) =>
+                var epoch = Volatile.Read(ref _editorEpoch);
+                button.Invoked += (_, _) => OwnOriginalCallback(() =>
                 {
+                    if (epoch != Volatile.Read(ref _editorEpoch) || !IsEditorVisible ||
+                        !_nodePickerItems.DescendantsAndSelf().Contains(button) ||
+                        NodePickerLayer.GetValue(HavenProperties.Visibility) != HavenVisibility.Visible) return;
                     var point = _pendingNodeInsertWorld ?? _graphEditor.ViewportCenterWorld;
                     _graphEditor.AddNode(template, point.X - 110, point.Y - 59);
                     CloseNodePicker();
                     RefreshDiagnostics();
-                };
+                });
                 _nodePickerItems.Add(button);
             }
         }
@@ -550,12 +681,15 @@ internal sealed partial class AutomationsHavenScene
         var input = NewInput(null, label, false);
         input.Text = value;
         var previous = value;
-        input.Invalidated += (_, _) =>
+        var epoch = Volatile.Read(ref _editorEpoch);
+        input.Invalidated += (_, _) => OwnOriginalCallback(() =>
         {
-            if (_suppressGraphChanges || input.Text == previous) return;
+            if (_suppressGraphChanges || input.Text == previous || !IsEditorVisible ||
+                epoch != Volatile.Read(ref _editorEpoch) || _inspectedNodeId != node.Id ||
+                !_inspectorFields.DescendantsAndSelf().Contains(input)) return;
             previous = input.Text;
             _graphEditor.UpdateNode(node.Id, current => update(input.Text, current));
-        };
+        });
         _inspectorFields.Add(Field(label, input));
     }
 
@@ -564,12 +698,15 @@ internal sealed partial class AutomationsHavenScene
         var input = NewInput(null, placeholder, false);
         input.Text = AutomationGraphEditorAdapter.ReadParameter(node, key) ?? string.Empty;
         var previous = input.Text;
-        input.Invalidated += (_, _) =>
+        var epoch = Volatile.Read(ref _editorEpoch);
+        input.Invalidated += (_, _) => OwnOriginalCallback(() =>
         {
-            if (_suppressGraphChanges || input.Text == previous) return;
+            if (_suppressGraphChanges || input.Text == previous || !IsEditorVisible ||
+                epoch != Volatile.Read(ref _editorEpoch) || _inspectedNodeId != node.Id ||
+                !_inspectorFields.DescendantsAndSelf().Contains(input)) return;
             previous = input.Text;
             _graphEditor.UpdateNode(node.Id, current => current with { Metadata = AutomationGraphEditorAdapter.WithParameter(current.Metadata, key, input.Text) });
-        };
+        });
         _inspectorFields.Add(Field(label, input));
     }
 
@@ -608,7 +745,14 @@ internal sealed partial class AutomationsHavenScene
                 ? (_deviceSnapshot.IsReachable ? $"Capabilities from {_deviceSnapshot.Target.DisplayName}." : $"{_deviceSnapshot.Target.DisplayName} is currently unavailable.")
                 : $"Saved target {savedTarget!.DisplayName} is not currently available. 9to1 will not substitute another device.";
 
-            _deviceActionSelect.SelectionChanged += (_, _) => ApplyDeviceSelection(node.Id);
+            var selector = _deviceActionSelect;
+            var epoch = Volatile.Read(ref _editorEpoch);
+            selector.SelectionChanged += (_, _) => OwnOriginalCallback(() =>
+            {
+                if (IsEditorVisible && epoch == Volatile.Read(ref _editorEpoch) &&
+                    _inspectedNodeId == node.Id && ReferenceEquals(selector, _deviceActionSelect))
+                    ApplyDeviceSelection(node.Id);
+            });
             if (savedTarget is null) StoreDeviceTarget(node.Id, _deviceSnapshot.Target);
             ConfigureDeviceParameters(node.Id);
         }
@@ -653,12 +797,16 @@ internal sealed partial class AutomationsHavenScene
             var input = NewInput(null, parameter, false);
             input.Text = current is null ? string.Empty : AutomationGraphEditorAdapter.ReadParameter(current, parameter) ?? string.Empty;
             var previous = input.Text;
-            input.Invalidated += (_, _) =>
+            var epoch = Volatile.Read(ref _editorEpoch);
+            input.Invalidated += (_, _) => OwnOriginalCallback(() =>
             {
-                if (_suppressGraphChanges || input.Text == previous) return;
+                if (_suppressGraphChanges || input.Text == previous || !IsEditorVisible ||
+                    epoch != Volatile.Read(ref _editorEpoch) || _inspectedNodeId != nodeId ||
+                    !_deviceParameterInputs.TryGetValue(parameter, out var currentInput) ||
+                    !ReferenceEquals(currentInput, input)) return;
                 previous = input.Text;
                 _graphEditor.UpdateNode(nodeId, node => node with { Metadata = AutomationGraphEditorAdapter.WithParameter(node.Metadata, parameter, input.Text) });
-            };
+            });
             _deviceParameterInputs[parameter] = input;
             _deviceParameterFields.Add(Field(parameter, input));
         }
@@ -773,6 +921,7 @@ internal sealed partial class AutomationsHavenScene
     {
         _graphEditor.DocumentChanged -= OnGraphDocumentChanged;
         _graphEditor.SelectionChanged -= OnGraphSelectionChanged;
+        _graphEditor.EmptySpaceContextRequested -= OnGraphContextRequested;
         if (_nameInput is not null) _nameInput.TextChanged -= OnEditorMetadataChanged;
         if (_goalInput is not null) _goalInput.TextChanged -= OnEditorMetadataChanged;
         if (_rulesInput is not null) _rulesInput.TextChanged -= OnEditorMetadataChanged;
