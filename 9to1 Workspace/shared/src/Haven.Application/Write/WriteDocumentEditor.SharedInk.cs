@@ -34,7 +34,7 @@ public sealed partial class WriteDocumentEditor
         {
             var index = SelectedBlock is { } selected ? page.Blocks.IndexOf(selected) + 1 : page.Blocks.Count;
             page.Blocks.Insert(Math.Clamp(index, 0, page.Blocks.Count), block);
-            Renumber(page); SelectBlock(block.Id);
+            Renumber(page); EnsureRuns(block); SelectBlock(block.Id);
         }, "Inserted shared drawing");
         return block;
     }

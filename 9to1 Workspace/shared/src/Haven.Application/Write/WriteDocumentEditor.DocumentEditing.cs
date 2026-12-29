@@ -468,7 +468,7 @@ public sealed partial class WriteDocumentEditor
         SelectedTableCellId = null;
         CaretIndex = SelectionStart = SelectionEnd = normalized.Offset;
         var block = TextBlocks().FirstOrDefault(candidate => candidate.Id == normalized.BlockId);
-        ActiveRunIndex = block is null ? 0 : RunIndexAtCaret(block, normalized.Offset);
+        ActiveRunIndex = block is null ? 0 : ObservedRunIndexAtCaret(block, normalized.Offset);
     }
 
     private WriteDocumentPosition Normalise(WriteDocumentPosition position)
