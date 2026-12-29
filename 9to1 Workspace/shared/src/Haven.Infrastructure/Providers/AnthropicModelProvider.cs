@@ -201,7 +201,20 @@ public sealed class AnthropicModelProvider(
                 calls.Add(new OllamaToolCall(name, arguments, callId));
             }
         }
-        return new(ReadText(document.RootElement), calls);
+        // Anthropic separates text blocks from private thinking and tool_use.
+        // Only the single explicitly public block can supply an update.
+        var root = document.RootElement;
+        return new(ReadText(root), calls)
+        {
+            HasPublicAssistantText = ProviderHttp.CanReportUpdates(request) && calls.Count > 0 &&
+                root.TryGetProperty("role", out var role) && role.ValueKind == JsonValueKind.String &&
+                role.ValueEquals("assistant") &&
+                root.EnumerateObject().Count(field => field.NameEquals("role") || field.NameEquals("content")) == 2 &&
+                content.EnumerateArray().Where(block => block.TryGetProperty("type", out var type) &&
+                    type.ValueKind == JsonValueKind.String && type.ValueEquals("text")).Take(2).ToArray() is [var publicBlock] &&
+                publicBlock.EnumerateObject().Count(field => field.NameEquals("text") || field.NameEquals("type")) == 2 &&
+                publicBlock.TryGetProperty("text", out var publicText) && publicText.ValueKind == JsonValueKind.String
+        };
     }
 
     /// <summary>
@@ -241,7 +254,7 @@ public sealed class AnthropicModelProvider(
     {
         model = request.Model,
         max_tokens = Math.Clamp(request.Options?.ContextLimit / 4 ?? 4096, 256, 32768),
-        system = request.SystemPrompt,
+        system = ProviderHttp.ToolSystemPrompt(request),
         messages = BuildToolMessages(request.Messages),
         tools = request.Tools.Select(tool => new { name = tool.Name, description = tool.Description, input_schema = ProviderHttp.ConvertToolSchema(tool) }),
         temperature = Math.Clamp(request.Options?.Temperature ?? 0.7, 0, 1)

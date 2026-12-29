@@ -232,6 +232,10 @@ public sealed partial class ChatSessionService
         }
         await using var execution = team is null ? null : new ChatExecutionTracker(ChatExecutionStage.SelectingCapabilities);
         var rate = new ChatGenerationRate();
+        var updates = visible && team is { Turn.Progress: not null } && execution is not null
+            ? ChatAssistantUpdates.Start(team.Input, team.Turn.Coordination.BranchId, replyId,
+                execution.OperationId, request.ParticipantId)
+            : null;
         var progressClock = new ChatProgressClock();
         if (visible)
         {
@@ -251,7 +255,7 @@ public sealed partial class ChatSessionService
             if (team is null || execution is null || string.IsNullOrWhiteSpace(output)) return output;
             await team.ValidateAsync(token).ConfigureAwait(false);
             execution.Complete();
-            team.RecordProgress(request, execution, rate);
+            team.RecordProgress(request, execution, rate, updates);
             return output;
         }
         if (request.PrivateNotes.Count > 0)
@@ -340,7 +344,10 @@ public sealed partial class ChatSessionService
                 execution?.Update(ChatExecutionStage.Generating);
                 var response = await ollama.ChatWithToolsAsync(
                     new OllamaToolRequest(effectiveModelName, turns, offeredTools, effort, systemPrompt, generationOptions)
-                        { GenerationRate = rate, IncludeChatModelIdentity = team is not null },
+                        {
+                            GenerationRate = rate, IncludeChatModelIdentity = team is not null,
+                            AllowAssistantUpdates = updates is not null
+                        },
                     turnToken).ConfigureAwait(false);
                 if (team is not null)
                 {
@@ -354,6 +361,15 @@ public sealed partial class ChatSessionService
                 {
                     finalText = response.Content;
                     break;
+                }
+                if (team is not null && updates is not null && updates.TryAppend(response, out var nextUpdates) &&
+                    !ReferenceEquals(updates, nextUpdates))
+                {
+                    await team.ValidateAsync(turnToken).ConfigureAwait(false);
+                    turnToken.ThrowIfCancellationRequested();
+                    updates = nextUpdates;
+                    team.Turn.Progress!.Report(ChatStreamEvent.Update(updates));
+                    turnToken.ThrowIfCancellationRequested();
                 }
                 foreach (var call in response.ToolCalls)
                 {

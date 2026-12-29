@@ -1024,6 +1024,10 @@ internal sealed partial class ChatHavenScene : IDisposable
                 ShowForget: false, CanForget: false)
             {
                 ScopeKey = scope,
+                AssistantUpdates = isAssistant && message.ProgressOwner is { } source &&
+                    message.Progress.Updates is { } updates &&
+                    _presentedMessages.TryGetValue(updates.UserMessageId, out var input) && input.Role == MessageRole.User
+                        ? updates.Display(source.Conversation, source.Branch, id, message.Content) : null,
                 ProgressSteps = isAssistant ? ChatTranscriptProgressStep.From(message.Progress, canExpand: scope is not null) : [],
                 ActiveStage = isLiveAssistant ? message.Progress.ActiveStage : null
             });

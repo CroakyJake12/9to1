@@ -1644,6 +1644,12 @@ public sealed partial class ChatSessionService(
         var responseName = language?.Name ?? agentName;
         var variantLogStart = language == null ? 0 : execution.Snapshot.Log.Count;
         var assistantId = Guid.NewGuid();
+        // Only the interactive, acknowledged branch may publish a note.
+        // Review, translation and Task requests do not inherit this opt-in.
+        var updates = includeModelIdentity && chatTools is not null && !conversation.IsTemporary &&
+            admittedInput is not null && originalBranch is IConversationPendingInput && resumedInput is null
+            ? ChatAssistantUpdates.Start(userMessage, admittedInput.BranchId, assistantId, execution.OperationId)
+            : null;
         var generationRate = new ChatGenerationRate();
         var buffer = new StringBuilder();
         var toolActivities = new List<ToolActivity>();
@@ -2180,6 +2186,7 @@ public sealed partial class ChatSessionService(
                     {
                         GenerationRate = generationRate,
                         IncludeChatModelIdentity = includeModelIdentity,
+                        AllowAssistantUpdates = updates is not null,
                         ExecutionContext = await ProviderContextAsync(originalResponse?.ActionId ?? parentActionId).ConfigureAwait(false),
                         ReasoningId = reasoning?.ReasonId,
                         ReasoningTargetProviderId = reasoning?.ProviderId,
@@ -2310,8 +2317,22 @@ public sealed partial class ChatSessionService(
                     break;
                 }
 
+                // Preserve the full assistant turn in protocol history. Only
+                // explicitly public updates stay out of the final-answer buffer.
                 turns.Add(new OllamaToolTurn("assistant", response.Content, response.ToolCalls));
-                if (!string.IsNullOrWhiteSpace(response.Content))
+                if (updates is not null && updates.TryAppend(response, out var nextUpdates))
+                {
+                    if (!ReferenceEquals(updates, nextUpdates))
+                    {
+                        await ordinaryOriginal!.Read(() => chatTools!.ValidateAsync(conversation, userMessage, originalBranch,
+                            cancellationToken), cancellationToken).ConfigureAwait(false);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        updates = nextUpdates;
+                        yield return ChatStreamEvent.Update(updates);
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
+                }
+                else if (!string.IsNullOrWhiteSpace(response.Content))
                 {
                     buffer.Append(response.Content);
                     if (reviewPasses == 0) yield return ChatStreamEvent.AssistantDelta(assistantId, response.Content);
@@ -2710,6 +2731,7 @@ public sealed partial class ChatSessionService(
                 targets = languages!.Select(item => item.Code).ToArray()
             }});
         var assistant = new ChatMessage(assistantId, conversation.Id, MessageRole.Assistant, buffer.ToString(), responseName, turnModel.Name, assistantMetadata, DateTimeOffset.UtcNow);
+        if (updates is not null) assistant = updates.AttachTo(assistant);
         if (!conversation.IsTemporary)
         {
             Task SaveReply()
@@ -3324,6 +3346,11 @@ public sealed record ChatStreamEvent(
     public System.Net.HttpStatusCode? ProviderStatus { get; init; }
     public Guid? ProgressOperation { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
+    public ChatAssistantUpdates? Updates { get; internal init; }
+    internal static ChatStreamEvent Update(ChatAssistantUpdates updates) =>
+        new(ChatStreamEventKind.AssistantUpdate, MessageId: updates.MessageId)
+            { Updates = updates, ProgressOperation = updates.OperationId };
+    [System.Text.Json.Serialization.JsonIgnore]
     public ChatProgressClock? DisplayProgress { get; init; }
     /// <summary>Detached IDs/revision from the SAME acknowledged suspension; observation only, never a grant.</summary>
     public ProviderExecutionContext? CanonicalTaskContext { get; init; }
@@ -3363,4 +3390,4 @@ public sealed record ChatStreamEvent(
 /// <summary>
 /// Lists the supported chat stream event kind values used to make state explicit and type-safe.
 /// </summary>
-public enum ChatStreamEventKind { UserMessage, AssistantStarted, AssistantDelta, AssistantCompleted, ThinkingDelta, ToolActivity, PreflightFailed, PermissionRequired, ProviderFailed, StageChanged }
+public enum ChatStreamEventKind { UserMessage, AssistantStarted, AssistantDelta, AssistantCompleted, ThinkingDelta, ToolActivity, PreflightFailed, PermissionRequired, ProviderFailed, StageChanged, AssistantUpdate }

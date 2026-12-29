@@ -67,6 +67,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private readonly Dictionary<Guid, string> _attachmentSourcePaths = [];
     private readonly TaskAttachmentContext _taskAttachments = new();
     private readonly Dictionary<Guid, Guid> _progressOperations = [];
+    private (long Generation, ChatAssistantUpdates Batch)? _liveAssistantUpdates;
     private readonly Dictionary<Guid, long> _thinkingStartTick = [];
     private readonly Dictionary<Guid, long> _thinkingEndTick = [];
     private readonly Dictionary<(Guid MessageId, int SurfaceIndex), ChatGenUiSurfaceMount> _generatedSurfaces = [];
@@ -2765,6 +2766,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 RefreshMessages();
                 break;
             case ChatStreamEventKind.AssistantStarted when streamEvent.MessageId is { } assistantId:
+                _liveAssistantUpdates = null;
                 _streamingMessages.Add(assistantId);
                 _thinkingStartTick[assistantId] = Environment.TickCount64;
                 _thinkingEndTick.Remove(assistantId);
@@ -2780,6 +2782,23 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                     DateTimeOffset.UtcNow));
                 RefreshMessages();
                 break;
+            case ChatStreamEventKind.AssistantUpdate when streamEvent.Updates is { } updates:
+            {
+                var id = updates.MessageId;
+                if (streamEvent.MessageId != id || streamEvent.ProgressOperation != updates.OperationId ||
+                    updates.ParticipantId is not null || !_streamingMessages.Contains(id) ||
+                    !_progressOperations.TryGetValue(id, out var operationId) || operationId != updates.OperationId ||
+                    !_messages.Any(item => item.Id == updates.UserMessageId && item.Role == MessageRole.User &&
+                        item.ConversationId == _conversation.Id)) break;
+                var reply = _messages.FirstOrDefault(item => item.Id == id && item.Role == MessageRole.Assistant);
+                if (reply is null || DisplayedProgressOwner(reply) is not { } owner ||
+                    !updates.Matches(owner.Conversation, owner.Branch, id)) break;
+                var followLatest = IsFollowingLatest();
+                _liveAssistantUpdates = (owner.Generation, updates);
+                RefreshMessage(reply);
+                ScrollToEndIfFollowing(followLatest);
+                break;
+            }
             case ChatStreamEventKind.AssistantDelta when streamEvent.MessageId is { } deltaId:
             {
                 var followLatest = IsFollowingLatest();
@@ -2799,6 +2818,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 var followLatest = IsFollowingLatest();
                 _streamingMessages.Remove(streamEvent.Message.Id);
                 _progressOperations.Remove(streamEvent.Message.Id);
+                if (_liveAssistantUpdates?.Batch.MessageId == streamEvent.Message.Id) _liveAssistantUpdates = null;
                 if (_thinkingStartTick.ContainsKey(streamEvent.Message.Id) && !_thinkingEndTick.ContainsKey(streamEvent.Message.Id))
                     _thinkingEndTick[streamEvent.Message.Id] = Environment.TickCount64;
                 UpsertMessage(streamEvent.Message);
@@ -3056,6 +3076,10 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             }
             progress = _stoppedResponses.Contains(message.Id) ? new("Response stopped", null, null) :
                 ChatProgressText.ForMessage(message, live, isStreaming, elapsed);
+            if (isStreaming && _liveAssistantUpdates is { } currentUpdates && currentUpdates.Generation == _originalPresentationGeneration &&
+                currentUpdates.Batch.MessageId == message.Id &&
+                _progressOperations.TryGetValue(message.Id, out var ownerId) && currentUpdates.Batch.OperationId == ownerId)
+                progress = progress with { Updates = currentUpdates.Batch };
         }
         return new ChatSceneMessage(
             message.Id,
@@ -3067,7 +3091,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             ChatTranscriptMetadata.ReadToolActivities(message),
             MessageModelLabel(message.ModelName))
         {
-            ProgressOwner = progress.Steps is { Count: > 0 } ? DisplayedProgressOwner(message) : null
+            ProgressOwner = progress.Steps is { Count: > 0 } || progress.Updates is not null
+                ? DisplayedProgressOwner(message) : null
         };
     }
 
@@ -3737,6 +3762,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         PublishOriginalModelGateVisual();
         _streamingMessages.Clear();
         _progressOperations.Clear();
+        _liveAssistantUpdates = null;
         _stoppedResponses.Clear();
         _thinkingStartTick.Clear();
         _thinkingEndTick.Clear();

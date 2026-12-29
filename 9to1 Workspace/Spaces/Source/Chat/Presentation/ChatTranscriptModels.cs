@@ -110,6 +110,8 @@ public sealed record ChatTranscriptMessage(
 {
     public IChatTranscriptRow? OriginalRow { get; init; }
     public string? ActivityStatus { get; init; }
+    /// <summary>Explicit public progress text, separate from the answer, stages and action log.</summary>
+    public string? AssistantUpdates { get; init; }
 
     /// <summary>Conversation/branch/message/participant scope prefix isolating per-step
     /// disclosures across branches, messages and Team participants.</summary>

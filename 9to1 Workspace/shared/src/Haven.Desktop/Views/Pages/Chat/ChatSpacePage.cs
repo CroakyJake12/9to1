@@ -611,6 +611,8 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         var canDelete = IsActionAvailable("chat.delete") == true;
         var canForget = IsActionAvailable("chat.forget") == true;
         var projected = new ChatTranscriptMessage[messages.Count];
+        var updateParents = messages.Any(item => item.Progress.Updates is not null)
+            ? messages.Where(item => item.Role == MessageRole.User).Select(item => item.Id).ToHashSet() : null;
         for (var i = 0; i < messages.Count; i++)
         {
             var message = messages[i];
@@ -676,6 +678,9 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 ShowForget: true, CanForget: canForget && !message.IsStreaming)
             {
                 ActivityStatus = terminalStatus,
+                AssistantUpdates = isAssistant && displayed is not null && message.Progress.Updates is { } updates &&
+                    updateParents?.Contains(updates.UserMessageId) == true
+                        ? updates.Display(displayed.Id, displayed.CurrentBranchId, message.Id, message.Content) : null,
                 ProgressSteps = isAssistant ? ChatTranscriptProgressStep.From(message.Progress, canExpand: scope is not null) : [],
                 ScopeKey = scope,
                 ActiveStage = hasActiveProgress ? message.Progress.ActiveStage : null

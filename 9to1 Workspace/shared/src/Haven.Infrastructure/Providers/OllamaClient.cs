@@ -175,7 +175,8 @@ public sealed class OllamaClient(HttpClient httpClient, ProviderUsageCaptureBuff
                 throw new InvalidDataException("Ollama omitted the function arguments.");
             calls.Add(new OllamaToolCall(name, arguments, callId));
         }
-        return new OllamaToolResponse(content, calls);
+        return new OllamaToolResponse(content, calls)
+            { HasPublicAssistantText = ProviderHttp.HasPublicText(request, message, calls.Count) };
     }
 
     private static void ReadToolArguments(JsonElement data, Dictionary<string, JsonElement> arguments)
@@ -303,7 +304,8 @@ public sealed class OllamaClient(HttpClient httpClient, ProviderUsageCaptureBuff
             request.Effort,
             request.Options?.ContextLimit ?? 32768);
         var messages = new List<object>();
-        if (!string.IsNullOrWhiteSpace(request.SystemPrompt)) messages.Add(new { role = "system", content = request.SystemPrompt });
+        var prompt = ProviderHttp.ToolSystemPrompt(request);
+        if (!string.IsNullOrWhiteSpace(prompt)) messages.Add(new { role = "system", content = prompt });
         foreach (var message in request.Messages)
         {
             if (message.ToolCalls is { Count: > 0 })

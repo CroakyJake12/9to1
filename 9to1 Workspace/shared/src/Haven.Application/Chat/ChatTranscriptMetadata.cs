@@ -60,3 +60,126 @@ public static class ChatTranscriptMetadata
         return message with { MetadataJson = JsonSerializer.Serialize(metadata) };
     }
 }
+
+/// <summary>Inert public notes on one admitted assistant reply. No prompts,
+/// tool arguments, hidden reasoning or executable actions enter this object.</summary>
+public sealed class ChatAssistantUpdates
+{
+    public const string Instruction =
+        "\nWhen a task involves several steps, you may give the user a short, useful update alongside a tool call. " +
+        "Use only the public assistant text for that call. Start with 'Update: ' followed by one plain sentence " +
+        "of at most 280 characters about a finding or your next step. Skip routine narration. Never include private reasoning, " +
+        "credentials, paths, commands or raw tool data. Keep the final answer separate and omit the prefix there.";
+
+    private const string Prefix = "Update: ";
+    private const int MaximumLines = 4;
+    private const int MaximumLength = 280;
+    private const string MetadataKey = "assistantUpdates";
+    private sealed record Entry(Guid Chat, Guid Branch, Guid Input, Guid Reply, Guid Operation,
+        string? Participant, string[] Lines);
+    private readonly Entry _entry;
+    private ChatAssistantUpdates(Entry entry) => _entry = entry;
+
+    public Guid MessageId => _entry.Reply;
+    public Guid OperationId => _entry.Operation;
+    public Guid UserMessageId => _entry.Input;
+    public string? ParticipantId => _entry.Participant;
+
+    internal static ChatAssistantUpdates? Start(ChatMessage user, Guid branch, Guid reply, Guid operation,
+        string? participant = null)
+    {
+        if (user.Role != MessageRole.User || user.Id == Guid.Empty || user.ConversationId == Guid.Empty ||
+            branch == Guid.Empty || reply == Guid.Empty || reply == user.Id || operation == Guid.Empty) return null;
+        return new(new Entry(user.ConversationId, branch, user.Id, reply, operation, participant, []));
+    }
+
+    public bool Matches(Guid conversation, Guid? branch, Guid message) =>
+        conversation == _entry.Chat && branch == _entry.Branch && message == _entry.Reply;
+
+    // The point of use must also validate the current presentation and branch.
+    public string? Display(Guid conversation, Guid? branch, Guid message, string answer)
+    {
+        if (!Matches(conversation, branch, message)) return null;
+        return string.Join("\n", _entry.Lines.Where(line => !answer.Contains(line, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    // Called only after the original typed batch and effective route are validated.
+    // Return true for duplicates too, so they cannot fall through to the final text.
+    internal bool TryAppend(OllamaToolResponse response, out ChatAssistantUpdates next)
+    {
+        next = this;
+        if (!response.HasPublicAssistantText || response.ExecutionContext is not null ||
+            response.EffectiveModel is null || response.ToolCalls.Count == 0 ||
+            response.Content is not { } text || text.Length > Prefix.Length + MaximumLength ||
+            !text.StartsWith(Prefix, StringComparison.Ordinal))
+            return false;
+        var line = text[Prefix.Length..];
+        if (!SafeLine(line)) return false;
+        if (_entry.Lines.Length < MaximumLines && !_entry.Lines.Contains(line, StringComparer.OrdinalIgnoreCase))
+            next = new(_entry with { Lines = [.. _entry.Lines, line] });
+        return true;
+    }
+
+    private static bool SafeLine(string? line)
+    {
+        if (line is not { Length: > 0 and <= MaximumLength } || line.Trim() != line ||
+            !line.Any(char.IsLetterOrDigit) ||
+            line.Any(c => char.IsControl(c) || c is '<' or '>' or '{' or '}' or '[' or ']' or '\u0060' or '\\' or '/' ||
+                char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.Format
+                    or System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator))
+            return false;
+        return SensitiveTextRedactor.Redact(line) == line &&
+            !System.Text.RegularExpressions.Regex.IsMatch(line,
+                @"(?:^|\s)(?:sk[-_]|hf_|gh[pousr]_|github_pat_|xox[baprs]-|akia|aiza|eyj|bearer\s|authorization:|(?:analysis|reasoning|thinking|tool_calls?):)|[a-z0-9_-]{32,}",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    }
+
+    internal void AppendTo(System.Text.Json.Nodes.JsonObject metadata)
+    {
+        if (_entry.Lines.Length > 0) metadata[MetadataKey] = JsonSerializer.SerializeToNode(_entry);
+    }
+
+    internal ChatMessage AttachTo(ChatMessage reply)
+    {
+        if (_entry.Lines.Length == 0 || reply.Role != MessageRole.Assistant ||
+            reply.ConversationId != _entry.Chat || reply.Id != MessageId || ParticipantId is not null) return reply;
+        if (reply.MetadataJson is null ||
+            System.Text.Json.Nodes.JsonNode.Parse(reply.MetadataJson) is not System.Text.Json.Nodes.JsonObject metadata)
+            return reply;
+        AppendTo(metadata);
+        return reply with { MetadataJson = metadata.ToJsonString() };
+    }
+
+    internal static ChatAssistantUpdates? Read(ChatMessage reply, IReadOnlyDictionary<string, JsonElement> fields)
+    {
+        if (reply.Role != MessageRole.Assistant || reply.Id == Guid.Empty || reply.ConversationId == Guid.Empty ||
+            reply.IsCompacted) return null;
+        try
+        {
+            if (!fields.TryGetValue(MetadataKey, out var raw) || raw.ValueKind != JsonValueKind.Object ||
+                !raw.TryGetProperty(nameof(Entry.Lines), out var lines) || lines.ValueKind != JsonValueKind.Array ||
+                lines.GetArrayLength() is < 1 or > MaximumLines ||
+                raw.Deserialize<Entry>() is not { } entry || entry.Reply != reply.Id || entry.Chat != reply.ConversationId ||
+                entry.Branch == Guid.Empty || entry.Input == Guid.Empty || entry.Input == entry.Reply || entry.Operation == Guid.Empty ||
+                entry.Lines is not { Length: > 0 and <= MaximumLines } || entry.Lines.Any(line => !SafeLine(line)) ||
+                entry.Lines.Distinct(StringComparer.OrdinalIgnoreCase).Count() != entry.Lines.Length) return null;
+
+            if (fields.ContainsKey("teamId") || entry.Participant is not null)
+            {
+                bool Same(string field, string expected) => fields.TryGetValue(field, out var value) &&
+                    value.ValueKind == JsonValueKind.String && value.ValueEquals(expected);
+                if (string.IsNullOrWhiteSpace(entry.Participant) ||
+                    !fields.TryGetValue("teamId", out var team) || team.ValueKind != JsonValueKind.String ||
+                    !team.TryGetGuid(out var teamId) || teamId == Guid.Empty ||
+                    !fields.TryGetValue("teamRevision", out var revision) || revision.ValueKind != JsonValueKind.Number ||
+                    !revision.TryGetInt64(out var version) || version <= 0 ||
+                    !Same("authorParticipantId", entry.Participant) || !Same("branchId", entry.Branch.ToString("D")) ||
+                    !Same("userMessageId", entry.Input.ToString("D")) ||
+                    !Same("teamExecutionOperationId", entry.Operation.ToString("D")) ||
+                    !Same("kind", nameof(CollaborativeMessageKind.AssistantToUser))) return null;
+            }
+            return new(entry);
+        }
+        catch (JsonException) { return null; }
+    }
+}

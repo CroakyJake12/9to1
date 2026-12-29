@@ -26,6 +26,20 @@ internal static class ProviderHttp
     /// </summary>
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    internal static bool CanReportUpdates(OllamaToolRequest request) =>
+        request.AllowAssistantUpdates && request.ExecutionContext is null && request.Tools.Count > 0;
+
+    internal static string? ToolSystemPrompt(OllamaToolRequest request) =>
+        CanReportUpdates(request) ? request.SystemPrompt + ChatAssistantUpdates.Instruction : request.SystemPrompt;
+
+    internal static bool HasPublicText(OllamaToolRequest request, JsonElement message, int callCount) =>
+        CanReportUpdates(request) && callCount > 0 && message.ValueKind == JsonValueKind.Object &&
+        message.TryGetProperty("role", out var role) && role.ValueKind == JsonValueKind.String &&
+        role.ValueEquals("assistant") && message.TryGetProperty("content", out var content) &&
+        content.ValueKind == JsonValueKind.String &&
+        message.EnumerateObject().Count(field => field.NameEquals("role") || field.NameEquals("content") ||
+            field.NameEquals("tool_calls")) == 3;
+
     /// <summary>
     /// Performs require enabled asynchronously so I/O does not block the caller's thread.
     /// </summary>
@@ -289,7 +303,11 @@ public abstract class OpenAiCompatibleModelProviderBase(
                 calls.Add(new OllamaToolCall(name, ParseToolArguments(function, name), callId));
             }
         }
-        return new(ReadContent(message), calls);
+        return new(ReadContent(message), calls)
+        {
+            HasPublicAssistantText = ProviderHttp.HasPublicText(request, message, calls.Count) &&
+                document.RootElement.GetProperty("choices").GetArrayLength() == 1
+        };
     }
 
     /// <summary>
@@ -390,7 +408,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
         var payload = new Dictionary<string, object?>
         {
             ["model"] = request.Model,
-            ["messages"] = BuildToolMessages(request.Messages, request.SystemPrompt),
+            ["messages"] = BuildToolMessages(request.Messages, ProviderHttp.ToolSystemPrompt(request)),
             ["tools"] = request.Tools.Select(tool => new
             {
                 type = "function",

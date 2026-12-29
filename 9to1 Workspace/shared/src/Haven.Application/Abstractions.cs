@@ -465,6 +465,9 @@ public sealed record OllamaToolRequest(
     string? SystemPrompt = null,
     GenerationOptions? Options = null)
 {
+    /// <summary>Original interactive Chat only. Does not add a tool or start a pass.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool AllowAssistantUpdates { get; internal init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public ChatGenerationRate? GenerationRate { get; init; }
     /// <summary>Only an originating Chat reply may request its selected model's identity.
@@ -498,6 +501,10 @@ public sealed record OllamaToolRequest(
 /// </summary>
 public sealed record OllamaToolResponse(string Content, IReadOnlyList<OllamaToolCall> ToolCalls)
 {
+    /// <summary>Only set for an opted-in call with one explicit public assistant
+    /// text channel. Never infer this from a reasoning delta or tool data.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasPublicAssistantText { get; init; }
     /// <summary>The actual selected catalogue model, for fresh downstream tool governance.</summary>
     public ProviderModelDescriptor? EffectiveModel { get; init; }
     /// <summary>The same canonical Task/Run after any acknowledged provider-attempt transition.</summary>
