@@ -266,12 +266,24 @@ public sealed class HavenLayoutEngine
         var flowChildren = children.Where(ParticipatesInFlow).ToArray();
         var overlayChildren = children.Where(child => !ParticipatesInFlow(child)).ToArray();
         var gap = Resolve(container.GetValue(HavenProperties.Gap), viewport.Width, 0);
-        var content = new HavenSize(
+        var viewportSize = new HavenSize(viewport.Width, viewport.Height);
+        var overflow = container.GetValue(HavenProperties.Overflow);
+        // A nested bounded grid may have measured against a provisional row
+        // larger than its final slot (for example, a sibling Auto toolbar
+        // wraps on the second measure pass). Resolve its tracks using the
+        // actual clipped viewport, not that stale measured content extent.
+        // Explicit opt-in only: intrinsic, visible overflow, and scroll extent
+        // behavior of every other container is unchanged.
+        var useViewportTracks = container.Layout == HavenLayout.Grid
+            && container.GridTrackExtent == HavenGridTrackExtent.Viewport
+            && container.GetValue(HavenProperties.Responsive)
+            && overflow == HavenOverflow.Clip;
+        var content = useViewportTracks ? viewportSize : new HavenSize(
             Math.Max(viewport.Width, container.MeasuredContentSize.Width),
             Math.Max(viewport.Height, container.MeasuredContentSize.Height));
-        container.UpdateScrollMetrics(new HavenSize(viewport.Width, viewport.Height), content);
+        container.UpdateScrollMetrics(viewportSize, content);
 
-        var scrollable = container.GetValue(HavenProperties.Overflow) == HavenOverflow.Scroll;
+        var scrollable = overflow == HavenOverflow.Scroll;
         var contentBounds = new HavenRect(
             viewport.X - (scrollable ? container.ScrollX : 0),
             viewport.Y - (scrollable ? container.ScrollY : 0),
