@@ -1,0 +1,6 @@
+Exact source ccb7fadcd251a66a42ad7d446400e8aea940757b tree c16663ff0f7b83b9f29a8384bed6340a7bdef716; exact Present source f34e7e77e5f74a8a4780bfab7880acaad81fc231.
+Linux native one-shot immutable apphost, private display :29354, mode700 synthetic profile, en_GB.UTF-8. Each actual child PID/uid/exe/env/Xvfb PID+visible window _NET_WM_PID verified before UI; all three app exits0 and own Xvfb stopped normally. Artifact 885/885 before/after native.
+Screenshots show actual X root with black unused areas around window. Native window x80,y40; actual 1440x920, 1024x800, 900x800, 760x650. No pixel manipulation.
+Geometry observations from actual AT-SPI accessibility component screen-coordinate bounds, private own DBus+PID only. Not screenshots inferred to be actual bounds. geom-playback-1440 early traversal had no settled targets; geom-playback-wide-settled is exact wide receipt.
+Author dirty-close image captures black private X root after actual normal close; autosave had happened, not observed dirty prompt. Current v9 exact marker preserved, previous v8 original unchanged; cold raw byte-equality proven. Earlier separate dirty confirmation still prior tested evidence only.
+No live user, provider/send/inference, export output, force, main, deployment or test runner. No SDK reacquire after release.

@@ -1,0 +1,1 @@
+normal exit0 boot author cold; exact raw readbacks identical; artifact 885/885 still valid; each slide retains one authored text and original empty text placeholder, no persisted live ink; close marker Autosave, no dirty prompt observed
