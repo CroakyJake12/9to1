@@ -24,10 +24,10 @@
           <Repeat id="connections-local-route-rows" Source="{Binding LocalRouteRows}" As="row" Key="{Binding row.Id}" Panel="Vertical Stack">
             <Container Type="Vertical Stack" CellGap="4" Padding="0 6">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
-                <Text Text="{Binding row.Name}" FontSize="15" FontWeight="700" TextWrapping="Wrap" />
+                <Text id="connections-local-route-name" Text="{Binding row.Name}" FontSize="15" FontWeight="700" TextWrapping="Wrap" />
                 <Text Column="1" Text="{Binding row.State}" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
               </Container>
-              <Text Text="{Binding row.Detail}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="connections-local-route-detail" Text="{Binding row.Detail}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
           </Repeat>
           <Text Text="Use Models → Dulche for the existing local model management workflow. GPU and endpoint changes are not made here." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
