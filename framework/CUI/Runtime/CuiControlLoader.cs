@@ -418,14 +418,24 @@ public sealed partial class CuiControlLoader : IDisposable
             !_ownedContextMenus.TryGetValue(contextMenuOwner, out var ownedMenu) ||
             !ReferenceEquals(contextMenuOwner.ContextMenu, ownedMenu))) return;
 
+        InputSubmitState submitState;
+        long revision;
         lock (_actionTasksGate)
         {
-            if (_disposed || _admissionFailureTask is not null || !_inputSubmitStates.TryGetValue(input, out var submitState) ||
-                submitState.LastAcceptedRevision == submitState.EditRevision) return;
+            if (_disposed || _admissionFailureTask is not null ||
+                !_inputSubmitStates.TryGetValue(input, out submitState!)) return;
+            revision = submitState.EditRevision;
+            if (submitState.LastAcceptedRevision == revision)
+            {
+                // A duplicate submit must not leak through to native multiline
+                // insertion. Shift+Enter and IME input have already passed through.
+                if (input.AcceptsReturn) args.Handled = true;
+                return;
+            }
             // Deduplicate only this exact input edit revision. A real edit advances the
             // revision immediately, even when the new value later matches an earlier value;
             // another action may then run while the previous source task is still settling.
-            submitState.LastAcceptedRevision = submitState.EditRevision;
+            submitState.LastAcceptedRevision = revision;
         }
 
         // Mark only an accepted gesture handled. The named action receives the actual input and
@@ -442,14 +452,14 @@ public sealed partial class CuiControlLoader : IDisposable
             _pendingActionTasks.RemoveWhere(static task => task.IsCompletedSuccessfully);
             var actual = _pendingActionTasks.Count >= MaximumRetainedActionTasks
                 ? RejectInputSubmitAsync(start.Task, input)
-                : DispatchInputSubmitAsync(start.Task, input, dispatcher, invocation, request);
+                : DispatchInputSubmitAsync(start.Task, input, dispatcher, invocation, request, submitState, revision);
             _pendingActionTasks.Add(actual);
         }
         start.SetResult();
     }
 
     private async Task DispatchInputSubmitAsync(Task start, TextBox input, ICuiActionDispatcher dispatcher,
-        CuiActionInvocation invocation, CuiInputSubmitRequest request)
+        CuiActionInvocation invocation, CuiInputSubmitRequest request, InputSubmitState submitState, long revision)
     {
         var frame = _committedActionFrame;
         await start;
@@ -462,6 +472,16 @@ public sealed partial class CuiControlLoader : IDisposable
             LiveParameter = null,
             FrameOwned = false
         });
+        // A failed or accepted operation is never re-armed. A refusal before
+        // dispatch can leave the text untouched while e.g. a model is selected.
+        if (!request.DeclinedBeforeDispatch || !IsActionOriginCurrent(frame, input, frameOwned: false)) return;
+        lock (_actionTasksGate)
+        {
+            if (!_disposed && _admissionFailureTask is null &&
+                _inputSubmitStates.TryGetValue(input, out var current) && ReferenceEquals(current, submitState) &&
+                current.EditRevision == revision && current.LastAcceptedRevision == revision)
+                current.LastAcceptedRevision = null;
+        }
     }
 
     private async Task RejectInputSubmitAsync(Task start, TextBox input)
