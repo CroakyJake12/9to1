@@ -510,7 +510,8 @@ public sealed partial class BrowseChrome : IAsyncDisposable
     {
         ThrowIfCannotAccept();
         cancellationToken.ThrowIfCancellationRequested();
-        var request = Interlocked.Increment(ref _selectionRequestVersion);
+        long request;
+        lock (_nativeSourceGate) request = Interlocked.Increment(ref _selectionRequestVersion);
         var tab = RequireTab(tabId);
         var restoredSplit = _splitViews.SingleOrDefault(split => split.PaneTabIds.Contains(tabId));
         foreach (var id in restoredSplit?.PaneTabIds ?? [tabId])
@@ -525,15 +526,22 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 cancellationToken).ConfigureAwait(false);
             if (request != Volatile.Read(ref _selectionRequestVersion)) return State;
         }
-        var selectionChanged = _selectedTabId != tab.Id;
+        bool selectionChanged;
+        lock (_nativeSourceGate)
+        {
+            // Reservation and final selection use the same short owner gate
+            // as an explicit saved-location adoption; never wait or publish here.
+            selectionChanged = request == Volatile.Read(ref _selectionRequestVersion) && _selectedTabId != tab.Id;
+            if (selectionChanged)
+            {
+                SelectTabPresentation(tab.Id);
+                _status = tab.EngineState == BrowseEngineState.Crashed
+                    ? "This tab's web renderer crashed. Recovery is available." : tab.Status;
+            }
+        }
         // Clicking the active tab is a no-op, including its durable split object.
         // Do not write the whole workspace or invalidate every editor for it.
         if (!selectionChanged) return State;
-        SelectTabPresentation(tab.Id);
-        if (tab.EngineState == BrowseEngineState.Crashed)
-            _status = "This tab's web renderer crashed. Recovery is available.";
-        else
-            _status = tab.Status;
         if (_tabSessionPersistence is not null)
         {
             // The selected runtime already exists. If its session write must
@@ -721,14 +729,18 @@ public sealed partial class BrowseChrome : IAsyncDisposable
     }
 
     private async Task<BrowseChromeSnapshot> OpenContentCoreAsync(AppContentAddress address, bool openInNewTab,
-        Guid? sourceTabId, CancellationToken cancellationToken, Func<bool>? hasPendingOriginalStacksRead = null)
+        Guid? sourceTabId, CancellationToken cancellationToken, Func<bool>? hasPendingOriginalStacksRead = null,
+        SavedLocationOpening? savedLocation = null)
     {
         ThrowIfCannotAccept(); cancellationToken.ThrowIfCancellationRequested(); ArgumentNullException.ThrowIfNull(address);
         address = AppContentRouteMigration.Canonicalize(address);
         if (!RecognizesLocation(address))
             throw new NotSupportedException("The content route is not registered in this host.");
-        var source = RequireTab(sourceTabId ?? _selectedTabId);
+        if (savedLocation is not null && (!openInNewTab || !IsSavedLocationCurrent(savedLocation)))
+            return SavedLocationChanged();
+        var source = savedLocation is null ? RequireTab(sourceTabId ?? _selectedTabId) : (TabRuntime)savedLocation.Source.Runtime;
         await EnsureRestoredTabInitializedAsync(source, cancellationToken).ConfigureAwait(false);
+        if (savedLocation is not null && !IsSavedLocationCurrent(savedLocation)) return SavedLocationChanged();
         var activate = source.Id == _selectedTabId;
         if (IsHomeAddress(address) && _tabs.FirstOrDefault(tab => tab.IsHome) is { } home)
         {
@@ -739,23 +751,37 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         // Opening the same project-bound document again focuses its existing tab
         // instead of creating a duplicate with separate unsaved state. Web pages
         // may still open in several tabs, as a browser ordinarily allows.
-        if (openInNewTab && !address.IsWeb
-            && _tabs.FirstOrDefault(tab => tab.Id != source.Id && tab.Address.Equals(address)
-                && tab.Privacy == source.Privacy && tab.ProfileId == source.ProfileId) is { } same)
+        TabRuntime? same;
+        if (savedLocation is not null)
         {
-            // A saved tab may still be deferred until selected. Focusing the same
-            // project-bound document must open it; merely selecting its presentation
-            // would leave the saved-tab placeholder showing as though it were open.
-            await EnsureRestoredTabInitializedAsync(same, cancellationToken).ConfigureAwait(false);
-            if (hasPendingOriginalStacksRead is not null && address.Authority == "dev" &&
-                address.ResourceSegments is ["stacks-source", ..] && source.Address.Authority == "dev" &&
-                source.Address.ResourceSegments is ["stacks", ..] && source.AppOwner is { Published: true } origin &&
-                origin.Session.IsPublicationCurrent && same.EngineState == BrowseEngineState.Unsupported &&
-                (same.ExpiredRestoredStacksFile && same.AppOwner is null && same.AppOwners.Count == 0 ||
-                    same.AppOwner?.Session is IBrowseOriginalStacksFilePublication { IsOriginalStacksReadRevoked: true }) &&
-                hasPendingOriginalStacksRead())
-                await ReplaceAppContentAsync(same, address, cancellationToken).ConfigureAwait(false);
-            if (activate) SelectTabPresentation(same.Id);
+            if (!TryFindExistingSavedLocation(savedLocation, out same)) return SavedLocationChanged();
+        }
+        else same = openInNewTab && !address.IsWeb
+            ? _tabs.FirstOrDefault(tab => tab.Id != source.Id && tab.Address.Equals(address)
+                && tab.Privacy == source.Privacy && tab.ProfileId == source.ProfileId) : null;
+        if (same is not null)
+        {
+            if (savedLocation is not null)
+            {
+                if (!TrySelectSavedLocationDestination(savedLocation, same, existing: true, out var needsManualSelection))
+                    return needsManualSelection ? SavedLocationNeedsManualSelection() : SavedLocationChanged();
+            }
+            else
+            {
+                // A saved tab may still be deferred until selected. Focusing the same
+                // project-bound document must open it; merely selecting its presentation
+                // would leave the saved-tab placeholder showing as though it were open.
+                await EnsureRestoredTabInitializedAsync(same, cancellationToken).ConfigureAwait(false);
+                if (hasPendingOriginalStacksRead is not null && address.Authority == "dev" &&
+                    address.ResourceSegments is ["stacks-source", ..] && source.Address.Authority == "dev" &&
+                    source.Address.ResourceSegments is ["stacks", ..] && source.AppOwner is { Published: true } origin &&
+                    origin.Session.IsPublicationCurrent && same.EngineState == BrowseEngineState.Unsupported &&
+                    (same.ExpiredRestoredStacksFile && same.AppOwner is null && same.AppOwners.Count == 0 ||
+                        same.AppOwner?.Session is IBrowseOriginalStacksFilePublication { IsOriginalStacksReadRevoked: true }) &&
+                    hasPendingOriginalStacksRead())
+                    await ReplaceAppContentAsync(same, address, cancellationToken).ConfigureAwait(false);
+                if (activate) SelectTabPresentation(same.Id);
+            }
             if (_tabSessionPersistence is not null) await SaveTabsAsync(cancellationToken).ConfigureAwait(false);
             _status = same.Status;
             return Publish();
@@ -763,10 +789,15 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         if (openInNewTab || source.IsHome)
         {
             var created = await AddRuntimeAsync(Guid.NewGuid(), FormatAuthorityTitle(address.Authority), address, source.Privacy,
-                source.Group, cancellationToken, source.ProfileId).ConfigureAwait(false);
-            if (activate) SelectTabPresentation(created.Id);
+                source.Group, cancellationToken, source.ProfileId, savedLocation: savedLocation).ConfigureAwait(false);
+            var selectedRecovery = savedLocation is null || TrySelectSavedLocationDestination(savedLocation, created, existing: false, out _);
+            if (savedLocation is null && activate) SelectTabPresentation(created.Id);
             await SaveTabsAsync(cancellationToken).ConfigureAwait(false);
-            _status = created.Status; return Publish();
+            // If the originating card changed after valid insertion, keep the
+            // genuinely admitted tab, but never displace the later selection.
+            _status = selectedRecovery ? created.Status :
+                "The original saved Board changed before the Files location could be selected.";
+            return Publish();
         }
         return await RunNavigationAsync(source, async (tab, token) =>
         {
@@ -1143,11 +1174,13 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         string? titleOverride = null,
         bool deferInitialization = false,
         OriginalPopupAdmission? originalPopup = null,
-        BoardPageRestoreHint? boardPageRestoreHint = null)
+        BoardPageRestoreHint? boardPageRestoreHint = null,
+        SavedLocationOpening? savedLocation = null)
     {
         using var transition = AdmitContentTransition();
         address = AppContentRouteMigration.Canonicalize(address);
         var popupHostState = originalPopup is null ? null : ObserveOriginalPopupHostState(originalPopup);
+        var savedLocationResolved = savedLocation is null || ResolvesOriginalFolder(savedLocation);
         var session = new BrowserSessionService(new TabPaths(StandardProfileDirectory));
         var tab = new TabRuntime(id, title, address, privacy, group, session,
             address.WebUri is { } web ? _enginePolicy.Resolve(web, id) : _enginePolicy.DefaultEngine, profileId ?? _homeProfileId)
@@ -1157,6 +1190,19 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             tab.BoardPageRestoreHint = hint;
         lock (_nativeSourceGate)
         {
+            if (savedLocation is not null)
+            {
+                try
+                {
+                    if (!savedLocationResolved || !address.Equals(savedLocation.Destination) ||
+                        privacy != savedLocation.Source.Request.Privacy ||
+                        tab.ProfileId != savedLocation.Source.Request.ProfileId || group != savedLocation.Source.Group ||
+                        !IsSavedLocationCurrentLocked(savedLocation) ||
+                        _tabs.Any(existing => IsExactSavedLocationDestination(savedLocation, existing)))
+                        throw new SavedLocationRefused(savedLocation);
+                }
+                catch { session.Dispose(); throw; }
+            }
             if (originalPopup is not null)
             {
                 // The canonical tab insertion is the exact managed adoption

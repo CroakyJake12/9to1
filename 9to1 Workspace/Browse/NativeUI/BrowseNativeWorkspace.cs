@@ -690,6 +690,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
 
     public bool? IsActionAvailable(string command)
     {
+        if (command == OpenSavedBoardLocationCommand)
+            return CaptureSavedBoardLocationAction(_snapshot.SelectedTab) is { } action &&
+                CanOpenSavedBoardLocationAction(action);
         // Persist each admitted selection through its original task, but let another tab
         // become visible while an earlier selection is waiting on the session store.
         // Other commands and close admission remain blocked until those saves settle.
@@ -818,6 +821,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     {
         Dispatcher.UIThread.VerifyAccess(); token.ThrowIfCancellationRequested();
         if (IsActionAvailable(command) != true) return ValueTask.CompletedTask;
+        if (command == OpenSavedBoardLocationCommand &&
+            (parameter is not SavedBoardLocationAction savedLocation || !CanOpenSavedBoardLocationAction(savedLocation)))
+            return ValueTask.CompletedTask;
         if (command == "9to1.Browse.ToolbarItem") return RunToolbarItem(parameter, token);
         if (command == "9to1.Browse.ToggleToolbarOverflow")
         {
@@ -1153,6 +1159,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     await SendQuestionAsync(token);
                     break;
                 case "9to1.Browse.Navigate": await Operation(() => NavigateOmniboxAsync(token)); _addressDraft = false; break;
+                case OpenSavedBoardLocationCommand:
+                    presentationStatus = await RunSavedBoardLocationAsync(parameter, token);
+                    break;
                 case "9to1.Browse.Back":
                     if (IsMeshAppTab(_snapshot.SelectedTab))
                     {

@@ -802,6 +802,9 @@ public sealed partial class App
                 integrationsView: new Haven.Desktop.Views.Pages.Integrations.IntegrationsCuiView(
                     _services.GetService<V10IntegrationService>(),
                     new DesktopConnectors(_services, _home, _actor, _actualWindow, _windowLifetime)));
+            if (_actor is { } savedBoardActor)
+                _workspace.BindOriginalSavedBoardLocation(origin => ResolveMissingSavedBoardFolder(origin, savedBoardActor),
+                    _appLifetime, _windowLifetime);
             ApplyKeyboard(keyboard.Current?.Value ?? defaultKeyboard);
             keyboard.Committed += saved => { if (IsCurrent) ApplyKeyboard(saved.Value); };
             if (toolbar.Current is { } loaded) _workspace.ApplyToolbar(loaded.Value);

@@ -298,6 +298,9 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         LineHeight = 20
     };
     private readonly Border _unavailableCard;
+    private readonly StackPanel _unavailableActions = new() { IsVisible = false };
+    private BrowseNativeWorkspace.SavedBoardLocationAction? _savedBoardLocationAction;
+    private Button? _openSavedBoardLocation;
     public BrowseEngineViewport(BrowseNativeWorkspace workspace)
     {
         _workspace = workspace; _root.Children.Add(_surfaces); _root.Children.Add(_dragAnchorLayer);
@@ -329,7 +332,8 @@ internal sealed partial class BrowseEngineViewport : ContentControl
                         HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
                         VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
                         Content = _unavailable
-                    }
+                    },
+                    _unavailableActions
                 }
             }
         };
@@ -392,6 +396,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
     private void OnDetached(object? sender, VisualTreeAttachmentEventArgs args)
     {
         _workspace.PropertyChanged -= OnChanged;
+        ShowSavedBoardLocationAction(null);
         foreach (var original in _originalViews.Keys.OfType<IBrowseNativeSelectedEnginePresentation>())
             original.SetBrowsePagePresentation(false, false);
         _workspace.SetHostChromeWidth(0);
@@ -1006,7 +1011,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
 
     private void RefreshOriginalViews()
     {
-        if (!_workspace.IsReady) return;
+        if (!_workspace.IsReady) { ShowSavedBoardLocationAction(null); return; }
         var state = _workspace.State; var current = new HashSet<IBrowseEngineTab>(ReferenceEqualityComparer.Instance);
         var currentApps = new HashSet<IBrowseAppContentSession>(ReferenceEqualityComparer.Instance);
         var split = state.PaneTabIds.Count == 2;
@@ -1125,7 +1130,56 @@ internal sealed partial class BrowseEngineViewport : ContentControl
             ? "Open Browser tools and select Recover this tab. Your address and bookmarks are still available."
             : !selected.Address.IsWeb ? selected.Status
             : "The page can’t load at the moment. Your address and bookmarks are still available.");
+        var originalLocation = _unavailableCard.IsVisible
+            ? _workspace.CaptureSavedBoardLocationAction(selected) : null;
+        if (originalLocation is not null)
+        {
+            if (_workspace.SavedBoardLocationNeedsManualSelection(originalLocation))
+            {
+                _unavailable.Text = "This saved version couldn’t be opened. Its location already has a Files tab. Select that Files tab to open or inspect the location.";
+                originalLocation = null;
+            }
+            else
+                _unavailable.Text = "This saved version couldn’t be opened. The current item may be available in Files. Open its location to choose the current version.";
+        }
+        ShowSavedBoardLocationAction(originalLocation);
         PlaceInPane(_unavailableCard, state.PaneTabIds, selected.Id, state.SplitOrientation);
+    }
+
+    private void ShowSavedBoardLocationAction(BrowseNativeWorkspace.SavedBoardLocationAction? action)
+    {
+        if (_savedBoardLocationAction != action)
+        {
+            // Each exact issued card gets its own button/closure. A delayed
+            // click cannot read the destination of a later selected card.
+            if (_openSavedBoardLocation is not null)
+                CuiPropertyPresentation.Detach(_openSavedBoardLocation);
+            _unavailableActions.Children.Clear();
+            _savedBoardLocationAction = action;
+            _openSavedBoardLocation = null;
+            if (action is not null)
+            {
+                var button = new Button
+                {
+                    Name = "BrowseOpenSavedBoardLocation", Content = "Open location in Files",
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left
+                };
+                CuiPropertyPresentation.Attach(button);
+                Avalonia.Automation.AutomationProperties.SetName(button, "Open location in Files");
+                button.Click += async (_, _) =>
+                {
+                    if (!this.IsAttachedToVisualTree() || !ReferenceEquals(button, _openSavedBoardLocation) ||
+                        !ReferenceEquals(action, _savedBoardLocationAction)) return;
+                    try { await _workspace.OpenSavedBoardLocationAsync(action); }
+                    catch (Exception failure) { System.Diagnostics.Trace.TraceError("Browse retained saved Board location navigation failure: {0}", failure); }
+                };
+                _unavailableActions.Children.Add(button);
+                _openSavedBoardLocation = button;
+            }
+        }
+        _unavailableActions.IsVisible = action is not null;
+        if (_openSavedBoardLocation is not null && action is not null)
+            _openSavedBoardLocation.IsEnabled = _workspace.CanOpenSavedBoardLocationAction(action);
     }
 
     private static void PlaceInPane(Control view, IReadOnlyList<Guid> paneTabIds, Guid tabId,
