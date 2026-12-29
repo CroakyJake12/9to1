@@ -295,7 +295,8 @@ public sealed partial class ChatSessionService
         if (offered.Length == 0)
         {
             var ollamaRequest = new OllamaChatRequest(effectiveModelName, messages, effort,
-                system.ToString(), EnableTools: false, Options: generationOptions) { GenerationRate = rate };
+                system.ToString(), EnableTools: false, Options: generationOptions)
+                { GenerationRate = rate, IncludeChatModelIdentity = team is not null };
             var reply = new StringBuilder();
             await safety.EnsureMayActAsync(conversation.Id, "chat.collaborative-reply", token).ConfigureAwait(false);
             execution?.Update(ChatExecutionStage.LoadingModel);
@@ -339,7 +340,7 @@ public sealed partial class ChatSessionService
                 execution?.Update(ChatExecutionStage.Generating);
                 var response = await ollama.ChatWithToolsAsync(
                     new OllamaToolRequest(effectiveModelName, turns, offeredTools, effort, systemPrompt, generationOptions)
-                        { GenerationRate = rate },
+                        { GenerationRate = rate, IncludeChatModelIdentity = team is not null },
                     turnToken).ConfigureAwait(false);
                 if (team is not null)
                 {
