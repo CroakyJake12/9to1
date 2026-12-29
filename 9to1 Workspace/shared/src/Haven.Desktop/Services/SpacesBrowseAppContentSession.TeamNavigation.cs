@@ -26,9 +26,19 @@ internal sealed partial class SpacesBrowseAppContentSession
         internal Guid? PublishedConversationId { get; set; }
     }
 
+    private sealed record TeamPublishedTransition(
+        TeamNavigationRoute Route,
+        SpacesHomeSelection Selection,
+        HistoryHomeAuthority Authority,
+        SpaceDefinition Space,
+        Guid? ConversationId,
+        Guid? BranchId,
+        long Epoch);
+
     private TeamNavigationRoute? _retainedTeamRoute;
     private TeamNavigationRoute? _publishedTeamRoute;
-    private bool _teamNavigationInFlight;
+    private int _teamNavigationDepth;
+    private bool TeamNavigationInFlight => Volatile.Read(ref _teamNavigationDepth) > 0;
 
     private TeamNavigationRoute? ActiveTeamNavigation(Guid spaceId)
     {
@@ -58,20 +68,51 @@ internal sealed partial class SpacesBrowseAppContentSession
         route.Page.Deactivate();
     }
 
-    private void PublishTeamNavigation(TeamNavigationRoute route, Guid? conversationId, bool initial = false)
+    private long PublishTeamNavigation(TeamNavigationRoute route, Guid? conversationId,
+        bool initial = false, long? expectedEpoch = null)
     {
         Dispatcher.UIThread.VerifyAccess();
+        DemandAlive();
         if (!ReferenceEquals(_publishedTeamRoute, route) ||
             !ReferenceEquals(_spacesPage?.SpaceWorkspaceContent, route.Page))
             throw new SpacesWorkspaceActionRefusal("The original Team workspace changed before publication.");
+        long publishedEpoch;
         lock (_gate)
         {
+            if (expectedEpoch is { } expected && _routeEpoch != expected)
+                throw new SpacesWorkspaceActionRefusal("The Team chat route changed before publication.");
             if (!initial && route.PublishedConversationId != conversationId) _routeEpoch++;
             route.PublishedConversationId = conversationId;
             _address = TeamConversationAddress(route.Space.Id, conversationId);
+            publishedEpoch = _routeEpoch;
         }
         _spacesPage?.NotifyNavigationPublished();
         PublishStateChanged();
+        return publishedEpoch;
+    }
+
+    private void DemandExactTeamTransition(TeamPublishedTransition transition, TeamNavigationRoute route,
+        SpacesHomeSelection selection, HistoryHomeAuthority authority, SpaceDefinition space,
+        Guid? expectedConversationId)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        DemandAlive();
+        var live = route.Navigation.Observe();
+        if (!ReferenceEquals(transition.Route, route) ||
+            !ReferenceEquals(transition.Selection, selection) ||
+            transition.Authority != authority ||
+            transition.Space.Id != space.Id ||
+            transition.Space.Revision != space.Revision ||
+            transition.ConversationId != expectedConversationId ||
+            !ReferenceEquals(_publishedTeamRoute, route) ||
+            !ReferenceEquals(_spacesPage?.Controller.State.Selection, selection) ||
+            !ReferenceEquals(_spacesPage?.SpaceWorkspaceContent, route.Page) ||
+            !route.Navigation.IsCurrent ||
+            _routeEpoch != transition.Epoch ||
+            route.PublishedConversationId != transition.ConversationId ||
+            live.ConversationId != transition.ConversationId ||
+            live.BranchId != transition.BranchId)
+            throw new SpacesWorkspaceActionRefusal("The Team chat route changed before navigation finished.");
     }
 
     private async Task DemandTeamHistoryTargetAsync(TeamNavigationRoute route, Guid? conversationId,
@@ -112,18 +153,18 @@ internal sealed partial class SpacesBrowseAppContentSession
             throw new SpacesWorkspaceActionRefusal("The Chat Space or profile changed before Team navigation.");
     }
 
-    private async Task NavigateTeamChatOnUiAsync(TeamNavigationRoute route, Guid? conversationId,
-        HistoryOpenTicket? ticket, CancellationToken token)
+    private async Task<TeamPublishedTransition> NavigateTeamChatOnUiAsync(TeamNavigationRoute route, Guid? conversationId,
+        HistoryOpenTicket? ticket, CancellationToken token, long? expectedEpoch = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         var selection = _spacesPage?.Controller.State.Selection
             ?? throw new SpacesWorkspaceActionRefusal("The original Team sidebar selection is unavailable.");
-        var epoch = _routeEpoch;
+        var epoch = expectedEpoch ?? _routeEpoch;
         if (ticket is not null) DemandCurrentHistoryOpen(ticket);
         await DemandTeamHistoryTargetAsync(route, conversationId, selection, epoch, token);
         if (ticket is not null) DemandCurrentHistoryOpen(ticket);
         var original = route.Navigation.Observe();
-        _teamNavigationInFlight = true;
+        Interlocked.Increment(ref _teamNavigationDepth);
         try
         {
             // The controller invokes this again after its draft save and before
@@ -146,30 +187,89 @@ internal sealed partial class SpacesBrowseAppContentSession
                 conversationId is null && committed == original.ConversationId || route.Navigation.Observe() != result)
                 throw new SpacesWorkspaceActionRefusal("The Team conversation was not opened.");
             await DemandTeamHistoryTargetAsync(route, committed, selection, epoch, token);
-            PublishTeamNavigation(route, committed);
+            var publishedEpoch = PublishTeamNavigation(route, committed, expectedEpoch: epoch);
+            var transition = new TeamPublishedTransition(route, selection, route.Authority, route.Space,
+                committed, result.BranchId, publishedEpoch);
             await RefreshSpacesConversationsAsync(token);
+            DemandExactTeamTransition(transition, route, selection, route.Authority, route.Space, committed);
+            return transition;
         }
-        finally { _teamNavigationInFlight = false; }
+        finally { Interlocked.Decrement(ref _teamNavigationDepth); }
     }
 
-    private Task AdmitInitialCoordinationOnUiAsync(ChatSpacePage teamPage, CancellationToken scope) => OnUiAsync(async () =>
+    private Task<ChatCoordinationSnapshot> ExecuteHostedInitialCoordinationAsync(ChatSpacePage teamPage,
+        Func<Func<CancellationToken, Task>, Task<ChatCoordinationSnapshot>> saveWithAdmit,
+        CancellationToken token) => OnUiAsync(async () =>
     {
         if (_publishedTeamRoute is not { } route || !ReferenceEquals(route.Page, teamPage) ||
             _spacesPage?.Controller.State.Selection is not { } selection || selection.Id != route.Space.Id)
             throw new SpacesWorkspaceActionRefusal("The Team chat selection changed before saving the roster.");
-        try { await DemandTeamHistoryTargetAsync(route, null, selection, _routeEpoch, scope); }
-        catch (SpacesHistoryAuthorityRefusal denial) { throw new SpacesWorkspaceActionRefusal(denial.Message); }
+        if (TeamNavigationInFlight)
+            throw new SpacesWorkspaceActionRefusal("Wait for the current Team navigation to finish before saving this roster.");
+        var expectedEpoch = _routeEpoch;
+        var initialReceipt = route.Navigation.Observe();
+        if (initialReceipt.ConversationId is not null)
+            throw new SpacesWorkspaceActionRefusal("The Team chat already opened another conversation. Refresh before saving.");
+        await DemandTeamHistoryTargetAsync(route, null, selection, expectedEpoch, token);
+        Interlocked.Increment(ref _teamNavigationDepth);
+        try
+        {
+            Task AdmitCurrent(CancellationToken scope) => OnUiAsync(async () =>
+            {
+                try
+                {
+                    await DemandTeamHistoryTargetAsync(route, route.Navigation.Observe().ConversationId,
+                        selection, expectedEpoch, scope);
+                }
+                catch (SpacesHistoryAuthorityRefusal denial) { throw new SpacesWorkspaceActionRefusal(denial.Message); }
+            });
+            var saved = await saveWithAdmit(AdmitCurrent);
+            var committed = route.Navigation.Observe();
+            if (committed.ConversationId != saved.Conversation.Id || committed.BranchId != saved.BranchId)
+                throw new SpacesWorkspaceActionRefusal("The new Team conversation changed before publication.");
+            await DemandTeamHistoryTargetAsync(route, saved.Conversation.Id, selection, expectedEpoch, token);
+            var publishedEpoch = PublishTeamNavigation(route, saved.Conversation.Id, expectedEpoch: expectedEpoch);
+            var transition = new TeamPublishedTransition(route, selection, route.Authority, route.Space,
+                saved.Conversation.Id, saved.BranchId, publishedEpoch);
+            await RefreshSpacesConversationsAsync(token);
+            DemandExactTeamTransition(transition, route, selection, route.Authority, route.Space, saved.Conversation.Id);
+            return saved;
+        }
+        catch (Exception error)
+        {
+            if (error is not SpacesWorkspaceActionRefusal and not SpacesHistoryAuthorityRefusal &&
+                !_closing && route.Navigation.IsCurrent &&
+                ReferenceEquals(_publishedTeamRoute, route) &&
+                ReferenceEquals(_spacesPage?.Controller.State.Selection, selection) &&
+                ReferenceEquals(_spacesPage?.SpaceWorkspaceContent, route.Page) &&
+                _routeEpoch == expectedEpoch &&
+                route.Navigation.Observe() is { ConversationId: { } partialId } &&
+                partialId != initialReceipt.ConversationId)
+            {
+                try
+                {
+                    await DemandTeamHistoryTargetAsync(route, partialId, selection, expectedEpoch, token);
+                    PublishTeamNavigation(route, partialId, expectedEpoch: expectedEpoch);
+                    await RefreshSpacesConversationsAsync(token);
+                }
+                catch (SpacesWorkspaceActionRefusal) { /* Preserve original save error without masking it. */ }
+                catch (SpacesHistoryAuthorityRefusal) { /* Preserve original save error without masking it. */ }
+            }
+            throw;
+        }
+        finally { Interlocked.Decrement(ref _teamNavigationDepth); }
     });
 
-    private async Task ClearTeamChatToEmptyOnUiAsync(TeamNavigationRoute route, CancellationToken token)
+    private async Task<TeamPublishedTransition> ClearTeamChatToEmptyOnUiAsync(TeamNavigationRoute route,
+        CancellationToken token, long? expectedEpoch = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         var selection = _spacesPage?.Controller.State.Selection
             ?? throw new SpacesWorkspaceActionRefusal("The original Team sidebar selection is unavailable.");
-        var epoch = _routeEpoch;
+        var epoch = expectedEpoch ?? _routeEpoch;
         await DemandTeamHistoryTargetAsync(route, null, selection, epoch, token);
         var original = route.Navigation.Observe();
-        _teamNavigationInFlight = true;
+        Interlocked.Increment(ref _teamNavigationDepth);
         try
         {
             Task AdmitCurrent(CancellationToken scope) => OnUiAsync(async () =>
@@ -183,10 +283,14 @@ internal sealed partial class SpacesBrowseAppContentSession
             if (result.ConversationId is not null || route.Navigation.Observe() != result)
                 throw new SpacesWorkspaceActionRefusal("The Team chat could not be reset for a new conversation.");
             await DemandTeamHistoryTargetAsync(route, null, selection, epoch, token);
-            PublishTeamNavigation(route, null);
+            var publishedEpoch = PublishTeamNavigation(route, null, expectedEpoch: epoch);
+            var transition = new TeamPublishedTransition(route, selection, route.Authority, route.Space,
+                null, null, publishedEpoch);
             await RefreshSpacesConversationsAsync(token);
+            DemandExactTeamTransition(transition, route, selection, route.Authority, route.Space, null);
+            return transition;
         }
-        finally { _teamNavigationInFlight = false; }
+        finally { Interlocked.Decrement(ref _teamNavigationDepth); }
     }
 
     private async Task PrepareMountedTeamDepartureAsync(CancellationToken token, bool allowUnboundDraft = false)
@@ -216,7 +320,7 @@ internal sealed partial class SpacesBrowseAppContentSession
     private void OnTeamNavigationChanged(ChatSpacePage.HostedNavigation navigation)
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (_closing || !_published || _activeDetailsPreparation is not null || _teamNavigationInFlight ||
+        if (_closing || !_published || _activeDetailsPreparation is not null || TeamNavigationInFlight ||
             _publishedTeamRoute is not { } route || !ReferenceEquals(route.Navigation, navigation) ||
             _spacesPage?.Controller.State.Selection is not { } selected || selected.Id != route.Space.Id) return;
         var epoch = _routeEpoch;
@@ -232,10 +336,10 @@ internal sealed partial class SpacesBrowseAppContentSession
         try
         {
             await DemandTeamHistoryTargetAsync(route, receipt.ConversationId, selected, epoch, _token);
-            if (_teamNavigationInFlight || route.Navigation.Observe() != receipt) return;
+            if (TeamNavigationInFlight || route.Navigation.Observe() != receipt) return;
             // A draft edit does not change the address. This also covers the
             // controller's real conversation creation on the first file/send.
-            PublishTeamNavigation(route, receipt.ConversationId);
+            PublishTeamNavigation(route, receipt.ConversationId, expectedEpoch: epoch);
             await RefreshSpacesConversationsAsync(_token);
         }
         catch (SpacesWorkspaceActionRefusal) { /* Retired or stale original observation. */ }

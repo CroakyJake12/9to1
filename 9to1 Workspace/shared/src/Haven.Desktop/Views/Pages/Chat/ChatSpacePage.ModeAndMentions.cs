@@ -113,9 +113,13 @@ public sealed partial class ChatSpacePage
     private string? _dismissedMentionDraft;
     private string? _modeNotice;
     private string? _catalogueNotice;
+    internal delegate Task<ChatCoordinationSnapshot> HostedInitialCoordinationRunner(
+        Func<Func<CancellationToken, Task>, Task<ChatCoordinationSnapshot>> saveWithAdmit,
+        CancellationToken token);
+
     private long _rosterLoadVersion;
     private Func<Guid?, ValueTask>? _hostedSingleModelReturn;
-    private Func<CancellationToken, Task>? _hostedInitialCoordinationAdmit;
+    private HostedInitialCoordinationRunner? _hostedInitialCoordination;
 
     private bool IsModeAlignedWithSavedRoster =>
         _mode == ChatConversationMode.SingleModel ||
@@ -159,10 +163,10 @@ public sealed partial class ChatSpacePage
     internal void BindHostedSingleModelReturn(Func<Guid?, ValueTask> onReturnToSingleModel) =>
         _hostedSingleModelReturn = onReturnToSingleModel ?? throw new ArgumentNullException(nameof(onReturnToSingleModel));
 
-    /// <summary>Allows the owning Spaces host to admit initial 0-message conversation
-    /// creation against the live Space, profile authority, and published Team route.</summary>
-    internal void BindHostedInitialCoordinationAdmit(Func<CancellationToken, Task> admit) =>
-        _hostedInitialCoordinationAdmit = admit ?? throw new ArgumentNullException(nameof(admit));
+    /// <summary>Allows the owning Spaces host to run initial 0-message conversation
+    /// creation under its own navigation in-flight ownership and exact route epoch.</summary>
+    internal void BindHostedInitialCoordination(HostedInitialCoordinationRunner runInitial) =>
+        _hostedInitialCoordination = runInitial ?? throw new ArgumentNullException(nameof(runInitial));
 
     internal void ApplyHostedInitialMode(ChatConversationMode? initialMode)
     {
@@ -589,8 +593,11 @@ public sealed partial class ChatSpacePage
                     assistantAssistantVisibility: AssistantAssistantChatVisibility.Relevant,
                     maximumRounds: 8);
                 var expectedNav = _controller.ObserveNavigation();
-                saved = await _controller.SaveInitialCoordinationAsync(
-                    unbound, expectedNav, _hostedInitialCoordinationAdmit, token).ConfigureAwait(false);
+                Task<ChatCoordinationSnapshot> RunInitial(Func<CancellationToken, Task>? admit) =>
+                    _controller.SaveInitialCoordinationAsync(unbound, expectedNav, admit, token);
+                saved = _hostedInitialCoordination is { } runHosted
+                    ? await runHosted(RunInitial, token).ConfigureAwait(false)
+                    : await RunInitial(null).ConfigureAwait(false);
             }
             else
             {

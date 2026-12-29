@@ -265,7 +265,8 @@ internal sealed partial class SpacesBrowseAppContentSession
             _ownedTeamChats.Add(actualPage);
             var navigation = actualPage.BindHostedNavigation();
             actualPage.BindHostedSingleModelReturn(convId => ReturnToSingleModelFromTeamAsync(actualPage, convId));
-            actualPage.BindHostedInitialCoordinationAdmit(scope => AdmitInitialCoordinationOnUiAsync(actualPage, scope));
+            actualPage.BindHostedInitialCoordination((saveWithAdmit, scope) =>
+                ExecuteHostedInitialCoordinationAsync(actualPage, saveWithAdmit, scope));
             acquired = new(actualPage, navigation, confirmed, finalAuthority);
             navigation.Changed += OnTeamNavigationChanged;
             _retainedTeamRoute = acquired;
@@ -276,7 +277,7 @@ internal sealed partial class SpacesBrowseAppContentSession
 
         var route = acquired;
         var page = route.Page;
-        _teamNavigationInFlight = true;
+        Interlocked.Increment(ref _teamNavigationDepth);
         try
         {
             if (!home.TryMountSpaceWorkspace(page))
@@ -300,15 +301,15 @@ internal sealed partial class SpacesBrowseAppContentSession
             await page.ActivateAsync(token);
             if (!created && conversationId is { } switchTarget && route.Navigation.Observe().ConversationId != switchTarget)
             {
-                _teamNavigationInFlight = false;
-                await NavigateTeamChatOnUiAsync(route, switchTarget, null, token);
-                _teamNavigationInFlight = true;
+                var transition = await NavigateTeamChatOnUiAsync(route, switchTarget, null, token, expectedEpoch: epoch);
+                DemandExactTeamTransition(transition, route, selected, finalAuthority, confirmed, switchTarget);
+                epoch = transition.Epoch;
             }
             else if (!created && conversationId is null && route.Navigation.Observe().ConversationId is not null)
             {
-                _teamNavigationInFlight = false;
-                await ClearTeamChatToEmptyOnUiAsync(route, token);
-                _teamNavigationInFlight = true;
+                var transition = await ClearTeamChatToEmptyOnUiAsync(route, token, expectedEpoch: epoch);
+                DemandExactTeamTransition(transition, route, selected, finalAuthority, confirmed, null);
+                epoch = transition.Epoch;
             }
             var receipt = route.Navigation.Observe();
             if (page.Controller.State.Status.Tone == HavenOS.Apps.Spaces.Chat.ChatSpaceStatusTone.Error ||
@@ -320,7 +321,7 @@ internal sealed partial class SpacesBrowseAppContentSession
                 page.Controller.UpdateDraft(initialDraft);
             page.ApplyHostedInitialMode(initialMode);
             await DemandTeamHistoryTargetAsync(route, receipt.ConversationId, selected, epoch, token);
-            PublishTeamNavigation(route, receipt.ConversationId, initial: true);
+            PublishTeamNavigation(route, receipt.ConversationId, initial: true, expectedEpoch: epoch);
             await RefreshSpacesConversationsAsync(token);
         }
         catch (Exception failure)
@@ -338,7 +339,7 @@ internal sealed partial class SpacesBrowseAppContentSession
             }
             throw;
         }
-        finally { _teamNavigationInFlight = false; }
+        finally { Interlocked.Decrement(ref _teamNavigationDepth); }
     }
 
     private ValueTask SwitchModeFromOrdinaryChatAsync(NewChatPage chat, ChatConversationMode mode)
