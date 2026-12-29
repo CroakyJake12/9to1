@@ -7,6 +7,7 @@ using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.Services;
 using HavenOS.Apps.Spaces.Builder;
+using Decision = Haven.Desktop.Views.Pages.Spaces.SpaceEditorCloseDecision<Haven.Desktop.Views.Pages.Spaces.SpaceBuilderPage.ClosePreparation>;
 
 namespace Haven.Desktop.Views.Pages.Spaces;
 
@@ -914,6 +915,7 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
                     {
                         RetireStaleSavedFilesReferenceOnUi();
                         _bindings.Refresh();
+                        _decision?.Bindings.Refresh();
                     })).GetTask()).ConfigureAwait(false);
             });
         }

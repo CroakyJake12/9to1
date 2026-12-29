@@ -243,4 +243,15 @@ public sealed class SpaceDraftRevisionConflictException(Guid spaceId, long expec
     public long ActualRevision { get; } = actualRevision;
 }
 
+/// <summary>The proposed editor mutation cannot reserve its Space name in the current registry
+/// snapshot. This is an expected precommit refusal, not a revision conflict or store failure.</summary>
+public sealed class SpaceNameConflictException : InvalidOperationException
+{
+    internal SpaceNameConflictException(Guid spaceId, string name, string message) : base(message)
+    { SpaceId = spaceId; ConflictingName = name; }
+
+    public Guid SpaceId { get; }
+    public string ConflictingName { get; }
+}
+
 internal sealed record SpaceRegistryState(int Version, IReadOnlyList<SpaceDefinition> Spaces, IReadOnlyList<SpaceDeletionOperation>? Deletions = null);

@@ -214,7 +214,7 @@ public sealed partial class SpaceRegistry
             if (existing.IsBuiltIn && updated.ParentSpaceId != existing.ParentSpaceId)
                 throw new InvalidOperationException("Built-in Space hierarchy is protected.");
             var name = existing.IsBuiltIn ? existing.Name : NormalizeName(updated.Name);
-            if (!existing.IsBuiltIn) EnsureUniqueName(spaces, name, updated.Id);
+            if (!existing.IsBuiltIn) EnsureUniqueName(spaces, name, updated.Id, reportNameConflict: true);
             return updated with
             {
                 Name = name,
@@ -241,7 +241,7 @@ public sealed partial class SpaceRegistry
                 ContextReferences = updated.ContextReferences?.ToArray() ?? [],
                 Shares = updated.Shares?.ToArray() ?? []
             };
-        }, cancellationToken);
+        }, cancellationToken, reportNameConflict: true);
     }
 
     public Task<SpaceDefinition> UpdateAsync(SpaceDefinition updated, CancellationToken cancellationToken) =>
@@ -269,11 +269,11 @@ public sealed partial class SpaceRegistry
 
             var peers = state.Spaces.Where(space => space.Id != id).ToArray();
             var normalized = CloneConfiguration(draft);
-            ValidateConfiguration(current, normalized, peers);
+            ValidateConfiguration(current, normalized, peers, reportNameConflict: true);
             var name = normalized.Name.Trim();
             if (peers.Any(space => StringComparer.OrdinalIgnoreCase.Equals(space.Name, name) ||
                 space.DraftConfiguration is { } peerDraft && StringComparer.OrdinalIgnoreCase.Equals(peerDraft.Name.Trim(), name)))
-                throw new InvalidOperationException($"A Space or saved draft named '{name}' already exists.");
+                throw new SpaceNameConflictException(id, name, $"A Space or saved draft named '{name}' already exists.");
             var saved = current with
             {
                 DraftConfiguration = normalized,
@@ -281,7 +281,7 @@ public sealed partial class SpaceRegistry
                 DraftBaseActiveRevision = current.ActiveConfigurationRevision,
                 UpdatedAt = _clock()
             };
-            ValidateDefinition(saved, peers);
+            ValidateDefinition(saved, peers, reportNameConflict: true);
             return (state with { Spaces = state.Spaces.Select(space => space.Id == id ? saved : space).ToArray() }, saved);
         }, cancellationToken);
     }
@@ -682,7 +682,7 @@ public sealed partial class SpaceRegistry
     private async Task<SpaceDefinition> MutateSpaceAsync(
         Guid id,
         Func<SpaceDefinition, IReadOnlyList<SpaceDefinition>, SpaceDefinition> update,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool reportNameConflict = false)
     {
         return await MutateAsync(state =>
         {
@@ -703,7 +703,7 @@ public sealed partial class SpaceRegistry
                     changed = AppendConfigurationRevision(changed, SpaceConfigurationDocument.From(changed), activeRevision, changed.UpdatedAt);
                 }
             }
-            ValidateDefinition(changed, state.Spaces.Where(space => space.Id != id).ToArray());
+            ValidateDefinition(changed, state.Spaces.Where(space => space.Id != id).ToArray(), reportNameConflict);
             var spaces = state.Spaces.Select(space => space.Id == id ? changed : space).ToArray();
             return (state with { Spaces = spaces }, changed);
         }, cancellationToken).ConfigureAwait(false);
@@ -1003,11 +1003,11 @@ public sealed partial class SpaceRegistry
         StringComparer.Ordinal.Equals(JsonSerializer.Serialize(first), JsonSerializer.Serialize(second));
 
     private static void ValidateConfiguration(SpaceDefinition owner, SpaceConfigurationDocument configuration,
-        IReadOnlyList<SpaceDefinition> peers)
+        IReadOnlyList<SpaceDefinition> peers, bool reportNameConflict = false)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         var projection = configuration.ApplyTo(owner with { DraftConfiguration = null });
-        ValidateDefinition(projection, peers);
+        ValidateDefinition(projection, peers, reportNameConflict);
     }
 
     private static void ValidateLayout(SpaceLayoutDocument layout)
@@ -1077,16 +1077,17 @@ public sealed partial class SpaceRegistry
             ValidateParent(spaces, space.Id, space.ParentSpaceId, space.IsArchived);
     }
 
-    private static void ValidateDefinition(SpaceDefinition space, IReadOnlyList<SpaceDefinition> peers)
+    private static void ValidateDefinition(SpaceDefinition space, IReadOnlyList<SpaceDefinition> peers,
+        bool reportNameConflict = false)
     {
         if (space.Id == Guid.Empty) throw new InvalidDataException("Space stable ID cannot be empty.");
         if (space.Name is null || space.Description is null || space.IconKey is null || space.Instructions is null)
             throw new ArgumentException("Space text fields cannot be null.");
         _ = NormalizeName(space.Name);
-        EnsureUniqueName(peers, space.Name, space.Id);
+        EnsureUniqueName(peers, space.Name, space.Id, reportNameConflict);
         if (peers.Any(peer => peer.DraftConfiguration is { } draft &&
             StringComparer.OrdinalIgnoreCase.Equals(draft.Name.Trim(), space.Name.Trim())))
-            throw new InvalidOperationException($"A saved Space draft already uses the name '{space.Name}'.");
+            throw NameConflict(space.Id, space.Name, $"A saved Space draft already uses the name '{space.Name}'.", reportNameConflict);
         if (!Enum.IsDefined(space.Kind) || !Enum.IsDefined(space.ThinkingMode))
             throw new ArgumentException("Space type or thinking mode is unknown.");
         if (space.Position < 0 || space.Revision < 1 || space.ActiveConfigurationRevision < 1 ||
@@ -1142,7 +1143,7 @@ public sealed partial class SpaceRegistry
             throw new ArgumentException("Space capability category policy contains an unknown state.");
         if (space.LayoutDocument is { } layout) ValidateLayout(layout);
         if (space.DraftConfiguration is { } draft)
-            ValidateConfiguration(space with { DraftConfiguration = null }, draft, peers);
+            ValidateConfiguration(space with { DraftConfiguration = null }, draft, peers, reportNameConflict);
         if (space.ParentSpaceId is { } parent) ValidateParent(peers.Append(space).ToArray(), space.Id, parent, space.IsArchived);
     }
 
@@ -1216,11 +1217,18 @@ public sealed partial class SpaceRegistry
         return value;
     }
 
-    private static void EnsureUniqueName(IReadOnlyList<SpaceDefinition> spaces, string name, Guid? exceptId = null)
+    private static void EnsureUniqueName(IReadOnlyList<SpaceDefinition> spaces, string name, Guid? exceptId = null,
+        bool reportNameConflict = false)
     {
         if (spaces.Any(space => space.Id != exceptId && space.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidOperationException($"A Space named '{name}' already exists.");
+            throw NameConflict(exceptId, name, $"A Space named '{name}' already exists.", reportNameConflict);
     }
+
+    // Only the two existing editor mutation boundaries opt in. Other registry APIs and
+    // validation of persisted state keep their established exception type and message.
+    private static InvalidOperationException NameConflict(Guid? spaceId, string name, string message,
+        bool reportNameConflict) => reportNameConflict && spaceId is { } id
+            ? new SpaceNameConflictException(id, name, message) : new InvalidOperationException(message);
 
     private static bool IsSha256Digest(string value) => value.Length == 71 &&
         value.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) &&
