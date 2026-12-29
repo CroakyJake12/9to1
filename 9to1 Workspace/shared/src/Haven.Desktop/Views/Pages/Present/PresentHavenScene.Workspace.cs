@@ -1642,7 +1642,16 @@ internal sealed partial class PresentHavenScene
     // the column layout and prior panel visibility.
     internal void ApplyNarrowLayout(bool narrow)
     {
-        if (_narrowLayout == narrow || WorkspaceHost is null || CanvasOverlay is null) return;
+        if (WorkspaceHost is null || CanvasOverlay is null) return;
+        if (IsPrivatePresenterDisplayed)
+        {
+            // Do not reparent or restore any authoring drawer while private
+            // playback owns the actual stage. Even a resize back across the
+            // original breakpoint supersedes an earlier deferred resize.
+            _presenterPendingNarrowLayout = narrow;
+            return;
+        }
+        if (_narrowLayout == narrow) return;
         _narrowLayout = narrow;
         _suppressViewState = true;
         try
@@ -1700,6 +1709,7 @@ internal sealed partial class PresentHavenScene
 
     internal void SetSlideRailVisible(bool visible)
     {
+        if (IsPrivatePresenterDisplayed) return;
         _slideRailVisible = visible;
         SlideRail.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         SlideRailToggleButton.SetState(HavenElementState.Selected, visible);
@@ -1712,6 +1722,7 @@ internal sealed partial class PresentHavenScene
 
     internal void SetInspectorVisible(bool visible)
     {
+        if (IsPrivatePresenterDisplayed) return;
         _inspectorVisible = visible;
         InspectorPane.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         PropertiesButton.SetState(HavenElementState.Selected, visible);
@@ -1724,6 +1735,7 @@ internal sealed partial class PresentHavenScene
 
     internal void SetNotesVisible(bool visible)
     {
+        if (IsPrivatePresenterDisplayed) return;
         _notesVisible = visible;
         NotesPane.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         NotesToggleButton.SetState(HavenElementState.Selected, visible);
@@ -1735,7 +1747,7 @@ internal sealed partial class PresentHavenScene
     {
         if (WorkspaceHost is null) return;
         FitSlideAssistant();
-        if (_narrowLayout)
+        if (IsPrivatePresenterDisplayed || _narrowLayout)
         {
             WorkspaceHost.Columns = "0px 1fr 0px";
             return;
