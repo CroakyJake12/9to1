@@ -349,6 +349,79 @@ public sealed partial class NewChatPage
         });
     }
 
+    // Readonly original stream events cannot display an arbitrary question or
+    // mutate another reply. The actual capability was mounted by the original
+    // native source above; terminal observations retire only this same row.
+    private bool TryApplyOriginalQuestionStreamEvent(ChatStreamEvent actual, out bool terminalWithoutAnswer)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        terminalWithoutAnswer = false;
+        if (actual.OriginalQuestion is not { } observed ||
+            Volatile.Read(ref _originalQuestionSend) is not { } registration ||
+            registration.Admission is not { } admission ||
+            !IsOriginalQuestionSendCurrent(registration) || !registration.HasCommitted(admission.Receipt) ||
+            observed.PresentationGeneration != registration.Generation ||
+            actual.MessageId != admission.AssistantMessageId || actual.ProgressOperation != admission.OperationId ||
+            observed.OperationId != admission.OperationId ||
+            observed.Origin != new RemediationUserChoiceOrigin(SpaceRegistry.ChatSpaceId, registration.ConversationId,
+                admission.Receipt.BranchId, admission.Receipt.TurnId, admission.Receipt.Message.Id, admission.AssistantMessageId) ||
+            // An actually issued question can fail to mount before this
+            // native admission binds its capability. Only its exact negative
+            // terminal observation may retire that same original reply; a
+            // Waiting/Answered event must match the real mounted capability.
+            (!ReferenceEquals(observed.Question, admission.Capability?.Observation) &&
+                !(actual.Kind == ChatStreamEventKind.QuestionClosed &&
+                  observed.Disposition == OriginalChatQuestionStreamDisposition.Unavailable &&
+                  admission.Capability is null && admission.Presentation is null && observed.Question is { } unmounted &&
+                  unmounted.Origin == observed.Origin && unmounted.OperationId == observed.OperationId &&
+                  unmounted.PresentationGeneration == observed.PresentationGeneration)) ||
+            !_streamingMessages.Contains(admission.AssistantMessageId) ||
+            !_progressOperations.TryGetValue(admission.AssistantMessageId, out var operation) || operation != admission.OperationId ||
+            _messages.FirstOrDefault(message => message.Id == admission.AssistantMessageId) is not { } reply ||
+            DisplayedProgressOwner(reply) is not { } owner || owner.Conversation != registration.ConversationId ||
+            owner.Branch != admission.Receipt.BranchId || owner.Generation != registration.Generation)
+            return false;
+
+        if (actual.Kind == ChatStreamEventKind.QuestionRequired)
+        {
+            // The actual stage is already published by the execution tracker.
+            // Never recreate a card from an event or stale historical question.
+            if (observed.Disposition != OriginalChatQuestionStreamDisposition.Waiting || observed.Question is null ||
+                !ReferenceEquals(CurrentInlineQuestion(), admission.Presentation) || admission.Presentation is null) return false;
+            RefreshMessage(reply);
+            return true;
+        }
+        if (actual.Kind == ChatStreamEventKind.QuestionAnswered)
+        {
+            if (observed.Disposition != OriginalChatQuestionStreamDisposition.AnswerSupplied || observed.Question is null) return false;
+            ReleaseOriginalQuestionProjection(admission);
+            SetProjectionStatus("Answer supplied. The original model returned its follow-up.");
+            RefreshMessage(reply);
+            return true;
+        }
+        if (actual.Kind != ChatStreamEventKind.QuestionClosed ||
+            observed.Disposition is OriginalChatQuestionStreamDisposition.Waiting or OriginalChatQuestionStreamDisposition.AnswerSupplied)
+            return false;
+
+        var status = observed.Disposition switch
+        {
+            OriginalChatQuestionStreamDisposition.Cancelled => "Question cancelled. No answer was sent to the model.",
+            OriginalChatQuestionStreamDisposition.Withdrawn => "The original question closed. No answer was sent to the model.",
+            OriginalChatQuestionStreamDisposition.Expired => "Question expired. No answer was sent to the model.",
+            OriginalChatQuestionStreamDisposition.Unavailable => "The original question was unavailable. No answer was sent to the model.",
+            OriginalChatQuestionStreamDisposition.AnswerNotSupplied => "Answer received, but it was not sent to the original model.",
+            _ => throw new InvalidOperationException("The original question has an unknown terminal observation.")
+        };
+        ReleaseOriginalQuestionProjection(admission);
+        _streamingMessages.Remove(admission.AssistantMessageId);
+        _stoppedResponses.Add(admission.AssistantMessageId);
+        _thinkingEndTick.TryAdd(admission.AssistantMessageId, Environment.TickCount64);
+        SetProjectionStatus(status);
+        RefreshMessage(reply);
+        terminalWithoutAnswer = true;
+        return true;
+    }
+
     private void ReleaseOriginalQuestionProjection(OriginalQuestionNativeAdmission actual)
     {
         Dispatcher.UIThread.VerifyAccess();
@@ -369,6 +442,7 @@ public sealed partial class NewChatPage
     {
         Dispatcher.UIThread.VerifyAccess();
         if (Volatile.Read(ref _originalQuestionSend)?.Admission is { } admission &&
+            (!admission.Withdrawn.IsCompleted || ReferenceEquals(_inlineQuestionPresentation?.OwnerReceipt, admission)) &&
             !IsOriginalQuestionAdmissionCurrent(admission, requirePresented: admission.Presentation is not null))
             ReleaseOriginalQuestionProjection(admission);
     }

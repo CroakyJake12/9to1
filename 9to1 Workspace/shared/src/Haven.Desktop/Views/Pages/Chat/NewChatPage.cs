@@ -2311,6 +2311,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             }
 
             var sendReportedFailure = false;
+            var questionEndedWithoutAnswer = false;
             ChatStreamEvent? preflightFailure = null;
             ChatStreamEvent? providerFailure = null;
             var deltaBuffer = new StringBuilder();
@@ -2342,7 +2343,15 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
 
             void ApplyOriginalObservedStreamEvent(ChatStreamEvent actual)
             {
-                if (initialTaskObservation is null) ApplyStreamEvent(actual);
+                if (initialTaskObservation is null)
+                {
+                    if (actual.Kind is ChatStreamEventKind.QuestionRequired or ChatStreamEventKind.QuestionClosed or ChatStreamEventKind.QuestionAnswered)
+                    {
+                        if (TryApplyOriginalQuestionStreamEvent(actual, out var terminal) && terminal)
+                            questionEndedWithoutAnswer = true;
+                    }
+                    else ApplyStreamEvent(actual);
+                }
                 else if (!initialTaskObservation.IsPresentationRetiring)
                     initialTaskObservation.InvokeOriginalPresentationCallback(() => ApplyStreamEvent(actual));
             }
@@ -2498,8 +2507,10 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                     await ShowResponseFailureAsync(committedUserMessageId, admittedModel, null,
                         DescribePreflightFailure(preflightFailure));
                 }
-                else
+                else if (!questionEndedWithoutAnswer)
                     await AwaitChatOriginalAsync(SetStatusAsync(string.Empty));
+                // Keep the actual original question's terminal no-answer status.
+                // Do not imply completion or persist a fabricated assistant row.
             }
         }
         catch (OperationCanceledException originalCaughtCause)

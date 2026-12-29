@@ -331,5 +331,28 @@ public static class SpaceRequestPolicyConstraints
         }
         return new(selected.Where(Allows).Select(value => value.Name).ToArray());
     }
+    // A native clarification is neither a catalogue tool nor an external
+    // action/grant. Only the exact live source's optional schema can join an
+    // already approved ordinary tool pass; a restrictive original selection,
+    // source-only/captured context or disabled connected tools still veto it.
+    // All existing concrete selections remain the same; no other name is added.
+    internal static ModelRequestToolSelectionConstraints? AdmitOriginalQuestionForDispatch(
+        OriginalSpacePolicySnapshot snapshot, ModelRequestToolSelectionConstraints? originalSelection,
+        ModelRequestToolSelectionConstraints? actualSelection, IReadOnlyList<OllamaToolDefinition> originalTools,
+        OriginalQuestionToolCandidate candidate)
+    {
+        var policy = snapshot.Policy;
+        var name = OriginalQuestionToolCandidate.ToolName;
+        if (snapshot.Lineage.SpaceId != SpaceRegistry.ChatSpaceId || snapshot.CapturedContext is not null ||
+            policy.Context.SourceOnly || policy.ModelsCategoryDisabled ||
+            policy.DisabledCapabilityKinds.Contains(SpaceCapabilityKind.ConnectedApp) ||
+            policy.Capabilities.Any(row => row.Kind == SpaceCapabilityKind.ConnectedApp && row.Override == SpaceCapabilityOverride.Disabled) ||
+            originalSelection?.Allows(name) == false || actualSelection is null ||
+            originalTools.Count is 0 or >= 1024 || candidate.Definition.Name != name ||
+            originalTools.Any(tool => string.Equals(tool.Name, name, StringComparison.OrdinalIgnoreCase) || !actualSelection.Allows(tool.Name)))
+            return null;
+        return new(originalTools.Select(tool => tool.Name).Append(name).ToArray());
+    }
+
     private static SpaceRequestPolicyBlockedException Block(string code, string text) => new(code, text);
 }
