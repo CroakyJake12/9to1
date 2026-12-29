@@ -58,9 +58,19 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
     private Func<string, (bool Handled, object? Value)>? _extensionValues;
     private Func<object, string, (bool Handled, object? Value)>? _extensionItemValues;
     private Func<string, bool?>? _extensionAvailability;
-    private Func<bool>? _deliveryGate;
-    public void BindDeliveryGate(Func<bool> canDeliver) =>
-        _deliveryGate = canDeliver ?? throw new ArgumentNullException(nameof(canDeliver));
+    private Func<string?>? _deliveryRefusal;
+    private string? _sendAdvice;
+    public void BindDeliveryGate(Func<string?> refusal) =>
+        _deliveryRefusal = refusal ?? throw new ArgumentNullException(nameof(refusal));
+
+    // Composer guidance is transient presentation. It must not mark the
+    // conversation load as failed or mask a real owner error on reactivation.
+    public void ExplainSendRefusal(string reason)
+    {
+        if (!Current || _snapshot.IsLoading || _snapshot.Status.Tone == ChatSpaceStatusTone.Error) return;
+        _sendAdvice = reason;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    }
 
     /// <summary>Optional read-only presentation extensions owned by the desktop host
     /// (mode switcher, visual roster setup, and roster-scoped mention suggestions).</summary>
@@ -98,6 +108,9 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
     public void Refresh()
     {
         var snapshot = _state();
+        if (_sendAdvice is not null && (!ReferenceEquals(snapshot, _snapshot) ||
+            !string.Equals(_sendAdvice, _deliveryRefusal?.Invoke(), StringComparison.Ordinal)))
+            _sendAdvice = null;
         // A published projection owns these immutable lists. Index membership
         // once, rather than scanning the transcript for every repeated field.
         // Index references rather than record hashes: attachment text, citation
@@ -189,11 +202,12 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
             case "Layout.RecentHeight": value = _narrow ? 160d : 100000d; return true;
             case "RecentSearchQuery": value = _recentSearchQuery; return true;
             case "Models": value = snapshot.Models; return true;
-            case "Status.Message": value = snapshot.Status.Message; return true;
+            case "Status.Message": value = _sendAdvice ?? snapshot.Status.Message; return true;
             case "Status.Visible":
-                value = !string.IsNullOrWhiteSpace(snapshot.Status.Message) &&
-                    !string.Equals(snapshot.Status.Message, "Ready", StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(snapshot.Status.Message, "Chat Space ready", StringComparison.OrdinalIgnoreCase);
+                var label = _sendAdvice ?? snapshot.Status.Message;
+                value = !string.IsNullOrWhiteSpace(label) &&
+                    !string.Equals(label, "Ready", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(label, "Chat Space ready", StringComparison.OrdinalIgnoreCase);
                 return true;
             case "Conversation.Title": value = snapshot.Conversation?.Title ?? string.Empty; return true;
             case "Conversation.Messages": value = snapshot.Conversation?.Messages ?? []; return true;
@@ -221,7 +235,7 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
             case "DualModel.IsRunning": value = snapshot.DualModel?.IsRunning ?? false; return true;
             case "DualModel.Mode": value = snapshot.DualModel?.Mode ?? DuoMode.Solo; return true;
             default:
-                if (path == "Mode.CanSend" && (_deliveryGate?.Invoke() == false || snapshot.Composer.IsEditing))
+                if (path == "Mode.CanSend" && (_deliveryRefusal?.Invoke() is not null || snapshot.Composer.IsEditing))
                 { value = false; return true; }
                 if (_extensionValues?.Invoke(path) is { Handled: true } ext)
                 {
@@ -280,9 +294,9 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
         return command switch
         {
             "chat.new" or "chat.open" or "chat.clear-search" => !_hostedNavigation,
-            "chat.send" => !snapshot.IsSafetyLocked && _deliveryGate?.Invoke() != false &&
+            "chat.send" => !snapshot.IsSafetyLocked && _deliveryRefusal?.Invoke() is null &&
                 (snapshot.Composer.IsEditing ? !string.IsNullOrWhiteSpace(snapshot.Composer.Draft) : snapshot.Composer.CanSend),
-            "chat.send-collaborative" => !snapshot.Composer.IsEditing && _deliveryGate?.Invoke() != false &&
+            "chat.send-collaborative" => !snapshot.Composer.IsEditing && _deliveryRefusal?.Invoke() is null &&
                 (_extensionAvailability?.Invoke(command) ?? (snapshot.Conversation is not null && !snapshot.IsSafetyLocked && snapshot.Composer.CanSend)),
             "chat.execute-assignment" => snapshot.Conversation is not null && !snapshot.IsSafetyLocked && !snapshot.Composer.IsSending,
             "chat.execute-procedure" => snapshot.Conversation is not null && !snapshot.IsSafetyLocked && !snapshot.Composer.IsSending,

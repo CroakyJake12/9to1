@@ -30,12 +30,6 @@ public sealed partial class ChatSpaceController
 
     public Task SendAsync(CancellationToken cancellationToken = default) => SubmitAsync(null, cancellationToken, null);
 
-    public void ExplainSendRefusal(string reason)
-    {
-        var view = CurrentView();
-        Change(state => state with { Status = new(reason, ChatSpaceStatusTone.Error, true) }, view);
-    }
-
     public Task SendFromOriginalAsync(Action<Action> originalSource, CancellationToken token) =>
         SubmitAsync(null, token, originalSource ?? throw new ArgumentNullException(nameof(originalSource)));
 

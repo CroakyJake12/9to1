@@ -86,9 +86,9 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         ChatComposerCuiView? composerView = null;
         composerView = new ChatComposerCuiView(new ChatSpaceComposerSource(
             () => _controller.State, DispatchAsync, () => composerView!.Input,
-            () => _controller.CanStopActiveResponse, DeliveryRefusal, _controller.ExplainSendRefusal,
+            () => _controller.CanStopActiveResponse, DeliveryRefusal, _bindings.ExplainSendRefusal,
             () => (_mode, _coordination?.Roster?.TeamId, _coordination?.Roster?.Revision, _draftDirty)));
-        _bindings.BindDeliveryGate(() => DeliveryRefusal() is null);
+        _bindings.BindDeliveryGate(DeliveryRefusal);
         _composerView = composerView;
         _composerView.BindFileDrop(files => DispatchAsync("chat.attach", new DroppedFiles(files)));
         _permissionCard = new(new ChatPermissionCardBindings(CurrentTeamPermission, ResolveTeamPermissionAsync));
@@ -363,7 +363,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                     // one delivery decision. Never treat an unconfirmed team as Single.
                     if (DeliveryRefusal() is { } reason)
                     {
-                        _controller.ExplainSendRefusal(reason);
+                        _bindings.ExplainSendRefusal(reason);
                         break;
                     }
                     if (command == "chat.send" &&
@@ -377,7 +377,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                         _coordination is not { IsSingleModel: false, Roster: not null } shown ||
                         _activeRoster is not { } collaboration)
                     {
-                        _controller.ExplainSendRefusal("Choose and save the roster before sending.");
+                        _bindings.ExplainSendRefusal("Choose and save the roster before sending.");
                         break;
                     }
                     shown.DemandRoster(collaboration);
