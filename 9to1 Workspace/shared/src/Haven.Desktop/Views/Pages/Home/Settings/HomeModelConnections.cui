@@ -1,0 +1,24 @@
+<Cui id="home.settings.inbound-model-connections" version="1">
+  <Theme Name="user_preference">
+    <Page AccessibleName="Saved model connections">
+      <Container Type="Vertical Stack" CellGap="12" HorizontalAlignment="Stretch" MaxWidth="720">
+        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+          <Text Text="Model connections" FontRole="SectionTitle" FontSize="21" FontWeight="750" />
+          <Button id="connections-refresh" Column="1" Content="Refresh settings" VerticalAlignment="Center" />
+        </Container>
+        <Text Text="Saved connection settings for this profile. This view does not contact model providers or inspect saved API keys." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        <Repeat id="connections-provider-rows" Source="{Binding ConnectionRows}" As="row" Key="{Binding row.Id}" Panel="Vertical Stack">
+          <Container Type="Vertical Stack" CellGap="4" Padding="12 10" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12">
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+              <Text Text="{Binding row.Name}" FontSize="15" FontWeight="700" TextWrapping="Wrap" />
+              <Text Column="1" Text="{Binding row.State}" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+            </Container>
+            <Text Text="{Binding row.Detail}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+        </Repeat>
+        <Text id="connections-status" TextWrapping="Wrap" AccessibleName="Saved model connection status" />
+        <Text Text="Use Models and connection setup or the existing service connections panel below to edit and explicitly test connections. Editing and testing are not duplicated in this view." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+      </Container>
+    </Page>
+  </Theme>
+</Cui>

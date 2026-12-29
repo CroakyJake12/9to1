@@ -23,6 +23,7 @@
   <ItemGroup>
     <Compile Remove="**\*.cs" />
     <Compile Include="Program.cs" />
+    <Compile Include="AppFlowyBoardStageOneSurface.cs" />
     <ProjectReference Include="..\..\Data\RecordsUI\HavenOS.Data.RecordsUI.csproj" />
     <ProjectReference Include="CakeOS.Apps.Boards.Embedding.csproj" />
     <ProjectReference Include="..\..\shared\src\Haven.Infrastructure\Haven.Infrastructure.csproj" />

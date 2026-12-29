@@ -2,7 +2,8 @@
   <Theme Name="user_preference">
     <Page AccessibleName="Dulche external provider">
       <Container Type="Vertical Stack" CellGap="14">
-        <Text Text="Connections" FontSize="18" FontRole="SectionTitle" />
+        <Text Text="External inference clients" FontSize="18" FontRole="SectionTitle" />
+        <Text Text="Expose an authenticated local Dulche endpoint to other applications. This is separate from incoming model connections." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         <Container Type="Grid" ColumnSizes="1fr Auto" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1" Padding="0 10 0 14">
           <Container Type="Vertical Stack" CellGap="4"><Text Text="Dulche local endpoint" FontWeight="700" /><Text id="provider-state" Text="Checking local service…" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" /></Container>
           <Button id="provider-enable" Column="1" Content="Enable" AccessibleName="Change external inference listener state" VerticalAlignment="Center" />

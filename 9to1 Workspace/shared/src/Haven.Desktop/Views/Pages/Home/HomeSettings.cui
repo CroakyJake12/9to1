@@ -709,6 +709,15 @@
               </Container>
             </Container>
             <Container id="home-settings-keyboard-host" Type="Overlay" IsVisible="{Binding SettingsCatalogHasKeyboard, fallback=false}" />
+            <Container id="home-settings-model-connections-host" Type="Overlay" IsVisible="{Binding SettingsModelConnectionsVisible, fallback=false}" />
+            <Text Text="Saved model connections are unavailable for this profile." TextWrapping="Wrap"
+                  Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding SettingsModelConnectionsUnavailable, fallback=false}" />
+            <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding SettingsConnectionsCompatibilityVisible, fallback=false}">
+              <Button id="home-settings-connections-compatibility" Action="SettingsConnectionsCompatibility"
+                      Content="{Binding SettingsConnectionsCompatibilityAction}"
+                      IsEnabled="{Binding SettingsConnectionsCompatibilityAvailable, fallback=false}" HorizontalAlignment="Left" />
+              <Text Text="The existing service connections panel owns provider editing, testing, calendars and MCP. Opening it may refresh connected provider catalogues." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
             <Container id="home-settings-dulche-provider-host" Type="Overlay" IsVisible="{Binding SettingsDulcheProviderVisible, fallback=false}" />
             <Container id="home-settings-voice-profiles" Type="Vertical Stack" CellGap="8"
                        IsVisible="{Binding SettingsVoiceProfilesVisible, fallback=false}">
