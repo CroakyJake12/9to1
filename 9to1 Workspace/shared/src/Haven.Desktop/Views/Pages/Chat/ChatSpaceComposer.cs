@@ -59,6 +59,8 @@ internal sealed class ChatSpaceComposerSource : IChatComposerSource, IHostedOpti
     public bool HasPendingMessage => !string.IsNullOrWhiteSpace(Draft) || Snapshot.Composer.Attachments.Count > 0;
     public bool IsSafetyLocked => Snapshot.IsSafetyLocked;
     public bool HasAdd => !Snapshot.IsSafetyLocked;
+    public string AddAccessibleName => "Add files";
+    public string AddTooltip => AddAccessibleName;
     public ChatActionMode ActionMode => Snapshot.ThreadSettings?.ActionMode ?? ChatActionMode.AllowBasicActions;
     public GenerativeUiResponseMode ResponseMode => Snapshot.ThreadSettings?.ResponseMode ?? GenerativeUiResponseMode.Auto;
     public bool CanSend => !Snapshot.IsLoading && !Snapshot.IsSafetyLocked &&
