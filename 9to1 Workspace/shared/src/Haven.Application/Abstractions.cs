@@ -395,6 +395,10 @@ public sealed record OllamaChatRequest(
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public ChatGenerationRate? GenerationRate { get; init; }
+    /// <summary>Only an originating Chat reply may request its selected model's identity.
+    /// Does not select a model, grant an action or change a captured Task payload.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IncludeChatModelIdentity { get; internal init; }
     /// <summary>Original canonical Task/Run observation; this does not issue authority.</summary>
     public ProviderExecutionContext? ExecutionContext { get; init; }
     /// <summary>Exact advertised named-reasoning id selected by a shared Home-owned selection source,
@@ -463,6 +467,10 @@ public sealed record OllamaToolRequest(
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public ChatGenerationRate? GenerationRate { get; init; }
+    /// <summary>Only an originating Chat reply may request its selected model's identity.
+    /// Does not select a model, grant an action or change a captured Task payload.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IncludeChatModelIdentity { get; internal init; }
     /// <summary>Original canonical Task/Run observation; this does not issue authority.</summary>
     public ProviderExecutionContext? ExecutionContext { get; init; }
     /// <summary>Exact advertised named-reasoning id selected by a shared Home-owned selection source,

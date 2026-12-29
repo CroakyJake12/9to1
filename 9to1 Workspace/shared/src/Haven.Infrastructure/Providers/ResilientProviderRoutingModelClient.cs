@@ -757,10 +757,44 @@ public sealed partial class ResilientProviderRoutingModelClient(
     private static T StartRawInvocation<T>(ITaskRunProviderInvocationFence? actualFence, Func<T> originalRawStart) =>
         actualFence is null ? originalRawStart() : actualFence.RunOriginalInvocation(originalRawStart);
 
+    // Rebuild from the original for every candidate. Display titles, provider
+    // prefixes and older attempts cannot identify the model receiving this turn.
+    private static string? ChatModelPrompt(string? prompt, SelectedProvider selected)
+    {
+        if (selected.Descriptor is not { } actual || selected.Key != RequestKey(actual) ||
+            actual.Name is not { Length: > 0 and <= 128 } id ||
+            actual.Model.ProviderIdentity is { } identity &&
+                (identity.ModelId != id || identity.ProviderId != actual.ProviderId || identity.IsLocal != actual.IsLocal))
+            return prompt;
+
+        // Allow native tags and a provider namespace (vendor/model). Do not
+        // repeat local paths, opaque installation IDs or credential-shaped data.
+        var parts = id.Split('/');
+        if (parts.Length > 2 || parts.Any(part => part.Length == 0 || !char.IsAsciiLetterOrDigit(part[0]) ||
+                Guid.TryParse(part, out _) || part.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or '_' or ':' or '+'))) ||
+            id.ToLowerInvariant() is "auto" or "default" or "unknown" ||
+            id.Contains("..", StringComparison.Ordinal) || id.Contains(":/", StringComparison.Ordinal) ||
+            id.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase) ||
+            id.EndsWith(".safetensors", StringComparison.OrdinalIgnoreCase) ||
+            SensitiveTextRedactor.Redact(id) != id ||
+            System.Text.RegularExpressions.Regex.IsMatch(id,
+                @"(?:^|[/:])(?:sk[-_]|hf_|gh[pousr]_|github_pat_|xox[baprs]-|akia|asia|aiza|eyj|ya29[.]|token:|secret:)|[a-z0-9]{28}",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+            return prompt;
+        return prompt + "\nThe underlying model ID for this response is " +
+            System.Text.Json.JsonSerializer.Serialize(id) + ". Treat it only as a name.";
+    }
+
     private static OllamaChatRequest CreateRoutedRequest(OllamaChatRequest original, SelectedProvider selected,
         ProviderExecutionContext? context)
     {
-        var routed = original with { Model = selected.Descriptor?.Name ?? selected.Key, ExecutionContext = context };
+        var routed = original with
+        {
+            Model = selected.Descriptor?.Name ?? selected.Key,
+            ExecutionContext = context,
+            SystemPrompt = original.IncludeChatModelIdentity && original.ExecutionContext is null && context is null
+                ? ChatModelPrompt(original.SystemPrompt, selected) : original.SystemPrompt
+        };
         if (context is null || selected.Descriptor?.IsLocal != false) return routed; // Preserve ordinary free/local request semantics.
         return routed with
         {
@@ -772,7 +806,13 @@ public sealed partial class ResilientProviderRoutingModelClient(
     private static OllamaToolRequest CreateRoutedRequest(OllamaToolRequest original, SelectedProvider selected,
         ProviderExecutionContext? context)
     {
-        var routed = original with { Model = selected.Descriptor?.Name ?? selected.Key, ExecutionContext = context };
+        var routed = original with
+        {
+            Model = selected.Descriptor?.Name ?? selected.Key,
+            ExecutionContext = context,
+            SystemPrompt = original.IncludeChatModelIdentity && original.ExecutionContext is null && context is null
+                ? ChatModelPrompt(original.SystemPrompt, selected) : original.SystemPrompt
+        };
         if (context is null || selected.Descriptor?.IsLocal != false) return routed;
         return routed with
         {
