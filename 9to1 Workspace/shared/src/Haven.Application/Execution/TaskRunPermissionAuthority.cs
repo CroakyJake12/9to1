@@ -120,7 +120,12 @@ public sealed partial class TaskRunPermissionAuthority : ITaskRunDelegationAutho
     private sealed record Selection(TaskRunRouteCandidate Candidate, ProviderModelDescriptor Model,
         ProviderConfiguration Configuration, string ModelFingerprint, string ConfigurationFingerprint,
         RestrictedModelCapability[] Restrictions, TaskExecutionSnapshot OriginalSnapshot,
-        TaskRunRouteCandidate? ConfiguredObservation);
+        TaskRunRouteCandidate? ConfiguredObservation)
+    {
+        // Optional historical evidence from the SAME authorized provider-store read. Never
+        // refreshed from a later revalidation, or interpreted as current egress permission.
+        internal ProviderConfigurationSnapshot? OriginalProviderStoreSnapshot { get; init; }
+    }
 
     public TaskRunPermissionAuthority(IAuthenticatedResourceActorSource actors, IModelProviderRegistry providers,
         IProviderConfigurationStore configurations, IPrivacyPreferenceStore privacy, ModelPermissionEvaluator modelPermissions,
@@ -206,7 +211,8 @@ public sealed partial class TaskRunPermissionAuthority : ITaskRunDelegationAutho
         var restrictions = requiredRestrictedCapabilities.Distinct().Order().ToArray();
         if (required.Length > 128 || restrictions.Length > 128 || required.Any(value => !Enum.IsDefined(value)) ||
             restrictions.Any(value => !Enum.IsDefined(value))) throw new ArgumentException("Registered capability requirements are invalid.");
-        var (model, configuration) = await ReadSelectedAsync(actualSelection, required, restrictions, token).ConfigureAwait(false);
+        var (model, configuration, providerStoreObservation) = await ReadSelectedAsync(actualSelection, required, restrictions,
+            token, retainOriginalProviderStoreObservation: true).ConfigureAwait(false);
         var names = required.Select(value => value.ToString()).ToArray();
         var observed = _routes is null ? null : await _routes.ObserveOriginalAsync(snapshot, model, names, token).ConfigureAwait(false);
         Selection? first;
@@ -220,9 +226,13 @@ public sealed partial class TaskRunPermissionAuthority : ITaskRunDelegationAutho
             throw new UnauthorizedAccessException("Actual configured route observation changed the selected candidate.");
         var candidate = new TaskRunRouteCandidate(routeId, routeRevision, model.ProviderId, model.Name,
             null, !model.IsLocal, Array.AsReadOnly(names)); // Existing descriptor exposes no artifact revision; do not invent one.
-        var selection = new Selection(candidate, DetachModel(model), DetachConfiguration(configuration),
+        var retainedConfiguration = DetachConfiguration(configuration);
+        var selection = new Selection(candidate, DetachModel(model), retainedConfiguration,
             ModelFingerprint(model), ConfigurationFingerprint(configuration), restrictions, snapshot,
-            observed is null ? null : observed with { RequiredCapabilities = Array.AsReadOnly(observed.RequiredCapabilities.ToArray()) });
+            observed is null ? null : observed with { RequiredCapabilities = Array.AsReadOnly(observed.RequiredCapabilities.ToArray()) })
+        {
+            OriginalProviderStoreSnapshot = RetainOriginalProviderStoreSnapshot(providerStoreObservation, configuration, retainedConfiguration)
+        };
         await RequireActorAsync(owner.Binding, token).ConfigureAwait(false);
         await DemandDelegatedParentAsync(owner, token).ConfigureAwait(false);
         lock (_sync)
@@ -478,14 +488,33 @@ public sealed partial class TaskRunPermissionAuthority : ITaskRunDelegationAutho
         if (await ObserveOriginalPermissionReadAsync(originalActor).ConfigureAwait(false) != expected)
             throw new UnauthorizedAccessException("Original product actor/revision is no longer current.");
     }
-    private async Task<(ProviderModelDescriptor Model, ProviderConfiguration Configuration)> ReadSelectedAsync(
+    private async Task<(ProviderModelDescriptor Model, ProviderConfiguration Configuration,
+        ProviderConfigurationSnapshot? ProviderStoreObservation)> ReadSelectedAsync(
         ProviderModelDescriptor expected, IReadOnlyCollection<ToolCapability> requirements,
-        IReadOnlyCollection<RestrictedModelCapability> restrictions, CancellationToken token)
+        IReadOnlyCollection<RestrictedModelCapability> restrictions, CancellationToken token,
+        bool retainOriginalProviderStoreObservation = false)
     {
         var provider = RunDelegationCallback(() => _providers.Find(expected.ProviderId)) ?? throw new InvalidOperationException("Actual provider is unavailable.");
-        var originalConfiguration = RunDelegationCallback(() => _configurations.GetAsync(expected.ProviderId, token), token);
-        var configuration = await ObserveOriginalPermissionReadAsync(originalConfiguration).ConfigureAwait(false)
-            ?? throw new InvalidOperationException("Actual provider configuration is unavailable.");
+        ProviderConfigurationSnapshot? providerStoreObservation = null;
+        ProviderConfiguration configuration;
+        // For this first historical connection observation only, the SAME concrete configured
+        // store's GetAsync already uses ReadSnapshotAsync. Consume that original typed source
+        // task once, and validate/use its SAME row below; never make a second read or require
+        // optional typed storage in old/injected compositions. Revalidation stays on its old path.
+        if (retainOriginalProviderStoreObservation && expected.ProviderId == "anthropic" &&
+            _configurations is IProviderConfigurationMutations originalTypedStore)
+        {
+            var originalSnapshot = RunDelegationCallback(() => originalTypedStore.ReadSnapshotAsync(expected.ProviderId, token), token);
+            providerStoreObservation = await ObserveOriginalPermissionReadAsync(originalSnapshot).ConfigureAwait(false);
+            configuration = providerStoreObservation?.Configuration
+                ?? throw new InvalidOperationException("Actual provider configuration is unavailable.");
+        }
+        else
+        {
+            var originalConfiguration = RunDelegationCallback(() => _configurations.GetAsync(expected.ProviderId, token), token);
+            configuration = await ObserveOriginalPermissionReadAsync(originalConfiguration).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("Actual provider configuration is unavailable.");
+        }
         if (!configuration.IsEnabled || configuration.Id != provider.Id || configuration.IsLocal != provider.IsLocal ||
             expected.IsLocal != provider.IsLocal || RuntimeSafetyState.IsSafeMode && !provider.IsLocal ||
             _privacy.Current.LocalOnlyMode && !provider.IsLocal)
@@ -500,8 +529,25 @@ public sealed partial class TaskRunPermissionAuthority : ITaskRunDelegationAutho
             if (!(await ObserveOriginalPermissionReadAsync(RunDelegationCallback(() => _modelPermissions.EvaluateAsync(matches[0], capability, acrossMesh: false, cancellationToken: token), token)).ConfigureAwait(false)).Allowed)
                 throw new UnauthorizedAccessException("Current central model permission policy denies a required typed capability.");
         token.ThrowIfCancellationRequested();
-        return (matches[0], configuration);
+        return (matches[0], configuration, providerStoreObservation);
     }
+
+    private static ProviderConfigurationSnapshot? RetainOriginalProviderStoreSnapshot(
+        ProviderConfigurationSnapshot? observation, ProviderConfiguration originalConfiguration, ProviderConfiguration retainedConfiguration)
+    {
+        if (observation is null || !ReferenceEquals(observation.Configuration, originalConfiguration) ||
+            observation.ProviderId != originalConfiguration.Id ||
+            retainedConfiguration.PendingCredential != originalConfiguration.PendingCredential ||
+            ConfigurationFingerprint(retainedConfiguration) != ConfigurationFingerprint(originalConfiguration) ||
+            observation.Revision is not { Generation: >= 0 } revision || revision.StoreId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(revision.PrimaryDigest) || string.IsNullOrWhiteSpace(revision.DefaultsDigest) ||
+            string.IsNullOrWhiteSpace(revision.LocationBinding))
+            return null;
+        // Retain the original store-issued immutable revision and the SAME detached read-only
+        // configuration already retained by Selection. No later store read can replace it.
+        return new(observation.ProviderId, retainedConfiguration, revision);
+    }
+
     private async Task RevalidateSelectionAsync(Owner owner, Selection selection, CancellationToken token)
     {
         OwnerActivation activation;
@@ -570,6 +616,7 @@ public sealed partial class TaskRunPermissionAuthority : ITaskRunDelegationAutho
         public Guid AttemptId { get; } = attemptId;
         public TaskRunRouteCandidate Candidate => selection.Candidate;
         internal ProviderConfiguration OriginalCapturedRouteConfiguration => selection.Configuration;
+        internal ProviderConfigurationSnapshot? OriginalCapturedProviderStoreSnapshot => selection.OriginalProviderStoreSnapshot;
         internal ITaskRunCloudAdmissionLease? OriginalCloudAdmission => cloud;
         internal void DemandOriginalToolAdmission()
         {
