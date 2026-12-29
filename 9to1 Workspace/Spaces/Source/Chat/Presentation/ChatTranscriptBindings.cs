@@ -36,6 +36,7 @@ internal sealed class ChatTranscriptBindings :
             ["chat.transcript.edit"] = ChatTranscriptAction.Edit,
             ["chat.transcript.read-aloud"] = ChatTranscriptAction.ReadAloud,
             ["chat.transcript.regenerate"] = ChatTranscriptAction.Regenerate,
+            ["chat.transcript.choose-model"] = ChatTranscriptAction.ChooseModel,
             ["chat.transcript.branch"] = ChatTranscriptAction.Branch,
             ["chat.transcript.sources"] = ChatTranscriptAction.Sources,
             ["chat.transcript.forget"] = ChatTranscriptAction.Forget
@@ -158,7 +159,8 @@ internal sealed class ChatTranscriptBindings :
     {
         if (_retired || maxWidth <= 0 || Math.Abs(_contentMaxWidth - maxWidth) < 0.5) return;
         _contentMaxWidth = maxWidth;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("ContentMaxWidth"));
+        // The column and every existing message width depend on this preference.
+        NotifyAll();
     }
 
     internal void SetReadingInset(double height)
@@ -281,6 +283,9 @@ internal sealed class ChatTranscriptBindings :
                 "ShowReadAloud" => message.ShowReadAloud,
                 "CanReadAloud" => message.CanReadAloud,
                 "ReadAloudTooltip" => message.ReadAloudTooltip ?? "Read aloud",
+                "ReadIcon" => message.ReadingAloud ? "icon:stop" : "icon:volume",
+                "ReadLabel" => message.ReadingAloud ? "Stop" : "Read",
+                "OfferModelChoice" => message.OfferModelChoice,
                 "ShowRegenerate" => message.ShowRegenerate,
                 "CanRegenerate" => message.CanRegenerate,
                 "ShowBranch" => message.ShowBranch,
@@ -457,6 +462,7 @@ internal sealed class ChatTranscriptBindings :
         ChatTranscriptAction.Edit => message.ShowEdit && message.CanEdit,
         ChatTranscriptAction.ReadAloud => message.ShowReadAloud && message.CanReadAloud,
         ChatTranscriptAction.Regenerate => message.ShowRegenerate && message.CanRegenerate,
+        ChatTranscriptAction.ChooseModel => message.OfferModelChoice,
         ChatTranscriptAction.Branch => message.ShowBranch && message.CanBranch,
         ChatTranscriptAction.Sources => message.ShowSources && message.CanSources,
         ChatTranscriptAction.Delete => message.ShowDelete && message.CanDelete,

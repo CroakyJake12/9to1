@@ -37,12 +37,30 @@ public sealed class SpacesSelectorPreferences
     private readonly IVersionedSettingsStore _settings;
     private readonly Func<CancellationToken, Task> _admit;
     private readonly string _key;
+    // Notifications belong to the same settings store. They carry no value or permission.
+    // Every open consumer reads again through its original profile admission.
+    private sealed class Signals
+    {
+        public event Action<SpacesSelectorPreferences>? Changed;
+        public void Publish(SpacesSelectorPreferences owner) => Changed?.Invoke(owner);
+    }
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IVersionedSettingsStore, Signals> Sources = new();
+    private readonly Signals _signals;
+    internal event Action<SpacesSelectorPreferences> Changed
+    {
+        add => _signals.Changed += value;
+        remove => _signals.Changed -= value;
+    }
+    internal bool IsSameProfile(SpacesSelectorPreferences source) =>
+        !ReferenceEquals(source, this) && ReferenceEquals(_settings, source._settings) && source._key == _key;
+
 
     internal SpacesSelectorPreferences(IVersionedSettingsStore settings, string profileId,
         Func<CancellationToken, Task> admit)
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _admit = admit ?? throw new ArgumentNullException(nameof(admit));
+        _signals = Sources.GetValue(_settings, _ => new Signals());
         ArgumentException.ThrowIfNullOrWhiteSpace(profileId);
         _key = "haven.spaces.selector.v1." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(profileId)));
     }
@@ -71,7 +89,9 @@ public sealed class SpacesSelectorPreferences
         if (result.AdmissionRejected)
             throw new UnauthorizedAccessException(
                 "The authenticated profile changed before the Space selector preference could be saved.");
-        return result.Exchanged ? new(true, new(next, replacement)) : new(false, Read(result.CurrentJson));
+        if (!result.Exchanged) return new(false, Read(result.CurrentJson));
+        _signals.Publish(this);
+        return new(true, new(next, replacement));
     }
 
     private static Snapshot Read(string? raw)

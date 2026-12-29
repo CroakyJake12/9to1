@@ -9,7 +9,16 @@ internal sealed partial class ChatHavenScene
 {
     private readonly List<Guid> _messageOrder = [];
     private readonly Dictionary<Guid, ChatSceneMessage> _presentedMessages = [];
-    private const string ReadAloudUnavailableReason = "Read aloud is not available in this chat yet.";
+    private bool _hasSpeechOutput;
+    private Guid? _readingId;
+
+    internal void SetReadingState(bool available, Guid? active)
+    {
+        if (_disposed || _hasSpeechOutput == available && _readingId == active) return;
+        _hasSpeechOutput = available;
+        _readingId = active;
+        RefreshMessageActionAvailability();
+    }
     private bool _compactMessageActions;
     private double _messageScale = 1;
 
@@ -40,7 +49,8 @@ internal sealed partial class ChatHavenScene
         return action switch
         {
             ChatMessageAction.Copy => !string.IsNullOrWhiteSpace(message.Content),
-            ChatMessageAction.ReadAloud => false,
+            ChatMessageAction.ReadAloud => _hasSpeechOutput && message.Role == MessageRole.Assistant &&
+                !message.IsStreaming && !string.IsNullOrWhiteSpace(message.Content),
             ChatMessageAction.Regenerate => message.Role == MessageRole.Assistant && !message.IsStreaming && !_safetyLocked && !_isSending && _modelAvailable,
             ChatMessageAction.Edit or ChatMessageAction.Delete => message.Role == MessageRole.User && !_safetyLocked && !_isSending,
             ChatMessageAction.Branch => message.Role is MessageRole.User or MessageRole.Assistant &&
@@ -52,6 +62,15 @@ internal sealed partial class ChatHavenScene
 
     private ValueTask DispatchTranscriptActionAsync(ChatTranscriptActionRequest request)
     {
+        if (request.Action == ChatTranscriptAction.ChooseModel)
+        {
+            // Selection is navigation only. A later, explicit Retry still follows the full send gate.
+            if (!_disposed && !_modelAvailable && !_safetyLocked && !_isSending &&
+                _presentedMessages.TryGetValue(request.MessageId, out var row) &&
+                row.Role == MessageRole.Assistant && !row.IsStreaming)
+                ManageLocalModelsRequested?.Invoke(this, EventArgs.Empty);
+            return ValueTask.CompletedTask;
+        }
         var action = request.Action switch
         {
             ChatTranscriptAction.Copy => ChatMessageAction.Copy,

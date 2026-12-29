@@ -359,6 +359,7 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
             void Attempt(Action action)
             { try { action(); } catch (Exception error) { failures.Add(error); } }
             Attempt(() => _sendCancellation?.Cancel());
+            Attempt(() => _reading?.Cancel());
             Attempt(_sendProgressTimer.Stop);
             // Start the shared composer's child close now (withdraw its producers and detach its
             // watchers); the parent joins this exact task before the page originals are joined.

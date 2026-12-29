@@ -17,8 +17,9 @@ public sealed partial class MeshPage : ICuiActionDispatcher
     private readonly CuiControlLoader _overlay = new(HomeAppsCuiDocument.CreateControlRegistry());
     private readonly CuiViewModel _dialog = new();
     private readonly TextBox _name = new() { MaxLength = 64, IsUndoEnabled = false };
-    private readonly TextBox _offer = new() { MaxLength = 8192, IsUndoEnabled = false };
-    private readonly ComboBox _icon = new() { ItemsSource = Enum.GetValues<MeshDeviceClass>() };
+    private readonly TextBox _offer = new() { MaxLength = 8192, IsUndoEnabled = false, AcceptsReturn = true };
+    private MeshDeviceClass _selectedIcon;
+    private bool _showDetails, _choosingIcon;
     private IReadOnlyList<MeshSyncSelection> _syncChoices = [];
     private IReadOnlyList<MeshSyncAccess> _openingSync = [];
     private MeshPeerRecord? _reviewedPeer;
@@ -46,14 +47,13 @@ public sealed partial class MeshPage : ICuiActionDispatcher
         _overlay.SetBindingContext(_dialog);
         _overlay.SetActionDispatcher(this);
         _overlay.BindAuthoredControl("mesh-name", _ => _name);
-        _overlay.BindAuthoredControl("mesh-icon", _ => _icon);
+        SetIcon(MeshDeviceClass.Desktop);
         _dialog.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == "SyncIndex") _dialog.Set("SyncChosen", SelectedSyncItem() != null);
         };
         ClearSyncChoice();
         _overlay.BindAuthoredControl("mesh-offer", _ => _offer);
-        _overlay.BindChoiceIcons(_icon, value => value is MeshDeviceClass kind ? "icon:" + MeshHavenScene.IconFor(kind) : null);
         foreach (var grant in Permissions) _dialog.Set(grant.Field, false);
         foreach (var scope in Enum.GetValues<MeshSyncScope>()) _dialog.Set("Sync" + scope, false);
         _dialog.Set("Open", false);
@@ -77,6 +77,23 @@ public sealed partial class MeshPage : ICuiActionDispatcher
         };
     }
 
+    private void SetIcon(MeshDeviceClass selected)
+    {
+        _selectedIcon = selected;
+        _choosingIcon = false;
+        static string Name(MeshDeviceClass kind) => kind == MeshDeviceClass.Tv ? "TV" : kind.ToString();
+        _dialog.Set("PreviewIcon", "icon:" + MeshHavenScene.IconFor(selected));
+        _dialog.Set("IconLabel", $"Change icon · {Name(selected)}");
+        _dialog.Set("IconChoices", Enum.GetValues<MeshDeviceClass>().Select(kind =>
+            new Dictionary<string, object?>
+            {
+                ["key"] = kind.ToString(),
+                ["label"] = Name(kind),
+                ["source"] = "icon:" + MeshHavenScene.IconFor(kind),
+                ["selected"] = kind == selected
+            }).ToArray());
+    }
+
     private void OpenOptions(Guid? deviceId)
     {
         if (!CanAdmit || _open || _busy || _viewModel.LocalDevice is not { } local) return;
@@ -84,7 +101,7 @@ public sealed partial class MeshPage : ICuiActionDispatcher
         _openingSync = [];
         ClearSyncChoice();
         _device = _previous = null;
-        _confirm = _editing = _joining = false;
+        _confirm = _editing = _joining = _showDetails = _choosingIcon = false;
         _reviewedOffer = null;
         Feedback("");
         if (deviceId is { } id)
@@ -97,10 +114,13 @@ public sealed partial class MeshPage : ICuiActionDispatcher
             var original = _reviewedPeer?.DisplayName ?? local.DisplayName;
             _device = _previous ?? new(id, fingerprint, original, _reviewedPeer?.DeviceClass ?? MeshHavenScene.LocalIcon(local));
             _name.Text = _device.Name;
-            _icon.SelectedItem = _device.Icon;
+            SetIcon(_device.Icon);
             var platform = _reviewedPeer?.Platform ?? (OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid()
                 ? CapabilityPlatform.Linux : local.Platform);
             var who = remote == null ? "This device" : original;
+            _dialog.Set("Tabs", remote == null ? "1fr 1fr" : "1fr 1fr 1fr");
+            _dialog.Set("DetailsColumn", remote == null ? 1 : 2);
+            _dialog.Set("Summary", $"This device · {MeshHavenScene.FormatPlatform(platform)}");
             _dialog.Set("Identity", $"{who} · {MeshHavenScene.FormatPlatform(platform)} · {id.ToString("N")[^6..]}");
             _dialog.Set("Fingerprint", MeshHavenScene.FormatFingerprint(fingerprint));
             _dialog.Set("Peer", remote != null);
@@ -149,18 +169,20 @@ public sealed partial class MeshPage : ICuiActionDispatcher
     {
         var connected = remote.Presence.Connection == MeshConnectionState.Connected;
         _dialog.Set("Connected", connected);
+        _dialog.Set("Disconnected", !connected);
+        _dialog.Set("Summary", $"{MeshHavenScene.FormatStatusLabel(remote.Presence)} · {MeshHavenScene.FormatPlatform(remote.Peer.Platform)} · {remote.Peer.DeviceId.ToString("N")[^6..]}");
         _dialog.Set("ConnectLabel", connected ? "Reconnect" : "Connect");
         var details = new List<string> { MeshHavenScene.FormatStatusLabel(remote.Presence) };
         if (remote.Presence.LastSeenAt is { } at) details.Add($"Last seen {at.LocalDateTime:g}");
         if (remote.Peer.TrustedAt is { } since) details.Add($"Trusted {since.LocalDateTime:g}");
-        if (remote.Peer.LastKnownEndpoint is { Length: > 0 } endpoint) details.Add(endpoint);
+        if (remote.Peer.LastKnownEndpoint is { Length: > 0 } endpoint) details.Add("Address · " + endpoint);
         if (remote.Presence.Activity is { Length: > 0 } activity) details.Add(activity);
         if (connected && remote.Presence.ActiveRemoteTasks > 0) details.Add($"{remote.Presence.ActiveRemoteTasks} active tasks");
         var pending = _viewModel.PendingSyncs.Count(item => item.PeerDeviceId == remote.Peer.DeviceId);
         if (pending > 0) details.Add($"{pending} pending changes");
         if (remote.Presence.Capabilities.Count > 0)
             details.Add("Advertised · " + string.Join(", ", remote.Presence.Capabilities.Select(c => c.Name)));
-        _dialog.Set("Presence", string.Join(" · ", details));
+        _dialog.Set("Presence", string.Join("\n", details));
     }
 
     private void UpdateDialog()
@@ -170,9 +192,11 @@ public sealed partial class MeshPage : ICuiActionDispatcher
         _dialog.Set("Pairing", _device == null);
         _dialog.Set("Normal", !_confirm);
         _dialog.Set("Confirm", _confirm);
+        _dialog.Set("Overview", !_editing && !_showDetails);
+        _dialog.Set("Details", _showDetails);
+        _dialog.Set("IconPicker", _choosingIcon);
         _dialog.Set("Editing", _editing);
         _dialog.Set("ShowSyncPicker", !_editing && _openingSync.Any(item => _dialog.Get("Choose" + item.Scope) is true));
-        _dialog.Set("AccessLabel", _editing ? "Hide access" : "Edit access");
         if (_device != null)
         {
             _dialog.Set("Primary", "Save");
@@ -228,7 +252,7 @@ public sealed partial class MeshPage : ICuiActionDispatcher
         Feedback("");
         try
         {
-            await RunOriginalAsync(token => ApplyOptionAsync(command, token));
+            await RunOriginalAsync(token => ApplyOptionAsync(command, parameter, token));
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -246,17 +270,37 @@ public sealed partial class MeshPage : ICuiActionDispatcher
         }
     }
 
-    private async Task ApplyOptionAsync(string command, CancellationToken token)
+    private async Task ApplyOptionAsync(string command, object? parameter, CancellationToken token)
     {
         switch (command)
         {
             case "mesh.cancel":
                 if (_confirm) _confirm = false;
+                else if (_choosingIcon) _choosingIcon = false;
                 else CloseOptions();
+                return;
+            case "mesh.overview" or "mesh.access" or "mesh.details" when _device != null && !_confirm:
+                if (command == "mesh.access" && _reviewedPeer == null) return;
+                _showDetails = command == "mesh.details";
+                _editing = command == "mesh.access";
+                _choosingIcon = false;
+                ClearSyncChoice();
+                return;
+            case "mesh.icons" when _device != null && !_confirm && !_editing && !_showDetails:
+                _choosingIcon = !_choosingIcon;
+                return;
+            case "mesh.set-icon" when _choosingIcon && _device != null:
+                if (parameter is string key && Enum.TryParse<MeshDeviceClass>(key, out var kind) &&
+                    Enum.IsDefined(kind) && kind.ToString() == key)
+                    SetIcon(kind);
                 return;
             case "mesh.create": _joining = false; return;
             case "mesh.use": _joining = true; _reviewedOffer = null; return;
-            case "mesh.paste": await PastePairingOfferAsync(token); break;
+            case "mesh.paste":
+                await PastePairingOfferAsync(token);
+                if (_viewModel.HasError) Feedback(_viewModel.Status);
+                else if (string.IsNullOrWhiteSpace(_offer.Text)) Feedback("Copy an offer on the other device first.");
+                return;
             case "mesh.renew": await _viewModel.CreatePairingOfferAsync(token); break;
             case "mesh.primary" when _device == null && !_joining:
                 if (_viewModel.ActivePairingOffer is { } offer && offer.ExpiresAt > DateTimeOffset.UtcNow)
@@ -282,11 +326,10 @@ public sealed partial class MeshPage : ICuiActionDispatcher
                 if (!_viewModel.HasError) CloseOptions();
                 break;
             case "mesh.primary" when _device != null && !_confirm:
-                if (_icon.SelectedItem is not MeshDeviceClass kind) { Feedback("Choose an icon."); return; }
                 var changes = Permissions.Where(p => _reviewedPeer != null &&
                     (_reviewedPeer.AllowedRemoteCapabilities ?? []).Contains(p.Key, StringComparer.OrdinalIgnoreCase) != (_dialog.Get(p.Field) is true))
                     .ToDictionary(p => p.Key, p => _dialog.Get(p.Field) is true);
-                await _viewModel.SaveOptionsAsync(_device with { Name = _name.Text ?? "", Icon = kind },
+                await _viewModel.SaveOptionsAsync(_device with { Name = _name.Text ?? "", Icon = _selectedIcon },
                     _previous, _reviewedPeer, changes, SyncChanges(), token);
                 if (!_viewModel.HasError) CloseOptions();
                 break;
@@ -302,12 +345,11 @@ public sealed partial class MeshPage : ICuiActionDispatcher
                     case "mesh.connect": await _viewModel.ConnectAsync(peer.DeviceId, token); break;
                     case "mesh.file": await FileSendAsync(peer.DeviceId, token); break;
                     case "mesh.clipboard": await ClipboardSendAsync(peer.DeviceId, token); break;
-                    case "mesh.access": ClearSyncChoice(); _editing = !_editing; return;
                     case "mesh.revoke": ClearSyncChoice(); _confirm = true; return;
                     case "mesh.sync-chat": await ChooseSyncAsync(peer, MeshSyncScope.Chat, token); return;
                     case "mesh.sync-files": await ChooseSyncAsync(peer, MeshSyncScope.Files, token); return;
                     case "mesh.sync-settings": await ChooseSyncAsync(peer, MeshSyncScope.Settings, token); return;
-                    case "mesh.sync-now" when !_editing && !_confirm && SelectedSyncItem() is { } selected:
+                    case "mesh.sync-now" when !_editing && !_showDetails && !_confirm && SelectedSyncItem() is { } selected:
                         ClearSyncChoice();
                         Feedback("Syncing…");
                         var status = await _viewModel.SyncNowAsync(peer, selected, token);

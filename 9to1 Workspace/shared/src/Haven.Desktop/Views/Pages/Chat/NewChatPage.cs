@@ -168,7 +168,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         IConversationProductionRepository? conversationProduction = null,
         bool enableFreshChatTemporaryLifecycle = false,
         HomeModelSelectionSource? homeModels = null,
-        CakeOS.Cui.Themes.CuiThemePreferenceContext? interfaceTheme = null)
+        CakeOS.Cui.Themes.CuiThemePreferenceContext? interfaceTheme = null,
+        ISpeechOutputService? speechOutput = null,
+        ICallCoordinator? callCoordinator = null)
     {
         _bus = bus;
         _conversations = conversations;
@@ -199,6 +201,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         TrackUnpublishedFreshChat(_conversation);
 
         _scene = new ChatHavenScene(_genUiNativeResolver, interfaceTheme);
+        _speechOutput = speechOutput;
+        _speechCallOwner = callCoordinator;
+        _scene.SetReadingState(_speechOutput?.IsAvailable == true, null);
         AutomationProperties.SetAutomationId(this, "HavenNativeChatPage");
         AutomationProperties.SetName(this, "9to1-native Chat page");
         Scene = new HavenSceneControl(new HavenAvaloniaImageResolver(), _genUiNativeResolver)
@@ -3518,6 +3523,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             return;
         switch (request.Action)
         {
+            case ChatMessageAction.ReadAloud:
+                await ReadResponseAsync(message);
+                break;
             case ChatMessageAction.Copy:
                 if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard) await AwaitChatOriginalAsync(clipboard.SetTextAsync(message.Content));
                 break;

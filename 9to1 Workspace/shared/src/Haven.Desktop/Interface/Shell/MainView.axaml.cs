@@ -1059,7 +1059,9 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
             _customTemplate,
             Haven.Desktop.App.Services?.GetService<IMessageAttachmentService>(),
             Haven.Desktop.App.Services?.GetService<IConversationProductionRepository>(),
-            enableFreshChatTemporaryLifecycle: true);
+            enableFreshChatTemporaryLifecycle: true,
+            speechOutput: App.Services?.GetService<ISpeechOutputService>(),
+            callCoordinator: _callCoordinator);
         if (_canonicalSpaceRoutes?.BindOriginalFrame is not null)
             page.ConfigureTaskWorkspaceNavigation(OpenOriginalTaskWorkspaceAsync);
         page.BindOriginalSavedOrganisationHost(OrganiseMountedOriginalConversationAsync);

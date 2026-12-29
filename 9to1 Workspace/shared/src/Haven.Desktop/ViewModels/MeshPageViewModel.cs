@@ -10,7 +10,8 @@ namespace Haven.Desktop.ViewModels;
 /// <summary>Presentation model for trusted Mesh devices, pairing, sharing and remote assistants.</summary>
 public sealed class MeshPageViewModel : ObservableObject, IDisposable
 {
-    private static readonly JsonSerializerOptions PairingJson = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+    // A single line survives clipboard transfer through ordinary single-line fields.
+    private static readonly JsonSerializerOptions PairingJson = new(JsonSerializerDefaults.Web);
     private readonly MeshCoordinator _mesh;
     private readonly string? _profileId;
     private readonly IMeshSelectedFileOwner? _files;

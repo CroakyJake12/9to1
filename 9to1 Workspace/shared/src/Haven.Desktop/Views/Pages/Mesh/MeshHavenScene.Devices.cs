@@ -12,7 +12,9 @@ internal sealed partial class MeshHavenScene
         MeshDeviceClass.Laptop => "mesh-laptop",
         MeshDeviceClass.Phone => "mesh-phone",
         MeshDeviceClass.Tablet => "mesh-tablet",
-        MeshDeviceClass.Desktop or MeshDeviceClass.Tv => "monitor",
+        MeshDeviceClass.Desktop => "monitor",
+        MeshDeviceClass.Tv => "mesh-tv",
+        MeshDeviceClass.Headset => "mesh-headset",
         _ => "devices-network"
     };
 

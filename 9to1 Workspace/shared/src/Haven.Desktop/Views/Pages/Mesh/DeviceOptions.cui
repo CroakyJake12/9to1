@@ -1,4 +1,7 @@
 <Cui id="mesh-options" product="9-1" version="1">
+  <Actions>
+    <Action name="ChooseDeviceIcon" command="mesh.set-icon" parameter="{Binding icon.key}" />
+  </Actions>
   <Theme Name="user_preference">
     <Page AccessibleName="Mesh and devices" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
       <Container Type="Overlay">
@@ -6,7 +9,7 @@
         <Container Type="Overlay" IsVisible="{Binding Open, fallback=false}">
           <Button id="mesh-backdrop" Action="mesh.cancel" AccessibleName="Dismiss" Background="#66000000"
                   HorizontalAlignment="Stretch" VerticalAlignment="Stretch" BorderWidth="0" CornerRadius="0" />
-          <Container id="mesh-panel" Type="Grid" RowSizes="Auto 1fr Auto" ColumnSizes="1fr" MaxHeight="638" MaxWidth="480"
+          <Container id="mesh-panel" Type="Grid" RowSizes="Auto 1fr Auto" ColumnSizes="1fr" MaxHeight="668" MaxWidth="500"
                      VerticalAlignment="Center" Margin="14" Padding="22 18" CellGap="14" CornerRadius="22"
                      Background="{Resource CuiPopupSurfaceBrush}" IsEnabled="{Binding Idle, fallback=true}">
             <Container Type="Grid" ColumnSizes="1fr Auto">
@@ -25,7 +28,8 @@
                 </Container>
                 <Text Text="{Binding PairHint}" TextWrapping="Wrap" />
                 <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsVisible="{Binding Joining}">
-                  <Input id="mesh-offer" Type="Text" AccessibleName="Pairing offer" PlaceholderText="Paste the offer here" />
+                  <Input id="mesh-offer" Type="Text" AccessibleName="Pairing offer" PlaceholderText="Paste the offer here"
+                         AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="86" MinHeight="40" />
                   <Button Action="mesh.paste" Column="1" Content="Paste" />
                 </Container>
                 <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding ShowOffer}" Padding="14" CornerRadius="16" Background="{Resource CuiWorkspaceBrush}">
@@ -39,26 +43,52 @@
                 <Text Text="{Binding Nearby}" IsVisible="{Binding Discovered}" TextWrapping="Wrap" FontSize="12" />
               </Container>
 
-              <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding Device}">
-                <Text Text="{Binding Identity}" TextWrapping="Wrap" FontSize="13" FontWeight="600" />
-                <Text Text="Name and icon on this device" FontSize="13" FontWeight="650" />
-                <Container Type="Grid" ColumnSizes="1fr 135" CellGap="8">
-                  <Input id="mesh-name" Type="Text" AccessibleName="Device name" PlaceholderText="Device name" />
-                  <Input id="mesh-icon" Type="Select" AccessibleName="Device icon" Column="1"/>
+              <Container Type="Vertical Stack" CellGap="18" IsVisible="{Binding Device}">
+                <Container Type="Grid" ColumnSizes="{Binding Tabs, fallback=1fr 1fr}" Padding="4" CellGap="3"
+                           Background="{Resource CuiWorkspaceBrush}" CornerRadius="22">
+                  <Button Content="Device" Action="mesh.overview" Selected="{Binding Overview}" SelectionRole="Navigation"
+                          Background="Transparent" BorderWidth="0" CornerRadius="18" Padding="9 6" />
+                  <Button Content="Access" Column="1" Action="mesh.access" IsVisible="{Binding Peer}" Selected="{Binding Editing}"
+                          SelectionRole="Navigation" Background="Transparent" BorderWidth="0" CornerRadius="18" Padding="9 6" />
+                  <Button Content="Details" Column="{Binding DetailsColumn, fallback=1}" Action="mesh.details" Selected="{Binding Details}"
+                          SelectionRole="Navigation" Background="Transparent" BorderWidth="0" CornerRadius="18" Padding="9 6" />
                 </Container>
-                <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Peer}">
-                  <Text Text="{Binding Presence}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                  <Container Type="Wrap" CellGap="6">
-                    <Button Action="mesh.connect" Content="{Binding ConnectLabel}" />
-                    <Button Action="mesh.file" Content="Send file" IsVisible="{Binding Connected}" />
-                    <Button Action="mesh.clipboard" Content="Send clipboard" IsVisible="{Binding Connected}" />
+
+                <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Overview}">
+                  <Text Text="Display name" FontSize="13" FontWeight="650" />
+                  <Container Type="Grid" ColumnSizes="72 1fr" CellGap="10">
+                    <Button Action="mesh.icons" AccessibleName="{Binding IconLabel}" ToolTip="{Binding IconLabel}"
+                            MinHeight="46" CornerRadius="14" Padding="8 6" Selected="{Binding IconPicker}">
+                      <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
+                        <Image Source="{Binding PreviewIcon, fallback=icon:monitor}" Width="25" Height="25" VerticalAlignment="Center" />
+                        <Image Source="icon:chevron-down" Width="13" Height="13" VerticalAlignment="Center" />
+                      </Container>
+                    </Button>
+                    <Input id="mesh-name" Column="1" Type="Text" AccessibleName="Display name"
+                           PlaceholderText="Device name" MinHeight="46" Padding="14 8" CornerRadius="14" FontSize="16" />
                   </Container>
-                  <Text Text="{Binding Allowed}" FontSize="13" TextWrapping="Wrap" />
-                  <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding ShowSyncPicker}">
-                    <Container Type="Wrap" CellGap="6">
-                      <Button Action="mesh.sync-chat" Content="Choose chat" IsVisible="{Binding ChooseChat}" />
-                      <Button Action="mesh.sync-files" Content="Choose file" IsVisible="{Binding ChooseFiles}" />
-                      <Button Action="mesh.sync-settings" Content="Review settings" IsVisible="{Binding ChooseSettings}" />
+                  <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding IconPicker}">
+                    <Repeat Source="{Binding IconChoices}" As="icon" Key="{Binding icon.key}" Panel="Wrap">
+                      <Button Action="ChooseDeviceIcon" AccessibleName="{Binding icon.label}" ToolTip="{Binding icon.label}"
+                              Selected="{Binding icon.selected}" SelectionRole="Navigation" Padding="10" MinHeight="42" MinWidth="44"
+                              Margin="0 0 6 4" CornerRadius="12" BorderWidth="0">
+                        <Image Source="{Binding icon.source}" Width="22" Height="22" IsHitTestVisible="False" />
+                      </Button>
+                    </Repeat>
+                  </Container>
+                  <Text Text="{Binding Summary}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text Text="Only you see this name and icon here." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  <Container Type="Wrap" CellGap="8" IsVisible="{Binding Peer}" Margin="0 6 0 0">
+                    <Button Action="mesh.connect" IconSource="icon:link" Content="Connect" IsVisible="{Binding Disconnected}" CornerRadius="18" />
+                    <Button Action="mesh.file" IconSource="icon:file" Content="Send file" IsVisible="{Binding Connected}" CornerRadius="18" />
+                    <Button Action="mesh.clipboard" IconSource="icon:paste" Content="Send clipboard" IsVisible="{Binding Connected}" CornerRadius="18" />
+                  </Container>
+                  <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding ShowSyncPicker}" Margin="0 10 0 0">
+                    <Text Text="Sync one item" FontWeight="700" FontSize="15" />
+                    <Container Type="Wrap" CellGap="8">
+                      <Button Action="mesh.sync-chat" IconSource="icon:chat" Content="Chat" IsVisible="{Binding ChooseChat}" CornerRadius="18" />
+                      <Button Action="mesh.sync-files" IconSource="icon:file" Content="File" IsVisible="{Binding ChooseFiles}" CornerRadius="18" />
+                      <Button Action="mesh.sync-settings" IconSource="icon:settings" Content="Settings" IsVisible="{Binding ChooseSettings}" CornerRadius="18" />
                     </Container>
                     <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding ReviewSync}">
                       <Text Text="{Binding SyncReview}" FontSize="13" TextWrapping="Wrap" />
@@ -67,11 +97,12 @@
                       <Button Action="mesh.sync-now" Content="Sync now" HorizontalAlignment="Left" IsEnabled="{Binding SyncChosen}" />
                     </Container>
                   </Container>
-                  <Button Action="mesh.access" Content="{Binding AccessLabel}" HorizontalAlignment="Left" />
-                  <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding Editing}" Background="{Resource CuiWorkspaceBrush}" Padding="12" CornerRadius="16">
-                    <Text Text="Sync with this device" FontWeight="650" FontSize="13" />
-                    <Text Text="Choose a direction and what to share. Save access, then select one item to sync."
-                          FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+
+                <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding Editing}">
+                    <Text Text="Sync permissions" FontWeight="700" FontSize="15" />
+                    <Text Text="Choose what you can send or receive. Both devices must agree."
+                          FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Margin="0 0 0 6" />
                     <Container Type="Grid" ColumnSizes="1fr Auto" IsEnabled="{Binding CanEditDirections}">
                       <Text Text="Send changes" VerticalAlignment="Center" TextWrapping="Wrap" />
                       <Input Type="Switch" Column="1" AccessibleName="Send changes" Checked="{Binding AllowShare, Mode=TwoWay}" />
@@ -81,11 +112,11 @@
                       <Input Type="Switch" Column="1" AccessibleName="Receive changes" Checked="{Binding AllowAccept, Mode=TwoWay}" />
                     </Container>
                     <Container Type="Grid" ColumnSizes="1fr Auto" IsEnabled="{Binding CanEditChat}">
-                      <Text Text="Chat · General chat text copies" VerticalAlignment="Center" TextWrapping="Wrap" />
+                      <Text Text="Chat · Text only" VerticalAlignment="Center" TextWrapping="Wrap" />
                       <Input Type="Switch" Column="1" AccessibleName="Sync chat" Checked="{Binding SyncChat, Mode=TwoWay}" />
                     </Container>
                     <Container Type="Grid" ColumnSizes="1fr Auto" IsEnabled="{Binding CanEditFiles}">
-                      <Text Text="Files · One copy up to 512 KiB" VerticalAlignment="Center" TextWrapping="Wrap" />
+                      <Text Text="Files · Up to 512 KiB" VerticalAlignment="Center" TextWrapping="Wrap" />
                       <Input Type="Switch" Column="1" AccessibleName="Sync files" Checked="{Binding SyncFiles, Mode=TwoWay}" />
                     </Container>
                     <Container Type="Grid" ColumnSizes="1fr Auto" IsEnabled="{Binding CanEditSettings}">
@@ -93,12 +124,14 @@
                       <Input Type="Switch" Column="1" AccessibleName="Sync settings" Checked="{Binding SyncSettings, Mode=TwoWay}" />
                     </Container>
                     <Text Text="{Binding MissingSyncText}" IsVisible="{Binding MissingSync}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                    <Text Text="File copies go to the Mesh inbox. Use Send file for larger files."
+                    <Text Text="Only the item you select is sent. File copies go to the Mesh inbox."
                           FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                    <Text Text="Transfers and remote access" FontWeight="650" FontSize="13" />
+                </Container>
+                <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding Editing}">
+                    <Text Text="Other permissions" FontWeight="700" FontSize="15" Margin="0 4 0 4" />
                     <Container Type="Grid" ColumnSizes="1fr Auto">
-                      <Text Text="Receive files" VerticalAlignment="Center" TextWrapping="Wrap" />
-                      <Input Type="Switch" Column="1" AccessibleName="Receive files" Checked="{Binding AllowFiles, Mode=TwoWay}" />
+                      <Text Text="Receive direct file transfers" VerticalAlignment="Center" TextWrapping="Wrap" />
+                      <Input Type="Switch" Column="1" AccessibleName="Receive direct file transfers" Checked="{Binding AllowFiles, Mode=TwoWay}" />
                     </Container>
                     <Container Type="Grid" ColumnSizes="1fr Auto">
                       <Text Text="Receive clipboard items" VerticalAlignment="Center" TextWrapping="Wrap" />
@@ -120,11 +153,21 @@
                       <Text Text="Use device controls" VerticalAlignment="Center" TextWrapping="Wrap" />
                       <Input Type="Switch" Column="1" AccessibleName="Use device controls" Checked="{Binding AllowActions, Mode=TwoWay}" />
                     </Container>
+                </Container>
+
+                <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding Details}">
+                  <Text Text="{Binding Identity}" TextWrapping="Wrap" FontSize="16" FontWeight="700" />
+                  <Text Text="{Binding Presence}" IsVisible="{Binding Peer}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text Text="{Binding Allowed}" IsVisible="{Binding Peer}" FontSize="13" TextWrapping="Wrap" />
+                  <Container Type="Vertical Stack" CellGap="6" Padding="14" Background="{Resource CuiWorkspaceBrush}" CornerRadius="14">
+                    <Text Text="Device fingerprint" FontWeight="650" FontSize="13" />
+                    <Text Text="{Binding Fingerprint}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+                  </Container>
+                  <Container Type="Wrap" CellGap="10" IsVisible="{Binding Peer}">
+                    <Button Action="mesh.connect" Content="{Binding ConnectLabel}" />
+                    <Button Action="mesh.revoke" Content="Revoke trust…" />
                   </Container>
                 </Container>
-                <Text Text="Device fingerprint" FontWeight="650" FontSize="13" />
-                <Text Text="{Binding Fingerprint}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
-                <Button Action="mesh.revoke" Content="Revoke trust…" IsVisible="{Binding Peer}" HorizontalAlignment="Left" />
               </Container>
               <Text Text="{Binding Warning}" IsVisible="{Binding Confirm}" TextWrapping="Wrap" />
             </Container>
@@ -132,8 +175,8 @@
             <Container Type="Vertical Stack" Row="2" CellGap="10">
               <Text Text="{Binding Feedback}" IsVisible="{Binding HasFeedback}" TextWrapping="Wrap" Role="status" MaxHeight="75" />
               <Container Type="Horizontal Stack" CellGap="8" HorizontalAlignment="Right">
-                <Button Action="mesh.cancel" Content="Cancel" BorderWidth="0" Background="Transparent" />
-                <Button id="mesh-primary" Action="mesh.primary" Content="{Binding Primary}" AccentRole="Primary" IsVisible="{Binding Normal}" />
+                <Button Action="mesh.cancel" Content="Cancel" CornerRadius="18" BorderWidth="0" Background="Transparent" />
+                <Button id="mesh-primary" Action="mesh.primary" Content="{Binding Primary}" CornerRadius="18" Padding="18 8" AccentRole="Primary" IsVisible="{Binding Normal}" />
                 <Button id="mesh-revoke-confirm" Action="mesh.confirm" Content="Revoke trust" AccentRole="Negative" IsVisible="{Binding Confirm}" />
               </Container>
             </Container>

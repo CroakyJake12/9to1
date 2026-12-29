@@ -14,7 +14,8 @@ public enum ChatTranscriptAction
     Branch,
     Sources,
     Delete,
-    Forget
+    Forget,
+    ChooseModel
 }
 
 /// <summary>Original row identity retained for owner-specific actions, search and code blocks.</summary>
@@ -110,6 +111,8 @@ public sealed record ChatTranscriptMessage(
 {
     public IChatTranscriptRow? OriginalRow { get; init; }
     public string? ActivityStatus { get; init; }
+    public bool ReadingAloud { get; init; }
+    public bool OfferModelChoice { get; init; }
     /// <summary>Explicit public progress text, separate from the answer, stages and action log.</summary>
     public string? AssistantUpdates { get; init; }
 

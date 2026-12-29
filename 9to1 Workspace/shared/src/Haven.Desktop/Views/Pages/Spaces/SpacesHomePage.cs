@@ -168,6 +168,26 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
         AutomationProperties.SetAutomationId(this, "SpacesHomePage");
         AutomationProperties.SetName(this, "Spaces Home");
         Content = _host;
+        if (_selectorPreferences != null) _selectorPreferences.Changed += OnSavedSelectorChanged;
+    }
+
+    private void OnSavedSelectorChanged(SpacesSelectorPreferences owner)
+    {
+        if (_selectorPreferences?.IsSameProfile(owner) != true) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            lock (_gate)
+            {
+                if (!_active || _work.IsRetiring || _homeCloseLease != null) return;
+                var generation = _generation;
+                _ = RunHomeOriginal(async original =>
+                {
+                    original.BindPublicationGuard(() => IsCurrent(generation));
+                    using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(this);
+                    await original.AwaitAsync(LoadSelectorPreferenceAsync(original.Token)).ConfigureAwait(false);
+                });
+            }
+        });
     }
 
     public CuiDocument Document { get; }
@@ -1189,6 +1209,7 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
         lock (_gate) { _active = false; _generation++; }
         _sidebarMotion.Dispose();
         RetireTaskSidebar();
+        if (_selectorPreferences != null) _selectorPreferences.Changed -= OnSavedSelectorChanged;
         _controller.StateChanged -= OnControllerStateChanged;
         _bindings.PropertyChanged -= OnBindingsPropertyChanged;
         try { return _hostClose ??= _host.CloseOriginalAsync(); }
