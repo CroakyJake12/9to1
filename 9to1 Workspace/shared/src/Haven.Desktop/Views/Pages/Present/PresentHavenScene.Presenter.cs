@@ -42,6 +42,7 @@ internal sealed partial class PresentHavenScene
     // visible. Record only the final breakpoint; authoring reparent and
     // remembered drawer state settle when the owner really returns to editing.
     private bool? _presenterPendingNarrowLayout;
+    private bool _restoreExportAfterPresenter;
     private Container _presenterNotesViewport = null!;
     private Guid? _presenterNoteSlideId;
     private bool IsPrivatePresenterDisplayed => PresenterHost is not null && WorkspaceHost is not null &&
@@ -262,6 +263,21 @@ internal sealed partial class PresentHavenScene
 
     public void SetPresenterVisible(bool visible)
     {
+        var wasVisible = PresenterHost.GetValue<HavenVisibility>(HavenProperties.Visibility) == HavenVisibility.Visible;
+        if (visible && !wasVisible)
+        {
+            // Export is a sibling overlay of the authored canvas, so a private
+            // presenter must explicitly suspend it. Capture once per actual
+            // entry, not on each timer, animation or slide frame.
+            _restoreExportAfterPresenter = ExportPanel is not null &&
+                ExportPanel.GetValue<HavenVisibility>(HavenProperties.Visibility) == HavenVisibility.Visible;
+            if (_restoreExportAfterPresenter)
+            {
+                ExportScopeSelect.IsExpanded = false;
+                ExportFormatSelect.IsExpanded = false;
+                ExportPanel!.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+            }
+        }
         PresenterHost.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         SlideCanvas.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Collapsed : HavenVisibility.Visible);
         if (visible)
@@ -293,6 +309,15 @@ internal sealed partial class PresentHavenScene
             if (NotesPane is not null) NotesPane.SetValue(HavenProperties.Visibility, _notesVisible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
             if (StatusBar is not null) StatusBar.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
             ApplyWorkspaceColumns();
+            if (wasVisible)
+            {
+                // Restore the same retained controls, including range, report
+                // and body scroll, rather than reopening/resetting the editor.
+                if (!_disposed && _restoreExportAfterPresenter && ExportPanel is not null &&
+                    WorkspaceHost.GetValue<HavenVisibility>(HavenProperties.Visibility) == HavenVisibility.Visible)
+                    ExportPanel.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
+                _restoreExportAfterPresenter = false;
+            }
         }
     }
 

@@ -1184,13 +1184,14 @@ internal sealed partial class PresentHavenScene
     // the page then opens the format picker for the scoped snapshot.
     private void BuildExportPanel()
     {
-        // A stage-contained overlay above the narrow rail/inspector drawers
-        // but below the private presenter. The actual available stage height,
-        // not an arbitrary 720px panel, owns the scroll viewport.
+        // Use the complete authored stage viewport, not only the paper row.
+        // The Notes and status rows must not reduce the export scroll body.
+        // Private presenter ownership suspends this overlay until editing resumes.
         ExportPanel = OverlayPanel("Present.ExportPanel", 280);
         ExportPanel.Layout = HavenLayout.Grid;
         ExportPanel.Columns = "1fr";
         ExportPanel.Rows = "Auto 1fr Auto";
+        ExportPanel.GridTrackExtent = HavenGridTrackExtent.Viewport;
         ExportPanel.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Stretch);
         ExportPanel.SetValue(HavenProperties.Margin, HavenThickness.Parse("12px 12px 12px 0px"));
         ExportPanel.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
@@ -1251,7 +1252,7 @@ internal sealed partial class PresentHavenScene
             ExportWithScopeRequested?.Invoke(scope, from, to, _exportIncludeNotes);
         }));
         ExportPanel.Add(footer);
-        CanvasOverlay.Add(ExportPanel);
+        StageHost.Add(ExportPanel);
     }
 
     private (string Scope, int From, int To) ReadExportScope()
@@ -1267,7 +1268,10 @@ internal sealed partial class PresentHavenScene
 
     public void SetExportPanelVisible(bool visible)
     {
-        if (ExportPanel is null) return;
+        if (_disposed || ExportPanel is null) return;
+        if (visible && PresenterHost is not null &&
+            PresenterHost.GetValue<HavenVisibility>(HavenProperties.Visibility) == HavenVisibility.Visible) return;
+        if (!visible) _restoreExportAfterPresenter = false;
         if (visible && ExportPanel.GetValue<HavenVisibility>(HavenProperties.Visibility) != HavenVisibility.Visible)
             _exportBody.ScrollY = 0;
         if (visible && StatisticsDocument is { } document)

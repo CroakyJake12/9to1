@@ -75,7 +75,9 @@ public sealed partial class PresentPage
         _route.VariantArchiveRequested -= OnVariantArchiveRequested;
         _route.VariantCompareRequested -= OnVariantCompareRequested;
         _route.VariantMergeRequested -= OnVariantMergeRequested;
-        StopTransitionPreview();
+        // Retirement owns timer/session cleanup, not a new publication into
+        // the authoring scene after original work has been sealed.
+        StopTransitionPreview(restoreAuthoring: false);
         DisposePresenterPlayback();
     }
 
@@ -105,15 +107,15 @@ public sealed partial class PresentPage
         _transitionPreviewTimer.Start();
     });
 
-    private void OnTransitionPreviewStopRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(StopTransitionPreview);
+    private void OnTransitionPreviewStopRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() => StopTransitionPreview());
 
-    private void StopTransitionPreview()
+    private void StopTransitionPreview(bool restoreAuthoring = true)
     {
         _transitionPreviewTimer?.Stop();
         _transitionPreviewTimer = null;
         if (_transitionPreviewSession is null) return;
         _transitionPreviewSession = null;
-        PublishOriginalPresentSource(() => _route.SetPresenterVisible(false));
+        if (restoreAuthoring) PublishOriginalPresentSource(() => _route.SetPresenterVisible(false));
     }
 
 
