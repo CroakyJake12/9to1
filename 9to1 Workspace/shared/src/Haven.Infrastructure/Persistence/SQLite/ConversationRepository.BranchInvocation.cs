@@ -56,7 +56,11 @@ public sealed partial class ConversationRepository
 
         var current = await GetCurrentBranchIdAsync(connection, transaction, actual.Id, cancellationToken).ConfigureAwait(false);
         if (current != intent.BranchId) return new(null, PersistedChatInputRefusal.BranchChanged);
-        if (intent.ExpectedComposerOptions is { } options && options != await ReadComposerOptionsAsync(
+        // An older caller without a receipt can only describe a branch with
+        // no saved preferences. Never ignore an explicit choice in another view.
+        var expectedOptions = intent.ExpectedComposerOptions ??
+            ConversationComposerOptions.Initial(actual.Id, intent.BranchId);
+        if (expectedOptions != await ReadComposerOptionsAsync(
             connection, transaction, actual.Id, intent.BranchId, cancellationToken).ConfigureAwait(false))
             return new(null, PersistedChatInputRefusal.ComposerOptionsChanged);
         if (intent.Coordination is { } coordination)
