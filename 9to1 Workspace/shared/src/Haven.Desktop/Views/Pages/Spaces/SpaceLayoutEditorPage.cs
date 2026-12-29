@@ -511,7 +511,10 @@ internal sealed class SpaceLayoutEditorPage : UserControl, IDisposable
             }
             else
             {
-                _space = await _registry.SetLayoutAsync(_space.Id, SpaceLayoutEditorAdapter.FromEditor(Editor.Document, _space.LayoutDocument), CancellationToken.None);
+                var observed = _space;
+                var layout = SpaceLayoutEditorAdapter.FromEditor(Editor.Document, observed.LayoutDocument);
+                _space = await _registry.SetObservedActiveLayoutAsync(observed.Id, layout,
+                    observed.Revision, observed.DraftConfigurationRevision, CancellationToken.None);
                 Status.Content = $"Saved {_space.LayoutDocument?.Nodes.Count ?? 0} nodes and {_space.LayoutDocument?.Edges.Count ?? 0} connections.";
             }
         }

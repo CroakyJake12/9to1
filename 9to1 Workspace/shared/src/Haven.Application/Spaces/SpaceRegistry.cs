@@ -552,12 +552,24 @@ public sealed partial class SpaceRegistry
             await SetCurrentSpaceIdAsync(null, cancellationToken).ConfigureAwait(false);
     }
 
-    public Task<SpaceDefinition> SetLayoutAsync(Guid id, SpaceLayoutDocument? layout, CancellationToken cancellationToken = default)
+    public Task<SpaceDefinition> SetLayoutAsync(Guid id, SpaceLayoutDocument? layout, CancellationToken cancellationToken = default) =>
+        SetLayoutCoreAsync(id, layout, null, cancellationToken);
+
+    /// <summary>The retained active-layout editor must present the exact Space and draft revisions
+    /// it observed. Never overwrite a later active configuration or a newly saved Builder draft.</summary>
+    public Task<SpaceDefinition> SetObservedActiveLayoutAsync(Guid id, SpaceLayoutDocument? layout,
+        long expectedRevision, long expectedDraftRevision, CancellationToken cancellationToken = default) =>
+        SetLayoutCoreAsync(id, layout, (expectedRevision, expectedDraftRevision), cancellationToken);
+
+    private Task<SpaceDefinition> SetLayoutCoreAsync(Guid id, SpaceLayoutDocument? layout,
+        (long Revision, long DraftRevision)? expected, CancellationToken cancellationToken)
     {
         if (layout is not null) ValidateLayout(layout);
         return MutateSpaceAsync(id, (space, _) =>
         {
             if (space.IsBuiltIn) throw new InvalidOperationException("Built-in Space graphs are protected.");
+            if (expected is { } observed)
+                DemandActiveReferenceMutation(space, observed.Revision, observed.DraftRevision, forLayout: true);
             return space with { LayoutDocument = CloneLayout(layout), UpdatedAt = _clock() };
         }, cancellationToken);
     }
@@ -668,15 +680,19 @@ public sealed partial class SpaceRegistry
         }, cancellationToken);
     }
 
-    private static void DemandActiveReferenceMutation(SpaceDefinition space, long? expectedRevision, long? expectedDraftRevision)
+    private static void DemandActiveReferenceMutation(SpaceDefinition space, long? expectedRevision, long? expectedDraftRevision,
+        bool forLayout = false)
     {
         if (expectedRevision is { } revision && space.Revision != revision)
             throw new SpaceRevisionConflictException(space.Id, revision, space.Revision);
         if (expectedDraftRevision is { } draftRevision && space.DraftConfigurationRevision != draftRevision)
             throw new SpaceDraftRevisionConflictException(space.Id, draftRevision, space.DraftConfigurationRevision);
-        if (space.IsArchived) throw new InvalidOperationException("Restore this Space before changing sources.");
+        if (space.IsArchived) throw new InvalidOperationException(forLayout
+            ? "Restore this Space before changing its layout." : "Restore this Space before changing sources.");
         if (space.DraftConfiguration is not null)
-            throw new InvalidOperationException("Edit sources in the saved Space Builder draft, or activate it before changing active references.");
+            throw new InvalidOperationException(forLayout
+                ? "Edit the layout in the saved Space Builder draft, or activate it before changing the active layout."
+                : "Edit sources in the saved Space Builder draft, or activate it before changing active references.");
     }
 
     private async Task<SpaceDefinition> MutateSpaceAsync(
