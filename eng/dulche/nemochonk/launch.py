@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import runpy
 import sys
+from typing import NamedTuple
 
 HOME = Path.home()
 ROOT = HOME / ".local/state/9to1/dulche/engines"
@@ -15,18 +16,58 @@ COMPONENTS = HOME / ".local/share/strata/components"
 CONTROL = COMPONENTS / "control/0.1.96"
 ENGINE = COMPONENTS / "shapes/nemochonk/engine/0.1.96-linux-x86_64-cuda-cuda13"
 PYTHON = CONTROL / "python/bin/python3.12"
-MODEL = "mistral-5-nano-gsq-iq3-s"
-PACK = "NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ3_S.gguf"
-PACK_BYTES = 39965122144
-PACK_SHA = "39f1a2f2c07d827973a198e65a7ede995d5e137cf6562e0012c11c0c21276409"
-ENGINE_SHA = "fb063ab5fb1bf69c88d562d40a9f470845aee6a42feb2299efeb8d93f8063f23"
-TOKENIZER = {
-    "chat_template.jinja": "e4e23e1b23855c04f60e1b70371cf91e6d1f925e7e720b816a5df4ec5bcbf093",
-    "merges.txt": "fbb29af5ffc68022ec99acc73d194c4e446d2e8e8942d278c257888a025f6761",
-    "token_type.json": "cf1535b8654973dc25d79657adcdddc5af657d9d0181eb75bea958a1fcf1246a",
-    "tokenizer.json": "7ba85d372ad0faf4ac0ddbe1c3d9ca524d9fb1c9ada33b33d2677cb185cf52e9",
-    "vocab.json": "d672caf0307106d7679a72eeb3dc4b2ed97fbaacd773029725f8e8271a0ebf16",
-}
+
+
+class PinnedCandidateDescriptor(NamedTuple):
+    """Immutable candidate asset pins, not an installed runtime or admission receipt."""
+
+    model_id: str
+    pack_name: str
+    pack_bytes: int
+    pack_sha256: str
+    engine_manifest_sha256: str
+    tokenizer_pins: tuple[tuple[str, str], ...]
+    control_pins: tuple[tuple[str, str], ...]
+
+    def matches_pack_name(self, observed: str) -> bool:
+        return observed == self.pack_name
+
+    def matches_pack_size(self, observed: int) -> bool:
+        return observed == self.pack_bytes
+
+    def matches_pack_sha256(self, observed: str) -> bool:
+        return observed == self.pack_sha256
+
+    def matches_engine_manifest_sha256(self, observed: str) -> bool:
+        return observed == self.engine_manifest_sha256
+
+
+PINNED_CANDIDATE = PinnedCandidateDescriptor(
+    model_id="mistral-5-nano-gsq-iq3-s",
+    pack_name="NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ3_S.gguf",
+    pack_bytes=39965122144,
+    pack_sha256="39f1a2f2c07d827973a198e65a7ede995d5e137cf6562e0012c11c0c21276409",
+    engine_manifest_sha256="fb063ab5fb1bf69c88d562d40a9f470845aee6a42feb2299efeb8d93f8063f23",
+    tokenizer_pins=(
+        ("chat_template.jinja", "e4e23e1b23855c04f60e1b70371cf91e6d1f925e7e720b816a5df4ec5bcbf093"),
+        ("merges.txt", "fbb29af5ffc68022ec99acc73d194c4e446d2e8e8942d278c257888a025f6761"),
+        ("token_type.json", "cf1535b8654973dc25d79657adcdddc5af657d9d0181eb75bea958a1fcf1246a"),
+        ("tokenizer.json", "7ba85d372ad0faf4ac0ddbe1c3d9ca524d9fb1c9ada33b33d2677cb185cf52e9"),
+        ("vocab.json", "d672caf0307106d7679a72eeb3dc4b2ed97fbaacd773029725f8e8271a0ebf16"),
+    ),
+    control_pins=(
+        ("serve/server.py", "fcdfdf92f283631ed0a1d45506085e4f5b51239c9e7ec7efbea267fc44ae45d1"),
+        ("serve/nemochonk_kind.py", "b57984c4b00a0c69678b4f2770b32395a18f75fd4403092b8709405c98f4f948"),
+    ),
+)
+
+# Preserve the existing installer/launcher metadata names.
+MODEL = PINNED_CANDIDATE.model_id
+PACK = PINNED_CANDIDATE.pack_name
+PACK_BYTES = PINNED_CANDIDATE.pack_bytes
+PACK_SHA = PINNED_CANDIDATE.pack_sha256
+ENGINE_SHA = PINNED_CANDIDATE.engine_manifest_sha256
+TOKENIZER = dict(PINNED_CANDIDATE.tokenizer_pins)
 
 
 def check(condition, message):
@@ -45,22 +86,24 @@ def identity(path):
 
 
 def verify_assets(pack, previous=None):
-    check(pack.name == PACK and pack.is_file() and pack.stat().st_size == PACK_BYTES,
+    candidate = PINNED_CANDIDATE
+    check(candidate.matches_pack_name(pack.name) and pack.is_file()
+          and candidate.matches_pack_size(pack.stat().st_size),
           "Choose the complete GSQ-RCO IQ3_S pack")
     receipt = identity(pack)
     # Reuse only a digest bound to the exact registered inode and both timestamps.
     if previous != receipt:
-        check(sha(pack) == PACK_SHA and identity(pack) == receipt, "IQ3_S verification failed")
+        check(candidate.matches_pack_sha256(sha(pack)) and identity(pack) == receipt,
+              "IQ3_S verification failed")
     manifest = ENGINE / "engine-component.json"
-    check(sha(manifest) == ENGINE_SHA, "Strata CUDA engine manifest changed")
+    check(candidate.matches_engine_manifest_sha256(sha(manifest)), "Strata CUDA engine manifest changed")
     for row in json.loads(manifest.read_bytes())["files"]:
         path = ENGINE / row["path"]
         check(path.stat().st_size == row["bytes"] and sha(path) == row["sha256"],
               "Strata CUDA component changed")
-    for name, digest in TOKENIZER.items():
+    for name, digest in candidate.tokenizer_pins:
         check(sha(pack.parent / "tokenizer-serve" / name) == digest, "IQ3_S tokenizer changed")
-    check(sha(CONTROL / "serve/server.py") == "fcdfdf92f283631ed0a1d45506085e4f5b51239c9e7ec7efbea267fc44ae45d1"
-          and sha(CONTROL / "serve/nemochonk_kind.py") == "b57984c4b00a0c69678b4f2770b32395a18f75fd4403092b8709405c98f4f948",
+    check(all(sha(CONTROL / name) == digest for name, digest in candidate.control_pins),
           "Strata control component changed")
     return receipt
 
