@@ -598,7 +598,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         ConfigureInputRouter();
         if (_input?.KeyDown(MapInputKey(e.Key), ToHavenModifiers(e.KeyModifiers)) != true) return;
         if (e.Key is Key.Tab or Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End
-            or Key.Backspace or Key.Delete or Key.Enter
+            or Key.Back or Key.Delete or Key.Enter
             || (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key is Key.A or Key.X or Key.Y or Key.Z))
             RevealFocusedMultilineCaret();
         if (e.Key is Key.Tab or Key.Left or Key.Right or Key.Up or Key.Down)
