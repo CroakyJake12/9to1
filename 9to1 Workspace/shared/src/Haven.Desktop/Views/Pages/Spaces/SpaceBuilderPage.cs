@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Threading;
 using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
@@ -45,6 +46,7 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
     private readonly ICuiSceneReadiness _readiness;
     private readonly CuiSceneHost _host;
     private readonly Grid _contentGrid;
+    private ContentControl? _graphMount;
     private SpaceLayoutEditorPage? _graphEditor;
     private readonly DesktopOriginalWorkLifetime _work;
     private readonly Func<Task, bool>? _queueBack;
@@ -86,7 +88,23 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
         _readiness = readiness ?? throw new ArgumentNullException(nameof(readiness));
         _queueBack = queueBack;
         var document = SpaceBuilderCuiDocument.Load();
-        _host = new CuiSceneHost();
+        var controlRegistry = new CuiControlRegistry();
+        // One retained graph belongs to this Builder, not to an independently
+        // sized panel or an Expert-section instance. The authored scrolling
+        // container supplies its native mount. No graph control is recreated
+        // by a change of Expert section or an ordinary binding refresh.
+        controlRegistry.BindAuthoredControl("space-builder-graph-mount", _ =>
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            if (_graphMount is not null)
+                throw new InvalidOperationException("This Space Builder already owns its authored graph mount.");
+            return _graphMount = new ContentControl
+            {
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                VerticalContentAlignment = VerticalAlignment.Top
+            };
+        });
+        _host = new CuiSceneHost(controlRegistry);
         _work = new(StopAsync, CleanupAsync);
         _bindings = new(() => _controller.State,
             (field, value) => TryEdit(field, value),
@@ -106,9 +124,9 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
             () => _graphContextChoices, () => _graphContextStatus, CanChooseGraphContext, CanInspectSavedFilesReference);
         _controller.StateChanged += OnStateChanged;
         Document = document;
-        _contentGrid = new Grid { RowDefinitions = new RowDefinitions("*,Auto,Auto") };
+        _contentGrid = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
         _contentGrid.Children.Add(_host);
-        Grid.SetRow(_savedFilesReferenceContent, 2);
+        Grid.SetRow(_savedFilesReferenceContent, 1);
         _contentGrid.Children.Add(_savedFilesReferenceContent);
         Content = _contentGrid;
     }
@@ -322,6 +340,20 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
                     try { await original.AwaitAsync(show).ConfigureAwait(false); }
                     catch (Exception error) { original.Capture(show, error); }
                 original.ThrowRetained();
+
+                // The real graph is already retained by this page. Mount it
+                // only after the authored scene has acquired its own ready
+                // control and wired its commands; the loader must not take
+                // custody of the graph's separate native input/retirement.
+                if (show is { IsCompletedSuccessfully: true } && show.Result.State == CuiSceneAvailabilityState.Ready)
+                    await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        original.DemandPublication();
+                        linked.Token.ThrowIfCancellationRequested();
+                        if (_graphMount is not { } mount || _graphEditor is not { } editor || mount.Content is not null)
+                            throw new InvalidOperationException("The original Builder graph or its empty authored mount is unavailable.");
+                        mount.Content = editor;
+                    }).GetTask()).ConfigureAwait(false);
             });
         }
     }
@@ -692,25 +724,18 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
         if (_filesChoicesRevision is { } filesRevision && state.SpaceRevision != filesRevision)
         { _filesChoices = []; _filesChoicesRevision = null; }
         RefreshBindings();
-        if (Dispatcher.UIThread.CheckAccess()) UpdateGraphVisibility(state);
-        else Dispatcher.UIThread.Post(() => UpdateGraphVisibility(state));
     }
 
     private void BuildGraphEditor(SpaceDefinition space)
     {
-        if (_graphEditor is not null) _graphEditor.ContextTargetChanged -= OnGraphContextTargetChanged;
-        _graphEditor?.Dispose();
-        if (_graphEditor is not null) _contentGrid.Children.Remove(_graphEditor);
-        _graphEditor = new SpaceLayoutEditorPage(space, OnGraphDraftChanged)
-        {
-            Height = 460,
-            IsVisible = false
-        };
+        if (_graphEditor is not null)
+            throw new InvalidOperationException("This Space Builder already owns its original graph editor.");
+        // The existing authored vertical scroll measures intrinsic graph
+        // content, including its own canvas minimum and dynamic sample trace.
+        // No finite height is imposed by a second sibling panel.
+        _graphEditor = new SpaceLayoutEditorPage(space, OnGraphDraftChanged);
         _graphEditor.ContextTargetChanged += OnGraphContextTargetChanged;
         InvalidateGraphContextChoices();
-        Grid.SetRow(_graphEditor, 1);
-        _contentGrid.Children.Add(_graphEditor);
-        UpdateGraphVisibility(_controller.State);
     }
 
     internal SpaceLayoutEditorPage? OriginalGraphEditor => _graphEditor;
@@ -874,14 +899,6 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
         }
     }
 
-    private void UpdateGraphVisibility(SpaceBuilderState state)
-    {
-        if (_graphEditor is null) return;
-        _graphEditor.IsVisible = state.EditorView == SpaceBuilderEditorView.Expert &&
-            state.ExpertSection is SpaceBuilderExpertSection.HarnessLogic or
-                SpaceBuilderExpertSection.ModelLogic or SpaceBuilderExpertSection.UserMessageLogic;
-    }
-
     private void RefreshBindings() => _ = RefreshBindingsAsync();
 
     private Task RefreshBindingsAsync()
@@ -941,11 +958,19 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
             {
                 try
                 {
-                    if (_graphEditor is not null) _graphEditor.ContextTargetChanged -= OnGraphContextTargetChanged;
-                    _graphEditor?.Dispose();
+                    if (_graphEditor is { } editor)
+                    {
+                        editor.ContextTargetChanged -= OnGraphContextTargetChanged;
+                        editor.Dispose();
+                        // The authored host has joined its own retirement. Only
+                        // release this same original graph, never another control.
+                        if (_graphMount is { } mount && ReferenceEquals(mount.Content, editor))
+                            mount.Content = null;
+                        _graphEditor = null;
+                    }
+                    _graphMount = null;
                 }
                 catch (Exception error) { failures.Add(error); }
-                finally { _graphEditor = null; }
                 try { RetireSavedFilesReferenceOnUi(); } catch (Exception error) { failures.Add(error); }
                 try { Content = null; } catch (Exception error) { failures.Add(error); }
             }).GetTask()).ConfigureAwait(false);
