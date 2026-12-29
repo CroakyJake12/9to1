@@ -18,6 +18,20 @@
         </Repeat>
         <Text id="connections-status" TextWrapping="Wrap" AccessibleName="Saved model connection status" />
         <Text Text="Use Models and connection setup or the existing service connections panel below to edit and explicitly test connections. Editing and testing are not duplicated in this view." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        <Container Type="Vertical Stack" CellGap="8" Margin="0 8 0 0" IsVisible="{Binding ShowLocalRoutes, fallback=false}">
+          <Text Text="Local provider routes" FontRole="SectionTitle" FontSize="18" FontWeight="750" />
+          <Text Text="Stored or default route metadata only; GPU assignment and endpoint readiness are not verified." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Repeat id="connections-local-route-rows" Source="{Binding LocalRouteRows}" As="row" Key="{Binding row.Id}" Panel="Vertical Stack">
+            <Container Type="Vertical Stack" CellGap="4" Padding="0 6">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                <Text Text="{Binding row.Name}" FontSize="15" FontWeight="700" TextWrapping="Wrap" />
+                <Text Column="1" Text="{Binding row.State}" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
+              </Container>
+              <Text Text="{Binding row.Detail}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+          </Repeat>
+          <Text Text="Use Models → Dulche for the existing local model management workflow. GPU and endpoint changes are not made here." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
       </Container>
     </Page>
   </Theme>

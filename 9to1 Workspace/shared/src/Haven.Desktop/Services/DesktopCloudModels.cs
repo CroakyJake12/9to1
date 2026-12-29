@@ -3,6 +3,7 @@ using Haven.Application;
 using HavenOS.Home;
 using HavenOS.Home.Core;
 using Haven.Core;
+using Haven.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using NineToOne.Cui.AI;
 
@@ -81,12 +82,15 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
     internal sealed record ConnectionOverview(string Id, ConnectionOverviewState State,
         string? Endpoint = null, string? ModelId = null, int? ContextBudget = null);
 
+    internal enum LocalConnectionState { NotRegistered, Missing, Unavailable, Enabled, Disabled }
+    internal sealed record LocalConnectionOverview(string Id, LocalConnectionState State, string? Endpoint = null);
+
     internal enum ConnectionOverviewAvailability { Ready, UnsupportedStore, ActorChanged }
     internal sealed record ConnectionOverviewBatch(ConnectionOverviewAvailability Availability,
-        IReadOnlyList<ConnectionOverview> Rows)
+        IReadOnlyList<ConnectionOverview> Rows, IReadOnlyList<LocalConnectionOverview> LocalRoutes)
     {
         internal static ConnectionOverviewBatch Unavailable(ConnectionOverviewAvailability availability) =>
-            new(availability, Array.Empty<ConnectionOverview>());
+            new(availability, Array.Empty<ConnectionOverview>(), Array.Empty<LocalConnectionOverview>());
     }
 
     private async Task<bool> IsConnectionsOverviewActorCurrentAsync(CancellationToken token)
@@ -132,8 +136,8 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
             revision ??= observed;
         }
 
-        // Only the same three existing native connection owners may be projected.
-        // Remaining store rows never leave this private read-only operation.
+        // Preserve the three existing native cloud connection owners. Only the
+        // narrow device-local allowlist below may also leave this private read.
         var overview = new List<ConnectionOverview>(Ids.Length);
         foreach (var id in Ids)
         {
@@ -179,12 +183,89 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
             overview.Add(new(id, configuration.IsEnabled ? ConnectionOverviewState.Configured :
                 ConnectionOverviewState.Disabled, endpoint, modelId, contextBudget));
         }
-        // The same full actor must still own this historical snapshot when it
-        // returns. The outer Settings page independently re-admits publication.
+        var localRoutes = DescribeLocalRoutes(rows, token);
+        // The same full actor must still own both projections of this historical
+        // snapshot when they return. The outer Settings page re-admits publication.
         if (!await IsConnectionsOverviewActorCurrentAsync(token))
             return ConnectionOverviewBatch.Unavailable(ConnectionOverviewAvailability.ActorChanged);
-        return new(ConnectionOverviewAvailability.Ready, Array.AsReadOnly(overview.ToArray()));
+        return new(ConnectionOverviewAvailability.Ready, Array.AsReadOnly(overview.ToArray()), localRoutes);
     }
+
+    // These are the maintained, explicitly device-local implementations only.
+    // A registry name, a local-looking URL or a Mesh peer is not a local owner.
+    // Configuration defaults and saved rows share one observation; neither is
+    // evidence of a listening endpoint, admitted model, GPU assignment or health.
+    private IReadOnlyList<LocalConnectionOverview> DescribeLocalRoutes(
+        IReadOnlyDictionary<string, ProviderConfiguration> rows, CancellationToken token)
+    {
+        if (_connectionsOverviewActor is not { AccountId: null, OrganisationId: null })
+            return Array.Empty<LocalConnectionOverview>();
+        var registry = services.GetRequiredService<IModelProviderRegistry>();
+        string[] ids = [StrataLoopbackModelProvider.ProviderId, DulcheSocketModelProvider.ProviderId, "llama-cpp"];
+        var routes = new List<LocalConnectionOverview>(ids.Length);
+        foreach (var id in ids)
+        {
+            token.ThrowIfCancellationRequested();
+            var provider = registry.Find(id);
+            var registered = id switch
+            {
+                StrataLoopbackModelProvider.ProviderId => provider is StrataLoopbackModelProvider,
+                DulcheSocketModelProvider.ProviderId => OperatingSystem.IsLinux() && provider is DulcheSocketModelProvider,
+                "llama-cpp" => OperatingSystem.IsLinux() && provider is LlamaCppModelProvider,
+                _ => false
+            };
+            if (!registered || provider is not { IsLocal: true, Kind: ModelProviderKind.OpenAICompatible } || provider.Id != id)
+            {
+                routes.Add(new(id, LocalConnectionState.NotRegistered));
+                continue;
+            }
+            if (!rows.TryGetValue(id, out var configuration))
+            {
+                routes.Add(new(id, LocalConnectionState.Missing));
+                continue;
+            }
+            if (configuration.Id != id || !configuration.IsLocal || configuration.Kind != provider.Kind ||
+                configuration.AllowCloudFallback || configuration.PendingCredential is not null ||
+                configuration.Metadata is null ||
+                configuration.Metadata.Keys.Any(key => string.Equals(key, "connectedProfile", StringComparison.OrdinalIgnoreCase)))
+            {
+                routes.Add(new(id, LocalConnectionState.Unavailable));
+                continue;
+            }
+
+            // Dulche's row is a logical placeholder; llama.cpp also uses an
+            // AF_UNIX peer. Never expose either placeholder or a socket path.
+            // Accept only the canonical local metadata form; this is not a
+            // change to either provider's transport or configuration admission.
+            var valid = id switch
+            {
+                StrataLoopbackModelProvider.ProviderId =>
+                    StrataLoopbackModelProvider.IsAllowedEndpoint(configuration.Endpoint) &&
+                    IsCanonicalLocalEndpoint(configuration.Endpoint, "/v1/"),
+                DulcheSocketModelProvider.ProviderId => configuration.Endpoint == "http://127.0.0.1/",
+                "llama-cpp" => IsCanonicalLocalEndpoint(configuration.Endpoint, "/v1/"),
+                _ => false
+            };
+            if (!valid)
+            {
+                routes.Add(new(id, LocalConnectionState.Unavailable));
+                continue;
+            }
+            routes.Add(new(id, configuration.IsEnabled ? LocalConnectionState.Enabled : LocalConnectionState.Disabled,
+                id == StrataLoopbackModelProvider.ProviderId ? configuration.Endpoint : null));
+        }
+        return Array.AsReadOnly(routes.ToArray());
+    }
+
+    private static bool IsCanonicalLocalEndpoint(string endpoint, string path) =>
+        endpoint is { Length: > 0 and <= 128 } && !UnsafeLabel(endpoint) &&
+        !endpoint.Contains('\\') &&
+        Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) &&
+        uri.Scheme is "http" or "https" &&
+        uri.DnsSafeHost is "127.0.0.1" or "::1" && uri.Port is > 0 and <= 65535 &&
+        uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0 &&
+        uri.AbsolutePath == path && uri.GetLeftPart(UriPartial.Path) == endpoint &&
+        !HavenOS.Apps.Dev.Autonomous.DeveloperWorkforceRedaction.ContainsSecret(endpoint);
 
     private static bool UnsafeLabel(string text) => text.Any(c => char.IsControl(c) ||
         char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format);
