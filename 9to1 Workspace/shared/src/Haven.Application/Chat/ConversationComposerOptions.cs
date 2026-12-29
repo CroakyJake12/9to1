@@ -55,13 +55,17 @@ public sealed record ConversationComposerOptionsChange(Conversation Conversation
     ChatActionMode ActionMode, GenerativeUiResponseMode ResponseMode);
 
 public sealed class ConversationComposerOptionsConflictException() : InvalidOperationException(
-    "The chat or its options changed. Reopen it before saving.") { }
+    "The chat or its options changed. Reopen it to continue.") { }
 
 /// <summary>The original conversation repository owns the compare-and-exchange.
 /// The callback rechecks only the original host and Home actor. It must not
 /// acquire another conversation database lease during the writer transaction.</summary>
 public interface IConversationComposerOptionsRepository
 {
+    Task DemandCurrentComposerOptionsAsync(
+        Conversation chat, ConversationBranch branch, AuthenticatedResourceActor actor,
+        ConversationComposerOptions expected, CancellationToken cancellationToken);
+
     Task<ConversationComposerOptions> CompareExchangeComposerOptionsAsync(
         ConversationComposerOptionsChange change,
         Func<CancellationToken, Task<AuthenticatedResourceActor>> observeOriginalActor,

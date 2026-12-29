@@ -297,7 +297,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     public bool HasStarted => _messages.Count > 0 || _startedTemporaryLifecycle.ContainsKey(_conversation.Id);
     public string ActiveAgentName => _activeAgent?.Name ?? "No Agent (Default)";
     private bool PlanOnly => _activeInstructions.Any(item => item.Name == "Plan" && PromptCatalog.ControlTitle(item) != null);
-    public ChatActionMode EffectiveChatActionMode => PlanOnly ? ChatActionMode.JustChat
+    public ChatActionMode EffectiveChatActionMode => PlanOnly ||
+        _chatOptions is not null && _conversation.Id == _chatOptions.Conversation.Id && CurrentHostedOptions() is null
+        ? ChatActionMode.JustChat
         : _chatActionModeOverride ?? ChatActionMode.AllowBasicActions;
     public bool IsSending => _isSending || LiveNativeTaskResume() is not null;
 
@@ -952,12 +954,14 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 SetProjectionStatus($"{PromptCatalog.DisplayName(instruction)} added.");
                 break;
             case ChatActionMode actionMode:
-                if (CurrentHostedOptions() is not null) throw new InvalidOperationException("Save changes in chat options.");
+                if (_chatOptions is not null && _chatOptions.Conversation.Id == _conversation.Id)
+                    throw new InvalidOperationException("Save changes in chat options.");
                 _chatActionModeOverride = actionMode;
                 SetProjectionStatus($"{ActionModeLabel(actionMode)} for this chat.");
                 break;
             case GenerativeUiResponseMode responseMode:
-                if (CurrentHostedOptions() is not null) throw new InvalidOperationException("Save changes in chat options.");
+                if (_chatOptions is not null && _chatOptions.Conversation.Id == _conversation.Id)
+                    throw new InvalidOperationException("Save changes in chat options.");
                 _chatGenerativeUiResponseModeOverride = responseMode;
                 SetProjectionStatus($"{VisualResponseModeLabel(responseMode)} for this chat.");
                 break;
@@ -1875,12 +1879,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                     originalOptions = CurrentHostedOptions() ?? throw new ConversationComposerOptionsConflictException();
                 }
                 if (originalOptions is { } observed)
-                {
-                    lock (_originalDraftGate)
-                        if (_originalDraftBranches.TryGetValue(originalConversation.Id, out var shown) && shown != observed.Branch.Id)
-                            throw new ConversationComposerOptionsConflictException();
                     await optionsOwner.DemandCurrentAsync(observed, RequireChatOriginal().Token);
-                }
+                else if (_chatOptions?.Conversation.Id == originalConversation.Id)
+                    throw new ConversationComposerOptionsConflictException();
             }));
             if (_conversation.Id != originalConversation.Id || _originalPresentationGeneration != originalGeneration) return;
             if (problem is not null || !ReferenceEquals(originalOptions, CurrentHostedOptions()) ||

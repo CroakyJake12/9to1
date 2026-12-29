@@ -35,6 +35,51 @@ public sealed partial class ConversationRepository : IConversationComposerOption
         return value;
     }
 
+    // The same scoped observation is checked before use and under the
+    // compare-and-exchange write lock, without reading the entire transcript.
+    private static async Task DemandOptionsScopeAsync(SqliteConnection db, SqliteTransaction transaction,
+        Conversation chat, ConversationBranch branch, AuthenticatedResourceActor actor,
+        ConversationComposerOptions expected, CancellationToken cancellationToken)
+    {
+        if (chat is not { Mode: HavenMode.Chat, Kind: ConversationKind.Chat, IsTemporary: false, IsArchived: false } ||
+            !branch.IsCurrent || branch.ConversationId != chat.Id)
+            throw new ConversationComposerOptionsConflictException();
+        await using (var scope = db.CreateCommand())
+        {
+            scope.Transaction = transaction;
+            scope.CommandText = """
+                SELECT c.* FROM conversations c WHERE c.id=$id AND c.is_temporary=0 AND c.is_archived=0
+                AND NOT EXISTS(SELECT 1 FROM conversation_safety_state s WHERE s.conversation_id=c.id AND s.state<>0);
+                """;
+            scope.Parameters.AddWithValue("$id", chat.Id.ToString("D"));
+            var actual = (await ReadConversationsAsync(scope, cancellationToken).ConfigureAwait(false)).SingleOrDefault()
+                ?? throw new ConversationComposerOptionsConflictException();
+            try { ConversationPresentationReader.DemandSameScope(chat, actual); }
+            catch (UnauthorizedAccessException) { throw new ConversationComposerOptionsConflictException(); }
+        }
+        var branches = await ConversationProductionRepository.ReadConversationBranchesAsync(
+            db, transaction, chat.Id, cancellationToken).ConfigureAwait(false);
+        if (branches.SingleOrDefault(item => item.IsCurrent) != branch)
+            throw new ConversationComposerOptionsConflictException();
+        var current = await ReadComposerOptionsAsync(db, transaction, chat.Id, branch.Id, cancellationToken)
+            .ConfigureAwait(false);
+        if (current != expected) throw new ConversationComposerOptionsConflictException();
+        current.DemandOwner(actor, chat.Id, branch.Id);
+    }
+
+    public async Task DemandCurrentComposerOptionsAsync(
+        Conversation chat, ConversationBranch branch, AuthenticatedResourceActor actor,
+        ConversationComposerOptions expected, CancellationToken cancellationToken)
+    {
+        expected.DemandOwner(actor, chat.Id, branch.Id);
+        await ConversationProductionSchema.EnsureAsync(factory, cancellationToken).ConfigureAwait(false);
+        await using var db = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = db.BeginTransaction(deferred: true);
+        await DemandOptionsScopeAsync(db, transaction, chat, branch, actor, expected, cancellationToken)
+            .ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<ConversationComposerOptions> CompareExchangeComposerOptionsAsync(
         ConversationComposerOptionsChange change,
         Func<CancellationToken, Task<AuthenticatedResourceActor>> observeOriginalActor,
@@ -57,33 +102,15 @@ public sealed partial class ConversationRepository : IConversationComposerOption
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (await observeOriginalActor(cancellationToken).ConfigureAwait(false) != change.Actor)
-                throw new UnauthorizedAccessException("The original chat profile changed. Reopen the chat.");
+                throw new ConversationComposerOptionsConflictException();
         }
 
         await DemandActorAsync().ConfigureAwait(false);
         await ConversationProductionSchema.EnsureAsync(factory, cancellationToken).ConfigureAwait(false);
         await using var db = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = db.BeginTransaction(deferred: false);
-        await using (var scope = db.CreateCommand())
-        {
-            scope.Transaction = transaction;
-            scope.CommandText = """
-                SELECT c.* FROM conversations c WHERE c.id=$id AND c.is_temporary=0 AND c.is_archived=0
-                AND NOT EXISTS(SELECT 1 FROM conversation_safety_state s WHERE s.conversation_id=c.id AND s.state<>0);
-                """;
-            scope.Parameters.AddWithValue("$id", chat.Id.ToString("D"));
-            var actual = (await ReadConversationsAsync(scope, cancellationToken).ConfigureAwait(false)).SingleOrDefault()
-                ?? throw new InvalidOperationException("The original chat is unavailable or locked.");
-            ConversationPresentationReader.DemandSameScope(chat, actual);
-        }
-        var branches = await ConversationProductionRepository.ReadConversationBranchesAsync(
-            db, transaction, chat.Id, cancellationToken).ConfigureAwait(false);
-        if (branches.SingleOrDefault(item => item.IsCurrent) != branch)
-            throw new ConversationComposerOptionsConflictException();
-        var current = await ReadComposerOptionsAsync(db, transaction, chat.Id, branch.Id, cancellationToken)
+        await DemandOptionsScopeAsync(db, transaction, chat, branch, change.Actor, expected, cancellationToken)
             .ConfigureAwait(false);
-        current.DemandOwner(change.Actor, chat.Id, branch.Id);
-        if (current != expected) throw new ConversationComposerOptionsConflictException();
 
         await using (var write = db.CreateCommand())
         {
@@ -123,6 +150,11 @@ public sealed partial class ConversationRepository : IConversationComposerOption
 
 public sealed partial class UsageTrackingConversationRepository : IConversationComposerOptionsRepository
 {
+    public Task DemandCurrentComposerOptionsAsync(
+        Conversation chat, ConversationBranch branch, AuthenticatedResourceActor actor,
+        ConversationComposerOptions expected, CancellationToken cancellationToken) =>
+        inner.DemandCurrentComposerOptionsAsync(chat, branch, actor, expected, cancellationToken);
+
     public Task<ConversationComposerOptions> CompareExchangeComposerOptionsAsync(
         ConversationComposerOptionsChange change,
         Func<CancellationToken, Task<AuthenticatedResourceActor>> observeOriginalActor,

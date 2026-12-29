@@ -1091,17 +1091,18 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         }
     }
 
-    private HavenOS.Apps.Spaces.Chat.ChatBranchOptionsOwner CreateOptionsOwner(Func<bool> originalPage)
+    private HavenOS.Apps.Spaces.Chat.ChatBranchOptionsOwner CreateOptionsOwner(
+        Func<HavenOS.Apps.Spaces.Chat.ChatBranchOptions, bool> originalPage)
     {
         var actor = _historyOriginalActor ?? throw new SpacesHistoryAuthorityRefusal("Reopen the original Spaces profile.");
-        return new(_services.GetRequiredService<IConversationRepository>(), actor, token => OnUiAsync(async () =>
+        return new(_services.GetRequiredService<IConversationRepository>(), actor, (target, token) => OnUiAsync(async () =>
         {
-            bool Current() => CanUseModelControls(actor) && originalPage();
-            if (!Current()) throw new UnauthorizedAccessException("Reopen the original chat.");
+            bool Current() => CanUseModelControls(actor) && originalPage(target);
+            if (!Current()) throw new ConversationComposerOptionsConflictException();
             var epoch = _routeEpoch;
             var authority = await ReadHistoryHomeAuthorityAsync(token);
             if (!Current() || epoch != _routeEpoch || authority.Actor != actor)
-                throw new UnauthorizedAccessException("The chat changed before the options were applied.");
+                throw new ConversationComposerOptionsConflictException();
             return authority.Actor;
         }));
     }
@@ -1362,8 +1363,8 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         {
             page.StorageOwner = _services.GetService<SpacesOriginalStoreSetupBackend>();
             page.StorageReviewActor = _historyOriginalActor;
-            page.BindHostedOptions(CreateOptionsOwner(() => ReferenceEquals(_publishedChatRoute?.Page, page) &&
-                ReferenceEquals(_chatPage, page)));
+            page.BindHostedOptions(CreateOptionsOwner(target => ReferenceEquals(_publishedChatRoute?.Page, page) &&
+                ReferenceEquals(_chatPage, page) && page.OwnsHostedOptions(target)));
             page.CanReviewStorage = () =>
             {
                 lock (_gate) return IsPublicationCurrent && ReferenceEquals(_publishedChatRoute?.Page, page);

@@ -11,7 +11,7 @@ public sealed record ChatBranchOptions(Conversation Conversation, ConversationBr
 /// <summary>Both Chat surfaces use the original repository and live Home owner.
 /// A request for All actions only affects the current in-memory selection.</summary>
 public sealed class ChatBranchOptionsOwner(IConversationRepository conversations,
-    AuthenticatedResourceActor actor, Func<CancellationToken, Task<AuthenticatedResourceActor>> observe)
+    AuthenticatedResourceActor actor, Func<ChatBranchOptions, CancellationToken, Task<AuthenticatedResourceActor>> observe)
 {
     public ChatBranchOptions? Read(ConversationPresentationSnapshot? snapshot)
     {
@@ -22,24 +22,23 @@ public sealed class ChatBranchOptionsOwner(IConversationRepository conversations
         return new(snapshot.Conversation, snapshot.CurrentBranch, saved);
     }
 
-    private async Task<AuthenticatedResourceActor> DemandActorAsync(CancellationToken token)
+    private async Task<AuthenticatedResourceActor> DemandActorAsync(ChatBranchOptions original, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (await observe(token).ConfigureAwait(false) != actor)
-            throw new UnauthorizedAccessException("The current profile changed. Reopen this chat.");
+        if (await observe(original, token).ConfigureAwait(false) != actor)
+            throw new ConversationComposerOptionsConflictException();
         return actor;
     }
 
     public async Task DemandCurrentAsync(ChatBranchOptions original, CancellationToken token)
     {
-        await DemandActorAsync(token).ConfigureAwait(false);
+        await DemandActorAsync(original, token).ConfigureAwait(false);
         original.Saved.DemandOwner(actor, original.Conversation.Id, original.Branch.Id);
-        if (conversations is not IConversationPresentationSnapshotRepository reader)
+        if (conversations is not IConversationComposerOptionsRepository reader)
             throw new InvalidOperationException("The saved chat is unavailable.");
-        var current = await reader.ReadCurrentPresentationSnapshotAsync(
-            original.Conversation, original.Branch, token).ConfigureAwait(false);
-        if (current.ComposerOptions != original.Saved) throw new ConversationComposerOptionsConflictException();
-        await DemandActorAsync(token).ConfigureAwait(false);
+        await reader.DemandCurrentComposerOptionsAsync(
+            original.Conversation, original.Branch, actor, original.Saved, token).ConfigureAwait(false);
+        await DemandActorAsync(original, token).ConfigureAwait(false);
     }
 
     public async Task<ChatBranchOptions> SaveAsync(ChatBranchOptions original, ChatActionMode requested,
@@ -58,8 +57,8 @@ public sealed class ChatBranchOptionsOwner(IConversationRepository conversations
         }
         var updated = await writer.CompareExchangeComposerOptionsAsync(
             new(original.Conversation, original.Branch, actor, saved, durable, presentation),
-            DemandActorAsync, token).ConfigureAwait(false);
-        await DemandActorAsync(token).ConfigureAwait(false);
+            ct => DemandActorAsync(original, ct), token).ConfigureAwait(false);
+        await DemandActorAsync(original, token).ConfigureAwait(false);
         updated.DemandOwner(actor, original.Conversation.Id, original.Branch.Id);
         return original with { Saved = updated };
     }

@@ -25,13 +25,7 @@ internal sealed record HostedOptionsPort(
             return null;
         }
         catch (ConversationComposerOptionsConflictException error) { return error.Message; }
-        catch (Exception error) when (error is UnauthorizedAccessException or SpacesHistoryAuthorityRefusal) { return "Reopen the chat with the original profile before changing options."; }
-        catch (Exception error) when (error is InvalidOperationException or IOException or InvalidDataException
-            or System.Data.Common.DbException)
-        {
-            System.Diagnostics.Trace.TraceWarning("Conversation options unavailable ({0}).", error.GetType().Name);
-            return "Couldn’t verify these chat options. Reopen the chat to check its saved settings.";
-        }
+        catch (SpacesHistoryAuthorityRefusal) { return "Reopen the chat with the original profile before changing options."; }
     }
 }
 
@@ -77,8 +71,15 @@ public sealed partial class NewChatPage
     {
         if (_chatOptions is not { } current || _conversation.Id != current.Conversation.Id ||
             _conversation.IsTemporary || !UsesSharedPersistedChatSnapshot(_conversation)) return null;
-        return current;
+        // A fork or regeneration may change the draft owner while keeping
+        // the same conversation and page. Never rebind a stale menu by ID.
+        lock (_originalDraftGate)
+            return _originalDraftBranches.TryGetValue(_conversation.Id, out var shown) &&
+                current.Branch.Id == shown ? current : null;
     }
+
+    internal bool OwnsHostedOptions(ChatBranchOptions expected) =>
+        !IsSafetyLocked && ReferenceEquals(CurrentHostedOptions(), expected);
 
     internal void RetireSessionActionOverride()
     {
@@ -100,19 +101,17 @@ public sealed partial class NewChatPage
     private Task<string?> SaveHostedOptionsAsync(ChatBranchOptions expected, ChatActionMode action,
         GenerativeUiResponseMode response, CancellationToken token)
     {
-        if (_chatOptionsOwner is not { } owner || IsSending || IsSafetyLocked ||
-            !ReferenceEquals(expected, CurrentHostedOptions()))
+        if (_chatOptionsOwner is not { } owner || IsSending || !OwnsHostedOptions(expected))
             return Task.FromResult<string?>("The chat changed. Reopen its options before saving.");
-        lock (_originalSendGate)
-            if (_originalSend is { IsCompleted: false })
-                return Task.FromResult<string?>("Wait for the response to finish before saving.");
+        if (HasAdmittedOriginalSend())
+            return Task.FromResult<string?>("Wait for the response to finish before saving.");
         var target = CaptureOriginalConversationTarget();
         return RunChatOriginalAsync<string?>(() => HostedOptionsPort.AttemptAsync(async () =>
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(RequireChatOriginal().Token, token);
             var updated = await owner.SaveAsync(expected, action, response, linked.Token);
             DemandOriginalChatCurrent();
-            if (target != CaptureOriginalConversationTarget() || !ReferenceEquals(expected, CurrentHostedOptions()))
+            if (target != CaptureOriginalConversationTarget() || !OwnsHostedOptions(expected))
                 throw new ConversationComposerOptionsConflictException();
             _chatOptions = updated;
             _chatActionModeOverride = action;
