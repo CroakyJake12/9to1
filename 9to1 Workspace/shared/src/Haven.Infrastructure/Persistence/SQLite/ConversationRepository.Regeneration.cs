@@ -86,6 +86,17 @@ public sealed partial class ConversationRepository : IOriginalChatReplyRepositor
         if (input != expected.InputVersion || reply != expected.ReplyVersion)
             throw new ConversationComposerOptionsConflictException();
 
+        // Deleting a turn cascades to its assignment receipts. A plain
+        // reply label alone cannot prove that this turn has no worker history.
+        await using (var assignment = db.CreateCommand())
+        {
+            assignment.Transaction = tx;
+            assignment.CommandText = "SELECT 1 FROM chat_assignments WHERE turn_id=$turn LIMIT 1;";
+            assignment.Parameters.AddWithValue("$turn", turn.Id.ToString("D"));
+            if (await assignment.ExecuteScalarAsync(token).ConfigureAwait(false) is not null)
+                throw new ConversationComposerOptionsConflictException();
+        }
+
         await DemandExternalOwnerAsync().ConfigureAwait(false);
         await ConversationProductionRepository.AddVersionCoreAsync(db, tx, target.Reply.Id, branch.Id,
             MessageVersionKind.RecoverySnapshot, reply?.Content ?? target.Reply.Content,
