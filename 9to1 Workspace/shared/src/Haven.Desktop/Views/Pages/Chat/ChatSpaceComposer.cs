@@ -63,10 +63,9 @@ internal sealed class ChatSpaceComposerSource : IChatComposerSource
     public bool CanSend => !Snapshot.IsLoading && !Snapshot.IsSafetyLocked &&
         (IsEditing ? !string.IsNullOrWhiteSpace(Draft) : Snapshot.Composer.CanSend) && _deliveryRefusal?.Invoke() is null;
 
-    // Keep Enter available for a draft-specific refusal, including missing
-    // model or unsaved roster, without starting a request or clearing text.
-    public bool CanSubmit => !Snapshot.IsLoading && !Snapshot.IsSafetyLocked
-        && HasPendingMessage && (!IsSending || ((IChatComposerSource)this).CanQueue);
+    // The shared composer owns the refusal path. A missing model or unsaved
+    // roster is a preflight refusal, not an admitted send of the current draft.
+    public bool CanSubmit => HasPendingMessage && (IsSending ? ((IChatComposerSource)this).CanQueue : CanSend);
     public bool IsEditing => Snapshot.Composer.IsEditing;
 
     private static string ToolChipId(ChatSpaceViewState state, ChatSpaceToolReference tool) =>

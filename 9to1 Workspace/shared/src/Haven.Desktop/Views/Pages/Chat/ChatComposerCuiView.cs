@@ -520,6 +520,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 // A valid Enter without an available command has not invoked
                 // any owner. Keep the draft and leave shutdown unencumbered.
                 _source.ExplainUnavailableSubmit();
+                request.DeclineBeforeDispatch();
                 return ValueTask.CompletedTask;
             case "composer.prefer-steer" when IsActionAvailable(command) == true:
                 return _source.SetPreferredSendMode(TaskFollowUpMode.Steer);
