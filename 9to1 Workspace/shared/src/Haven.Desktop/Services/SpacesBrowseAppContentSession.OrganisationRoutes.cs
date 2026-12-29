@@ -213,7 +213,8 @@ internal sealed partial class SpacesBrowseAppContentSession
     }
 
     private async Task OpenTeamChatOnUiAsync(Guid spaceId, CancellationToken token, Guid? conversationId = null,
-        ChatConversationMode? initialMode = null, string? initialDraft = null)
+        ChatConversationMode? initialMode = null, string? initialDraft = null,
+        NewChatPage? alreadyPreparedOutgoing = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         var home = _spacesPage ?? throw new SpacesWorkspaceActionRefusal("The original Spaces sidebar is unavailable.");
@@ -244,7 +245,8 @@ internal sealed partial class SpacesBrowseAppContentSession
                 throw new SavedConversationUnavailable("The saved Team conversation is unavailable in this Chat Space.", spaceTarget: true);
         }
         var outgoing = _chatPage;
-        if (outgoing is not null) await outgoing.PrepareWorkspaceNavigationAsync();
+        if (outgoing is not null && !ReferenceEquals(outgoing, alreadyPreparedOutgoing))
+            await outgoing.PrepareWorkspaceNavigationAsync();
         var confirmed = await registry.ReadExistingAsync(spaceId, token);
         var finalAuthority = await ReadHistoryHomeAuthorityAsync(token);
         token.ThrowIfCancellationRequested(); DemandAlive();
@@ -263,6 +265,8 @@ internal sealed partial class SpacesBrowseAppContentSession
             _ownedTeamChats.Add(actualPage);
             var navigation = actualPage.BindHostedNavigation();
             actualPage.BindHostedSingleModelReturn(convId => ReturnToSingleModelFromTeamAsync(actualPage, convId));
+            actualPage.BindHostedInitialCoordination((saveWithAdmit, scope) =>
+                ExecuteHostedInitialCoordinationAsync(actualPage, saveWithAdmit, scope));
             acquired = new(actualPage, navigation, confirmed, finalAuthority);
             navigation.Changed += OnTeamNavigationChanged;
             _retainedTeamRoute = acquired;
@@ -273,7 +277,7 @@ internal sealed partial class SpacesBrowseAppContentSession
 
         var route = acquired;
         var page = route.Page;
-        _teamNavigationInFlight = true;
+        Interlocked.Increment(ref _teamNavigationDepth);
         try
         {
             if (!home.TryMountSpaceWorkspace(page))
@@ -297,9 +301,15 @@ internal sealed partial class SpacesBrowseAppContentSession
             await page.ActivateAsync(token);
             if (!created && conversationId is { } switchTarget && route.Navigation.Observe().ConversationId != switchTarget)
             {
-                _teamNavigationInFlight = false;
-                await NavigateTeamChatOnUiAsync(route, switchTarget, null, token);
-                _teamNavigationInFlight = true;
+                var transition = await NavigateTeamChatOnUiAsync(route, switchTarget, null, token, expectedEpoch: epoch);
+                DemandExactTeamTransition(transition, route, selected, finalAuthority, confirmed, switchTarget);
+                epoch = transition.Epoch;
+            }
+            else if (!created && conversationId is null && route.Navigation.Observe().ConversationId is not null)
+            {
+                var transition = await ClearTeamChatToEmptyOnUiAsync(route, token, expectedEpoch: epoch);
+                DemandExactTeamTransition(transition, route, selected, finalAuthority, confirmed, null);
+                epoch = transition.Epoch;
             }
             var receipt = route.Navigation.Observe();
             if (page.Controller.State.Status.Tone == HavenOS.Apps.Spaces.Chat.ChatSpaceStatusTone.Error ||
@@ -311,7 +321,7 @@ internal sealed partial class SpacesBrowseAppContentSession
                 page.Controller.UpdateDraft(initialDraft);
             page.ApplyHostedInitialMode(initialMode);
             await DemandTeamHistoryTargetAsync(route, receipt.ConversationId, selected, epoch, token);
-            PublishTeamNavigation(route, receipt.ConversationId, initial: true);
+            PublishTeamNavigation(route, receipt.ConversationId, initial: true, expectedEpoch: epoch);
             await RefreshSpacesConversationsAsync(token);
         }
         catch (Exception failure)
@@ -329,7 +339,7 @@ internal sealed partial class SpacesBrowseAppContentSession
             }
             throw;
         }
-        finally { _teamNavigationInFlight = false; }
+        finally { Interlocked.Decrement(ref _teamNavigationDepth); }
     }
 
     private ValueTask SwitchModeFromOrdinaryChatAsync(NewChatPage chat, ChatConversationMode mode)
@@ -342,11 +352,32 @@ internal sealed partial class SpacesBrowseAppContentSession
                 throw new SpacesWorkspaceActionRefusal("Finish the active response before switching modes.");
             if (chat.IsTemporary)
                 throw new SpacesWorkspaceActionRefusal("Save this temporary chat locally before switching to Team or Swarm.");
-            Guid? targetConversationId = chat.HasStarted ? chat.ConversationId : null;
-            var initialDraft = !chat.HasStarted ? chat.ComposerInput.Text : null;
-            await WithCurrentEditorPreparationAsync(
-                () => OpenTeamChatOnUiAsync(SpaceRegistry.ChatSpaceId, token, targetConversationId, mode, initialDraft),
-                token);
+            await WithCurrentEditorPreparationAsync(async () =>
+            {
+                await chat.PrepareWorkspaceNavigationAsync();
+                token.ThrowIfCancellationRequested();
+                DemandAlive();
+                if (!ReferenceEquals(_chatPage, chat) || !chat.CanRestoreWorkspace) return;
+                if (chat.IsSending)
+                    throw new SpacesWorkspaceActionRefusal("Finish the active response before switching modes.");
+                if (chat.IsTemporary)
+                    throw new SpacesWorkspaceActionRefusal("Save this temporary chat locally before switching to Team or Swarm.");
+                Guid? targetConversationId = null;
+                if (chat.HasStarted)
+                {
+                    targetConversationId = chat.ConversationId;
+                }
+                else if (chat.HasSavedConversationRoute)
+                {
+                    var saved = await _services.GetRequiredService<IConversationRepository>()
+                        .GetAsync(chat.ConversationId, token);
+                    if (saved is not null && IsTeamHistoryMember(saved, SpaceRegistry.ChatSpaceId))
+                        targetConversationId = saved.Id;
+                }
+                var initialDraft = targetConversationId is null ? chat.ComposerInput.Text : null;
+                await OpenTeamChatOnUiAsync(SpaceRegistry.ChatSpaceId, token, targetConversationId, mode, initialDraft,
+                    alreadyPreparedOutgoing: chat);
+            }, token);
         });
         ObserveQueuedSpaceAction(task);
         return ValueTask.CompletedTask;
@@ -359,11 +390,22 @@ internal sealed partial class SpacesBrowseAppContentSession
             if (!ReferenceEquals(_publishedTeamRoute?.Page, teamPage)) return;
             if (conversationId is { } activeId && teamPage.Controller.HasConversationWork(activeId))
                 throw new SpacesWorkspaceActionRefusal("Finish this Team response before returning to Single Model.");
-            await PrepareMountedTeamDepartureAsync(token);
+            var route = _publishedTeamRoute;
+            var unboundDraft = conversationId is null &&
+                route?.Page.Controller.State is { Conversation: null, Composer.Attachments.Count: 0 } state &&
+                !string.IsNullOrEmpty(state.Composer.Draft)
+                ? state.Composer.Draft
+                : null;
+            await PrepareMountedTeamDepartureAsync(token, allowUnboundDraft: conversationId is null);
             if (conversationId is not { } id)
             {
                 DeactivatePublishedTeamNavigation();
                 await NewConversationOnUiAsync(SpaceRegistry.ChatSpaceId, token);
+                if (unboundDraft is not null && _chatPage is { HasStarted: false } newChat)
+                {
+                    newChat.SetDraft(unboundDraft);
+                    route?.Navigation.ClearUnboundDraftIfMatches(unboundDraft);
+                }
                 return;
             }
             var spaceId = SpaceRegistry.ChatSpaceId;

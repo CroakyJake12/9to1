@@ -87,4 +87,60 @@ public sealed partial class ChatSpaceController
         }
         finally { EndMutation(view); }
     }
+
+    /// <summary>Creates a durable 0-message conversation and its root branch, preserves any
+    /// unsent composer draft, re-reads the branch coordination baseline, and saves the initial
+    /// roster through the existing <see cref="SaveCoordinationAsync"/> path. Validates host
+    /// capability, roster invariants, current empty state, and host admission before creating
+    /// any conversation row.</summary>
+    public async Task<ChatCoordinationSnapshot> SaveInitialCoordinationAsync(AssistantTeam roster,
+        NavigationReceipt? expected = null, Func<CancellationToken, Task>? admit = null,
+        CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(roster);
+        _ = Coordination;
+        var validated = roster.Validate();
+        if (validated.ConversationId is not null)
+            throw new ArgumentException("An unbound roster is required to start a new coordinated chat.", nameof(roster));
+        NavigationReceipt targetExpected;
+        lock (_gate)
+        {
+            targetExpected = expected ?? ObserveNavigation();
+            if (_state.Conversation is not null)
+                throw new InvalidOperationException("Save the roster on the already-open conversation.");
+            if (_state.IsLoading || _composerCreation is not null)
+                throw new InvalidOperationException("Wait for the current chat to finish opening.");
+            if (_state.IsSafetyLocked)
+                throw new InvalidOperationException("This chat is safety-locked.");
+            if (expected is not null && ObserveNavigation() != expected)
+                throw new InvalidOperationException("The Team chat changed before saving its roster.");
+        }
+        var created = await NavigateAsync(null, create: true, targetExpected, admit, token).ConfigureAwait(false);
+        if (created?.ConversationId is not { } conversationId || created.BranchId is not { } branchId)
+            throw new InvalidOperationException(State.Status.Tone == ChatSpaceStatusTone.Error
+                ? State.Status.Message
+                : "The new conversation branch did not open.");
+        if (admit is not null) await admit(token).ConfigureAwait(false);
+        var snapshot = await ReadCoordinationAsync(token).ConfigureAwait(false);
+        if (snapshot.Conversation.Id != conversationId || snapshot.BranchId != branchId)
+            throw new InvalidOperationException("The new conversation branch changed before saving its roster.");
+        if (snapshot.Roster is not null || !snapshot.IsSingleModel)
+            throw new InvalidOperationException("The new conversation already has a saved roster. Refresh it before continuing.");
+        var bound = (validated with { ConversationId = snapshot.Conversation.Id, Revision = 0, CreatedAt = default }).Validate();
+        return await SaveCoordinationAsync(snapshot, bound, token).ConfigureAwait(false);
+    }
+
+    /// <summary>Saves the outgoing conversation draft and resets the hosted view to an empty,
+    /// unpersisted composer without creating a new conversation row.</summary>
+    public async Task<NavigationOutcome> ClearToEmptyHostedAsync(NavigationReceipt expected,
+        Func<CancellationToken, Task> admit, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(admit);
+        try
+        {
+            var receipt = await NavigateAsync(null, create: false, expected, admit, token).ConfigureAwait(false);
+            return receipt is null ? new(null, State.Status.Message) : new(receipt, null);
+        }
+        catch (InvalidOperationException refusal) { return new(null, refusal.Message); }
+    }
 }
