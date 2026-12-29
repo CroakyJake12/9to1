@@ -18,7 +18,8 @@ public sealed partial class TaskRunPermissionAuthority : ITaskRunOriginalIssuedR
                 lease.Owner != sameAdmission.Snapshot.OwnerBinding) return null;
             try { lease.DemandOriginalToolAdmission(); }
             catch (UnauthorizedAccessException) { return null; }
-            var observation = new TaskRunOriginalIssuedRouteConfiguration(sameAdmission, lease.OriginalCapturedRouteConfiguration);
+            var observation = new TaskRunOriginalIssuedRouteConfiguration(sameAdmission, lease.OriginalCapturedRouteConfiguration,
+                lease.OriginalCapturedProviderStoreSnapshot);
             _issuedRouteConfigurations.Add(observation, lease); return observation;
         }
     }
@@ -29,6 +30,7 @@ public sealed partial class TaskRunPermissionAuthority : ITaskRunOriginalIssuedR
             return _issuedRouteConfigurations.TryGetValue(sameObservation, out var original) && original is Lease lease &&
                 ReferenceEquals(sameObservation.OriginalAdmission, sameAdmission) && ReferenceEquals(sameAdmission.Lease, lease) &&
                 sameAdmission.AttemptId == lease.AttemptId && ReferenceEquals(sameObservation.OriginalCapturedConfiguration, lease.OriginalCapturedRouteConfiguration) &&
+                ReferenceEquals(sameObservation.OriginalCapturedProviderStoreSnapshot, lease.OriginalCapturedProviderStoreSnapshot) &&
                 _owners.Values.Any(owner => ReferenceEquals(owner.Attempts.GetValueOrDefault(lease.AttemptId), lease));
         // Pure retained historical membership remains valid after settlement/close or actor renewal.
         // It does not reopen that lease, revalidate policy, identify later wire bytes or certify server effects.
