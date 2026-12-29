@@ -20,6 +20,7 @@
       <Set Target="BoardsWorkspaceVisible" Value="True" When="{Binding BoardsOpenResult.Succeeded}" />
     </Action>
     <Action name="OpenSavedNotebook" command="Open" parameter="{Binding savedNotebook}" />
+    <Action name="ApplyDisplayedBoardPin" command="ApplyCurrentBoardPin" parameter="{Binding boardPinIntent}" />
     <Action name="ChoosePage" command="SelectPage" parameter="{Binding page}" />
     <Action name="TogglePageChildren" command="TogglePageBranch" parameter="{Binding page}" />
     <Action name="RecoverPage" command="RestorePage" parameter="{Binding deletedPage}" />
@@ -421,6 +422,10 @@
                       <Button content="Board settings" action="ToggleBoardSettings" horizontal-content-alignment="Left" />
                       <If condition="{Binding ShowBoardSettings}">
                         <Text text="{Binding BoardSettingsDetail}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
+                        <Text id="boards-current-pin-status" text="{Binding CurrentBoardPinStatus}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
+                        <Repeat id="boards-current-pin-options" Source="{Binding CurrentBoardPinOptions}" As="boardPinIntent" Key="{Binding boardPinIntent.Key}">
+                          <Button id="boards-current-pin-action" content="{Binding boardPinIntent.Label}" action="ApplyDisplayedBoardPin" horizontal-content-alignment="Left" />
+                        </Repeat>
                       </If>
                       <Input accessible-name="Search pages" Type="Text" Value="{Binding PageSearch, mode=TwoWay}" PlaceholderText="Search pages" />
                       <Text text="Pages" foreground="{Resource CuiTextSoftBrush}" margin="4,0,0,8" />
