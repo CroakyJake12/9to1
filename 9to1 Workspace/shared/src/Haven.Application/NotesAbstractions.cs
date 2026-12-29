@@ -46,6 +46,14 @@ public interface INotesImportExportService
     Task PrintAsync(NotesDocument document, CancellationToken cancellationToken);
 }
 
+/// <summary>Optional existing native Notes import owner for a caller-selected stream.
+/// The source is borrowed, not opened, persisted or disposed by this service. The native
+/// import creates the same independent candidate as the existing path-based import.</summary>
+public interface INotesNativeStreamImportService
+{
+    Task<NotesDocument> ImportNativeAsync(Stream source, string sourceName, CancellationToken cancellationToken);
+}
+
 /// <summary>
 /// Defines the notes ai service contract so callers depend on a capability rather than one implementation.
 /// </summary>
