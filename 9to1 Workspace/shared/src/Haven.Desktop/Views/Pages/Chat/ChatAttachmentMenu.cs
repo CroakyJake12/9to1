@@ -16,7 +16,7 @@ namespace Haven.Desktop.Views.Pages.Chat;
 /// <summary>The composer owns search, draft edits and selection admission. The menu only
 /// projects the current catalogues and dispatches back to those same owners.</summary>
 internal sealed class ChatAttachmentMenu(ChatComposerCuiView composer, CuiThemePreferenceContext? theme,
-    Action openModel, Action<string> showStatus) : IDisposable, ICuiActionDispatcher
+    Action? openModel, Action<string> showStatus) : IDisposable, ICuiActionDispatcher
 {
     private const double Line = 36;
     private enum Destination { Files, Item, Model, Permissions }
@@ -162,7 +162,8 @@ internal sealed class ChatAttachmentMenu(ChatComposerCuiView composer, CuiThemeP
         var controls = !_mention && composer.Source.HasSettings;
         if (controls)
         {
-            yield return new("Controls", "Model and effort", "Current session", "sparkles", Kind.AllowActions, null, Destination.Model);
+            if (openModel != null)
+                yield return new("Controls", "Model and effort", "Current session", "sparkles", Kind.AllowActions, null, Destination.Model);
             yield return new("Controls", "Permissions", "Review access", "shield-check", Kind.AllowActions, null, Destination.Permissions);
             foreach (var skill in _skills)
                 if (PromptCatalog.ControlTitle(skill) is { } name)
@@ -351,7 +352,7 @@ internal sealed class ChatAttachmentMenu(ChatComposerCuiView composer, CuiThemeP
             Hide();
             if (_disposed || IsOpen || !canPublish()) return;
             if (row.Target == Destination.Files) AddActionSelected?.Invoke(this, Kind.File);
-            else if (row.Target == Destination.Model) openModel();
+            else if (row.Target == Destination.Model) openModel?.Invoke();
             else if (row.Target == Destination.Permissions) permissions = true;
             else if (row.Item != null) CatalogItemSelected?.Invoke(this, new(row.Kind, row.Item));
         });
