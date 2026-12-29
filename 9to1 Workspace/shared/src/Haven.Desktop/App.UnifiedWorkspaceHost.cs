@@ -644,7 +644,7 @@ public sealed partial class App
                     token => AdmitHomeSettingsAsync(request, token), _services.GetRequiredService<DulcheLocalClient>(),
                     () => ActivatorUtilities.CreateInstance<Haven.Desktop.Views.Pages.Settings.SettingsHavenPage>(_services),
                     _actor is { } connectionsActor && connectionsActor.ProfileId == request.ProfileId
-                        ? new DesktopCloudModels(_services, connectionsActor.ProfileId) : null)
+                        ? new DesktopCloudModels(_services, connectionsActor) : null)
                 {
                     FontLibrary = _fontLibrary,
                     ToolbarPreferences = toolbar,

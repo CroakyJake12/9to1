@@ -14,6 +14,17 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
 {
     internal static readonly string[] Ids = ["openai-compatible", "openai", "openrouter"];
     private static readonly SemaphoreSlim Gate = new(1, 1);
+    private readonly AuthenticatedResourceActor? _connectionsOverviewActor;
+
+    // Only the actual admitted Settings host supplies this full original Home actor.
+    // Other longstanding model owners keep their existing profile-scoped constructor
+    // and cannot use the Settings overview as an actor or execution grant.
+    internal DesktopCloudModels(IServiceProvider services, AuthenticatedResourceActor originalActor)
+        : this(services, (originalActor ?? throw new ArgumentNullException(nameof(originalActor))).ProfileId)
+    {
+        _connectionsOverviewActor = originalActor;
+    }
+
     private IProviderConfigurationStore Settings => services.GetRequiredService<IProviderConfigurationStore>();
     private IProviderSecretStore Secrets => services.GetRequiredService<IProviderSecretStore>();
     private IModelProvider Source(string id)
@@ -62,6 +73,103 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
             cfg.Metadata.TryGetValue("connectedProfile", out var owner) && owner != profile))
             throw new UnauthorizedAccessException();
         return cfg;
+    }
+
+    // This narrow UI projection contains no raw configuration, compare token, vault
+    // value or health result. The original saved-row and transport owners stay separate.
+    internal enum ConnectionOverviewState { Missing, Unavailable, NotConnected, Legacy, Configured, Disabled }
+    internal sealed record ConnectionOverview(string Id, ConnectionOverviewState State,
+        string? Endpoint = null, string? ModelId = null, int? ContextBudget = null);
+
+    private async Task DemandConnectionsOverviewActorAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var actor = _connectionsOverviewActor;
+        if (actor is null || string.IsNullOrWhiteSpace(profile) || actor.ProfileId != profile ||
+            string.IsNullOrWhiteSpace(actor.ActorId) || string.IsNullOrWhiteSpace(actor.AuthenticationRevision) ||
+            await services.GetRequiredService<IAuthenticatedResourceActorSource>().GetCurrentAsync(token) != actor)
+            throw new UnauthorizedAccessException("The original Home settings actor changed.");
+        token.ThrowIfCancellationRequested();
+    }
+
+    // One actual canonical-store observation, not three independent generations.
+    // Null means the installed store does not expose the coherent typed capability.
+    // No compatibility read loop, credential lookup, catalogue or network operation.
+    internal async Task<IReadOnlyList<ConnectionOverview>?> ReadConnectionsOverviewAsync(CancellationToken token)
+    {
+        await DemandConnectionsOverviewActorAsync(token);
+        if (Settings is not IProviderConfigurationMutations originalStore) return null;
+        var snapshots = await originalStore.ReadAllSnapshotsAsync(token);
+        token.ThrowIfCancellationRequested();
+        if (snapshots is null || snapshots.Count is < 1 or > 128)
+            throw new InvalidDataException("The original connection metadata batch is unavailable or invalid.");
+        ProviderConfigurationRevision? revision = null;
+        var rows = new Dictionary<string, ProviderConfiguration>(StringComparer.OrdinalIgnoreCase);
+        foreach (var snapshot in snapshots)
+        {
+            token.ThrowIfCancellationRequested();
+            if (snapshot is null || snapshot.Configuration is not { } configuration ||
+                string.IsNullOrWhiteSpace(snapshot.ProviderId) || snapshot.ProviderId != configuration.Id ||
+                snapshot.Revision is not { Generation: >= 0 } observed || observed.StoreId == Guid.Empty ||
+                string.IsNullOrWhiteSpace(observed.PrimaryDigest) ||
+                string.IsNullOrWhiteSpace(observed.DefaultsDigest) ||
+                string.IsNullOrWhiteSpace(observed.LocationBinding) ||
+                revision is not null && revision != observed || !rows.TryAdd(snapshot.ProviderId, configuration))
+                throw new InvalidDataException("The original connection metadata batch has inconsistent identities or revisions.");
+            revision ??= observed;
+        }
+
+        // Only the same three existing native connection owners may be projected.
+        // Remaining store rows never leave this private read-only operation.
+        var overview = new List<ConnectionOverview>(Ids.Length);
+        foreach (var id in Ids)
+        {
+            token.ThrowIfCancellationRequested();
+            var provider = Source(id);
+            if (!rows.TryGetValue(id, out var configuration))
+            {
+                overview.Add(new(id, ConnectionOverviewState.Missing));
+                continue;
+            }
+            if (configuration.Id != id || configuration.IsLocal || configuration.Kind != provider.Kind ||
+                configuration.Metadata.TryGetValue("connectedProfile", out var owner) && owner != profile)
+            {
+                overview.Add(new(id, ConnectionOverviewState.Unavailable));
+                continue;
+            }
+            if (!configuration.Metadata.TryGetValue("connectedProfile", out var connectedProfile) ||
+                string.IsNullOrWhiteSpace(connectedProfile))
+            {
+                // A legacy row has no admitted profile marker. Do not reveal its
+                // endpoint/model or imply it was configured by this actor.
+                overview.Add(new(id, configuration.IsEnabled
+                    ? ConnectionOverviewState.Legacy : ConnectionOverviewState.NotConnected));
+                continue;
+            }
+
+            string? endpoint = null, modelId = null;
+            int? contextBudget = null;
+            try
+            {
+                if (BaseUrl(id, configuration.Endpoint) == configuration.Endpoint &&
+                    !HavenOS.Apps.Dev.Autonomous.DeveloperWorkforceRedaction.ContainsSecret(configuration.Endpoint))
+                    endpoint = configuration.Endpoint;
+            }
+            catch (ArgumentException) { }
+            if (configuration.Metadata.TryGetValue("specifiedModel", out var model) &&
+                model is { Length: > 0 and <= 256 } && !UnsafeLabel(model) &&
+                !HavenOS.Apps.Dev.Autonomous.DeveloperWorkforceRedaction.ContainsSecret(model))
+                modelId = model;
+            if (configuration.Metadata.TryGetValue("contextBudget", out var budget) &&
+                int.TryParse(budget, out var tokens) && tokens > 0)
+                contextBudget = tokens;
+            overview.Add(new(id, configuration.IsEnabled ? ConnectionOverviewState.Configured :
+                ConnectionOverviewState.Disabled, endpoint, modelId, contextBudget));
+        }
+        // The same full actor must still own this historical snapshot when it
+        // returns. The outer Settings page independently re-admits publication.
+        await DemandConnectionsOverviewActorAsync(token);
+        return Array.AsReadOnly(overview.ToArray());
     }
 
     private static bool UnsafeLabel(string text) => text.Any(c => char.IsControl(c) ||
