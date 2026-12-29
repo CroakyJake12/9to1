@@ -16,15 +16,6 @@ namespace Haven.Desktop.Services;
 /// </summary>
 internal static class TeamChatPageFactory
 {
-    /// <summary>The old MainView command has the original Chat-only extension boundary.
-    /// Retain its shell-injected owners and the actual seven-argument backend constructor.</summary>
-    internal static ChatSpacePage CreateLegacyChat(IServiceProvider services,
-        IConversationRepository conversations, IConversationVersioningService versioning,
-        IProviderModelClient modelClient, UserPreferencesService preferences,
-        ChatSessionService sessions, IConversationSafetyService safety, Guid? conversationId = null) =>
-        Create(services, conversations, versioning, modelClient, preferences, sessions, safety,
-            conversationId, context: null, registry: null);
-
     /// <summary>The live host supplies the exact admitted immutable scope and registry from
     /// its selected Space, after checking its selection, profile, and original owner. This
     /// factory does not replace those checks with a new provider, permission or route grant.
@@ -38,29 +29,20 @@ internal static class TeamChatPageFactory
         Dispatcher.UIThread.VerifyAccess();
         if (!ReferenceEquals(services.GetRequiredService<SpaceRegistry>(), registry))
             throw new UnauthorizedAccessException("Team Chat requires the same admitted Space registry.");
-        return Create(services, services.GetRequiredService<IConversationRepository>(),
-            services.GetRequiredService<IConversationVersioningService>(), services.GetRequiredService<IProviderModelClient>(),
-            services.GetRequiredService<UserPreferencesService>(), services.GetRequiredService<ChatSessionService>(),
-            services.GetRequiredService<IConversationSafetyService>(), conversationId, admittedContext, registry);
-    }
-
-    private static ChatSpacePage Create(IServiceProvider services, IConversationRepository conversations,
-        IConversationVersioningService versioning, IProviderModelClient modelClient,
-        UserPreferencesService preferences, ChatSessionService sessions, IConversationSafetyService safety,
-        Guid? conversationId, SpacesContext? context, SpaceRegistry? registry)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        Dispatcher.UIThread.VerifyAccess();
+        var conversations = services.GetRequiredService<IConversationRepository>();
+        var versioning = services.GetRequiredService<IConversationVersioningService>();
+        var modelClient = services.GetRequiredService<IProviderModelClient>();
+        var preferences = services.GetRequiredService<UserPreferencesService>();
+        var sessions = services.GetRequiredService<ChatSessionService>();
+        var safety = services.GetRequiredService<IConversationSafetyService>();
         var production = services.GetRequiredService<IConversationProductionRepository>();
         var attachments = services.GetRequiredService<IMessageAttachmentService>();
         var models = new HavenChatSpaceModelCatalog(modelClient, preferences);
         var turns = new HavenChatSpaceTurnExecutor(sessions, preferences,
             capabilities: services.GetService<ICapabilityRepository>(), attachments: attachments)
             { Production = production };
-        var backend = context is null
-            ? new HavenChatSpaceBackend(conversations, production, versioning, attachments, models, turns, safety)
-            : new HavenChatSpaceBackend(conversations, production, versioning, attachments, models, turns, safety,
-                context, registry ?? throw new InvalidOperationException("A scoped Team Chat requires its admitted Space registry."));
+        var backend = new HavenChatSpaceBackend(conversations, production, versioning, attachments, models, turns, safety,
+            admittedContext, registry);
 
         // Read the current personal Assistants catalogue through the process-owned Home lease
         // so Team/Swarm setup works on cold launch without opening or keeping an Assistants tab.
@@ -74,10 +56,10 @@ internal static class TeamChatPageFactory
                 [], [new("Definitions", AssistantSupportState.NotConfigured, "Home Assistants catalogue is unavailable.")]));
         };
         var collaborativeTeams = services.GetService<IAssistantTeamStore>();
-        if (context is not null && collaborativeTeams is not null)
-            collaborativeTeams = new ScopedTeamStore(collaborativeTeams, backend, safety, registry!, context);
+        if (collaborativeTeams is not null)
+            collaborativeTeams = new ScopedTeamStore(collaborativeTeams, backend, safety, registry, admittedContext);
 
-        // One canonical store (or its scope admission adapter) serves advanced/unbound edits;
+        // The same canonical store through its scope admission adapter serves advanced/unbound edits;
         // bound conversation mode & roster commits go through ChatSpaceController.SaveCoordinationAsync.
         var teamEditor = collaborativeTeams is null ? null
             : new AssistantTeamsPanel(collaborativeTeams, catalogueReader, conversationId);

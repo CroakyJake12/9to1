@@ -1,4 +1,10 @@
 using Avalonia.Threading;
+#if !ANDROID
+using Avalonia.Controls;
+using CakeOS.Cui.Runtime;
+using HavenOS.Apps.Spaces;
+using HavenOS.Home.Core;
+#endif
 using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.Services;
@@ -233,26 +239,245 @@ public sealed partial class MainView
         return Task.CompletedTask;
     }
 
-    /// <summary>Open the retained Chat-only Team Chat tab through the canonical page factory.
-    /// This legacy shell still owns tab publication and the original page retirement cohort.</summary>
+#if !ANDROID
+    // The actual App's existing primary native route supplies these same owner
+    // references and lifetimes. A secondary/transient MainView cannot acquire them
+    // from the global service provider or manufacture a profile or route grant.
+    private sealed record OriginalTeamChatHost(IServiceProvider Provider, HomeNativeWindowsComposition Home,
+        MainWindow Window, SpaceRegistry Registry, CancellationToken AppLifetime, CancellationToken WindowLifetime);
+    private OriginalTeamChatHost? _originalTeamChatHost;
+
+    internal void ConfigureOriginalTeamChatRoute(IServiceProvider provider, HomeNativeWindowsComposition home,
+        MainWindow window, CancellationToken appLifetime, CancellationToken windowLifetime)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (!OperatingSystem.IsWindows() || _originalTeamChatHost is not null || !ReferenceEquals(provider, App.Services) ||
+            !ReferenceEquals(window.DataContext, this) || !appLifetime.CanBeCanceled || !windowLifetime.CanBeCanceled ||
+            appLifetime.IsCancellationRequested || windowLifetime.IsCancellationRequested ||
+            _spaceRegistry is not { } registry || !ReferenceEquals(provider.GetService<SpaceRegistry>(), registry) ||
+            !registry.HasOriginalSettingsStore(_versionedSettings))
+            return; // Only this optional Team route remains unavailable.
+        WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(provider, home);
+        // The scoped factory uses these same published service owners, never an
+        // unrelated store or a second model/session/safety composition.
+        if (!ReferenceEquals(provider.GetService<IConversationRepository>(), _conversations) ||
+            !ReferenceEquals(provider.GetService<IConversationVersioningService>(), _conversationVersioning) ||
+            !ReferenceEquals(provider.GetService<IProviderModelClient>(), _ollama) ||
+            !ReferenceEquals(provider.GetService<UserPreferencesService>(), _preferences) ||
+            !ReferenceEquals(provider.GetService<ChatSessionService>(), _sessions) ||
+            !ReferenceEquals(provider.GetService<IConversationSafetyService>(), _conversationSafety))
+            return; // No substitute owner, and do not disable unrelated original product routes.
+        _originalTeamChatHost = new(provider, home, window, registry, appLifetime, windowLifetime);
+    }
+
+    private bool IsOriginalTeamChatHomeCurrent(OriginalTeamChatHost host) =>
+        !IsDisposed && ReferenceEquals(_originalTeamChatHost, host) && ReferenceEquals(App.Services, host.Provider) &&
+        ReferenceEquals(_spaceRegistry, host.Registry) && !host.AppLifetime.IsCancellationRequested &&
+        !host.WindowLifetime.IsCancellationRequested && host.Window.IsVisible &&
+        ReferenceEquals(host.Window.DataContext, this) && ReferenceEquals(TopLevel.GetTopLevel(this), host.Window) &&
+        host.Home.OriginalStartTask is { IsCompletedSuccessfully: true } &&
+        host.Home.OriginalCloseTask is null && host.Home.OriginalProcessRetirementRequestTask is null;
+
+    private static bool HasOriginalTeamChatServices(OriginalTeamChatHost host)
+    {
+        // A synchronous availability hint only. The actual action performs the
+        // canonical original readiness and authenticated actor checks again.
+        var services = host.Home.Runtime.Current.Services;
+        return new[] { "home.core", "home.state", "permissions.trust" }.All(id =>
+            services.Count(service => service.ServiceId == id) == 1 &&
+            services.Any(service => service.ServiceId == id && service.IsAvailable &&
+                service.State == HomeServiceLifecycleState.Ready));
+    }
+#endif
+
+    private bool IsOriginalTeamChatHostAvailable()
+    {
+#if ANDROID
+        // Android has no authenticated desktop Home profile source. Do not
+        // substitute the seven-argument extension backend for an admitted Space.
+        return false;
+#else
+        return _originalTeamChatHost is { } host && IsOriginalTeamChatHomeCurrent(host) &&
+            HasOriginalTeamChatServices(host) && _edition == HavenShellEdition.New &&
+            CurrentSurface == HavenSurface.Chat && !IsSplitView &&
+            _nativeChatSidebar is not null && ReferenceEquals(NativeSidebarHost?.Content, _nativeChatSidebar) &&
+            CaptureShellConversation()?.New is { } page && page.CanRestoreWorkspace &&
+            page.CurrentConversation.Mode == HavenMode.Chat &&
+            page.CurrentConversation.SpaceId == SpaceRegistry.ChatSpaceId && !page.CurrentConversation.IsArchived;
+#endif
+    }
+
+    /// <summary>Open Team Chat only from the currently admitted built-in Chat Space
+    /// on the actual primary Home-backed shell. Keep the extension backend ABI,
+    /// but never use its unregistered history as an implicit UI fallback.</summary>
     internal async Task OpenChatSpacePageAsync(Guid? conversationId = null)
     {
-        var services = Haven.Desktop.App.Services
-            ?? throw new InvalidOperationException("The Chat Space backend requires the original services.");
-        DemandCanonicalPageAcquisition();
-        var page = TeamChatPageFactory.CreateLegacyChat(services, _conversations, _conversationVersioning,
-            _ollama, _preferences, _sessions, _conversationSafety, conversationId);
-        // A fresh page per open is not reachable from a shell field, so it must join the retained
-        // cohort or its retirement would never be joined and the native CUI host would leak.
-        RetainOriginalCanonicalPage(page);
-        AddOrSelectTab(
-            conversationId is { } id ? $"space-chat-cui-{id:N}" : $"space-chat-cui-{Guid.NewGuid():N}",
-            "Team Chat",
-            page,
-            true,
-            HavenSurface.Spaces,
-            forceNewTab: true);
-        await page.ActivateAsync(CancellationToken.None);
-        ApplyShellVisualState();
+        void Report(string reason)
+        {
+            if (!IsDisposed) _notifications.Show("Team Chat unavailable", reason, ToastKind.Warning, TimeSpan.FromSeconds(6));
+        }
+#if ANDROID
+        Report("Team Chat needs an authenticated Home profile, which is not available on this host.");
+        await Task.CompletedTask;
+#else
+        const string refusal = "Team Chat requires the current built-in Chat Space and authenticated Home. Select Chat again if its selection changed.";
+        Dispatcher.UIThread.VerifyAccess();
+        if (!IsOriginalTeamChatHostAvailable() || _originalTeamChatHost is not { } host ||
+            _nativeChatSidebar is not { } sidebar || sidebar.CaptureTeamChatSelection() is not { } selection ||
+            CaptureShellConversation() is not { New: { } outgoing } target)
+        {
+            Report(refusal);
+            return;
+        }
+
+        var result = await _originalShellWork.RunAsync<string?>(async original =>
+        {
+            // The actual readiness source can do background reads; only the UI
+            // continuation checks the original selected surface and scene.
+            original.BindPublicationGuard(() => !IsDisposed && !host.AppLifetime.IsCancellationRequested &&
+                !host.WindowLifetime.IsCancellationRequested);
+            using var scope = original.CreateOwnedLinkedScope(host.AppLifetime, host.WindowLifetime);
+            var token = scope.Token;
+            bool Current() => original.IsPublicationCurrent && IsOriginalTeamChatHostAvailable() &&
+                ReferenceEquals(_originalTeamChatHost, host) && ReferenceEquals(_nativeChatSidebar, sidebar) &&
+                IsCurrentShellConversation(target) && sidebar.CaptureTeamChatSelection() == selection;
+            if (!Current()) return refusal;
+
+            // An explicit saved target, if ever supplied by the original caller,
+            // must be the same registered Chat row and reserve its original open.
+            using var opening = conversationId is { } id
+                ? _nativeOrganisationSessions?.TryBeginOriginalConversationOpening(id) : null;
+            if (conversationId is not null && opening is null)
+                return "Wait for the current saved chat action before opening it.";
+
+            async Task<SpaceDefinition?> ReadScopeAsync()
+            {
+                if (!Current()) return null;
+                if (await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                    () => host.Registry.GetCurrentSpaceIdAsync(token))) != SpaceRegistry.ChatSpaceId || !Current())
+                    return null;
+                var space = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                    () => host.Registry.ReadExistingAsync(SpaceRegistry.ChatSpaceId, token)));
+                if (!Current() || space is not { IsBuiltIn: true, IsArchived: false } ||
+                    space.Id != SpaceRegistry.ChatSpaceId || space.Revision != selection.SpaceRevision)
+                    return null;
+                if (await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                    () => host.Registry.GetCurrentSpaceIdAsync(token))) != space.Id || !Current())
+                    return null;
+                var final = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                    () => host.Registry.ReadExistingAsync(space.Id, token)));
+                return Current() && final is { IsBuiltIn: true, IsArchived: false } &&
+                    final.Id == space.Id && final.Revision == space.Revision ? final : null;
+            }
+
+            async Task<Conversation?> ReadTargetAsync()
+            {
+                if (conversationId is not { } expected || !Current()) return null;
+                var rows = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                    () => _conversations.GetBySpaceAsync(SpaceRegistry.ChatSpaceId, 500, token)));
+                var matches = rows.Where(row => row.Id == expected).Take(2).ToArray();
+                return Current() && matches.Length == 1 && matches[0].SpaceId == SpaceRegistry.ChatSpaceId &&
+                    matches[0].Mode == HavenMode.Chat && matches[0].Kind == ConversationKind.Chat &&
+                    !matches[0].IsArchived && !matches[0].IsTemporary ? matches[0] : null;
+            }
+
+            // Home startup already established the real OS-local identity. Do
+            // not initialize a missing identity for a Team Chat action.
+            var profile = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                () => host.Home.StateStore.ReadAsync(token)));
+            if (!profile.IsSuccess || profile.State is null)
+                throw new InvalidDataException("The canonical Home profile state is unavailable; preserve it for recovery.");
+            if (!Current() || profile.State.Records.Count(row => row.RecordId == "home.local-profile") != 1)
+                return refusal;
+            var actor = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                () => host.Home.Profiles.GetCurrentAsync(token).AsTask()));
+            if (actor is null || actor.AccountId is not null || actor.OrganisationId is not null ||
+                string.IsNullOrWhiteSpace(actor.ActorId) || string.IsNullOrWhiteSpace(actor.ProfileId) ||
+                string.IsNullOrWhiteSpace(actor.AuthenticationRevision) || !Current()) return refusal;
+            var servicesRevision = host.Home.Runtime.Current.Revision;
+
+            async Task<bool> SameActorAsync()
+            {
+                if (!Current() || host.Home.Runtime.Current.Revision != servicesRevision) return false;
+                var read = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                    () => host.Home.StateStore.ReadAsync(token)));
+                if (!read.IsSuccess || read.State is null)
+                    throw new InvalidDataException("The canonical Home profile state is unavailable; preserve it for recovery.");
+                var allowed = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                    () => host.Home.Profiles.CheckAsync(read.State, actor, HomeStateCommitPhase.Publication, token).AsTask()));
+                return allowed && Current() && host.Home.Runtime.Current.Revision == servicesRevision;
+            }
+
+            if (!await SameActorAsync()) return refusal;
+            void OwnSource(Action action) => AcquireOriginalShellSynchronous(original, () => { action(); return true; });
+            var readiness = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                () => WindowsHomeSameProcessRuntimeObservation.CheckAsync(host.Provider, host.Home,
+                    host.AppLifetime, host.WindowLifetime, OwnSource, original.DemandPublication, token)));
+            if (readiness.State != CuiSceneAvailabilityState.Ready || !await SameActorAsync() ||
+                await ReadScopeAsync() is null) return refusal;
+            // Do not even read an explicit scoped history row before the same
+            // actual Home actor and service admission has been confirmed.
+            var requested = await ReadTargetAsync();
+            if (conversationId is not null && requested is null)
+                return "The saved conversation is unavailable in the registered Chat Space.";
+            if (!await SameActorAsync()) return refusal;
+
+            // The same visible outgoing draft owner is prepared, without moving
+            // its text, submitting it, or retiring the chat.
+            async Task<bool> PrepareOutgoingAsync()
+            {
+                try { await outgoing.PrepareWorkspaceNavigationAsync(); return true; }
+                catch (ConversationDraftConflictException) { return false; }
+            }
+            if (!await original.AwaitAsync(AcquireOriginalShellSynchronous(original, PrepareOutgoingAsync)))
+                return "Your existing draft changed. Keep it open and resolve the draft conflict before opening Team Chat.";
+            if (!await SameActorAsync() || conversationId is not null && await ReadTargetAsync() != requested ||
+                await ReadScopeAsync() is not { } confirmed)
+                return refusal;
+
+            ChatSpacePage? page = null;
+            bool publicationAttempted = false;
+            bool published = false;
+            try
+            {
+                if (!Current() || WindowsHomeSameProcessRuntimeObservation.RevalidateBeforePublication(
+                    host.Provider, host.Home, readiness).State != CuiSceneAvailabilityState.Ready) return refusal;
+                DemandCanonicalPageAcquisition();
+                var context = new SpacesContext(SpacesModel.BuiltIns.Single(item => item.Scope == SpaceScope.Chat), confirmed);
+                page = AcquireOriginalShellSynchronous(original,
+                    () => TeamChatPageFactory.CreateScoped(host.Provider, context, host.Registry, conversationId));
+                RetainOriginalCanonicalPage(page); // Capture the actual page before later reads or mounting callbacks.
+                if (!await SameActorAsync() || conversationId is not null && await ReadTargetAsync() != requested ||
+                    await ReadScopeAsync() is not { } final || final.Id != confirmed.Id || final.Revision != confirmed.Revision ||
+                    !await SameActorAsync() || await ReadScopeAsync() is not { } last ||
+                    last.Id != confirmed.Id || last.Revision != confirmed.Revision)
+                    return refusal;
+
+                await PublishOriginalCanonicalTabAsync(original, () =>
+                {
+                    if (!Current() || host.Home.Runtime.Current.Revision != servicesRevision ||
+                        WindowsHomeSameProcessRuntimeObservation.RevalidateBeforePublication(
+                            host.Provider, host.Home, readiness).State != CuiSceneAvailabilityState.Ready) return;
+                    publicationAttempted = true;
+                    var key = conversationId is { } targetId
+                        ? $"space-chat-cui-{targetId:N}" : $"space-chat-cui-{Guid.NewGuid():N}";
+                    AddOrSelectTab(key, "Team Chat", page, true, HavenSurface.Spaces, forceNewTab: true);
+                    published = OpenTabs.Any(tab => tab.Key == key && ReferenceEquals(tab.Page, page));
+                    // ApplySelectedTab owns the one actual activation. Do not
+                    // start a second ChatSpacePage.Show on the same native mount.
+                    if (published && ReferenceEquals(SelectedTab?.Page, page)) ApplyShellVisualState();
+                });
+                return published ? null : refusal;
+            }
+            finally
+            {
+                // A failed/uncertain tab publication remains with the original
+                // retained shell cohort. Retire only a definitely unpublished page.
+                if (page is not null && !publicationAttempted)
+                    await original.AwaitAsync(AcquireOriginalShellSynchronous(original, page.CloseAndDrainAsync));
+            }
+        });
+        if (result is not null) Report(result);
+#endif
     }
 }

@@ -152,7 +152,7 @@ internal sealed class ChatSidebarHavenScene : IDisposable
             ? "Search chats, Chat Groups and File Library"
             : $"Search {modeName} chats and groups";
         NewChat.Content = NewChatLabel(mode);
-        TeamChat.SetValue(HavenProperties.Visibility, mode == HavenMode.Chat ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        SetTeamChatAvailable(false); // The actual sidebar owner supplies current scope and host admission.
         TeamChat.Accessibility.AccessibleName = "Open multi-agent Team Chat";
         NewGroup.Content = string.Empty;
         NewGroup.Accessibility.AccessibleName = $"Create {GroupName(mode, plural: false)}";
@@ -218,6 +218,10 @@ internal sealed class ChatSidebarHavenScene : IDisposable
         NewGroup.SetValue(HavenProperties.Visibility, visibility);
         GroupRows.SetValue(HavenProperties.Visibility, visibility);
     }
+
+    internal void SetTeamChatAvailable(bool available) =>
+        TeamChat.SetValue(HavenProperties.Visibility,
+            available && _mode == HavenMode.Chat ? HavenVisibility.Visible : HavenVisibility.Collapsed);
 
     public void SetNewChatBusy(bool busy) =>
         NewChat.SetValue(HavenProperties.Enabled, !busy);

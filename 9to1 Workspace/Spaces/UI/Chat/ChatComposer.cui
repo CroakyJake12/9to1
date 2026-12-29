@@ -167,6 +167,11 @@
                 accessible-name="{Binding Composer.AddAccessibleName}" tooltip="{Binding Composer.AddTooltip}">
           <Image Source="{Binding Composer.AddIconSource}" Width="17" Height="17" />
         </Button>
+        <Button id="settings-button" action="composer.settings" IsVisible="{Binding Composer.HasSettings}" Width="{Binding Composer.ControlSize}" Height="{Binding Composer.ControlSize}" MinWidth="{Binding Composer.ControlSize}" MinHeight="{Binding Composer.ControlSize}" Padding="5" CornerRadius="17"
+                background="Transparent" Chromeless="true" Selected="{Binding Composer.ShowSettings}"
+                accessible-name="Options" tooltip="Options for responses and allowed actions">
+          <Image Source="avares://Haven/Assets/composer-settings.svg" Width="18" Height="18" />
+        </Button>
         <Button id="format-button" action="composer.toggle-formatting" Width="{Binding Composer.ControlSize}" Height="{Binding Composer.ControlSize}" MinWidth="{Binding Composer.ControlSize}" MinHeight="{Binding Composer.ControlSize}" Padding="0" BorderWidth="0"
                 CornerRadius="{Binding Composer.ActionRadius}" Background="Transparent" Chromeless="true" IsVisible="{Binding Composer.ShowFormatting}"
                 accessible-name="Formatting" tooltip="Formatting">
@@ -180,11 +185,6 @@
                 background="Transparent" Width="{Binding Composer.ControlSize}" Height="{Binding Composer.ControlSize}" MinWidth="{Binding Composer.ControlSize}" MinHeight="{Binding Composer.ControlSize}" Padding="5"
                 CornerRadius="17" Selected="{Binding Composer.ShowEmoji}" Chromeless="true"
                 accessible-name="Insert emoji" tooltip="Insert emoji" />
-        <Button id="settings-button" action="composer.settings" IsVisible="{Binding Composer.HasSettings}" Width="{Binding Composer.ControlSize}" Height="{Binding Composer.ControlSize}" MinWidth="{Binding Composer.ControlSize}" MinHeight="{Binding Composer.ControlSize}" Padding="5" CornerRadius="17"
-                background="Transparent" Chromeless="true" Selected="{Binding Composer.ShowSettings}"
-                accessible-name="Options" tooltip="Options for responses and allowed actions">
-          <Image Source="avares://Haven/Assets/composer-settings.svg" Width="18" Height="18" />
-        </Button>
       </Container>
       <Container id="right-controls" Row="0" Column="2" VerticalAlignment="Bottom" Type="Horizontal Stack" CellGap="{Binding Composer.ControlGap}">
         <!-- This is the actual conversation action scope, not a claim that an
