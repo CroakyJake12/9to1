@@ -86,9 +86,9 @@ public sealed partial class PresentPage : UserControl, IDisposable
             InitializeSharedInkMount();
             InitializeFreehandMount();
             Scene.Root = _route.Root;
-            _route.PreviousDeckRequested += OnPreviousDeckRequested; _route.NextDeckRequested += OnNextDeckRequested; _route.NewDeckRequested += OnNewDeckRequested;
-            _route.SaveRequested += OnSaveRequested; _route.ExportRequested += OnExportRequested;
-            _route.PreviousSlideRequested += OnPreviousSlideRequested; _route.NextSlideRequested += OnNextSlideRequested; _route.AddSlideRequested += OnAddSlideRequested; _route.DeleteSlideRequested += OnDeleteSlideRequested;
+            _route.NewDeckRequested += OnNewDeckRequested;
+            _route.SaveRequested += OnSaveRequested;
+            _route.AddSlideRequested += OnAddSlideRequested; _route.DeleteSlideRequested += OnDeleteSlideRequested;
             _route.DeckTitleChanged += OnDeckTitleChanged; _route.SlideTitleChanged += OnSlideTitleChanged; _route.BodyChanged += OnBodyChanged; _route.NotesChanged += OnNotesChanged;
             InitializePhase2(importer);
             InitializeWorkspace();
@@ -272,14 +272,6 @@ public sealed partial class PresentPage : UserControl, IDisposable
     {
         if (!_disposed && _dirty && !_busy && Document is not null) await SaveAsync("Autosave");
     });
-    private void OnPreviousDeckRequested(object? sender, EventArgs e) => ObserveOriginalPresentEvent(async () =>
-    {
-        await RunBusyAsync(() => MoveDeckAsync(-1), "open the previous presentation");
-    });
-    private void OnNextDeckRequested(object? sender, EventArgs e) => ObserveOriginalPresentEvent(async () =>
-    {
-        await RunBusyAsync(() => MoveDeckAsync(1), "open the next presentation");
-    });
     private void OnNewDeckRequested(object? sender, EventArgs e) => ObserveOriginalPresentEvent(async () =>
     {
         await RunBusyAsync(() => CreateDeckAsync(CancellationToken.None), "create a presentation");
@@ -287,18 +279,6 @@ public sealed partial class PresentPage : UserControl, IDisposable
     private void OnSaveRequested(object? sender, EventArgs e) => ObserveOriginalPresentEvent(async () =>
     {
         await SaveAsync();
-    });
-    private void OnExportRequested(object? sender, EventArgs e) => ObserveOriginalPresentEvent(async () =>
-    {
-        await RunBusyAsync(PickExportAsync, "export this presentation");
-    });
-    private void OnPreviousSlideRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
-    {
-        MoveSlide(-1);
-    });
-    private void OnNextSlideRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
-    {
-        MoveSlide(1);
     });
     private void OnAddSlideRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
@@ -332,11 +312,6 @@ public sealed partial class PresentPage : UserControl, IDisposable
         if (Document is null) return; Document.UpdatedAt = DateTimeOffset.UtcNow; ++_editGeneration; _dirty = true;
     }
 
-    private void MoveSlide(int offset)
-    {
-        MoveSlideSelection(offset);
-    }
-
     private void AddSlide()
     {
         AddSlideWithEditor();
@@ -345,13 +320,6 @@ public sealed partial class PresentPage : UserControl, IDisposable
     private void DeleteSlide()
     {
         DeleteSlideWithEditor();
-    }
-
-    private async Task MoveDeckAsync(int offset)
-    {
-        if (_documents.Count <= 1) return;
-        if (_dirty && !await SaveAsync("Autosave before switching presentation")) return;
-        var next = (_deckIndex + offset + _documents.Count) % _documents.Count; await OpenDeckAtAsync(next, CancellationToken.None, false);
     }
 
     // s8.B.c.i.4 Save a copy: a new independent presentation at a new identity;
@@ -642,8 +610,8 @@ public sealed partial class PresentPage : UserControl, IDisposable
     private void DisposeOriginalPresentControls()
     {
         if (_route is null) return;
-        _route.PreviousDeckRequested -= OnPreviousDeckRequested; _route.NextDeckRequested -= OnNextDeckRequested; _route.NewDeckRequested -= OnNewDeckRequested; _route.SaveRequested -= OnSaveRequested; _route.ExportRequested -= OnExportRequested;
-        _route.PreviousSlideRequested -= OnPreviousSlideRequested; _route.NextSlideRequested -= OnNextSlideRequested; _route.AddSlideRequested -= OnAddSlideRequested; _route.DeleteSlideRequested -= OnDeleteSlideRequested;
+        _route.NewDeckRequested -= OnNewDeckRequested; _route.SaveRequested -= OnSaveRequested;
+        _route.AddSlideRequested -= OnAddSlideRequested; _route.DeleteSlideRequested -= OnDeleteSlideRequested;
         _route.DeckTitleChanged -= OnDeckTitleChanged; _route.SlideTitleChanged -= OnSlideTitleChanged; _route.BodyChanged -= OnBodyChanged; _route.NotesChanged -= OnNotesChanged;
         DisposeFreehandMount(); DisposeSharedInkMount(); DisposeWorkspace(); DisposePhase2(); _route.Dispose();
         if (Scene is not null) Scene.Root = null;

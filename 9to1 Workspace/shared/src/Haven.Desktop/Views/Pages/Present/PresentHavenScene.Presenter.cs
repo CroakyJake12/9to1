@@ -183,9 +183,6 @@ internal sealed partial class PresentHavenScene
         PresenterCounterButton.Invoked += (_, _) => ShowPresenterSlideChooser(PresenterCounterButton);
         PresenterPointerButton.Invoked += (_, _) => SetPresenterMode(pointer: !_presenterPointerActive, ink: false);
         PresenterInkButton.Invoked += (_, _) => SetPresenterMode(pointer: false, ink: !_presenterInkActive);
-        // Initially parented to the legacy EditorHost; BuildWorkspaceControls
-        // reparents this host into the visible stage overlay (below).
-        EditorHost.Add(PresenterHost);
     }
 
     // s8.B.c.vi.4: Pointer and Live ink are mutually exclusive transient modes.
@@ -255,8 +252,6 @@ internal sealed partial class PresentHavenScene
             if (StatusBar is not null) StatusBar.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
             ApplyWorkspaceColumns();
         }
-        NotesHost.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
-        SlidePane.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
     }
 
     public void SetPresenterFrame(PresentDocument document, PresentPlaybackFrame frame)

@@ -38,7 +38,7 @@ public sealed class DocumentWorkspaceNarrowLayoutTests
         {
             window.Show();
             window.UpdateLayout();
-            Assert.True(scene.SlidePane.Bounds.Width >= 150);
+            Assert.True(scene.SlideRail.Bounds.Width >= 150);
             Assert.True(scene.SlideCanvas.Bounds.Width > 340);
             Assert.True(scene.InspectorPane.Bounds.Width >= 200);
             Assert.True(scene.InspectorPane.Bounds.Right <= scene.Root.Bounds.Right + .01);

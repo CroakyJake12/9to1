@@ -106,10 +106,9 @@ public sealed class PresentWorkspaceCompositionTests
 
     private static Container CanonicalWorkspace(HavenElement root)
     {
-        // The collapsed compatibility container retains its old name. Select
-        // the actual mounted stage's parent rather than that hidden mirror.
-        var workspace = Assert.IsType<Container>(Element(root, "Present.Stage").Parent);
-        Assert.Equal("Present.Workspace", workspace.Name);
+        // The single canonical workspace owns the actual mounted stage.
+        var workspace = Assert.IsType<Container>(Element(root, "Present.Workspace"));
+        Assert.Same(workspace, Element(root, "Present.Stage").Parent);
         return workspace;
     }
 

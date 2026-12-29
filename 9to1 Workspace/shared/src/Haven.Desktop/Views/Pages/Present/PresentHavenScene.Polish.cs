@@ -10,7 +10,7 @@ internal sealed partial class PresentHavenScene
 {
     private void ApplyWorkspacePolish()
     {
-        RebuildPolishedLibrary();
+        BuildPolishedLibrary();
 
         Root.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px"));
         Root.SetValue(HavenProperties.Gap, HavenLength.Px(0));
@@ -108,9 +108,8 @@ internal sealed partial class PresentHavenScene
 
     }
 
-    private void RebuildPolishedLibrary()
+    private void BuildPolishedLibrary()
     {
-        ClearChildren(LibraryHost);
         LibraryHost.SetValue(HavenProperties.MaxWidth, HavenLength.Px(1320));
         LibraryHost.SetValue(HavenProperties.Padding, HavenThickness.Parse("28px 32px 32px 32px"));
         LibraryHost.SetValue(HavenProperties.Gap, HavenLength.Px(18));
@@ -147,8 +146,8 @@ internal sealed partial class PresentHavenScene
         templates.Add(TemplateCard("Project pitch", "A concise story for ideas, progress and next steps.", "pitch"));
         LibraryHost.Add(templates);
 
-        // Preserve the actual existing search input and its Invalidated handler.
-        // Previously ClearChildren removed both from the polished view.
+        // The one search input and its original Invalidated handler already
+        // exist; mount them directly in the canonical library.
         LibrarySearch.SetValue(HavenProperties.Width, HavenLength.Px(240));
         LibrarySearch.SetValue(HavenProperties.MinHeight, HavenLength.Px(36));
         LibraryHost.Add(LibrarySearch);
