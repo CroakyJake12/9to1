@@ -21,6 +21,7 @@ public sealed class RemediationCoordinator(
     private readonly RemediationContinuationRegistry _continuations = continuations ?? new RemediationContinuationRegistry();
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _waiters = new();
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _requestLocks = new();
+    private readonly ConcurrentDictionary<Guid, ChatApprovalWait> _chatWaits = new();
     private int _disposed;
 
     // Existing composition already registers the actual local identity registry. Keep the earlier
@@ -89,6 +90,8 @@ public sealed class RemediationCoordinator(
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
         ArgumentNullException.ThrowIfNull(request);
         RefuseGenericUserChoice(request);
+        if (IsExtendedChatWait(request) || _chatWaits.ContainsKey(request.Id))
+            throw new InvalidOperationException("An interactive approval requires its original Chat turn.");
         Validate(request);
         if (continuation is not null && !request.CanResume)
             throw new InvalidOperationException("A continuation requires CanResume=true.");
@@ -119,7 +122,8 @@ public sealed class RemediationCoordinator(
         return waiting;
     }
 
-    public bool CanResume(Guid remediationId) => _continuations.Contains(remediationId);
+    public bool CanResume(Guid remediationId) => _continuations.Contains(remediationId) &&
+        (!_chatWaits.TryGetValue(remediationId, out var wait) || wait.Live);
 
     private static bool IsUserChoice(RemediationRequest request) =>
         request.Type == RemediationType.UserChoice || request.UserChoiceOrigin is not null;
@@ -405,6 +409,8 @@ public sealed class RemediationCoordinator(
         {
             var request = await RequireAsync(remediationId, cancellationToken).ConfigureAwait(false);
             RefuseGenericUserChoice(request);
+            // Hovering or viewing an approval cannot renew its fixed deadline.
+            if (IsExtendedChatWait(request) || _chatWaits.ContainsKey(remediationId)) return;
             if (request.State is not (RemediationState.Waiting or RemediationState.InProgress)) return;
             var now = _time.GetUtcNow();
             var maximum = request.CreatedAt + request.MaximumWait;
@@ -498,6 +504,180 @@ public sealed class RemediationCoordinator(
 
     private const string ConversationApprovalPrefix = "conversation-approval:";
 
+    // The original producer awaits its own deadline. The saved row is neither
+    // a resumable lease after restart nor authority to publish an answer.
+    private static bool IsExtendedChatWait(RemediationRequest request) =>
+        IsConversationApprovalNamespace(request) && request.MaximumWait > request.IdleTimeout;
+
+    private sealed class ChatApprovalWait(RemediationRequest request, TimeProvider clock,
+        ConversationToolApproval permit, Func<CancellationToken, Task> validate, CancellationToken lifetime)
+    {
+        internal RemediationResolution? Decision { get; set; }
+        internal RemediationRequest? CommitAttempt { get; set; }
+        internal CancellationToken Lifetime => lifetime;
+        internal bool Live => !lifetime.IsCancellationRequested && !permit.Approved.IsCompleted &&
+            request.ExpiresAt > clock.GetUtcNow();
+
+        internal bool Matches(RemediationRequest current) =>
+            SameConversationApprovalDefinition(request, current) &&
+            current is { CredentialReference: null, SecretName: null, SecretProviderId: null, UserChoiceOrigin: null };
+
+        internal void Withdraw()
+        {
+            if (!permit.Approved.IsCompleted) permit.Refuse("The original Chat approval is no longer available.");
+        }
+
+        internal async Task CheckAsync(RemediationRequest current, CancellationToken token)
+        {
+            try
+            {
+                if (!Live || current.State != RemediationState.Waiting || current.ExpiresAt != request.ExpiresAt ||
+                    current.LastActivityAt != request.LastActivityAt || !Matches(current))
+                    throw new InvalidOperationException("The original Chat approval changed or expired.");
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime, token);
+                await validate(linked.Token).ConfigureAwait(false);
+                linked.Token.ThrowIfCancellationRequested();
+                if (!Live) throw new InvalidOperationException("The original Chat is no longer waiting.");
+            }
+            catch
+            {
+                Withdraw();
+                throw;
+            }
+        }
+    }
+
+    internal async Task WaitForOriginalChatApprovalAsync(RemediationRequest request,
+        RemediationContinuationRegistry registry, ConversationToolApproval permit, OriginalChatApprovalSource source,
+        Func<CancellationToken, Task> validate,
+        Func<RemediationResolution, CancellationToken, Task<RemediationContinuationResult>> resume, Action cancel)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
+        if (!ReferenceEquals(registry, _continuations) || permit.RequestId != request.Id ||
+            request.RequestingComponentId != ConversationApprovalPrefix + permit.Snapshot.ConversationId.ToString("N"))
+            throw new InvalidOperationException("This approval does not belong to the original Chat.");
+        _ = ReadConversationApprovalAction(request, "Approve once");
+        var id = request.Id;
+        var gate = RequestLock(id);
+        var maximum = RecoveryPolicyDefaults.MaximumInteractiveWait;
+        var now = _time.GetUtcNow();
+        // The monotonic timer also bounds a backwards wall-clock change. It
+        // ends the wait only, never an already admitted tool's own lifetime.
+        using var deadline = new CancellationTokenSource(maximum, _time);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(permit.Token, deadline.Token);
+        var waiting = request with
+        {
+            CreatedAt = now, LastActivityAt = now, MaximumWait = maximum, ExpiresAt = now + maximum,
+            Explanation = request.Explanation + $" You have up to {maximum.TotalMinutes:0} minutes to respond.",
+            AllowedActions = Array.AsReadOnly(request.AllowedActions.ToArray())
+        };
+        Validate(waiting);
+        var hold = new ChatApprovalWait(waiting, _time, permit, validate, lifetime.Token);
+        var registered = false;
+        try
+        {
+            await gate.WaitAsync(lifetime.Token).ConfigureAwait(false);
+            try
+            {
+                if (await repository.GetAsync(id, lifetime.Token).ConfigureAwait(false) is not null)
+                    throw new InvalidOperationException("The original Chat approval identity is already occupied.");
+                await hold.CheckAsync(waiting, lifetime.Token).ConfigureAwait(false);
+                _continuations.Register(id, ResumeOriginalAsync, cancel);
+                registered = true;
+                if (!_chatWaits.TryAdd(id, hold)) throw new InvalidOperationException("This Chat is already waiting.");
+                await repository.UpsertAsync(waiting, lifetime.Token).ConfigureAwait(false);
+                if (!Current() || !_continuations.Contains(id) || !source.Publish(waiting))
+                    throw new InvalidOperationException("This Chat can no longer show the original approval.");
+            }
+            finally { gate.Release(); }
+
+            events.TryPublish(new ExecutionEvent(Guid.NewGuid(), waiting.ExecutionId, Guid.NewGuid(), waiting.ActionId,
+                ExecutionOrigin.Haven, ExecutionActionType.UserActionRequired, ExecutionActionStatus.UserActionRequired,
+                waiting.Title, null, waiting.Explanation, waiting.RequestingComponentId, now, RemediationId: id));
+            await permit.Approved.WaitAsync(lifetime.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested && !permit.Token.IsCancellationRequested)
+        {
+            // The decision and terminal withdrawal are serialized below.
+        }
+        finally
+        {
+            if (!registered && !permit.Approved.IsCompleted)
+                permit.Refuse("The original Chat could not start its approval wait.");
+            if (registered)
+            {
+                await gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                try
+                {
+                    ((ICollection<KeyValuePair<Guid, ChatApprovalWait>>)_chatWaits).Remove(new(id, hold));
+                    _continuations.Remove(id);
+                    if (!permit.ExplicitlyApproved)
+                    {
+                        var expired = deadline.IsCancellationRequested || _time.GetUtcNow() >= waiting.ExpiresAt;
+                        if (!permit.Approved.IsCompleted)
+                            permit.Refuse(expired ? "Approval expired. The tool did not run." : "The original Chat stopped waiting.");
+                        var saved = await repository.GetAsync(id, CancellationToken.None).ConfigureAwait(false);
+                        // A timeout can race the durable decision write. An
+                        // unacknowledged permit must never leave a live row.
+                        if (saved is not null && hold.Matches(saved) &&
+                            (saved.State == RemediationState.Waiting && saved.ExpiresAt == waiting.ExpiresAt ||
+                             saved.State == RemediationState.Completed && hold.CommitAttempt?.LastActivityAt == saved.LastActivityAt))
+                        {
+                            var ended = saved with
+                            {
+                                State = expired ? RemediationState.Expired : RemediationState.Cancelled,
+                                LastActivityAt = _time.GetUtcNow(), ExpiresAt = null
+                            };
+                            await repository.UpsertAsync(ended, CancellationToken.None).ConfigureAwait(false);
+                            events.TryPublish(new ExecutionEvent(Guid.NewGuid(), ended.ExecutionId, Guid.NewGuid(), ended.ActionId,
+                                ExecutionOrigin.Haven, ExecutionActionType.UserActionRequired, ExecutionActionStatus.Cancelled,
+                                expired ? "Chat approval expired" : "Chat approval withdrawn",
+                                "The tool was not dispatched.", null, ended.RequestingComponentId, ended.LastActivityAt,
+                                RemediationId: id));
+                        }
+                    }
+                }
+                finally { gate.Release(); }
+            }
+        }
+
+        bool Current() => Volatile.Read(ref _disposed) == 0 && hold.Live &&
+            _chatWaits.TryGetValue(id, out var active) && ReferenceEquals(active, hold);
+
+        async Task<RemediationContinuationResult> ResumeOriginalAsync(RemediationResolution answer, CancellationToken token)
+        {
+            Task<RemediationContinuationResult> completion;
+            await gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                if (!Current() || !ReferenceEquals(answer, hold.Decision) || hold.CommitAttempt is not { } receipt)
+                {
+                    hold.Withdraw();
+                    return new(false, "The original Chat action was not approved.");
+                }
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, token);
+                var recorded = await repository.GetAsync(id, linked.Token).ConfigureAwait(false);
+                if (recorded is not { State: RemediationState.Completed, ExpiresAt: null } ||
+                    recorded.LastActivityAt != receipt.LastActivityAt || !hold.Matches(recorded) ||
+                    linked.IsCancellationRequested || !Current())
+                {
+                    hold.Withdraw();
+                    return new(false, "The original Chat decision is no longer current.");
+                }
+                // Only claim the live permit here. Its producer rechecks the call,
+                // policy, tools and branch again before any tool can be dispatched.
+                completion = resume(answer, token);
+            }
+            catch
+            {
+                hold.Withdraw();
+                throw;
+            }
+            finally { gate.Release(); }
+            return await completion.ConfigureAwait(false);
+        }
+    }
+
     private static bool IsConversationApprovalNamespace(RemediationRequest request) =>
         request.RequestingComponentId?.StartsWith(ConversationApprovalPrefix, StringComparison.Ordinal) == true;
 
@@ -546,6 +726,7 @@ public sealed class RemediationCoordinator(
         bool newlyApproved;
         bool conversationApproval;
         string? selectedAction;
+        RemediationResolution? originalDecision = null;
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -588,9 +769,36 @@ public sealed class RemediationCoordinator(
                     throw new InvalidOperationException("This remediation does not support permission approval.");
                 if (conversationApproval && !_continuations.Contains(request.Id))
                     throw new InvalidOperationException("The original conversation action is no longer waiting. No approval was recorded; retry the original action when ready.");
+                _chatWaits.TryGetValue(remediationId, out var hold);
+                if (hold is not null || IsExtendedChatWait(request))
+                {
+                    if (hold is null || !conversationApproval || !IsExtendedChatWait(request))
+                        throw new InvalidOperationException("The live Chat turn has ended. No approval was granted.");
+                    await hold.CheckAsync(request, cancellationToken).ConfigureAwait(false);
+                    ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
+                }
                 var now = _time.GetUtcNow();
                 completed = request with { State = RemediationState.Completed, LastActivityAt = now, ExpiresAt = null };
-                await repository.UpsertAsync(completed, cancellationToken).ConfigureAwait(false);
+                if (hold is null) await repository.UpsertAsync(completed, cancellationToken).ConfigureAwait(false);
+                else
+                {
+                    using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, hold.Lifetime);
+                    try
+                    {
+                        hold.CommitAttempt = completed;
+                        await repository.UpsertAsync(completed, linked.Token).ConfigureAwait(false);
+                        linked.Token.ThrowIfCancellationRequested();
+                        if (!hold.Live || Volatile.Read(ref _disposed) == 1)
+                            throw new InvalidOperationException("The original Chat turn ended before approval. The tool did not run.");
+                        originalDecision = new RemediationResolution(Approved: true, Action: selectedAction);
+                        hold.Decision = originalDecision;
+                    }
+                    catch
+                    {
+                        hold.Withdraw();
+                        throw;
+                    }
+                }
                 StopWaiter(remediationId);
                 var once = selectedAction is null or "Approve once";
                 events.TryPublish(new ExecutionEvent(
@@ -616,7 +824,7 @@ public sealed class RemediationCoordinator(
             try
             {
                 await ResumeContinuationAsync(completed,
-                    new RemediationResolution(Approved: true, Action: selectedAction), cancellationToken).ConfigureAwait(false);
+                    originalDecision ?? new RemediationResolution(Approved: true, Action: selectedAction), cancellationToken).ConfigureAwait(false);
             }
             finally { _continuations.Remove(completed.Id); }
         }
@@ -834,6 +1042,7 @@ public sealed class RemediationCoordinator(
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
+        foreach (var pending in _chatWaits.Values) pending.Withdraw();
         foreach (var id in _waiters.Keys.ToArray()) StopWaiter(id);
         _continuations.WithdrawUserChoicesOwnedBy(this);
     }

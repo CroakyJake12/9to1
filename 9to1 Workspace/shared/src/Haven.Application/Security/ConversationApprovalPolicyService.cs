@@ -20,6 +20,25 @@ public interface IConversationApprovalPolicyStore
         ConversationApprovalLevel level, CancellationToken cancellationToken);
 }
 
+/// <summary>The admitted input and the real inline signal of a single pending
+/// Chat call. A saved blocker or a delegate alone cannot recreate this source.</summary>
+internal sealed class OriginalChatApprovalSource(TaskCompletionSource<RemediationRequest> signal,
+    IConversationAdmittedChatInputInvocation branch, Guid branchId, ChatMessage input, Func<CancellationToken, Task> check)
+{
+    internal bool Publish(RemediationRequest request) => signal.TrySetResult(request);
+
+    internal Task RevalidateAsync(Conversation conversation, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (conversation is not { Mode: HavenMode.Chat, Kind: ConversationKind.Chat, IsTemporary: false, IsArchived: false } ||
+            conversation.Id != branch.ConversationId || input.ConversationId != conversation.Id ||
+            input.Role != MessageRole.User || input.Id == Guid.Empty || branchId == Guid.Empty ||
+            branch.BranchId != branchId || branch is not IConversationPendingInput)
+            throw new InvalidOperationException("The original Chat is no longer waiting for this action.");
+        return check(token);
+    }
+}
+
 /// <summary>One scoped approval writer and the real tool-loop reader. Legacy conversations
 /// start at Ask; a temporary conversation never writes a durable policy until it is saved.</summary>
 public sealed class ConversationApprovalPolicyService(
@@ -169,9 +188,15 @@ public sealed class ConversationApprovalPolicyService(
 
     // A source-specific Ask is stricter than the conversation cadence. It permits
     // this exact call only and cannot be converted into a standing grant.
+    internal Task<ConversationToolApproval> AcquireForDispatchAsync(Conversation conversation, OllamaToolCall call,
+        ToolRuntimeKind runtime, Guid executionId, Guid actionId, string description, CancellationToken cancellationToken,
+        Action<RemediationRequest>? requestObserved, bool requireOnce) =>
+        AcquireForDispatchAsync(conversation, call, runtime, executionId, actionId, description, cancellationToken,
+            requestObserved, requireOnce, null);
+
     internal async Task<ConversationToolApproval> AcquireForDispatchAsync(Conversation conversation, OllamaToolCall call,
         ToolRuntimeKind runtime, Guid executionId, Guid actionId, string description, CancellationToken cancellationToken,
-        Action<RemediationRequest>? requestObserved, bool requireOnce)
+        Action<RemediationRequest>? requestObserved, bool requireOnce, OriginalChatApprovalSource? liveChat)
     {
         Validate(conversation);
         var entry = _entries.GetOrAdd(conversation.Id, static _ => new());
@@ -207,7 +232,7 @@ public sealed class ConversationApprovalPolicyService(
                 RemediationSensitivity.Normal,
                 CanRetry: false, CanResume: true, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60),
                 RemediationState.Waiting, now, now);
-            var waiting = await remediations.RequestAsync(request, async (resolution, token) =>
+            async Task<RemediationContinuationResult> ResumeAsync(RemediationResolution resolution, CancellationToken token)
             {
                 if (!resolution.Approved || requireOnce && resolution.Action != "Approve once")
                 {
@@ -231,16 +256,40 @@ public sealed class ConversationApprovalPolicyService(
                         await SetAsync(conversation, current, level, token).ConfigureAwait(false);
                 }
                 return result;
-            }, () => permit.Refuse("The pending tool approval was cancelled. The tool was not dispatched."),
-                permit.Token).ConfigureAwait(false);
-            requestObserved?.Invoke(waiting);
+            }
+            void Cancel() => permit.Refuse("The pending tool approval was cancelled. The tool was not dispatched.");
+            async Task CheckOriginalAsync(CancellationToken token)
+            {
+                await liveChat!.RevalidateAsync(conversation, token).ConfigureAwait(false);
+                await ValidateAsync(conversation, call, permit, token).ConfigureAwait(false);
+            }
+
+            if (liveChat is null)
+            {
+                var waiting = await remediations.RequestAsync(request, ResumeAsync, Cancel, permit.Token)
+                    .ConfigureAwait(false);
+                requestObserved?.Invoke(waiting);
+            }
             try
             {
-                await permit.Approved.WaitAsync(TimeSpan.FromSeconds(60), permit.Token).ConfigureAwait(false);
-                if (!permit.Allowed) return permit;
-                await ValidateAsync(conversation, call, permit, cancellationToken).ConfigureAwait(false);
+                if (liveChat is not null)
+                {
+                    await remediations.WaitForOriginalChatApprovalAsync(request, continuations, permit, liveChat,
+                        CheckOriginalAsync, ResumeAsync, Cancel).ConfigureAwait(false);
+                    if (!permit.ExplicitlyApproved)
+                    {
+                        if (permit.Allowed) permit.Refuse("The original Chat received no approval. The tool did not run.");
+                        return permit;
+                    }
+                    await CheckOriginalAsync(permit.Token).ConfigureAwait(false);
+                }
+                else
+                {
+                    await permit.Approved.WaitAsync(TimeSpan.FromSeconds(60), permit.Token).ConfigureAwait(false);
+                    if (permit.Allowed) await ValidateAsync(conversation, call, permit, cancellationToken).ConfigureAwait(false);
+                }
             }
-            catch (TimeoutException)
+            catch (TimeoutException) when (liveChat is null)
             {
                 permit.Refuse("Approval timed out. The tool was not dispatched; retry the original action when ready.");
             }
@@ -289,6 +338,7 @@ public sealed class ConversationToolApproval : IDisposable
     internal string CallDigest { get; }
     internal Guid? RequestId { get; set; }
     internal Task Approved => _approved.Task;
+    internal bool ExplicitlyApproved => _approved.Task.IsCompletedSuccessfully && _approved.Task.Result && Allowed;
     internal Task<RemediationContinuationResult> Completion => _completion.Task;
     public CancellationToken Token => _cancellation;
     public string? Refusal { get; private set; }

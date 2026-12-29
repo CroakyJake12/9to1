@@ -1861,10 +1861,25 @@ public sealed partial class ChatSessionService(
                         throw new InvalidOperationException("This action has no current Chat approval route.");
                     var requireOnce = spaceAsk || chatTools is not null &&
                         selectedRuntime is ToolRuntimeKind.Mcp or ToolRuntimeKind.Calendar or ToolRuntimeKind.Plugin;
+                    // A non-null callback alone proves nothing. The bootstrap path
+                    // has no signal, and a Task can have a different approval owner.
+                    var liveChat = available && approvalOwner is not null && !canonicalIntent && !translating &&
+                        !conversation.IsTemporary && resumedInput is null && ordinaryOriginal is not null &&
+                        chatTools is not null && permissionSignal is not null && approvalLifetime is { CanBeCanceled: true } &&
+                        admittedInput is not null && originalBranch is IConversationAdmittedChatInputInvocation approvalBranch &&
+                        approvalBranch.BranchId == admittedInput.BranchId && approvalBranch.ConversationId == conversation.Id
+                        ? new OriginalChatApprovalSource(permissionSignal, approvalBranch, admittedInput.BranchId, userMessage, async currentToken =>
+                        {
+                            await ordinaryOriginal.Read(() => chatTools.ValidateAsync(conversation, userMessage, approvalBranch,
+                                currentToken), currentToken).ConfigureAwait(false);
+                            if (originalSpacePolicy is not null)
+                                await originalSpacePolicy.ValidateAsync(currentToken).ConfigureAwait(false);
+                        })
+                        : null;
                     using var approval = available && approvalOwner is not null
                         ? await approvalOwner.AcquireForDispatchAsync(conversation, call, selectedRuntime, execution.OperationId,
                             invocationId, DescribeTool(call), approvalLifetime ?? token,
-                            request => permissionSignal?.TrySetResult(request), requireOnce).ConfigureAwait(false) : null;
+                            request => permissionSignal?.TrySetResult(request), requireOnce, liveChat).ConfigureAwait(false) : null;
                     if (approval is { Allowed: false })
                     {
                         var detail = approval.Refusal!;
