@@ -415,7 +415,8 @@ public static class ServiceCollectionExtensions
             .AddHttpMessageHandler(() => new OpenCodeGoSessionHeaderHandler());
         services.AddSingleton<IModelProvider, CustomOpenAiCompatibleModelProvider>();
         services.AddHttpClient("Haven.ModelProvider." + StrataLoopbackModelProvider.ProviderId)
-            .ConfigurePrimaryHttpMessageHandler(StrataLoopbackModelProvider.CreateTransportHandler);
+            .ConfigurePrimaryHttpMessageHandler(StrataLoopbackModelProvider.CreateTransportHandler)
+            .AddHttpMessageHandler(() => new StrataRequestLengthHandler());
         services.AddSingleton<IModelProvider, StrataLoopbackModelProvider>();
         services.AddSingleton<IModelProvider, AnthropicModelProvider>();
         services.AddSingleton<IModelProvider, GeminiModelProvider>();

@@ -8,6 +8,24 @@ using Haven.Core;
 
 namespace Haven.Infrastructure;
 
+// The local Strata router reads POST bodies by Content-Length. Buffer the
+// original JSON once so HttpClient knows its UTF-8 byte count before sending.
+// This applies equally to the capability check and to chat/tool requests.
+// Only outgoing JSON is buffered. Streamed responses stay incremental.
+internal sealed class StrataRequestLengthHandler : DelegatingHandler
+{
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        if (request.Method == HttpMethod.Post && request.Content is JsonContent body)
+        {
+            await body.LoadIntoBufferAsync(cancellationToken).ConfigureAwait(false);
+            if (body.Headers.ContentLength is not > 0)
+                throw new InvalidDataException("Strata needs a non-empty JSON request with a known byte length.");
+        }
+        return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+    }
+}
+
 /// <summary>Explicit connection to an existing Strata server on this device. Owns no
 /// server, weights or private-context authority. Passive discovery never loads a model.</summary>
 public sealed class StrataLoopbackModelProvider(
