@@ -18,7 +18,7 @@ namespace HavenOS.Apps.Browse;
 /// the final address is safe). Popups are attributed by opener target id and
 /// routed through canonical Browse boundaries or denied — never auto-granted.
 /// </summary>
-internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseOriginalPageCommitSource, IBrowseEngineRetirementGuard, IBrowseOriginalDownloadContentSource, IBrowseOriginalPendingDownloadSource
+internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseNativeSelectedEnginePresentation, IBrowseOriginalPageCommitSource, IBrowseEngineRetirementGuard, IBrowseOriginalDownloadContentSource, IBrowseOriginalPendingDownloadSource
 {
     private readonly Uri _initialAddress;
     private readonly ChromiumLease _lease;
@@ -153,8 +153,15 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         if (!initialAssessment.IsAllowed) throw new ArgumentException(initialAssessment.Reason, nameof(_initialAddress));
 
         _stage = "attach";
-        _targetId = await _connection.CreateTargetAsync("about:blank", cancellationToken).ConfigureAwait(false);
-        _sessionId = await _connection.AttachAsync(_targetId, cancellationToken).ConfigureAwait(false);
+        // Creating a foreground CDP target itself can change the active browser
+        // target. Keep its actual correlated acquisition within the profile's
+        // activation serial, recording the target even if caller cancellation
+        // arrives after admission, then restore the selected original sibling.
+        await _lease.BootstrapActivationAsync(async () =>
+        {
+            _targetId = await _connection.CreateTargetAsync("about:blank", CancellationToken.None).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
+        _sessionId = await _connection.AttachAsync(_targetId!, cancellationToken).ConfigureAwait(false);
         if (_downloadTransport is not null && _nativeDownloads is not null)
             _responseDownloads = new(_connection, _sessionId, () => _committedAddress ?? State.Address,
                 _private, _downloadTransport, _nativeDownloads, message =>
@@ -209,19 +216,20 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
 
             // Activate the stable blank target: it is unambiguously active here,
             // before any navigation. Page.bringToFront then succeeds.
-            _stage = "activate";
-            await SendVoidAsync("Page.bringToFront", null, cancellationToken).ConfigureAwait(false);
-
             // Establish capture on THIS stable active owned page, before navigation.
             // The observed native failure (CDP-32000 "Not attached to an active
             // page" at stage=capture) happens when startScreencast is requested
             // right after navigate, while the new document is not yet committed/
-            // active. Requesting capture on the already-active stable page avoids
-            // that mid-transition window; screencast then carries across navigation
-            // and delivers frames for the committed document. Kept as a real
-            // awaited step so a capture failure still surfaces truthfully.
-            _stage = "capture";
-            await StartCaptureAsync(_viewport, cancellationToken).ConfigureAwait(false);
+            // active. Serialize the exact blank-page activation + capture together
+            // and restore the latest selected sibling before leaving bootstrap.
+            // This temporary activation does not mint a selected-tab grant.
+            await _lease.BootstrapActivationAsync(async () =>
+            {
+                _stage = "activate";
+                await SendVoidAsync("Page.bringToFront", null, CancellationToken.None).ConfigureAwait(false);
+                _stage = "capture";
+                await StartCaptureAsync(_viewport, CancellationToken.None).ConfigureAwait(false);
+            }, cancellationToken).ConfigureAwait(false);
             lock (_gate)
             {
                 _viewportReady = true;
@@ -279,8 +287,13 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
     }
 
     private bool _pageVisible = true;
+    private bool _pageSelected;
     private bool _captureActive = true;
     private bool _visibilityPending;
+    private bool _activationPending;
+    private long _selectionVersion;
+    private ChromiumProfilePool.Selection? _selectedActivation;
+    private int _activationDiagnostics;
 
     // Resize and visibility share one owner. The old independent drains could
     // leave a resize stranded behind a tab switch, or resume a now hidden tab.
@@ -289,13 +302,66 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
     public void SetBrowsePageVisible(bool visible)
     {
         lock (_gate)
+            SetOriginalPresentationLocked(visible, visible && _pageSelected);
+    }
+
+    public void SetBrowsePagePresentation(bool visible, bool selected)
+    {
+        lock (_gate)
+            SetOriginalPresentationLocked(visible, visible && selected);
+    }
+
+    private void SetOriginalPresentationLocked(bool visible, bool selected)
+    {
+        if (_retiring || _disposed) return;
+        if (_pageVisible != visible)
         {
-            if (_retiring || _disposed || _pageVisible == visible) return;
             _pageVisible = visible;
             _lastStreamFrame = null;
             _visibilityPending = true;
-            SchedulePresentationLocked();
         }
+        if (_pageSelected != selected)
+        {
+            _pageSelected = selected;
+            var generation = ++_selectionVersion;
+            _activationPending = selected;
+            if (selected)
+            {
+                // The generic host publishes only its original admitted ready page;
+                // a remembered URL or visible split pane is not a selection grant.
+                var target = _targetId ?? throw new InvalidOperationException("The original selected Chromium target is unavailable.");
+                var session = _sessionId ?? throw new InvalidOperationException("The original selected Chromium session is unavailable.");
+                _selectedActivation = _lease.Select(target, session,
+                    () => OriginalSelectionCurrent(generation, target, session),
+                    () => ActivateOriginalSelectedTargetAsync(generation, target, session));
+            }
+            else
+            {
+                _selectedActivation = null;
+                _lease.WithdrawSelection();
+            }
+        }
+        SchedulePresentationLocked();
+    }
+
+    private bool OriginalSelectionCurrent(long generation, string target, string session)
+    {
+        lock (_gate)
+            return !_retiring && !_disposed && _pageVisible && _pageSelected &&
+                _selectionVersion == generation && _targetId == target && _sessionId == session;
+    }
+
+    // Only the retained exact selection in the shared profile entry can invoke
+    // this command. Always check again after actual acknowledgement before
+    // publishing presentation work; no navigation or input replay.
+    private async Task ActivateOriginalSelectedTargetAsync(long generation, string target, string session)
+    {
+        if (!OriginalSelectionCurrent(generation, target, session)) return;
+        await SendVoidAsync("Page.bringToFront", null, CancellationToken.None).ConfigureAwait(false);
+        if (!OriginalSelectionCurrent(generation, target, session)) return;
+        if (Interlocked.Increment(ref _activationDiagnostics) <= 16)
+            EmitDiagnostic($"Chromium selected target activated selection={generation} target={target} session={session}");
+        RequestSettledCapture();
     }
 
     private void OnViewportChanged(object? sender, ChromiumViewport viewport)
@@ -311,7 +377,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
 
     private void SchedulePresentationLocked()
     {
-        if (!_viewportReady || _viewportUpdate != null || (!_visibilityPending && _pendingViewport == null)) return;
+        if (!_viewportReady || _viewportUpdate != null || (!_visibilityPending && !_activationPending && _pendingViewport == null)) return;
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try { _viewportUpdate = QueueInputAsync(() => DrainPresentationAsync(start.Task)); }
         catch { start.TrySetCanceled(); throw; }
@@ -331,17 +397,20 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
                 {
                     bool visible, active, resize;
                     ChromiumViewport next;
+                    ChromiumProfilePool.Selection? selection;
                     lock (_gate)
                     {
-                        if (_retiring || _disposed || (!_visibilityPending && _pendingViewport == null)) return;
+                        if (_retiring || _disposed || (!_visibilityPending && !_activationPending && _pendingViewport == null)) return;
                         next = _pendingViewport ?? _viewport;
                         _pendingViewport = null;
                         _visibilityPending = false;
                         visible = _pageVisible;
                         active = _captureActive;
                         resize = _viewport != next;
+                        selection = _activationPending && _pageSelected ? _selectedActivation : null;
+                        _activationPending = false;
                     }
-                    if (active && (!visible || resize))
+                    if (active && (!visible || resize || selection is not null))
                     {
                         await SendVoidAsync("Page.stopScreencast", null, CancellationToken.None).ConfigureAwait(false);
                         lock (_gate) _captureActive = false;
@@ -352,8 +421,32 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
                         lock (_gate) _viewport = next;
                     }
                     lock (_gate)
-                        if (!_pageVisible || _retiring || _pendingViewport != null) continue;
+                    {
+                        if (!_pageVisible || _retiring) continue;
+                        if (_pendingViewport != null || _activationPending)
+                        {
+                            // A second resize may supersede the geometry work while
+                            // the initial selection has not yet activated. Keep only
+                            // the SAME still-current pending selection for the next pass.
+                            if (selection is not null && _pageSelected && ReferenceEquals(_selectedActivation, selection))
+                                _activationPending = true;
+                            continue;
+                        }
+                    }
+                    if (selection is not null)
+                    {
+                        var activated = await _lease.ActivateSelectedAsync(selection, CancellationToken.None).ConfigureAwait(false);
+                        lock (_gate)
+                        {
+                            if (!_pageVisible || _retiring || _pendingViewport != null || _activationPending) continue;
+                            // A visible but no longer selected split pane still owns its
+                            // own capture. Never restore an expired selection claim.
+                            if (!activated && _pageSelected && ReferenceEquals(_selectedActivation, selection)) return;
+                        }
+                    }
                     if (!_captureActive) await StartCaptureAsync(next, CancellationToken.None).ConfigureAwait(false);
+                    lock (_gate)
+                        if (!_pageVisible || _retiring || _pendingViewport != null || _activationPending) continue;
                     RequestSettledCapture();
                     retries = 0;
                 }
@@ -368,6 +461,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
                     {
                         _pendingViewport ??= (_view as ChromiumEngineSurface)?.RequestedViewport ?? _viewport;
                         _visibilityPending = true;
+                        if (_pageSelected && _selectedActivation is not null) _activationPending = true;
                     }
                     await Task.Delay(35 * retries).ConfigureAwait(false);
                 }
@@ -561,19 +655,41 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             try
             {
                 ChromiumViewport viewport;
+                ChromiumProfilePool.Selection? selection;
                 lock (_gate)
                 {
                     if (!_pageVisible || _retiring || generation != _documentGeneration) return;
                     viewport = _frameViewport;
+                    selection = _pageSelected ? _selectedActivation : null;
                 }
-                await SendVoidAsync("Page.bringToFront", null, CancellationToken.None).ConfigureAwait(false);
+                if (selection is null)
+                {
+                    // A visible unselected split pane may refresh its own still,
+                    // but it cannot seize the process foreground on BFCache restore.
+                    RequestSettledCapture();
+                    return;
+                }
+                if (!await _lease.ActivateSelectedAsync(selection, CancellationToken.None).ConfigureAwait(false)) return;
+                lock (_gate)
+                    if (!_pageVisible || _retiring || generation != _documentGeneration ||
+                        !ReferenceEquals(_selectedActivation, selection)) return;
                 await SendVoidAsync("Page.stopScreencast", null, CancellationToken.None).ConfigureAwait(false);
                 lock (_gate)
                 {
                     _captureActive = false;
-                    if (!_pageVisible || _retiring || generation != _documentGeneration) return;
+                    if (!_pageVisible || _retiring || generation != _documentGeneration ||
+                        !ReferenceEquals(_selectedActivation, selection))
+                    {
+                        // Keep both visible panes' actual capture if focus changed
+                        // while stopping this stream; no stale activation.
+                        if (_pageVisible && !_retiring) { _visibilityPending = true; SchedulePresentationLocked(); }
+                        return;
+                    }
                 }
                 await StartCaptureAsync(viewport, CancellationToken.None).ConfigureAwait(false);
+                lock (_gate)
+                    if (!_pageVisible || _retiring || generation != _documentGeneration ||
+                        !ReferenceEquals(_selectedActivation, selection)) return;
                 RequestSettledCapture();
                 return;
             }
@@ -1364,6 +1480,11 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             if (!CanRetireOriginalView)
                 throw new InvalidOperationException("Complete or cancel the pending native download through Home approval before closing its Chromium tab.");
             _retiring = true;
+            _pageSelected = false;
+            ++_selectionVersion;
+            _selectedActivation = null;
+            _activationPending = false;
+            _lease.WithdrawSelection();
             _closeTask = CloseCoreAsync();
         }
         return new(_closeTask);

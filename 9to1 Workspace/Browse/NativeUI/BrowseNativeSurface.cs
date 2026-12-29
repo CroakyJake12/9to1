@@ -30,6 +30,14 @@ public interface IBrowseNativeEngineTab : IBrowseEngineTab
     void SetBrowsePageVisible(bool visible) { }
 }
 
+// Optional extension for renderers whose process-level foreground target is
+// different from a visible capture pane. Existing native engines still receive
+// precisely the old visibility signal and need not implement this interface.
+public interface IBrowseNativeSelectedEnginePresentation
+{
+    void SetBrowsePagePresentation(bool visible, bool selected);
+}
+
 public static class BrowseNativeSurface
 {
     /// <summary>Input reserved for the host while a web renderer has focus.</summary>
@@ -376,6 +384,8 @@ internal sealed partial class BrowseEngineViewport : ContentControl
     private void OnDetached(object? sender, VisualTreeAttachmentEventArgs args)
     {
         _workspace.PropertyChanged -= OnChanged;
+        foreach (var original in _originalViews.Keys.OfType<IBrowseNativeSelectedEnginePresentation>())
+            original.SetBrowsePagePresentation(false, false);
         _workspace.SetHostChromeWidth(0);
         foreach (var source in _originalAppViews.Keys.OfType<IBrowseNativePageCommandSource>()) source.PageCommandSlot.SetHosted(false);
         if (_workspace.CaptureTabTransitionFocus == CaptureTabTransitionFocus)
@@ -1064,7 +1074,16 @@ internal sealed partial class BrowseEngineViewport : ContentControl
             else if (!ReferenceEquals(mounted, originalView)) throw new InvalidOperationException("The same engine replaced its original native view.");
             originalView.IsVisible = (split ? state.PaneTabIds.Contains(tab.Id) : tab.Id == state.SelectedTabId) &&
                 tab.Address.IsWeb && tab.EngineState == BrowseEngineState.Ready;
-            native.SetBrowsePageVisible(originalView.IsVisible);
+            if (native is IBrowseNativeSelectedEnginePresentation presentation)
+            {
+                var attached = originalView.IsVisible && this.IsAttachedToVisualTree();
+                var selected = attached && tab.Id == state.SelectedTabId &&
+                    _workspace.State.SelectedTabId == tab.Id &&
+                    _workspace.OriginalChrome.TryObserveOriginalEngine(tab.Id, out var currentEngine) &&
+                    ReferenceEquals(currentEngine, original);
+                presentation.SetBrowsePagePresentation(attached, selected);
+            }
+            else native.SetBrowsePageVisible(originalView.IsVisible);
             PlaceInPane(originalView, state.PaneTabIds, tab.Id, state.SplitOrientation);
             if (tab.Id == state.SelectedTabId && originalView.IsVisible) selectedHasView = true;
         }

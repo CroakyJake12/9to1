@@ -1,3 +1,5 @@
+using System.Runtime.ExceptionServices;
+
 namespace HavenOS.Apps.Browse;
 
 /// <summary>
@@ -10,21 +12,32 @@ internal sealed class ChromiumLease : IAsyncDisposable
     private readonly ChromiumProfilePool _pool;
     private readonly string _profile;
     private readonly IChromiumEndpoint _connection;
-    private bool _disposed;
+    private readonly ChromiumProfilePool.Entry _entry;
+    private int _disposed;
 
-    internal ChromiumLease(ChromiumProfilePool pool, string profile, IChromiumEndpoint connection)
+    internal ChromiumLease(ChromiumProfilePool pool, string profile, IChromiumEndpoint connection, ChromiumProfilePool.Entry entry)
     {
         _pool = pool;
         _profile = profile;
         _connection = connection;
+        _entry = entry;
     }
 
     internal IChromiumEndpoint Connection => _connection;
+    internal bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+
+    internal ChromiumProfilePool.Selection Select(string target, string session, Func<bool> current, Func<Task> activate)
+        => _entry.Select(this, target, session, current, activate);
+    internal void WithdrawSelection() => _entry.Withdraw(this);
+    internal Task<bool> ActivateSelectedAsync(ChromiumProfilePool.Selection selection, CancellationToken token)
+        => _entry.ActivateSelectedAsync(this, selection, token);
+    internal Task BootstrapActivationAsync(Func<Task> original, CancellationToken token)
+        => _entry.BootstrapActivationAsync(this, original, token);
 
     public ValueTask DisposeAsync()
     {
-        if (_disposed) return ValueTask.CompletedTask;
-        _disposed = true;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return ValueTask.CompletedTask;
+        _entry.Withdraw(this);
         return _pool.ReleaseAsync(_profile);
     }
 }
@@ -53,10 +66,111 @@ internal sealed class ChromiumProfilePool
             token));
     }
 
-    private sealed class Entry
+    // One entry already owns all leases of this exact browser process. Activation
+    // is process-wide, not a per-tab viewport effect. Keep one immutable current
+    // original selection and serialize every actual foreground-changing command
+    // (including the initial blank-target bootstrap) in this same entry.
+    internal sealed record Selection(ChromiumLease Owner, string Target, string Session,
+        long Generation, Func<bool> Current, Func<Task> Activate);
+
+    internal sealed class Entry
     {
         public int RefCount;
         public Task<IChromiumEndpoint>? Connecting;
+        private readonly object _selectionGate = new();
+        private readonly SemaphoreSlim _activationSerial = new(1, 1);
+        private Selection? _selected;
+        private long _selectionGeneration;
+
+        internal Selection Select(ChromiumLease owner, string target, string session, Func<bool> current, Func<Task> activate)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(target);
+            ArgumentException.ThrowIfNullOrEmpty(session);
+            lock (_selectionGate)
+            {
+                ObjectDisposedException.ThrowIf(owner.IsDisposed, owner);
+                return _selected = new(owner, target, session, ++_selectionGeneration, current, activate);
+            }
+        }
+
+        internal void Withdraw(ChromiumLease owner)
+        {
+            lock (_selectionGate)
+            {
+                // A delayed hide/close of A cannot invalidate the new selected B.
+                if (!ReferenceEquals(_selected?.Owner, owner)) return;
+                _selected = null;
+                ++_selectionGeneration;
+            }
+        }
+
+        private bool IsSelected(Selection request)
+        {
+            bool Matches()
+            {
+                lock (_selectionGate)
+                    return ReferenceEquals(_selected, request) && _selectionGeneration == request.Generation &&
+                        !request.Owner.IsDisposed;
+            }
+            // Never invoke a tab callback while holding the entry's selection gate.
+            return Matches() && request.Current() && Matches();
+        }
+
+        private async Task<bool> ActivateCurrentWithinSerialAsync(Selection request)
+        {
+            if (!IsSelected(request)) return false;
+            // The original correlated CDP command, once admitted, must settle before
+            // a newer target can activate; don't cancel that observation and assume
+            // a late foreground effect cannot arrive. Caller's selection may change
+            // meanwhile, so its receipt is checked again after the actual command.
+            await request.Activate().ConfigureAwait(false);
+            return IsSelected(request);
+        }
+
+        internal async Task<bool> ActivateSelectedAsync(ChromiumLease owner, Selection request, CancellationToken token)
+        {
+            if (!ReferenceEquals(request.Owner, owner))
+                throw new UnauthorizedAccessException("Retain the original Chromium selection lease.");
+            await _activationSerial.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                return await ActivateCurrentWithinSerialAsync(request).ConfigureAwait(false);
+            }
+            finally { _activationSerial.Release(); }
+        }
+
+        // Target.createTarget creates a foreground target, and init must establish
+        // capture on its own stable blank page before navigating. Neither temporary
+        // step becomes a selection grant. Restore the latest actual selected sibling
+        // before releasing this shared activation serial; any newer selection that
+        // arrived during an in-flight command queues behind it and wins.
+        internal async Task BootstrapActivationAsync(ChromiumLease owner, Func<Task> original, CancellationToken token)
+        {
+            await _activationSerial.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                ObjectDisposedException.ThrowIf(owner.IsDisposed, owner);
+                Exception? primary = null, restore = null;
+                try { await original().ConfigureAwait(false); }
+                catch (Exception failure) { primary = failure; }
+
+                Selection? latest;
+                lock (_selectionGate) latest = _selected;
+                if (latest is not null && !ReferenceEquals(latest.Owner, owner))
+                {
+                    try { await ActivateCurrentWithinSerialAsync(latest).ConfigureAwait(false); }
+                    catch (Exception failure) { restore = failure; }
+                }
+                if (primary is not null && restore is not null)
+                    throw new AggregateException("Chromium original bootstrap and selected target restoration failed.", primary, restore);
+                if (primary is not null) ExceptionDispatchInfo.Capture(primary).Throw();
+                if (restore is not null) ExceptionDispatchInfo.Capture(restore).Throw();
+                token.ThrowIfCancellationRequested();
+            }
+            finally { _activationSerial.Release(); }
+        }
     }
 
     public async Task<ChromiumLease> AcquireAsync(string profileDirectory, CancellationToken cancellationToken)
@@ -64,13 +178,15 @@ internal sealed class ChromiumProfilePool
         if (string.IsNullOrWhiteSpace(profileDirectory)) throw new ArgumentException("A canonical engine profile is required.", nameof(profileDirectory));
         var normalized = Path.GetFullPath(profileDirectory);
         Task<IChromiumEndpoint> connecting;
+        Entry entry;
         lock (_gate)
         {
-            if (!_entries.TryGetValue(normalized, out var entry))
+            if (!_entries.TryGetValue(normalized, out var existing))
             {
                 entry = new Entry();
                 _entries[normalized] = entry;
             }
+            else entry = existing;
             entry.RefCount++;
             connecting = entry.Connecting ??= _connect(normalized, cancellationToken);
         }
@@ -78,16 +194,16 @@ internal sealed class ChromiumProfilePool
         try
         {
             var endpoint = await connecting.ConfigureAwait(false);
-            return new ChromiumLease(this, normalized, endpoint);
+            return new ChromiumLease(this, normalized, endpoint, entry);
         }
         catch
         {
             lock (_gate)
             {
-                if (_entries.TryGetValue(normalized, out var entry) && ReferenceEquals(entry.Connecting, connecting))
+                if (_entries.TryGetValue(normalized, out var retained) && ReferenceEquals(retained, entry) && ReferenceEquals(retained.Connecting, connecting))
                 {
-                    entry.RefCount--;
-                    if (entry.RefCount <= 0) _entries.Remove(normalized);
+                    retained.RefCount--;
+                    if (retained.RefCount <= 0) _entries.Remove(normalized);
                 }
             }
             throw;
