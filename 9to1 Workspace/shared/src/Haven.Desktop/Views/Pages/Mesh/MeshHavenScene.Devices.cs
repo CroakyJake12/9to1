@@ -70,7 +70,7 @@ internal sealed partial class MeshHavenScene
             var platform = linux ? CapabilityPlatform.Linux : local.Platform;
             var kind = LocalIcon(local);
             tiles.Add(DeviceTile(local.DeviceId, local.PublicKeyFingerprint, local.DisplayName, kind,
-                $"This device · {FormatDeviceClass(kind)} · {FormatPlatform(platform)}",
+                $"This device · {FormatPlatform(platform)}",
                 Pill(_viewModel.TransportRunning ? "Listening" : "Offline",
                     _viewModel.TransportRunning ? "check-circle" : "warning",
                     _viewModel.TransportRunning ? "HavenSuccessBrush" : "TextSecondary")));

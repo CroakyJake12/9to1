@@ -102,6 +102,17 @@ public sealed partial class MeshCoordinator
             DemandStartupCurrent(token);
             await RefreshStartupTrustAsync(automatic, token).ConfigureAwait(false);
             if (automatic && !HasAutomaticPeer(_state)) throw new StartupTrustChangedException();
+            if (_transport.LocalEndpoint is { Length: > 0 } endpoint &&
+                System.Net.IPEndPoint.TryParse(endpoint, out var listener) &&
+                listener.Port >= 1024 && listener.Port != identity.ListenerPort)
+            {
+                // The binding belongs to this process. Never take a port preference from a peer.
+                var next = _state with { LocalIdentity = identity with { ListenerPort = listener.Port } };
+                await _stateStore.SaveAsync(next, token).ConfigureAwait(false);
+                _state = next;
+                DemandStartupCurrent(token);
+                if (automatic && !HasAutomaticPeer(_state)) throw new StartupTrustChangedException();
+            }
             _initialised = true;
         }
         catch (Exception cause)

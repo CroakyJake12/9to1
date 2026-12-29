@@ -85,7 +85,11 @@ public sealed record MeshLocalIdentity(
     MeshDeviceClass DeviceClass,
     CapabilityPlatform Platform,
     string PublicKeyFingerprint,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt)
+{
+    /// <summary>Local listener preference. Older installations request an available port on first use.</summary>
+    public int ListenerPort { get; init; }
+}
 
 public enum MeshSyncScope { Chat, Files, Settings }
 

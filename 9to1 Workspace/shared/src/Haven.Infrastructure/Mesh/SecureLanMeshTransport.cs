@@ -53,8 +53,17 @@ public sealed class SecureLanMeshTransport(IMeshCapabilitySource capabilities) :
             if (IsRunning) return;
             _identity = localIdentity;
             _certificate = CreateIdentityCertificate(localIdentity, privateKey);
-            _listener = new TcpListener(IPAddress.Any, 0);
-            _listener.Start(backlog: 32);
+            // Reuse the OS-assigned port that paired devices remember, even on networks
+            // without multicast. Never displace a different process that now owns it.
+            var preferred = localIdentity.ListenerPort is >= 1024 and <= 65535 ? localIdentity.ListenerPort : 0;
+            _listener = new TcpListener(IPAddress.Any, preferred);
+            try { _listener.Start(backlog: 32); }
+            catch (SocketException error) when (preferred != 0 && error.SocketErrorCode == SocketError.AddressAlreadyInUse)
+            {
+                _listener.Stop();
+                _listener = new TcpListener(IPAddress.Any, 0);
+                _listener.Start(backlog: 32);
+            }
             var port = ((IPEndPoint)_listener.LocalEndpoint).Port;
             var address = SelectAdvertisableAddress();
             LocalEndpoint = $"{address}:{port}";
@@ -158,10 +167,11 @@ public sealed class SecureLanMeshTransport(IMeshCapabilitySource capabilities) :
         if (string.IsNullOrWhiteSpace(peer.LastKnownEndpoint)) throw new InvalidOperationException("The trusted peer has no remembered endpoint.");
         ValidateFingerprint(peer.PublicKeyFingerprint);
         ConnectionChanged?.Invoke(peer.DeviceId, MeshConnectionState.Connecting);
-        var socket = await ConnectSocketAsync(peer.LastKnownEndpoint, cancellationToken).ConfigureAwait(false);
+        TcpClient? socket = null;
         SslStream? ssl = null;
         try
         {
+            socket = await ConnectSocketAsync(peer.LastKnownEndpoint, cancellationToken).ConfigureAwait(false);
             ssl = new SslStream(socket.GetStream(), false, (_, certificate, _, _) =>
                 certificate is not null && Fingerprint(certificate).Equals(peer.PublicKeyFingerprint, StringComparison.OrdinalIgnoreCase));
             await ssl.AuthenticateAsClientAsync(ClientOptions(), cancellationToken).ConfigureAwait(false);
