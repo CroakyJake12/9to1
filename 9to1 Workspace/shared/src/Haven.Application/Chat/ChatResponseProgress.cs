@@ -43,6 +43,9 @@ public readonly record struct ChatResponseProgress(string? History, string? Symb
     /// <summary>Ordered per-occurrence public progress steps with stable keys.</summary>
     public IReadOnlyList<ChatProgressStep>? Steps { get; init; }
 
+    /// <summary>Typed canonical stage for the currently active live observation, or null when inactive or legacy.</summary>
+    public ChatExecutionStage? ActiveStage { get; init; }
+
     public bool Active => !string.IsNullOrEmpty(Current);
 
     public static ChatResponseProgress For(ChatMessage message, ChatExecutionSnapshot? live = null,
@@ -57,7 +60,8 @@ public readonly record struct ChatResponseProgress(string? History, string? Symb
             var title = Label("Working", Math.Max(0, elapsed ?? 0));
             return new(null, "💻", title)
             {
-                Steps = [new ChatProgressStep($"msg:{message.Id:N}:live", ChatExecutionStage.Preparing, "💻", title, null, true, true, Math.Max(0, elapsed ?? 0) * 1000)]
+                Steps = [new ChatProgressStep($"msg:{message.Id:N}:live", ChatExecutionStage.Preparing, "💻", title, null, true, true, Math.Max(0, elapsed ?? 0) * 1000)],
+                ActiveStage = ChatExecutionStage.Preparing
             };
         }
 
@@ -92,6 +96,7 @@ public readonly record struct ChatResponseProgress(string? History, string? Symb
         var done = new List<string>();
         var steps = new List<ChatProgressStep>(stages.Count + 1);
         string? symbol = null, title = null;
+        ChatExecutionStage? activeStage = null;
         if (stages.Count >= 128)
         {
             const string limitText = "Showing up to the most recent 128 stages.";
@@ -138,10 +143,10 @@ public readonly record struct ChatResponseProgress(string? History, string? Symb
             var safeDetail = ChatStageDuration.SanitizePublicDetail(stage.Stage, stage.SafeDetail, stage.SafeDetail);
             steps.Add(new ChatProgressStep(key, stage.Stage, icon, stepTitle, safeDetail, active, stage.Succeeded ?? true,
                 stage.Milliseconds + (active ? elapsed : 0)));
-            if (active) { symbol = icon; title = stepTitle; }
+            if (active) { symbol = icon; title = stepTitle; activeStage = stage.Stage; }
             else done.Add($"{icon} {past} {Duration(seconds)}");
         }
-        return new(string.Join("\n", done), symbol, title) { Steps = steps };
+        return new(string.Join("\n", done), symbol, title) { Steps = steps, ActiveStage = activeStage };
     }
 
     private static bool InsideCode(string content)

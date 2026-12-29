@@ -40,7 +40,7 @@
                 <Container id="chat-message-progress-steps" Type="Vertical Stack" CellGap="2" Margin="0 0 0 8" HorizontalAlignment="Stretch" AccessibleName="Observed response stages">
                   <Repeat Source="{Binding message.ProgressSteps}" As="step" Key="{Binding step.Id}">
                     <Container id="chat-progress-step-row" Type="Vertical Stack" CellGap="2" HorizontalAlignment="Stretch">
-                      <If Condition="{Binding step.HasDetail}">
+                      <If Condition="{Binding step.CanToggle}">
                         <Button id="chat-progress-step-toggle" Action="transcript.toggle-progress-step" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="24" Padding="0 2" CornerRadius="6" HorizontalAlignment="Left" AccessibleName="{Binding step.AccessibleName}">
                           <Container id="chat-progress-step-toggle-row" Type="Horizontal Stack" CellGap="6" IsHitTestVisible="False">
                             <Image id="chat-progress-step-chevron" Source="{Binding step.ChevronIcon}" Width="12" Height="12" VerticalAlignment="Center" />
@@ -57,7 +57,7 @@
                           </Container>
                         </If>
                       </If>
-                      <If Condition="!{Binding step.HasDetail}">
+                      <If Condition="!{Binding step.CanToggle}">
                         <Container id="chat-progress-step-static" Type="Horizontal Stack" CellGap="6" Padding="0 2" HorizontalAlignment="Left" AccessibleName="{Binding step.Title}">
                           <If Condition="{Binding step.HasIconSource}">
                             <Image id="chat-progress-step-static-icon" Source="{Binding step.IconSource}" Width="12" Height="12" VerticalAlignment="Center" />
@@ -76,10 +76,10 @@
 
               <If Condition="{Binding message.HasStandaloneLiveStage}">
                 <Container id="chat-message-stage" Margin="0 0 0 8" Type="Horizontal Stack" CellGap="6" Padding="0 2" AccessibleName="Current response stage">
-                  <If Condition="{Binding message.HasStageIcon}">
-                    <Text Text="{Binding message.StageIcon}" FontSize="13" VerticalAlignment="Center" />
+                  <If Condition="{Binding message.HasLiveStageIconSource}">
+                    <Image id="chat-message-stage-icon" Source="{Binding message.LiveStageIconSource}" Width="12" Height="12" VerticalAlignment="Center" />
                   </If>
-                  <Text Text="{Binding message.StageText}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Text id="chat-message-stage-text" Text="{Binding message.StageText}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
                 </Container>
               </If>
 

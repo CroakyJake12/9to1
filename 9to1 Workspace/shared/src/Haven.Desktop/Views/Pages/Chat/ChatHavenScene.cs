@@ -995,6 +995,7 @@ internal sealed partial class ChatHavenScene : IDisposable
                     ? $"ordinary:{owner.Conversation:N}:{branch:N}:{id:N}"
                     : $"ordinary:{owner.Conversation:N}:view:{owner.Generation}:{id:N}"
                 : null;
+            var isLiveAssistant = isAssistant && message.Progress.Active;
             var hasGenerated = _generatedHosts.ContainsKey(id);
             projected.Add(new ChatTranscriptMessage(
                 id,
@@ -1006,8 +1007,8 @@ internal sealed partial class ChatHavenScene : IDisposable
                 avatarSource,
                 message.IsStreaming,
                 isAssistant ? message.Progress.History : null,
-                isAssistant && message.Progress.Active ? message.Progress.Symbol : null,
-                isAssistant && message.Progress.Active ? message.Progress.Current : null,
+                isLiveAssistant ? message.Progress.Symbol : null,
+                isLiveAssistant ? message.Progress.Current : null,
                 isAssistant ? message.Progress.Rate : null,
                 [],
                 [],
@@ -1023,7 +1024,8 @@ internal sealed partial class ChatHavenScene : IDisposable
                 ShowForget: false, CanForget: false)
             {
                 ScopeKey = scope,
-                ProgressSteps = scope is null ? [] : ChatTranscriptProgressStep.From(message.Progress)
+                ProgressSteps = isAssistant ? ChatTranscriptProgressStep.From(message.Progress, canExpand: scope is not null) : [],
+                ActiveStage = isLiveAssistant ? message.Progress.ActiveStage : null
             });
         }
         TranscriptView.SetMessages(projected);
