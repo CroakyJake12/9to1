@@ -421,6 +421,12 @@ public sealed partial class ChatSessionService(
                 _conversationApprovalPolicies is not null && ollama is IOriginalPrivateContextModelClient
                 ? Volatile.Read(ref _chatCapabilities) : null
         };
+        // Only the already composition-bound policy source can claim its own
+        // exact native input, before any normalized/replaced input intent.
+        // No registered input means ordinary existing Chat remains unchanged.
+        if (admittedInput is not null && Volatile.Read(ref _originalSpacePolicySource) is IOriginalChatQuestionNativeSource questionSource
+            && questionSource.ClaimOriginalQuestionInput(admittedInput, original, cancellationToken) is { } nativeInput)
+            original.BindOriginalQuestionNativeInput(questionSource, nativeInput);
         original.Bind(CreateOriginalSend(conversation, prompt, model with { Capabilities = model.Capabilities.ToFrozenSet() },
             effort, capabilities.ToArray(), agentName, agentInstructions, duoMode, workspaceRoot, projectContext,
             projectInstructions, images, cancellationToken, prompts, registeredContext, generationOptions,

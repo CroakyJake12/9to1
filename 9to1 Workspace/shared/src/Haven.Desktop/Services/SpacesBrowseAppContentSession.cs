@@ -272,6 +272,20 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             return new(route, source, authority.ServicesRevision, visit);
         }
         catch (SpacesHistoryAuthorityRefusal) { return null; } // Actual expected authority change only.
+        catch (OperationCanceledException cause) when (linked.IsCancellationRequested && cause.CancellationToken == linked.Token)
+        { return null; } // Exact withdrawn original visit, no question admission.
+    }
+
+    // Synchronous projection-only check for the same actual selected visit;
+    // answer admission still performs a fresh original Home authority read.
+    internal bool IsOriginalQuestionHostProjectionCurrent(OriginalQuestionHostObservation observed)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        var route = observed.Route;
+        var source = observed.Source;
+        return ReferenceEquals(source, Volatile.Read(ref _questionVisitSource)) && IsOriginalQuestionRouteCurrent(route)
+            && source.IsCurrent(this, _request, route.Actor, observed.HomeRevision, observed.Visit)
+            && IsOriginalQuestionRouteCurrent(route);
     }
 
     internal async Task<bool> IsOriginalQuestionHostCurrentAsync(OriginalQuestionHostObservation observed, CancellationToken token)
@@ -297,6 +311,8 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             return current;
         }
         catch (SpacesHistoryAuthorityRefusal) { return false; }
+        catch (OperationCanceledException cause) when (linked.IsCancellationRequested && cause.CancellationToken == linked.Token)
+        { return false; }
     }
 
     internal OriginalModelTarget? CaptureSelectedChatModelTarget()
@@ -1490,6 +1506,11 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
     {
         factory.WireHost = page =>
         {
+            // Only the genuine registered unified Spaces host has the original
+            // selected-visit witness. No Overlay, legacy or unbound host fallback.
+            if (Volatile.Read(ref _questionVisitSource) is not null &&
+                _services.GetService<OriginalSpaceRequestPolicySource>() is { } nativeQuestionSource)
+                page.BindOriginalQuestionHost(nativeQuestionSource, this);
             page.StorageOwner = _services.GetService<SpacesOriginalStoreSetupBackend>();
             page.StorageReviewActor = _historyOriginalActor;
             page.BindHostedOptions(CreateOptionsOwner(target => ReferenceEquals(_publishedChatRoute?.Page, page) &&
