@@ -24,7 +24,7 @@ namespace Haven.Infrastructure;
 /// <summary>
 /// Represents provider configuration store and keeps its related state and behavior together.
 /// </summary>
-public sealed class ProviderConfigurationStore : IProviderConfigurationStore, IProviderConfigurationMutations, IDisposable
+public sealed class ProviderConfigurationStore : IProviderConfigurationStore, IProviderConfigurationMutations, IProviderCredentialStagingStore, IDisposable
 {
     /// <summary>
     /// Stores maximum providers locally so this component can preserve the dependency, cache, or state between member calls.
@@ -148,9 +148,13 @@ public sealed class ProviderConfigurationStore : IProviderConfigurationStore, IP
     public async Task UpsertAsync(ProviderConfiguration configuration, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(configuration);
+        if (configuration.PendingCredential is not null) throw PendingRefusal();
         var normalized = Normalize(configuration);
-        await InStoreAsync((lease, current) => SaveRowAsync(lease, current, normalized, cancellationToken),
-            cancellationToken).ConfigureAwait(false);
+        await InStoreAsync((lease, current) =>
+        {
+            if (current.Snapshot(normalized.Id).Configuration?.PendingCredential is not null) throw PendingRefusal();
+            return SaveRowAsync(lease, current, normalized, cancellationToken);
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task DeleteAsync(string providerId, CancellationToken cancellationToken)
@@ -158,6 +162,7 @@ public sealed class ProviderConfigurationStore : IProviderConfigurationStore, IP
         ValidateIdentifier(providerId, nameof(providerId));
         await InStoreAsync(async (lease, current) =>
         {
+            if (current.Snapshot(providerId).Configuration?.PendingCredential is not null) throw PendingRefusal();
             var stored = current.Stored.Where(item => !item.Id.Equals(providerId, StringComparison.OrdinalIgnoreCase)).ToArray();
             if (stored.Length == current.Stored.Count) return current;
             return await CommitAsync(lease, current, stored, cancellationToken).ConfigureAwait(false);
@@ -225,6 +230,7 @@ public sealed class ProviderConfigurationStore : IProviderConfigurationStore, IP
     {
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(expected);
+        if (configuration.PendingCredential is not null) throw PendingRefusal();
         var normalized = Normalize(configuration);
         if (!normalized.Id.Equals(expected.ProviderId, StringComparison.Ordinal) || expected.Configuration is not null)
             throw new ProviderConfigurationConflictException();
@@ -242,6 +248,25 @@ public sealed class ProviderConfigurationStore : IProviderConfigurationStore, IP
         }, cancellationToken);
     }
 
+    public Task<ProviderConfigurationSnapshot> BeginDisabledStageAsync(ProviderConfigurationSnapshot expected,
+        PendingProviderCredentialBinding binding, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(binding);
+        return CompareAndWriteAsync(expected, actual =>
+        {
+            var row = actual.Configuration ?? throw new ProviderConfigurationConflictException();
+            // Do not disable a live connection, adopt another/legacy owner, alter an endpoint,
+            // create a new provider, or claim a key exists. This is only a pending reference on
+            // an already-disabled exact observed remote row.
+            var pending = row with { PendingCredential = binding };
+            DemandDisabledPending(pending, row.IsLocal);
+            return pending;
+        }, cancellationToken);
+    }
+
+    private static ProviderCredentialStagingConflictException PendingRefusal() =>
+        new("The provider has a pending protected slot reference. No existing settings operation may replace, remove or enable it.");
+
     private Task<ProviderConfigurationSnapshot> CompareAndWriteAsync(ProviderConfigurationSnapshot expected,
         Func<ProviderConfigurationSnapshot, ProviderConfiguration> createPatch, CancellationToken cancellationToken)
     {
@@ -253,6 +278,7 @@ public sealed class ProviderConfigurationStore : IProviderConfigurationStore, IP
             var actual = current.Snapshot(expected.ProviderId);
             if (current.Revision != expected.Revision || !SameRow(actual.Configuration, expected.Configuration))
                 throw new ProviderConfigurationConflictException();
+            if (actual.Configuration?.PendingCredential is not null) throw PendingRefusal();
             var requested = Normalize(createPatch(actual));
             if (requested.Id != actual.ProviderId) throw new InvalidOperationException("A provider metadata patch cannot change its identity.");
             var saved = await SaveRowAsync(lease, current, requested, cancellationToken).ConfigureAwait(false);
@@ -266,6 +292,7 @@ public sealed class ProviderConfigurationStore : IProviderConfigurationStore, IP
         return left.Id == right.Id && left.Kind == right.Kind && left.DisplayName == right.DisplayName
             && left.Endpoint == right.Endpoint && left.IsEnabled == right.IsEnabled && left.IsLocal == right.IsLocal
             && left.AllowCloudFallback == right.AllowCloudFallback && left.UpdatedAt == right.UpdatedAt
+            && left.PendingCredential == right.PendingCredential
             && left.Metadata.Count == right.Metadata.Count
             && left.Metadata.All(pair => right.Metadata.TryGetValue(pair.Key, out var value) && value == pair.Value);
     }
@@ -466,9 +493,25 @@ public sealed class ProviderConfigurationStore : IProviderConfigurationStore, IP
         {
             DemandUniqueProperties(row);
             foreach (var property in row.EnumerateObject())
+            {
                 if (property.Name.Equals("metadata", StringComparison.OrdinalIgnoreCase)
                     && property.Value.ValueKind != JsonValueKind.Null)
                     DemandUniqueProperties(property.Value);
+                if (property.Name.Equals("pendingCredential", StringComparison.OrdinalIgnoreCase)
+                    && property.Value.ValueKind != JsonValueKind.Null)
+                {
+                    DemandUniqueProperties(property.Value);
+                    if (property.Value.EnumerateObject().Count() != 3)
+                        throw Recovery("A pending provider slot reference has the wrong shape.");
+                    foreach (var field in property.Value.EnumerateObject())
+                        if (field.Name.Equals("slot", StringComparison.OrdinalIgnoreCase))
+                        {
+                            DemandUniqueProperties(field.Value);
+                            if (field.Value.EnumerateObject().Count() != 2)
+                                throw Recovery("An opaque provider slot has the wrong shape.");
+                        }
+                }
+            }
         }
         return JsonSerializer.Deserialize<ProviderConfiguration[]>(bytes, JsonOptions)
             ?? throw Recovery("The original provider configuration is empty.");
@@ -753,7 +796,7 @@ public sealed class ProviderConfigurationStore : IProviderConfigurationStore, IP
             _ => false
         };
 
-        return configuration with
+        var normalized = configuration with
         {
             Id = configuration.Id.Trim().ToLowerInvariant(),
             DisplayName = displayName,
@@ -761,6 +804,27 @@ public sealed class ProviderConfigurationStore : IProviderConfigurationStore, IP
             IsLocal = isLocal,
             Metadata = new ReadOnlyDictionary<string, string>(metadata)
         };
+        if (normalized.PendingCredential is not null)
+            DemandDisabledPending(normalized, configuration.IsLocal);
+        return normalized;
+    }
+
+    private static void DemandDisabledPending(ProviderConfiguration configuration, bool declaredLocal)
+    {
+        var binding = configuration.PendingCredential;
+        if (binding is null || binding.OperationId == Guid.Empty
+            || binding.Slot is not { } slot || !slot.IsCanonical()
+            || slot.ProviderId != configuration.Id
+            || configuration.IsEnabled || configuration.IsLocal || declaredLocal || configuration.AllowCloudFallback
+            || configuration.Kind is not (ModelProviderKind.OpenAI or ModelProviderKind.OpenAICompatible
+                or ModelProviderKind.OpenRouter or ModelProviderKind.Anthropic or ModelProviderKind.Gemini)
+            || !configuration.Metadata.TryGetValue("connectedProfile", out var owner)
+            || string.IsNullOrWhiteSpace(owner) || owner != binding.OwnerProfileId || owner.Any(char.IsControl)
+            || !Uri.TryCreate(configuration.Endpoint, UriKind.Absolute, out var endpoint)
+            || endpoint.Scheme is not ("http" or "https") || endpoint.Scheme == "http" && !endpoint.IsLoopback)
+            // Validation failures while reading persisted original state are recovery refusals,
+            // never a partially accepted enabled/default row.
+            throw new ArgumentException("A pending credential reference requires the exact already-disabled owned remote provider and endpoint, without cloud fallback.");
     }
 
     /// <summary>

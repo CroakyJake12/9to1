@@ -1,5 +1,7 @@
 // Provider configuration, health, model descriptors, routing, and usage tracking.
 
+using System.Text.Json.Serialization;
+
 namespace Haven.Core;
 
 /// <summary>
@@ -16,10 +18,31 @@ public enum ModelRoutingMode { ManualFallback = 0, Automatic = 1 }
 public enum UsageMeasurementKind { ProviderConfirmed = 0, LocallyCalculated = 1, Estimated = 2 }
 
 /// <summary>
+/// Opaque generation of one protected provider slot. This is an identifier, never credential
+/// material, proof of storage, or permission. An authorised owner must not reuse a generation.
+/// </summary>
+public sealed record ProviderCredentialSlotId(string ProviderId, Guid Version)
+{
+    public bool IsCanonical() => Version != Guid.Empty && ProviderId is { Length: > 0 and <= 80 }
+        && ProviderId.All(character => character is >= 'a' and <= 'z' or >= '0' and <= '9' or '-' or '_' or '.');
+}
+
+/// <summary>
+/// An already-disabled remote provider's pending, non-active metadata reference. It cannot
+/// authorize a provider, indicate key presence, or represent an admitted transport.
+/// </summary>
+public sealed record PendingProviderCredentialBinding(Guid OperationId, string OwnerProfileId, ProviderCredentialSlotId Slot);
+
+/// <summary>
 /// Represents provider configuration and keeps its related state and behavior together.
 /// </summary>
 public sealed record ProviderConfiguration(string Id, ModelProviderKind Kind, string DisplayName, string Endpoint, bool IsEnabled, bool IsLocal, bool AllowCloudFallback, IReadOnlyDictionary<string, string> Metadata, DateTimeOffset UpdatedAt)
 {
+    // Keep existing maintained rows/defaults byte-compatible when no pending reference exists.
+    // Presence is a disabled-only preparation state, not a usable credential configuration.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PendingProviderCredentialBinding? PendingCredential { get; init; }
+
     /// <summary>
     /// Performs the local ollama step owned by this component.
     /// </summary>
