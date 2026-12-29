@@ -1653,6 +1653,9 @@ internal sealed partial class PresentHavenScene
                 _wideInspector = _inspectorVisible;
                 WorkspaceHost.Remove(SlideRail);
                 SlideRail.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Overlay);
+                // The drawer can cover white slide paper; its own canonical
+                // raised surface keeps labels and actions readable in every theme.
+                SlideRail.SetValue(HavenProperties.Background, "SurfaceRaised");
                 SlideRail.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Start);
                 SlideRail.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Stretch);
                 SlideRail.SetValue(HavenProperties.Width, HavenLength.Px(216));
@@ -1678,6 +1681,7 @@ internal sealed partial class PresentHavenScene
                 SlideRailCloseButton.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
                 CanvasOverlay.Remove(SlideRail);
                 SlideRail.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Flow);
+                SlideRail.SetValue(HavenProperties.Background, "Transparent");
                 SlideRail.SetValue(HavenProperties.Column, 0);
                 WorkspaceHost.Add(SlideRail);
 

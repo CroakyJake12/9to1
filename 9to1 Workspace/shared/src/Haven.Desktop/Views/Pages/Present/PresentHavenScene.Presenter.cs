@@ -83,18 +83,20 @@ internal sealed partial class PresentHavenScene
         header.Add(PresenterExitButton);
         PresenterHost.Add(header);
 
-        // Overlay, not Grid: the leaf canvas measures to the full available
-        // size, which inflated a grid fraction row past the host and pushed
-        // the transport below the visible surface. In an Overlay the canvas
-        // fills the arranged cell exactly and the transport docks at bottom.
-        var left = new Container { Name = "Present.Playback.Main", Layout = HavenLayout.Overlay };
-        left.SetValue(HavenProperties.Row, 1);
+        // The private audience preview occupies the bounded fraction row;
+        // the real transport has its own Auto row below it. The former
+        // Overlay docked controls over the paper when available height fell
+        // (including the measured shared Ask AI clearance). A responsive
+        // leaf fits the resolved grid slot directly, without an oversized
+        // intermediary or a minimum paper height pushing into transport.
         PresenterCanvas = new PresentSlideCanvas { Name = "Present.Playback.Canvas", ShowEditorFrame = false, IsPresenterSurface = true };
-        PresenterCanvas.SetValue(HavenProperties.MinHeight, HavenLength.Px(280));
+        PresenterCanvas.SetValue(HavenProperties.Row, 1);
+        PresenterCanvas.SetValue(HavenProperties.Responsive, true);
+        PresenterCanvas.SetValue(HavenProperties.MinHeight, HavenLength.Px(0));
         PresenterCanvas.SetValue(HavenProperties.PointerEvents, HavenPointerEvents.None);
-        left.Add(PresenterCanvas);
+        PresenterHost.Add(PresenterCanvas);
 
-        var controls = NewToolbar("Present.Playback.Controls", 1);
+        var controls = NewToolbar("Present.Playback.Controls", 2);
         // Wrap rather than scroll-clip: at presenter widths the eight
         // transport actions exceed the audience column, and the last ones
         // (Clear ink / Save ink to slide) must stay visible and reachable.
@@ -127,8 +129,7 @@ internal sealed partial class PresentHavenScene
         saveInk.Accessibility.AccessibleName = "Save live ink strokes on this slide as editable objects";
         saveInk.Invoked += (_, _) => PresenterSaveInkRequested?.Invoke(this, EventArgs.Empty);
         controls.Add(saveInk);
-        left.Add(controls);
-        PresenterHost.Add(left);
+        PresenterHost.Add(controls);
 
         var side = new Container { Name = "Present.Playback.Side", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "Auto Auto Auto Auto Auto" };
         side.SetValue(HavenProperties.Row, 1);
