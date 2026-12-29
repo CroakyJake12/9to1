@@ -304,3 +304,54 @@ surfaces 8, spacing 8, icons 8, shared consistency 7, usability 4, completeness 
 (total 71/100). No design/UX acceptance: P0 remains and source control states fail;
 full interactive Atlas match/alternate-platform verification and correct source
 workflow required. No fully verified claim.
+
+## Follow-up source correction (not yet built or accepted)
+
+The actual executable above remains exactly `80b2dd35a1374efcd0a98caaea1f3e378f643fc5`.
+No subsequent SDK slot, launch, force close, fixture mutation or diagnostic compiler is
+claimed for this increment. The negative display/profile remains retained.
+
+- `SpacesHomeCuiBindings.CanEditActiveSources` now supplies the same availability
+  condition to all three active source buttons (add, remove local reference,
+  remove hosted reference) and command admission. `SpacesHome.cui` presents the
+  explicit saved-draft reason alongside the disabled controls.
+- `SpacesHomePage.IsSavedDraftSourceRefusal` recognizes only a saved-draft refusal
+  of a known source action carrying the selected Space ID or a stable reference
+  identity in that selected Space. It settles the obsolete action **without
+  admitting a mutation**. The visible explanation already belongs to the
+  authoritative pending-draft state. Other unavailable/malformed commands,
+  actual original failures, close/drain obligations and authoritative registry
+  checks are not waived. No change to the lifecycle/availability framework or
+  registry CAS.
+- `SpacesHomeController.ForkSpaceAsync` resolves the original published Space
+  ID through the same existing `ResolveScope` used by other scoped operations.
+  Thus a registered built-in scope is passed to
+  `SpacesModel.ForkObservedSpaceAsync`, not incorrectly relabeled as a custom
+  scope. The original observed catalogue revision, canonical registry fork
+  policy and selection publication checks remain intact.
+- `SpacesBrowseAppContentSession` now actually supplies the existing
+  `SpacesHomePage` picker seam. The callback owns the actual visible Home
+  page's TopLevel storage provider, single-file platform selection task,
+  returned item cleanup, and exact original route, selection, actor and Home
+  service revision observations before/after the picker. Known unavailable
+  provider, user cancellation, stale route and nonlocal selection produce no
+  reference. Genuine picker/disposal failures are retained by the same Home
+  original (`WrapPicker` observes the full callback task), not laundered into a
+  successful close. No file stream, bookmark, copied contents, broader access
+  grant or arbitrary path replacement. The existing controller and registry
+  still run their exact observed active/draft CAS and read-only reference policy.
+
+Only source inspection, well-formed XML and `git diff --check` have been done
+for this follow-up by design. Next serial guarded build must be followed by
+actual private generic Linux UI: pending draft disables all applicable buttons,
+attempted click leaves storage unchanged and ordinary Edit/details/close/cold
+reopen remains available; actual native picker selects the existing private
+synthetic file A, verifies exact persisted reference and unchanged file hash;
+actual Remove preserves the file; cancel/route replacement never creates a
+reference; actual Research built-in Copy produces a distinct custom fork under
+existing registry policy (or records truthful refusal). Only after real UI
+reference creation and normal close may the existing production-registry
+diagnostic act on a private store copy to prove stale no-draft/expected revision
+refusals and exact source retention. The original Windows/Android/alternate
+`NativeSpacesPage` remains source/compile-only; permanent Delete remains
+intentionally disabled pending real durable deletion composition.

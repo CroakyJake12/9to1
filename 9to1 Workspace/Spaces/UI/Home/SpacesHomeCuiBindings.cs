@@ -244,6 +244,8 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
             "selection.description" => snapshot.Selection?.Description ?? string.Empty,
             "selection.isBuiltIn" => snapshot.Selection?.IsBuiltIn ?? false,
             "selection.canEdit" => snapshot.Selection?.CanEdit ?? false,
+            "selection.canEditActiveSources" => CanEditActiveSources(snapshot),
+            "selection.hasSavedSourceDraft" => snapshot.Selection is { CanEdit: true, HasSavedDraft: true },
             "selection.isRenaming" => snapshot.Selection?.IsRenaming ?? false,
             "selection.hasExtensionEditor" => snapshot.Selection?.HasExtensionEditor ?? false,
             "selection.canEditExtensions" => snapshot.Selection?.CanEditExtensions ?? false,
@@ -286,6 +288,9 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
         }
     }
 
+    private static bool CanEditActiveSources(SpacesHomeViewState snapshot) =>
+        !snapshot.IsLoading && snapshot.Selection is { CanEdit: true, HasSavedDraft: false };
+
     public bool? IsActionAvailable(string command)
     {
         if (!KnownCommands.Contains(command))
@@ -298,7 +303,7 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
             "spaces.rename" or "spaces.move" or "spaces.archive" => selection is { CanEdit: true },
             "spaces.fork" => selection is not null,
             "spaces.restore" => !snapshot.IsLoading && snapshot.ArchivedSpaces.Count > 0,
-            "spaces.add-context" or "spaces.remove-file-source" or "spaces.remove-context-reference" => !snapshot.IsLoading && selection is { CanEdit: true, HasSavedDraft: false },
+            "spaces.add-context" or "spaces.remove-file-source" or "spaces.remove-context-reference" => CanEditActiveSources(snapshot),
             "spaces.confirm-rename" => snapshot.PendingRenameSpaceId.HasValue,
             "spaces.edit-extensions" => selection is { CanEditExtensions: true },
             "spaces.edit-graph" => selection is { CanEditGraph: true },

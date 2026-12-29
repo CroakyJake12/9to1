@@ -748,7 +748,7 @@ public sealed class SpacesHomeController
         }
         try
         {
-            var fork = await _model.ForkObservedSpaceAsync(SpaceScope.ForCustom(spaceId),
+            var fork = await _model.ForkObservedSpaceAsync(ResolveScope(spaceId),
                 item.Revision, cancellationToken: cancellationToken).ConfigureAwait(false);
             // The fork owns its own actual record from the registry. A newer
             // selection may not be redirected by this completed old action.

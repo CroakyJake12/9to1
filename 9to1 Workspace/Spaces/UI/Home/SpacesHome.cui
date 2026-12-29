@@ -431,13 +431,16 @@
             </Container>
             <Container id="space-context" accessible-name="Space context and policy" background="{Resource CuiPanelBrush}" corner-radius="12" padding="16" Type="Vertical Stack" CellGap="8">
               <Text id="space-context-heading" text="Context" font-size="18" font-weight="SemiBold" foreground="{Resource CuiTextSoftBrush}" />
+              <If Condition="{Binding selection.hasSavedSourceDraft}">
+                <Text id="space-source-draft-notice" text="Edit sources in the saved Space Builder draft, or activate it before changing active sources." text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
+              </If>
 
               <Repeat id="space-local-sources" Source="{Binding selection.fileSources}" As="fileSource" Key="{Binding fileSource.path}">
                 <Container Type="Vertical Stack" CellGap="4" accessible-name="{Binding fileSource.name}">
                   <Text text="{Binding fileSource.name}" font-weight="SemiBold" />
                   <Text text="{Binding fileSource.path}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
                   <Text text="{Binding fileSource.accessLabel}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
-                  <Button action="RemoveFileSource" content="Remove source" accessible-name="{Binding fileSource.removeLabel}" Interactive="{Binding selection.canEdit}" HorizontalAlignment="Left" />
+                  <Button action="RemoveFileSource" content="Remove source" accessible-name="{Binding fileSource.removeLabel}" Interactive="{Binding selection.canEditActiveSources}" HorizontalAlignment="Left" />
                 </Container>
               </Repeat>
               <Repeat id="space-context-items" Source="{Binding selection.contextReferences}" As="reference" Key="{Binding reference.id}">
@@ -448,14 +451,14 @@
                   <Text text="{Binding reference.ownerLabel}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
                   <Text text="{Binding reference.revisionLabel}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
                   <Text text="{Binding reference.inclusionLabel}" foreground="{Resource CuiTextSoftBrush}" />
-                  <Button action="RemoveContextReference" content="Remove source" accessible-name="{Binding reference.removeLabel}" Interactive="{Binding selection.canEdit}" HorizontalAlignment="Left" />
+                  <Button action="RemoveContextReference" content="Remove source" accessible-name="{Binding reference.removeLabel}" Interactive="{Binding selection.canEditActiveSources}" HorizontalAlignment="Left" />
                 </Container>
               </Repeat>
               <If Condition="!{Binding selection.hasSources}">
                 <Text id="space-context-empty-text" text="No sources added" foreground="{Resource CuiTextSoftBrush}" />
               </If>
 
-              <Button id="add-context" action="AddContext" content="Add source" Interactive="{Binding selection.canEdit}" accessible-name="Add a source to this Space" />
+              <Button id="add-context" action="AddContext" content="Add source" Interactive="{Binding selection.canEditActiveSources}" accessible-name="Add a source to this Space" />
               <Text id="space-access-heading" text="Model and access" font-size="18" font-weight="SemiBold" foreground="{Resource CuiTextSoftBrush}" />
               <Text id="space-effective-model" text="{Binding selection.effectiveModelLabel}" accessible-name="Effective model" />
               <Text id="space-web-access" text="{Binding selection.webAccessLabel}" accessible-name="Web access policy" />
